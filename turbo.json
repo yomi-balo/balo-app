@@ -5,6 +5,7 @@
     "ABLY_API_KEY",
     "AXIOM_DATASET",
     "AXIOM_TOKEN",
+    "BUBBLE_API_TOKEN",
     "CI",
     "CORS_ORIGIN",
     "DATABASE_URL",

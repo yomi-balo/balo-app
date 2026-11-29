@@ -1,0 +1,18 @@
+{
+  "name": "@balo/bubble-migration",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "snapshot": "tsx src/cli.ts snapshot",
+    "check-drift": "tsx src/cli.ts check-drift",
+    "typecheck": "tsc --noEmit --moduleResolution bundler --module esnext"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^22.15.3",
+    "tsx": "^4.7.0",
+    "typescript": "^5.0.0",
+    "vitest": "^4.0.18"
+  }
+}

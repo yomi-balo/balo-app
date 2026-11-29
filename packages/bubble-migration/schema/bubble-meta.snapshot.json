@@ -1,0 +1,5065 @@
+{
+  "app_data": {
+    "app_version": "live",
+    "appname": "getbalo",
+    "domain": "balo.expert",
+    "use_captions_for_get": true
+  },
+  "get": [
+    "user",
+    "⏳bookingsession",
+    "⏳tempguests",
+    "⚙️system",
+    "❤️favoriteexperts",
+    "⭐review",
+    "🆕📞projectmeeting",
+    "🏞️image",
+    "👤profile:expert",
+    "👥profile:agency",
+    "👥profile:clientcompany",
+    "💬conversation",
+    "💬message",
+    "💱currencyrate",
+    "💵invoice",
+    "💼productexpertise",
+    "💼workexperience",
+    "📂case",
+    "📄project",
+    "📄project:assumptions",
+    "📄project:eoi",
+    "📄project:exclusions",
+    "📄project:paymentsrequest",
+    "📄project:request",
+    "📄project:t&cs",
+    "📄project:terms",
+    "📄quickstart",
+    "📈bqexport",
+    "📊devlog",
+    "📋template",
+    "📍address",
+    "📍country",
+    "📍usstate/territory",
+    "📞consultation",
+    "📞consultationlog",
+    "📞guestverificationsession",
+    "📞meeting",
+    "📞meetingparticipants",
+    "📥application",
+    "📦deliverable",
+    "🔒admincoupon",
+    "🔤user'slanguage",
+    "🕐cfaccount",
+    "🕐cfauthorizationlog",
+    "🕐cfavailabilityrule",
+    "🕐cfavailabilityruleslot",
+    "🕐cfcalendar",
+    "🕐cfoverride/availabilityperiod",
+    "🗃️callsresource",
+    "🗃️file",
+    "🗑️📞guest(external)",
+    "🗑️📹dailytoken",
+    "🗑️🕐📹consultationevent"
+  ],
+  "types": {
+    "user": {
+      "display": "User",
+      "fields": [
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "💱 Currency",
+          "id": "___currency_option____currency",
+          "type": "option.___currency"
+        },
+        {
+          "display": "⚙️ Don't show banner",
+          "id": "___don_t_show_banner_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "⚙️ Email confirmed",
+          "id": "___email_confirmed_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "⚙️ First purchase made",
+          "id": "___first_purchase_made_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "✉️ Invite Opened",
+          "id": "___invite_opened_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "✉️ Invited By (Company)",
+          "id": "___invited_by__company__custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "✉️ Invited By (User)",
+          "id": "___invited_by__user__user",
+          "type": "user"
+        },
+        {
+          "display": "⚙️ Last detected timezone ID",
+          "id": "___last_detected_timezone_id_text",
+          "type": "text"
+        },
+        {
+          "display": "⚙️ Sidebar: Expanded",
+          "id": "___sidebar__expanded_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "⚙️ Stripe: Connection Active",
+          "id": "___stripe__connection_active_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "⚙️ Timezone Alert Dismissed?",
+          "id": "___timezone_alert_dismissed__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "⚙️ Timezone Alert Dismissed Date",
+          "id": "___timezone_alert_dismissed_date_date",
+          "type": "date"
+        },
+        {
+          "display": "⚙️ Timezone Alert Dismissed For",
+          "id": "___timezone_alert_dismissed_for_text",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "accepted-terms",
+          "id": "accepted_terms_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Agency",
+          "id": "agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Auto signed up?",
+          "id": "auto_signed_up__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Company",
+          "id": "company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Completed-onboarding-steps",
+          "id": "completed_onboarding_steps_list_option____onboarding__step",
+          "type": "list.option.___onboarding__step"
+        },
+        {
+          "display": "⚙️ Country Code 2",
+          "id": "country_code__2d__text",
+          "type": "text"
+        },
+        {
+          "display": "⚙️ Country",
+          "id": "country_custom____country",
+          "type": "custom.📍country"
+        },
+        {
+          "display": "Cronofy Access token",
+          "id": "cronofy_access_token_text",
+          "type": "text"
+        },
+        {
+          "display": "Cronofy Error",
+          "id": "cronofy_error_option_____cf_errors",
+          "type": "option.____cf_errors"
+        },
+        {
+          "display": "Cronofy Refresh token",
+          "id": "cronofy_refresh_token_text",
+          "type": "text"
+        },
+        {
+          "display": "cronofy_sync_status",
+          "id": "cronofy_sync_status_text",
+          "type": "text"
+        },
+        {
+          "display": "cronofy_sync_total_acc",
+          "id": "cronofy_sync_total_acc_number",
+          "type": "number"
+        },
+        {
+          "display": "cronofy_sync_total_cal",
+          "id": "cronofy_sync_total_cal_number",
+          "type": "number"
+        },
+        {
+          "display": "Cronofy Temp Link Token",
+          "id": "cronofy_temp_link_token_text",
+          "type": "text"
+        },
+        {
+          "display": "Cronofy Token expires at",
+          "id": "cronofy_token_expires_at_date",
+          "type": "date"
+        },
+        {
+          "display": "Cronofy User ID",
+          "id": "cronofy_user_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Name: Full",
+          "id": "full_name_text",
+          "type": "text"
+        },
+        {
+          "display": "Guest [Temp]",
+          "id": "guest__temp__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Image: Profile",
+          "id": "image__profile_image",
+          "type": "image"
+        },
+        {
+          "display": "Meetings in Companies",
+          "id": "meetings_in_companies_list_custom____profile__company",
+          "type": "list.custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Name: First",
+          "id": "name__first_text",
+          "type": "text"
+        },
+        {
+          "display": "Name: Last",
+          "id": "name__last_text",
+          "type": "text"
+        },
+        {
+          "display": "Phone",
+          "id": "phone_text",
+          "type": "text"
+        },
+        {
+          "display": "Private name",
+          "id": "private_name_text",
+          "type": "text"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Roles",
+          "id": "roles_list_option____user_role",
+          "type": "list.option.___user_role"
+        },
+        {
+          "display": "⚙️ Timezone ID",
+          "id": "timezone_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Unread Messages",
+          "id": "unread_messages_list_custom____messages",
+          "type": "list.custom.💬message"
+        },
+        {
+          "display": "Role: Active",
+          "id": "user_role_option____user_role",
+          "type": "option.___user_role"
+        },
+        {
+          "display": "Status",
+          "id": "user_status_option____user_status",
+          "type": "option.___user_status"
+        }
+      ]
+    },
+    "⏳bookingsession": {
+      "display": "⏳ Booking Session",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Booker",
+          "id": "booker_user",
+          "type": "user"
+        },
+        {
+          "display": "Selected Case",
+          "id": "case_custom____case",
+          "type": "custom.📂case"
+        },
+        {
+          "display": "Expert",
+          "id": "expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "New Case?",
+          "id": "new_case__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Past Cases?",
+          "id": "past_cases__boolean",
+          "type": "boolean"
+        }
+      ]
+    },
+    "⏳tempguests": {
+      "display": "⏳ Temp Guests",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Booker",
+          "id": "booker_user",
+          "type": "user"
+        },
+        {
+          "display": "Email",
+          "id": "email_text",
+          "type": "text"
+        }
+      ]
+    },
+    "⚙️system": {
+      "display": "⚙️ System",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "API Key",
+          "id": "api_key_text",
+          "type": "text"
+        }
+      ]
+    },
+    "❤️favoriteexperts": {
+      "display": "❤️ Favorite Experts",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "By User",
+          "id": "by_user_user",
+          "type": "user"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Profile: Expert ID (text)",
+          "id": "profile__expert_id__text__text",
+          "type": "text"
+        }
+      ]
+    },
+    "⭐review": {
+      "display": "⭐ Review",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Professionalism",
+          "id": "behavior_and_expertise_number",
+          "type": "number"
+        },
+        {
+          "display": "Clarity and technical stability",
+          "id": "clarity_and_technical_stability_number",
+          "type": "number"
+        },
+        {
+          "display": "Consultation",
+          "id": "consultation_custom____consultation",
+          "type": "custom.📞consultation"
+        },
+        {
+          "display": "Issue resolution",
+          "id": "effectiveness_of_the_consultant_number",
+          "type": "number"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Expert review",
+          "id": "expert_review_text",
+          "type": "text"
+        },
+        {
+          "display": "Overall Rating",
+          "id": "overall_rating_number",
+          "type": "number"
+        },
+        {
+          "display": "Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "Review: Type",
+          "id": "review__type_option___review__types",
+          "type": "option.__review__types"
+        },
+        {
+          "display": "Review For",
+          "id": "review_for_option___review__for",
+          "type": "option.__review__for"
+        },
+        {
+          "display": "What went wrong feedback",
+          "id": "what_went_wrong_feedback_text",
+          "type": "text"
+        }
+      ]
+    },
+    "🆕📞projectmeeting": {
+      "display": "🆕📞 Project Meeting",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "Meeting",
+          "id": "___meeting_custom____call",
+          "type": "custom.📞meeting"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Agency",
+          "id": "agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Billing Mode",
+          "id": "billing_mode_option____billing_mode",
+          "type": "option.___billing_mode"
+        },
+        {
+          "display": "Client Company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client",
+          "id": "client_user",
+          "type": "user"
+        },
+        {
+          "display": "Date: End (Actual)",
+          "id": "date__end__actual__date",
+          "type": "date"
+        },
+        {
+          "display": "EOI",
+          "id": "eoi_custom____project_interest__temp_",
+          "type": "custom.📄project:eoi"
+        },
+        {
+          "display": "Expert",
+          "id": "expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Meeting Date/Time",
+          "id": "meeting_date_time_date",
+          "type": "date"
+        },
+        {
+          "display": "Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "Project Request",
+          "id": "project_request_custom____project_request",
+          "type": "custom.📄project:request"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____status__case0",
+          "type": "option.___status__case0"
+        },
+        {
+          "display": "Type",
+          "id": "type_option____call_type",
+          "type": "option.___call_type"
+        }
+      ]
+    },
+    "🏞️image": {
+      "display": "🏞️ Image",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Image (100)",
+          "id": "image__100__image",
+          "type": "image"
+        },
+        {
+          "display": "Image (25)",
+          "id": "image__25__image",
+          "type": "image"
+        },
+        {
+          "display": "Image (50)",
+          "id": "image__50__image",
+          "type": "image"
+        },
+        {
+          "display": "Image (75)",
+          "id": "image__75__image",
+          "type": "image"
+        }
+      ]
+    },
+    "👤profile:expert": {
+      "display": "👤 Profile: Expert",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "⚙️ Country Code (2d)",
+          "id": "___country_code__2d__text",
+          "type": "text"
+        },
+        {
+          "display": "⚙️ Cronofy Enabled Calendar IDs",
+          "id": "___cronofy_enabled_calendar_ids_list_text",
+          "type": "list.text"
+        },
+        {
+          "display": "⚙️ Cronofy User ID",
+          "id": "___cronofy_user_id_text",
+          "type": "text"
+        },
+        {
+          "display": "🔍 Keywords",
+          "id": "___keywords_text",
+          "type": "text"
+        },
+        {
+          "display": " 🔍 List: Languages",
+          "id": "___languages_list_option____language",
+          "type": "list.option.___language"
+        },
+        {
+          "display": "🔍 Keywords: Languages",
+          "id": "___languages_text",
+          "type": "text"
+        },
+        {
+          "display": "🔍 List: Expertise",
+          "id": "___list__expertise_list_text",
+          "type": "list.text"
+        },
+        {
+          "display": "🔍 Product expertise",
+          "id": "___product_expertise_text",
+          "type": "text"
+        },
+        {
+          "display": "🔍 Products",
+          "id": "___products_list_option_subcategory_os_",
+          "type": "list.option.subcategory_os_"
+        },
+        {
+          "display": "⚙️ Schedule setup?",
+          "id": "___schedule_setup__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "🤑 Stripe: Seller ID",
+          "id": "___stripe__seller_id_text",
+          "type": "text"
+        },
+        {
+          "display": "🤑 Stripe Agency: Connection Status",
+          "id": "___stripe_agency__connection_status_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "✅ Featured",
+          "id": "__featured_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Agency",
+          "id": "agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Application: Status",
+          "id": "application__status_option____application__status",
+          "type": "option.___application__status"
+        },
+        {
+          "display": "Available in",
+          "id": "available_in_option____search__when",
+          "type": "option.___search__when"
+        },
+        {
+          "display": "Average Rating",
+          "id": "average_rating_number",
+          "type": "number"
+        },
+        {
+          "display": "Profile Description",
+          "id": "bio_text",
+          "type": "text"
+        },
+        {
+          "display": "Case",
+          "id": "case_list_custom____case",
+          "type": "list.custom.📂case"
+        },
+        {
+          "display": "Certified Salesforce Trainer?",
+          "id": "certified_salesforce_trainer__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Country",
+          "id": "country_custom____country",
+          "type": "custom.📍country"
+        },
+        {
+          "display": "Certifications",
+          "id": "credentials_list_option_____salesforce_credential",
+          "type": "list.option.____salesforce_credential"
+        },
+        {
+          "display": "Expert type",
+          "id": "expert_type_option____expert_type",
+          "type": "option.___expert_type"
+        },
+        {
+          "display": "Image DT: Profile",
+          "id": "image_custom_____image",
+          "type": "custom.🏞️image"
+        },
+        {
+          "display": "Industry Expertise",
+          "id": "industry_expertise_list_option_industry",
+          "type": "list.option.industry"
+        },
+        {
+          "display": "Languages",
+          "id": "language_list_custom____languages",
+          "type": "list.custom.🔤user'slanguage"
+        },
+        {
+          "display": "Linkedin URL",
+          "id": "linkedin_url_text",
+          "type": "text"
+        },
+        {
+          "display": "Name: Full",
+          "id": "name_text",
+          "type": "text"
+        },
+        {
+          "display": "No. Consultations completed",
+          "id": "no__calls_completed_number",
+          "type": "number"
+        },
+        {
+          "display": "No. Consultation minutes completed",
+          "id": "no__hours_completed_number",
+          "type": "number"
+        },
+        {
+          "display": "No. Salesforce projects involved",
+          "id": "no_salesforce_projects_involved_option____range_option",
+          "type": "option.___range_option"
+        },
+        {
+          "display": "No. Salesforce projects lead",
+          "id": "no_salesforce_projects_lead_option____range_option",
+          "type": "option.___range_option"
+        },
+        {
+          "display": "Paused Payouts?",
+          "id": "paused_payouts__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Product Expertise",
+          "id": "product_expertise_list_custom____product_expertise",
+          "type": "list.custom.💼productexpertise"
+        },
+        {
+          "display": "Image: Profile",
+          "id": "profile_image_image",
+          "type": "image"
+        },
+        {
+          "display": "Rate (per min)",
+          "id": "rate__per_min__number",
+          "type": "number"
+        },
+        {
+          "display": "Resume",
+          "id": "resume_file",
+          "type": "file"
+        },
+        {
+          "display": "Salesforce CTA?",
+          "id": "salesforce_cta__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Salesforce MVP?",
+          "id": "salesforce_mvp__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Profile Headline",
+          "id": "short_bio_text",
+          "type": "text"
+        },
+        {
+          "display": "Started at Salesforce (Year)",
+          "id": "started_at_salesforce__year__number",
+          "type": "number"
+        },
+        {
+          "display": "🤑 Stripe: Connection Active",
+          "id": "stripe_connected_successfully_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "⚙️ Timezone ID",
+          "id": "timezone_text",
+          "type": "text"
+        },
+        {
+          "display": "Total Reviews",
+          "id": "total_rating_number",
+          "type": "number"
+        },
+        {
+          "display": "Trailblazer profile URL",
+          "id": "trailblazer_profile_url_text",
+          "type": "text"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        },
+        {
+          "display": "Work Experience",
+          "id": "works_list_custom____work",
+          "type": "list.custom.💼workexperience"
+        },
+        {
+          "display": "Years of experience",
+          "id": "years_of_experience_number",
+          "type": "number"
+        }
+      ]
+    },
+    "👥profile:agency": {
+      "display": "👥 Profile: Agency",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "🆕 Company Domain",
+          "id": "___company_domain_text",
+          "type": "text"
+        },
+        {
+          "display": "🤑 Stripe: Seller ID",
+          "id": "___stripe__seller_id_text",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "About",
+          "id": "about_text",
+          "type": "text"
+        },
+        {
+          "display": "Admin",
+          "id": "admin_user",
+          "type": "user"
+        },
+        {
+          "display": "AppExchange URL",
+          "id": "appexchange_url_text",
+          "type": "text"
+        },
+        {
+          "display": "Application: Status",
+          "id": "application__status_option____application__status",
+          "type": "option.___application__status"
+        },
+        {
+          "display": "Expert Profiles",
+          "id": "experts_list_custom____profile__expert",
+          "type": "list.custom.👤profile:expert"
+        },
+        {
+          "display": "Logo",
+          "id": "logo_image",
+          "type": "image"
+        },
+        {
+          "display": "Name",
+          "id": "name_text",
+          "type": "text"
+        },
+        {
+          "display": "🤑 Stripe: Connection Active",
+          "id": "stripe_connected_successfully_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Website",
+          "id": "website_text",
+          "type": "text"
+        }
+      ]
+    },
+    "👥profile:clientcompany": {
+      "display": "👥 Profile: Client Company",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "🆕 Company Domain",
+          "id": "___company_domain_text",
+          "type": "text"
+        },
+        {
+          "display": "☑️ Consultation: Booked at least one",
+          "id": "___consultation__booked_at_least_one_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "☑️ Credits: Redeemed at least one",
+          "id": "___credits__redeemed_at_least_one_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "☑️ Merged",
+          "id": "___merged_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "☑️ Project request: Submitted at least one",
+          "id": "___project_request__submitted_at_least_one_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "⚙️ Purchase check done?",
+          "id": "___purchase_check_done__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "⚙️ Reedemed Promo Codes",
+          "id": "___reedemed_promo_codes_list_custom____admin_coupons",
+          "type": "list.custom.🔒admincoupon"
+        },
+        {
+          "display": "🤑 Stripe: Customer ID",
+          "id": "___stripe__customer_id_text",
+          "type": "text"
+        },
+        {
+          "display": "🤑 Total Invoice Due Amount",
+          "id": "___total_invoice_due_amount_number",
+          "type": "number"
+        },
+        {
+          "display": "⚙️ Upcoming Credit Charges",
+          "id": "___upcoming_credit_charges_number",
+          "type": "number"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Admin",
+          "id": "admin_user",
+          "type": "user"
+        },
+        {
+          "display": "Case",
+          "id": "case_list_custom____case",
+          "type": "list.custom.📂case"
+        },
+        {
+          "display": "Logo",
+          "id": "logo_image",
+          "type": "image"
+        },
+        {
+          "display": "Name",
+          "id": "name_text",
+          "type": "text"
+        },
+        {
+          "display": "Staff",
+          "id": "staff_list_user",
+          "type": "list.user"
+        }
+      ]
+    },
+    "💬conversation": {
+      "display": "💬 Conversation",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Case",
+          "id": "case_custom____case",
+          "type": "custom.📂case"
+        },
+        {
+          "display": "EOI",
+          "id": "eoi_custom____project_interest__temp_",
+          "type": "custom.📄project:eoi"
+        },
+        {
+          "display": "Guests (Internal)",
+          "id": "guests__internal__list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "Participants",
+          "id": "participants_list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "Project Request",
+          "id": "project_request_custom____project_request",
+          "type": "custom.📄project:request"
+        }
+      ]
+    },
+    "💬message": {
+      "display": "💬 Message",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "attachments",
+          "id": "attachments_list_file",
+          "type": "list.file"
+        },
+        {
+          "display": "Content",
+          "id": "content_text",
+          "type": "text"
+        },
+        {
+          "display": "Conversation",
+          "id": "conversation_list_custom____conversation",
+          "type": "list.custom.💬conversation"
+        },
+        {
+          "display": "Recipients",
+          "id": "recipients_list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "Reply to",
+          "id": "reply_to_custom____messages",
+          "type": "custom.💬message"
+        },
+        {
+          "display": "Sender",
+          "id": "sender_user",
+          "type": "user"
+        }
+      ]
+    },
+    "💱currencyrate": {
+      "display": "💱 Currency Rate",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Currency: Base",
+          "id": "currency__base_option____currency",
+          "type": "option.___currency"
+        },
+        {
+          "display": "Currency: Target",
+          "id": "currency__target_option____currency",
+          "type": "option.___currency"
+        },
+        {
+          "display": "Exchange rate",
+          "id": "exchange_rate_number",
+          "type": "number"
+        },
+        {
+          "display": "Last updated",
+          "id": "last_updated_date",
+          "type": "date"
+        },
+        {
+          "display": "Next API workflow ID",
+          "id": "next_api_workflow_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Next update",
+          "id": "next_update_date",
+          "type": "date"
+        }
+      ]
+    },
+    "💵invoice": {
+      "display": "💵 Invoice",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "#️⃣ % of total project",
+          "id": "______of_total_project_number",
+          "type": "number"
+        },
+        {
+          "display": "#️⃣ Discount",
+          "id": "____discount_number",
+          "type": "number"
+        },
+        {
+          "display": "#️⃣ Discounted Subtotal",
+          "id": "____discounted_subtotal_number",
+          "type": "number"
+        },
+        {
+          "display": "🗓️ Due date",
+          "id": "____due_date_date",
+          "type": "date"
+        },
+        {
+          "display": "#️⃣ Expert's share in $",
+          "id": "____expert_s_share_in___number",
+          "type": "number"
+        },
+        {
+          "display": "🖇️ Invoice",
+          "id": "____invoice_file",
+          "type": "file"
+        },
+        {
+          "display": "🗓️ Issue date",
+          "id": "____issue_date_date",
+          "type": "date"
+        },
+        {
+          "display": "🗓️ Paid at",
+          "id": "____paid_at_date",
+          "type": "date"
+        },
+        {
+          "display": "#️⃣ Paid",
+          "id": "____paid_number",
+          "type": "number"
+        },
+        {
+          "display": "🖇️ Receipt",
+          "id": "____receipt_file",
+          "type": "file"
+        },
+        {
+          "display": "#️⃣ Tax amount",
+          "id": "____tax_amount_number",
+          "type": "number"
+        },
+        {
+          "display": "👥 Clients",
+          "id": "___clients_list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "☑️ Deposit",
+          "id": "___deposit_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "👥 Experts",
+          "id": "___experts_list_custom____profile__expert",
+          "type": "list.custom.👤profile:expert"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "👥 Agency",
+          "id": "agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "👥 Client company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Currency",
+          "id": "currency_text",
+          "type": "text"
+        },
+        {
+          "display": "Discount type",
+          "id": "discount_type_option____discount_type",
+          "type": "option.___discount_type"
+        },
+        {
+          "display": "#️⃣ Platform fee amount",
+          "id": "platform_fee_amount_number",
+          "type": "number"
+        },
+        {
+          "display": "Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____invoice_status",
+          "type": "option.___invoice_status"
+        },
+        {
+          "display": "#️⃣ Subtotal",
+          "id": "subtotal_number",
+          "type": "number"
+        },
+        {
+          "display": "#️⃣ Total",
+          "id": "total_number",
+          "type": "number"
+        },
+        {
+          "display": "Type",
+          "id": "type_option____invoice__type",
+          "type": "option.___invoice__type"
+        },
+        {
+          "display": "Xero ID",
+          "id": "xero_id_text",
+          "type": "text"
+        }
+      ]
+    },
+    "💼productexpertise": {
+      "display": "💼 Product Expertise",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Product",
+          "id": "product_option_subcategory_os_",
+          "type": "option.subcategory_os_"
+        },
+        {
+          "display": "Score: Architecture / Integrations",
+          "id": "score__architecture___integrations_option____self_assessment_score",
+          "type": "option.___self_assessment_score"
+        },
+        {
+          "display": "Score: Platform Training",
+          "id": "score__platform_training_option____self_assessment_score",
+          "type": "option.___self_assessment_score"
+        },
+        {
+          "display": "Score: Strategy / Best Practices",
+          "id": "score__strategy___best_practices_option____self_assessment_score",
+          "type": "option.___self_assessment_score"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____status__product_expertise",
+          "type": "option.___status__product_expertise"
+        },
+        {
+          "display": "Support Types",
+          "id": "support_types_list_option_type_of_help",
+          "type": "list.option.type_of_help"
+        },
+        {
+          "display": "Score: Technical Fix / Support",
+          "id": "technical_fix___support_option____self_assessment_score",
+          "type": "option.___self_assessment_score"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        }
+      ]
+    },
+    "💼workexperience": {
+      "display": "💼 Work Experience",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Company",
+          "id": "company_text",
+          "type": "text"
+        },
+        {
+          "display": "Current Role?",
+          "id": "current_role__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Date: From",
+          "id": "date__from_date",
+          "type": "date"
+        },
+        {
+          "display": "Date: To",
+          "id": "date__to_date",
+          "type": "date"
+        },
+        {
+          "display": "Description",
+          "id": "description_text",
+          "type": "text"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Role",
+          "id": "role_text",
+          "type": "text"
+        }
+      ]
+    },
+    "📂case": {
+      "display": "📂 Case",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Agencies",
+          "id": "agencies_list_custom____profile__agency",
+          "type": "list.custom.👥profile:agency"
+        },
+        {
+          "display": "Case ID",
+          "id": "case_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Client company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client user",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "Consultations",
+          "id": "consultations_list_custom____consultation",
+          "type": "list.custom.📞consultation"
+        },
+        {
+          "display": "Description",
+          "id": "description_text",
+          "type": "text"
+        },
+        {
+          "display": "Expert Profiles",
+          "id": "experts_list_custom____profile__expert",
+          "type": "list.custom.👤profile:expert"
+        },
+        {
+          "display": "Guests (Internal)",
+          "id": "guest_list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "Date: Most recent consultation",
+          "id": "most_recent_consultation_date",
+          "type": "date"
+        },
+        {
+          "display": "Products",
+          "id": "products_list_option_subcategory_os_",
+          "type": "list.option.subcategory_os_"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____status__case",
+          "type": "option.___status__case"
+        },
+        {
+          "display": "Support",
+          "id": "support_option_type_of_help",
+          "type": "option.type_of_help"
+        },
+        {
+          "display": "Title",
+          "id": "title_text",
+          "type": "text"
+        },
+        {
+          "display": "Total amount earned",
+          "id": "total_amount_earned_number",
+          "type": "number"
+        },
+        {
+          "display": "Total consultation minutes",
+          "id": "total_consultation_minutes_number",
+          "type": "number"
+        },
+        {
+          "display": "Total credits used",
+          "id": "total_credits_used_number",
+          "type": "number"
+        }
+      ]
+    },
+    "📄project": {
+      "display": "📄 Project",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "🆕 Discount type",
+          "id": "___discount_type_option____discount_type",
+          "type": "option.___discount_type"
+        },
+        {
+          "display": "💵 Invoices",
+          "id": "___invoices_list_custom____invoice",
+          "type": "list.custom.💵invoice"
+        },
+        {
+          "display": "📋 Template: From (UID)",
+          "id": "___template__from__uid__text",
+          "type": "text"
+        },
+        {
+          "display": "📋 Template: Link (UID)",
+          "id": "___template__link__uid__text",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Additional terms (RT)",
+          "id": "additional_terms__rt__text",
+          "type": "text"
+        },
+        {
+          "display": "Assumptions (RT)",
+          "id": "assumptions__rt__text",
+          "type": "text"
+        },
+        {
+          "display": "Case",
+          "id": "case_custom____case",
+          "type": "custom.📂case"
+        },
+        {
+          "display": "Client Company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client User",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "Completion Date",
+          "id": "completion_date_date",
+          "type": "date"
+        },
+        {
+          "display": "Deliverables",
+          "id": "deliverables_list_custom____deliverable",
+          "type": "list.custom.📦deliverable"
+        },
+        {
+          "display": "Discount Percentage",
+          "id": "discount_percentage_number",
+          "type": "number"
+        },
+        {
+          "display": "EoI",
+          "id": "eoi_custom____project_interest__temp_",
+          "type": "custom.📄project:eoi"
+        },
+        {
+          "display": "Estimated Completion Date",
+          "id": "estimated_completion_date_date",
+          "type": "date"
+        },
+        {
+          "display": "Exclusions (RT)",
+          "id": "exclusions__rt__text",
+          "type": "text"
+        },
+        {
+          "display": "Expert Agency",
+          "id": "expert_agencya_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Files",
+          "id": "files1_list_custom____project__files",
+          "type": "list.custom.🗃️file"
+        },
+        {
+          "display": "Fixed Rate",
+          "id": "fixed_rate_number",
+          "type": "number"
+        },
+        {
+          "display": "GTM Sent? [Temp]",
+          "id": "gtm_sent___temp__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Hourly Rate (Including fees)",
+          "id": "hourly_rate__including_fees__number",
+          "type": "number"
+        },
+        {
+          "display": "Hourly Rate (Excluding fees)",
+          "id": "hourly_rate_number",
+          "type": "number"
+        },
+        {
+          "display": "Payment Structure",
+          "id": "payment_structure_option____quote__payment_structure",
+          "type": "option.___quote__payment_structure"
+        },
+        {
+          "display": "Pricing method set",
+          "id": "pricing_method_set_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Pricing Model",
+          "id": "pricing_model_option____quote__price_model",
+          "type": "option.___quote__price_model"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Project description (RT)",
+          "id": "project_description__rt__text",
+          "type": "text"
+        },
+        {
+          "display": "Project Request",
+          "id": "project_request_custom____project_request",
+          "type": "custom.📄project:request"
+        },
+        {
+          "display": "Project title",
+          "id": "project_title_text",
+          "type": "text"
+        },
+        {
+          "display": "Requested Changes (RT)",
+          "id": "requested_changes_text",
+          "type": "text"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____deliverable__status0",
+          "type": "option.___deliverable__status0"
+        },
+        {
+          "display": "Subtotal",
+          "id": "subtotal_number",
+          "type": "number"
+        },
+        {
+          "display": "Total Cost (Including Fees)",
+          "id": "total_cost__including_fees__number",
+          "type": "number"
+        },
+        {
+          "display": "Total Cost Before Discount (Excluding Fees)",
+          "id": "total_cost_before_discount__excluding_fees__number",
+          "type": "number"
+        },
+        {
+          "display": "Total Cost Before Discount (Including Fees)",
+          "id": "total_cost_before_discount__including_fees__number",
+          "type": "number"
+        },
+        {
+          "display": "Total Cost (Excluding Fees)",
+          "id": "total_price_number",
+          "type": "number"
+        },
+        {
+          "display": "Upfront Percentage",
+          "id": "upfront_percentage_number",
+          "type": "number"
+        },
+        {
+          "display": "Use as template?",
+          "id": "use_as_template__boolean",
+          "type": "boolean"
+        }
+      ]
+    },
+    "📄project:assumptions": {
+      "display": "📄 Project: Assumptions",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Client Comapny",
+          "id": "client_comapny_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client User",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "content",
+          "id": "content_text",
+          "type": "text"
+        },
+        {
+          "display": "Expert Agency",
+          "id": "expert_agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Locked",
+          "id": "locked_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Package",
+          "id": "package_custom____packages",
+          "type": "custom.📄quickstart"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        }
+      ]
+    },
+    "📄project:eoi": {
+      "display": "📄 Project: EoI",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Client: Company",
+          "id": "client__company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client",
+          "id": "client_user",
+          "type": "user"
+        },
+        {
+          "display": "Conversation",
+          "id": "conversation_custom____conversation",
+          "type": "custom.💬conversation"
+        },
+        {
+          "display": "Decline Reason",
+          "id": "decline_reason_text",
+          "type": "text"
+        },
+        {
+          "display": "Expert: Agency",
+          "id": "expert__agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Expert",
+          "id": "expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Files",
+          "id": "files_list_custom____project__files",
+          "type": "list.custom.🗃️file"
+        },
+        {
+          "display": "Initiated by",
+          "id": "initiated_by_option____initiated_by",
+          "type": "option.___initiated_by"
+        },
+        {
+          "display": "Meetings",
+          "id": "meetings_list_custom____call",
+          "type": "list.custom.📞meeting"
+        },
+        {
+          "display": "Pitch Submitted at",
+          "id": "pitch_submitted_at_date",
+          "type": "date"
+        },
+        {
+          "display": "Pitch",
+          "id": "pitch_text",
+          "type": "text"
+        },
+        {
+          "display": "Proposal",
+          "id": "proposal_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "Request",
+          "id": "request_custom____project_request",
+          "type": "custom.📄project:request"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____status__eoi",
+          "type": "option.___status__eoi"
+        }
+      ]
+    },
+    "📄project:exclusions": {
+      "display": "📄 Project: Exclusions",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Client Comapny",
+          "id": "client_comapny_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client User",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "content",
+          "id": "content_text",
+          "type": "text"
+        },
+        {
+          "display": "Expert Agency",
+          "id": "expert_agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Locked",
+          "id": "locked_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Package",
+          "id": "package_custom____packages",
+          "type": "custom.📄quickstart"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        }
+      ]
+    },
+    "📄project:paymentsrequest": {
+      "display": "📄 Project: Payments Request",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Case",
+          "id": "case_custom____case",
+          "type": "custom.📂case"
+        },
+        {
+          "display": "Client Amount",
+          "id": "client_amount_number",
+          "type": "number"
+        },
+        {
+          "display": "Client Company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client User",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "Due date",
+          "id": "due_date_date",
+          "type": "date"
+        },
+        {
+          "display": "Escrow: Type",
+          "id": "escrow__type_option____escrow__type",
+          "type": "option.___escrow__type"
+        },
+        {
+          "display": "Expert Agency",
+          "id": "expert_agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Expert Amount",
+          "id": "expert_amount_number",
+          "type": "number"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "Request Type",
+          "id": "request_type_option____project__payment_request",
+          "type": "option.___project__payment_request"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____invoice__status0",
+          "type": "option.___invoice__status0"
+        }
+      ]
+    },
+    "📄project:request": {
+      "display": "📄 Project: Request",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "⚙️ EOI Experts",
+          "id": "___eoi_experts_list_custom____profile__expert",
+          "type": "list.custom.👤profile:expert"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Active Proposal Count",
+          "id": "active_proposal_count_number",
+          "type": "number"
+        },
+        {
+          "display": "Archive Note",
+          "id": "archive_note_text",
+          "type": "text"
+        },
+        {
+          "display": "Archived At",
+          "id": "archived_at_date",
+          "type": "date"
+        },
+        {
+          "display": "Archived By",
+          "id": "archived_by_text",
+          "type": "text"
+        },
+        {
+          "display": "Assigned Experts",
+          "id": "assigned_experts_list_custom____profile__expert",
+          "type": "list.custom.👤profile:expert"
+        },
+        {
+          "display": "Files (AI)",
+          "id": "attachments__eoi___ai__list_custom____project__files",
+          "type": "list.custom.🗃️file"
+        },
+        {
+          "display": "Files (Manual)",
+          "id": "attachments__eoi___manual__list_custom____project__files",
+          "type": "list.custom.🗃️file"
+        },
+        {
+          "display": "Files (Final)",
+          "id": "attachments__eoi__list_custom____project__files",
+          "type": "list.custom.🗃️file"
+        },
+        {
+          "display": "Client Company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client User",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "Description (Final)",
+          "id": "description__final__text",
+          "type": "text"
+        },
+        {
+          "display": "Description (Manual)",
+          "id": "description__manual__text",
+          "type": "text"
+        },
+        {
+          "display": "Description (AI)",
+          "id": "description_text",
+          "type": "text"
+        },
+        {
+          "display": "Discovery Call Insights",
+          "id": "discovery_call_insights_text",
+          "type": "text"
+        },
+        {
+          "display": "EoIs",
+          "id": "eois_list_custom____project_interest__temp_",
+          "type": "list.custom.📄project:eoi"
+        },
+        {
+          "display": "Final EOI",
+          "id": "final_eoi_custom____project_interest__temp_",
+          "type": "custom.📄project:eoi"
+        },
+        {
+          "display": "Final Project/Proposal",
+          "id": "final_project_proposal_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "Mode",
+          "id": "mode_option____status__project_request",
+          "type": "option.___status__project_request"
+        },
+        {
+          "display": "New Request Status",
+          "id": "new_request_status_option____status__case1",
+          "type": "option.___status__case1"
+        },
+        {
+          "display": "Package",
+          "id": "package_custom____packages",
+          "type": "custom.📄quickstart"
+        },
+        {
+          "display": "Participants (Internal)",
+          "id": "participants__internal__list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "Products (Final)",
+          "id": "products__final__list_option_subcategory_os_",
+          "type": "list.option.subcategory_os_"
+        },
+        {
+          "display": "Products (Manual)",
+          "id": "products__manual__list_option_subcategory_os_",
+          "type": "list.option.subcategory_os_"
+        },
+        {
+          "display": "Products (AI)",
+          "id": "products_list_option_subcategory_os_",
+          "type": "list.option.subcategory_os_"
+        },
+        {
+          "display": "Selected Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Project Tag (Final)",
+          "id": "project_stage__final__list_option____type_of_support",
+          "type": "list.option.___type_of_support"
+        },
+        {
+          "display": "Project Tag (Manual)",
+          "id": "project_stage__manual__list_option____type_of_support",
+          "type": "list.option.___type_of_support"
+        },
+        {
+          "display": "Project Tag (AI)",
+          "id": "project_stage_list_option____type_of_support",
+          "type": "list.option.___type_of_support"
+        },
+        {
+          "display": "Project Type (Final)",
+          "id": "project_type__final__list_option_type_of_help",
+          "type": "list.option.type_of_help"
+        },
+        {
+          "display": "Project Type (Manual)",
+          "id": "project_type__manual__list_option_type_of_help",
+          "type": "list.option.type_of_help"
+        },
+        {
+          "display": "Project Type (AI)",
+          "id": "project_type_list_option_type_of_help",
+          "type": "list.option.type_of_help"
+        },
+        {
+          "display": "Selected Case",
+          "id": "selected_case_custom____case",
+          "type": "custom.📂case"
+        },
+        {
+          "display": "Send Admin Email Notification",
+          "id": "send_admin_email_notification_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____status__case1",
+          "type": "option.___status__case1"
+        },
+        {
+          "display": "Submitted Date",
+          "id": "submitted_date_date",
+          "type": "date"
+        },
+        {
+          "display": "Title (Final)",
+          "id": "title__final__text",
+          "type": "text"
+        },
+        {
+          "display": "Title (Manual)",
+          "id": "title__manual__text",
+          "type": "text"
+        },
+        {
+          "display": "Title (AI)",
+          "id": "title_text",
+          "type": "text"
+        }
+      ]
+    },
+    "📄project:t&cs": {
+      "display": "📄 Project: T&Cs",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Client Signed (User)",
+          "id": "client_signed__user__user",
+          "type": "user"
+        },
+        {
+          "display": "Doc",
+          "id": "doc_option_______legal_doc",
+          "type": "option.______legal_doc"
+        },
+        {
+          "display": "Expert Signed (Profile Expert)",
+          "id": "signed_by__profile_expert__custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Expert Signed (User)",
+          "id": "signed_by_user",
+          "type": "user"
+        }
+      ]
+    },
+    "📄project:terms": {
+      "display": "📄 Project: Terms",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Client Comapny",
+          "id": "client_comapny_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client User",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "content",
+          "id": "content_text",
+          "type": "text"
+        },
+        {
+          "display": "Expert Agency",
+          "id": "expert_agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Locked",
+          "id": "locked_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        }
+      ]
+    },
+    "📄quickstart": {
+      "display": "📄 Quickstart",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Assumptions",
+          "id": "assumptions_list_custom____project__assumptions",
+          "type": "list.custom.📄project:assumptions"
+        },
+        {
+          "display": "Balo Aproved",
+          "id": "balo_aproved_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Deliverables",
+          "id": "deliverable_list_custom____deliverable",
+          "type": "list.custom.📦deliverable"
+        },
+        {
+          "display": "Estimated completion timeline",
+          "id": "estimated_completion_timeline_option____package__completion_timeline",
+          "type": "option.___package__completion_timeline"
+        },
+        {
+          "display": "Estimated finish week",
+          "id": "estimated_finish_week_number",
+          "type": "number"
+        },
+        {
+          "display": "Estimated start week",
+          "id": "estimated_start_week_number",
+          "type": "number"
+        },
+        {
+          "display": "Exclusions",
+          "id": "exclusions_list_custom____project__assumptions1",
+          "type": "list.custom.📄project:exclusions"
+        },
+        {
+          "display": "Hourly Rate (Excluding fees)",
+          "id": "hourly_rate__excluding_fees__number",
+          "type": "number"
+        },
+        {
+          "display": "Hourly Rate (Including fees)",
+          "id": "hourly_rate__including_fees__number",
+          "type": "number"
+        },
+        {
+          "display": "Quickstart description",
+          "id": "package_description_text",
+          "type": "text"
+        },
+        {
+          "display": "Quickstart subtitle",
+          "id": "package_subtitle_text",
+          "type": "text"
+        },
+        {
+          "display": "Quickstart title",
+          "id": "package_title_text",
+          "type": "text"
+        },
+        {
+          "display": "Payment structure",
+          "id": "payment_structure_option____quote__payment_structure",
+          "type": "option.___quote__payment_structure"
+        },
+        {
+          "display": "Pricing Model",
+          "id": "pricing_model_option____quote__price_model",
+          "type": "option.___quote__price_model"
+        },
+        {
+          "display": "Products",
+          "id": "products_list_option_subcategory_os_",
+          "type": "list.option.subcategory_os_"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____package__status",
+          "type": "option.___package__status"
+        },
+        {
+          "display": "Tags",
+          "id": "tags1_list_option____type_of_support",
+          "type": "list.option.___type_of_support"
+        },
+        {
+          "display": "Total Cost (Excluding Fees)",
+          "id": "total_cost__excluding_fees__number",
+          "type": "number"
+        },
+        {
+          "display": "Total Cost (Including Fees)",
+          "id": "total_cost__including_fees__number",
+          "type": "number"
+        },
+        {
+          "display": "Upfront %",
+          "id": "upfront___number",
+          "type": "number"
+        }
+      ]
+    },
+    "📈bqexport": {
+      "display": "📈 BQ Export",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "actual_duration",
+          "id": "actual_duration_number",
+          "type": "number"
+        },
+        {
+          "display": "company_id",
+          "id": "company_id_text",
+          "type": "text"
+        },
+        {
+          "display": "consultation_end_date",
+          "id": "consultation_end_date_text",
+          "type": "text"
+        },
+        {
+          "display": "consultation_id",
+          "id": "consultation_id_text",
+          "type": "text"
+        },
+        {
+          "display": "consultation_start_date",
+          "id": "consultation_start_date_text",
+          "type": "text"
+        },
+        {
+          "display": "consultation_status",
+          "id": "consultation_status_text",
+          "type": "text"
+        },
+        {
+          "display": "credits_promotional_code",
+          "id": "credits_promotional_code_text",
+          "type": "text"
+        },
+        {
+          "display": "credits_purchased_amount",
+          "id": "credits_purchased_amount_number",
+          "type": "number"
+        },
+        {
+          "display": "currency",
+          "id": "currency_text",
+          "type": "text"
+        },
+        {
+          "display": "event_date",
+          "id": "event_date1_text",
+          "type": "text"
+        },
+        {
+          "display": "event_dt_aus",
+          "id": "event_dt_aus_text",
+          "type": "text"
+        },
+        {
+          "display": "event_name",
+          "id": "event_name_text",
+          "type": "text"
+        },
+        {
+          "display": "event_timestamp",
+          "id": "event_timestamp_text",
+          "type": "text"
+        },
+        {
+          "display": "event_ts",
+          "id": "event_ts_text",
+          "type": "text"
+        },
+        {
+          "display": "expert_amount",
+          "id": "expert_amount_number",
+          "type": "number"
+        },
+        {
+          "display": "expert_id",
+          "id": "expert_id1_text",
+          "type": "text"
+        },
+        {
+          "display": "has_card_on_file",
+          "id": "has_card_on_file_number",
+          "type": "number"
+        },
+        {
+          "display": "has_first_booking",
+          "id": "has_first_booking_number",
+          "type": "number"
+        },
+        {
+          "display": "has_first_project",
+          "id": "has_first_project_number",
+          "type": "number"
+        },
+        {
+          "display": "has_first_project_request",
+          "id": "has_first_project_request_number",
+          "type": "number"
+        },
+        {
+          "display": "has_purchased_credits",
+          "id": "has_purchased_credits_number",
+          "type": "number"
+        },
+        {
+          "display": "payout_amount_num",
+          "id": "payout_amount_num_number",
+          "type": "number"
+        },
+        {
+          "display": "platform_fee_num",
+          "id": "platform_fee_num_number",
+          "type": "number"
+        },
+        {
+          "display": "posted_high_rating",
+          "id": "posted_high_rating_number",
+          "type": "number"
+        },
+        {
+          "display": "project_completion_ts",
+          "id": "project_completion_ts_text",
+          "type": "text"
+        },
+        {
+          "display": "project_hourly_rate_fees",
+          "id": "project_hourly_rate_fees_number",
+          "type": "number"
+        },
+        {
+          "display": "project_hourly_rate",
+          "id": "project_hourly_rate_number",
+          "type": "number"
+        },
+        {
+          "display": "project_id",
+          "id": "project_id_text",
+          "type": "text"
+        },
+        {
+          "display": "project_request_id",
+          "id": "project_request_id_text",
+          "type": "text"
+        },
+        {
+          "display": "project_request_status",
+          "id": "project_request_status_text",
+          "type": "text"
+        },
+        {
+          "display": "project_start_ts",
+          "id": "project_start_ts_text",
+          "type": "text"
+        },
+        {
+          "display": "project_status",
+          "id": "project_status_text",
+          "type": "text"
+        },
+        {
+          "display": "purchase_category",
+          "id": "purchase_category_text",
+          "type": "text"
+        },
+        {
+          "display": "rate_per_min",
+          "id": "rate_per_min_number",
+          "type": "number"
+        },
+        {
+          "display": "rating_num",
+          "id": "rating_num_number",
+          "type": "number"
+        },
+        {
+          "display": "scheduled_duration",
+          "id": "scheduled_duration_number",
+          "type": "number"
+        },
+        {
+          "display": "selected_expert_id",
+          "id": "selected_expert_id_text",
+          "type": "text"
+        },
+        {
+          "display": "signup_as",
+          "id": "signup_as1_text",
+          "type": "text"
+        },
+        {
+          "display": "source",
+          "id": "source_text",
+          "type": "text"
+        },
+        {
+          "display": "total_paid_amount",
+          "id": "total_paid_amount_number",
+          "type": "number"
+        },
+        {
+          "display": "user_id",
+          "id": "user_id1_text",
+          "type": "text"
+        },
+        {
+          "display": "user_pseudo_id",
+          "id": "user_pseudo_id_text",
+          "type": "text"
+        },
+        {
+          "display": "value_num",
+          "id": "value_num_number",
+          "type": "number"
+        }
+      ]
+    },
+    "📊devlog": {
+      "display": "📊 Dev Log",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Log name",
+          "id": "text_field_1_text",
+          "type": "text"
+        },
+        {
+          "display": "Text field 1",
+          "id": "text_field_2_text",
+          "type": "text"
+        },
+        {
+          "display": "Text field 3",
+          "id": "text_field_31_text",
+          "type": "text"
+        },
+        {
+          "display": "Text field 2",
+          "id": "text_field_3_text",
+          "type": "text"
+        },
+        {
+          "display": "Text field 4",
+          "id": "text_field_4_text",
+          "type": "text"
+        }
+      ]
+    },
+    "📋template": {
+      "display": "📋 Template",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "🔍 Keywords",
+          "id": "___keywords_text",
+          "type": "text"
+        },
+        {
+          "display": "📋 Project",
+          "id": "___project_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Description",
+          "id": "description_text",
+          "type": "text"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Title",
+          "id": "title_text",
+          "type": "text"
+        },
+        {
+          "display": "Type",
+          "id": "type_option____data_type",
+          "type": "option.___data_type"
+        }
+      ]
+    },
+    "📍address": {
+      "display": "📍 Address",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "City",
+          "id": "city_text",
+          "type": "text"
+        },
+        {
+          "display": "County",
+          "id": "county_text",
+          "type": "text"
+        },
+        {
+          "display": "Geolocation",
+          "id": "geolocation_geographic_address",
+          "type": "geographic_address"
+        },
+        {
+          "display": "Line 1",
+          "id": "line_1_text",
+          "type": "text"
+        },
+        {
+          "display": "Line 2",
+          "id": "line_2_text",
+          "type": "text"
+        },
+        {
+          "display": "State",
+          "id": "state_text",
+          "type": "text"
+        }
+      ]
+    },
+    "📍country": {
+      "display": "📍 Country",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Alpha-2 code",
+          "id": "alpha_2_code_text",
+          "type": "text"
+        },
+        {
+          "display": "Code",
+          "id": "code_text",
+          "type": "text"
+        },
+        {
+          "display": "Currency: Code",
+          "id": "currency__code_text",
+          "type": "text"
+        },
+        {
+          "display": "Currency: Name",
+          "id": "currency__name_text",
+          "type": "text"
+        },
+        {
+          "display": "Currency: Symbol",
+          "id": "currency__symbol_text",
+          "type": "text"
+        },
+        {
+          "display": "Emoji",
+          "id": "emoji_text",
+          "type": "text"
+        },
+        {
+          "display": "Experts count",
+          "id": "experts_count_number",
+          "type": "number"
+        },
+        {
+          "display": "iso3",
+          "id": "iso3_text",
+          "type": "text"
+        },
+        {
+          "display": "Keywords",
+          "id": "keyword_text",
+          "type": "text"
+        },
+        {
+          "display": "Name",
+          "id": "name_text",
+          "type": "text"
+        }
+      ]
+    },
+    "📍usstate/territory": {
+      "display": "📍 US State/Territory",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Abbreviation",
+          "id": "abbreviation_text",
+          "type": "text"
+        },
+        {
+          "display": "Name",
+          "id": "name_text",
+          "type": "text"
+        },
+        {
+          "display": "Type",
+          "id": "type_option____us_state_territory_type",
+          "type": "option.___us_state_territory_type"
+        }
+      ]
+    },
+    "📞consultation": {
+      "display": "📞 Consultation",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "🗑️⚙️ Client Join time",
+          "id": "___client_join_time_date",
+          "type": "date"
+        },
+        {
+          "display": "🗑️⚙️ Ended by Client at",
+          "id": "___ended_by_client_at_date",
+          "type": "date"
+        },
+        {
+          "display": "🗑️⚙️ Ended by Expert at",
+          "id": "___ended_by_expert_at_date",
+          "type": "date"
+        },
+        {
+          "display": "🆕 Meeting",
+          "id": "___meeting_custom____call",
+          "type": "custom.📞meeting"
+        },
+        {
+          "display": "🗑️⚙️ Participants Present",
+          "id": "___participants_present_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "☑️ Payout sent manually",
+          "id": "___payout_sent_manually_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "☑️ Remap Done?",
+          "id": "___remap_done__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Agency",
+          "id": "agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Amount: Owed (AUD)",
+          "id": "amount__owed__aud__number",
+          "type": "number"
+        },
+        {
+          "display": "Amount",
+          "id": "amount_number",
+          "type": "number"
+        },
+        {
+          "display": "🆕 Billing Mode",
+          "id": "billing_mode_option____billing_mode",
+          "type": "option.___billing_mode"
+        },
+        {
+          "display": "Cancellation Allowed",
+          "id": "cancellation_allowed_date",
+          "type": "date"
+        },
+        {
+          "display": "Cancellation Reason",
+          "id": "cancellation_reason_text",
+          "type": "text"
+        },
+        {
+          "display": "Cancelled by",
+          "id": "cancelled_by_user",
+          "type": "user"
+        },
+        {
+          "display": "Case",
+          "id": "case_custom____case",
+          "type": "custom.📂case"
+        },
+        {
+          "display": "Client user",
+          "id": "client_user",
+          "type": "user"
+        },
+        {
+          "display": "Client company",
+          "id": "company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Consultation Date/Time",
+          "id": "consultation_date_time_date",
+          "type": "date"
+        },
+        {
+          "display": "Cost estimated",
+          "id": "cost_estimated_number",
+          "type": "number"
+        },
+        {
+          "display": "Cost Incurred Excluding GST",
+          "id": "cost_excluding_gst1_number",
+          "type": "number"
+        },
+        {
+          "display": "Cost Incurred Final",
+          "id": "cost_incurred_number",
+          "type": "number"
+        },
+        {
+          "display": "Date: End (Actual)",
+          "id": "date__end__actual__date",
+          "type": "date"
+        },
+        {
+          "display": "🗑️ Date: End (Booked)",
+          "id": "date__end_date",
+          "type": "date"
+        },
+        {
+          "display": "🗑️ Date: Start (Booked)",
+          "id": "date__start_date",
+          "type": "date"
+        },
+        {
+          "display": "🗑️🕐📹 Event",
+          "id": "event_custom______consultation_event",
+          "type": "custom.🗑️🕐📹consultationevent"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "🗑️⚙️ Expert Join time",
+          "id": "expert_join_time_date",
+          "type": "date"
+        },
+        {
+          "display": "Expert Rate",
+          "id": "expert_rate_number",
+          "type": "number"
+        },
+        {
+          "display": "GST Charged",
+          "id": "gst_charged_number",
+          "type": "number"
+        },
+        {
+          "display": "🗑️ Guests (Internal)",
+          "id": "guests_list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "Link Amount: Owed",
+          "id": "link_amount__owed_text",
+          "type": "text"
+        },
+        {
+          "display": "Migrated?",
+          "id": "migrated__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Overage Invoice ID",
+          "id": "overage_invoice_id_text",
+          "type": "text"
+        },
+        {
+          "display": "🗑️ Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "🗑️ Selected Duration",
+          "id": "selected_duration_option____call_duration",
+          "type": "option.___call_duration"
+        },
+        {
+          "display": "Status: Payout ",
+          "id": "status__payout_option____consultation__payout_status",
+          "type": "option.___consultation__payout_status"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____status__case0",
+          "type": "option.___status__case0"
+        },
+        {
+          "display": "🗑️ test",
+          "id": "test_list_custom____guest_invite",
+          "type": "list.custom.🗑️📞guest(external)"
+        },
+        {
+          "display": "🗑️ Total mins",
+          "id": "total_mins_number",
+          "type": "number"
+        }
+      ]
+    },
+    "📞consultationlog": {
+      "display": "📞 Consultation Log",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Consultation",
+          "id": "consultation_custom____consultation",
+          "type": "custom.📞consultation"
+        },
+        {
+          "display": "Meeting",
+          "id": "meeting_custom____call",
+          "type": "custom.📞meeting"
+        },
+        {
+          "display": "event",
+          "id": "text1_text",
+          "type": "text"
+        },
+        {
+          "display": "text",
+          "id": "text_text",
+          "type": "text"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        }
+      ]
+    },
+    "📞guestverificationsession": {
+      "display": "📞 Guest Verification Session",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Email",
+          "id": "email_text",
+          "type": "text"
+        },
+        {
+          "display": "Meeting Participant",
+          "id": "meeting_participant_custom____meeting_participants",
+          "type": "custom.📞meetingparticipants"
+        },
+        {
+          "display": "Name",
+          "id": "name_text",
+          "type": "text"
+        },
+        {
+          "display": "Verification Pending",
+          "id": "verification_pending_boolean",
+          "type": "boolean"
+        }
+      ]
+    },
+    "📞meeting": {
+      "display": "📞 Meeting",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "🆕 CF Calendar for Event",
+          "id": "___cf_calendar_for_event_custom____cf_calendars",
+          "type": "custom.🕐cfcalendar"
+        },
+        {
+          "display": "🆕 Project Meeting",
+          "id": "___project_meeting_custom____project_meeting",
+          "type": "custom.🆕📞projectmeeting"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Actual Duration",
+          "id": "actual_duration_number",
+          "type": "number"
+        },
+        {
+          "display": "Agency",
+          "id": "agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "🆕 Billing Mode",
+          "id": "billing_mode_option____billing_mode",
+          "type": "option.___billing_mode"
+        },
+        {
+          "display": "Cancellation Allowed",
+          "id": "cancellation_allowed_date",
+          "type": "date"
+        },
+        {
+          "display": "Cancellation Reason",
+          "id": "cancellation_reason_text",
+          "type": "text"
+        },
+        {
+          "display": "Cancelled By",
+          "id": "cancelled_by_user",
+          "type": "user"
+        },
+        {
+          "display": "CF Event ID",
+          "id": "cf_event_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Client Company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "🆕 Consultation",
+          "id": "consultation_custom____consultation",
+          "type": "custom.📞consultation"
+        },
+        {
+          "display": "Daily.co ID",
+          "id": "daily_co_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Daily.co Meeting URL",
+          "id": "daily_co_meeting_url_text",
+          "type": "text"
+        },
+        {
+          "display": "Daily.co Room Name",
+          "id": "daily_co_room_name_text",
+          "type": "text"
+        },
+        {
+          "display": "Date: End (Actual)",
+          "id": "date__end__actual__date",
+          "type": "date"
+        },
+        {
+          "display": "Date: End (Booked)",
+          "id": "date__end__booked__date",
+          "type": "date"
+        },
+        {
+          "display": "Date: Pre-Join",
+          "id": "date__pre_join_date",
+          "type": "date"
+        },
+        {
+          "display": "Date: Start (Booked)",
+          "id": "date__start__booked__date",
+          "type": "date"
+        },
+        {
+          "display": "Ended by Invitor",
+          "id": "ended_by_invitor_date",
+          "type": "date"
+        },
+        {
+          "display": "Ended by Organizer",
+          "id": "ended_by_organizer_date",
+          "type": "date"
+        },
+        {
+          "display": "🗑️ EoI",
+          "id": "eoi_custom____project_interest__temp_",
+          "type": "custom.📄project:eoi"
+        },
+        {
+          "display": "Invitor Join time",
+          "id": "invitor_join_time_date",
+          "type": "date"
+        },
+        {
+          "display": "Invitor",
+          "id": "invitor_user",
+          "type": "user"
+        },
+        {
+          "display": "Meeting Title",
+          "id": "meeting_title_text",
+          "type": "text"
+        },
+        {
+          "display": "Organiser Join time",
+          "id": "organiser_join_time_date",
+          "type": "date"
+        },
+        {
+          "display": "Organiser",
+          "id": "organiser_user",
+          "type": "user"
+        },
+        {
+          "display": "Participants (Users)",
+          "id": "participants__users__list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "Participants",
+          "id": "participants_list_custom____meeting_participants",
+          "type": "list.custom.📞meetingparticipants"
+        },
+        {
+          "display": "Profile Expert",
+          "id": "profile_expert__custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "🗑️ Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "🗑️ Project Request",
+          "id": "project_request_custom____project_request",
+          "type": "custom.📄project:request"
+        },
+        {
+          "display": "Scheduled Duration",
+          "id": "scheduled_duration_number",
+          "type": "number"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____status__case0",
+          "type": "option.___status__case0"
+        },
+        {
+          "display": "Summary Present [Temp]",
+          "id": "summary_present__temp__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Type",
+          "id": "type_option____call_type",
+          "type": "option.___call_type"
+        }
+      ]
+    },
+    "📞meetingparticipants": {
+      "display": "📞 Meeting Participants",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "⚙️ Client Join Time",
+          "id": "___client_join_time_date",
+          "type": "date"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Agency",
+          "id": "agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Approval Status",
+          "id": "approval_status_option____meeting_participant_status",
+          "type": "option.___meeting_participant_status"
+        },
+        {
+          "display": "Client Company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Daily Token",
+          "id": "daily_token_text",
+          "type": "text"
+        },
+        {
+          "display": "Email (Before Verification)",
+          "id": "email__before_verification__text",
+          "type": "text"
+        },
+        {
+          "display": "🗑️ Email (If guest)",
+          "id": "email__if_guest__text",
+          "type": "text"
+        },
+        {
+          "display": "🗑️ Guest Record (If guest)",
+          "id": "guest_record__if_guest__custom____guest_invite",
+          "type": "custom.🗑️📞guest(external)"
+        },
+        {
+          "display": "Invitor",
+          "id": "invitor_user",
+          "type": "user"
+        },
+        {
+          "display": "Meeting",
+          "id": "meeting_custom____call",
+          "type": "custom.📞meeting"
+        },
+        {
+          "display": "Organiser",
+          "id": "organiser_user",
+          "type": "user"
+        },
+        {
+          "display": "Other Participants (Users)",
+          "id": "other_participants_list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "OTP Verification done?",
+          "id": "otp_verification_done__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Type",
+          "id": "type_option____call_type0",
+          "type": "option.___call_type0"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        }
+      ]
+    },
+    "📥application": {
+      "display": "📥 Application",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Agency",
+          "id": "agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Expert",
+          "id": "expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "LinkedIn URL",
+          "id": "linkedin_url_text",
+          "type": "text"
+        },
+        {
+          "display": "Phone",
+          "id": "phone_text",
+          "type": "text"
+        },
+        {
+          "display": "Products",
+          "id": "products_list_option_subcategory_os_",
+          "type": "list.option.subcategory_os_"
+        },
+        {
+          "display": "Resume",
+          "id": "resume_file",
+          "type": "file"
+        },
+        {
+          "display": "Salesforce years of experience",
+          "id": "salesforce_years_of_experience_number",
+          "type": "number"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____application__status",
+          "type": "option.___application__status"
+        }
+      ]
+    },
+    "📦deliverable": {
+      "display": "📦 Deliverable",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Expert Agency",
+          "id": "agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Client Company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client User",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "Description",
+          "id": "description_text",
+          "type": "text"
+        },
+        {
+          "display": "Estimated Completion date",
+          "id": "estimated_completion_date_date",
+          "type": "date"
+        },
+        {
+          "display": "Hours",
+          "id": "hours_number",
+          "type": "number"
+        },
+        {
+          "display": "Order",
+          "id": "order_number",
+          "type": "number"
+        },
+        {
+          "display": "Package",
+          "id": "package_custom____packages",
+          "type": "custom.📄quickstart"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "Status",
+          "id": "status_option____deliverable__status",
+          "type": "option.___deliverable__status"
+        },
+        {
+          "display": "Title",
+          "id": "title_text",
+          "type": "text"
+        },
+        {
+          "display": "Type",
+          "id": "type_option____deliverable__type",
+          "type": "option.___deliverable__type"
+        }
+      ]
+    },
+    "🔒admincoupon": {
+      "display": "🔒 Admin Coupon",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Featured",
+          "id": "active_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Amount",
+          "id": "amount_number",
+          "type": "number"
+        },
+        {
+          "display": "Promotion Code",
+          "id": "promotion_code_text",
+          "type": "text"
+        },
+        {
+          "display": "Stripe Coupon ID",
+          "id": "stripe_coupon_id_text",
+          "type": "text"
+        }
+      ]
+    },
+    "🔤user'slanguage": {
+      "display": "🔤 User's Language",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Language",
+          "id": "language_option____language",
+          "type": "option.___language"
+        },
+        {
+          "display": "Proficiency",
+          "id": "proficiency_option____language_proficiency",
+          "type": "option.___language_proficiency"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        }
+      ]
+    },
+    "🕐cfaccount": {
+      "display": "🕐 CF Account",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "⚙️ Deleting?",
+          "id": "___deleting__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "⚙️ Sync Trying Count",
+          "id": "___sync_trying_count_number",
+          "type": "number"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Calendar IDs",
+          "id": "calendar_ids_list_text",
+          "type": "list.text"
+        },
+        {
+          "display": "Calendar Provider",
+          "id": "calendar_provider_option____integration",
+          "type": "option.___integration"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Profile ID",
+          "id": "profile_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Profile name (email)",
+          "id": "profile_name__email__text",
+          "type": "text"
+        },
+        {
+          "display": "sync_pending",
+          "id": "sync_pending_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        }
+      ]
+    },
+    "🕐cfauthorizationlog": {
+      "display": "🕐 CF Authorization Log",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "code",
+          "id": "code_text",
+          "type": "text"
+        },
+        {
+          "display": "Connected",
+          "id": "connected_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Provider",
+          "id": "provider_option____integration",
+          "type": "option.___integration"
+        },
+        {
+          "display": "scope",
+          "id": "scope_list_text",
+          "type": "list.text"
+        },
+        {
+          "display": "state",
+          "id": "state_text",
+          "type": "text"
+        },
+        {
+          "display": "URL",
+          "id": "url_text",
+          "type": "text"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        }
+      ]
+    },
+    "🕐cfavailabilityrule": {
+      "display": "🕐 CF Availability Rule",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "day of the week",
+          "id": "day_of_the_week_option____days_of_the_week",
+          "type": "option.___days_of_the_week"
+        },
+        {
+          "display": "enabled",
+          "id": "enabled_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "ID",
+          "id": "id_text",
+          "type": "text"
+        },
+        {
+          "display": "order",
+          "id": "order_number",
+          "type": "number"
+        },
+        {
+          "display": "Slots",
+          "id": "slot_list_custom____cf_availability_rule_slot",
+          "type": "list.custom.🕐cfavailabilityruleslot"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        }
+      ]
+    },
+    "🕐cfavailabilityruleslot": {
+      "display": "🕐 CF Availability Rule Slot",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "deleting",
+          "id": "deleting_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "End Time",
+          "id": "end_time_option____time",
+          "type": "option.___time"
+        },
+        {
+          "display": "Period",
+          "id": "period1_custom____cf_availability_period",
+          "type": "custom.🕐cfoverride/availabilityperiod"
+        },
+        {
+          "display": "Rule/Day",
+          "id": "rule_day_custom____cf_availability_rules",
+          "type": "custom.🕐cfavailabilityrule"
+        },
+        {
+          "display": "Start Time",
+          "id": "start_time_option____time",
+          "type": "option.___time"
+        }
+      ]
+    },
+    "🕐cfcalendar": {
+      "display": "🕐 CF Calendar",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "⚙️ Deleting?",
+          "id": "___deleting__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Calendar ID",
+          "id": "calendar_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Calendar name",
+          "id": "calendar_name_text",
+          "type": "text"
+        },
+        {
+          "display": "Check for conflict",
+          "id": "check_for_conflict_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Permission level",
+          "id": "permission_level_text",
+          "type": "text"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Read-only",
+          "id": "read_only_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Balo Default Calendar",
+          "id": "selected_default_calendar_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        },
+        {
+          "display": "Users' Primary Calendar?",
+          "id": "users__primary_calendar__boolean",
+          "type": "boolean"
+        }
+      ]
+    },
+    "🕐cfoverride/availabilityperiod": {
+      "display": "🕐 CF Override/Availability Period",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Date",
+          "id": "date_date",
+          "type": "date"
+        },
+        {
+          "display": "deleting?",
+          "id": "deleting__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "ID",
+          "id": "id_text",
+          "type": "text"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Slots",
+          "id": "slots_list_custom____cf_availability_rule_slot",
+          "type": "list.custom.🕐cfavailabilityruleslot"
+        },
+        {
+          "display": "Unavailable",
+          "id": "unavailable_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        }
+      ]
+    },
+    "🗃️callsresource": {
+      "display": "🗃️ Calls Resource",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "🕐📹 Event",
+          "id": "_____event_custom______consultation_event",
+          "type": "custom.🗑️🕐📹consultationevent"
+        },
+        {
+          "display": "⚙️ Summary Total Tokens",
+          "id": "___summary_total_tokens_number",
+          "type": "number"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Agency",
+          "id": "agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "ai-summary",
+          "id": "ai_summary_text",
+          "type": "text"
+        },
+        {
+          "display": "Client User",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "Company",
+          "id": "company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Consultation",
+          "id": "consultation_custom____consultation",
+          "type": "custom.📞consultation"
+        },
+        {
+          "display": "file ID (Daily.co)",
+          "id": "file_id_text",
+          "type": "text"
+        },
+        {
+          "display": "File name",
+          "id": "file_name_text",
+          "type": "text"
+        },
+        {
+          "display": "Meeting",
+          "id": "meeting_custom____call",
+          "type": "custom.📞meeting"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "file",
+          "id": "recording_file",
+          "type": "file"
+        },
+        {
+          "display": "Remapped",
+          "id": "remapped_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "transcription-text",
+          "id": "transcription_text_text",
+          "type": "text"
+        },
+        {
+          "display": "Type",
+          "id": "type_option_____consultation_resource",
+          "type": "option.____consultation_resource"
+        }
+      ]
+    },
+    "🗃️file": {
+      "display": "🗃️ File",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Allowed: Users",
+          "id": "allowed__user_list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "Allowed: Client Company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Uploaded By",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "Allowed: Agency",
+          "id": "expert_agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "File",
+          "id": "file_file",
+          "type": "file"
+        },
+        {
+          "display": "Module",
+          "id": "module_option_____file_upload_screen",
+          "type": "option.____file_upload_screen"
+        },
+        {
+          "display": "openAI ID",
+          "id": "openai_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Private",
+          "id": "private_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Project",
+          "id": "project_custom____quote",
+          "type": "custom.📄project"
+        },
+        {
+          "display": "Project Request",
+          "id": "request_custom____project_request",
+          "type": "custom.📄project:request"
+        }
+      ]
+    },
+    "🗑️📞guest(external)": {
+      "display": "🗑️ 📞 Guest (External)",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "⚙️ Client Join time",
+          "id": "___client_join_time_date",
+          "type": "date"
+        },
+        {
+          "display": "☑️ Remap Done?",
+          "id": "___remap_done__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Client Company",
+          "id": "client_company_custom____profile__company",
+          "type": "custom.👥profile:clientcompany"
+        },
+        {
+          "display": "Client User",
+          "id": "client_user_user",
+          "type": "user"
+        },
+        {
+          "display": "Consultation Agency",
+          "id": "consultation_agency_custom____profile__agency",
+          "type": "custom.👥profile:agency"
+        },
+        {
+          "display": "Consultation",
+          "id": "consultation_custom____consultation",
+          "type": "custom.📞consultation"
+        },
+        {
+          "display": "Consultation End (Actual)",
+          "id": "consultation_end__actual__date",
+          "type": "date"
+        },
+        {
+          "display": "Consultation Expert",
+          "id": "consultation_expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Consultation title",
+          "id": "consultation_title_text",
+          "type": "text"
+        },
+        {
+          "display": "Guest email",
+          "id": "guest_email_text",
+          "type": "text"
+        },
+        {
+          "display": "Invitee",
+          "id": "invitee_user",
+          "type": "user"
+        },
+        {
+          "display": "Join time",
+          "id": "join_time_date",
+          "type": "date"
+        },
+        {
+          "display": "Meeting",
+          "id": "meeting_custom____call",
+          "type": "custom.📞meeting"
+        },
+        {
+          "display": "Participant",
+          "id": "participant_custom____meeting_participants",
+          "type": "custom.📞meetingparticipants"
+        }
+      ]
+    },
+    "🗑️📹dailytoken": {
+      "display": "🗑️📹 Daily Token",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "Email (External)",
+          "id": "email__external__text",
+          "type": "text"
+        },
+        {
+          "display": "Event",
+          "id": "event_custom______consultation_event",
+          "type": "custom.🗑️🕐📹consultationevent"
+        },
+        {
+          "display": "Owner",
+          "id": "owner_boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Token",
+          "id": "token_text",
+          "type": "text"
+        },
+        {
+          "display": "User",
+          "id": "user_user",
+          "type": "user"
+        }
+      ]
+    },
+    "🗑️🕐📹consultationevent": {
+      "display": "🗑️🕐📹 Consultation Event",
+      "fields": [
+        {
+          "display": "Created By",
+          "id": "Created By",
+          "type": "user"
+        },
+        {
+          "display": "Created Date",
+          "id": "Created Date",
+          "type": "date"
+        },
+        {
+          "display": "Modified Date",
+          "id": "Modified Date",
+          "type": "date"
+        },
+        {
+          "display": "Slug",
+          "id": "Slug",
+          "type": "text"
+        },
+        {
+          "display": "☑️ Remap Done?",
+          "id": "___remap_done__boolean",
+          "type": "boolean"
+        },
+        {
+          "display": "unique ID",
+          "id": "_id",
+          "type": "text"
+        },
+        {
+          "display": "CF Calendar (Expert)",
+          "id": "cf_calendar__expert__custom____cf_calendars",
+          "type": "custom.🕐cfcalendar"
+        },
+        {
+          "display": "CF Event ID",
+          "id": "cf_event_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Client",
+          "id": "client_user",
+          "type": "user"
+        },
+        {
+          "display": "Consultation",
+          "id": "consultation_custom____consultation",
+          "type": "custom.📞consultation"
+        },
+        {
+          "display": "Daily.co ID",
+          "id": "daily_co_id_text",
+          "type": "text"
+        },
+        {
+          "display": "Daily.co Room Name",
+          "id": "daily_co_room_name_text",
+          "type": "text"
+        },
+        {
+          "display": "Daily.co URL",
+          "id": "daily_co_url_text",
+          "type": "text"
+        },
+        {
+          "display": "Guests (Internal)",
+          "id": "guests__internal__list_user",
+          "type": "list.user"
+        },
+        {
+          "display": "Daily.co Meeting Tokens",
+          "id": "meeting_tokens_list_custom____meeting_token",
+          "type": "list.custom.🗑️📹dailytoken"
+        },
+        {
+          "display": "Profile: Expert",
+          "id": "profile__expert_custom____profile__expert",
+          "type": "custom.👤profile:expert"
+        },
+        {
+          "display": "Recording link",
+          "id": "recording_link_text",
+          "type": "text"
+        }
+      ]
+    }
+  }
+}
