@@ -13,6 +13,7 @@ export default defineConfig({
       'apps/web/vitest.node.config.ts',
       'apps/api',
       'packages/analytics',
+      'packages/bubble-migration',
       'packages/db',
       'packages/shared',
     ],
