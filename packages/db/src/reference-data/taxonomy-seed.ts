@@ -67,6 +67,50 @@ export async function seedTaxonomyForVertical(
   }
 }
 
+/**
+ * Seed project-type tag groups → tags for ONE vertical (BAL-259). Mirrors
+ * `seedTaxonomyForVertical`: insert groups, fetch ids by slug, insert tags with
+ * the group id. Tag slugs via `slugify()`; sortOrder from array index.
+ * Idempotent (onConflictDoNothing on the composite (vertical_id, slug) uniques).
+ */
+export async function seedProjectTagsForVertical(
+  db: Database,
+  verticalId: string,
+  groups: Array<[string, string, string[]]>
+): Promise<void> {
+  if (groups.length === 0) return;
+
+  // Tag groups.
+  await db
+    .insert(schema.projectTagGroups)
+    .values(groups.map(([name, slug], i) => ({ name, slug, verticalId, sortOrder: i })))
+    .onConflictDoNothing();
+
+  const groupRows = await db
+    .select()
+    .from(schema.projectTagGroups)
+    .where(eq(schema.projectTagGroups.verticalId, verticalId));
+  const groupMap = Object.fromEntries(groupRows.map((g) => [g.slug, g.id]));
+
+  // Tags. `groupId` is NOT NULL, so resolve-or-throw on the slug map.
+  const tagValues = groups.flatMap(([, groupSlug, names]) => {
+    const groupId = groupMap[groupSlug];
+    if (groupId === undefined) {
+      throw new Error(`Project tag group not found for slug "${groupSlug}"`);
+    }
+    return names.map((name, i) => ({
+      name,
+      slug: slugify(name),
+      verticalId,
+      groupId,
+      sortOrder: i,
+    }));
+  });
+  if (tagValues.length > 0) {
+    await db.insert(schema.projectTags).values(tagValues).onConflictDoNothing();
+  }
+}
+
 /** One `product_aliases` row of a seed constant, before its product id is resolved. */
 export interface ProductAliasSeedRow {
   readonly slug: string;

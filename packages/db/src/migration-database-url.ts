@@ -64,6 +64,12 @@ const DRIZZLE_KIT_COMMANDS: ReadonlySet<string> = new Set([
 // No `[::1]`: drizzle-kit's postgres-js driver can't connect to a bracketed IPv6 host.
 const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1']);
 
+// A seed target may also be IPv6 loopback (postgres-js, unlike drizzle-kit, parses a bracketed host).
+const LOCAL_SEED_HOSTS: ReadonlySet<string> = new Set([...LOCAL_HOSTS, '[::1]']);
+
+// The authority of a connection string: everything between `scheme://` and the path, query or hash.
+const URL_AUTHORITY = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i;
+
 // A line assigning MIGRATION_DATABASE_URL in dotenv syntax, optionally `export`-prefixed.
 const DOTENV_MIGRATION_URL_LINE = /^[ \t]*(?:export[ \t]+)?MIGRATION_DATABASE_URL[ \t]*=/m;
 
@@ -93,6 +99,24 @@ export function resolveMigrationDatabaseUrl(
 /** Whether dotenv text assigns `MIGRATION_DATABASE_URL`. */
 export function dotEnvDefinesMigrationUrl(dotEnvText: string): boolean {
   return DOTENV_MIGRATION_URL_LINE.test(dotEnvText);
+}
+
+/**
+ * Whether a connection string targets this machine (`localhost`, `127.0.0.1` or `[::1]`).
+ * Unparseable input is `false`, and the parser's error is dropped: it carries the input, password
+ * included. An authority with a `,` or a second `@` is also `false`: postgres-js splits on the
+ * first `@` and on commas (multi-host), so it can connect to a host `URL` doesn't report.
+ */
+export function isLocalDatabaseUrl(url: string): boolean {
+  const authority = URL_AUTHORITY.exec(url.trim())?.[1];
+  if (authority === undefined || authority.includes(',') || authority.split('@').length > 2) {
+    return false;
+  }
+  try {
+    return LOCAL_SEED_HOSTS.has(new URL(url.trim()).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
 }
 
 function checkMigrationUrl(
