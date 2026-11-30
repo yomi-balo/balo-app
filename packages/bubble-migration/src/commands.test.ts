@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fetchMeta } from './client';
 import { runCommand, type CommandDeps } from './commands';
+import { ExtractError, type LandingStore } from './contract';
 import { SNAPSHOT_PATH, readSnapshot, serializeMeta, type BubbleMeta } from './meta';
+import { createFakeBubble, makeRows } from './test/fixtures/fake-bubble';
+import { createMemoryStore } from './test/fixtures/memory-store';
 
 interface Harness {
   deps: CommandDeps;
@@ -23,6 +26,15 @@ function harness(over: Partial<CommandDeps> = {}): Harness {
     readLive: () => readSnapshot(),
     out: (s) => out.push(s),
     err: (s) => err.push(s),
+    env: () => undefined,
+    openLandingStore: () => {
+      throw new Error('openLandingStore must not be called');
+    },
+    fetchImpl: async () => new Response('', { status: 404 }),
+    sleep: async () => undefined,
+    now: () => new Date('2030-01-01T00:00:00.000Z'),
+    newRunId: () => '11111111-1111-4111-8111-111111111111',
+    snapshotHash: async () => 'hash-1',
     ...over,
   };
   return { deps, out, err, written };
@@ -108,5 +120,242 @@ describe('runCommand', () => {
     const h = harness({ fetchMeta: () => fetchMeta({ fetchImpl: html }) });
     expect(await runCommand(['snapshot'], h.deps)).toBe(1);
     expect(h.err.join('')).toBe('Bubble meta response was not valid JSON\n');
+  });
+});
+
+const RUN_ID = '11111111-1111-4111-8111-111111111111';
+const LANDING_URL = 'postgres://landing:pw@landing.example.com:5432/landing';
+const APP_URL = 'postgres://app:pw@app.example.com:5432/app';
+
+function extractEnv(over: Record<string, string | undefined> = {}): CommandDeps['env'] {
+  const values: Record<string, string | undefined> = {
+    BUBBLE_API_TOKEN: 'tok',
+    MIGRATION_LANDING_DATABASE_URL: LANDING_URL,
+    DATABASE_URL: APP_URL,
+    ...over,
+  };
+  return (name) => values[name];
+}
+
+describe('runCommand extract', () => {
+  it('extracts into the landing store and exits 0, printing the generated run id', async () => {
+    const store = createMemoryStore();
+    const fake = createFakeBubble({ user: { rows: makeRows(3) } });
+    const opened: string[] = [];
+    const closed = vi.spyOn(store, 'close');
+    const h = harness({
+      env: extractEnv(),
+      fetchImpl: fake.fetchImpl,
+      openLandingStore: (url) => {
+        opened.push(url);
+        return store;
+      },
+    });
+    expect(await runCommand(['extract'], h.deps)).toBe(0);
+    expect(opened).toEqual([LANDING_URL]);
+    expect(closed).toHaveBeenCalledOnce();
+    expect(h.out.join('')).toContain(`run id ${RUN_ID}`);
+    expect(store.runs.get(RUN_ID)?.status).toBe('complete');
+    expect(await store.countRecords(RUN_ID, 'user')).toBe(3);
+  });
+
+  it('uses --run when it is a UUID', async () => {
+    const store = createMemoryStore();
+    const other = '22222222-2222-4222-8222-222222222222';
+    const h = harness({
+      env: extractEnv(),
+      fetchImpl: createFakeBubble({}).fetchImpl,
+      openLandingStore: () => store,
+    });
+    expect(await runCommand(['extract', `--run=${other}`], h.deps)).toBe(0);
+    expect(store.runs.has(other)).toBe(true);
+    expect(h.out.join('')).not.toContain('run id');
+  });
+
+  it('exits 1 when a type fails', async () => {
+    const store = createMemoryStore();
+    const fake = createFakeBubble({ user: { rows: [], status: 500 } });
+    const h = harness({
+      env: extractEnv(),
+      fetchImpl: fake.fetchImpl,
+      openLandingStore: () => store,
+    });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    expect(store.runs.get(RUN_ID)?.status).toBe('failed');
+  });
+
+  it('prints usage and exits 2 for a --run that is not a UUID, before touching anything', async () => {
+    const h = harness({ env: extractEnv() });
+    expect(await runCommand(['extract', '--run=not-a-uuid'], h.deps)).toBe(2);
+    expect(h.err.join('')).toContain('Usage');
+  });
+
+  it('requires BUBBLE_API_TOKEN', async () => {
+    const h = harness({ env: extractEnv({ BUBBLE_API_TOKEN: undefined }) });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    expect(h.err.join('')).toBe('BUBBLE_API_TOKEN is required\n');
+  });
+
+  it('refuses a landing URL equal to DATABASE_URL without echoing it', async () => {
+    const h = harness({ env: extractEnv({ MIGRATION_LANDING_DATABASE_URL: APP_URL }) });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    expect(h.err.join('')).toContain('MIGRATION_LANDING_DATABASE_URL must not point at');
+    expect(h.err.join('')).not.toContain('app.example.com');
+  });
+
+  it('aborts on drift with the report on err and never opens the landing store', async () => {
+    const live = structuredClone(await readSnapshot());
+    const field = live.types['👤profile:expert']?.fields[0];
+    if (field === undefined) throw new Error('no field');
+    field.id = `${field.id}_renamed`;
+    const openLandingStore = vi.fn<CommandDeps['openLandingStore']>();
+    const h = harness({ env: extractEnv(), fetchMeta: async () => live, openLandingStore });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    expect(h.err.join('')).toContain('1 drift');
+    expect(openLandingStore).not.toHaveBeenCalled();
+  });
+
+  it('refuses to extract when live meta does not report caption-keyed rows, before opening the store', async () => {
+    const live = structuredClone(await readSnapshot());
+    live.app_data = { ...live.app_data, use_captions_for_get: false };
+    const openLandingStore = vi.fn<CommandDeps['openLandingStore']>();
+    const h = harness({ env: extractEnv(), fetchMeta: async () => live, openLandingStore });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    expect(h.err.join('')).toContain('use_captions_for_get is not true');
+    expect(openLandingStore).not.toHaveBeenCalled();
+  });
+
+  it('refuses to extract when the flag is missing from live meta', async () => {
+    const live = structuredClone(await readSnapshot());
+    delete live.app_data.use_captions_for_get;
+    const openLandingStore = vi.fn<CommandDeps['openLandingStore']>();
+    const h = harness({ env: extractEnv(), fetchMeta: async () => live, openLandingStore });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    expect(openLandingStore).not.toHaveBeenCalled();
+  });
+
+  it('aborts on a field added since the snapshot, naming type and count only', async () => {
+    const live = structuredClone(await readSnapshot());
+    const type = live.types['👤profile:expert'];
+    if (type === undefined) throw new Error('no type');
+    type.fields.push({ id: 'SENTINEL_NEW_FIELD', display: 'SENTINEL_CAPTION', type: 'text' });
+    const openLandingStore = vi.fn<CommandDeps['openLandingStore']>();
+    const h = harness({ env: extractEnv(), fetchMeta: async () => live, openLandingStore });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    const err = h.err.join('');
+    expect(err).toContain('👤profile:expert (1)');
+    expect(err).toContain('re-run snapshot and review redaction');
+    expect(err).not.toContain('SENTINEL');
+    expect(openLandingStore).not.toHaveBeenCalled();
+  });
+
+  it('check-drift still only warns about an added field', async () => {
+    const live = structuredClone(await readSnapshot());
+    live.types['👤profile:expert']?.fields.push({ id: 'new_field', display: 'New', type: 'text' });
+    const h = harness({ readLive: async () => live });
+    expect(await runCommand(['check-drift', '--live=x'], h.deps)).toBe(0);
+    expect(h.out.join('')).toContain('+ new new_field (warning)');
+  });
+
+  it('refuses an application database before bootstrapping or fetching anything', async () => {
+    const store = createMemoryStore();
+    const bootstrap = vi.spyOn(store, 'bootstrap');
+    const closed = vi.spyOn(store, 'close');
+    store.assertNotAppDatabase = async () => {
+      throw new ExtractError('MIGRATION_LANDING_DATABASE_URL points at an app database');
+    };
+    const fake = createFakeBubble({});
+    const h = harness({
+      env: extractEnv(),
+      fetchImpl: fake.fetchImpl,
+      openLandingStore: () => store,
+    });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    expect(h.err.join('')).toBe('MIGRATION_LANDING_DATABASE_URL points at an app database\n');
+    expect(bootstrap).not.toHaveBeenCalled();
+    expect(fake.requests).toHaveLength(0);
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it('closes the store and prints safe text when the run is refused', async () => {
+    const store = createMemoryStore();
+    await store.beginRun({
+      runId: RUN_ID,
+      startedAt: new Date(),
+      snapshotHash: 'older',
+      typeKeys: [],
+    });
+    const closed = vi.spyOn(store, 'close');
+    const h = harness({
+      env: extractEnv(),
+      fetchImpl: createFakeBubble({}).fetchImpl,
+      openLandingStore: () => store,
+    });
+    expect(await runCommand(['extract', `--run=${RUN_ID}`], h.deps)).toBe(1);
+    expect(h.err.join('')).toBe(`snapshot changed since run ${RUN_ID} started; start a new run\n`);
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it('keeps every sentinel out of out and err', async () => {
+    const sentinelRows = [
+      {
+        _id: 'a',
+        'Created Date': '2021-01-01T00:00:00.000Z',
+        Email: 'SENTINEL_EMAIL@example.com',
+      },
+    ];
+    const store: LandingStore = {
+      ...createMemoryStore(),
+      upsertRecords: async (_runId, typeKey) => {
+        if (typeKey === '⭐review') {
+          throw Object.assign(new Error('invalid input syntax: "SENTINEL_DB"'), {
+            name: 'PostgresError',
+            code: '22P02',
+          });
+        }
+      },
+    };
+    const fake = createFakeBubble({
+      user: { rows: sentinelRows },
+      '⭐review': { rows: sentinelRows },
+      '📄project': { rows: [], status: 500 },
+      '📞meeting': {
+        rows: [
+          { _id: 'n', 'Created Date': '2021-01-01T00:00:00.000Z', note: 'SENTINEL_NUL\u0000' },
+        ],
+      },
+    });
+    fake.intercept = (request) =>
+      request.typeKey === '📄project' ? new Response('SENTINEL_BODY', { status: 500 }) : undefined;
+    const h = harness({
+      env: extractEnv({ BUBBLE_API_TOKEN: 'SENTINEL_TOKEN' }),
+      fetchImpl: fake.fetchImpl,
+      openLandingStore: () => store,
+    });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    const all = [...h.out, ...h.err].join('');
+    for (const sentinel of [
+      'SENTINEL_TOKEN',
+      'SENTINEL_EMAIL',
+      'SENTINEL_BODY',
+      'SENTINEL_NUL',
+      'SENTINEL_DB',
+    ]) {
+      expect(all).not.toContain(sentinel);
+    }
+    expect(all).toContain('unexpected PostgresError 22P02');
+    expect(all).toContain('payload contains NUL');
+  });
+
+  it('prints safe text when the landing store cannot bootstrap', async () => {
+    const store: LandingStore = {
+      ...createMemoryStore(),
+      bootstrap: async () => {
+        throw Object.assign(new Error('SENTINEL_DB'), { name: 'PostgresError', code: '28P01' });
+      },
+    };
+    const h = harness({ env: extractEnv(), openLandingStore: () => store });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    expect(h.err.join('')).toBe('unexpected PostgresError 28P01\n');
   });
 });

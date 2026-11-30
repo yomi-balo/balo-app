@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { META_URL, fetchMeta } from './client';
+import { ExtractError } from './contract';
 
 const body = { get: [], post: [], types: {}, app_data: {} };
 
@@ -44,6 +45,26 @@ describe('fetchMeta', () => {
     await expect(
       fetchMeta({ token: 't', fetchImpl: fetchImpl as unknown as typeof fetch })
     ).rejects.toThrow(/^Bubble meta request failed: HTTP 500$/);
+  });
+
+  it('cancels the body of a non-2xx response', async () => {
+    const cancel = vi.fn(async () => undefined);
+    const fetchImpl = vi.fn(async () => {
+      const res = new Response('SENTINEL_BODY', { status: 503 });
+      Object.defineProperty(res, 'body', { value: { cancel } });
+      return res;
+    });
+    await expect(
+      fetchMeta({ token: 't', fetchImpl: fetchImpl as unknown as typeof fetch })
+    ).rejects.toBeInstanceOf(ExtractError);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('throws an ExtractError for a non-JSON body', async () => {
+    const fetchImpl = vi.fn(async () => new Response('nope', { status: 200 }));
+    await expect(
+      fetchMeta({ token: 't', fetchImpl: fetchImpl as unknown as typeof fetch })
+    ).rejects.toBeInstanceOf(ExtractError);
   });
 
   it('passes redirect: error and a timeout signal', async () => {

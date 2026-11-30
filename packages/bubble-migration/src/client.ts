@@ -1,3 +1,4 @@
+import { ExtractError } from './contract';
 import { parseJson, parseMeta, type BubbleMeta } from './meta';
 
 export const META_URL = 'https://balo.expert/api/1.1/meta';
@@ -20,6 +21,9 @@ export async function fetchMeta(opts: FetchMetaOptions = {}): Promise<BubbleMeta
     redirect: 'error',
     signal: AbortSignal.timeout(META_TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`Bubble meta request failed: HTTP ${res.status}`);
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new ExtractError(`Bubble meta request failed: HTTP ${res.status}`);
+  }
   return parseMeta(parseJson(await res.text(), 'Bubble meta response was not valid JSON'));
 }

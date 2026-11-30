@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { ExtractError } from './contract';
 
 export interface BubbleField {
   id: string;
@@ -29,8 +31,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function shapeError(path: string): Error {
-  return new Error(`Bubble meta has an unexpected shape: ${path}`);
+function shapeError(path: string): ExtractError {
+  return new ExtractError(`Bubble meta has an unexpected shape: ${path}`);
 }
 
 function parseField(value: unknown, path: string): BubbleField {
@@ -131,7 +133,7 @@ export function parseJson(text: string, message: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error(message);
+    throw new ExtractError(message);
   }
 }
 
@@ -141,4 +143,11 @@ export async function readMetaFile(path: string): Promise<BubbleMeta> {
 
 export async function writeSnapshot(meta: BubbleMeta, path: string = SNAPSHOT_PATH): Promise<void> {
   await writeFile(path, serializeMeta(meta), 'utf8');
+}
+
+/** sha256 hex of the snapshot file's raw bytes. */
+export async function snapshotHash(path: string = SNAPSHOT_PATH): Promise<string> {
+  return createHash('sha256')
+    .update(await readFile(path))
+    .digest('hex');
 }

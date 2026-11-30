@@ -29,6 +29,8 @@ export default defineConfig({
        * also run this file — with no database, and no container to give it one.
        */
       'apps/api/src/**/*.integration.test.ts',
+      // Opens its own connection and drops its own schema; it does not use the rolled-back per-test tx.
+      'packages/bubble-migration/src/**/*.integration.test.ts',
     ],
     globalSetup: path.join(here, 'src/test/global-setup.ts'), // absolute → root-independent
     setupFiles: [path.join(here, 'src/test/setup-integration.ts')], // absolute → root-independent
@@ -55,7 +57,7 @@ export default defineConfig({
        * only add coverage; the 0-hit records this now emits for `apps/api` files the
        * integration run never touches cannot un-cover what the unit run already covered.
        */
-      include: ['packages/db/src/**', 'apps/api/src/**'],
+      include: ['packages/db/src/**', 'apps/api/src/**', 'packages/bubble-migration/src/**'],
       exclude: [
         '**/node_modules/**',
         '**/dist/**',
