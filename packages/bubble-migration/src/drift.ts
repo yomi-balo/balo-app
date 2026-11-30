@@ -1,3 +1,4 @@
+import { ExtractError } from './contract';
 import { EXTRACT_TYPES, type InventoryType } from './inventory';
 import type { BubbleMeta } from './meta';
 
@@ -22,7 +23,7 @@ function compareType(entry: InventoryType, live: BubbleMeta, snapshot: BubbleMet
   const base = { key: entry.key, display: entry.display };
   const snapType = snapshot.types[entry.key];
   if (snapType === undefined) {
-    throw new Error(`${entry.key} missing from snapshot; re-run snapshot`);
+    throw new ExtractError(`${entry.key} missing from snapshot; re-run snapshot`);
   }
   const liveType = live.types[entry.key];
   if (liveType === undefined) {

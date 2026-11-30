@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { ExtractError } from './contract';
+import { EXTRACT_TYPES, NEVER_EXTRACT_TYPES, type InventoryType } from './inventory';
 
 export interface BubbleField {
   id: string;
@@ -145,9 +146,29 @@ export async function writeSnapshot(meta: BubbleMeta, path: string = SNAPSHOT_PA
   await writeFile(path, serializeMeta(meta), 'utf8');
 }
 
-/** sha256 hex of the snapshot file's raw bytes. */
-export async function snapshotHash(path: string = SNAPSHOT_PATH): Promise<string> {
+export interface InventoryFingerprint {
+  extract: readonly InventoryType[];
+  neverExtract: readonly InventoryType[];
+}
+
+/** sha256 hex over the snapshot bytes and the inventory (including each type's redacted fields). */
+export function fingerprint(
+  snapshotBytes: Uint8Array,
+  inventory: InventoryFingerprint = { extract: EXTRACT_TYPES, neverExtract: NEVER_EXTRACT_TYPES }
+): string {
   return createHash('sha256')
-    .update(await readFile(path))
+    .update(snapshotBytes)
+    .update('\n')
+    .update(
+      JSON.stringify({
+        EXTRACT_TYPES: inventory.extract,
+        NEVER_EXTRACT_TYPES: inventory.neverExtract,
+      })
+    )
     .digest('hex');
+}
+
+/** What a run is bound to: the reviewed snapshot file and the extraction inventory, as one hash. */
+export async function snapshotHash(path: string = SNAPSHOT_PATH): Promise<string> {
+  return fingerprint(await readFile(path));
 }

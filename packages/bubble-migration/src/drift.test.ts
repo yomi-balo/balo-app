@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { ExtractError } from './contract';
 import { checkDrift, formatDriftReport, hasDrift } from './drift';
 import { EXTRACT_TYPES } from './inventory';
 import { parseMeta, readSnapshot, type BubbleMeta } from './meta';
@@ -95,6 +96,7 @@ describe('checkDrift', () => {
   it('throws when an inventory type is missing from the snapshot', () => {
     const { [EXPERT]: _removed, ...rest } = snapshot.types;
     const thin = parseMeta({ ...snapshot, types: rest });
+    expect(() => checkDrift(live, thin, EXTRACT_TYPES)).toThrow(ExtractError);
     expect(() => checkDrift(live, thin, EXTRACT_TYPES)).toThrow(
       `${EXPERT} missing from snapshot; re-run snapshot`
     );

@@ -1,18 +1,37 @@
 import { ExtractError } from './contract';
 import type { InventoryType } from './inventory';
+import type { BubbleMeta } from './meta';
 
 /**
- * Shallow copy without any key spelled as a redacted field's caption or id, so the secret is
- * dropped whether Bubble keys the row by caption (captions on) or by field id (captions off).
+ * Every spelling under which Bubble may key a redacted field: its id, the inventory caption and the
+ * caption exactly as the reviewed snapshot records it. A field the snapshot lacks stops the run.
  */
+export function redactionKeys(type: InventoryType, snapshot: BubbleMeta): ReadonlySet<string> {
+  const keys = new Set<string>();
+  if (type.redactedFields.length === 0) return keys;
+  const snapshotFields = snapshot.types[type.key]?.fields ?? [];
+  for (const field of type.redactedFields) {
+    const reviewed = snapshotFields.find((candidate) => candidate.id === field.id);
+    if (reviewed === undefined) {
+      throw new ExtractError(
+        `${type.key}: redacted field ${field.id} is missing from the snapshot; re-run snapshot and review redaction`
+      );
+    }
+    keys.add(field.id);
+    keys.add(field.display);
+    keys.add(reviewed.display);
+  }
+  return keys;
+}
+
+/** Shallow copy without any key in `keys`, so the secret is dropped whichever way Bubble keys the row. */
 export function redactPayload(
   result: Readonly<Record<string, unknown>>,
-  fields: InventoryType['redactedFields']
+  keys: ReadonlySet<string>
 ): Record<string, unknown> {
-  const redacted = new Set(fields.flatMap((field) => [field.display, field.id]));
   const copy: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(result)) {
-    if (!redacted.has(key)) copy[key] = value;
+    if (!keys.has(key)) copy[key] = value;
   }
   return copy;
 }

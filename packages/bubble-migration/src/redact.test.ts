@@ -1,9 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { ExtractError } from './contract';
 import { EXTRACT_TYPES } from './inventory';
-import { assertNoNul, containsNul, redactPayload } from './redact';
+import type { BubbleMeta } from './meta';
+import { assertNoNul, containsNul, redactPayload, redactionKeys } from './redact';
 
 const USER = EXTRACT_TYPES[0];
+const USER_KEYS: ReadonlySet<string> = new Set(
+  USER.redactedFields.flatMap((field) => [field.id, field.display])
+);
+
+function snapshotWith(captionFor: (id: string) => string): BubbleMeta {
+  return {
+    get: [],
+    app_data: {},
+    types: {
+      user: {
+        display: 'User',
+        fields: USER.redactedFields.map((field) => ({
+          id: field.id,
+          display: captionFor(field.id),
+          type: 'text',
+        })),
+      },
+    },
+  };
+}
 
 describe('redactPayload', () => {
   it('removes the three User cronofy captions', () => {
@@ -14,7 +35,7 @@ describe('redactPayload', () => {
       'Cronofy Temp Link Token': 'SECRET-t',
       Email: 'a@b.c',
     };
-    expect(redactPayload(result, USER.redactedFields)).toEqual({ _id: 'u1', Email: 'a@b.c' });
+    expect(redactPayload(result, USER_KEYS)).toEqual({ _id: 'u1', Email: 'a@b.c' });
   });
 
   it('removes a key spelled like a field id as well as the caption', () => {
@@ -23,19 +44,57 @@ describe('redactPayload', () => {
       'Cronofy Access token': 'SECRET-caption',
       keep: 'kept',
     };
-    expect(redactPayload(result, USER.redactedFields)).toEqual({ keep: 'kept' });
+    expect(redactPayload(result, USER_KEYS)).toEqual({ keep: 'kept' });
   });
 
   it('keeps emoji and space keys exactly and does not mutate its input', () => {
     const result = { '🙂 key with space': 1, _id: 'x', 'Daily Token': 'SECRET' };
     const snapshot = structuredClone(result);
-    const out = redactPayload(result, [{ id: 'daily_token_text', display: 'Daily Token' }]);
+    const out = redactPayload(result, new Set(['daily_token_text', 'Daily Token']));
     expect(out).toEqual({ '🙂 key with space': 1, _id: 'x' });
     expect(result).toEqual(snapshot);
   });
 
   it('copies everything when a type redacts nothing', () => {
-    expect(redactPayload({ a: 1 }, [])).toEqual({ a: 1 });
+    expect(redactPayload({ a: 1 }, new Set())).toEqual({ a: 1 });
+  });
+});
+
+describe('redactionKeys', () => {
+  it('unions the field id, the inventory caption and the raw snapshot caption', () => {
+    const keys = redactionKeys(
+      USER,
+      snapshotWith((id) => `🔒 ${id} caption`)
+    );
+    expect(keys.has('cronofy_access_token_text')).toBe(true);
+    expect(keys.has('Cronofy Access token')).toBe(true);
+    expect(keys.has('🔒 cronofy_access_token_text caption')).toBe(true);
+    expect(keys.size).toBe(USER.redactedFields.length * 3);
+  });
+
+  it('removes a row key spelled like the raw snapshot caption but not the inventory caption', () => {
+    const keys = redactionKeys(
+      USER,
+      snapshotWith((id) => `🔒 ${id} `)
+    );
+    const result = { '🔒 cronofy_access_token_text ': 'SECRET', keep: 'kept' };
+    expect(redactPayload(result, keys)).toEqual({ keep: 'kept' });
+  });
+
+  it('throws before any request when the snapshot lacks the field', () => {
+    const snapshot = snapshotWith((id) => id);
+    snapshot.types.user?.fields.pop();
+    expect(() => redactionKeys(USER, snapshot)).toThrow(ExtractError);
+    expect(() => redactionKeys(USER, snapshot)).toThrow(/cronofy_temp_link_token_text/);
+  });
+
+  it('throws when the snapshot lacks the type of a redacting inventory entry', () => {
+    expect(() => redactionKeys(USER, { get: [], app_data: {}, types: {} })).toThrow(ExtractError);
+  });
+
+  it('is empty for a type that redacts nothing, even when the snapshot lacks it', () => {
+    const plain = { display: 'P', key: 'p', redactedFields: [] };
+    expect(redactionKeys(plain, { get: [], app_data: {}, types: {} }).size).toBe(0);
   });
 });
 

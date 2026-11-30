@@ -40,16 +40,22 @@ async function runSnapshot(deps: CommandDeps): Promise<number> {
   return 0;
 }
 
-/** Prints the drift report; the per-type results when the live schema still matches the snapshot. */
-async function driftGate(live: BubbleMeta, deps: CommandDeps): Promise<TypeDrift[] | undefined> {
-  const results = checkDrift(live, await deps.readSnapshot());
+interface DriftPass {
+  snapshot: BubbleMeta;
+  results: TypeDrift[];
+}
+
+/** Prints the drift report; the snapshot and per-type results when the live schema still matches it. */
+async function driftGate(live: BubbleMeta, deps: CommandDeps): Promise<DriftPass | undefined> {
+  const snapshot = await deps.readSnapshot();
+  const results = checkDrift(live, snapshot);
   const report = formatDriftReport(results);
   if (hasDrift(results)) {
     deps.err(report);
     return undefined;
   }
   deps.out(report);
-  return results;
+  return { snapshot, results };
 }
 
 async function runCheckDrift(args: readonly string[], deps: CommandDeps): Promise<number> {
@@ -81,6 +87,7 @@ async function landAll(
   runId: string,
   token: string,
   landingUrl: string,
+  pass: DriftPass,
   deps: CommandDeps
 ): Promise<number> {
   const store = deps.openLandingStore(landingUrl);
@@ -95,6 +102,8 @@ async function landAll(
       client,
       now: deps.now,
       out: deps.out,
+      snapshot: pass.snapshot,
+      notExposed: new Set(pass.results.filter((r) => r.status === 'not_exposed').map((r) => r.key)),
     });
     return outcome === 'complete' ? 0 : 1;
   } finally {
@@ -122,10 +131,10 @@ async function runExtract(args: readonly string[], deps: CommandDeps): Promise<n
     );
     const live = await deps.fetchMeta();
     assertCaptionKeys(live);
-    const results = await driftGate(live, deps);
-    if (results === undefined) return 1;
-    assertNoUnreviewedFields(results);
-    return await landAll(runId, token, landingUrl, deps);
+    const pass = await driftGate(live, deps);
+    if (pass === undefined) return 1;
+    assertNoUnreviewedFields(pass.results);
+    return await landAll(runId, token, landingUrl, pass, deps);
   } catch (error) {
     deps.err(`${safeErrorText(error)}\n`);
     return 1;

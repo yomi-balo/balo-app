@@ -52,11 +52,6 @@ export class BubbleHttpError extends ExtractError {
   }
 }
 
-/** The single "this type is not exposed through the Data API" predicate. */
-export function isNotExposedStatus(status: number): boolean {
-  return status === 401 || status === 403 || status === 404;
-}
-
 export function buildPageUrl(typeKey: string, window: CreatedWindow, cursor: number): string {
   const constraints: { key: string; constraint_type: string; value: string }[] = [
     { key: 'Created Date', constraint_type: 'less than', value: window.to.toISOString() },
@@ -69,14 +64,18 @@ export function buildPageUrl(typeKey: string, window: CreatedWindow, cursor: num
       value: new Date(window.from.getTime() - 1).toISOString(),
     });
   }
-  const params = new URLSearchParams({
+  const params: Record<string, string> = {
     limit: String(PAGE_LIMIT),
     cursor: String(cursor),
     sort_field: 'Created Date',
     descending: 'false',
     constraints: JSON.stringify(constraints),
-  });
-  return `${DATA_API_BASE}${encodeURIComponent(typeKey)}?${params.toString()}`;
+  };
+  // encodeURIComponent writes a space as %20; URLSearchParams would write '+'.
+  const query = Object.entries(params)
+    .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+    .join('&');
+  return `${DATA_API_BASE}${encodeURIComponent(typeKey)}?${query}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

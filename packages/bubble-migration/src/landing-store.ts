@@ -110,6 +110,12 @@ export function openLandingStore(url: string): LandingStore {
       return row?.n ?? 0;
     },
 
+    async deleteRecords(runId: string, typeKey: string): Promise<void> {
+      await sql`
+        DELETE FROM bubble_raw.records
+        WHERE run_id = ${runId} AND bubble_type = ${typeKey}`;
+    },
+
     async close(): Promise<void> {
       await sql.end({ timeout: 5 });
     },

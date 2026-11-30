@@ -15,6 +15,7 @@ export interface RunRow {
   id: string;
   startedAt: Date;
   status: RunStatus;
+  /** sha256 over the snapshot file and the extraction inventory, so a resume only continues under both. */
   snapshotHash: string;
   typeCounts: Manifest;
 }
@@ -43,6 +44,8 @@ export interface LandingStore {
   setTypeEntry(runId: string, typeKey: string, entry: TypeEntry): Promise<void>;
   upsertRecords(runId: string, typeKey: string, rows: readonly LandedRecord[]): Promise<void>;
   countRecords(runId: string, typeKey: string): Promise<number>;
+  /** Removes every row landed for the type in this run, so a re-extract starts from nothing. */
+  deleteRecords(runId: string, typeKey: string): Promise<void>;
   close(): Promise<void>;
 }
 

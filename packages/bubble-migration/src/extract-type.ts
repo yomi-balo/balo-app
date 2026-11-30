@@ -1,7 +1,5 @@
 import { ExtractError, type LandedRecord, type LandingStore, type TypeEntry } from './contract';
 import {
-  BubbleHttpError,
-  isNotExposedStatus,
   type BubblePage,
   type BubbleResult,
   type CreatedWindow,
@@ -18,6 +16,7 @@ export interface ExtractContext {
   upperBound: Date;
   client: DataClient;
   store: LandingStore;
+  redactionKeys: ReadonlySet<string>;
   out(text: string): void;
 }
 
@@ -37,7 +36,7 @@ async function writePage(
   ctx: ExtractContext
 ): Promise<void> {
   const rows = page.results.map((result) => {
-    const payload = redactPayload(result, type.redactedFields);
+    const payload = redactPayload(result, ctx.redactionKeys);
     assertNoNul(type.key, payload);
     return toLandedRecord(result, payload);
   });
@@ -93,27 +92,13 @@ async function drain(
   await pageRemaining(type, window, first, ctx);
 }
 
-async function fetchFirstPage(
-  type: InventoryType,
-  window: CreatedWindow,
-  ctx: ExtractContext
-): Promise<BubblePage | 'not_exposed'> {
-  try {
-    return await ctx.client.fetchPage(type.key, window, 0);
-  } catch (error) {
-    if (error instanceof BubbleHttpError && isNotExposedStatus(error.status)) return 'not_exposed';
-    throw error;
-  }
-}
-
 /**
- * Lands every row of one type created before `ctx.upperBound`. Errors other than "not exposed on
- * the first request" propagate to the caller; a count mismatch is reported as `failed`.
+ * Lands every row of one type created before `ctx.upperBound`. Request and payload errors propagate
+ * to the caller; a count mismatch is reported as `failed`.
  */
 export async function extractType(type: InventoryType, ctx: ExtractContext): Promise<TypeEntry> {
   const window: CreatedWindow = { from: null, to: ctx.upperBound };
-  const first = await fetchFirstPage(type, window, ctx);
-  if (first === 'not_exposed') return { status: 'not_exposed' };
+  const first = await ctx.client.fetchPage(type.key, window, 0);
   const apiTotal = first.count + first.remaining;
   await drain(type, window, first, ctx);
   const landed = await ctx.store.countRecords(ctx.runId, type.key);

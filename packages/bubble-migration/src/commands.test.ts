@@ -3,7 +3,8 @@ import { fetchMeta } from './client';
 import { runCommand, type CommandDeps } from './commands';
 import { ExtractError, type LandingStore } from './contract';
 import { SNAPSHOT_PATH, readSnapshot, serializeMeta, type BubbleMeta } from './meta';
-import { createFakeBubble, makeRows } from './test/fixtures/fake-bubble';
+import { EXTRACT_TYPES } from './inventory';
+import { createFakeBubble, makeRows, type FakeRow } from './test/fixtures/fake-bubble';
 import { createMemoryStore } from './test/fixtures/memory-store';
 
 interface Harness {
@@ -137,10 +138,25 @@ function extractEnv(over: Record<string, string | undefined> = {}): CommandDeps[
   return (name) => values[name];
 }
 
+/** A fake serving every inventory type; `rows` and `status` override individual types. */
+function inventoryFake(
+  rows: Record<string, FakeRow[]> = {},
+  status: Record<string, number> = {}
+): ReturnType<typeof createFakeBubble> {
+  return createFakeBubble(
+    Object.fromEntries(
+      EXTRACT_TYPES.map((type) => [
+        type.key,
+        { rows: rows[type.key] ?? [], status: status[type.key] },
+      ])
+    )
+  );
+}
+
 describe('runCommand extract', () => {
   it('extracts into the landing store and exits 0, printing the generated run id', async () => {
     const store = createMemoryStore();
-    const fake = createFakeBubble({ user: { rows: makeRows(3) } });
+    const fake = inventoryFake({ user: makeRows(3) });
     const opened: string[] = [];
     const closed = vi.spyOn(store, 'close');
     const h = harness({
@@ -164,7 +180,7 @@ describe('runCommand extract', () => {
     const other = '22222222-2222-4222-8222-222222222222';
     const h = harness({
       env: extractEnv(),
-      fetchImpl: createFakeBubble({}).fetchImpl,
+      fetchImpl: inventoryFake().fetchImpl,
       openLandingStore: () => store,
     });
     expect(await runCommand(['extract', `--run=${other}`], h.deps)).toBe(0);
@@ -172,9 +188,59 @@ describe('runCommand extract', () => {
     expect(h.out.join('')).not.toContain('run id');
   });
 
+  it('exits 1 with every type failed when the token is rejected for every listed type', async () => {
+    const store = createMemoryStore();
+    const fake = inventoryFake(
+      {},
+      Object.fromEntries(EXTRACT_TYPES.map((type) => [type.key, 401]))
+    );
+    const h = harness({
+      env: extractEnv(),
+      fetchImpl: fake.fetchImpl,
+      openLandingStore: () => store,
+    });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    const run = store.runs.get(RUN_ID);
+    expect(run?.status).toBe('failed');
+    expect(Object.values(run?.typeCounts ?? {})).toHaveLength(39);
+    expect(Object.values(run?.typeCounts ?? {}).every((entry) => entry.status === 'failed')).toBe(
+      true
+    );
+    expect(h.out.join('')).toContain('0 complete / 0 not exposed / 39 failed');
+  });
+
+  it('exits 1 when a listed type answers 404 on its first page', async () => {
+    const store = createMemoryStore();
+    const h = harness({
+      env: extractEnv(),
+      fetchImpl: inventoryFake({}, { '📂case': 404 }).fetchImpl,
+      openLandingStore: () => store,
+    });
+    expect(await runCommand(['extract'], h.deps)).toBe(1);
+    expect(store.runs.get(RUN_ID)?.typeCounts['📂case']).toEqual({ status: 'failed' });
+  });
+
+  it('records a type live meta does not list as not_exposed and never requests it', async () => {
+    const live = structuredClone(await readSnapshot());
+    delete live.types['📂case'];
+    const store = createMemoryStore();
+    const fake = inventoryFake();
+    const h = harness({
+      env: extractEnv(),
+      fetchMeta: async () => live,
+      fetchImpl: fake.fetchImpl,
+      openLandingStore: () => store,
+    });
+    expect(await runCommand(['extract'], h.deps)).toBe(0);
+    expect(store.runs.get(RUN_ID)?.typeCounts['📂case']).toEqual({ status: 'not_exposed' });
+    expect(fake.requests.some((r) => r.typeKey === '📂case')).toBe(false);
+    expect(fake.requests.length).toBeGreaterThan(0);
+    expect(h.out.join('')).toContain('38 complete / 1 not exposed / 0 failed');
+  });
+
   it('exits 1 when a type fails', async () => {
     const store = createMemoryStore();
-    const fake = createFakeBubble({ user: { rows: [], status: 500 } });
+    const fake = inventoryFake({}, { user: 500 });
     const h = harness({
       env: extractEnv(),
       fetchImpl: fake.fetchImpl,
@@ -292,7 +358,9 @@ describe('runCommand extract', () => {
       openLandingStore: () => store,
     });
     expect(await runCommand(['extract', `--run=${RUN_ID}`], h.deps)).toBe(1);
-    expect(h.err.join('')).toBe(`snapshot changed since run ${RUN_ID} started; start a new run\n`);
+    expect(h.err.join('')).toBe(
+      `snapshot or inventory changed since run ${RUN_ID} started; start a new run\n`
+    );
     expect(closed).toHaveBeenCalledOnce();
   });
 

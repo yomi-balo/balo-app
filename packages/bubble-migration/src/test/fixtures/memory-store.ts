@@ -77,6 +77,9 @@ export function createMemoryStore(): MemoryStore {
     },
     countRecords: async (runId: string, typeKey: string) =>
       records.get(`${runId}|${typeKey}`)?.size ?? 0,
+    deleteRecords: async (runId: string, typeKey: string) => {
+      records.delete(`${runId}|${typeKey}`);
+    },
     close: async () => undefined,
   };
 }

@@ -4,7 +4,6 @@ import {
   MAX_ATTEMPTS,
   buildPageUrl,
   createDataClient,
-  isNotExposedStatus,
   parsePage,
 } from './data-client';
 
@@ -18,7 +17,10 @@ function ok(body: unknown = EMPTY_PAGE): Response {
   return new Response(JSON.stringify(body), { status: 200 });
 }
 
-function client(fetchImpl: typeof fetch, sleep = vi.fn(async (_ms: number) => undefined)) {
+function client(
+  fetchImpl: typeof fetch,
+  sleep = vi.fn<(ms: number) => Promise<void>>(async () => undefined)
+) {
   return { api: createDataClient({ token: 'tok', fetchImpl, sleep }), sleep };
 }
 
@@ -36,6 +38,15 @@ describe('buildPageUrl', () => {
       { key: 'Created Date', constraint_type: 'less than', value: '2022-01-01T00:00:00.000Z' },
       { key: 'Created Date', constraint_type: 'greater than', value: '2020-12-31T23:59:59.999Z' },
     ]);
+  });
+
+  it('encodes spaces as %20 and never as +, and the key slash as %2F', () => {
+    const raw = buildPageUrl('a/b', WINDOW, 0);
+    const query = raw.slice(raw.indexOf('?'));
+    expect(query).toContain('sort_field=Created%20Date');
+    expect(query).toContain('constraints=%5B%7B%22key%22%3A%22Created%20Date%22');
+    expect(query).not.toContain('+');
+    expect(raw).toContain('/obj/a%2Fb?');
   });
 
   it('omits the lower bound for an unbounded window', () => {
@@ -109,16 +120,6 @@ describe('parsePage', () => {
       expect(message).toContain(path);
       expect(message).not.toContain('SECRET');
     }
-  });
-});
-
-describe('isNotExposedStatus', () => {
-  it.each([401, 403, 404])('treats %i as not exposed', (status) => {
-    expect(isNotExposedStatus(status)).toBe(true);
-  });
-
-  it.each([200, 400, 429, 500, 503])('does not treat %i as not exposed', (status) => {
-    expect(isNotExposedStatus(status)).toBe(false);
   });
 });
 
@@ -253,7 +254,7 @@ describe('createDataClient', () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const sleep = vi.fn((_ms: number) => gate);
+    const sleep = vi.fn<(ms: number) => Promise<void>>(() => gate);
     const api = createDataClient({ token: 'tok', fetchImpl, sleep });
     const sleeping = api.fetchPage('user', WINDOW, 0);
     await api.fetchPage('user', WINDOW, 0);

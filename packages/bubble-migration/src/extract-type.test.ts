@@ -9,6 +9,8 @@ import {
   type FakeRow,
 } from './test/fixtures/fake-bubble';
 import { createMemoryStore } from './test/fixtures/memory-store';
+import { readSnapshot } from './meta';
+import { redactionKeys } from './redact';
 
 const RUN_ID = '11111111-1111-4111-8111-111111111111';
 const UPPER_BOUND = new Date('2030-01-01T00:00:00.000Z');
@@ -28,6 +30,7 @@ function setup(fake: FakeBubble) {
     upperBound: UPPER_BOUND,
     client,
     store,
+    redactionKeys: new Set<string>(),
     out: (t: string) => out.push(t),
   };
   return { store, out, ctx };
@@ -106,7 +109,7 @@ describe('extractType redaction and NUL', () => {
       },
     ];
     const { ctx, store } = setup(createFakeBubble({ user: { rows } }));
-    await extractType(USER, ctx);
+    await extractType(USER, { ...ctx, redactionKeys: redactionKeys(USER, await readSnapshot()) });
     const payload = store.records.get(`${RUN_ID}|user`)?.get('u1')?.payload;
     expect(payload).toEqual({
       _id: 'u1',
@@ -136,10 +139,12 @@ describe('extractType count check', () => {
   });
 });
 
-describe('extractType not exposed', () => {
-  it.each([401, 403, 404])('returns not_exposed on %i for the first page', async (status) => {
+describe('extractType request failures', () => {
+  it.each([401, 403, 404])('rejects on %i for the first page', async (status) => {
     const { ctx } = setup(createFakeBubble({ plain: { rows: [], status } }));
-    expect(await extractType(PLAIN, ctx)).toEqual({ status: 'not_exposed' });
+    await expect(extractType(PLAIN, ctx)).rejects.toThrow(
+      `Bubble data request failed: HTTP ${status}`
+    );
   });
 
   it('fails when a later page is 404', async () => {

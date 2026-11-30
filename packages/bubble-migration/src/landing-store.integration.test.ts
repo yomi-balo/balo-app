@@ -5,6 +5,7 @@ import { ExtractError, type LandingStore } from './contract';
 import { createDataClient } from './data-client';
 import { runExtraction } from './extract';
 import type { InventoryType } from './inventory';
+import type { BubbleMeta } from './meta';
 import { openLandingStore } from './landing-store';
 import { createFakeBubble, makeRows } from './test/fixtures/fake-bubble';
 
@@ -16,6 +17,7 @@ declare module 'vitest' {
 
 const RUN_ID = '11111111-1111-4111-8111-111111111111';
 const STARTED = new Date('2030-01-01T00:00:00.000Z');
+const EMPTY_SNAPSHOT: BubbleMeta = { get: [], types: {}, app_data: {} };
 const EMOJI_KEY = '🏞️image with space';
 const TYPES: readonly InventoryType[] = [
   { display: 'Alpha', key: 'alpha', redactedFields: [] },
@@ -190,6 +192,20 @@ describe('openLandingStore', () => {
     expect(row).toEqual({ status: 'complete', finished_at: STARTED });
   });
 
+  it('deletes only the rows of the named run and type', async () => {
+    const other = '22222222-2222-4222-8222-222222222222';
+    await begin();
+    await begin(other);
+    const row = { bubbleId: 'a', createdDate: STARTED, modifiedDate: null, payload: {} };
+    await store.upsertRecords(RUN_ID, 'alpha', [row]);
+    await store.upsertRecords(RUN_ID, 'beta', [row]);
+    await store.upsertRecords(other, 'alpha', [row]);
+    await store.deleteRecords(RUN_ID, 'alpha');
+    expect(await store.countRecords(RUN_ID, 'alpha')).toBe(0);
+    expect(await store.countRecords(RUN_ID, 'beta')).toBe(1);
+    expect(await store.countRecords(other, 'alpha')).toBe(1);
+  });
+
   it('cascades record deletion with the run', async () => {
     await begin();
     await store.upsertRecords(RUN_ID, 'alpha', [
@@ -219,6 +235,8 @@ describe('runExtraction against the real store', () => {
       now: () => STARTED,
       out: () => undefined,
       types: TYPES,
+      snapshot: EMPTY_SNAPSHOT,
+      notExposed: new Set<string>(),
     };
     expect(await runExtraction(options)).toBe('complete');
     expect(await store.countRecords(RUN_ID, 'alpha')).toBe(250);
@@ -228,5 +246,38 @@ describe('runExtraction against the real store', () => {
     const run = await begin();
     expect(run.status).toBe('complete');
     expect(run.typeCounts.alpha).toEqual({ status: 'complete', apiTotal: 250, landed: 250 });
+  });
+
+  it('drops a stale row from an earlier failed attempt so the count equals the API total', async () => {
+    const fake = createFakeBubble({
+      alpha: { rows: makeRows(250) },
+      beta: { rows: makeRows(3) },
+    });
+    const client = createDataClient({
+      token: 'tok',
+      fetchImpl: fake.fetchImpl,
+      sleep: async () => undefined,
+    });
+    await begin();
+    await store.upsertRecords(RUN_ID, 'beta', [
+      { bubbleId: 'stale', createdDate: STARTED, modifiedDate: null, payload: {} },
+    ]);
+    const outcome = await runExtraction({
+      runId: RUN_ID,
+      snapshotHash: 'hash-1',
+      store,
+      client,
+      now: () => STARTED,
+      out: () => undefined,
+      types: TYPES,
+      snapshot: EMPTY_SNAPSHOT,
+      notExposed: new Set<string>(),
+    });
+    expect(outcome).toBe('complete');
+    expect(await store.countRecords(RUN_ID, 'beta')).toBe(3);
+    const stale = await admin`SELECT 1 FROM bubble_raw.records WHERE bubble_id = 'stale'`;
+    expect(stale).toHaveLength(0);
+    const run = await begin();
+    expect(run.typeCounts.beta).toEqual({ status: 'complete', apiTotal: 3, landed: 3 });
   });
 });

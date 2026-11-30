@@ -15,7 +15,7 @@ pnpm --filter @balo/bubble-migration extract [-- --run=<uuid>]
 
 `extract` checks drift first and stops (exit 1) if Bubble's schema no longer matches the snapshot.
 It then pages each type in `EXTRACT_TYPES` out of the Bubble Data API in `Created Date` windows (two
-requests in flight at most, with retry and backoff), drops the redacted token captions, and upserts
+requests in flight at most, with retry and backoff), drops the redacted token fields (matched by field id, inventory caption and the caption recorded in the snapshot), and upserts
 the rows into `bubble_raw.records`.
 
 > **Never point `MIGRATION_LANDING_DATABASE_URL` at balo-dev, staging or production.** Use a
@@ -50,21 +50,28 @@ redaction first.
 ```json
 {
   "user": { "status": "complete", "apiTotal": 1200, "landed": 1200 },
-  "🗑️📹dailytoken": { "status": "not_exposed" },
+  "📞consultationlog": { "status": "not_exposed" },
   "📂case": { "status": "failed", "apiTotal": 10, "landed": 9 },
   "💬message": { "status": "pending" }
 }
 ```
 
-`status` is `complete`, `not_exposed` (HTTP 401/403/404 on the first page), `failed` or `pending`.
-A type is `failed` when a request keeps failing, a payload holds a NUL character, or the landed row
-count differs from the total the API reported. The run is `complete` only when no type failed.
+`status` is `complete`, `not_exposed` (live `/meta` does not list the type; it is never requested),
+`failed` or `pending`. Exposure comes from live `/meta`, never from an HTTP status: a type live
+`/meta` lists that answers 401, 403 or 404 is `failed`, so a bad token or a blocked route cannot
+look like a finished run. A type is also `failed` when a request keeps failing, a payload holds a
+NUL character, or the landed row count differs from the total the API reported. The run is
+`complete` only when no type failed.
 
 ### Resume
 
+Run one `extract` invocation per run id at a time. Two concurrent invocations of the same `--run` can delete each other's rows.
+
 Re-run with the same id: `extract -- --run=<uuid>`. Types already `complete` are skipped, the run
-keeps its original start time (so rows created since are excluded), and the snapshot hash must still
-match. If the snapshot changed, or a type fails because rows were deleted in Bubble, start a new run
+keeps its original start time (so rows created since are excluded), and the stored hash must still
+match. `runs.snapshot_hash` covers the snapshot file and the inventory (`EXTRACT_TYPES` and
+`NEVER_EXTRACT_TYPES`, redacted fields included), so changing either refuses the resume. A type that
+is not `complete` has its rows for that run deleted before it is extracted again. If the snapshot or inventory changed, or a type fails because rows were deleted in Bubble, start a new run
 by omitting `--run`; the command prints the id it generated.
 
 ### Scope
