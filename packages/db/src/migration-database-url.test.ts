@@ -221,7 +221,6 @@ describe('isLocalDatabaseUrl', () => {
   it.each([
     'postgresql://postgres:postgres@localhost:5432/balo',
     'postgresql://postgres:postgres@127.0.0.1:5432/balo',
-    'postgresql://postgres:postgres@[::1]:5432/balo',
     'postgresql://postgres:postgres@LocalHost/balo',
   ])('accepts %s', (url) => {
     expect(isLocalDatabaseUrl(url)).toBe(true);
@@ -234,6 +233,9 @@ describe('isLocalDatabaseUrl', () => {
     'postgresql://u:p@remote.example.com,x@localhost/db',
     'postgresql://u:p@remote.example.com,localhost/db',
     'postgresql://u:p@remote.example.com@localhost/db',
+    'postgresql://u:p@localhost#,remote.example.com/db',
+    'postgresql://u:p@localhost?,remote.example.com/db',
+    'postgresql://postgres:postgres@[::1]:5432/balo',
   ])('rejects the remote %s', (url) => {
     expect(isLocalDatabaseUrl(url)).toBe(false);
   });

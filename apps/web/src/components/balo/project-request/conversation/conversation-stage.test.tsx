@@ -1458,7 +1458,7 @@ describe('ConversationStage — call CTA analytics (BAL-616)', () => {
       view({
         threads: [
           thread({
-            upcomingCalls: [callAt('m-1', '2026-12-01T10:00:00.000Z', 'request_interaction')],
+            upcomingCalls: [callAt('m-1', '2099-12-01T10:00:00.000Z', 'request_interaction')],
           }),
         ],
       }),
@@ -1509,9 +1509,9 @@ describe('ConversationStage — the profile route (BAL-616)', () => {
 
 describe('ConversationStage — the three-call cap (BAL-616)', () => {
   const THREE = [
-    callAt('m-1', '2026-12-01T10:00:00.000Z', 'request_interaction'),
-    callAt('m-2', '2026-12-02T10:00:00.000Z', 'request_interaction'),
-    callAt('m-3', '2026-12-03T10:00:00.000Z', 'request_interaction'),
+    callAt('m-1', '2099-12-01T10:00:00.000Z', 'request_interaction'),
+    callAt('m-2', '2099-12-02T10:00:00.000Z', 'request_interaction'),
+    callAt('m-3', '2099-12-03T10:00:00.000Z', 'request_interaction'),
   ];
 
   it('at the cap, Book another call toasts the cap copy and does not open the dialog', async () => {
@@ -1740,7 +1740,7 @@ describe('ConversationStage — the kickoff board bridge (BAL-616)', () => {
           thread({
             stage: 'won',
             relationshipStatus: 'accepted',
-            upcomingCalls: [callAt('m-1', '2026-12-01T10:00:00.000Z', 'request_interaction')],
+            upcomingCalls: [callAt('m-1', '2099-12-01T10:00:00.000Z', 'request_interaction')],
           }),
         ],
       }),
@@ -1763,7 +1763,7 @@ describe('ConversationStage — the kickoff board bridge (BAL-616)', () => {
 });
 
 describe('ConversationStage — a closed request reads as a record (BAL-616)', () => {
-  const SURVIVING_CALL = callAt('m-1', '2026-12-01T10:00:00.000Z', 'request_interaction');
+  const SURVIVING_CALL = callAt('m-1', '2099-12-01T10:00:00.000Z', 'request_interaction');
   const closedView = (): ConversationView =>
     view({
       threads: [

@@ -6,6 +6,8 @@ import {
   seedDevFixtures,
 } from './seed-dev-fixtures';
 
+const LOCAL_URL = 'postgresql://postgres:postgres@localhost:5432/balo';
+
 describe('assertDevFixturesAllowed', () => {
   it('uses ALLOW_DEV_FIXTURES as the opt-in variable', () => {
     expect(DEV_FIXTURES_OPT_IN_ENV_VAR).toBe('ALLOW_DEV_FIXTURES');
@@ -21,13 +23,19 @@ describe('assertDevFixturesAllowed', () => {
     );
   });
 
-  it('passes with the exact opt-in', () => {
-    expect(() => assertDevFixturesAllowed({ ALLOW_DEV_FIXTURES: 'true' })).not.toThrow();
+  it('passes with the exact opt-in and a local target', () => {
+    expect(() =>
+      assertDevFixturesAllowed({ ALLOW_DEV_FIXTURES: 'true', DATABASE_URL: LOCAL_URL })
+    ).not.toThrow();
   });
 
   it('passes with the opt-in in development', () => {
     expect(() =>
-      assertDevFixturesAllowed({ ALLOW_DEV_FIXTURES: 'true', NODE_ENV: 'development' })
+      assertDevFixturesAllowed({
+        ALLOW_DEV_FIXTURES: 'true',
+        NODE_ENV: 'development',
+        DATABASE_URL: LOCAL_URL,
+      })
     ).not.toThrow();
   });
 
@@ -52,7 +60,6 @@ describe('assertDevFixturesAllowed', () => {
     it.each([
       'postgresql://postgres:postgres@localhost:5432/balo',
       'postgresql://postgres:postgres@127.0.0.1:5432/balo',
-      'postgresql://postgres:postgres@[::1]:5432/balo',
       'postgresql://postgres:postgres@LOCALHOST:5432/balo',
     ])('allows the local URL %s', (databaseUrl) => {
       expect(() =>
@@ -103,9 +110,20 @@ describe('assertDevFixturesAllowed', () => {
       ).toThrow(expect.objectContaining({ message: expect.not.stringContaining(secret) }));
     });
 
-    it('leaves a missing DATABASE_URL to the CLI', () => {
-      expect(() => assertDevFixturesAllowed(OPT_IN)).not.toThrow();
-      expect(() => assertDevFixturesAllowed({ ...OPT_IN, DATABASE_URL: '  ' })).not.toThrow();
+    it('refuses a missing or blank DATABASE_URL', () => {
+      expect(() => assertDevFixturesAllowed(OPT_IN)).toThrow(/DATABASE_URL is missing/);
+      expect(() => assertDevFixturesAllowed({ ...OPT_IN, DATABASE_URL: '  ' })).toThrow(
+        /DATABASE_URL is missing/
+      );
+    });
+
+    it('refuses IPv6 loopback, which postgres-js cannot connect to', () => {
+      expect(() =>
+        assertDevFixturesAllowed({
+          ...OPT_IN,
+          DATABASE_URL: 'postgresql://postgres:postgres@[::1]:5432/balo',
+        })
+      ).toThrow(/not a local database/);
     });
 
     it('checks the opt-in before the target', () => {

@@ -79,8 +79,9 @@ type SeedEnv = Readonly<Record<string, string | undefined>>;
 /**
  * Throws unless dev fixtures may be written. Checks run in order: production (wins over the
  * opt-in), the opt-in (set by the invoker, never a package script, exactly `true`), then the
- * target (`DATABASE_URL` must be local, even with the opt-in). A missing `DATABASE_URL` passes
- * here; the CLI refuses it before connecting. Messages never echo the URL: it carries the password.
+ * target (`DATABASE_URL` must be present and local, even with the opt-in). It checks the env, not
+ * the `db` handle, so a caller must pass the env its connection was opened from. Messages never
+ * echo the URL: it carries the password.
  */
 export function assertDevFixturesAllowed(env: SeedEnv): void {
   if (env.NODE_ENV?.trim().toLowerCase() === 'production') {
@@ -94,9 +95,9 @@ export function assertDevFixturesAllowed(env: SeedEnv): void {
     );
   }
   const databaseUrl = env.DATABASE_URL?.trim();
-  if (databaseUrl && !isLocalDatabaseUrl(databaseUrl)) {
+  if (!databaseUrl || !isLocalDatabaseUrl(databaseUrl)) {
     throw new Error(
-      'Refusing to seed dev fixtures: DATABASE_URL is not a local database (localhost, 127.0.0.1 or [::1]) or is not a valid connection URL. Dev fixtures are local-only.'
+      'Refusing to seed dev fixtures: DATABASE_URL is missing, is not a local database (localhost or 127.0.0.1), or is not a valid connection URL. Dev fixtures are local-only.'
     );
   }
 }
