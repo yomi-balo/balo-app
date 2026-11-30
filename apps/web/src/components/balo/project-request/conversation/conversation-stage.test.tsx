@@ -1547,7 +1547,7 @@ describe('ConversationStage — the three-call cap (BAL-616)', () => {
 
 describe('ConversationStage — optimistic booking insert (BAL-616)', () => {
   it('keeps the list soonest-first: an earlier booking becomes the next call, the old one drops to "+1 more"', async () => {
-    // Pinned well before both calls, so neither label turns relative ("today", "tomorrow").
+    // Pinned well before both calls, so neither renders as "today" / "tomorrow".
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'));
     try {
