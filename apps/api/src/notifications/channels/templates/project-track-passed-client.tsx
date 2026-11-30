@@ -1,4 +1,4 @@
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 /**
  * Client email — an expert who had expressed interest passed on the project (BAL-604). Sent only
@@ -19,14 +19,13 @@ export function ProjectTrackPassedClientEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="Expert update"
       heroHeading="An expert is no longer available."
       heroSubtext={`${expertName} is no longer available for this project.`} // pending-MJ
       bodyText="Balo is looking for other experts for you. There is nothing you need to do right now." // pending-MJ
       summaryLabel="Your request"
       projectTitle={projectTitle}
       calloutText="We'll let you know as soon as another expert is on board. Your request stays open in the meantime."
-      ctaLabel="View request →"
+      ctaLabel="View request"
       supportPrefix="Questions about this?"
     />
   );

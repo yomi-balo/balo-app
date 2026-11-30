@@ -135,6 +135,15 @@ describe('MeetingExpertAbsentAdminEmail (BAL-134 — the ops salvage alert)', ()
     expect(html).toContain(`${BASE}/meetings/${MEETING_ID}`);
   });
 
+  it('puts the UTC window in "The consultation" notice, with no pill or arrow', async () => {
+    const html = clean(await render(MeetingExpertAbsentAdminEmail(props())));
+    const noticeStart = html.indexOf('The consultation');
+    expect(noticeStart).toBeGreaterThan(-1);
+    expect(html.slice(noticeStart)).toContain('UTC');
+    expect(html).not.toContain('Needs a human');
+    expect(html).not.toContain('→');
+  });
+
   it('says why it needs a human — the operational commitment is the point', async () => {
     const html = clean(await render(MeetingExpertAbsentAdminEmail(props())));
 

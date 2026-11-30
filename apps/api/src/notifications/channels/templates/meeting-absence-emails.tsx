@@ -1,19 +1,18 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
 import {
-  colors,
-  shared,
-  Callout,
   EmailShell,
-  LogoRow,
-  StatusPill,
-  SupportFooter,
-} from './shared.js';
+  Greeting,
+  Lead,
+  Notice,
+  Paragraph,
+  PrimaryButton,
+  Title,
+} from './email-kit.js';
 import { formatMeetingWindowUtc } from './meeting-guest-emails.js';
 
 /**
  * BAL-134 (§6) — THE TWO ABSENCE EMAILS, IN ONE FILE.
  *
- * ⚠ ONE FILE, TWO COMPONENTS, ONE SHARED PILL STYLE — deliberately, for the same reason
+ * ⚠ ONE FILE, TWO COMPONENTS, ONE SHARED SHELL — deliberately, for the same reason
  * `meeting-guest-emails.tsx` groups its three: two near-identical `EmailShell` scaffolds in
  * separate files is exactly the 10+-identical-lines shape SonarCloud's new-code duplication
  * gate flags, and duplication is scanner-computed so no local gate catches it.
@@ -29,13 +28,6 @@ import { formatMeetingWindowUtc } from './meeting-guest-emails.js';
  *     is both wrong here (nothing is charged until both sides are present) and hostile.
  *   · NO MONEY FIGURE ANYWHERE. This ticket produces the MEASUREMENT; BAL-412 settles.
  */
-
-const absencePillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(217, 119, 6, 0.16)',
-  border: '1px solid rgba(217, 119, 6, 0.35)',
-  color: '#FDE68A',
-};
 
 export interface MeetingExpertAbsentAdminEmailProps {
   readonly meetingId: string;
@@ -65,44 +57,30 @@ export function MeetingExpertAbsentAdminEmail({
   baseUrl,
 }: Readonly<MeetingExpertAbsentAdminEmailProps>) {
   return (
-    <EmailShell previewText="An expert has not joined a consultation" baseUrl={baseUrl}>
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Needs a human" style={absencePillStyle} />
-        <Heading style={shared.smallHeroHeading}>An expert has not joined.</Heading>
-        <Text style={shared.smallHeroSubtext}>
-          {`No one from the expert side has joined ${minutesPastStart} minutes after the scheduled start.`}
-        </Text>
-      </Section>
-
-      <Section style={shared.card}>
-        <Text style={shared.bodyText}>
-          Balo has committed to contacting the expert when this happens, so this one needs a person.
-          The client may still be waiting in the room.
-        </Text>
-
-        <Callout
-          emoji="📋"
-          heading="The consultation"
-          // ⚠ FORMATTED, NOT THE RAW ISO INSTANT — through `formatMeetingWindowUtc`, the ONE
-          // date formatter these templates share. An ops alert is read under time pressure, and
-          // `2026-08-14T10:00:00.000Z` is the one line in it a human has to decode. The helper
-          // degrades to the empty string on an unparseable instant rather than rendering
-          // `Invalid Date`, so the fallback below never prints nonsense either.
-          text={`${contextLabel} · scheduled for ${formatMeetingWindowUtc(scheduledStartIso) || 'an unknown time'} · meeting ${meetingId}`}
-          bg={colors.bg}
-          borderColor={colors.border}
-          headingColor={colors.text}
-        />
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={`${baseUrl}/meetings/${meetingId}`}>
-            Open the consultation →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Something look wrong?" />
-      </Section>
+    <EmailShell
+      previewText="An expert has not joined a consultation"
+      baseUrl={baseUrl}
+      supportPrefix="Something look wrong?"
+    >
+      <Title>An expert has not joined.</Title>
+      <Lead>
+        {`No one from the expert side has joined ${minutesPastStart} minutes after the scheduled start.`}
+      </Lead>
+      <Paragraph>
+        Balo has committed to contacting the expert when this happens, so this one needs a person.
+        The client may still be waiting in the room.
+      </Paragraph>
+      {/*
+       * ⚠ FORMATTED, NOT THE RAW ISO INSTANT — through `formatMeetingWindowUtc`, the ONE
+       * date formatter these templates share. An ops alert is read under time pressure, and
+       * `2026-08-14T10:00:00.000Z` is the one line in it a human has to decode. The helper
+       * degrades to the empty string on an unparseable instant rather than rendering
+       * `Invalid Date`, so the fallback below never prints nonsense either.
+       */}
+      <Notice tone="neutral" heading="The consultation">
+        {`${contextLabel} · scheduled for ${formatMeetingWindowUtc(scheduledStartIso) || 'an unknown time'} · meeting ${meetingId}`}
+      </Notice>
+      <PrimaryButton href={`${baseUrl}/meetings/${meetingId}`}>Open the consultation</PrimaryButton>
     </EmailShell>
   );
 }
@@ -139,29 +117,19 @@ export function MeetingClientAbsentEmail({
       : `${waitingPartyName} is in the room and ready when you are.`;
 
   return (
-    <EmailShell previewText="Your consultation has started" baseUrl={baseUrl}>
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Waiting for you" style={absencePillStyle} />
-        <Heading style={shared.smallHeroHeading}>Your consultation has started.</Heading>
-        <Text style={shared.smallHeroSubtext}>{waitingLine}</Text>
-      </Section>
-
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>
-          Join whenever you are ready — the link below takes you straight in. If something has come
-          up, no problem at all; just let them know.
-        </Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={`${baseUrl}/meetings/${meetingId}/call`}>
-            Join the call →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Trouble joining?" />
-      </Section>
+    <EmailShell
+      previewText="Your consultation has started"
+      baseUrl={baseUrl}
+      supportPrefix="Trouble joining?"
+    >
+      <Title>Your consultation has started.</Title>
+      <Lead>{waitingLine}</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>
+        Join whenever you are ready — the link below takes you straight in. If something has come
+        up, no problem at all; just let them know.
+      </Paragraph>
+      <PrimaryButton href={`${baseUrl}/meetings/${meetingId}/call`}>Join the call</PrimaryButton>
     </EmailShell>
   );
 }

@@ -75,6 +75,19 @@ describe('CalendarReconnectRequiredEmail (BAL-396 §7)', () => {
     expect(stillListed).toMatch(/untouched/i);
   });
 
+  it('wraps the live hero subtext in an attention notice, with no arrow or gradient', async () => {
+    const html = clean(
+      await render(CalendarReconnectRequiredEmail(props({ stillSearchable: true })))
+    );
+    const noticeStart = html.indexOf('background-color:#FEF5E6');
+    expect(noticeStart).toBeGreaterThan(-1);
+    expect(html.slice(noticeStart)).toContain(
+      "You're still appearing in Balo search, but bookings are paused until you reconnect."
+    );
+    expect(html).not.toContain('→');
+    expect(html).not.toContain('linear-gradient');
+  });
+
   // BAL-414 (D10, addendum) — the two arms of the multi-provider fix. `stillSearchable` is the
   // SAME derived value the DB de-list decision used; the template must never claim a search
   // pause for an expert who remains fully searchable (D4 ANY-ACTIVE, a second healthy

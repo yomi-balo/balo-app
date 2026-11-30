@@ -1,4 +1,4 @@
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 import { REASON_LABEL, readCloseReason } from './close-reason-label.js';
 
 /**
@@ -21,14 +21,13 @@ export function ProjectRequestClosedExpertEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="Request closed"
       heroHeading="This request has closed."
       heroSubtext={`${clientCompanyName} has stopped looking for an expert for this work.`}
       bodyText="Your proposal was withdrawn along with the request, and the files you had access to stay exactly as they were. There's nothing further to do here."
       summaryLabel="Project request"
       projectTitle={projectTitle}
       calloutText="No action is needed. If a similar opportunity comes up, you'll hear about it the same way you heard about this one."
-      ctaLabel="View request →"
+      ctaLabel="View request"
       supportPrefix="Questions about this?"
     />
   );
@@ -56,14 +55,13 @@ export function ProjectRequestClosedClientEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="Request closed"
       heroHeading="We've closed your request."
       heroSubtext={`Here's why, and what it means.`}
       bodyText={`We closed "${projectTitle}" because ${reasonLabel}.`}
       summaryLabel="Project request"
       projectTitle={projectTitle}
       calloutText="Any experts who were on this request have been told, and their access to your shared files stays exactly as it was. You're welcome to start a new request any time."
-      ctaLabel="View request →"
+      ctaLabel="View request"
       supportPrefix="Questions about this?"
     />
   );

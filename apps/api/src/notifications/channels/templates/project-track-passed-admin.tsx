@@ -1,5 +1,5 @@
 import { passedStageClause } from './project-track-passed-stage.js';
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 /**
  * Balo staff email — the delivering expert passed on a project (BAL-604). Staff are told so they
@@ -31,14 +31,13 @@ export function ProjectTrackPassedAdminEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="Expert passed"
       heroHeading="An expert passed on a project."
       heroSubtext={`${expertName} passed on ${projectTitle} for ${clientCompanyName}${stageClause}.`} // pending-MJ
       bodyText="Their track has ended and any draft proposal was withdrawn. The request stays open, so Balo can invite someone else." // pending-MJ
       summaryLabel="Project request"
       projectTitle={projectTitle}
       calloutText="Open the request to see who is still on it and invite another expert if it needs one."
-      ctaLabel="Open request →"
+      ctaLabel="Open request"
       supportPrefix="Questions about this?"
     />
   );

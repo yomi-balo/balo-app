@@ -1,4 +1,4 @@
-import { ProjectStatusEmail } from './shared.js';
+import { ProjectStatusEmail } from './project-status-email.js';
 import { personWithOrgLabel } from '@balo/shared/parties';
 
 /**
@@ -63,14 +63,13 @@ export function RequestFileSharedExpertEmail({
       baseUrl={baseUrl}
       projectRequestId={requestId}
       firstName={firstName}
-      pillLabel="📄 New file"
       heroHeading="A new file was shared with you"
       heroSubtext={`${attribution} shared a file on this request.`}
       bodyText={`${attribution} shared "${fileName}" on "${requestTitle}".${noteSuffix(noteExcerpt)}`}
       summaryLabel="Project request"
       projectTitle={requestTitle}
       calloutText="Open the request to review the file."
-      ctaLabel="View request →"
+      ctaLabel="View request"
       supportPrefix="Questions about this file?"
     />
   );
@@ -114,14 +113,13 @@ export function RequestFileSharedClientEmail({
       baseUrl={baseUrl}
       projectRequestId={requestId}
       firstName={firstName}
-      pillLabel="📄 New file"
       heroHeading="A new file was shared"
       heroSubtext={`${attribution} shared a file on this request.`}
       bodyText={`${attribution} shared "${fileName}" on "${requestTitle}".${noteSuffix(noteExcerpt)}`}
       summaryLabel="Project request"
       projectTitle={requestTitle}
       calloutText="Open the request to review the file."
-      ctaLabel="View request →"
+      ctaLabel="View request"
       supportPrefix="Questions about this file?"
     />
   );

@@ -189,12 +189,10 @@ export function BookingCancelledEmail(props: Readonly<BookingCancelledEmailProps
     <CaseBillingReceiptEmail
       firstName={props.firstName}
       previewText={copy.subject}
-      pillLabel="Cancelled"
-      pillTone="muted"
       heading={copy.heading}
       subtext={copy.subtext}
       bodyLines={bodyLines(props)}
-      ctaLabel="View case →"
+      ctaLabel="View case"
       ctaUrl={props.caseUrl}
       footerPrefix="Questions about this cancellation?"
       baseUrl={props.baseUrl}

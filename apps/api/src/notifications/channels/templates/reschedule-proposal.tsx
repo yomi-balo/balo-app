@@ -19,7 +19,7 @@ import {
  * ⚠ Warm, never adversarial. A proposal is normal, not a failure; the deadline is stated as a
  * helpful fact ("no rush — if it's not answered your original time simply stands"), never a
  * countdown.
- * ⚠ The CTA is `View case →`, never `meetings.join_url` and never a `/meeting/:id` route (there
+ * ⚠ The CTA is `View case`, never `meetings.join_url` and never a `/meeting/:id` route (there
  * is none) — mirrors `BookingRescheduledEmail`.
  */
 
@@ -83,12 +83,10 @@ export function RescheduleProposalSentEmail(props: Readonly<RescheduleProposalSe
     <CaseBillingReceiptEmail
       firstName={props.firstName}
       previewText={rescheduleProposalSentSubject(props.expertPersonLabel)}
-      pillLabel="New time suggested"
-      pillTone="primary"
       heading="A new time was suggested"
       subtext="Pick a time that works, or keep your original booking."
       bodyLines={sentBodyLines(props)}
-      ctaLabel="View case →"
+      ctaLabel="View case"
       ctaUrl={props.caseUrl}
       footerPrefix="Questions about this?"
       baseUrl={props.baseUrl}
@@ -139,12 +137,10 @@ export function RescheduleProposalDeclinedEmail(
     <CaseBillingReceiptEmail
       firstName={props.firstName}
       previewText={rescheduleProposalDeclinedSubject(props.declinedByLabel)}
-      pillLabel="Original time kept"
-      pillTone="primary"
       heading="Your original time stands"
       subtext="Nothing else to do here."
       bodyLines={declinedBodyLines(props)}
-      ctaLabel="View case →"
+      ctaLabel="View case"
       ctaUrl={props.caseUrl}
       footerPrefix="Questions?"
       baseUrl={props.baseUrl}

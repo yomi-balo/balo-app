@@ -1,4 +1,3 @@
-import { shared } from './shared.js';
 import { PartyJoinEmail } from './party-domain-join.js';
 
 /**
@@ -14,14 +13,6 @@ import { PartyJoinEmail } from './party-domain-join.js';
  * `firstName` is the owner's own name (supplied by the email adapter's
  * `recipientName`); `teamName` is the agency name (resolver-hydrated `data.agency`).
  */
-
-/** Green success pill matching the shipped `party-join-request-approved` styling. */
-const successPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(5, 150, 105, 0.18)',
-  border: '1px solid rgba(5, 150, 105, 0.35)',
-  color: '#A7F3D0',
-};
 
 export interface AgencyProvisionedEmailProps {
   readonly firstName: string;
@@ -40,8 +31,6 @@ export function AgencyProvisionedEmail({
     <PartyJoinEmail
       firstName={firstName}
       previewText={`Your team ${teamName} is set up on Balo`}
-      pillLabel="✅ Team created"
-      pillStyle={successPillStyle}
       heroHeading={`Your team ${teamName} is set up`}
       heroSubtext="You're the owner."
       bodyText={`Your team ${teamName} is set up on Balo. Colleagues who sign up with your email domain will join automatically. You can transfer ownership later.`}
@@ -49,7 +38,7 @@ export function AgencyProvisionedEmail({
       calloutText="Review members and adjust who has access from your team settings at any time."
       supportPrefix="Questions about your team?"
       baseUrl={baseUrl}
-      ctaLabel="View your team →"
+      ctaLabel="View your team"
       ctaHref={teamUrl}
     />
   );

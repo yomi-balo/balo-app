@@ -36,6 +36,18 @@ describe('change-order emails (BAL-622)', () => {
     expect(html).toContain(CTA);
   });
 
+  it('requested-expert: the note notice renders without an emoji, pill text or arrow', async () => {
+    const { html } = await renderTemplate('change-order-requested-expert', {
+      actorClientLabel: 'Dana @ Northwind',
+      note: 'Can we add a Q4 totals report?',
+    });
+    expect(html).toContain('What they asked for');
+    expect(html).not.toContain('✏️');
+    expect(html).not.toContain('Change requested');
+    expect(html).not.toContain('→');
+    expect(html).not.toContain('linear-gradient');
+  });
+
   it('sent-client: counts, client price label, approval promise, CTA', async () => {
     const { html, subject } = await renderTemplate('change-order-sent-client', {
       actorExpertLabel: 'Charles @ CloudPeak',
@@ -78,6 +90,7 @@ describe('change-order emails (BAL-622)', () => {
     expect(subject).toBe('Dana @ Northwind approved your change to CPQ implementation');
     expect(html).toContain('Dana @ Northwind');
     expect(html).toContain('on 15 Oct');
+    expect(html).toMatch(/on 15 Oct\. \S/);
     expect(html).toContain('the difference is settled at the end of the project');
     expect(html).toContain('A$12,500');
   });

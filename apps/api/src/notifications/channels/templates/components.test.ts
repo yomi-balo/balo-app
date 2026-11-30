@@ -24,6 +24,7 @@ import {
 import { ProjectProposalNotSelectedEmail } from './project-proposal-not-selected.js';
 import { ProjectChangesRequestedEmail } from './project-changes-requested.js';
 import { ProjectProposalResubmittedEmail } from './project-proposal-resubmitted.js';
+import { OpsRequestEmail, ProjectStatusEmail } from './project-status-email.js';
 import { getEmailTemplate, sanitizeSubjectTitle } from './index.js';
 import {
   EmailShell,
@@ -1083,6 +1084,72 @@ describe('buildSelectionSummary', () => {
 
   it('returns an empty string when everything is zero', () => {
     expect(buildSelectionSummary({ tagCount: 0, productCount: 0, documentCount: 0 })).toBe('');
+  });
+});
+
+describe('ProjectStatusEmail', () => {
+  const props = {
+    previewText: 'Preview',
+    baseUrl: 'https://app.balo.expert',
+    projectRequestId: 'req-9',
+    firstName: 'Dana',
+    heroHeading: 'A request is waiting',
+    heroSubtext: 'Take a look when you can.',
+    bodyText: 'Northwind sent a brief.',
+    summaryLabel: 'Project',
+    projectTitle: 'CRM rollout',
+    calloutText: 'You can accept or decline.',
+    ctaLabel: 'Open the request',
+    supportPrefix: 'Questions about this request?',
+  };
+
+  it('renders the heading, subtext, summary row and CTA with no pill', async () => {
+    const html = await render(ProjectStatusEmail(props));
+
+    expect(html).toContain('A request is waiting');
+    expect(html).toContain('Take a look when you can.');
+    expect(html).toContain('Project');
+    expect(html).toContain('CRM rollout');
+    expect(html).toContain('What happens next');
+    expect(html).toContain('Open the request');
+    expect(html).toContain('https://app.balo.expert/projects/req-9');
+    expect(html).not.toContain('linear-gradient');
+  });
+});
+
+describe('OpsRequestEmail', () => {
+  const props = {
+    previewText: 'Preview',
+    baseUrl: 'https://app.balo.expert',
+    heroHeading: 'Needs triage',
+    heroSubtext: 'A direct request came in.',
+    bodyText: 'Please review.',
+    cardLabel: 'Project',
+    projectTitle: 'CRM rollout',
+    companyName: 'Acme',
+    summary: '2 project types',
+    calloutHeading: 'Next step',
+    calloutText: 'Open the board.',
+    ctaLabel: 'Open triage board',
+    ctaHref: 'https://app.balo.expert/projects?lens=admin',
+    supportPrefix: 'Questions?',
+  };
+  const readable = (html: string): string => html.split('<!-- -->').join('');
+
+  it('shows the company and the summary line under the project title', async () => {
+    const html = readable(await render(OpsRequestEmail(props)));
+
+    expect(html).toContain('Hi team,');
+    expect(html).toContain('From Acme');
+    expect(html).toContain('2 project types');
+    expect(html).toContain('Open triage board');
+  });
+
+  it('leaves out the summary line when it is empty', async () => {
+    const html = readable(await render(OpsRequestEmail({ ...props, summary: '' })));
+
+    expect(html).toContain('From Acme');
+    expect(html).not.toContain('2 project types');
   });
 });
 

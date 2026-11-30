@@ -1,4 +1,4 @@
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 /**
  * Expert email — one track declined (client, or Balo on the client's behalf) (BAL-540). Two
@@ -37,14 +37,13 @@ export function ProjectTrackDeclinedEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="Not proceeding"
       heroHeading={isInvitedDecline ? 'This invitation was withdrawn.' : "This isn't proceeding."}
       heroSubtext={heroSubtext}
       bodyText={bodyText}
       summaryLabel="Project request"
       projectTitle={projectTitle}
       calloutText="No action is needed. If a similar opportunity comes up, you'll hear about it the same way you heard about this one."
-      ctaLabel="View request →"
+      ctaLabel="View request"
       supportPrefix="Questions about this?"
     />
   );

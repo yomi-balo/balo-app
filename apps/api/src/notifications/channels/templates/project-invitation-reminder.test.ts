@@ -63,8 +63,9 @@ describe('ProjectInvitationReminderEmail', () => {
   it('names the client, shows the title and links the request', async () => {
     const html = clean(await renderEmail('Northwind'));
     expect(html).toContain('A request from Northwind is waiting on your answer.');
-    expect(html).toContain('Waiting on your answer');
-    expect(html).toContain('Open the request →');
+    expect(html).not.toContain('Waiting on your answer');
+    expect(html).toContain('Open the request');
+    expect(html).not.toContain('→');
     expect(html).toContain(`${BASE}/projects/req-1`);
     expect(html).toContain('CRM rollout');
   });

@@ -1,4 +1,5 @@
-import { OpsRequestEmail, buildSelectionSummary } from './shared.js';
+import { OpsRequestEmail } from './project-status-email.js';
+import { buildSelectionSummary } from './shared.js';
 
 interface ProjectMatchRequestedEmailProps {
   readonly projectTitle: string;
@@ -28,7 +29,6 @@ export function ProjectMatchRequestedEmail({
     <OpsRequestEmail
       previewText={`New unrouted brief from ${companyName}: ${projectTitle}`}
       baseUrl={baseUrl}
-      pillLabel="🔍 Needs a match"
       heroHeading="New unrouted brief needs a match."
       heroSubtext="A client submitted a project without choosing an expert."
       bodyText={`${companyName} submitted a project brief and asked us to match them with the right expert. Review the brief and route it to a suitable specialist.`}
@@ -38,7 +38,7 @@ export function ProjectMatchRequestedEmail({
       summary={buildSelectionSummary({ tagCount, productCount, documentCount })}
       calloutHeading="Action needed"
       calloutText="Open the ops queue to read the full brief, then match it with an expert. The faster we route it, the better the client experience."
-      ctaLabel="Review brief →"
+      ctaLabel="Review brief"
       ctaHref={`${baseUrl}/projects?lens=admin`}
       supportPrefix="Questions about this brief?"
     />

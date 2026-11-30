@@ -162,27 +162,57 @@ describe('MeetingCalendarInviteEmail', () => {
     }
   );
 
-  // ── F27 (fix round 1, UX2) — reuses the sibling MeetingWhenBlock ────────────────
+  // ── The date tile, the time range and the zone come from the kit's MeetingBlock ──
 
-  it('F27 — renders the boxed "The video call" venue label (from the shared MeetingWhenBlock)', async () => {
+  it('renders the call summary, a UTC date tile and the time range', async () => {
     const html = await render(MeetingCalendarInviteEmail(memberProps()));
-    expect(html).toContain('The video call');
     expect(html).toContain('Consultation with Northwind Industrial');
+    expect(html).toContain('Sept 2026');
+    expect(html).toContain('Tuesday');
+    expect(html).toContain('10:00–11:00');
+    expect(html).toContain('UTC');
+    expect(html).toContain('Video call in Balo');
   });
 
-  // ── F28 (fix round 1, UX3) — the status pill changes with the transition ───────
-
-  it('F28 — booked: the pill reads "📅 Calendar invite"', async () => {
-    const html = await render(MeetingCalendarInviteEmail(memberProps({ transition: 'booked' })));
-    expect(html).toContain('Calendar invite');
+  it('carries no emoji or arrow in the chrome or the buttons', async () => {
+    const html = await render(
+      MeetingCalendarInviteEmail({
+        ...memberProps({ transition: 'rescheduled' }),
+        addToCalendarUrl: `${SITE}/add-to-calendar/token`,
+      })
+    );
+    expect(html).toContain('Add to calendar');
+    expect(html.replaceAll('©', '')).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(html).not.toContain('→');
   });
 
-  it('F28 — rescheduled: the pill reads "🕐 Time changed", matching the sibling guest email\'s treatment', async () => {
+  it('an unparseable start still renders the summary Lead and no date tile', async () => {
+    const html = await render(MeetingCalendarInviteEmail(memberProps({ startIso: 'not-a-date' })));
+    expect(html).toContain('Consultation with Northwind Industrial');
+    expect(html).not.toContain('Video call in Balo');
+  });
+
+  it('rescheduled renders its own heading and the moved-call note', async () => {
     const html = await render(
       MeetingCalendarInviteEmail(memberProps({ transition: 'rescheduled' }))
     );
-    expect(html).toContain('Time changed');
+    expect(html).toContain(TRANSITION_CHROME.rescheduled.heading);
+    expect(html).toContain('This call has moved');
   });
+
+  it.each(['cancelled', 'guest_removed'] as const)(
+    '%s renders neither the join button nor the add-to-calendar button',
+    async (transition) => {
+      const html = await render(
+        MeetingCalendarInviteEmail({
+          ...memberProps({ transition }),
+          addToCalendarUrl: `${SITE}/add-to-calendar/token`,
+        })
+      );
+      expect(html).not.toContain('Open in Balo');
+      expect(html).not.toContain('Add to calendar');
+    }
+  );
 
   // ── F29 (fix round 1, UX5) — a compile-time guard, not just a runtime one ──────
 

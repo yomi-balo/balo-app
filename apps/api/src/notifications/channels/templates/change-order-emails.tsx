@@ -1,7 +1,6 @@
-import { Text } from '@react-email/components';
-import type { CSSProperties, ReactNode } from 'react';
-import { colors, shared, Callout, SupportFooter } from './shared.js';
-import { NoticeShell, ViewProjectCta, successPill, amberPill } from './notice-shell.js';
+import type { ReactElement, ReactNode } from 'react';
+import { Notice, Paragraph } from './email-kit.js';
+import { NoticeShell, ViewProjectCta } from './notice-shell.js';
 
 /**
  * The change-order emails, one component per email, on the platform `EmailShell` primitives.
@@ -20,8 +19,6 @@ import { NoticeShell, ViewProjectCta, successPill, amberPill } from './notice-sh
 
 interface ChangeOrderShellProps {
   readonly previewText: string;
-  readonly pillLabel: string;
-  readonly pillStyle: CSSProperties;
   readonly heading: string;
   readonly firstName: string;
   readonly engagementUrl: string;
@@ -35,26 +32,20 @@ function ChangeOrderShell({
   ctaLabel,
   children,
   ...shell
-}: Readonly<ChangeOrderShellProps>) {
+}: Readonly<ChangeOrderShellProps>): ReactElement {
   return (
     <NoticeShell {...shell}>
       {children}
       <ViewProjectCta engagementUrl={engagementUrl} label={ctaLabel} />
-      <SupportFooter prefix="Questions?" />
     </NoticeShell>
   );
 }
 
-function NoteCallout({ heading, text }: Readonly<{ heading: string; text: string }>) {
+function NoteCallout({ heading, text }: Readonly<{ heading: string; text: string }>): ReactElement {
   return (
-    <Callout
-      emoji="✏️"
-      heading={heading}
-      text={text}
-      bg={colors.bg}
-      borderColor={colors.border}
-      headingColor={colors.text}
-    />
+    <Notice tone="neutral" heading={heading}>
+      {text}
+    </Notice>
   );
 }
 
@@ -79,21 +70,19 @@ export function ChangeOrderRequestedExpertEmail({
   return (
     <ChangeOrderShell
       previewText={`${actorClientLabel} asked for a change to ${projectTitle}.`}
-      pillLabel="Change requested"
-      pillStyle={amberPill}
       heading="A change was requested"
       firstName={firstName}
       engagementUrl={engagementUrl}
-      ctaLabel="Open the project →"
+      ctaLabel="Open the project"
       baseUrl={baseUrl}
     >
-      <Text style={shared.bodyText}>
+      <Paragraph>
         {actorClientLabel} asked for a change to <strong>{projectTitle}</strong>.
-      </Text>
+      </Paragraph>
       <NoteCallout heading="What they asked for" text={note} />
-      <Text style={{ ...shared.bodyText, margin: 0 }}>
+      <Paragraph>
         Propose a change if it affects scope or price, or answer it from the project page.
-      </Text>
+      </Paragraph>
     </ChangeOrderShell>
   );
 }
@@ -131,26 +120,24 @@ export function ChangeOrderSentClientEmail({
   return (
     <ChangeOrderShell
       previewText={`${actorExpertLabel} proposed a change to ${projectTitle}. Nothing changes unless ${clientCompanyName} approves it.`}
-      pillLabel="Change proposed"
-      pillStyle={amberPill}
       heading="A change is waiting for review"
       firstName={firstName}
       engagementUrl={engagementUrl}
-      ctaLabel="Review the change →"
+      ctaLabel="Review the change"
       baseUrl={baseUrl}
     >
-      <Text style={shared.bodyText}>
+      <Paragraph>
         {actorExpertLabel} proposed a change to <strong>{projectTitle}</strong>.
-      </Text>
+      </Paragraph>
       <NoteCallout heading="What's changing and why" text={summary} />
-      <Text style={shared.bodyText}>
+      <Paragraph>
         {linesAdded} added · {linesEdited} edited · {linesRemoved} removed
-      </Text>
-      {changeLabel ? <Text style={shared.bodyText}>{changeLabel}</Text> : null}
-      <Text style={{ ...shared.bodyText, margin: 0 }}>
+      </Paragraph>
+      {changeLabel ? <Paragraph>{changeLabel}</Paragraph> : null}
+      <Paragraph>
         Nothing changes unless {clientCompanyName} approves it. Approved changes are settled on the
         final invoice.
-      </Text>
+      </Paragraph>
     </ChangeOrderShell>
   );
 }
@@ -194,19 +181,17 @@ export function ChangeOrderApprovedExpertEmail({
   return (
     <ChangeOrderShell
       previewText={`${actorClientLabel} approved your change to ${projectTitle}.`}
-      pillLabel="Change approved"
-      pillStyle={successPill}
       heading="Your change was approved 🎉"
       firstName={firstName}
       engagementUrl={engagementUrl}
-      ctaLabel="Open the project →"
+      ctaLabel="Open the project"
       baseUrl={baseUrl}
     >
-      <Text style={shared.bodyText}>
-        {actorClientLabel} approved your change to <strong>{projectTitle}</strong> on {approvedOn}.
+      <Paragraph>
+        {actorClientLabel} approved your change to <strong>{projectTitle}</strong> on {approvedOn}.{' '}
         {approvedUpdateSentence(pricingMethod, capMoved)}
-      </Text>
-      {changeLabel ? <Text style={shared.bodyText}>{changeLabel}</Text> : null}
+      </Paragraph>
+      {changeLabel ? <Paragraph>{changeLabel}</Paragraph> : null}
     </ChangeOrderShell>
   );
 }
@@ -232,18 +217,16 @@ export function ChangeOrderApprovedAdminEmail({
   return (
     <ChangeOrderShell
       previewText={`Change approved on ${projectTitle}.`}
-      pillLabel="Change approved"
-      pillStyle={successPill}
       heading="Change approved"
       firstName={firstName}
       engagementUrl={engagementUrl}
-      ctaLabel="Open the engagement →"
+      ctaLabel="Open the engagement"
       baseUrl={baseUrl}
     >
-      <Text style={{ ...shared.bodyText, margin: 0 }}>
+      <Paragraph>
         {actorClientLabel} approved a change from {expertParty} on <strong>{projectTitle}</strong>.
         Figures are on the project page.
-      </Text>
+      </Paragraph>
     </ChangeOrderShell>
   );
 }
@@ -269,21 +252,17 @@ export function ChangeOrderDeclinedExpertEmail({
   return (
     <ChangeOrderShell
       previewText={`${actorClientLabel} declined the change to ${projectTitle}.`}
-      pillLabel="Change declined"
-      pillStyle={amberPill}
       heading="The change was declined"
       firstName={firstName}
       engagementUrl={engagementUrl}
-      ctaLabel="Open the project →"
+      ctaLabel="Open the project"
       baseUrl={baseUrl}
     >
-      <Text style={shared.bodyText}>
+      <Paragraph>
         {actorClientLabel} declined the change to <strong>{projectTitle}</strong>.
-      </Text>
+      </Paragraph>
       <NoteCallout heading="Their reason" text={reason} />
-      <Text style={{ ...shared.bodyText, margin: 0 }}>
-        You can propose a different change from the project page.
-      </Text>
+      <Paragraph>You can propose a different change from the project page.</Paragraph>
     </ChangeOrderShell>
   );
 }
@@ -309,19 +288,17 @@ export function ChangeOrderAnsweredClientEmail({
   return (
     <ChangeOrderShell
       previewText={`${actorExpertLabel} answered your change request on ${projectTitle}.`}
-      pillLabel="Request answered"
-      pillStyle={successPill}
       heading="Your request was answered"
       firstName={firstName}
       engagementUrl={engagementUrl}
-      ctaLabel="Open the project →"
+      ctaLabel="Open the project"
       baseUrl={baseUrl}
     >
-      <Text style={shared.bodyText}>
+      <Paragraph>
         {actorExpertLabel} answered your change request on <strong>{projectTitle}</strong>.
-      </Text>
+      </Paragraph>
       <NoteCallout heading="The answer" text={answer} />
-      <Text style={{ ...shared.bodyText, margin: 0 }}>Nothing on the project changed.</Text>
+      <Paragraph>Nothing on the project changed.</Paragraph>
     </ChangeOrderShell>
   );
 }

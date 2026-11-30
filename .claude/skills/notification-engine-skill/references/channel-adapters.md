@@ -158,67 +158,44 @@ export function getEmailTemplate(templateName: string, data: Record<string, any>
 
 ```tsx
 // channels/templates/booking-confirmed-expert.tsx
-import {
-  Html,
-  Head,
-  Body,
-  Container,
-  Section,
-  Heading,
-  Text,
-  Button,
-} from '@react-email/components';
+import { EmailShell, Title, Greeting, Paragraph, FactRows, PrimaryButton } from './email-kit.js';
 
-interface Props {
-  data: Record<string, any>;
+interface BookingConfirmedExpertEmailProps {
+  readonly baseUrl: string;
+  readonly expertFirstName: string;
+  readonly clientName: string;
+  readonly scheduledOn: string;
+  readonly durationMinutes: number;
+  readonly caseId: string;
 }
 
-export function BookingConfirmedExpertEmail({ data }: Props) {
-  const clientName = data.client?.firstName ?? 'A client';
-  const date = formatDate(data.payload.scheduledAt);
-
+export function BookingConfirmedExpertEmail({
+  baseUrl,
+  expertFirstName,
+  clientName,
+  scheduledOn,
+  durationMinutes,
+  caseId,
+}: Readonly<BookingConfirmedExpertEmailProps>) {
   return (
-    <Html>
-      <Head />
-      <Body style={{ fontFamily: 'Inter, sans-serif', background: '#f8fafc' }}>
-        <Container style={{ maxWidth: 560, margin: '0 auto', padding: '40px 20px' }}>
-          <Heading style={{ fontSize: 20, fontWeight: 600 }}>New booking</Heading>
-          <Text>{clientName} has booked a consultation with you.</Text>
-
-          <Section
-            style={{
-              background: '#fff',
-              borderRadius: 12,
-              padding: 24,
-              border: '1px solid #e2e8f0',
-            }}
-          >
-            <Text>
-              <strong>Date:</strong> {date}
-            </Text>
-            <Text>
-              <strong>Duration:</strong> {data.payload.durationMinutes} minutes
-            </Text>
-          </Section>
-
-          <Button
-            href={`https://balo.expert/cases/${data.payload.caseId ?? ''}`}
-            style={{
-              background: '#2563EB',
-              color: '#fff',
-              padding: '12px 24px',
-              borderRadius: 8,
-              marginTop: 16,
-            }}
-          >
-            View Booking
-          </Button>
-        </Container>
-      </Body>
-    </Html>
+    <EmailShell previewText={`${clientName} booked a consultation`} baseUrl={baseUrl}>
+      <Title>New booking</Title>
+      <Greeting firstName={expertFirstName} />
+      <Paragraph>{clientName} has booked a consultation with you.</Paragraph>
+      <FactRows
+        layout="stacked"
+        rows={[
+          { label: 'Date', value: scheduledOn },
+          { label: 'Duration', value: `${durationMinutes} minutes` },
+        ]}
+      />
+      <PrimaryButton href={`${baseUrl}/cases/${caseId}`}>View booking</PrimaryButton>
+    </EmailShell>
   );
 }
 ```
+
+New templates use `email-kit.tsx`; `shared.tsx` pieces are legacy until BAL-678.
 
 ### Required env vars
 

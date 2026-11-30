@@ -1,4 +1,5 @@
-import { OpsRequestEmail, buildSelectionSummary } from './shared.js';
+import { OpsRequestEmail } from './project-status-email.js';
+import { buildSelectionSummary } from './shared.js';
 
 interface ProjectRequestSubmittedAdminEmailProps {
   readonly projectTitle: string;
@@ -36,7 +37,6 @@ export function ProjectRequestSubmittedAdminEmail({
     <OpsRequestEmail
       previewText={`New direct request from ${companyName}: ${projectTitle}`}
       baseUrl={baseUrl}
-      pillLabel="⚡ Needs triage"
       heroHeading="New direct request needs triage."
       heroSubtext="A client submitted a project and chose their own expert."
       bodyText={`${companyName} submitted a project brief directly to an expert. The expert has been notified too — this one is on the board so we can keep an eye on it while it moves.`}
@@ -46,7 +46,7 @@ export function ProjectRequestSubmittedAdminEmail({
       summary={buildSelectionSummary({ tagCount, productCount, documentCount })}
       calloutHeading="Needs triage"
       calloutText="Open the board to read the brief and triage it. The expert already has it, so this is oversight rather than routing."
-      ctaLabel="Open triage board →"
+      ctaLabel="Open triage board"
       ctaHref={`${baseUrl}/projects?lens=admin`}
       supportPrefix="Questions about this request?"
     />

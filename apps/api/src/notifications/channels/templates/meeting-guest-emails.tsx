@@ -11,6 +11,7 @@ import {
   SupportFooter,
   MeetingWhenBlock,
 } from './shared.js';
+import type { MeetingDateParts } from './email-kit.js';
 
 /**
  * BAL-408 / ADR-1044 (+ BAL-436) — the THREE GUEST-FACING emails, in ONE file.
@@ -72,6 +73,42 @@ const guestPillStyle = {
  */
 export function formatMeetingWindowUtc(startIso: string, endIso?: string): string {
   return formatMeetingWindowIn(startIso, endIso, 'UTC', 'UTC');
+}
+
+/**
+ * The same window as `formatMeetingWindowIn`, split into the five strings `MeetingBlock`
+ * renders. Every part is formatted in the explicit `timeZone`, never the host's, and `zone` is
+ * `zoneLabel` verbatim. An unparseable start returns `null`; an absent or unparseable end
+ * leaves the start time alone.
+ */
+export function formatMeetingDateParts(
+  startIso: string,
+  endIso: string | undefined,
+  timeZone: string,
+  zoneLabel: string
+): MeetingDateParts | null {
+  const start = new Date(startIso);
+  if (Number.isNaN(start.getTime())) {
+    return null;
+  }
+  const formatPart = (options: Intl.DateTimeFormatOptions, date: Date): string =>
+    new Intl.DateTimeFormat('en-GB', { timeZone, ...options }).format(date);
+  const formatTime = (date: Date): string =>
+    formatPart({ hour: '2-digit', minute: '2-digit', hour12: false }, date);
+
+  const end = endIso === undefined ? undefined : new Date(endIso);
+  const time =
+    end === undefined || Number.isNaN(end.getTime())
+      ? formatTime(start)
+      : `${formatTime(start)}–${formatTime(end)}`;
+
+  return {
+    monthYear: formatPart({ month: 'short', year: 'numeric' }, start),
+    day: formatPart({ day: 'numeric' }, start),
+    weekday: formatPart({ weekday: 'long' }, start),
+    time,
+    zone: zoneLabel,
+  };
 }
 
 function formatMeetingWindowIn(

@@ -64,6 +64,15 @@ describe('CreditTopupCompletedEmail (BAL-377)', () => {
     expect(noPromo).not.toContain('Bonus credit applied');
   });
 
+  it('renders the bonus as a success notice with its live heading and no emoji or arrow', async () => {
+    const html = clean(await render(CreditTopupCompletedEmail(props())));
+    const noticeStart = html.indexOf('background-color:#E8F6ED');
+    expect(noticeStart).toBeGreaterThan(-1);
+    expect(html.slice(noticeStart)).toContain('Bonus credit applied');
+    expect(html).not.toContain('🎁');
+    expect(html).not.toContain('→');
+  });
+
   it('reveals no fee figure and no Stripe references (fee-concealment posture)', async () => {
     const html = await render(CreditTopupCompletedEmail(props()));
     expect(html).not.toMatch(/stripe|fee|markup|processing charge/i);

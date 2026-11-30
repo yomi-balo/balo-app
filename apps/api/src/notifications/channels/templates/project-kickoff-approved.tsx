@@ -1,4 +1,4 @@
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 /** Which side of the engagement this kickoff-approved email addresses. */
 export type KickoffRole = 'expert' | 'client';
@@ -43,7 +43,7 @@ export function ProjectKickoffApprovedEmail({
           bodyText: `${who} approved the kickoff for this project. Everything is in place — review the agreed scope and milestones, then get started. Keep the client in the loop as you go.`,
           calloutText:
             "You're cleared to begin. Work through the agreed milestones and message the client directly to coordinate as the project moves.",
-          ctaLabel: 'Open the project →',
+          ctaLabel: 'Open the project',
         }
       : {
           previewText: `${firstName}, kickoff is approved — ${counterpartName} is ready: ${projectTitle}`,
@@ -52,7 +52,7 @@ export function ProjectKickoffApprovedEmail({
           bodyText: `You approved the kickoff for this project. ${counterpartName} is ready to begin and will work through the agreed milestones. You can follow progress and message them directly at any time.`,
           calloutText:
             'Your expert is getting started. Watch this space for milestone updates, and message them directly whenever you need to coordinate.',
-          ctaLabel: 'Open the project →',
+          ctaLabel: 'Open the project',
         };
 
   return (
@@ -61,7 +61,6 @@ export function ProjectKickoffApprovedEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="🚀 Kickoff approved"
       heroHeading={copy.heroHeading}
       heroSubtext={copy.heroSubtext}
       bodyText={copy.bodyText}

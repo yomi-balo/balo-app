@@ -1,19 +1,19 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
+import type { ReactElement } from 'react';
 import {
-  colors,
-  shared,
   EmailShell,
-  LogoRow,
-  StatusPill,
-  Callout,
-  SupportFooter,
-} from './shared.js';
+  Greeting,
+  Lead,
+  Notice,
+  Paragraph,
+  PrimaryButton,
+  Title,
+} from './email-kit.js';
 
 /**
  * Domain auto-join emails (BAL-345). One parametrised body shared by all four
  * events so the shells stay in lockstep and Sonar's new-code duplication gate
  * (>3%) stays green — only the copy (and the optional CTA) vary. Bespoke on
- * `EmailShell` (NOT `ProjectStatusEmail`, whose CTA is hardwired): the
+ * the kit `EmailShell` (NOT `ProjectStatusEmail`, whose CTA is hardwired): the
  * approve/decline/member-joined variants have no project link.
  *
  * `firstName` is the RECIPIENT's own name (the admin for the two admin-facing
@@ -22,32 +22,9 @@ import {
  * the resolver-hydrated `data.user`.
  */
 
-const infoPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.18)',
-  border: '1px solid rgba(37, 99, 235, 0.35)',
-  color: '#BFDBFE',
-};
-
-export const successPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(5, 150, 105, 0.18)',
-  border: '1px solid rgba(5, 150, 105, 0.35)',
-  color: '#A7F3D0',
-};
-
-export const neutralPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(124, 58, 237, 0.18)',
-  border: '1px solid rgba(124, 58, 237, 0.35)',
-  color: '#DDD6FE',
-};
-
 export interface PartyJoinEmailProps {
   readonly firstName: string;
   readonly previewText: string;
-  readonly pillLabel: string;
-  readonly pillStyle: Record<string, unknown>;
   readonly heroHeading: string;
   readonly heroSubtext: string;
   readonly bodyText: string;
@@ -63,8 +40,6 @@ export interface PartyJoinEmailProps {
 export function PartyJoinEmail({
   firstName = 'there',
   previewText,
-  pillLabel,
-  pillStyle,
   heroHeading,
   heroSubtext,
   bodyText,
@@ -74,41 +49,15 @@ export function PartyJoinEmail({
   baseUrl,
   ctaLabel,
   ctaHref,
-}: Readonly<PartyJoinEmailProps>) {
+}: Readonly<PartyJoinEmailProps>): ReactElement {
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label={pillLabel} style={pillStyle} />
-        <Heading style={shared.smallHeroHeading}>{heroHeading}</Heading>
-        <Text style={shared.smallHeroSubtext}>{heroSubtext}</Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{bodyText}</Text>
-
-        <Callout
-          emoji="💡"
-          heading={calloutHeading}
-          text={calloutText}
-          bg={colors.accentLight}
-          borderColor={colors.accentBorder}
-          headingColor={colors.accent}
-        />
-
-        {ctaLabel && ctaHref && (
-          <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-            <Button style={shared.smallCtaButton} href={ctaHref}>
-              {ctaLabel}
-            </Button>
-          </Section>
-        )}
-
-        <SupportFooter prefix={supportPrefix} />
-      </Section>
+    <EmailShell previewText={previewText} baseUrl={baseUrl} supportPrefix={supportPrefix}>
+      <Title>{heroHeading}</Title>
+      <Lead>{heroSubtext}</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>{bodyText}</Paragraph>
+      <Notice heading={calloutHeading}>{calloutText}</Notice>
+      {ctaLabel && ctaHref ? <PrimaryButton href={ctaHref}>{ctaLabel}</PrimaryButton> : null}
     </EmailShell>
   );
 }
@@ -134,8 +83,6 @@ export function PartyMemberJoinedViaDomainEmail({
     <PartyJoinEmail
       firstName={firstName}
       previewText={`${actorName} joined your ${partyNoun} via a matched email domain`}
-      pillLabel="👋 New teammate"
-      pillStyle={infoPillStyle}
       heroHeading="A teammate just joined"
       heroSubtext="They signed up with your verified email domain."
       bodyText={`${actorName} signed up with an email on your ${partyNoun}'s verified domain and was automatically added as a member. No action is needed — this is a heads-up for your records.`}
@@ -143,7 +90,7 @@ export function PartyMemberJoinedViaDomainEmail({
       calloutText={`You can review members and adjust who has access from your ${partyNoun}'s team settings at any time.`}
       supportPrefix="Questions about your team?"
       baseUrl={baseUrl}
-      ctaLabel="View your team →"
+      ctaLabel="View your team"
       ctaHref={teamUrl}
     />
   );
@@ -161,8 +108,6 @@ export function PartyJoinRequestCreatedEmail({
     <PartyJoinEmail
       firstName={firstName}
       previewText={`${actorName} has requested to join your ${partyNoun}`}
-      pillLabel="🔔 Approval needed"
-      pillStyle={infoPillStyle}
       heroHeading="A teammate wants to join"
       heroSubtext="Review and approve or decline their request."
       bodyText={`${actorName} signed up with an email on your ${partyNoun}'s verified domain and has requested to join. They won't have access until an admin approves the request.`}
@@ -170,7 +115,7 @@ export function PartyJoinRequestCreatedEmail({
       calloutText="Approve to add them as a member, or decline if they shouldn't have access. Either way, they'll be notified of your decision."
       supportPrefix="Questions about this request?"
       baseUrl={baseUrl}
-      ctaLabel="Review the request →"
+      ctaLabel="Review the request"
       ctaHref={teamUrl}
     />
   );
@@ -187,8 +132,6 @@ export function PartyJoinRequestApprovedEmail({
     <PartyJoinEmail
       firstName={firstName}
       previewText={`Your request to join the ${partyNoun} was approved`}
-      pillLabel="✅ Request approved"
-      pillStyle={successPillStyle}
       heroHeading="You're in"
       heroSubtext="Your request to join has been approved."
       bodyText={`Good news — an admin approved your request to join the ${partyNoun}. You now have member access and can start collaborating with the team.`}
@@ -196,7 +139,7 @@ export function PartyJoinRequestApprovedEmail({
       calloutText="Head to your workspace to see shared projects and connect with your teammates."
       supportPrefix="Questions?"
       baseUrl={baseUrl}
-      ctaLabel="Continue →"
+      ctaLabel="Continue"
       ctaHref={teamUrl}
     />
   );
@@ -214,8 +157,6 @@ export function PartyJoinRequestDeclinedEmail({
     <PartyJoinEmail
       firstName={firstName}
       previewText={`An update on your request to join the ${partyNoun}`}
-      pillLabel="Request declined"
-      pillStyle={neutralPillStyle}
       heroHeading="An update on your request"
       heroSubtext="Your request to join was not approved."
       bodyText={`An admin reviewed your request to join the ${partyNoun} and decided not to approve it at this time. You can keep using your own personal workspace as usual.`}
