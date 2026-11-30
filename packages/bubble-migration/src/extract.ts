@@ -21,7 +21,7 @@ export interface RunExtractionOptions {
   out(text: string): void;
   /** The reviewed snapshot; its captions feed redaction. */
   snapshot: BubbleMeta;
-  /** Type keys live /meta does not list. They are recorded as `not_exposed` and never requested. */
+  /** Type keys live /meta `get` does not list. They are recorded as `not_exposed` and never requested. */
   notExposed: ReadonlySet<string>;
   types?: readonly InventoryType[];
 }

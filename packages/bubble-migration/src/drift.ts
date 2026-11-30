@@ -19,14 +19,18 @@ export interface TypeDrift {
   typeCaptionChanged: { from: string; to: string } | null;
 }
 
-function compareType(entry: InventoryType, live: BubbleMeta, snapshot: BubbleMeta): TypeDrift {
+function compareType(
+  entry: InventoryType,
+  live: BubbleMeta,
+  liveGet: ReadonlySet<string>,
+  snapshot: BubbleMeta
+): TypeDrift {
   const base = { key: entry.key, display: entry.display };
   const snapType = snapshot.types[entry.key];
   if (snapType === undefined) {
     throw new ExtractError(`${entry.key} missing from snapshot; re-run snapshot`);
   }
-  const liveType = live.types[entry.key];
-  if (liveType === undefined) {
+  if (!liveGet.has(entry.key)) {
     return {
       ...base,
       status: 'not_exposed',
@@ -37,6 +41,7 @@ function compareType(entry: InventoryType, live: BubbleMeta, snapshot: BubbleMet
       typeCaptionChanged: null,
     };
   }
+  const liveType = live.types[entry.key] ?? { display: snapType.display, fields: [] };
   const liveById = new Map(liveType.fields.map((f) => [f.id, f]));
   const snapIds = new Set(snapType.fields.map((f) => f.id));
   const missing: string[] = [];
@@ -74,13 +79,18 @@ function compareType(entry: InventoryType, live: BubbleMeta, snapshot: BubbleMet
   };
 }
 
-/** Compares live against the snapshot per type; a field is identified by (type key, field id). */
+/**
+ * Compares live against the snapshot per type; a field is identified by (type key, field id).
+ * A type is exposed when live `get` lists it. A listed type with no live schema reports every
+ * snapshot field as missing, so it drifts rather than passing unchecked.
+ */
 export function checkDrift(
   live: BubbleMeta,
   snapshot: BubbleMeta,
   types: readonly InventoryType[] = EXTRACT_TYPES
 ): TypeDrift[] {
-  return types.map((entry) => compareType(entry, live, snapshot));
+  const liveGet = new Set(live.get);
+  return types.map((entry) => compareType(entry, live, liveGet, snapshot));
 }
 
 export function hasDrift(results: readonly TypeDrift[]): boolean {

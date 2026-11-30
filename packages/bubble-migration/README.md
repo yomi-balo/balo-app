@@ -56,7 +56,7 @@ redaction first.
 }
 ```
 
-`status` is `complete`, `not_exposed` (live `/meta` does not list the type; it is never requested),
+`status` is `complete`, `not_exposed` (live `/meta` `get` does not list the type; it is never requested),
 `failed` or `pending`. Exposure comes from live `/meta`, never from an HTTP status: a type live
 `/meta` lists that answers 401, 403 or 404 is `failed`, so a bad token or a blocked route cannot
 look like a finished run. A type is also `failed` when a request keeps failing, a payload holds a

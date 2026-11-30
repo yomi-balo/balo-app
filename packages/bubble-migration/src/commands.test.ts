@@ -222,7 +222,7 @@ describe('runCommand extract', () => {
 
   it('records a type live meta does not list as not_exposed and never requests it', async () => {
     const live = structuredClone(await readSnapshot());
-    delete live.types['📂case'];
+    live.get = live.get.filter((key) => key !== '📂case');
     const store = createMemoryStore();
     const fake = inventoryFake();
     const h = harness({

@@ -85,12 +85,19 @@ describe('checkDrift', () => {
     expect(formatDriftReport(results)).toContain('+ new brand_new (warning)');
   });
 
-  it('treats a type absent from live as not exposed, not drift', () => {
-    const { [EXPERT]: _removed, ...rest } = live.types;
-    const results = checkDrift({ ...live, types: rest }, snapshot);
+  it('treats a type absent from live get as not exposed, even while types still lists it', () => {
+    const results = checkDrift({ ...live, get: live.get.filter((k) => k !== EXPERT) }, snapshot);
+    expect(live.types[EXPERT]).toBeDefined();
     expect(results.find((r) => r.key === EXPERT)?.status).toBe('not_exposed');
     expect(hasDrift(results)).toBe(false);
     expect(formatDriftReport(results)).toContain('not exposed');
+  });
+
+  it('reports a type listed in get but absent from types as drift with every field missing', () => {
+    delete live.types[EXPERT];
+    const result = expertDrift(live);
+    expect(result.status).toBe('drift');
+    expect(result.missing).toEqual(snapshot.types[EXPERT]?.fields.map((f) => f.id));
   });
 
   it('throws when an inventory type is missing from the snapshot', () => {
