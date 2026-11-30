@@ -1,6 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { fetchMeta } from './client';
-import { checkDrift, formatDriftReport, hasDrift } from './drift';
-import { readMetaFile, readSnapshot, writeSnapshot, type BubbleMeta } from './meta';
+import { ExtractError, safeErrorText, type LandingStore } from './contract';
+import { createDataClient } from './data-client';
+import { checkDrift, formatDriftReport, hasDrift, type TypeDrift } from './drift';
+import { runExtraction } from './extract';
+import { assertLandingTarget } from './landing-guard';
+import { openLandingStore } from './landing-store';
+import { readMetaFile, readSnapshot, snapshotHash, writeSnapshot, type BubbleMeta } from './meta';
+
+type EnvName = 'BUBBLE_API_TOKEN' | 'MIGRATION_LANDING_DATABASE_URL' | 'DATABASE_URL';
 
 export interface CommandDeps {
   fetchMeta(): Promise<BubbleMeta>;
@@ -9,10 +17,19 @@ export interface CommandDeps {
   readLive(path: string): Promise<BubbleMeta>;
   out(text: string): void;
   err(text: string): void;
+  env(name: EnvName): string | undefined;
+  openLandingStore(url: string): LandingStore;
+  fetchImpl: typeof fetch;
+  sleep(ms: number): Promise<void>;
+  now(): Date;
+  newRunId(): string;
+  snapshotHash(): Promise<string>;
 }
 
-const USAGE = 'Usage: cli <snapshot | check-drift [--live=<path>]>\n';
+const USAGE = 'Usage: cli <snapshot | check-drift [--live=<path>] | extract [--run=<uuid>]>\n';
 const LIVE_FLAG = '--live=';
+const RUN_FLAG = '--run=';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function runSnapshot(deps: CommandDeps): Promise<number> {
   const meta = await deps.fetchMeta();
@@ -23,17 +40,105 @@ async function runSnapshot(deps: CommandDeps): Promise<number> {
   return 0;
 }
 
-async function runCheckDrift(args: readonly string[], deps: CommandDeps): Promise<number> {
-  const livePath = args.find((a) => a.startsWith(LIVE_FLAG))?.slice(LIVE_FLAG.length);
-  const live = livePath ? await deps.readLive(livePath) : await deps.fetchMeta();
-  const results = checkDrift(live, await deps.readSnapshot());
+interface DriftPass {
+  snapshot: BubbleMeta;
+  results: TypeDrift[];
+}
+
+/** Prints the drift report; the snapshot and per-type results when the live schema still matches it. */
+async function driftGate(live: BubbleMeta, deps: CommandDeps): Promise<DriftPass | undefined> {
+  const snapshot = await deps.readSnapshot();
+  const results = checkDrift(live, snapshot);
   const report = formatDriftReport(results);
   if (hasDrift(results)) {
     deps.err(report);
-    return 1;
+    return undefined;
   }
   deps.out(report);
-  return 0;
+  return { snapshot, results };
+}
+
+async function runCheckDrift(args: readonly string[], deps: CommandDeps): Promise<number> {
+  const livePath = args.find((a) => a.startsWith(LIVE_FLAG))?.slice(LIVE_FLAG.length);
+  const live = livePath ? await deps.readLive(livePath) : await deps.fetchMeta();
+  return (await driftGate(live, deps)) === undefined ? 1 : 0;
+}
+
+/** Redaction matches Bubble's caption keys, so rows must come back keyed by caption. */
+function assertCaptionKeys(live: BubbleMeta): void {
+  if (live.app_data.use_captions_for_get !== true) {
+    throw new ExtractError(
+      'Bubble is not returning caption-keyed rows (use_captions_for_get is not true); redaction cannot be trusted'
+    );
+  }
+}
+
+/** A field added since the snapshot has not been reviewed for redaction, so the run stops. */
+function assertNoUnreviewedFields(results: readonly TypeDrift[]): void {
+  const added = results.filter((r) => r.added.length > 0);
+  if (added.length === 0) return;
+  const named = added.map((r) => `${r.key} (${r.added.length})`).join(', ');
+  throw new ExtractError(
+    `new Bubble fields since the snapshot: ${named}; re-run snapshot and review redaction`
+  );
+}
+
+async function landAll(
+  runId: string,
+  token: string,
+  landingUrl: string,
+  pass: DriftPass,
+  deps: CommandDeps
+): Promise<number> {
+  const store = deps.openLandingStore(landingUrl);
+  try {
+    await store.assertNotAppDatabase();
+    await store.bootstrap();
+    const client = createDataClient({ token, fetchImpl: deps.fetchImpl, sleep: deps.sleep });
+    const outcome = await runExtraction({
+      runId,
+      snapshotHash: await deps.snapshotHash(),
+      store,
+      client,
+      now: deps.now,
+      out: deps.out,
+      snapshot: pass.snapshot,
+      notExposed: new Set(pass.results.filter((r) => r.status === 'not_exposed').map((r) => r.key)),
+    });
+    return outcome === 'complete' ? 0 : 1;
+  } finally {
+    await store.close();
+  }
+}
+
+async function runExtract(args: readonly string[], deps: CommandDeps): Promise<number> {
+  const requested = args.find((a) => a.startsWith(RUN_FLAG))?.slice(RUN_FLAG.length);
+  if (requested !== undefined && !UUID_PATTERN.test(requested)) {
+    deps.err(USAGE);
+    return 2;
+  }
+  const runId = requested ?? deps.newRunId();
+  if (requested === undefined) deps.out(`run id ${runId}\n`);
+  try {
+    const token = deps.env('BUBBLE_API_TOKEN');
+    if (token === undefined || token === '') {
+      deps.err('BUBBLE_API_TOKEN is required\n');
+      return 1;
+    }
+    const landingUrl = assertLandingTarget(
+      deps.env('MIGRATION_LANDING_DATABASE_URL'),
+      deps.env('DATABASE_URL')
+    );
+    const live = await deps.fetchMeta();
+    assertCaptionKeys(live);
+    const pass = await driftGate(live, deps);
+    if (pass === undefined) return 1;
+    assertNoUnreviewedFields(pass.results);
+    return await landAll(runId, token, landingUrl, pass, deps);
+  } catch (error) {
+    deps.err(`${safeErrorText(error)}\n`);
+    return 1;
+  }
 }
 
 export async function runCommand(argv: readonly string[], deps: CommandDeps): Promise<number> {
@@ -41,6 +146,7 @@ export async function runCommand(argv: readonly string[], deps: CommandDeps): Pr
   try {
     if (command === 'snapshot') return await runSnapshot(deps);
     if (command === 'check-drift') return await runCheckDrift(args, deps);
+    if (command === 'extract') return await runExtract(args, deps);
     deps.err(USAGE);
     return 2;
   } catch (error) {
@@ -61,5 +167,12 @@ export function defaultDeps(): CommandDeps {
     err: (text) => {
       process.stderr.write(text);
     },
+    env: (name) => process.env[name],
+    openLandingStore: (url) => openLandingStore(url),
+    fetchImpl: fetch,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => new Date(),
+    newRunId: () => randomUUID(),
+    snapshotHash: () => snapshotHash(),
   };
 }

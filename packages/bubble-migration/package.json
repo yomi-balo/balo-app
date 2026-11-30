@@ -6,6 +6,8 @@
   "scripts": {
     "snapshot": "tsx src/cli.ts snapshot",
     "check-drift": "tsx src/cli.ts check-drift",
+    "extract": "tsx src/cli.ts extract",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit --moduleResolution bundler --module esnext"
   },
   "devDependencies": {
@@ -14,5 +16,9 @@
     "tsx": "^4.7.0",
     "typescript": "^5.0.0",
     "vitest": "^4.0.18"
+  },
+  "dependencies": {
+    "@balo/shared": "workspace:*",
+    "postgres": "^3.4.0"
   }
 }

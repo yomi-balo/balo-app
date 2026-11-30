@@ -1547,22 +1547,29 @@ describe('ConversationStage — the three-call cap (BAL-616)', () => {
 
 describe('ConversationStage — optimistic booking insert (BAL-616)', () => {
   it('keeps the list soonest-first: an earlier booking becomes the next call, the old one drops to "+1 more"', async () => {
-    const user = userEvent.setup();
-    const later = callAt('m-later', '2026-12-01T10:00:00.000Z', 'request_interaction');
-    renderStageAt(view({ threads: [thread({ upcomingCalls: [later] })] }), 'eoi_submitted');
+    // Pinned well before both calls, so neither renders as "today" / "tomorrow".
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'));
+    try {
+      const user = userEvent.setup();
+      const later = callAt('m-later', '2026-12-01T10:00:00.000Z', 'request_interaction');
+      renderStageAt(view({ threads: [thread({ upcomingCalls: [later] })] }), 'eoi_submitted');
 
-    await user.click(
-      screen.getAllByRole('button', { name: 'Book another call' })[0] as HTMLElement
-    );
-    await user.click(await screen.findByRole('button', { name: 'Pick 9am slot' }));
-    await user.click(await screen.findByRole('button', { name: 'Confirm & book call' }));
-    await user.click(await screen.findByRole('button', { name: 'Back to conversation' }));
+      await user.click(
+        screen.getAllByRole('button', { name: 'Book another call' })[0] as HTMLElement
+      );
+      await user.click(await screen.findByRole('button', { name: 'Pick 9am slot' }));
+      await user.click(await screen.findByRole('button', { name: 'Confirm & book call' }));
+      await user.click(await screen.findByRole('button', { name: 'Back to conversation' }));
 
-    const [more] = await screen.findAllByRole('button', { name: 'Show 1 more upcoming call' });
-    await user.click(more as HTMLElement);
-    const items = within(await screen.findByRole('dialog')).getAllByRole('listitem');
-    expect(items[0]).toHaveTextContent('Fri 5 Jun at 9:00 am');
-    expect(items[1]).toHaveTextContent('Tue 1 Dec at 10:00 am');
+      const [more] = await screen.findAllByRole('button', { name: 'Show 1 more upcoming call' });
+      await user.click(more as HTMLElement);
+      const items = within(await screen.findByRole('dialog')).getAllByRole('listitem');
+      expect(items[0]).toHaveTextContent('Fri 5 Jun at 9:00 am');
+      expect(items[1]).toHaveTextContent('Tue 1 Dec at 10:00 am');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('passes the booked call context type through to the thread', async () => {

@@ -1,5 +1,8 @@
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { ExtractError } from './contract';
+import { EXTRACT_TYPES, NEVER_EXTRACT_TYPES, type InventoryType } from './inventory';
 
 export interface BubbleField {
   id: string;
@@ -29,8 +32,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function shapeError(path: string): Error {
-  return new Error(`Bubble meta has an unexpected shape: ${path}`);
+function shapeError(path: string): ExtractError {
+  return new ExtractError(`Bubble meta has an unexpected shape: ${path}`);
 }
 
 function parseField(value: unknown, path: string): BubbleField {
@@ -131,7 +134,7 @@ export function parseJson(text: string, message: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error(message);
+    throw new ExtractError(message);
   }
 }
 
@@ -141,4 +144,31 @@ export async function readMetaFile(path: string): Promise<BubbleMeta> {
 
 export async function writeSnapshot(meta: BubbleMeta, path: string = SNAPSHOT_PATH): Promise<void> {
   await writeFile(path, serializeMeta(meta), 'utf8');
+}
+
+export interface InventoryFingerprint {
+  extract: readonly InventoryType[];
+  neverExtract: readonly InventoryType[];
+}
+
+/** sha256 hex over the snapshot bytes and the inventory (including each type's redacted fields). */
+export function fingerprint(
+  snapshotBytes: Uint8Array,
+  inventory: InventoryFingerprint = { extract: EXTRACT_TYPES, neverExtract: NEVER_EXTRACT_TYPES }
+): string {
+  return createHash('sha256')
+    .update(snapshotBytes)
+    .update('\n')
+    .update(
+      JSON.stringify({
+        EXTRACT_TYPES: inventory.extract,
+        NEVER_EXTRACT_TYPES: inventory.neverExtract,
+      })
+    )
+    .digest('hex');
+}
+
+/** What a run is bound to: the reviewed snapshot file and the extraction inventory, as one hash. */
+export async function snapshotHash(path: string = SNAPSHOT_PATH): Promise<string> {
+  return fingerprint(await readFile(path));
 }
