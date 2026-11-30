@@ -232,9 +232,9 @@ describe('isLocalDatabaseUrl', () => {
     'postgresql://u:p@localhost.evil.example/db',
     'postgresql://u:p@remote.example.com,x@localhost/db',
     'postgresql://u:p@remote.example.com,localhost/db',
-    'postgresql://u:p@remote.example.com@localhost/db',
     'postgresql://u:p@localhost#,remote.example.com/db',
-    'postgresql://u:p@localhost?,remote.example.com/db',
+    'postgresql://u:p@localhost%2Cremote.example.com/db',
+    'postgresql://u:p@localhost#%2Cremote.example.com/db',
     'postgresql://postgres:postgres@[::1]:5432/balo',
   ])('rejects the remote %s', (url) => {
     expect(isLocalDatabaseUrl(url)).toBe(false);

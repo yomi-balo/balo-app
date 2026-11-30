@@ -1,3 +1,5 @@
+import postgres from 'postgres';
+
 /**
  * The connection string drizzle-kit connects with (`drizzle.config.ts`): `MIGRATION_DATABASE_URL`,
  * else `DATABASE_URL` — never Supabase's transaction pooler, and for `migrate` and `push` never a
@@ -64,10 +66,6 @@ const DRIZZLE_KIT_COMMANDS: ReadonlySet<string> = new Set([
 // No `[::1]`: drizzle-kit's postgres-js driver can't connect to a bracketed IPv6 host.
 const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1']);
 
-// The authority of a connection string as postgres-js reads it: everything between `scheme://` and
-// the first `/`. Unlike `URL`, it does not stop at `?` or `#`.
-const URL_AUTHORITY = /^[a-z][a-z0-9+.-]*:\/\/([^/]*)/i;
-
 // A line assigning MIGRATION_DATABASE_URL in dotenv syntax, optionally `export`-prefixed.
 const DOTENV_MIGRATION_URL_LINE = /^[ \t]*(?:export[ \t]+)?MIGRATION_DATABASE_URL[ \t]*=/m;
 
@@ -100,20 +98,19 @@ export function dotEnvDefinesMigrationUrl(dotEnvText: string): boolean {
 }
 
 /**
- * Whether a connection string targets this machine (`localhost` or `127.0.0.1`; no `[::1]`, which
- * postgres-js cannot connect to). Unparseable input is `false`, and the parser's error is dropped:
- * it carries the input, password included. An authority holding a `,` (postgres-js's multi-host
- * separator) or a second `@` is also `false`: postgres-js can connect to a host from it that `URL`,
- * which stops the authority at `?` or `#`, doesn't report.
+ * Whether every host postgres-js would dial for this connection string is this machine
+ * (`localhost` or `127.0.0.1`; `[::1]` parses to host `[`, so it is never local). It asks
+ * postgres-js itself rather than re-parsing: the driver splits multi-host lists and percent-decodes
+ * the authority, so any second parser can disagree with it. Building the client opens no
+ * connection. Blank or unparseable input is `false`, and the parser's error is dropped: it carries
+ * the input, password included.
  */
 export function isLocalDatabaseUrl(url: string): boolean {
   const trimmed = url.trim();
-  const authority = URL_AUTHORITY.exec(trimmed)?.[1];
-  if (authority === undefined || authority.includes(',') || authority.split('@').length > 2) {
-    return false;
-  }
+  if (trimmed === '') return false;
   try {
-    return LOCAL_HOSTS.has(new URL(trimmed).hostname.toLowerCase());
+    const hosts = postgres(trimmed).options.host;
+    return hosts.length > 0 && hosts.every((host) => LOCAL_HOSTS.has(host.toLowerCase()));
   } catch {
     return false;
   }
