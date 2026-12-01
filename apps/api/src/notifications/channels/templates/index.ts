@@ -2735,6 +2735,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
       endIso: (data.endIso as string) ?? '',
       transition,
       baseUrl: BASE_URL,
+      recipientTimezone: readRecipientTimezone(data.recipientTimezone),
       ...(typeof data.addToCalendarUrl === 'string'
         ? { addToCalendarUrl: data.addToCalendarUrl }
         : {}),

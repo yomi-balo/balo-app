@@ -334,10 +334,10 @@ export function FactRows({ rows, layout = 'columns' }: Readonly<FactRowsProps>):
         return (
           <Row key={row.label}>
             <Column className="balo-fact-label" style={{ ...styles.factLabel, ...divider }}>
-              {row.label}
+              <div>{row.label}</div>
             </Column>
             <Column className="balo-fact-value" style={{ ...styles.factValue, ...divider }}>
-              {row.value}
+              <div>{row.value}</div>
               {detailLines}
             </Column>
           </Row>
@@ -368,13 +368,19 @@ export function MeetingBlock({
           <table role="presentation" width="76" cellPadding={0} cellSpacing={0} style={styles.tile}>
             <tbody>
               <tr>
-                <td style={styles.tileMonth}>{monthYear}</td>
+                <td style={styles.tileMonth}>
+                  <div>{monthYear}</div>
+                </td>
               </tr>
               <tr>
-                <td style={styles.tileDay}>{day}</td>
+                <td style={styles.tileDay}>
+                  <div>{day}</div>
+                </td>
               </tr>
               <tr>
-                <td style={styles.tileWeekday}>{weekday}</td>
+                <td style={styles.tileWeekday}>
+                  <div>{weekday}</div>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -413,7 +419,7 @@ export function Notice({
       {heading ? (
         <Text style={{ ...styles.noticeHeading, color: palette.heading }}>{heading}</Text>
       ) : null}
-      <Text style={styles.noticeText}>{children}</Text>
+      <div style={styles.noticeText}>{children}</div>
     </Section>
   );
 }

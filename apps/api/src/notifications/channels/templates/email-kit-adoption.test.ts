@@ -58,9 +58,42 @@ const FORBIDDEN_PATTERNS: readonly { readonly name: string; readonly pattern: Re
 
 const PICTOGRAPHIC = /\p{Extended_Pictographic}/u;
 
-const LABEL_LITERAL = /\b(ctaLabel|label|calloutHeading)\s*[:=]\s*(['"`])([^'"`\n]*)\2/g;
-const NOTICE_HEADING = /<Notice\b[^<>]*\bheading=(?:\{\s*)?(['"`])([^'"`\n]*)\1/g;
-const BUTTON_TEXT = /<(?:PrimaryButton|SecondaryButton)\b[^<>]*>([^<]*)</g;
+/**
+ * Exact string literals that may carry an emoji: celebratory heading copy and email subject
+ * lines, which are live copy and not CTA labels. Any other pictographic character in a kit
+ * consumer's code fails, whatever shape the label takes (ternary, template literal, wrapper).
+ */
+const EMOJI_ALLOWLIST: readonly {
+  readonly file: string;
+  readonly literal: string;
+  readonly reason: string;
+}[] = [
+  {
+    file: 'change-order-emails.tsx',
+    literal: 'Your change was approved 🎉',
+    reason: 'celebratory notice heading copy',
+  },
+  {
+    file: 'engagement-review-decision-emails.tsx',
+    literal: 'Your project was accepted 🎉',
+    reason: 'celebratory notice heading copy',
+  },
+  {
+    file: 'engagement-review-decision-emails.tsx',
+    literal: 'Project complete 🎉',
+    reason: 'celebratory notice heading copy',
+  },
+  {
+    file: 'index.ts',
+    literal: ' is complete 🎉',
+    reason: 'project-complete email subject line',
+  },
+  {
+    file: 'index.ts',
+    literal: '(projectTitle)} 🎉',
+    reason: 'project-accepted email subject line',
+  },
+];
 
 function stripComments(source: string): string {
   return source.replaceAll(/\/\*[\s\S]*?\*\//g, '').replaceAll(/(^|[^:\w'"`\\])\/\/.*$/gm, '$1');
@@ -88,18 +121,15 @@ function buildScanSet(sources: Map<string, string>): Map<string, string> {
   return scanSet;
 }
 
-function collectPictographicLabels(source: string): string[] {
-  const offenders: string[] = [];
-  for (const match of source.matchAll(LABEL_LITERAL)) {
-    if (PICTOGRAPHIC.test(match[3] ?? '')) offenders.push(match[0]);
+function collectPictographicLines(name: string, source: string): string[] {
+  let code = source;
+  for (const entry of EMOJI_ALLOWLIST) {
+    if (entry.file === name) code = code.replaceAll(entry.literal, '');
   }
-  for (const match of source.matchAll(NOTICE_HEADING)) {
-    if (PICTOGRAPHIC.test(match[2] ?? '')) offenders.push(match[0]);
-  }
-  for (const match of source.matchAll(BUTTON_TEXT)) {
-    if (PICTOGRAPHIC.test(match[1] ?? '')) offenders.push(match[0]);
-  }
-  return offenders;
+  return code
+    .split('\n')
+    .filter((line) => PICTOGRAPHIC.test(line))
+    .map((line) => line.trim());
 }
 
 const sources = readTemplateSources();
@@ -124,25 +154,38 @@ describe('email kit adoption', () => {
       expect(source).not.toMatch(pattern);
     });
 
-    it('has no emoji in CTA labels, notice headings or button text', () => {
-      expect(collectPictographicLabels(source)).toEqual([]);
+    it('has no emoji outside the allowlisted copy', () => {
+      expect(collectPictographicLines(name, source)).toEqual([]);
     });
   });
 
   describe('scanner self-checks', () => {
-    it('flags an emoji in a CTA label literal', () => {
-      expect(collectPictographicLabels("ctaLabel: 'Add 📅 to calendar'")).toHaveLength(1);
+    it.each([
+      ['a plain CTA label', "ctaLabel: 'Add 📅 to calendar'"],
+      ['a ternary CTA label', "ctaLabel={ready ? 'Review proposal 📅' : 'View proposal'}"],
+      ['a braced template literal label', 'ctaLabel={`Add to calendar 📅`}'],
+      ['a heading through a local wrapper', '<NoteCallout heading="🎁 Gift">x</NoteCallout>'],
+      ['button text', '<PrimaryButton href={url}>Go 📅</PrimaryButton>'],
+    ])('flags an emoji in %s', (_shape, snippet) => {
+      expect(collectPictographicLines('unlisted.tsx', snippet)).toHaveLength(1);
     });
 
-    it('flags an emoji in a Notice heading and in button text', () => {
-      expect(collectPictographicLabels('<Notice heading="🎁 Gift">x</Notice>')).toHaveLength(1);
-      expect(
-        collectPictographicLabels('<PrimaryButton href={url}>Go 📅</PrimaryButton>')
-      ).toHaveLength(1);
+    it.each([
+      ['a plain label', "ctaLabel: 'View project →'"],
+      ['a ternary label', "ctaLabel={ready ? 'Review →' : 'View proposal →'}"],
+      ['a braced template literal label', 'ctaLabel={`View ${name} →`}'],
+      ['button text', '<PrimaryButton href={url}>View →</PrimaryButton>'],
+    ])('flags a trailing arrow glyph in %s', (_shape, snippet) => {
+      expect(snippet).toMatch(ARROW_BEFORE_DELIMITER);
     });
 
-    it('flags a trailing arrow glyph', () => {
-      expect("ctaLabel: 'View project →'").toMatch(ARROW_BEFORE_DELIMITER);
+    it('keeps every emoji allowlist entry live', () => {
+      for (const entry of EMOJI_ALLOWLIST) {
+        expect(sources.get(entry.file) ?? '', `${entry.file}: ${entry.literal}`).toContain(
+          entry.literal
+        );
+        expect(entry.reason).not.toBe('');
+      }
     });
 
     it('ignores forbidden words that only appear in comments', () => {

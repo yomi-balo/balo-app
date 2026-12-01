@@ -250,6 +250,64 @@ describe('Notice', () => {
     );
     expect(html).not.toContain('margin:0 0 2px');
   });
+
+  it('renders the body in a block that is not a paragraph, so block children stay valid', async () => {
+    const html = await renderShell(
+      createElement(
+        Notice,
+        null,
+        createElement('p', null, 'First paragraph'),
+        createElement('p', null, 'Second paragraph')
+      )
+    );
+
+    expect(html).toMatch(/<div style="[^"]*margin:0[^"]*"><p>First paragraph<\/p>/);
+    expect(html).not.toMatch(/<p[^>]*><p>/);
+  });
+});
+
+describe('plain-text output', () => {
+  async function renderText(children: ReactElement): Promise<string[]> {
+    const text = await render(
+      createElement(EmailShell, { previewText: 'Preview', baseUrl: BASE_URL, children }),
+      { plainText: true }
+    );
+    return text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '');
+  }
+
+  it('puts each date-tile part and the time lines on their own line', async () => {
+    const lines = await renderText(
+      createElement(MeetingBlock, {
+        monthYear: 'Dec 2026',
+        day: '3',
+        weekday: 'Thursday',
+        time: '09:00–10:00',
+        zone: 'Melbourne time',
+      })
+    );
+
+    for (const part of ['Dec 2026', '3', 'Thursday', '09:00–10:00', 'Melbourne time']) {
+      expect(lines, part).toContain(part);
+    }
+  });
+
+  it('keeps a columns fact row label and value apart', async () => {
+    const lines = await renderText(
+      createElement(FactRows, {
+        rows: [
+          { label: 'Expert', value: 'Sam Lee', details: ['Acme Consulting'] },
+          { label: 'Session', value: 'Intro call' },
+        ],
+      })
+    );
+
+    for (const part of ['Expert', 'Sam Lee', 'Acme Consulting', 'Session', 'Intro call']) {
+      expect(lines, part).toContain(part);
+    }
+  });
 });
 
 describe('buttons', () => {

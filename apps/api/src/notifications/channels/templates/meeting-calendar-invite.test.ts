@@ -171,7 +171,84 @@ describe('MeetingCalendarInviteEmail', () => {
     expect(html).toContain('Tuesday');
     expect(html).toContain('10:00–11:00');
     expect(html).toContain('UTC');
-    expect(html).toContain('Video call in Balo');
+    expect(html).toContain('The video call');
+    expect(html).not.toContain('Video call in Balo');
+  });
+
+  const MELBOURNE_START = '2026-12-02T22:00:00.000Z';
+  const MELBOURNE_END = '2026-12-02T23:00:00.000Z';
+
+  it('renders a member tile in their own zone, labelled with the city', async () => {
+    const html = await render(
+      MeetingCalendarInviteEmail({
+        ...memberProps({ startIso: MELBOURNE_START, endIso: MELBOURNE_END }),
+        recipientTimezone: 'Australia/Melbourne',
+      })
+    );
+    expect(html).toContain('Thursday');
+    expect(html).toContain('>3<');
+    expect(html).toContain('09:00–10:00');
+    expect(html).toContain('Melbourne time');
+    expect(html).not.toContain('Wednesday');
+  });
+
+  it('renders a guest in UTC even when a zone is passed', async () => {
+    const html = await render(
+      MeetingCalendarInviteEmail({
+        ...guestProps({ startIso: MELBOURNE_START, endIso: MELBOURNE_END }),
+        recipientTimezone: 'Australia/Melbourne',
+      })
+    );
+    expect(html).toContain('Wednesday');
+    expect(html).toContain('>2<');
+    expect(html).toContain('22:00–23:00');
+    expect(html).toContain('UTC');
+    expect(html).not.toContain('Melbourne time');
+  });
+
+  it.each([null, undefined, 'UTC', 'Not/AZone'])(
+    'renders a member with zone %s in UTC',
+    async (recipientTimezone) => {
+      const html = await render(
+        MeetingCalendarInviteEmail({
+          ...memberProps({ startIso: MELBOURNE_START, endIso: MELBOURNE_END }),
+          recipientTimezone,
+        })
+      );
+      expect(html).toContain('Wednesday');
+      expect(html).toContain('22:00–23:00');
+      expect(html).toContain('UTC');
+    }
+  );
+
+  it('keeps the tile parts on separate lines in the plain-text part', async () => {
+    const text = await render(
+      MeetingCalendarInviteEmail({
+        ...memberProps({ startIso: MELBOURNE_START, endIso: MELBOURNE_END }),
+        recipientTimezone: 'Australia/Melbourne',
+      }),
+      { plainText: true }
+    );
+    const lines = text.split('\n').map((line) => line.trim());
+    for (const part of ['Dec 2026', '3', 'Thursday', '09:00–10:00', 'Melbourne time']) {
+      expect(lines, part).toContain(part);
+    }
+  });
+
+  it('threads the recipient timezone from template data through the seam', () => {
+    const { component } = getEmailTemplate('meeting-calendar-invite', {
+      recipientName: 'Dana',
+      summary: 'Intro call',
+      startIso: MELBOURNE_START,
+      endIso: MELBOURNE_END,
+      transition: 'booked',
+      audience: 'member',
+      memberJoinUrl: `${SITE}/meetings/meeting-1/call`,
+      recipientTimezone: 'Australia/Melbourne',
+    });
+    expect((component.props as { recipientTimezone: string | null }).recipientTimezone).toBe(
+      'Australia/Melbourne'
+    );
   });
 
   it('carries no emoji or arrow in the chrome or the buttons', async () => {
@@ -189,7 +266,7 @@ describe('MeetingCalendarInviteEmail', () => {
   it('an unparseable start still renders the summary Lead and no date tile', async () => {
     const html = await render(MeetingCalendarInviteEmail(memberProps({ startIso: 'not-a-date' })));
     expect(html).toContain('Consultation with Northwind Industrial');
-    expect(html).not.toContain('Video call in Balo');
+    expect(html).not.toContain('The video call');
   });
 
   it('rescheduled renders its own heading and the moved-call note', async () => {

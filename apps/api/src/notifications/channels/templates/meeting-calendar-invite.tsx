@@ -9,7 +9,7 @@ import {
   SmallNote,
   Title,
 } from './email-kit.js';
-import { formatMeetingDateParts } from './meeting-guest-emails.js';
+import { formatMeetingDateParts, recipientDisplayZone } from './meeting-guest-emails.js';
 import { CALENDAR_INVITE_GUEST_JOIN_NOTE } from '../../calendar-invite-copy.js';
 import {
   isCalendarInviteWithdrawal,
@@ -52,6 +52,12 @@ interface MeetingCalendarInviteEmailBaseProps {
    * not add the emailed invite on its own (e.g. a "known senders only" setting). Absent → no button.
    */
   readonly addToCalendarUrl?: string;
+  /**
+   * The member's stored IANA zone. The date tile renders in it, labelled "{city} time". A guest
+   * always reads UTC, as does a member whose zone is missing, invalid or UTC itself, labelled
+   * "UTC". The worker's own zone is never read.
+   */
+  readonly recipientTimezone?: string | null;
 }
 
 /**
@@ -129,8 +135,20 @@ export const TRANSITION_CHROME: Record<
 };
 
 export function MeetingCalendarInviteEmail(props: Readonly<MeetingCalendarInviteEmailProps>) {
-  const { recipientName, summary, startIso, endIso, transition, baseUrl, addToCalendarUrl } = props;
-  const dateParts = formatMeetingDateParts(startIso, endIso, 'UTC', 'UTC');
+  const {
+    recipientName,
+    summary,
+    startIso,
+    endIso,
+    transition,
+    baseUrl,
+    addToCalendarUrl,
+    recipientTimezone,
+  } = props;
+  const display = props.audience === 'member' ? recipientDisplayZone(recipientTimezone) : null;
+  const dateParts = display
+    ? formatMeetingDateParts(startIso, endIso, display.zone, `${display.city} time`)
+    : formatMeetingDateParts(startIso, endIso, 'UTC', 'UTC');
   const chrome = TRANSITION_CHROME[transition];
   // ⚠ ONE definition of "is this a withdrawal" — never a second
   // `=== 'cancelled' || === 'guest_removed'`.
@@ -146,7 +164,7 @@ export function MeetingCalendarInviteEmail(props: Readonly<MeetingCalendarInvite
       <Title>{chrome.heading}</Title>
       {/* ⚠ The reader still needs to know WHICH call — kept on every transition. */}
       <Lead>{summary}</Lead>
-      {dateParts === null ? null : <MeetingBlock {...dateParts} />}
+      {dateParts === null ? null : <MeetingBlock {...dateParts} venue="The video call" />}
       <Greeting firstName={recipientName} />
 
       {/*
