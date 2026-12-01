@@ -42,7 +42,9 @@ import { reviewColors } from './review-email-shared.js';
  *
  * There is ZERO `:hover`, `@media` or `className` anywhere in the notifications
  * tree, and no template hand-writes `<table>` (`Row`/`Column` emit them). Keep it
- * that way — `review-emails.test.ts` asserts all four.
+ * that way — `review-emails.test.ts` asserts all four. The one exemption is
+ * `email-kit.tsx` for `@media`, `className` and `<table` (its responsive fact stack
+ * and date tile), pinned in `review-emails.test.ts`; `:hover` stays banned everywhere.
  *
  * All copy here is DRAFT pending MJ sign-off. Gender-neutral throughout.
  */

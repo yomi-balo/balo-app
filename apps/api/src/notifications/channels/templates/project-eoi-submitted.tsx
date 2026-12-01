@@ -1,4 +1,4 @@
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 interface ProjectEoiSubmittedEmailProps extends ProjectEmailRecipientProps {
   /** Invited expert's display name — the body explains who expressed interest. */
@@ -24,14 +24,13 @@ export function ProjectEoiSubmittedEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="🎯 New interest"
       heroHeading="An expert is interested."
       heroSubtext="Read their pitch and start the conversation."
       bodyText={`${expertName} just expressed interest in your project. They've shared a short pitch on why they're a strong fit — open your request to read it and message them directly to scope the work.`}
       summaryLabel="Your project"
       projectTitle={projectTitle}
       calloutText="Open your request to read the expert's pitch, ask questions, and decide whether to request a full proposal."
-      ctaLabel="View the request →"
+      ctaLabel="View the request"
       supportPrefix="Questions about your project?"
     />
   );

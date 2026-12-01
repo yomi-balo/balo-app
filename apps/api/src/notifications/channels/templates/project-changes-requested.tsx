@@ -1,5 +1,5 @@
 import { proposalChangeSectionPhrase } from '@balo/shared/project-requests';
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 /** Adds the requesting client's name + the change section/note to the shared props. */
 export interface ProjectChangesRequestedEmailProps extends ProjectEmailRecipientProps {
@@ -33,14 +33,13 @@ export function ProjectChangesRequestedEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="✏️ Changes requested"
       heroHeading={`${clientName} requested changes.`}
       heroSubtext="A few tweaks before they accept — you're close."
       bodyText={`${clientName} reviewed your proposal and asked for a change to ${proposalChangeSectionPhrase(section)} before accepting. Re-open the composer to make your edits and resubmit an updated version.`}
       summaryLabel="What the client asked for"
       projectTitle={note}
       calloutText="Open your proposal to revise it — your previous version is preserved. When you resubmit, the client gets the updated proposal to review."
-      ctaLabel="Revise your proposal →"
+      ctaLabel="Revise your proposal"
       supportPrefix="Questions about this request?"
     />
   );

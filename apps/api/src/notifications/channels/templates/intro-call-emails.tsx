@@ -59,15 +59,13 @@ export function AvailabilitySharedClientEmail({
     <CaseBillingReceiptEmail
       firstName={firstName}
       previewText={subject}
-      pillLabel="Ready"
-      pillTone="primary"
       heading="An expert is ready to talk"
       subtext="No forms, no commitment — just pick a time."
       bodyLines={[
         `${personWithOrgLabel(expertPersonName, expertPartyLabel)} shared their availability on "${requestTitle}".`,
         'A quick intro call is the fastest way to gauge fit. Meetings are free.',
       ]}
-      ctaLabel="Pick a time →"
+      ctaLabel="Pick a time"
       ctaUrl={requestUrl}
       footerPrefix="Questions about this request?"
       baseUrl={baseUrl}
@@ -196,12 +194,10 @@ export function IntroCallBookedEmail(props: Readonly<IntroCallBookedEmailProps>)
     <CaseBillingReceiptEmail
       firstName={props.firstName}
       previewText={copy.subject}
-      pillLabel="Booked"
-      pillTone="success"
       heading={copy.heading}
       subtext={copy.subtext}
       bodyLines={introCallBodyLines(props)}
-      ctaLabel="Back to conversation →"
+      ctaLabel="Back to conversation"
       ctaUrl={props.requestUrl}
       footerPrefix="Questions about this call?"
       baseUrl={props.baseUrl}

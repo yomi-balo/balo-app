@@ -1,4 +1,4 @@
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 /** Adds the number of proposals awaiting review to the shared project-email props. */
 export interface ProjectProposalReviewReminderEmailProps extends ProjectEmailRecipientProps {
@@ -30,7 +30,6 @@ export function ProjectProposalReviewReminderEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel={single ? '📋 A proposal is waiting' : '📋 Proposals waiting'}
       heroHeading={`${ready} for your review.`}
       heroSubtext="Take a look whenever suits you."
       bodyText={
@@ -45,7 +44,7 @@ export function ProjectProposalReviewReminderEmail({
           ? 'Open the request to ask the expert a question, ask for changes, or accept the proposal when it fits. No rush.'
           : 'Open the request to read through each one, ask the experts a question, or accept the one that fits. No rush.'
       }
-      ctaLabel={single ? 'Review the proposal →' : 'Review proposals →'}
+      ctaLabel={single ? 'Review the proposal' : 'Review proposals'}
       supportPrefix={single ? 'Questions about this proposal?' : 'Questions about these proposals?'}
     />
   );

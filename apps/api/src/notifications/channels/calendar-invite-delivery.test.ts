@@ -272,6 +272,45 @@ describe('deliverCalendarInvite — happy path (user recipient)', () => {
     vi.unstubAllEnvs();
   });
 
+  it("hands the template the member's stored timezone, and a guest gets none", async () => {
+    mockFindByIdUser.mockResolvedValue({
+      id: 'user-1',
+      email: 'user@example.test',
+      firstName: 'Dana',
+      timezone: 'Australia/Melbourne',
+    });
+    const memberJob = makeJob({
+      recipientId: 'user-1',
+      template: 'meeting-calendar-invite',
+      event: 'meeting.calendar_invite',
+      data: {},
+      payload: { correlationId: 'corr-1' },
+      calendarInvite: USER_SPEC,
+    });
+    const guestJob = makeJob({
+      recipientId: 'x',
+      template: 'meeting-calendar-invite',
+      event: 'meeting.calendar_invite',
+      data: {},
+      payload: { correlationId: 'guest_added:guest-1' },
+      calendarInvite: GUEST_SPEC,
+    });
+
+    await deliverCalendarInvite(memberJob, FAKE_TRANSPORT);
+    await deliverCalendarInvite(guestJob, FAKE_TRANSPORT);
+
+    const [memberCall, guestCall] = mockGetEmailTemplate.mock.calls as [
+      string,
+      Record<string, unknown>,
+    ][];
+    expect(memberCall?.[1]).toMatchObject({
+      audience: 'member',
+      recipientTimezone: 'Australia/Melbourne',
+    });
+    expect(guestCall?.[1]).toMatchObject({ audience: 'guest' });
+    expect(guestCall?.[1]).not.toHaveProperty('recipientTimezone');
+  });
+
   it('guest arm: the "Add to calendar" token carries no location and no call URL', async () => {
     vi.stubEnv('INTERNAL_API_SECRET', 'test-secret');
     vi.stubEnv('APP_URL', 'https://app.balo.test');

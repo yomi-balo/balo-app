@@ -163,6 +163,8 @@ type TargetResolution =
       readonly recipientAddress: string;
       readonly recipientName: string;
       readonly audience: CalendarInviteAudience;
+      /** The member's stored zone; absent for a guest, who always reads UTC. */
+      readonly recipientTimezone?: string | null;
       readonly logPayload: DeliveryPayload;
     }
   | { readonly ok: false; readonly reason: CalendarInviteSkipReason };
@@ -202,6 +204,7 @@ async function resolveCalendarInviteTarget(
       recipientAddress: user.email,
       recipientName: user.firstName ?? 'there',
       audience: 'member',
+      recipientTimezone: user.timezone,
       logPayload: payload,
     };
   }
@@ -559,7 +562,7 @@ export async function deliverCalendarInvite(
     });
     return;
   }
-  const { recipientAddress, recipientName, audience, logPayload } = target;
+  const { recipientAddress, recipientName, audience, recipientTimezone, logPayload } = target;
 
   const state = await loadSendableState(spec, audience);
   if (!state.ok) {
@@ -597,6 +600,7 @@ export async function deliverCalendarInvite(
     endIso: meeting.scheduledEnd.toISOString(),
     transition: spec.transition,
     audience,
+    ...(recipientTimezone === undefined ? {} : { recipientTimezone }),
     memberJoinUrl: facts.memberJoinUrl,
     // Same title/window/description/location as the ICS above. The template drops it on a
     // withdrawal, so building it unconditionally is harmless.

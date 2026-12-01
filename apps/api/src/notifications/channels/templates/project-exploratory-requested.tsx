@@ -1,4 +1,4 @@
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 /**
  * Client email — Balo wants a quick scoping call before inviting experts. CTA
@@ -17,14 +17,13 @@ export function ProjectExploratoryRequestedEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="📞 Quick call"
       heroHeading="Balo wants a quick scoping call."
       heroSubtext="A 20-minute call helps us match you precisely."
       bodyText="Before we invite experts, we'd like a short exploratory call to sharpen the scope of your project. It takes about 20 minutes and means the specialists we line up are the right fit from day one."
       summaryLabel="Your project"
       projectTitle={projectTitle}
       calloutText="Open your request and pick a time that suits you. After the call, we'll invite the experts best suited to your scope."
-      ctaLabel="Book your call →"
+      ctaLabel="Book your call"
       supportPrefix="Questions about your project?"
     />
   );

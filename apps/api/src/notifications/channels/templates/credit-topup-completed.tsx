@@ -1,5 +1,12 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter, Callout } from './shared.js';
+import {
+  EmailShell,
+  Greeting,
+  Lead,
+  Notice,
+  Paragraph,
+  PrimaryButton,
+  Title,
+} from './email-kit.js';
 
 /**
  * Props for the top-up receipt email (BAL-377). `credited` / `charged` / `promoBonus` /
@@ -21,14 +28,6 @@ export interface CreditTopupCompletedEmailProps {
   readonly ctaUrl: string;
   readonly baseUrl: string;
 }
-
-/** Warm, success-toned pill — the money landed; congratulatory, never an alarm. */
-const successPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(16, 185, 129, 0.16)',
-  border: '1px solid rgba(16, 185, 129, 0.32)',
-  color: '#6EE7B7',
-};
 
 /**
  * Top-up receipt email (BAL-377 / ADR-1040 Lane 1) — a warm, factual confirmation that a
@@ -53,47 +52,28 @@ export function CreditTopupCompletedEmail({
   const previewText = `You're topped up — ${balanceAfter} is ready to spend.`;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="💳 Payment confirmed" style={successPillStyle} />
-        <Heading style={shared.smallHeroHeading}>You&apos;re topped up</Heading>
-        <Text style={shared.smallHeroSubtext}>{balanceAfter} is ready whenever you are.</Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>
-          Your top-up went through. {credited} of credit has been added to your balance
-          {showCharged ? `, charged as ${charged} in your local currency` : ''}.
-        </Text>
-
-        {promoBonus && (
-          <Callout
-            emoji="🎁"
-            heading="Bonus credit applied"
-            text={`${promoBonus} of promo credit was added on top of your top-up.`}
-            bg="rgba(16, 185, 129, 0.10)"
-            borderColor="rgba(16, 185, 129, 0.30)"
-            headingColor="#059669"
-          />
-        )}
-
-        <Text style={shared.bodyText}>
-          Your balance is now {balanceAfter}. It stays active until {expiryDate} — any consultation
-          or top-up keeps it going, so nothing is left hanging.
-        </Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={ctaUrl}>
-            Find an expert →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about your balance?" />
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about your balance?"
+    >
+      <Title>You&apos;re topped up</Title>
+      <Lead>{balanceAfter} is ready whenever you are.</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>
+        Your top-up went through. {credited} of credit has been added to your balance
+        {showCharged ? `, charged as ${charged} in your local currency` : ''}.
+      </Paragraph>
+      {promoBonus && (
+        <Notice tone="success" heading="Bonus credit applied">
+          {`${promoBonus} of promo credit was added on top of your top-up.`}
+        </Notice>
+      )}
+      <Paragraph>
+        Your balance is now {balanceAfter}. It stays active until {expiryDate} — any consultation or
+        top-up keeps it going, so nothing is left hanging.
+      </Paragraph>
+      <PrimaryButton href={ctaUrl}>Find an expert</PrimaryButton>
     </EmailShell>
   );
 }

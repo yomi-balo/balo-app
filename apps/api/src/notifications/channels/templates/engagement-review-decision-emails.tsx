@@ -1,6 +1,5 @@
-import { Text } from '@react-email/components';
-import { colors, shared, Callout, SupportFooter } from './shared.js';
-import { NoticeShell, ViewProjectCta, successPill, amberPill } from './notice-shell.js';
+import { Notice, Paragraph } from './email-kit.js';
+import { NoticeShell, ViewProjectCta } from './notice-shell.js';
 import { milestonePhrases } from './review-email-shared.js';
 import { joinTitles } from '@balo/shared/engagements';
 
@@ -47,19 +46,16 @@ export function EngagementAcceptedExpertEmail({
   return (
     <NoticeShell
       previewText={`${actorClientLabel} accepted ${projectTitle} — congratulations on the delivery.`}
-      pillLabel="Project accepted"
-      pillStyle={successPill}
       heading="Your project was accepted 🎉"
       firstName={firstName}
       baseUrl={baseUrl}
     >
-      <Text style={shared.bodyText}>
+      <Paragraph>
         {actorClientLabel} accepted the project on {acceptedOn} — congratulations on the delivery.
         {done === '' ? '' : ` ${done}.`} Balo takes care of the final invoice; nothing more needed
         from you.
-      </Text>
+      </Paragraph>
       <ViewProjectCta engagementUrl={engagementUrl} />
-      <SupportFooter prefix="Questions?" />
     </NoticeShell>
   );
 }
@@ -85,18 +81,15 @@ export function EngagementAutoAcceptedExpertEmail({
   return (
     <NoticeShell
       previewText={`${projectTitle} is complete — it closed out as delivered after the review window.`}
-      pillLabel="Project complete"
-      pillStyle={successPill}
       heading="Project complete 🎉"
       firstName={firstName}
       baseUrl={baseUrl}
     >
-      <Text style={shared.bodyText}>
+      <Paragraph>
         {clientCompany}&apos;s review window wrapped up on {autoDate}, so the project closed out as
         delivered — congratulations. Balo takes care of the final invoice.
-      </Text>
+      </Paragraph>
       <ViewProjectCta engagementUrl={engagementUrl} />
-      <SupportFooter prefix="Questions?" />
     </NoticeShell>
   );
 }
@@ -135,35 +128,27 @@ export function EngagementChangesRequestedExpertEmail({
   return (
     <NoticeShell
       previewText={`${actorClientLabel} requested changes on ${projectTitle} before accepting.`}
-      pillLabel="Changes requested"
-      pillStyle={amberPill}
       heading="Changes requested"
       firstName={firstName}
       baseUrl={baseUrl}
     >
-      <Text style={shared.bodyText}>
+      <Paragraph>
         {actorClientLabel} requested changes on <strong>{projectTitle}</strong> before accepting —
         here&apos;s what they&apos;d like addressed.
-      </Text>
-      <Callout
-        emoji="✏️"
-        heading="What needs to change"
-        text={note}
-        bg={colors.bg}
-        borderColor={colors.border}
-        headingColor={colors.text}
-      />
-      <Text style={shared.bodyText}>
+      </Paragraph>
+      <Notice tone="neutral" heading="What needs to change">
+        {note}
+      </Notice>
+      <Paragraph>
         {tagged
           ? `They tagged ${joinTitles(taggedMilestoneTitles)}, which ${verb} back in progress.`
           : "They didn't tag particular milestones, so reopen whatever needs work."}
-      </Text>
-      <Text style={{ ...shared.bodyText, margin: 0 }}>
+      </Paragraph>
+      <Paragraph>
         The project is active again — mark it ready again when it&apos;s fixed; the {reviewDays}-day
         review window restarts then.
-      </Text>
-      <ViewProjectCta engagementUrl={engagementUrl} label="Open project →" />
-      <SupportFooter prefix="Questions?" />
+      </Paragraph>
+      <ViewProjectCta engagementUrl={engagementUrl} label="Open project" />
     </NoticeShell>
   );
 }
@@ -188,15 +173,12 @@ export function EngagementReadyToInvoiceEmail({
   return (
     <NoticeShell
       previewText={`Ready to invoice: final installment — ${projectTitle}.`}
-      pillLabel="Ready to invoice"
-      pillStyle={amberPill}
       heading="Ready to invoice: final installment"
       firstName={firstName}
       baseUrl={baseUrl}
     >
-      <Text style={shared.bodyText}>{detailLine}</Text>
-      <ViewProjectCta engagementUrl={engagementUrl} label="Open the engagement →" />
-      <SupportFooter prefix="Questions?" />
+      <Paragraph>{detailLine}</Paragraph>
+      <ViewProjectCta engagementUrl={engagementUrl} label="Open the engagement" />
     </NoticeShell>
   );
 }

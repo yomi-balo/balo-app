@@ -1,4 +1,4 @@
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 /** Adds the client party's name to the shared project-email props. */
 export interface ProjectInvitationReminderEmailProps extends ProjectEmailRecipientProps {
@@ -33,7 +33,6 @@ export function ProjectInvitationReminderEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="📬 Waiting on your answer" // pending-MJ
       heroHeading={`${request} is waiting on your answer.`} // pending-MJ
       heroSubtext="An answer either way keeps it moving." // pending-MJ
       // pending-MJ
@@ -42,7 +41,7 @@ export function ProjectInvitationReminderEmail({
       projectTitle={projectTitle}
       // pending-MJ
       calloutText="You can answer or pass from the request page."
-      ctaLabel="Open the request →" // pending-MJ
+      ctaLabel="Open the request" // pending-MJ
       supportPrefix="Questions about this request?" // pending-MJ
     />
   );

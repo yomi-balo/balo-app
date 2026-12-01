@@ -1,4 +1,4 @@
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 /** Adds the resubmitting expert's name + the new version number to the shared props. */
 export interface ProjectProposalResubmittedEmailProps extends ProjectEmailRecipientProps {
@@ -28,14 +28,13 @@ export function ProjectProposalResubmittedEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="🔄 Updated proposal"
       heroHeading={`${expertName} sent an updated proposal (v${version}).`}
       heroSubtext="Your requested changes are in — ready for another look."
       bodyText={`${expertName} revised the proposal based on your feedback. Open the updated version (v${version}) to review the changes and decide your next step.`}
       summaryLabel="Project request"
       projectTitle={projectTitle}
       calloutText="Take your time reviewing the updated deliverables, assumptions, exclusions and payment terms. You can keep messaging the expert with any questions before you accept or request further changes."
-      ctaLabel="Review the proposal →"
+      ctaLabel="Review the proposal"
       supportPrefix="Questions about this proposal?"
     />
   );

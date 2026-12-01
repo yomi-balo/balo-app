@@ -63,9 +63,9 @@ describe('ProjectProposalReviewReminderEmail', () => {
   it('renders the singular copy and the request CTA for one proposal', async () => {
     const html = clean(await renderEmail(1));
     expect(html).toContain('1 proposal is ready for your review');
-    expect(html).toContain('Review the proposal →');
-    expect(html).not.toContain('Review proposals →');
-    expect(html).toContain('A proposal is waiting');
+    expect(html).toContain('Review the proposal');
+    expect(html).not.toContain('Review proposals');
+    expect(html).not.toContain('A proposal is waiting');
     expect(html).toContain('Questions about this proposal?');
     expect(html).toContain(`${BASE}/projects/req-1`);
     expect(html).toContain('CRM rollout');
@@ -75,8 +75,9 @@ describe('ProjectProposalReviewReminderEmail', () => {
     const html = clean(await renderEmail(3));
     expect(html).toContain('3 proposals are ready for your review');
     expect(html).not.toContain('1 proposal is ready');
-    expect(html).toContain('Review proposals →');
-    expect(html).toContain('Proposals waiting');
+    expect(html).toContain('Review proposals');
+    expect(html).not.toContain('Proposals waiting');
+    expect(html).not.toContain('→');
     expect(html).toContain('Questions about these proposals?');
   });
 

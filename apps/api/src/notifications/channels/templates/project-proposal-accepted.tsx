@@ -1,4 +1,4 @@
-import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './shared.js';
+import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
 /** Adds the accepting client's display name to the shared project-email props. */
 export interface ProjectProposalAcceptedEmailProps extends ProjectEmailRecipientProps {
@@ -30,14 +30,13 @@ export function ProjectProposalAcceptedEmail({
       baseUrl={baseUrl}
       projectRequestId={projectRequestId}
       firstName={firstName}
-      pillLabel="🎉 Proposal accepted"
       heroHeading="Your proposal was accepted."
       heroSubtext="Congratulations — the client picked you for this project."
       bodyText={`${who} accepted your proposal. This project is officially yours: review the agreed scope and terms, then reach out to the client to plan your kickoff and get the engagement moving.`}
       summaryLabel="Project request"
       projectTitle={projectTitle}
       calloutText="We'll set up the engagement so you and the client can get started. Keep an eye out for next steps — and feel free to message the client directly to schedule your kickoff."
-      ctaLabel="Open the project →"
+      ctaLabel="Open the project"
       supportPrefix="Questions about this engagement?"
     />
   );

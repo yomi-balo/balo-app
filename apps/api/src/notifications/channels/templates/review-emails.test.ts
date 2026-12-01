@@ -717,14 +717,22 @@ describe('the notifications tree stays free of the four email hazards', () => {
     .filter((entry) => entry.endsWith('.ts') || entry.endsWith('.tsx'))
     .filter((entry) => !entry.includes('.test.'));
 
+  // The shared email kit owns the one responsive fact-row stack (a media query on classed
+  // table cells) and the date tile (a raw table); its own tests pin that markup.
+  const KIT_FILE = 'channels/templates/email-kit.tsx';
+  const KIT_OWNED_HAZARDS = new Set(['@media', 'className', '<table']);
+
   it('finds the notification sources it is meant to scan', () => {
     expect(sourceFiles.length).toBeGreaterThan(50);
   });
 
   it.each([':hover', '@media', 'className', '<table'])('no source file contains %s', (hazard) => {
-    const offenders = sourceFiles.filter((entry) =>
-      codeOnly(readFileSync(join(NOTIFICATIONS_DIR, entry), 'utf8')).includes(hazard)
-    );
+    const exempt = KIT_OWNED_HAZARDS.has(hazard) ? KIT_FILE : undefined;
+    const offenders = sourceFiles
+      .filter((entry) => entry !== exempt)
+      .filter((entry) =>
+        codeOnly(readFileSync(join(NOTIFICATIONS_DIR, entry), 'utf8')).includes(hazard)
+      );
     expect(offenders).toEqual([]);
   });
 });

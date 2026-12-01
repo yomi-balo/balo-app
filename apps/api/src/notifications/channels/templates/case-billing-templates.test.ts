@@ -42,6 +42,21 @@ describe('getEmailTemplate — payment-charged (member receipt)', () => {
     expect(html.toLowerCase()).not.toContain('earnings');
     expect(html.toLowerCase()).not.toContain('payout');
   });
+
+  it('renders the CTA without an arrow and no pill text', async () => {
+    const out = getEmailTemplate('payment-charged', {
+      recipientName: 'Jordan',
+      expertName: 'Amara Okafor',
+      amountAudMinor: 15_000,
+      durationMinutes: 45,
+      chargedOn: '20 July 2026',
+    });
+    const html = clean(await render(out.component));
+    expect(html).toContain('View billing');
+    expect(html).not.toContain('→');
+    expect(html).not.toContain('💳');
+    expect(html).not.toContain('Session receipt');
+  });
 });
 
 describe('getEmailTemplate — payout-recorded (expert earnings)', () => {
@@ -338,7 +353,7 @@ describe('session-missed-call-client — nobody on either side joined (clientSid
     const html = clean(await render(out.component));
     expect(html).toContain('Hi Jordan,');
     expect(html).toContain('Nobody joined — nothing was charged.');
-    expect(html).toContain('Missed call');
+    expect(html).not.toContain('Missed call');
     expect(html).toContain("Your session didn't go ahead");
     expect(html).toContain('Nothing has been charged for this one.');
     expect(html).toContain(
@@ -347,7 +362,8 @@ describe('session-missed-call-client — nobody on either side joined (clientSid
     expect(html).toContain(
       'Nothing has been charged, and the funds we set aside are back in your balance.'
     );
-    expect(html).toContain('View billing →');
+    expect(html).toContain('View billing');
+    expect(html).not.toContain('→');
     expect(html).toContain('/settings/billing');
     expect(html).not.toContain('A$');
     const lower = `${out.subject} ${html}`.toLowerCase();

@@ -8,6 +8,7 @@ import {
   formatMeetingWindowForRecipient,
   formatMeetingWindowWithDuration,
   formatMeetingWindowUtc,
+  formatMeetingDateParts,
 } from './meeting-guest-emails.js';
 import { getEmailTemplate } from './index.js';
 
@@ -833,5 +834,47 @@ describe('formatMeetingWindowWithDuration', () => {
     expect(formatMeetingWindowWithDuration('nope', 30, null, 'the scheduled time')).toBe(
       'the scheduled time (30 min)'
     );
+  });
+});
+
+// ── formatMeetingDateParts ────────────────────────────────────────────────────────────
+
+describe('formatMeetingDateParts — the five MeetingBlock strings in one explicit zone', () => {
+  const NOV_START = '2026-11-18T23:30:00Z';
+  const NOV_END = '2026-11-19T00:30:00Z';
+
+  it('formats in the named zone, so the same instants land on the next day in Melbourne', () => {
+    expect(
+      formatMeetingDateParts(NOV_START, NOV_END, 'Australia/Melbourne', 'Melbourne time')
+    ).toEqual({
+      monthYear: 'Nov 2026',
+      day: '19',
+      weekday: 'Thursday',
+      time: '10:30–11:30',
+      zone: 'Melbourne time',
+    });
+  });
+
+  it('keeps the UTC calendar day when the zone is UTC', () => {
+    expect(formatMeetingDateParts(NOV_START, NOV_END, 'UTC', 'UTC')).toEqual({
+      monthYear: 'Nov 2026',
+      day: '18',
+      weekday: 'Wednesday',
+      time: '23:30–00:30',
+      zone: 'UTC',
+    });
+  });
+
+  it.each([
+    { label: 'an unparseable end', end: 'not-a-date' },
+    { label: 'no end', end: undefined },
+  ])('renders the start time alone for $label', ({ end }) => {
+    const parts = formatMeetingDateParts(NOV_START, end, 'Australia/Melbourne', 'Melbourne time');
+
+    expect(parts?.time).toBe('10:30');
+  });
+
+  it('returns null for an unparseable start rather than rendering Invalid Date', () => {
+    expect(formatMeetingDateParts('not-a-date', NOV_END, 'UTC', 'UTC')).toBeNull();
   });
 });

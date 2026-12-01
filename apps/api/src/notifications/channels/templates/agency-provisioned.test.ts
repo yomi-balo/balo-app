@@ -21,6 +21,10 @@ describe('AgencyProvisionedEmail component (BAL-348)', () => {
     expect(html).toContain('join automatically');
     expect(html).toContain('transfer ownership later');
     expect(html).toContain('/settings/team');
+    expect(html).toContain('View your team');
+    expect(html).not.toContain('→');
+    expect(html).not.toContain('✅');
+    expect(html).not.toContain('Team created');
   });
 });
 

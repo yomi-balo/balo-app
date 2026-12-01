@@ -1,4 +1,4 @@
-import { neutralPillStyle, PartyJoinEmail, successPillStyle } from './party-domain-join.js';
+import { PartyJoinEmail } from './party-domain-join.js';
 
 /**
  * Balo-staff domain changes (BAL-594). Both emails COMPOSE the `PartyJoinEmail` shell, so only
@@ -50,8 +50,6 @@ export function PartyDomainAddedEmail({
     <PartyJoinEmail
       firstName={firstName}
       previewText={`We've added ${domain} to ${partyName}`}
-      pillLabel="Domain added"
-      pillStyle={successPillStyle}
       heroHeading={`${domain} is now linked`}
       heroSubtext={`It's now one of ${partyName}'s domains.`}
       bodyText={partyDomainAddedBody(partyType, partyName, domain)}
@@ -76,8 +74,6 @@ export function PartyDomainRemovedEmail({
     <PartyJoinEmail
       firstName={firstName}
       previewText={`${domain} is no longer linked to ${partyName}`}
-      pillLabel="Domain removed"
-      pillStyle={neutralPillStyle}
       heroHeading={`${domain} is no longer linked`}
       heroSubtext={`It's no longer one of ${partyName}'s domains.`}
       bodyText={`${domain} is no longer linked to ${partyName}. New signups with a ${domain} email won't join ${partyName}.`}

@@ -162,27 +162,134 @@ describe('MeetingCalendarInviteEmail', () => {
     }
   );
 
-  // ── F27 (fix round 1, UX2) — reuses the sibling MeetingWhenBlock ────────────────
+  // ── The date tile, the time range and the zone come from the kit's MeetingBlock ──
 
-  it('F27 — renders the boxed "The video call" venue label (from the shared MeetingWhenBlock)', async () => {
+  it('renders the call summary, a UTC date tile and the time range', async () => {
     const html = await render(MeetingCalendarInviteEmail(memberProps()));
-    expect(html).toContain('The video call');
     expect(html).toContain('Consultation with Northwind Industrial');
+    expect(html).toContain('Sept 2026');
+    expect(html).toContain('Tuesday');
+    expect(html).toContain('10:00–11:00');
+    expect(html).toContain('UTC');
+    expect(html).toContain('The video call');
+    expect(html).not.toContain('Video call in Balo');
   });
 
-  // ── F28 (fix round 1, UX3) — the status pill changes with the transition ───────
+  const MELBOURNE_START = '2026-12-02T22:00:00.000Z';
+  const MELBOURNE_END = '2026-12-02T23:00:00.000Z';
 
-  it('F28 — booked: the pill reads "📅 Calendar invite"', async () => {
-    const html = await render(MeetingCalendarInviteEmail(memberProps({ transition: 'booked' })));
-    expect(html).toContain('Calendar invite');
+  it('renders a member tile in their own zone, labelled with the city', async () => {
+    const html = await render(
+      MeetingCalendarInviteEmail({
+        ...memberProps({ startIso: MELBOURNE_START, endIso: MELBOURNE_END }),
+        recipientTimezone: 'Australia/Melbourne',
+      })
+    );
+    expect(html).toContain('Thursday');
+    expect(html).toContain('>3<');
+    expect(html).toContain('09:00–10:00');
+    expect(html).toContain('Melbourne time');
+    expect(html).not.toContain('Wednesday');
   });
 
-  it('F28 — rescheduled: the pill reads "🕐 Time changed", matching the sibling guest email\'s treatment', async () => {
+  it('renders a guest in UTC even when a zone is passed', async () => {
+    const html = await render(
+      MeetingCalendarInviteEmail({
+        ...guestProps({ startIso: MELBOURNE_START, endIso: MELBOURNE_END }),
+        recipientTimezone: 'Australia/Melbourne',
+      })
+    );
+    expect(html).toContain('Wednesday');
+    expect(html).toContain('>2<');
+    expect(html).toContain('22:00–23:00');
+    expect(html).toContain('UTC');
+    expect(html).not.toContain('Melbourne time');
+  });
+
+  it.each([null, undefined, 'UTC', 'Not/AZone'])(
+    'renders a member with zone %s in UTC',
+    async (recipientTimezone) => {
+      const html = await render(
+        MeetingCalendarInviteEmail({
+          ...memberProps({ startIso: MELBOURNE_START, endIso: MELBOURNE_END }),
+          recipientTimezone,
+        })
+      );
+      expect(html).toContain('Wednesday');
+      expect(html).toContain('22:00–23:00');
+      expect(html).toContain('UTC');
+    }
+  );
+
+  it('keeps the tile parts on separate lines in the plain-text part', async () => {
+    const text = await render(
+      MeetingCalendarInviteEmail({
+        ...memberProps({ startIso: MELBOURNE_START, endIso: MELBOURNE_END }),
+        recipientTimezone: 'Australia/Melbourne',
+      }),
+      { plainText: true }
+    );
+    const lines = text.split('\n').map((line) => line.trim());
+    for (const part of ['Dec 2026', '3', 'Thursday', '09:00–10:00', 'Melbourne time']) {
+      expect(lines, part).toContain(part);
+    }
+  });
+
+  it('threads the recipient timezone from template data through the seam', () => {
+    const { component } = getEmailTemplate('meeting-calendar-invite', {
+      recipientName: 'Dana',
+      summary: 'Intro call',
+      startIso: MELBOURNE_START,
+      endIso: MELBOURNE_END,
+      transition: 'booked',
+      audience: 'member',
+      memberJoinUrl: `${SITE}/meetings/meeting-1/call`,
+      recipientTimezone: 'Australia/Melbourne',
+    });
+    expect((component.props as { recipientTimezone: string | null }).recipientTimezone).toBe(
+      'Australia/Melbourne'
+    );
+  });
+
+  it('carries no emoji or arrow in the chrome or the buttons', async () => {
+    const html = await render(
+      MeetingCalendarInviteEmail({
+        ...memberProps({ transition: 'rescheduled' }),
+        addToCalendarUrl: `${SITE}/add-to-calendar/token`,
+      })
+    );
+    expect(html).toContain('Add to calendar');
+    expect(html.replaceAll('©', '')).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(html).not.toContain('→');
+  });
+
+  it('an unparseable start still renders the summary Lead and no date tile', async () => {
+    const html = await render(MeetingCalendarInviteEmail(memberProps({ startIso: 'not-a-date' })));
+    expect(html).toContain('Consultation with Northwind Industrial');
+    expect(html).not.toContain('The video call');
+  });
+
+  it('rescheduled renders its own heading and the moved-call note', async () => {
     const html = await render(
       MeetingCalendarInviteEmail(memberProps({ transition: 'rescheduled' }))
     );
-    expect(html).toContain('Time changed');
+    expect(html).toContain(TRANSITION_CHROME.rescheduled.heading);
+    expect(html).toContain('This call has moved');
   });
+
+  it.each(['cancelled', 'guest_removed'] as const)(
+    '%s renders neither the join button nor the add-to-calendar button',
+    async (transition) => {
+      const html = await render(
+        MeetingCalendarInviteEmail({
+          ...memberProps({ transition }),
+          addToCalendarUrl: `${SITE}/add-to-calendar/token`,
+        })
+      );
+      expect(html).not.toContain('Open in Balo');
+      expect(html).not.toContain('Add to calendar');
+    }
+  );
 
   // ── F29 (fix round 1, UX5) — a compile-time guard, not just a runtime one ──────
 

@@ -56,6 +56,28 @@ describe('party-domain-join email components render', () => {
     );
     expect(declined).toContain('not approved');
   });
+
+  it('drops the pill and the CTA arrow, and omits the button when there is no CTA', async () => {
+    const created = await render(
+      PartyJoinRequestCreatedEmail({
+        firstName: 'Admin',
+        actorName: 'Jo Iner',
+        partyNoun: 'company',
+        teamUrl: `${BASE}/settings/team`,
+        baseUrl: BASE,
+      })
+    );
+    expect(created).toContain('Review the request');
+    expect(created).not.toContain('→');
+    expect(created).not.toContain('🔔');
+    expect(created).not.toContain('Approval needed');
+
+    const declined = await render(
+      PartyJoinRequestDeclinedEmail({ firstName: 'Jo', partyNoun: 'company', baseUrl: BASE })
+    );
+    expect(declined).not.toContain('border-radius:8px');
+    expect(declined).not.toContain('Request declined');
+  });
 });
 
 describe('getEmailTemplate — BAL-345 factories', () => {

@@ -1,36 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, SupportFooter } from './shared.js';
-
-// ── Reconnect-required styles (structured on onboarding-reminder.tsx) ──────
-const styles = {
-  hero: {
-    ...shared.heroBase,
-    padding: '36px 40px 32px',
-  },
-  heroHeading: {
-    ...shared.heroHeadingBase,
-    fontSize: '24px',
-    margin: '14px 0 10px',
-    lineHeight: '1.28',
-  } as const,
-  heroSubtext: {
-    ...shared.heroSubtext,
-    fontSize: '15px',
-    color: 'rgba(255,255,255,0.70)',
-  } as const,
-  bodyText: {
-    ...shared.bodyText,
-    margin: '0 0 20px',
-  } as const,
-  ctaButton: {
-    ...shared.ctaButton,
-    fontSize: '15px',
-    padding: '13px 32px',
-    letterSpacing: '0.01em',
-  } as const,
-};
-
-// ── Template ─────────────────────────────────────────────────────
+import { EmailShell, Greeting, Notice, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 interface CalendarReconnectRequiredEmailProps {
   readonly firstName: string;
@@ -69,52 +37,38 @@ export function CalendarReconnectRequiredEmail({
     : 'Your calendar disconnected — reconnect to appear in search again.';
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={styles.hero}>
-        <LogoRow />
-        <Heading style={styles.heroHeading}>Your calendar disconnected</Heading>
-        <Text style={styles.heroSubtext}>
-          {stillSearchable
-            ? "You're still appearing in Balo search, but bookings are paused until you reconnect."
-            : 'Your profile, rate and past bookings are all safe — reconnecting brings everything straight back.'}
-        </Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-
-        {stillSearchable ? (
-          <Text style={styles.bodyText}>
-            Balo lost access to your {providerLabel}. We can&apos;t check it for busy time, so
-            we&apos;ve paused bookings with you until it&apos;s reconnected — that way nothing gets
-            booked over time you&apos;ve already committed. Your Balo search listing, profile, rate
-            and past bookings are untouched. Reconnecting opens your availability straight back up.
-          </Text>
-        ) : (
-          <Text style={styles.bodyText}>
-            Balo lost access to your {providerLabel}, so your availability is paused. While
-            it&apos;s paused you won&apos;t appear in Balo search and your public profile link is on
-            hold too. Your profile, rate and past bookings are untouched — reconnecting brings it
-            all straight back.
-          </Text>
-        )}
-
-        <Text style={styles.bodyText}>
-          If you turned Balo&apos;s access off at your calendar provider, you may need to remove it
-          there first before reconnecting — the consent screen won&apos;t ask again otherwise.
-        </Text>
-
-        {/* CTA */}
-        <Section style={{ ...shared.ctaWrapper, margin: '32px 0 28px' }}>
-          <Button style={styles.ctaButton} href={ctaUrl}>
-            Reconnect calendar →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Need a hand reconnecting?" />
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Need a hand reconnecting?"
+    >
+      <Title>Your calendar disconnected</Title>
+      <Notice tone="attention">
+        {stillSearchable
+          ? "You're still appearing in Balo search, but bookings are paused until you reconnect."
+          : 'Your profile, rate and past bookings are all safe — reconnecting brings everything straight back.'}
+      </Notice>
+      <Greeting firstName={firstName} />
+      {stillSearchable ? (
+        <Paragraph>
+          Balo lost access to your {providerLabel}. We can&apos;t check it for busy time, so
+          we&apos;ve paused bookings with you until it&apos;s reconnected — that way nothing gets
+          booked over time you&apos;ve already committed. Your Balo search listing, profile, rate
+          and past bookings are untouched. Reconnecting opens your availability straight back up.
+        </Paragraph>
+      ) : (
+        <Paragraph>
+          Balo lost access to your {providerLabel}, so your availability is paused. While it&apos;s
+          paused you won&apos;t appear in Balo search and your public profile link is on hold too.
+          Your profile, rate and past bookings are untouched — reconnecting brings it all straight
+          back.
+        </Paragraph>
+      )}
+      <Paragraph>
+        If you turned Balo&apos;s access off at your calendar provider, you may need to remove it
+        there first before reconnecting — the consent screen won&apos;t ask again otherwise.
+      </Paragraph>
+      <PrimaryButton href={ctaUrl}>Reconnect calendar</PrimaryButton>
     </EmailShell>
   );
 }

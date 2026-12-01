@@ -2029,8 +2029,6 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
       component: React.createElement(CaseBillingReceiptEmail, {
         firstName: (data.recipientName as string) ?? 'there',
         previewText: `Your ${durationMinutes}-minute session with ${expertName} came to ${amount}.`,
-        pillLabel: '💳 Session receipt',
-        pillTone: 'primary',
         heading: 'Your session wrapped up',
         subtext: 'A quick receipt for your records.',
         bodyLines: [
@@ -2038,7 +2036,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
           ...(noShowLine === null ? [] : [noShowLine]),
           `The total came to ${amount} — nothing further to do.`,
         ],
-        ctaLabel: 'View billing →',
+        ctaLabel: 'View billing',
         ctaUrl: `${BASE_URL}/settings/billing`,
         footerPrefix: 'Questions about this charge?',
         baseUrl: BASE_URL,
@@ -2062,8 +2060,6 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
       component: React.createElement(CaseBillingReceiptEmail, {
         firstName: (data.recipientName as string) ?? 'there',
         previewText: `${amount} from your ${durationMinutes}-minute session is recorded.`,
-        pillLabel: '✅ Earnings recorded',
-        pillTone: 'success',
         heading: 'Your earnings are recorded',
         subtext: "Nice work — this one's in the books.",
         bodyLines: [
@@ -2071,7 +2067,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
           ...(noShowLine === null ? [] : [noShowLine]),
           'It will be included in your next payout — nothing you need to do.',
         ],
-        ctaLabel: 'View earnings →',
+        ctaLabel: 'View earnings',
         ctaUrl: `${BASE_URL}/settings/earnings`,
         footerPrefix: 'Questions about your earnings?',
         baseUrl: BASE_URL,
@@ -2093,15 +2089,13 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
       component: React.createElement(CaseBillingReceiptEmail, {
         firstName: (data.recipientName as string) ?? 'there',
         previewText: copy.previewText,
-        pillLabel: 'Missed call',
-        pillTone: 'primary',
         heading: copy.heading,
         subtext: 'Nothing has been charged for this one.',
         bodyLines: [
           copy.firstLine,
           'Nothing has been charged, and the funds we set aside are back in your balance.',
         ],
-        ctaLabel: 'View billing →',
+        ctaLabel: 'View billing',
         ctaUrl: `${BASE_URL}/settings/billing`,
         footerPrefix: 'Questions about this?',
         baseUrl: BASE_URL,
@@ -2118,15 +2112,13 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
       component: React.createElement(CaseBillingReceiptEmail, {
         firstName: (data.recipientName as string) ?? 'there',
         previewText: 'A consultation was recorded as a missed call.',
-        pillLabel: 'Missed call',
-        pillTone: 'primary',
         heading: 'A consultation was recorded as a missed call',
         subtext: 'No payment applies for this one.',
         bodyLines: [
           `Your consultation scheduled for ${scheduledOn} was recorded as a missed call — no payment applies.`,
           'If something went wrong on your end, let us know.',
         ],
-        ctaLabel: 'View earnings →',
+        ctaLabel: 'View earnings',
         ctaUrl: `${BASE_URL}/settings/earnings`,
         footerPrefix: 'Questions about this?',
         baseUrl: BASE_URL,
@@ -2743,6 +2735,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
       endIso: (data.endIso as string) ?? '',
       transition,
       baseUrl: BASE_URL,
+      recipientTimezone: readRecipientTimezone(data.recipientTimezone),
       ...(typeof data.addToCalendarUrl === 'string'
         ? { addToCalendarUrl: data.addToCalendarUrl }
         : {}),
