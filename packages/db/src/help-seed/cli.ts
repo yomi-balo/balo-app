@@ -1,5 +1,6 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { isLocalDatabaseUrl } from '../migration-database-url';
 import * as schema from '../schema';
 import { HELP_FIXTURE_STATES, type HelpFixtureState } from './constants';
 import { applyHelpState, parseMondayAnchor, resetHelpFixture, seedHelpFixture } from './fixture';
@@ -37,19 +38,11 @@ function parseCommand(argv: readonly string[]): Command {
   );
 }
 
-const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-
 /** The fixture hard-deletes and rewrites rows, so it only ever runs against a local database. */
 function assertLocalDatabase(connectionString: string): void {
-  let hostname: string;
-  try {
-    hostname = new URL(connectionString).hostname;
-  } catch {
-    throw new Error('DATABASE_URL is not a valid URL');
-  }
-  if (!LOCAL_HOSTNAMES.has(hostname)) {
+  if (!isLocalDatabaseUrl(connectionString)) {
     throw new Error(
-      'Refusing to run: DATABASE_URL does not point at localhost. The help fixture only runs against a local database.'
+      'Refusing to run: DATABASE_URL does not point at localhost or is not a valid URL. The help fixture only runs against a local database.'
     );
   }
 }

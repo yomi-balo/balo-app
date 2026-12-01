@@ -96,6 +96,8 @@ pnpm db:generate            # Generate migration from schema changes
 pnpm db:push                # Push schema to a local DB only (never balo-dev)
 pnpm db:migrate             # Railway runs this pre-deploy; run it yourself only against a local DB
 pnpm db:studio              # Open Drizzle Studio
+pnpm db:seed                # Reference data only — safe for any environment
+ALLOW_DEV_FIXTURES=true pnpm db:seed:dev  # + Acme mock vertical and 3 mock experts; local only, refused when NODE_ENV=production
 
 # Code quality
 pnpm lint                   # ESLint

@@ -72,4 +72,6 @@ pnpm --filter @balo/db db:generate   # Generate migrations
 pnpm --filter @balo/db db:migrate    # Run migrations
 pnpm --filter @balo/db db:push       # Push schema to database
 pnpm --filter @balo/db db:studio     # Open Drizzle Studio
+pnpm --filter @balo/db db:seed       # Reference data only — safe for any environment
+ALLOW_DEV_FIXTURES=true pnpm --filter @balo/db db:seed:dev  # + Acme mock vertical and 3 mock experts; local only, refused when NODE_ENV=production
 ```

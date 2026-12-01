@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { dotEnvDefinesMigrationUrl, resolveMigrationDatabaseUrl } from './migration-database-url';
+import {
+  dotEnvDefinesMigrationUrl,
+  isLocalDatabaseUrl,
+  resolveMigrationDatabaseUrl,
+} from './migration-database-url';
 
 const PASSWORD = 'pw-must-never-be-logged';
 const SESSION_POOLER = `postgresql://postgres.ref:${PASSWORD}@aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres`;
@@ -210,5 +214,34 @@ describe('dotEnvDefinesMigrationUrl', () => {
     ['only DATABASE_URL', 'DATABASE_URL=postgresql://h/db'],
   ])('ignores %s', (_shape, text) => {
     expect(dotEnvDefinesMigrationUrl(text)).toBe(false);
+  });
+});
+
+describe('isLocalDatabaseUrl', () => {
+  it.each([
+    'postgresql://postgres:postgres@localhost:5432/balo',
+    'postgresql://postgres:postgres@127.0.0.1:5432/balo',
+    'postgresql://postgres:postgres@LocalHost/balo',
+  ])('accepts %s', (url) => {
+    expect(isLocalDatabaseUrl(url)).toBe(true);
+  });
+
+  it.each([
+    SESSION_POOLER,
+    DIRECT,
+    'postgresql://u:p@localhost.evil.example/db',
+    'postgresql://u:p@remote.example.com,x@localhost/db',
+    'postgresql://u:p@remote.example.com,localhost/db',
+    'postgresql://u:p@localhost#,remote.example.com/db',
+    'postgresql://u:p@localhost%2Cremote.example.com/db',
+    'postgresql://u:p@localhost#%2Cremote.example.com/db',
+    'postgresql://postgres:postgres@[::1]:5432/balo',
+  ])('rejects the remote %s', (url) => {
+    expect(isLocalDatabaseUrl(url)).toBe(false);
+  });
+
+  it('returns false for unparseable input without throwing', () => {
+    expect(isLocalDatabaseUrl(`not a url ${PASSWORD}`)).toBe(false);
+    expect(isLocalDatabaseUrl('')).toBe(false);
   });
 });

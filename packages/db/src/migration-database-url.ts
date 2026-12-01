@@ -1,3 +1,5 @@
+import postgres from 'postgres';
+
 /**
  * The connection string drizzle-kit connects with (`drizzle.config.ts`): `MIGRATION_DATABASE_URL`,
  * else `DATABASE_URL` — never Supabase's transaction pooler, and for `migrate` and `push` never a
@@ -93,6 +95,25 @@ export function resolveMigrationDatabaseUrl(
 /** Whether dotenv text assigns `MIGRATION_DATABASE_URL`. */
 export function dotEnvDefinesMigrationUrl(dotEnvText: string): boolean {
   return DOTENV_MIGRATION_URL_LINE.test(dotEnvText);
+}
+
+/**
+ * Whether every host postgres-js would dial for this connection string is this machine
+ * (`localhost` or `127.0.0.1`; `[::1]` parses to host `[`, so it is never local). It asks
+ * postgres-js itself rather than re-parsing: the driver splits multi-host lists and percent-decodes
+ * the authority, so any second parser can disagree with it. Building the client opens no
+ * connection. Blank or unparseable input is `false`, and the parser's error is dropped: it carries
+ * the input, password included.
+ */
+export function isLocalDatabaseUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (trimmed === '') return false;
+  try {
+    const hosts = postgres(trimmed).options.host;
+    return hosts.length > 0 && hosts.every((host) => LOCAL_HOSTS.has(host.toLowerCase()));
+  } catch {
+    return false;
+  }
 }
 
 function checkMigrationUrl(

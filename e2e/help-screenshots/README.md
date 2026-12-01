@@ -22,9 +22,9 @@ folder, because the runner seeds a fixture into the database and writes files in
   payment form from it (`TopUpComposer.tsx`), so guides that show that page need it.
 - `E2E_TEST_SECRET` exported in the shell that runs the command, with the same value.
 - `packages/db/.env` must point at the **same** database as the web server, and that database must be
-  local. The seed CLI refuses to run (all three commands) unless the `DATABASE_URL` host is
-  `localhost`, `127.0.0.1` or `::1`: the fixture hard-deletes and rewrites rows, and the shared
-  balo-dev database also backs deployed apps.
+  local. The seed CLI refuses to run (all three commands) unless every host in `DATABASE_URL` is
+  `localhost` or `127.0.0.1` (`::1` is refused: postgres-js can't connect to a bracketed host): the
+  fixture hard-deletes and rewrites rows, and the shared balo-dev database also backs deployed apps.
 
 Run captures **alone**: no parallel test runs, agents or second runner on the machine. Hydration
 only misbehaves under load (a Radix `useId` mismatch when chunks load slowly), and the runner does
