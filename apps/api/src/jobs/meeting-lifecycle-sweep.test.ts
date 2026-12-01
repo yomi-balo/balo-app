@@ -13,7 +13,6 @@ const {
   mockApplyPresenceEffect,
   mockClosePresenceEffectForRow,
   mockReconcileMeetingStatus,
-  mockDeliveringPartyName,
   mockEmitMeetingEnded,
   mockScheduleExpertAbsent,
   mockScheduleClientAbsent,
@@ -49,7 +48,6 @@ const {
   mockApplyPresenceEffect: vi.fn(),
   mockClosePresenceEffectForRow: vi.fn(),
   mockReconcileMeetingStatus: vi.fn(),
-  mockDeliveringPartyName: vi.fn(),
   mockEmitMeetingEnded: vi.fn(),
   mockScheduleExpertAbsent: vi.fn(),
   mockScheduleClientAbsent: vi.fn(),
@@ -136,9 +134,6 @@ vi.mock('../services/meetings/presence-writer.js', () => ({
 vi.mock('../services/call-now/end-ring.js', () => ({
   endRing: mockEndRing,
   terminateNoAnswerMeeting: mockTerminateNoAnswer,
-}));
-vi.mock('../services/meetings/delivering-party.js', () => ({
-  deliveringPartyName: mockDeliveringPartyName,
 }));
 vi.mock('../services/meetings/end-meeting.js', () => ({ emitMeetingEnded: mockEmitMeetingEnded }));
 // BAL-412 → BAL-474. Mocked so this suite stays focused on the sweep's own three passes; the
@@ -323,7 +318,6 @@ describe('runMeetingLifecycleSweep (BAL-134 §5.6)', () => {
     mockClosePresenceEffectForRow.mockReturnValue({ action: 'close' });
     mockFindMeetingById.mockResolvedValue(meeting());
     mockReconcileMeetingStatus.mockResolvedValue(null);
-    mockDeliveringPartyName.mockResolvedValue('CloudPeak');
     // ⚠ BAL-466 wires the enabling condition; `no_meeting` is still the default here because
     // most fixtures in this file are non-`case` / unfunded meetings, not because settlement is
     // globally inert.
@@ -1552,32 +1546,21 @@ describe('runMeetingLifecycleSweep (BAL-134 §5.6)', () => {
    * capability nothing could reach. Prospective copy names the PARTY (CLAUDE.md): the expert's
    * agency, or an independent expert's own name.
    */
-  it('⚠⚠ names the WAITING PARTY on the nudge, resolved from the meeting’s own expert', async () => {
+  it('⚠⚠ hands the nudge the delivering party IDS from the meeting’s own expert, never a name', async () => {
     mockListCandidates.mockResolvedValue([meeting()]);
     mockListByMeeting.mockResolvedValue([{ party: 'expert', joinedAt: at(5), leftAt: null }]);
 
     await runMeetingLifecycleSweep(at(6), () => {}, EMPTY_READER);
 
-    expect(mockDeliveringPartyName).toHaveBeenCalledWith({
-      companyId: 'company-1',
-      expertProfileId: 'expert-1',
-      deliveringAgency: { from: 'engagement', deliveringAgencyId: 'agency-1' },
-    });
     expect(mockScheduleClientAbsent).toHaveBeenCalledWith(
-      expect.objectContaining({ waitingPartyName: 'CloudPeak' })
+      expect.objectContaining({
+        waitingParty: {
+          expertProfileId: 'expert-1',
+          deliveringAgency: { from: 'engagement', deliveringAgencyId: 'agency-1' },
+        },
+      })
     );
-  });
-
-  it('⚠ falls back to a NULL party name rather than inventing one', async () => {
-    mockListCandidates.mockResolvedValue([meeting()]);
-    mockListByMeeting.mockResolvedValue([{ party: 'expert', joinedAt: at(5), leftAt: null }]);
-    mockDeliveringPartyName.mockResolvedValue(null);
-
-    await runMeetingLifecycleSweep(at(6), () => {}, EMPTY_READER);
-
-    expect(mockScheduleClientAbsent).toHaveBeenCalledWith(
-      expect.objectContaining({ waitingPartyName: null })
-    );
+    expect(mockScheduleClientAbsent.mock.calls[0]?.[0]).not.toHaveProperty('waitingPartyName');
   });
 
   it('arms NOTHING before the scheduled start', async () => {
@@ -3525,7 +3508,6 @@ describe('runMeetingLifecycleSweep — BAL-649 Call now', () => {
     mockEndMeeting.mockResolvedValue({ meeting: meeting({ status: 'ended' }), closedIntervals: 1 });
     mockFindMeetingById.mockResolvedValue(meeting());
     mockReconcileMeetingStatus.mockResolvedValue(null);
-    mockDeliveringPartyName.mockResolvedValue('CloudPeak');
     mockSettleSessionlessCaseMeeting.mockResolvedValue({
       kind: 'not_billable',
       reason: 'not_a_case_meeting',

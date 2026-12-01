@@ -8,6 +8,7 @@ import {
   type ScheduledNotificationPayload,
 } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
+import { dedupeKeyStartsWithAny, payloadRecipientIs } from './scheduled-notification-predicates';
 
 /**
  * THE ARBITER PREDICATE — a byte-for-byte restatement of
@@ -55,6 +56,27 @@ const PENDING_ARBITER = sql`${scheduledNotifications.status} = 'pending' AND ${s
 function staleClaim(claimTtlMinutes: number): SQL {
   return sql`${scheduledNotifications.claimedAt} < now() - make_interval(mins => ${claimTtlMinutes}::int)`;
 }
+
+/**
+ * The payload keys an erasure removes from rows addressed to the erased user: names, titles and
+ * message content. Ids and the correlation keys stay.
+ *
+ * `companyName` and `clientCompanyName` are scrubbed too: a personal workspace is named
+ * "{firstName}'s Workspace", so a company name can be a person's name. A pending reminder row
+ * still renders after the scrub, because the sequence recheck merges the live fields at fire time.
+ */
+export const ERASURE_SCRUBBED_PAYLOAD_KEYS = [
+  'title',
+  'companyName',
+  'clientCompanyName',
+  'projectTitle',
+  'caseTitle',
+  'senderName',
+  'waitingPartyName',
+  'expertPartyLabel',
+  'preview',
+  'fileName',
+] as const;
 
 /** What a `schedule()` call did. See `scheduledNotificationModeEnum`. */
 export type ScheduleOutcome = 'scheduled' | 'already_pending' | 'replaced';
@@ -433,7 +455,9 @@ export const scheduledNotificationsRepository = {
    *     is about to send, a later one is not. The asking row itself never counts.
    *
    * Prefixes are matched with `starts_with`, never `LIKE`: the `_` in a sequence id is a
-   * `LIKE` wildcard. No prefixes means nothing is limited, so no query runs.
+   * `LIKE` wildcard. The match is served by `scheduled_notification_key_prefix_idx` and the
+   * recipient filter by `scheduled_notification_recipient_idx`. No prefixes means nothing is
+   * limited, so no query runs.
    */
   async countRecentSequenceSends(
     input: {
@@ -444,14 +468,10 @@ export const scheduledNotificationsRepository = {
     },
     exec: DbExecutor = db
   ): Promise<number> {
-    if (input.dedupeKeyPrefixes.length === 0) {
+    const [firstPrefix, ...otherPrefixes] = input.dedupeKeyPrefixes;
+    if (firstPrefix === undefined) {
       return 0;
     }
-    const prefixMatch = or(
-      ...input.dedupeKeyPrefixes.map(
-        (prefix) => sql`starts_with(${scheduledNotifications.dedupeKey}, ${prefix})`
-      )
-    );
     const sortsBeforeAsking = or(
       lt(scheduledNotifications.scheduledFor, input.asking.scheduledFor),
       and(
@@ -465,8 +485,8 @@ export const scheduledNotificationsRepository = {
       .where(
         and(
           isNull(scheduledNotifications.deletedAt),
-          prefixMatch,
-          sql`${scheduledNotifications.payload}->>'recipientUserId' = ${input.recipientUserId}`,
+          dedupeKeyStartsWithAny([firstPrefix, ...otherPrefixes]),
+          payloadRecipientIs(input.recipientUserId),
           or(
             and(
               eq(scheduledNotifications.status, 'published'),
@@ -481,5 +501,34 @@ export const scheduledNotificationsRepository = {
         )
       );
     return row?.count ?? 0;
+  },
+
+  /**
+   * Erasure primitive: removes the name, title and content keys (`ERASURE_SCRUBBED_PAYLOAD_KEYS`)
+   * from every payload addressed to `recipientUserId`, and returns how many rows changed. It has no
+   * caller yet; the erasure job that will run it lives in `apps/api`.
+   *
+   * Reaches every status AND soft-deleted rows, a deliberate exception to the soft-delete rule: an
+   * erased user's data must go wherever it is stored. It changes no `status` and cancels nothing,
+   * so a pending row still publishes (the template falls back to its own title). Keys are removed
+   * rather than nulled, because readers already treat a missing key as absent. Rows that carry
+   * none of the keys are not touched and keep their `updated_at`; a second call returns `0`.
+   */
+  async scrubPayloadsForErasedRecipient(
+    recipientUserId: string,
+    exec: DbExecutor = db
+  ): Promise<number> {
+    const keys = sql`ARRAY[${sql.join(
+      ERASURE_SCRUBBED_PAYLOAD_KEYS.map((key) => sql`${key}`),
+      sql`, `
+    )}]::text[]`;
+    const changed = await exec
+      .update(scheduledNotifications)
+      .set({ payload: sql`${scheduledNotifications.payload} - ${keys}` })
+      .where(
+        and(payloadRecipientIs(recipientUserId), sql`${scheduledNotifications.payload} ?| ${keys}`)
+      )
+      .returning({ id: scheduledNotifications.id });
+    return changed.length;
   },
 };

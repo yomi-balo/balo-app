@@ -55,6 +55,10 @@ import {
 } from '@balo/shared/meetings';
 import { resolveMeetingTimers } from '../../config/meeting-timers.js';
 import { resolveCaseBillingSubject } from '../../services/credit-session/case-billing-subject.js';
+import {
+  deliveringPartyName,
+  type DeliveringOwner,
+} from '../../services/meetings/delivering-party.js';
 import { scheduleNotification } from './schedule.js';
 import { isScheduledKeyDecided } from './scheduled-key-decided.js';
 import type { ScheduledRecheck } from './rechecks.js';
@@ -410,8 +414,64 @@ export const meetingClientAbsentRecheck: ScheduledRecheck = async (row) => {
     },
     'Expert is waiting alone — publishing the client nudge'
   );
-  return { publish: true, payload: { ...row.payload, recipientUserIds } };
+  const waitingPartyName = await resolveWaitingPartyName(meetingId, row.payload);
+  return { publish: true, payload: { ...row.payload, recipientUserIds, waitingPartyName } };
 };
+
+/**
+ * Parse the stored delivering-party ids. `null` for anything that is not the shape
+ * `scheduleClientAbsentNudge` writes — the payload is a jsonb blob, so it is narrowed here.
+ */
+function parseStoredWaitingParty(value: unknown): DeliveringOwner | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const { expertProfileId, deliveringAgency } = value as Record<string, unknown>;
+  if (expertProfileId !== null && typeof expertProfileId !== 'string') {
+    return null;
+  }
+  if (typeof deliveringAgency !== 'object' || deliveringAgency === null) {
+    return null;
+  }
+  const { from, deliveringAgencyId } = deliveringAgency as Record<string, unknown>;
+  if (from === 'expert_profile') {
+    return { expertProfileId, deliveringAgency: { from } };
+  }
+  if (
+    from === 'engagement' &&
+    (deliveringAgencyId === null || typeof deliveringAgencyId === 'string')
+  ) {
+    return { expertProfileId, deliveringAgency: { from, deliveringAgencyId } };
+  }
+  return null;
+}
+
+/**
+ * The party name the nudge renders, resolved at fire time so no name is stored:
+ * the stored delivering-party ids first, then the legacy stored `waitingPartyName` string (rows
+ * scheduled before names stopped being persisted), then `null` — which renders party-neutral copy.
+ */
+async function resolveWaitingPartyName(
+  meetingId: string,
+  payload: Record<string, unknown>
+): Promise<string | null> {
+  const legacyName =
+    typeof payload.waitingPartyName === 'string' && payload.waitingPartyName.length > 0
+      ? payload.waitingPartyName
+      : null;
+  if (payload.waitingParty === undefined) {
+    return legacyName;
+  }
+  const owner = parseStoredWaitingParty(payload.waitingParty);
+  if (owner === null) {
+    log.warn(
+      { meetingId },
+      'Client nudge has a malformed stored waitingParty — rendering neutral copy'
+    );
+    return null;
+  }
+  return (await deliveringPartyName(owner)) ?? legacyName;
+}
 
 export interface ScheduleExpertAbsentAlertInput {
   readonly meetingId: string;
@@ -475,7 +535,8 @@ export interface ScheduleClientAbsentNudgeInput {
   readonly scheduledStart: Date;
   /** `max(scheduled_start, expert first join)` — the EXPERT-PRESENT clock start. */
   readonly clockStart: Date;
-  readonly waitingPartyName: string | null;
+  /** The delivering party's ids; the recheck resolves the name at fire time, so none is stored. */
+  readonly waitingParty: DeliveringOwner;
   readonly timers: MeetingTimers;
 }
 
@@ -517,7 +578,11 @@ export async function scheduleClientAbsentNudge(
       // Seeded, then REBUILT by the guard at fire time — see `meetingClientAbsentRecheck`.
       recipientUserIds: [],
       scheduledStartIso: input.scheduledStart.toISOString(),
-      waitingPartyName: input.waitingPartyName,
+      waitingPartyName: null,
+      waitingParty: {
+        expertProfileId: input.waitingParty.expertProfileId,
+        deliveringAgency: input.waitingParty.deliveringAgency,
+      },
       companyId: input.companyId,
     },
     {

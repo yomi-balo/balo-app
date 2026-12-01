@@ -6,6 +6,7 @@ import { scheduledNotifications } from '../schema';
 import { scheduledNotificationFactory } from '../test/factories';
 import { expectConstraintViolation } from '../test/helpers/expect-check-violation';
 import {
+  ERASURE_SCRUBBED_PAYLOAD_KEYS,
   scheduledNotificationsRepository,
   ScheduledNotificationNotFoundError,
 } from './scheduled-notifications';
@@ -895,5 +896,106 @@ describe('scheduledNotificationsRepository.countRecentSequenceSends', () => {
     });
 
     expect(await count(user, asking())).toBe(0);
+  });
+});
+
+// ── scrubPayloadsForErasedRecipient ─────────────────────────────────────
+
+describe('scheduledNotificationsRepository.scrubPayloadsForErasedRecipient', () => {
+  const PII = {
+    title: 'Migrate Marketing Cloud',
+    projectTitle: 'Project Falcon',
+    caseTitle: 'Case 12',
+    senderName: 'Dana Smith',
+    waitingPartyName: 'CloudPeak',
+    expertPartyLabel: 'CloudPeak Ltd',
+    preview: 'Can we talk about the budget?',
+    fileName: 'contract.pdf',
+    companyName: "Dana's Workspace",
+    clientCompanyName: "Dana's Workspace",
+  };
+  const KEPT = {
+    correlationId: 'corr-1',
+    entityId: 'entity-1',
+  };
+
+  function seedFor(
+    recipientUserId: string,
+    values: Partial<typeof scheduledNotifications.$inferInsert> = {},
+    payload: Record<string, unknown> = { ...PII }
+  ) {
+    return scheduledNotificationFactory({
+      values: { payload: { ...KEPT, recipientUserId, ...payload }, ...values },
+    });
+  }
+
+  it('lists every key the contract names', () => {
+    expect([...ERASURE_SCRUBBED_PAYLOAD_KEYS].sort()).toEqual(Object.keys(PII).sort());
+  });
+
+  it('removes the listed keys from every status and soft-deleted rows, keeping the rest', async () => {
+    const user = randomUUID();
+    const pending = await seedFor(user, { status: 'pending' });
+    const published = await seedFor(user, { status: 'published', publishedAt: new Date() });
+    const deleted = await seedFor(user, { deletedAt: new Date() });
+
+    const changed = await scheduledNotificationsRepository.scrubPayloadsForErasedRecipient(user);
+
+    expect(changed).toBe(3);
+    for (const { id } of [pending, published, deleted]) {
+      const row = await reload(id);
+      expect(row?.payload).toEqual({ ...KEPT, recipientUserId: user });
+    }
+    expect((await reload(pending.id))?.status).toBe('pending');
+    expect((await reload(published.id))?.status).toBe('published');
+  });
+
+  it('leaves rows addressed to another user unchanged', async () => {
+    const user = randomUUID();
+    const other = await seedFor(randomUUID());
+    await seedFor(user);
+
+    await scheduledNotificationsRepository.scrubPayloadsForErasedRecipient(user);
+
+    expect((await reload(other.id))?.payload).toEqual(other.payload);
+  });
+
+  it('does not touch a row with no listed key, so it keeps its updated_at', async () => {
+    const user = randomUUID();
+    const clean = await seedFor(user, {}, {});
+    const updatedAt = new Date('2026-01-01T00:00:00.000Z');
+    await db
+      .update(scheduledNotifications)
+      .set({ updatedAt })
+      .where(eq(scheduledNotifications.id, clean.id));
+
+    const changed = await scheduledNotificationsRepository.scrubPayloadsForErasedRecipient(user);
+
+    expect(changed).toBe(0);
+    expect((await reload(clean.id))?.updatedAt).toEqual(updatedAt);
+  });
+
+  it('advances updated_at on a row it scrubs', async () => {
+    const user = randomUUID();
+    const dirty = await seedFor(user);
+    const updatedAt = new Date('2026-01-01T00:00:00.000Z');
+    await db
+      .update(scheduledNotifications)
+      .set({ updatedAt })
+      .where(eq(scheduledNotifications.id, dirty.id));
+
+    const changed = await scheduledNotificationsRepository.scrubPayloadsForErasedRecipient(user);
+
+    expect(changed).toBe(1);
+    const after = (await reload(dirty.id))?.updatedAt;
+    expect(after?.getTime()).toBeGreaterThan(updatedAt.getTime());
+  });
+
+  it('is idempotent: a second call changes nothing', async () => {
+    const user = randomUUID();
+    await seedFor(user);
+
+    expect(await scheduledNotificationsRepository.scrubPayloadsForErasedRecipient(user)).toBe(1);
+    expect(await scheduledNotificationsRepository.scrubPayloadsForErasedRecipient(user)).toBe(0);
   });
 });

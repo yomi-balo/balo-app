@@ -134,7 +134,9 @@ export const conversationUnreadRecheck: ScheduledRecheck = async (row) => {
  * · several     → `null`, and the template says "your conversation" instead of a name. A
  *                 coalesced window legitimately spans two people; naming only the newest
  *                 would be a quiet lie about who wrote the other three messages.
- * · unresolvable→ the STORED name, which is at least a real participant.
+ * · unresolvable→ the STORED name, which is at least a real participant. New rows store
+ *                 `null`, so a stored name exists only on rows scheduled before senders stopped
+ *                 being persisted (the legacy fallback of an expand/contract change).
  */
 async function resolveDigestSenderName(
   summary: ConversationUnreadSummary,
@@ -162,7 +164,6 @@ export interface ScheduleConversationUnreadDigestInput {
   recipientUserId: string;
   recipientRole: 'client' | 'expert';
   title: string;
-  senderName: string;
   preview?: string;
   fileName?: string;
   projectRequestId?: string;
@@ -221,7 +222,8 @@ export async function scheduleConversationUnreadDigest(
       recipientUserId,
       recipientRole: input.recipientRole,
       title: input.title,
-      senderName: input.senderName,
+      // Never stored: a counterparty's name is resolved from the live newest sender at fire time.
+      senderName: null,
       unreadMessageCount: 0,
       unreadFileCount: 0,
       latestActivityAtIso: new Date().toISOString(),

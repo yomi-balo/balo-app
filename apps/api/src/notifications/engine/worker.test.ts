@@ -165,6 +165,7 @@ describe('processNotificationEvent', () => {
           preview: 'hello',
         })
       );
+      expect(mockScheduleDigest.mock.calls[0]?.[0]).not.toHaveProperty('senderName');
     });
 
     /**

@@ -22,6 +22,7 @@
  * so `correlationId` survives — the dispatch tick terminally fails a payload without one,
  * because `publisher.publish` derives the BullMQ `jobId` from it.
  */
+import type { DeliveringAgencySource } from '../parties';
 
 /**
  * The expert has not joined by `scheduled_start + EXPERT_ABSENT_ALERT_MS`. → BALO OPS.
@@ -106,6 +107,19 @@ export interface MeetingClientAbsentPayload {
   /**
    * WHO IS WAITING, as a PARTY name — the expert's agency, or an independent expert's own
    * name. ⚠ `null` ⇒ the template renders party-neutral copy ("your expert"), never a guess.
+   *
+   * ⚠ SEEDED `null` at schedule time and RESOLVED by the recheck from {@link waitingParty}, so
+   * no party name is stored. A non-null stored value exists only on rows scheduled before that
+   * change; the recheck keeps it as a fallback.
    */
   waitingPartyName: string | null;
+  /**
+   * The delivering party's IDS — the guard's input for resolving {@link waitingPartyName}, never
+   * rendered. The waiting party is an agency or an independent expert, so a single user id
+   * cannot express it. Absent on rows scheduled before this field existed.
+   */
+  waitingParty?: {
+    expertProfileId: string | null;
+    deliveringAgency: DeliveringAgencySource;
+  };
 }

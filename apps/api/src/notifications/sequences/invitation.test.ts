@@ -141,11 +141,10 @@ describe('invitationSequence', () => {
       relationshipId: 'rel-1',
       projectRequestId: 'req-1',
       title: 'CRM rollout',
-      companyName: 'Northwind',
     });
+    expect(payload).not.toHaveProperty('companyName');
     expect(Object.keys(payload).sort((a, b) => a.localeCompare(b))).toEqual([
       'anchorIso',
-      'companyName',
       'correlationId',
       'entityId',
       'projectRequestId',

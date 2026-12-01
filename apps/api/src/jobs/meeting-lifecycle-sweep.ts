@@ -41,6 +41,7 @@ import {
 } from '@balo/shared/meetings';
 import { createRedisConnection } from '../lib/redis.js';
 import { getQueue } from '../lib/queue.js';
+import { mapWithConcurrency } from '../lib/map-with-concurrency.js';
 import { resolveMeetingTimers } from '../config/meeting-timers.js';
 import {
   dailyPresenceReader,
@@ -69,7 +70,6 @@ import {
   resolvePresenceEffect,
   type PresenceEffect,
 } from '../services/meetings/presence-writer.js';
-import { deliveringPartyName } from '../services/meetings/delivering-party.js';
 import {
   enqueueRecordingEnsure,
   enqueueRecordingStop,
@@ -444,32 +444,31 @@ async function openMissingParticipants(
   vendorIds: ReadonlySet<string>,
   now: Date
 ): Promise<number> {
-  let opened = 0;
   const openClaims = new Set(
     open.flatMap((row) => {
       const claim = claimFor(row.userId, row.meetingGuestId);
       return claim === null ? [] : [claim];
     })
   );
-  for (const claim of vendorIds) {
-    if (openClaims.has(claim)) {
-      continue;
-    }
+  const missing = [...vendorIds].filter((claim) => !openClaims.has(claim));
+  // Concurrency 1: each claim's open is a write against the same meeting; keep them ordered.
+  const results = await mapWithConcurrency(missing, 1, async (claim) => {
     const effect = await resolvePresenceEffect({
       action: 'open',
       meeting,
       participantId: claim,
       at: now,
     });
-    if ((await applyPresenceEffect(db, effect)) === 'opened') {
-      opened += 1;
-      logger.warn(
-        { meetingId: meeting.id, participantId: claim },
-        'Reconciler opened an interval for a vendor participant Balo had none for — a dropped webhook'
-      );
+    if ((await applyPresenceEffect(db, effect)) !== 'opened') {
+      return 0;
     }
-  }
-  return opened;
+    logger.warn(
+      { meetingId: meeting.id, participantId: claim },
+      'Reconciler opened an interval for a vendor participant Balo had none for — a dropped webhook'
+    );
+    return 1;
+  });
+  return results.reduce<number>((sum, n) => sum + n, 0);
 }
 
 /** What {@link strandedLeavesFor} resolved for one stranded candidate. */
@@ -639,22 +638,21 @@ async function closeWithinBudget(
   ctx: SweepContext
 ): Promise<{ closed: number; closeCapSkipped: boolean }> {
   const { budget, now } = ctx;
-  let closed = 0;
   let closeCapSkipped = false;
-  for (const row of closable) {
+  // Concurrency 1: the per-tick close cap is a shared counter each close spends in order.
+  const outcomes = await mapWithConcurrency(closable, 1, async (row) => {
     const claim = claimFor(row.userId, row.meetingGuestId);
     if (budget.closesSpent >= MAX_RECONCILER_CLOSES_PER_TICK) {
       budget.closesDeferred += 1;
       closeCapSkipped = true;
-      continue;
+      return false;
     }
     budget.closesSpent += 1;
     const closeAt =
       mode === 'stranded' ? strandedCloseInstant(meeting, row, claim, leaves, ctx) : now;
-    if (await closeStaleInterval(meeting, row, claim, closeAt)) {
-      closed += 1;
-    }
-  }
+    return closeStaleInterval(meeting, row, claim, closeAt);
+  });
+  const closed = outcomes.filter(Boolean).length;
   return { closed, closeCapSkipped };
 }
 
@@ -813,33 +811,33 @@ async function backfillSubTickVisits(
       return claim === null ? [] : [claim];
     })
   );
-  const missed: Array<{ readonly visit: RecordedVisit; readonly open: PresenceEffect }> = [];
-  for (const visit of visits) {
-    if (recorded.has(visit.claim)) {
-      continue;
-    }
-    const open = await resolvePresenceEffect({
-      action: 'open',
-      meeting,
-      participantId: visit.claim,
-      at: visit.joinedAt,
-    });
-    if (open.userId !== null || open.meetingGuestId !== null) {
-      missed.push({ visit, open });
-    }
-  }
+  // Concurrency 1: visits resolve in the vendor's order, which the transaction below preserves.
+  const resolved = await mapWithConcurrency(
+    visits.filter((visit) => !recorded.has(visit.claim)),
+    1,
+    async (visit) => ({
+      visit,
+      open: await resolvePresenceEffect({
+        action: 'open',
+        meeting,
+        participantId: visit.claim,
+        at: visit.joinedAt,
+      }),
+    })
+  );
+  const missed: Array<{ readonly visit: RecordedVisit; readonly open: PresenceEffect }> =
+    resolved.filter(({ open }) => open.userId !== null || open.meetingGuestId !== null);
   if (missed.length === 0) {
     return NOTHING_BACKFILLED;
   }
 
   const written = await db.transaction(async (tx) => {
-    const recorded: typeof missed = [];
-    for (const entry of missed) {
-      if ((await applyRecordedVisit(tx, entry.open, entry.visit.leftAt)) === 'recorded') {
-        recorded.push(entry);
-      }
-    }
-    return recorded;
+    // Concurrency 1: a postgres-js transaction must never run queries concurrently.
+    const outcomes = await mapWithConcurrency(missed, 1, async (entry) => ({
+      entry,
+      outcome: await applyRecordedVisit(tx, entry.open, entry.visit.leftAt),
+    }));
+    return outcomes.filter(({ outcome }) => outcome === 'recorded').map(({ entry }) => entry);
   });
   for (const { visit, open } of written) {
     logger.warn(
@@ -992,7 +990,7 @@ async function terminateIfDue(
       admittedLinkGuestPresent: state.admittedLinkGuestPresent,
       callNow: state.callNow,
     });
-    if (confirmed === null || confirmed.rule !== 'venue_unavailable') {
+    if (confirmed?.rule !== 'venue_unavailable') {
       // The next tick decides from fresh state — a repair landed, or the meeting moved on.
       return null;
     }
@@ -1266,13 +1264,14 @@ async function armAbsenceReminders(
       companyId: owner.companyId,
       scheduledStart: meeting.scheduledStart,
       clockStart,
-      // ⚠ RESOLVED HERE, FROM THE MEETING'S OWN CONTEXT — the expert's AGENCY, or an
-      // independent expert's own name (CLAUDE.md's prospective-attribution rule). It used to be
-      // hard-coded `null` with a comment claiming the template resolved a fallback; the template
-      // resolves NOTHING, so every nudge shipped party-neutral copy. `null` is still a real
-      // answer (a `match`-routed discovery names nobody) and still renders "Your expert is in
-      // the room" — but it is now the exception rather than the only outcome.
-      waitingPartyName: await deliveringPartyName(owner),
+      // ⚠ IDS, NOT A NAME — the nudge's recheck resolves the party name at fire time
+      // (`deliveringPartyName`: the expert's AGENCY, or an independent expert's own name, per
+      // CLAUDE.md's prospective-attribution rule), so no name sits in the scheduled row. A
+      // `match`-routed discovery names nobody and still renders "Your expert is in the room".
+      waitingParty: {
+        expertProfileId: owner.expertProfileId,
+        deliveringAgency: owner.deliveringAgency,
+      },
       timers,
     });
   }
@@ -1768,7 +1767,8 @@ async function expireOverdueRings(now: Date): Promise<number> {
     );
   }
   let expired = 0;
-  for (const ring of overdue) {
+  // Concurrency 1: rings are ended oldest-first, one at a time, as before.
+  await mapWithConcurrency(overdue, 1, async (ring) => {
     try {
       const outcome = await endRing({
         ringId: ring.id,
@@ -1789,7 +1789,7 @@ async function expireOverdueRings(now: Date): Promise<number> {
         'Overdue ring could not be ended by the sweep'
       );
     }
-  }
+  });
   return expired;
 }
 
@@ -1867,7 +1867,8 @@ export async function runMeetingLifecycleSweep(
     ...candidates.map((meeting) => ({ meeting, mode: 'in_window' as const })),
     ...rotateForTick(stranded, now).map((meeting) => ({ meeting, mode: 'stranded' as const })),
   ];
-  for (const { meeting, mode } of tagged) {
+  // Concurrency 1: live meetings must spend the shared reconciler budget before strands do.
+  await mapWithConcurrency(tagged, 1, async ({ meeting, mode }) => {
     try {
       const outcome = await processCandidate(meeting, mode, ctx);
       result.terminated += outcome.terminated ? 1 : 0;
@@ -1881,7 +1882,7 @@ export async function runMeetingLifecycleSweep(
       log(`lifecycle sweep failed for meeting ${meeting.id}: ${message}`);
       logger.error({ meetingId: meeting.id, error: message }, 'Meeting lifecycle sweep failed');
     }
-  }
+  });
   result.recordingEnsures = recordingEnsureBudget.enqueued;
 
   if (recordingEnsureBudget.deferred > 0) {

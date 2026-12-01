@@ -279,14 +279,30 @@ describe('deliveryReviewSequence.buildPayload', () => {
       recipientUserId: 'owner-1',
       recipientId: 'owner-1',
       engagementId: 'eng-1',
-      clientCompanyName: 'Northwind Industrial',
-      expertPartyLabel: 'CloudPeak Consulting',
-      projectTitle: 'CPQ implementation',
       milestonesTotal: 2,
       requestedDate: '3 Jul',
       autoDate: '10 Jul',
       daysLeft: 2,
     });
+  });
+
+  it('stores no party name or project title, though the live entity carries them', () => {
+    const entity = deliveryReviewEntity(engagement(), 'owner-1', NOW);
+    if (entity === null) throw new Error('expected an entity');
+    expect(entity.fresh).toMatchObject({
+      clientCompanyName: 'Northwind Industrial',
+      expertPartyLabel: 'CloudPeak Consulting',
+      projectTitle: 'CPQ implementation',
+    });
+    const payload = deliveryReviewSequence.buildPayload(
+      entity,
+      'pre_auto_accept',
+      'owner-1',
+      'c-1'
+    );
+    expect(payload).not.toHaveProperty('clientCompanyName');
+    expect(payload).not.toHaveProperty('expertPartyLabel');
+    expect(payload).not.toHaveProperty('projectTitle');
   });
 
   it('falls back to blank text and a one-day window when fresh fields are missing', () => {
@@ -303,8 +319,6 @@ describe('deliveryReviewSequence.buildPayload', () => {
       'c-1'
     );
     expect(payload).toMatchObject({
-      clientCompanyName: '',
-      projectTitle: '',
       milestonesTotal: 0,
       daysLeft: 1,
     });

@@ -139,6 +139,7 @@ export type {
 export { notificationLogRepository } from './notification-log';
 export {
   scheduledNotificationsRepository,
+  ERASURE_SCRUBBED_PAYLOAD_KEYS,
   ScheduledNotificationNotFoundError,
   type ScheduleOutcome,
   type ScheduleNotificationInput,

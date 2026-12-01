@@ -101,7 +101,7 @@ export async function deliveringExpertProfileIdForMeeting(
   return owner?.expertProfileId ?? null;
 }
 
-type DeliveringOwner = Pick<MeetingContextOwner, 'expertProfileId' | 'deliveringAgency'>;
+export type DeliveringOwner = Pick<MeetingContextOwner, 'expertProfileId' | 'deliveringAgency'>;
 
 /**
  * The agency the meeting is delivered under. An engagement-grain context carries the
@@ -133,10 +133,11 @@ export async function deliveringAgencyIdForOwner(owner: DeliveringOwner): Promis
  * a name on a delivery surface would be a lie; "Your expert is in the room" is true regardless.
  */
 export async function deliveringPartyName(owner: DeliveringOwner | null): Promise<string | null> {
-  if (owner === null || owner.expertProfileId === null) {
+  const expertProfileId = owner?.expertProfileId ?? null;
+  if (owner === null || expertProfileId === null) {
     return null;
   }
-  const profile = await expertsRepository.findDisplayProfileById(owner.expertProfileId);
+  const profile = await expertsRepository.findDisplayProfileById(expertProfileId);
   if (profile === undefined) {
     return null;
   }

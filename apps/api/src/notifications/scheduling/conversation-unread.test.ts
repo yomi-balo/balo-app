@@ -44,7 +44,7 @@ function row(payload: Record<string, unknown> = {}): ScheduledNotification {
       recipientUserId: RECIPIENT_USER_ID,
       recipientRole: 'client',
       title: 'Salesforce CPQ',
-      senderName: 'Priya',
+      senderName: null,
       unreadMessageCount: 0,
       unreadFileCount: 0,
       latestActivityAtIso: '2026-08-11T09:00:00.000Z',
@@ -359,7 +359,6 @@ describe('scheduleConversationUnreadDigest', () => {
     recipientUserId: RECIPIENT_USER_ID,
     recipientRole: 'client' as const,
     title: 'Salesforce CPQ',
-    senderName: 'Priya',
   };
 
   it('schedules +10 minutes, first_wins, guarded by the conversation_unread recheck', async () => {
@@ -382,6 +381,11 @@ describe('scheduleConversationUnreadDigest', () => {
       }
     );
     expect(CONVERSATION_UNREAD_DELAY_MS).toBe(10 * 60 * 1000);
+  });
+
+  it('stores no sender name — the recheck resolves it from the live newest sender', async () => {
+    await scheduleConversationUnreadDigest({ ...base, preview: 'hello' });
+    expect(mockScheduleNotification.mock.calls[0]?.[1]).toMatchObject({ senderName: null });
   });
 
   /** Both publishers reach the SAME key — the other half of the coalescing story. */
