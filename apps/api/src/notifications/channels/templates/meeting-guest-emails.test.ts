@@ -926,4 +926,17 @@ describe('guest email chrome', () => {
     expect(html).toContain('The video call');
     expect(html).toContain('Open your invitation<');
   });
+
+  const ctaCases: ReadonlyArray<readonly [string, () => Promise<string>]> = [
+    ['invited', () => render(MeetingGuestInvitedEmail(invitedProps()))],
+    ['link resent', () => render(MeetingGuestLinkResentEmail(linkProps))],
+    ['reentry', () => render(MeetingGuestReentryLinkEmail(linkProps))],
+  ];
+
+  it.each(ctaCases)('%s puts the notices above the join button', async (_name, build) => {
+    const html = clean(await build());
+
+    expect(html.lastIndexOf('About this link')).toBeGreaterThan(-1);
+    expect(html.lastIndexOf('About this link')).toBeLessThan(html.indexOf(`href="${JOIN_URL}"`));
+  });
 });

@@ -198,6 +198,7 @@ const mobileStyles = `
     .balo-container { padding: 20px 12px 28px !important; }
     .balo-panel { padding: 28px 22px 30px !important; }
     .balo-footer { padding: 20px 22px 0 !important; }
+    .balo-bleed { margin-left: -22px !important; margin-right: -22px !important; width: calc(100% + 44px) !important; }
     .balo-fact-label { display: block !important; width: 100% !important; box-sizing: border-box !important; padding: 12px 16px 0 !important; font-size: 13px !important; line-height: 20px !important; }
     .balo-fact-value { display: block !important; width: 100% !important; box-sizing: border-box !important; padding: 2px 16px 12px !important; border-top: 0 !important; }
   }
@@ -464,6 +465,31 @@ export function SecondaryButton({ href, children }: Readonly<ButtonProps>): Reac
       >
         {children}
       </Button>
+    </Section>
+  );
+}
+
+/**
+ * A full-width strip inside the panel: it cancels the panel's side padding, the 40px inline value
+ * or the 22px phone value, so the strip is as wide as the panel whether or not the client keeps
+ * the `<style>` block. A negative margin alone only shifts a `Section` table sideways, so the
+ * width is widened by the same amount and `box-sizing` keeps `gutterPx` inside it.
+ */
+export function PanelBleed({
+  gutterPx = 0,
+  children,
+}: Readonly<{ gutterPx?: number; children: ReactNode }>): ReactElement {
+  return (
+    <Section
+      className="balo-bleed"
+      style={{
+        margin: '0 -40px',
+        padding: `0 ${gutterPx}px`,
+        width: 'calc(100% + 80px)',
+        boxSizing: 'border-box',
+      }}
+    >
+      {children}
     </Section>
   );
 }

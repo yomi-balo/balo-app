@@ -143,22 +143,25 @@ describe('ReviewAskBlock — the five constraints that ARE the design', () => {
   /**
    * ⚠ THE FULL-BLEED IS TWO DECLARATIONS, NOT ONE. `Section` emits
    * `<table align="center" width="100%">`, whose `width="100%"` resolves against the
-   * card's INNER box no matter what the margins say — so a negative margin ALONE only
-   * translates the row at an unchanged width, leaving sub-44px targets at 320px and the row
-   * off-centre against the prompt. It takes `width: calc(100% + 44px)` to buy the kit
-   * panel's 22px phone padding back and `box-sizing: border-box` to keep the row's own
-   * `0 12px` gutter INSIDE that width, centred, with no horizontal overflow.
-   * Deleting either half silently returns sub-44px tap targets, so both are pinned here.
+   * panel's INNER box no matter what the margins say — so a negative margin ALONE only
+   * translates the row at an unchanged width. `PanelBleed` widens it by the same amount,
+   * inline for the panel's 40px padding and under `.balo-bleed` for the 22px phone padding,
+   * so the targets clear 44px at 320px whether or not the client keeps the `<style>` block.
+   * The gutter stays at 4px: 12px drops the stripped case to 42.8px.
    */
   it.each(CARRIERS_WITH_TOKEN)(
     '%s: the star row bleeds by WIDTH, not by margin alone (≥44px at 320px)',
     async (name, data) => {
       const html = await renderTemplate(name, data);
       const starRow = html.slice(0, html.indexOf(`${TOKEN}?r=1`));
-      const style = starRow.slice(starRow.lastIndexOf('style="margin:10px -22px 0'));
-      expect(style).toContain('width:calc(100% + 44px)');
-      expect(style).toContain('box-sizing:border-box');
-      expect(style).toContain('padding:0 12px');
+      const bleed = starRow.slice(starRow.lastIndexOf('class="balo-bleed"'));
+      expect(bleed).toContain('margin:0 -40px');
+      expect(bleed).toContain('width:calc(100% + 80px)');
+      expect(bleed).toContain('box-sizing:border-box');
+      expect(bleed).toContain('padding:0 4px');
+      expect(html).toContain(
+        '.balo-bleed { margin-left: -22px !important; margin-right: -22px !important; width: calc(100% + 44px) !important; }'
+      );
     }
   );
 

@@ -40,6 +40,10 @@ const PILL_IDENTIFIER = /\w*[pP]ill(Style|Label|Tone|Base)\b/;
 
 const SHELL_BASE_URL_NOT_ORIGIN = /\bbaseUrl=(?!\{(?:props\.)?baseUrl\})/;
 
+const REGISTRY_MODULE = 'index.ts';
+
+const REGISTRY_BASE_URL_NOT_ORIGIN = /\bbaseUrl\b(?!:\s*BASE_URL\s*[,}])/;
+
 const FORBIDDEN_PATTERNS: readonly { readonly name: string; readonly pattern: RegExp }[] = [
   { name: 'linear-gradient', pattern: /linear-gradient/ },
   {
@@ -218,6 +222,12 @@ describe('email kit adoption', () => {
     });
   });
 
+  it('passes only the site origin as baseUrl from the registry', () => {
+    const registry = sources.get(REGISTRY_MODULE) ?? '';
+    expect(registry).toMatch(/\bbaseUrl: BASE_URL\b/);
+    expect(registry).not.toMatch(REGISTRY_BASE_URL_NOT_ORIGIN);
+  });
+
   it('routes every exported email component through the kit', () => {
     expect(unreachedEmailModules(sources)).toEqual([]);
   });
@@ -274,6 +284,15 @@ describe('email kit adoption', () => {
       expect('baseUrl="https://example.com"').toMatch(SHELL_BASE_URL_NOT_ORIGIN);
       expect('baseUrl={baseUrl}').not.toMatch(SHELL_BASE_URL_NOT_ORIGIN);
       expect('baseUrl={props.baseUrl}').not.toMatch(SHELL_BASE_URL_NOT_ORIGIN);
+    });
+
+    it('flags a registry baseUrl that is not the bare origin', () => {
+      expect('baseUrl: `${BASE_URL}/expert/apply`,').toMatch(REGISTRY_BASE_URL_NOT_ORIGIN);
+      expect("baseUrl: BASE_URL + '/x',").toMatch(REGISTRY_BASE_URL_NOT_ORIGIN);
+      expect('baseUrl: d.applyUrl,').toMatch(REGISTRY_BASE_URL_NOT_ORIGIN);
+      expect('{ baseUrl, x }').toMatch(REGISTRY_BASE_URL_NOT_ORIGIN);
+      expect('baseUrl: BASE_URL,').not.toMatch(REGISTRY_BASE_URL_NOT_ORIGIN);
+      expect('baseUrl: BASE_URL }').not.toMatch(REGISTRY_BASE_URL_NOT_ORIGIN);
     });
 
     it('flags a frame element but not the kit title', () => {

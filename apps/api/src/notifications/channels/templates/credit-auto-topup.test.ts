@@ -17,12 +17,14 @@ function clean(html: string): string {
 }
 
 /**
- * Visible copy only — strip tags (Sonar-safe `/<[^<>]*>/g`) + collapse whitespace. CSS `margin:`
- * and the `balo.expert` href live in tags/attributes, so a leak check must run on the rendered
- * TEXT, not the raw HTML (else `margin` / `expert` false-positive on boilerplate).
+ * Visible copy only — drop the kit's `<style>` block, strip tags (Sonar-safe `/<[^<>]*>/g`) and
+ * collapse whitespace. CSS `margin` and the `balo.expert` href live in the style block, tags and
+ * attributes, so a leak check must run on the rendered TEXT, not the raw HTML (else `margin` /
+ * `expert` false-positive on boilerplate).
  */
 function visibleText(html: string): string {
   return clean(html)
+    .replace(/<style>[^<]*<\/style>/g, ' ')
     .replace(/<[^<>]*>/g, ' ')
     .replace(/\s+/g, ' ');
 }

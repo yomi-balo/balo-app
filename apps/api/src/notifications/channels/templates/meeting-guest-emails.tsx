@@ -334,8 +334,6 @@ export function MeetingGuestInvitedEmail({
 
       <MeetingWhenFacts meetingTitle={meetingTitle} window={window} />
 
-      <PrimaryButton href={joinUrl}>Open your invitation</PrimaryButton>
-
       <Notice tone="info" heading="What you'll be able to see">
         {scopeText}
       </Notice>
@@ -343,6 +341,8 @@ export function MeetingGuestInvitedEmail({
       <Notice tone="neutral" heading="About this link">
         {linkText}
       </Notice>
+
+      <PrimaryButton href={joinUrl}>Open your invitation</PrimaryButton>
     </EmailShell>
   );
 }
@@ -530,11 +530,11 @@ export function MeetingGuestLinkResentEmail({
 
       <MeetingWhenFacts meetingTitle={meetingTitle} window={window} />
 
-      <PrimaryButton href={joinUrl}>Join the call</PrimaryButton>
-
       <Notice tone="neutral" heading="About this link">
         {linkText}
       </Notice>
+
+      <PrimaryButton href={joinUrl}>Join the call</PrimaryButton>
     </EmailShell>
   );
 }
@@ -605,11 +605,11 @@ export function MeetingGuestReentryLinkEmail({
 
       <MeetingWhenFacts meetingTitle={meetingTitle} window={window} />
 
-      <PrimaryButton href={joinUrl}>Go back to the call</PrimaryButton>
-
       <Notice tone="neutral" heading="About this link">
         {linkText}
       </Notice>
+
+      <PrimaryButton href={joinUrl}>Go back to the call</PrimaryButton>
     </EmailShell>
   );
 }
