@@ -1,13 +1,12 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
 import {
-  colors,
-  shared,
   EmailShell,
-  LogoRow,
-  StatusPill,
-  Callout,
-  SupportFooter,
-} from './shared.js';
+  Greeting,
+  Lead,
+  Notice,
+  Paragraph,
+  PrimaryButton,
+  Title,
+} from './email-kit.js';
 
 /**
  * BAL-387 (ADR-1013 + ADR-1043) — a transcript recap is ready; the client company owner OR the
@@ -27,13 +26,6 @@ export interface RecapReadyEmailProps {
   readonly meetingId: string;
   readonly baseUrl: string;
 }
-
-const recapPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(5, 150, 105, 0.16)',
-  border: '1px solid rgba(5, 150, 105, 0.35)',
-  color: '#A7F3D0',
-};
 
 /** "1 action item" / "3 action items" / "" when there are none. */
 function actionItemLine(count: number): string {
@@ -55,46 +47,19 @@ export function RecapReadyEmail({
   const itemsLine = actionItemLine(actionItemCount);
   const itemsSuffix = itemsLine ? ` ${itemsLine}` : '';
   return (
-    <EmailShell previewText="Your session recap is ready" baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Recap ready" style={recapPillStyle} />
-        <Heading style={shared.smallHeroHeading}>Your session recap is ready.</Heading>
-        <Text style={shared.smallHeroSubtext}>
-          A summary and any follow-ups are waiting for you.
-        </Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>
-          {`Your session summary is ready to read.${itemsSuffix}`}
-        </Text>
-
-        {summaryHeadline ? (
-          <Callout
-            emoji="📝"
-            heading="Summary"
-            text={summaryHeadline}
-            bg={colors.bg}
-            borderColor={colors.border}
-            headingColor={colors.text}
-          />
-        ) : null}
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button
-            style={shared.smallCtaButton}
-            href={`${baseUrl}/meetings/${meetingId}?from=notification`}
-          >
-            View the recap →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about this?" />
-      </Section>
+    <EmailShell
+      previewText="Your session recap is ready"
+      baseUrl={baseUrl}
+      supportPrefix="Questions about this?"
+    >
+      <Title>Your session recap is ready.</Title>
+      <Lead>A summary and any follow-ups are waiting for you.</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>{`Your session summary is ready to read.${itemsSuffix}`}</Paragraph>
+      {summaryHeadline ? <Notice heading="Summary">{summaryHeadline}</Notice> : null}
+      <PrimaryButton href={`${baseUrl}/meetings/${meetingId}?from=notification`}>
+        View the recap
+      </PrimaryButton>
     </EmailShell>
   );
 }

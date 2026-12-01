@@ -93,7 +93,7 @@ describe('ExpertApplicationDeclinedEmail', () => {
         })
       );
 
-      expect(html).toContain('Application update');
+      expect(html).not.toContain('Application update');
       expect(html).toContain('welcome to try again');
       expect(html).toContain('a person on our team reads every reply');
       expect(html).toContain('Nothing further is needed from you');

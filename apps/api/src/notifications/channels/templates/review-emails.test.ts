@@ -87,6 +87,17 @@ async function renderCopy(name: string, data: Record<string, unknown>): Promise<
   return readable(await renderTemplate(name, data));
 }
 
+/** Status-pill labels the review family used to render above its heading. */
+const REMOVED_PILLS = [
+  'One quick thing',
+  'The last ask',
+  'Case closed',
+  'Case resolved',
+  'Project complete',
+  'Project delivered',
+  'Friendly nudge',
+];
+
 /** Every carrier of the star block, rendered with a token present. */
 const CARRIERS_WITH_TOKEN: [string, Record<string, unknown>][] = [
   ['review-nudge', nudgeData()],
@@ -132,12 +143,11 @@ describe('ReviewAskBlock — the five constraints that ARE the design', () => {
   /**
    * ⚠ THE FULL-BLEED IS TWO DECLARATIONS, NOT ONE. `Section` emits
    * `<table align="center" width="100%">`, whose `width="100%"` resolves against the
-   * card's INNER box no matter what the margins say — so `margin: 0 -40px` ALONE only
-   * translates the row 40px left at an unchanged width (measured in headless Chromium:
-   * 30.9px targets at 320px, the row 34–40px off-centre against the prompt). It takes
-   * `width: calc(100% + 80px)` to buy the padding back and `box-sizing: border-box` to
-   * keep the row's own `0 12px` gutter INSIDE that width; with both, the same measurement
-   * gives 44.4px @320 / 55.4px @375 / 63.2px @414, centred, with no horizontal overflow.
+   * card's INNER box no matter what the margins say — so a negative margin ALONE only
+   * translates the row at an unchanged width, leaving sub-44px targets at 320px and the row
+   * off-centre against the prompt. It takes `width: calc(100% + 44px)` to buy the kit
+   * panel's 22px phone padding back and `box-sizing: border-box` to keep the row's own
+   * `0 12px` gutter INSIDE that width, centred, with no horizontal overflow.
    * Deleting either half silently returns sub-44px tap targets, so both are pinned here.
    */
   it.each(CARRIERS_WITH_TOKEN)(
@@ -145,8 +155,8 @@ describe('ReviewAskBlock — the five constraints that ARE the design', () => {
     async (name, data) => {
       const html = await renderTemplate(name, data);
       const starRow = html.slice(0, html.indexOf(`${TOKEN}?r=1`));
-      const style = starRow.slice(starRow.lastIndexOf('style="margin:10px -40px 0'));
-      expect(style).toContain('width:calc(100% + 80px)');
+      const style = starRow.slice(starRow.lastIndexOf('style="margin:10px -22px 0'));
+      expect(style).toContain('width:calc(100% + 44px)');
       expect(style).toContain('box-sizing:border-box');
       expect(style).toContain('padding:0 12px');
     }
@@ -161,13 +171,13 @@ describe('ReviewAskBlock — the five constraints that ARE the design', () => {
   });
 
   it.each(CARRIERS_WITH_TOKEN)(
-    '%s: no :hover, no @media, no class= in the rendered HTML',
+    '%s: no :hover in the rendered HTML, and no pill or arrow label',
     async (name, data) => {
       const html = await renderTemplate(name, data);
       // Gmail and Outlook desktop strip :hover — the five targets are drawn statically.
       expect(html).not.toContain(':hover');
-      expect(html).not.toContain('@media');
-      expect(html).not.toContain('class=');
+      for (const pill of REMOVED_PILLS) expect(html).not.toContain(pill);
+      expect(html).not.toContain('→');
     }
   );
 
@@ -549,6 +559,18 @@ describe('engagement-case-closed-expert — the RECORD-only expert half (BAL-572
       'with Northwind Industrial has had no consultations, bookings or messages for 30 days, so we closed it out on 3 Aug rather than leave it hanging.'
     );
     expect(html).not.toContain('quiet');
+  });
+
+  it('renders on the kit shell: arrow-less CTA, no pill, legal links on the app origin', async () => {
+    const html = await renderCopy('engagement-case-closed-expert', caseClosedExpertData());
+    expect(html).toContain('>View case<');
+    expect(html).not.toContain('→');
+    for (const pill of REMOVED_PILLS) expect(html).not.toContain(pill);
+    // The legal links share the app origin the wordmark is served from.
+    const origin = /src="([^"]*)\/brand\/balo-wordmark\.png"/.exec(html)?.[1];
+    expect(origin).toBeTruthy();
+    expect(html).toContain(`href="${origin}/legal/privacy"`);
+    expect(html).toContain(`href="${origin}/legal/terms"`);
   });
 
   it('says the client can book again, which starts a new case — never "open a new case"', async () => {

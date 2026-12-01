@@ -633,6 +633,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
       component: React.createElement(ExpertReferralInvitedEmail, {
         inviterName,
         applyUrl: `${BASE_URL}/expert/apply`,
+        baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(inviterName)} invited you to join Balo as an expert`,
     };
@@ -1126,6 +1127,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         reviewDays: numberCount(data.reviewDays),
         isResubmission,
         engagementUrl: `${BASE_URL}/engagements/${(data.engagementId as string) ?? ''}`,
+        baseUrl: BASE_URL,
       }),
       subject: isResubmission
         ? `${sanitizeSubjectTitle(projectTitle)} is ready for your review again`
@@ -1443,6 +1445,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         closedDate: (data.closedDate as string) ?? '',
         consultationCount: data.consultationCount as number | undefined,
         caseUrl: `${BASE_URL}/cases/${engagementId}`,
+        baseUrl: BASE_URL,
       }),
       subject: `We've closed ${sanitizeSubjectTitle(caseTitle)}`,
     };
@@ -1539,6 +1542,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         autoDate: (data.autoDate as string) ?? '',
         daysLeft: numberCount(data.daysLeft),
         engagementUrl: `${BASE_URL}/engagements/${(data.engagementId as string) ?? ''}`,
+        baseUrl: BASE_URL,
       }),
       subject: `Your completed project is waiting — ${sanitizeSubjectTitle(projectTitle)}`,
     };
@@ -2213,6 +2217,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         note: data.note as string | undefined,
         expiresOn: (data.expiresOn as string) ?? '',
         viewUrl: `${BASE_URL}/shared/proposals/${shareToken}`,
+        baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(sharerName)} shared a proposal with you`,
     };
@@ -2722,7 +2727,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
   // being true when BAL-476 put the two WITHDRAWALS on this same template: `cancelled` and
   // `guest_removed` carry their own prefixes ("Cancelled", "Invitation withdrawn"), and an
   // invite-shaped subject on either would be the one thing the copy must not do. The prefix
-  // comes off `TRANSITION_CHROME`, the SAME table the body's heading and pill do, so a subject
+  // comes off `TRANSITION_CHROME`, the SAME table the body's heading does, so a subject
   // cannot drift from the email it announces.
   'meeting-calendar-invite': (data) => {
     const summary = (data.summary as string) ?? 'your call';

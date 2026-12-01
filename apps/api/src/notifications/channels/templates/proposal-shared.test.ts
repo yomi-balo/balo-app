@@ -13,6 +13,7 @@ describe('ProposalSharedEmail component (BAL-386)', () => {
     note: 'Take a look when you have a moment.',
     expiresOn: '13 August 2026',
     viewUrl: `${BASE}/shared/proposals/raw-token-abc`,
+    baseUrl: BASE,
   };
 
   it('names the sharer as "@ {org}", carries the note, states expiry as a helpful fact', async () => {
@@ -32,6 +33,13 @@ describe('ProposalSharedEmail component (BAL-386)', () => {
     expect(html).not.toMatch(/payout/i);
     expect(html).not.toMatch(/balo fee/i);
     expect(html).not.toMatch(/\$\d/);
+  });
+
+  it('serves the wordmark and legal links from the app origin, not the magic link', async () => {
+    const html = await render(ProposalSharedEmail(props));
+    expect(html).toContain(`${BASE}/brand/balo-wordmark.png`);
+    expect(html).toContain(`${BASE}/legal/privacy`);
+    expect(html).not.toContain(`${props.viewUrl}/brand`);
   });
 
   it('omits the note block when no note is provided', async () => {

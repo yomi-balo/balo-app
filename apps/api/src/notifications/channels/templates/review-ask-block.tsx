@@ -1,6 +1,6 @@
 import { Column, Link, Row, Section, Text } from '@react-email/components';
 import type { CSSProperties } from 'react';
-import { reviewColors } from './review-email-shared.js';
+import { emailColors } from './email-kit.js';
 
 /**
  * BAL-390 — the in-email star-rating ask. ONE component, four carriers:
@@ -49,8 +49,8 @@ import { reviewColors } from './review-email-shared.js';
  * All copy here is DRAFT pending MJ sign-off. Gender-neutral throughout.
  */
 
-/** ★ U+2605 — a FILLED glyph in a light colour, never ☆ U+2606 (see constraint 2). */
-const STAR_GLYPH = '★';
+/** U+2605 (black star) — a FILLED glyph in a light colour, never ☆ U+2606 (see constraint 2). */
+const STAR_GLYPH = '\u2605';
 
 /** The five discrete scores. Whole stars only — no halves, no fractional fill. */
 const STAR_VALUES = [1, 2, 3, 4, 5] as const;
@@ -76,10 +76,10 @@ const STAR_VALUES = [1, 2, 3, 4, 5] as const;
  *
  * Clients that drop `calc()` and negative table margins (Outlook desktop — which is
  * never 320px wide) simply render the row at the card's inner width: still five across,
- * still no wrap, just narrower. Defaults to the review-email family card's 40px
- * (`reviewStyles.card`).
+ * still no wrap, just narrower. Defaults to the kit panel's 22px phone padding
+ * (`.balo-panel` in `email-kit.tsx`).
  */
-const DEFAULT_HOST_PADDING_PX = 40;
+const DEFAULT_HOST_PADDING_PX = 22;
 
 /** The star row's own inner gutter, in px — inside the bled width, not added to it. */
 const STAR_ROW_GUTTER_PX = 12;
@@ -98,7 +98,7 @@ export interface ReviewAskBlockProps {
 const promptStyle: CSSProperties = {
   fontSize: '15px',
   fontWeight: '650',
-  color: reviewColors.text,
+  color: emailColors.text,
   textAlign: 'center',
   margin: '0 0 4px',
   lineHeight: '1.5',
@@ -124,7 +124,7 @@ const starLinkStyle: CSSProperties = {
 const numeralStyle: CSSProperties = {
   fontSize: '11px',
   fontWeight: '600',
-  color: reviewColors.textTertiary,
+  color: emailColors.textMuted,
   textAlign: 'center',
   margin: '0',
   lineHeight: '1.2',
@@ -132,7 +132,7 @@ const numeralStyle: CSSProperties = {
 
 const disclosureStyle: CSSProperties = {
   fontSize: '12px',
-  color: reviewColors.textTertiary,
+  color: emailColors.textMuted,
   textAlign: 'center',
   margin: '14px 0 0',
   lineHeight: '1.55',
@@ -146,7 +146,7 @@ const escapeWrapperStyle: CSSProperties = {
 };
 
 const escapeLinkStyle: CSSProperties = {
-  color: reviewColors.textSecondary,
+  color: emailColors.textMuted,
   fontWeight: '600',
   textDecoration: 'underline',
 };
@@ -203,7 +203,7 @@ export function ReviewAskBlock({
           nothing filled in — say only that. */}
       <Text style={escapeWrapperStyle}>
         <Link href={reviewUrl} style={escapeLinkStyle}>
-          Rather open your review first? →
+          Rather open your review first?
         </Link>
       </Text>
     </Section>

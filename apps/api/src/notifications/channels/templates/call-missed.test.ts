@@ -86,6 +86,8 @@ describe('CallMissedEmail', () => {
     expect(html).toContain('Sandy tried to call you.');
     expect(html).toContain('Open case');
     expect(html).toContain(`href="${BASE}/cases/eng-1"`);
+    expect(html).not.toContain('Missed call');
+    expect(html).not.toContain('→');
   });
 });
 

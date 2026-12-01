@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from '@react-email/render';
 import {
   MeetingGuestInvitedEmail,
+  MeetingGuestLinkResentEmail,
   MeetingGuestReentryLinkEmail,
   MeetingGuestRemovedEmail,
   MeetingGuestRescheduledEmail,
@@ -353,8 +354,8 @@ describe('MeetingGuestRemovedEmail', () => {
     const html = await render(MeetingGuestRemovedEmail(removedProps()));
 
     expect(html).not.toContain('/join/');
-    // The only links are the legal footer and the support mailto.
-    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) => href ?? '');
+    // The only links are the legal footer and the support mailto (the wordmark is an image, not a link).
+    const hrefs = [...html.matchAll(/<a [^>]*?href="([^"]*)"/g)].map(([, href]) => href ?? '');
     expect(hrefs.sort((a, b) => a.localeCompare(b))).toEqual([
       `${SITE}/legal/privacy`,
       `${SITE}/legal/terms`,
@@ -876,5 +877,53 @@ describe('formatMeetingDateParts — the five MeetingBlock strings in one explic
 
   it('returns null for an unparseable start rather than rendering Invalid Date', () => {
     expect(formatMeetingDateParts('not-a-date', NOV_END, 'UTC', 'UTC')).toBeNull();
+  });
+});
+
+describe('guest email chrome', () => {
+  const linkProps = {
+    meetingTitle: 'CPQ implementation',
+    scheduledStartIso: START,
+    scheduledEndIso: END,
+    expiresOn: '',
+    joinUrl: JOIN_URL,
+    baseUrl: SITE,
+  };
+  const cases: ReadonlyArray<readonly [string, () => Promise<string>, string]> = [
+    ['invited', () => render(MeetingGuestInvitedEmail(invitedProps())), "You're invited"],
+    [
+      'rescheduled',
+      () =>
+        render(
+          MeetingGuestRescheduledEmail({
+            meetingTitle: 'Salesforce CPQ rollout',
+            previousScheduledStartIso: START,
+            scheduledStartIso: END,
+            scheduledEndIso: '2026-09-01T12:00:00.000Z',
+            expiresOn: '',
+            baseUrl: SITE,
+          })
+        ),
+      'Time changed',
+    ],
+    ['removed', () => render(MeetingGuestRemovedEmail(removedProps())), 'Invitation withdrawn'],
+    ['link resent', () => render(MeetingGuestLinkResentEmail(linkProps)), 'A fresh link'],
+    ['reentry', () => render(MeetingGuestReentryLinkEmail(linkProps)), 'Your link back in'],
+  ];
+
+  it.each(cases)('%s carries no pill, no arrow and no emoji', async (_name, build, pill) => {
+    const html = clean(await build());
+
+    expect(html).not.toContain(pill);
+    expect(html).not.toContain('→');
+    expect(html).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
+  });
+
+  it('keeps the invite Lead, the stacked "The video call" fact row and an arrow-less button', async () => {
+    const html = clean(await render(MeetingGuestInvitedEmail(invitedProps())));
+
+    expect(html).toContain('invited you.');
+    expect(html).toContain('The video call');
+    expect(html).toContain('Open your invitation<');
   });
 });

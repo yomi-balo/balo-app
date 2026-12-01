@@ -1,13 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import {
-  colors,
-  shared,
-  EmailShell,
-  LogoRow,
-  StatusPill,
-  SupportFooter,
-  Callout,
-} from './shared.js';
+import { EmailShell, Greeting, Notice, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /**
  * BAL-631 — a project one of the agency's experts was delivering was cancelled; the agency's
@@ -28,13 +19,6 @@ export interface EngagementCancelledAgencyEmailProps {
   readonly actorLabel?: string;
   readonly reason?: string;
 }
-
-const cancelledPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(220, 38, 38, 0.16)',
-  border: '1px solid rgba(220, 38, 38, 0.32)',
-  color: '#FCA5A5',
-};
 
 /** The email's preheader: who was delivering, and at which agency when both are known. */
 function buildPreheader(
@@ -71,43 +55,18 @@ export function EngagementCancelledAgencyEmail(
     <EmailShell
       previewText={buildPreheader(projectTitle, props.deliveringExpertName, deliveringAgencyName)}
       baseUrl={baseUrl}
+      supportPrefix="Questions about this cancellation?"
     >
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Project cancelled" style={cancelledPillStyle} />
-        <Heading style={shared.smallHeroHeading}>This project has been cancelled.</Heading>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{buildBodyLine(props)}</Text>
-        {reason && (
-          <Callout
-            emoji="📋"
-            heading="Reason"
-            text={reason}
-            bg={colors.bg}
-            borderColor={colors.border}
-            headingColor={colors.text}
-          />
-        )}
-        <Text style={shared.bodyText}>
-          {`Nothing more is needed from ${agencyLabel} unless you'd like to follow up with the team.`}
-        </Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button
-            style={shared.smallCtaButton}
-            href={`${baseUrl}/engagements/${engagementId}?from=agency`}
-          >
-            View the project
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about this cancellation?" />
-      </Section>
+      <Title>This project has been cancelled.</Title>
+      <Greeting firstName={firstName} />
+      <Paragraph>{buildBodyLine(props)}</Paragraph>
+      {reason && <Notice heading="Reason">{reason}</Notice>}
+      <Paragraph>
+        {`Nothing more is needed from ${agencyLabel} unless you'd like to follow up with the team.`}
+      </Paragraph>
+      <PrimaryButton href={`${baseUrl}/engagements/${engagementId}?from=agency`}>
+        View the project
+      </PrimaryButton>
     </EmailShell>
   );
 }

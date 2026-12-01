@@ -710,12 +710,11 @@ call at the `//` inside its URL and passed). Prose that merely names the constru
 on files ending in `.ts` only, which silently skipped every `.tsx` file — all 51 of them under
 `notifications/channels/templates/`, including this ticket's own new
 `calendar-reconnect-required.tsx`. Widening the walk surfaced a genuine false positive of its own:
-`templates/shared.tsx` and `templates/review-email-shared.tsx` both carry a CSS font stack containing
-`fonts.googleapis.com` and `-apple-system` — ordinary CSS substrings of `google`/`apple` with zero
-connection to a calendar provider. Rather than exempt the two files outright (which would also blind
-Scan B to a REAL provider literal added to them later), `providerNamesIn` strips exactly those two
-idioms before matching, and a positive/negative regression control pins that a genuine `google` /
-`apple` literal sitting right next to the idiom still trips the scan.
+`templates/email-kit.tsx` carries a system CSS font stack containing `-apple-system` — an ordinary
+CSS substring of `apple` with zero connection to a calendar provider. Rather than exempt the file
+outright (which would also blind Scan B to a REAL provider literal added to it later),
+`providerNamesIn` strips exactly that idiom before matching, and a positive/negative regression
+control pins that a genuine `google` / `apple` literal sitting right next to the idiom still trips the scan.
 
 ### Why "just add a syncToken for Google" is wrong
 

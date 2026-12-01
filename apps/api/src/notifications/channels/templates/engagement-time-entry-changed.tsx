@@ -1,5 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter } from './shared.js';
+import { EmailShell, Greeting, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /**
  * BAL-626 — someone other than a time entry's author edited or removed it; the author is
@@ -35,13 +34,6 @@ export function timeEntryChangedSentence(args: {
     : `${actor} changed your entry for ${workedOnLabel} to ${hoursLabel} on ${projectTitle}.`;
 }
 
-const changedPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(217, 119, 6, 0.18)',
-  border: '1px solid rgba(217, 119, 6, 0.35)',
-  color: '#FDE68A',
-};
-
 export function EngagementTimeEntryChangedEmail({
   firstName = 'there',
   actorExpertLabel = 'Someone on your team',
@@ -57,35 +49,22 @@ export function EngagementTimeEntryChangedEmail({
     <EmailShell
       previewText={`${actorExpertLabel} ${removed ? 'removed' : 'changed'} one of your time entries`}
       baseUrl={baseUrl}
+      supportPrefix="Questions about your hours?"
     >
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label={removed ? 'Entry removed' : 'Entry changed'} style={changedPillStyle} />
-        <Heading style={shared.smallHeroHeading}>
-          {removed ? 'A time entry was removed.' : 'A time entry was changed.'}
-        </Heading>
-      </Section>
-
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>
-          {timeEntryChangedSentence({
-            actor: actorExpertLabel,
-            change,
-            workedOnLabel,
-            hoursLabel,
-            projectTitle,
-          })}
-        </Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={`${baseUrl}/engagements/${engagementId}`}>
-            View the time log →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about your hours?" />
-      </Section>
+      <Title>{removed ? 'A time entry was removed.' : 'A time entry was changed.'}</Title>
+      <Greeting firstName={firstName} />
+      <Paragraph>
+        {timeEntryChangedSentence({
+          actor: actorExpertLabel,
+          change,
+          workedOnLabel,
+          hoursLabel,
+          projectTitle,
+        })}
+      </Paragraph>
+      <PrimaryButton href={`${baseUrl}/engagements/${engagementId}`}>
+        View the time log
+      </PrimaryButton>
     </EmailShell>
   );
 }

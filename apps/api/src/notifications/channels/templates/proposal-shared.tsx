@@ -1,43 +1,14 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
 import {
-  colors,
-  shared,
   EmailShell,
-  LogoRow,
-  StatusPill,
-  Callout,
-  SupportFooter,
-} from './shared.js';
-
-const sharePillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.16)',
-  border: '1px solid rgba(37, 99, 235, 0.34)',
-  color: '#93C5FD',
-};
-
-const noteBlockStyle = {
-  margin: '20px 0',
-  padding: '16px 18px',
-  borderRadius: '10px',
-  background: colors.bg,
-  border: `1px solid ${colors.border}`,
-} as const;
-
-const noteLabelStyle = {
-  fontSize: '11px',
-  fontWeight: '700',
-  color: colors.textTertiary,
-  textTransform: 'uppercase' as const,
-  letterSpacing: '0.07em',
-  margin: '0 0 6px',
-} as const;
+  Greeting,
+  Lead,
+  Notice,
+  Paragraph,
+  PrimaryButton,
+  Title,
+} from './email-kit.js';
 
 const noteTextStyle = {
-  fontSize: '14px',
-  color: colors.textSecondary,
-  margin: 0,
-  lineHeight: '1.6',
   whiteSpace: 'pre-wrap' as const,
 } as const;
 
@@ -50,6 +21,7 @@ interface ProposalSharedEmailProps {
   readonly note?: string;
   readonly expiresOn: string;
   readonly viewUrl: string;
+  readonly baseUrl: string;
 }
 
 /**
@@ -68,54 +40,37 @@ export function ProposalSharedEmail({
   note,
   expiresOn,
   viewUrl,
+  baseUrl,
 }: Readonly<ProposalSharedEmailProps>) {
   const sharerLabel = `${sharerName} @ ${sharerOrgLabel}`;
   const previewText = `${sharerLabel} shared the proposal "${proposalTitle}" with you.`;
   const hasNote = typeof note === 'string' && note.trim().length > 0;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={viewUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="📄 Shared with you" style={sharePillStyle} />
-        <Heading style={shared.smallHeroHeading}>A proposal to review</Heading>
-        <Text style={shared.smallHeroSubtext}>{sharerLabel} shared it with you.</Text>
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about this proposal?"
+    >
+      <Title>A proposal to review</Title>
+      <Lead>{sharerLabel} shared it with you.</Lead>
+      <Greeting firstName="there" />
+      <Paragraph>
+        {sharerLabel} shared the proposal <strong>{proposalTitle}</strong> with you so you can take
+        a look. You&apos;ll always see the latest version — open it whenever you&apos;re ready.
+      </Paragraph>
 
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi there,</Text>
-        <Text style={shared.bodyText}>
-          {sharerLabel} shared the proposal <strong>{proposalTitle}</strong> with you so you can
-          take a look. You&apos;ll always see the latest version — open it whenever you&apos;re
-          ready.
-        </Text>
+      {hasNote ? (
+        <Notice tone="neutral" heading={`A note from ${sharerName}`}>
+          <span style={noteTextStyle}>{note}</span>
+        </Notice>
+      ) : null}
 
-        {hasNote ? (
-          <Section style={noteBlockStyle}>
-            <p style={noteLabelStyle}>A note from {sharerName}</p>
-            <p style={noteTextStyle}>{note}</p>
-          </Section>
-        ) : null}
+      <Notice tone="info" heading="About this link">
+        {`This link is just for you and works until ${expiresOn}. A copy of the proposal is attached to this email for your records.`}
+      </Notice>
 
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={viewUrl}>
-            View the proposal →
-          </Button>
-        </Section>
-
-        <Callout
-          emoji="🔗"
-          heading="About this link"
-          text={`This link is just for you and works until ${expiresOn}. A copy of the proposal is attached to this email for your records.`}
-          bg={colors.primaryLight}
-          borderColor={colors.primaryBorder}
-          headingColor={colors.primary}
-        />
-
-        <SupportFooter prefix="Questions about this proposal?" />
-      </Section>
+      <PrimaryButton href={viewUrl}>View the proposal</PrimaryButton>
     </EmailShell>
   );
 }

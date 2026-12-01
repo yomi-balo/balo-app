@@ -1,7 +1,8 @@
-import { Hr, Link, Text } from '@react-email/components';
+import { Link } from '@react-email/components';
 import type { ReactNode } from 'react';
 import { CASE_INACTIVITY_DAYS } from '@balo/shared/engagements';
-import { consultationClause, ReviewEmailLayout, reviewStyles } from './review-email-shared.js';
+import { emailColors, Greeting, Paragraph, SmallNote } from './email-kit.js';
+import { consultationClause, ReviewEmailLayout } from './review-email-shared.js';
 import { ReviewAskBlock } from './review-ask-block.js';
 
 /**
@@ -58,7 +59,6 @@ export interface ReviewNudgeEmailProps {
 
 interface NudgeCopy {
   readonly preview: string;
-  readonly pill: string;
   readonly heading: string;
   readonly subtext: string;
   readonly lead: ReactNode;
@@ -70,7 +70,6 @@ function stepOneCopy(props: Readonly<ReviewNudgeEmailProps>, noun: string): Nudg
   const { engagementTitle, expertParty, anchorDate } = props;
   return {
     preview: `A star rating for ${engagementTitle} — it takes a couple of seconds.`,
-    pill: '⭐ One quick thing',
     heading: 'How did it go?',
     subtext: `Your ${noun} wrapped up on ${anchorDate}.`,
     lead: (
@@ -127,7 +126,6 @@ function stepTwoCopy(props: Readonly<ReviewNudgeEmailProps>, noun: string): Nudg
     );
   return {
     preview: `The last time we'll ask about ${engagementTitle}.`,
-    pill: '⭐ The last ask',
     heading: 'One last look back',
     subtext: `${noun === 'case' ? 'Closed out' : 'Accepted'} on ${anchorDate}.`,
     lead,
@@ -156,26 +154,28 @@ export function ReviewNudgeEmail(props: Readonly<ReviewNudgeEmailProps>) {
   return (
     <ReviewEmailLayout
       preview={copy.preview}
-      pill={copy.pill}
       heading={copy.heading}
       subtext={copy.subtext}
+      baseUrl={baseUrl}
     >
-      <Text style={reviewStyles.greeting}>Hi {firstName},</Text>
-      <Text style={reviewStyles.bodyText}>{copy.lead}</Text>
-      <Text style={reviewStyles.bodyText}>{copy.ask}</Text>
+      <Greeting firstName={firstName} />
+      <Paragraph>{copy.lead}</Paragraph>
+      <Paragraph>{copy.ask}</Paragraph>
 
       <ReviewAskBlock baseUrl={baseUrl} reviewToken={reviewToken} promptLine={promptLine} />
 
-      <Text style={reviewStyles.ctaSubline}>{copy.terminalLine}</Text>
+      <SmallNote>{copy.terminalLine}</SmallNote>
 
-      <Hr style={reviewStyles.divider} />
-      <Text style={{ ...reviewStyles.bodyText, fontSize: '13px', margin: 0 }}>
+      <SmallNote>
         Everything from this {noun} stays in your workspace —{' '}
-        <Link href={engagementUrl} style={reviewStyles.footerLink}>
+        <Link
+          href={engagementUrl}
+          style={{ color: emailColors.primary, textDecoration: 'underline' }}
+        >
           open it any time
         </Link>
         .
-      </Text>
+      </SmallNote>
     </ReviewEmailLayout>
   );
 }

@@ -1,5 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter } from './shared.js';
+import { EmailShell, Greeting, Lead, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /**
  * Props for the session-settled receipt email (BAL-378). `amount` is pre-formatted (the factory
@@ -16,14 +15,6 @@ export interface SessionSettledEmailProps {
   readonly ctaUrl: string;
   readonly baseUrl: string;
 }
-
-/** Calm, primary-toned pill (a receipt, never an alarm). */
-const calmPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.18)',
-  border: '1px solid rgba(37, 99, 235, 0.35)',
-  color: '#BFDBFE',
-};
 
 /**
  * Session-settled receipt (BAL-378 / ADR-1040 Lane 2) — a warm, retrospective note to the
@@ -54,32 +45,18 @@ export function SessionSettledEmail({
       ];
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="💳 Session settled" style={calmPillStyle} />
-        <Heading style={shared.smallHeroHeading}>{heroHeading}</Heading>
-        <Text style={shared.smallHeroSubtext}>A quick receipt for your records.</Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        {bodyLines.map((line) => (
-          <Text key={line} style={shared.bodyText}>
-            {line}
-          </Text>
-        ))}
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={ctaUrl}>
-            View billing →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about your balance?" />
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about your balance?"
+    >
+      <Title>{heroHeading}</Title>
+      <Lead>A quick receipt for your records.</Lead>
+      <Greeting firstName={firstName} />
+      {bodyLines.map((line) => (
+        <Paragraph key={line}>{line}</Paragraph>
+      ))}
+      <PrimaryButton href={ctaUrl}>View billing</PrimaryButton>
     </EmailShell>
   );
 }

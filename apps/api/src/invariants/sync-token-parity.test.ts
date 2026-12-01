@@ -94,14 +94,13 @@ import { ALL_SOURCE_FILES, codeLines, isUnderAny, markersInCode, readRaw } from 
  * `entry.endsWith('.ts') || entry.endsWith('.tsx')` scan — and by re-pointing the anti-vacuity
  * witnesses at a genuine `.tsx` file so the claim is honest going forward.
  *
- * Widening surfaced a REAL false positive, fixed alongside it: `templates/shared.tsx` and
- * `templates/review-email-shared.tsx` both carry a CSS font stack containing
- * `fonts.googleapis.com` and `-apple-system` — ordinary English/CSS words that are substrings
- * of the provider names `google` / `apple`, with zero connection to a calendar provider.
+ * Widening surfaced a REAL false positive, fixed alongside it: `templates/email-kit.tsx`
+ * carries a system CSS font stack containing `-apple-system` — an ordinary CSS word that is a
+ * substring of the provider name `apple`, with zero connection to a calendar provider.
  * `PROVIDER_NAMES` matching is a bare substring scan, so it cannot tell "font stack" from
- * "provider literal" by the word alone. Rather than exempt the two files outright (which would
- * also blind Scan B to a REAL provider literal added to them later), `providerNamesIn` now
- * strips exactly those two idioms before matching — narrower than a file exemption, and itself
+ * "provider literal" by the word alone. Rather than exempt the file outright (which would
+ * also blind Scan B to a REAL provider literal added to it later), `providerNamesIn` now
+ * strips exactly that idiom before matching — narrower than a file exemption, and itself
  * covered by a positive/negative regression control below.
  *
  * ⚠⚠ WHAT THIS GUARD DOES **NOT** CATCH — stated plainly, because a guard whose limits are
@@ -349,15 +348,14 @@ const PROVIDER_NAMES = ['google', 'microsoft', 'apple', 'icloud'] as const;
 const PROVIDER_BRANCH_FORMS = ['provider ===', 'switch (provider'] as const;
 
 /**
- * BAL-396 fix round 2, Finding 3 — the two idioms `PROVIDER_NAMES`' bare substring scan cannot
- * tell apart from a real provider literal: `templates/shared.tsx` and
- * `templates/review-email-shared.tsx`'s CSS font stack contains `fonts.googleapis.com`
- * (substring `google`) and `-apple-system` (substring `apple`), neither with any connection to
- * a calendar provider. Stripped before matching so Scan B keeps catching an actual `google` /
- * `apple` literal anywhere else, including elsewhere in these same two files — see the file
- * docblock for why this is narrower, and safer, than exempting the files outright.
+ * BAL-396 fix round 2, Finding 3 — the idiom `PROVIDER_NAMES`' bare substring scan cannot
+ * tell apart from a real provider literal: `templates/email-kit.tsx`'s system CSS font stack
+ * contains `-apple-system` (substring `apple`), with no connection to a calendar provider.
+ * Stripped before matching so Scan B keeps catching an actual `google` / `apple` literal
+ * anywhere else, including elsewhere in that same file — see the file docblock for why this
+ * is narrower, and safer, than exempting the file outright.
  */
-const KNOWN_SAFE_PROVIDER_SUBSTRINGS = ['googleapis', '-apple-system'] as const;
+const KNOWN_SAFE_PROVIDER_SUBSTRINGS = ['-apple-system'] as const;
 
 /** `text` with every occurrence of a known-safe substring removed. `split`/`join`, not regex
  *  (S5852) — exact substring removal, nothing pattern-based. */
@@ -482,12 +480,12 @@ describe('Layer 3 / Scan B — no provider literal outside the vendor boundary o
       'sitting right next to one still fires (regression control for the .tsx false positive ' +
       'the widened walk surfaced)',
     () => {
-      // The exact two idioms found in templates/shared.tsx and templates/review-email-shared.tsx.
-      expect(providerNamesIn('fonts.googleapis.com/css2?family=DM+Sans')).toEqual([]);
-      expect(providerNamesIn("'DM Sans', -apple-system, BlinkMacSystemFont")).toEqual([]);
-      // The exemption is a substring removal, not a name removal — a genuine `google` / `apple`
+      // The exact idiom found in templates/email-kit.tsx's system font stack.
+      expect(providerNamesIn("-apple-system, BlinkMacSystemFont, 'Segoe UI'")).toEqual([]);
+      // A web-font host is not exempt: it names a provider substring.
+      expect(providerNamesIn('fonts.googleapis.com')).toEqual(['google']);
+      // The exemption is a substring removal, not a name removal — a genuine `apple`
       // sitting right next to the idiom must still trip the scan.
-      expect(providerNamesIn('fonts.googleapis.com google')).toEqual(['google']);
       expect(providerNamesIn('-apple-system apple')).toEqual(['apple']);
     }
   );
@@ -497,14 +495,13 @@ describe('Layer 3 / Scan B — no provider literal outside the vendor boundary o
       'exemption — if these files ever stop containing the idiom, the exemption above would ' +
       'be exempting nothing)',
     () => {
-      for (const rel of [
-        'notifications/channels/templates/shared.tsx',
-        'notifications/channels/templates/review-email-shared.tsx',
-      ]) {
-        const raw = codeLines(readRaw(rel)).toLowerCase();
+      const raw = codeLines(
+        readRaw('notifications/channels/templates/email-kit.tsx')
+      ).toLowerCase();
+      for (const safe of KNOWN_SAFE_PROVIDER_SUBSTRINGS) {
         expect(
-          KNOWN_SAFE_PROVIDER_SUBSTRINGS.some((safe) => raw.includes(safe)),
-          `${rel} no longer contains a KNOWN_SAFE_PROVIDER_SUBSTRINGS idiom — narrow the exemption`
+          raw.includes(safe),
+          `email-kit.tsx no longer contains the ${safe} idiom — narrow the exemption`
         ).toBe(true);
       }
     }

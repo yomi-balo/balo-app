@@ -45,6 +45,8 @@ describe('CreditAutoTopupExecutedEmail (BAL-379)', () => {
   it('renders the warm confirmation copy with AUD face values', async () => {
     const html = clean(await render(CreditAutoTopupExecutedEmail(props())));
     expect(html).toContain('Hi Priya,');
+    expect(html).not.toContain('💳 Auto-top-up complete');
+    expect(html).not.toContain('💳 A quick heads-up');
     expect(html).toContain('We topped up your balance');
     expect(html).toContain('auto-top-up added A$100.00');
     expect(html).toContain('Your balance is now A$110.00');

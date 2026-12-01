@@ -1,5 +1,4 @@
-import { Heading, Section, Text } from '@react-email/components';
-import { colors, shared, EmailShell, LogoRow, StatusPill, Callout } from './shared.js';
+import { EmailShell, Greeting, Notice, Paragraph, Title } from './email-kit.js';
 
 /**
  * BAL-334 (D4) — Balo cancelled the engagement; BOTH the client company owner and
@@ -17,13 +16,6 @@ export interface EngagementCancelledEmailProps {
   readonly baseUrl: string;
 }
 
-const cancelledPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(220, 38, 38, 0.16)',
-  border: '1px solid rgba(220, 38, 38, 0.32)',
-  color: '#FCA5A5',
-};
-
 export function EngagementCancelledEmail({
   firstName = 'there',
   projectTitle = 'your project',
@@ -33,31 +25,13 @@ export function EngagementCancelledEmail({
 }: Readonly<EngagementCancelledEmailProps>) {
   return (
     <EmailShell previewText={`${projectTitle} has been cancelled`} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Engagement cancelled" style={cancelledPillStyle} />
-        <Heading style={shared.smallHeroHeading}>This engagement has been cancelled.</Heading>
-      </Section>
+      <Title>This engagement has been cancelled.</Title>
+      <Greeting firstName={firstName} />
+      <Paragraph>{`Balo cancelled the engagement on ${cancelledOn}.`}</Paragraph>
 
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{`Balo cancelled the engagement on ${cancelledOn}.`}</Text>
+      <Notice heading="Reason">{reason}</Notice>
 
-        <Callout
-          emoji="📋"
-          heading="Reason"
-          text={reason}
-          bg={colors.bg}
-          borderColor={colors.border}
-          headingColor={colors.text}
-        />
-
-        <Text style={{ ...shared.bodyText, margin: 0 }}>
-          Reply to this email or message Balo with any questions.
-        </Text>
-      </Section>
+      <Paragraph>Reply to this email or message Balo with any questions.</Paragraph>
     </EmailShell>
   );
 }

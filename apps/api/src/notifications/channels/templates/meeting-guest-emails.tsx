@@ -1,24 +1,23 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
 import { personWithOrgLabel } from '@balo/shared/parties';
 import { canonicalTimezone, extractCityFromTimezone } from '@balo/shared/timezone';
 import {
-  colors,
-  shared,
   EmailShell,
-  LogoRow,
-  StatusPill,
-  Callout,
-  SupportFooter,
-  MeetingWhenBlock,
-} from './shared.js';
+  FactRows,
+  Greeting,
+  Lead,
+  Notice,
+  Paragraph,
+  PrimaryButton,
+  Title,
+} from './email-kit.js';
 import type { MeetingDateParts } from './email-kit.js';
 
 /**
  * BAL-408 / ADR-1044 (+ BAL-436) — the THREE GUEST-FACING emails, in ONE file.
  *
  * ⚠ CO-LOCATED DELIBERATELY (the `case-billing-emails.tsx` / `engagement-accepted-emails.tsx`
- * precedent). They share an audience (a non-Balo-user external person), a greeting, a pill
- * style and the whole meeting-window block; as separate files they were ~40 duplicated lines
+ * precedent). They share an audience (a non-Balo-user external person), a greeting and the
+ * whole meeting-window block; as separate files they were ~40 duplicated lines
  * each and would trip SonarCloud's >3% new-code duplication gate. The shared parts are
  * extracted below and used by all three.
  *
@@ -42,15 +41,39 @@ import type { MeetingDateParts } from './email-kit.js';
  * credential in a message that is forwarded more often than any other on the platform
  * (its whole audience is people outside both parties). `baseUrl` is the site origin;
  * `joinUrl` is the CTA and appears exactly once. Pinned by
- * `meeting-guest-emails.test.ts`'s href sweep.
+ * `meeting-guest-emails.test.ts`'s href sweep. The shell also builds the wordmark URL from
+ * `baseUrl`.
  */
 
-const guestPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.16)',
-  border: '1px solid rgba(37, 99, 235, 0.34)',
-  color: '#93C5FD',
-};
+/**
+ * The shared "what and when" fact row. Title + UTC window; never a price.
+ *
+ * ⚠ THE LABEL IS ENGAGEMENT-TYPE-AGNOSTIC, AND IT HAS TO BE. `meetingTitle` is resolved from
+ * the meeting's PRIMARY CONTEXT and falls back to `MEETING_LABEL_FOR_CONTEXT`, which yields
+ * 'a project kickoff', 'a discovery call' or 'an intro call' as readily as 'a consultation'.
+ * A hardcoded "The consultation" label would contradict the value it introduces. Every Balo
+ * meeting is a Daily video call, so "The video call" is neutral across all six context types
+ * and the only place the invite states the VENUE.
+ *
+ * The window is a detail line, present only when it is non-empty.
+ */
+function MeetingWhenFacts({
+  meetingTitle,
+  window,
+}: Readonly<{ meetingTitle: string; window: string }>): React.JSX.Element {
+  return (
+    <FactRows
+      layout="stacked"
+      rows={[
+        {
+          label: 'The video call',
+          value: meetingTitle,
+          details: window.length > 0 ? [window] : undefined,
+        },
+      ]}
+    />
+  );
+}
 
 /**
  * Render the scheduled window as a single UTC line:
@@ -208,16 +231,16 @@ export function formatMeetingWindowWithDuration(
 }
 
 /**
- * The greeting. Uses the guest's name when the inviter supplied one, and a generic "Hi
- * there," otherwise.
+ * The greeting name. Uses the guest's name when the inviter supplied one, and "there"
+ * otherwise.
  *
  * ⚠ NEVER FALLS BACK TO THE EMAIL LOCAL PART. It would be the obvious convenience and it is
  * the same leak `projectGuestForViewer` refuses — and here it would additionally imply Balo
  * knows more about the reader than it does.
  */
-function greetingFor(guestName?: string): string {
+function guestFirstName(guestName?: string): string {
   const trimmed = guestName?.trim() ?? '';
-  return trimmed.length > 0 ? `Hi ${trimmed},` : 'Hi there,';
+  return trimmed.length > 0 ? trimmed : 'there';
 }
 
 // ── meeting.guest_invited ────────────────────────────────────────────────────────────
@@ -263,7 +286,7 @@ export function MeetingGuestInvitedEmail({
 }: Readonly<MeetingGuestInvitedEmailProps>) {
   // ⚠ NOT A BARE CONCATENATION. An INDEPENDENT expert has no agency, so the publisher sets
   // `inviterOrgLabel` to the person ("the person IS the party") — and `${name} @ ${org}`
-  // then rendered "Dana Okoro @ Dana Okoro" in the inbox preview, the hero subtext and the
+  // then rendered "Dana Okoro @ Dana Okoro" in the inbox preview, the lead and the
   // opening line. CLAUDE.md: "independent experts keep their own name."
   const inviterLabel = personWithOrgLabel(inviterName, inviterOrgLabel);
   const previewText = `${inviterLabel} invited you to "${meetingTitle}" on Balo.`;
@@ -283,7 +306,7 @@ export function MeetingGuestInvitedEmail({
    * (1) `expiresOn` DEFAULTS TO `''` at the template factory, and interpolating it
    *     unconditionally rendered "…works until . If…" — a sentence with a hole in it, in
    *     the most-forwarded message on the platform. The clause is guarded the same way
-   *     `MeetingWhenBlock` guards `window`: present it or omit it, never render a stub.
+   *     `MeetingWhenFacts` guards `window`: present it or omit it, never render a stub.
    *
    * (2) THE WITHDRAWAL CLAUSE NAMES NO PERSON. It is PROSPECTIVE copy (what MAY happen),
    *     and CLAUDE.md's attribution rule puts prospective copy on the PARTY: the right to
@@ -296,51 +319,30 @@ export function MeetingGuestInvitedEmail({
   const linkText = `This link is just for you${expiryClause}. If your invitation is withdrawn, the link stops working straight away.`;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="📅 You're invited" style={guestPillStyle} />
-        <Heading style={shared.smallHeroHeading}>Join a video call</Heading>
-        <Text style={shared.smallHeroSubtext}>{inviterLabel} invited you.</Text>
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about this call?"
+    >
+      <Title>Join a video call</Title>
+      <Lead>{inviterLabel} invited you.</Lead>
+      <Greeting firstName={guestFirstName(guestName)} />
+      <Paragraph>
+        {inviterLabel} invited you to join a video call on Balo. Open the link below when
+        you&apos;re ready — it&apos;s yours, and it works before and during the call.
+      </Paragraph>
 
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>{greetingFor(guestName)}</Text>
-        <Text style={shared.bodyText}>
-          {inviterLabel} invited you to join a video call on Balo. Open the link below when
-          you&apos;re ready — it&apos;s yours, and it works before and during the call.
-        </Text>
+      <MeetingWhenFacts meetingTitle={meetingTitle} window={window} />
 
-        <MeetingWhenBlock meetingTitle={meetingTitle} window={window} />
+      <PrimaryButton href={joinUrl}>Open your invitation</PrimaryButton>
 
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={joinUrl}>
-            Open your invitation →
-          </Button>
-        </Section>
+      <Notice tone="info" heading="What you'll be able to see">
+        {scopeText}
+      </Notice>
 
-        <Callout
-          emoji="🔎"
-          heading="What you'll be able to see"
-          text={scopeText}
-          bg={colors.primaryLight}
-          borderColor={colors.primaryBorder}
-          headingColor={colors.primary}
-        />
-
-        <Callout
-          emoji="🔗"
-          heading="About this link"
-          text={linkText}
-          bg={colors.bg}
-          borderColor={colors.border}
-          headingColor={colors.textSecondary}
-        />
-
-        <SupportFooter prefix="Questions about this call?" />
-      </Section>
+      <Notice tone="neutral" heading="About this link">
+        {linkText}
+      </Notice>
     </EmailShell>
   );
 }
@@ -392,39 +394,25 @@ export function MeetingGuestRescheduledEmail({
   const linkText = `Your original link still works${expiryClause}`;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="🕐 Time changed" style={guestPillStyle} />
-        <Heading style={shared.smallHeroHeading}>This call moved</Heading>
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about this call?"
+    >
+      <Title>This call moved</Title>
+      <Greeting firstName={guestFirstName(guestName)} />
+      <Paragraph>
+        The call below has been moved to a new time. Nothing else has changed — same length, same
+        link.
+      </Paragraph>
 
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>{greetingFor(guestName)}</Text>
-        <Text style={shared.bodyText}>
-          The call below has been moved to a new time. Nothing else has changed — same length, same
-          link.
-        </Text>
+      {previousWindow.length > 0 ? <Paragraph>Previously: {previousWindow}</Paragraph> : null}
 
-        {previousWindow.length > 0 ? (
-          <Text style={{ ...shared.bodyText, color: colors.textTertiary }}>
-            Previously: {previousWindow}
-          </Text>
-        ) : null}
+      <MeetingWhenFacts meetingTitle={meetingTitle} window={newWindow} />
 
-        <MeetingWhenBlock meetingTitle={meetingTitle} window={newWindow} />
-
-        <Callout
-          emoji="🔗"
-          heading="About your link"
-          text={linkText}
-          bg={colors.bg}
-          borderColor={colors.border}
-          headingColor={colors.textSecondary}
-        />
-
-        <SupportFooter prefix="Questions about this call?" />
-      </Section>
+      <Notice tone="neutral" heading="About your link">
+        {linkText}
+      </Notice>
     </EmailShell>
   );
 }
@@ -466,25 +454,16 @@ export function MeetingGuestRemovedEmail({
   const window = formatMeetingWindowUtc(scheduledStartIso);
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Invitation withdrawn" style={guestPillStyle} />
-        <Heading style={shared.smallHeroHeading}>You&apos;re no longer on this call</Heading>
-      </Section>
+    <EmailShell previewText={previewText} baseUrl={baseUrl} supportPrefix="Need a hand?">
+      <Title>You&apos;re no longer on this call</Title>
+      <Greeting firstName={guestFirstName(guestName)} />
+      <Paragraph>
+        Your invitation to the call below has been withdrawn, so your join link won&apos;t work any
+        more. If you think that&apos;s a mistake, the person who invited you can send a fresh
+        invitation.
+      </Paragraph>
 
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>{greetingFor(guestName)}</Text>
-        <Text style={shared.bodyText}>
-          Your invitation to the call below has been withdrawn, so your join link won&apos;t work
-          any more. If you think that&apos;s a mistake, the person who invited you can send a fresh
-          invitation.
-        </Text>
-
-        <MeetingWhenBlock meetingTitle={meetingTitle} window={window} />
-
-        <SupportFooter prefix="Need a hand?" />
-      </Section>
+      <MeetingWhenFacts meetingTitle={meetingTitle} window={window} />
     </EmailShell>
   );
 }
@@ -541,39 +520,21 @@ export function MeetingGuestLinkResentEmail({
   const linkText = `This link is just for you, and it replaces the one you had.${expiryClause}`;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="🔗 A fresh link" style={guestPillStyle} />
-        <Heading style={shared.smallHeroHeading}>Here&apos;s a new way in</Heading>
-      </Section>
+    <EmailShell previewText={previewText} baseUrl={baseUrl} supportPrefix="Trouble getting in?">
+      <Title>Here&apos;s a new way in</Title>
+      <Greeting firstName={guestFirstName(guestName)} />
+      <Paragraph>
+        You&apos;ve been let into the call below. The link you had has stopped working, so
+        here&apos;s a fresh one — open it whenever you&apos;re ready.
+      </Paragraph>
 
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>{greetingFor(guestName)}</Text>
-        <Text style={shared.bodyText}>
-          You&apos;ve been let into the call below. The link you had has stopped working, so
-          here&apos;s a fresh one — open it whenever you&apos;re ready.
-        </Text>
+      <MeetingWhenFacts meetingTitle={meetingTitle} window={window} />
 
-        <MeetingWhenBlock meetingTitle={meetingTitle} window={window} />
+      <PrimaryButton href={joinUrl}>Join the call</PrimaryButton>
 
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={joinUrl}>
-            Join the call →
-          </Button>
-        </Section>
-
-        <Callout
-          emoji="🔗"
-          heading="About this link"
-          text={linkText}
-          bg={colors.bg}
-          borderColor={colors.border}
-          headingColor={colors.textSecondary}
-        />
-
-        <SupportFooter prefix="Trouble getting in?" />
-      </Section>
+      <Notice tone="neutral" heading="About this link">
+        {linkText}
+      </Notice>
     </EmailShell>
   );
 }
@@ -633,40 +594,22 @@ export function MeetingGuestReentryLinkEmail({
   const linkText = `This link is just for you, and it replaces the one you had. You'll still wait to be let in — this gets you back to the same place in line.${expiryClause}`;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="🔗 Your link back in" style={guestPillStyle} />
-        <Heading style={shared.smallHeroHeading}>Here&apos;s your way back in</Heading>
-      </Section>
+    <EmailShell previewText={previewText} baseUrl={baseUrl} supportPrefix="Trouble getting in?">
+      <Title>Here&apos;s your way back in</Title>
+      <Greeting firstName={guestFirstName(guestName)} />
+      <Paragraph>
+        You asked to join the call below and we&apos;ve sent a fresh link. The one you had has
+        stopped working, so use this one instead — you&apos;ll still wait for the host to let you
+        in.
+      </Paragraph>
 
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>{greetingFor(guestName)}</Text>
-        <Text style={shared.bodyText}>
-          You asked to join the call below and we&apos;ve sent a fresh link. The one you had has
-          stopped working, so use this one instead — you&apos;ll still wait for the host to let you
-          in.
-        </Text>
+      <MeetingWhenFacts meetingTitle={meetingTitle} window={window} />
 
-        <MeetingWhenBlock meetingTitle={meetingTitle} window={window} />
+      <PrimaryButton href={joinUrl}>Go back to the call</PrimaryButton>
 
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={joinUrl}>
-            Go back to the call →
-          </Button>
-        </Section>
-
-        <Callout
-          emoji="🔗"
-          heading="About this link"
-          text={linkText}
-          bg={colors.bg}
-          borderColor={colors.border}
-          headingColor={colors.textSecondary}
-        />
-
-        <SupportFooter prefix="Trouble getting in?" />
-      </Section>
+      <Notice tone="neutral" heading="About this link">
+        {linkText}
+      </Notice>
     </EmailShell>
   );
 }

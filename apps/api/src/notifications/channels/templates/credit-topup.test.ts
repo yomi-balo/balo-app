@@ -98,6 +98,7 @@ describe('CreditTopupRequestedEmail (BAL-377 / BAL-381)', () => {
   it('names who asked and offers a one-click top-up (calm, non-adversarial)', async () => {
     const html = clean(await render(CreditTopupRequestedEmail(props())));
     expect(html).toContain('Hi Sam,');
+    expect(html).not.toContain('🔔 A nudge from your team');
     expect(html).toContain('Dana asked for a top-up');
     expect(html).toContain('Dana let you know that your team');
     expect(html).toContain('Top up your balance');

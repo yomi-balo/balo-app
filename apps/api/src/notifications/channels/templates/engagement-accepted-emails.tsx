@@ -1,10 +1,9 @@
-import { Button, Hr, Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
+import { Greeting, Paragraph, PrimaryButton, SmallNote } from './email-kit.js';
 import {
-  heroTitleOr,
   milestonePhrases,
   ReviewEmailLayout,
-  reviewStyles,
+  titleOr,
   WhatHappensNowBlock,
 } from './review-email-shared.js';
 import { ReviewAskBlock } from './review-ask-block.js';
@@ -163,12 +162,12 @@ export function ProjectAcceptedEmail(props: Readonly<ProjectAcceptedEmailProps>)
   return (
     <ReviewEmailLayout
       preview={copy.preview}
-      pill="🎉 Project complete"
-      heading={`${heroTitleOr(projectTitle, 'Your project')} is complete`}
+      heading={`${titleOr(projectTitle, 'Your project')} is complete`}
       subtext={copy.subtext}
+      baseUrl={baseUrl}
     >
-      <Text style={reviewStyles.greeting}>Hi {firstName},</Text>
-      <Text style={reviewStyles.bodyText}>{copy.lead}</Text>
+      <Greeting firstName={firstName} />
+      <Paragraph>{copy.lead}</Paragraph>
 
       <WhatHappensNowBlock>
         Balo will be in touch about the final invoice. The delivery plan and every delivery note
@@ -188,17 +187,12 @@ export function ProjectAcceptedEmail(props: Readonly<ProjectAcceptedEmailProps>)
         />
       )}
 
-      <Section style={reviewStyles.ctaWrapper}>
-        <Button style={reviewStyles.ctaPrimary} href={engagementUrl}>
-          View the project →
-        </Button>
-      </Section>
+      <PrimaryButton href={engagementUrl}>View the project</PrimaryButton>
 
-      <Hr style={reviewStyles.divider} />
-      <Text style={{ ...reviewStyles.bodyText, fontSize: '13px', margin: 0 }}>
+      <SmallNote>
         Something not quite right with the delivery? Just reply to this email and the Balo team will
         help — closing the project doesn&apos;t close the conversation.
-      </Text>
+      </SmallNote>
     </ReviewEmailLayout>
   );
 }
@@ -212,9 +206,9 @@ export function ProjectAcceptedEmail(props: Readonly<ProjectAcceptedEmailProps>)
 function ThankYouWhenRated({ alreadyRated }: Readonly<{ alreadyRated: boolean }>) {
   if (!alreadyRated) return null;
   return (
-    <Text style={reviewStyles.ctaSubline}>
+    <SmallNote>
       Thanks for rating this one already — that is genuinely useful to the next client.
-    </Text>
+    </SmallNote>
   );
 }
 

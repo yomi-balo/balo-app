@@ -64,7 +64,7 @@ describe('CreditReceivableClearedEmail (BAL-535)', () => {
   it('renders the approved resolution copy verbatim, with the balance and the CTA', async () => {
     const html = clean(await render(React.createElement(CreditReceivableClearedEmail, props())));
     expect(html).toContain('Hi Dana,');
-    expect(html).toContain('✅ Account clear');
+    expect(html).not.toContain('✅ Account clear');
     expect(html).toContain("You're all set");
     expect(html).toContain('That balance is settled.');
     expect(html).toContain(

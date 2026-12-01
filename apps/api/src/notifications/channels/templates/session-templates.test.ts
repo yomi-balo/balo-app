@@ -25,6 +25,7 @@ describe('getEmailTemplate — session-settled', () => {
     expect(out.subject).toBe('Settled: your session with Jordan Ellis');
     const html = clean(await render(out.component));
     expect(html).toContain('Hi Priya,');
+    expect(html).not.toContain('💳 Session settled');
     expect(html).toContain('A$12.00');
     expect(html).toContain('Jordan Ellis');
     expect(html.toLowerCase()).not.toContain('overdraft');
@@ -77,13 +78,13 @@ describe('getEmailTemplate — session-settlement-failed (wallet-grain dunning)'
     const html = clean(await render(out.component));
     expect(html).toContain('Hi Priya,');
     expect(html).toContain(`As of ${AS_OF_LABEL}, a top-up of A$275.00 or more clears it.`); // preheader
-    expect(html).toContain('💳 A quick heads-up');
+    expect(html).not.toContain('💳 A quick heads-up');
     expect(html).toContain("Let's settle the balance");
     expect(html).toContain("Consultations already booked aren't affected.");
     expect(html).toContain(
       `As of ${AS_OF_LABEL}, Northwind Industrial's balance needs a top-up of A$275.00 or more to clear. Until it's clear, new consultations can't be booked.`
     );
-    expect(html).toContain('Top up');
+    expect(html).toContain('>Top up<');
     expect(html).toContain('/billing/top-up');
     expect(html).toContain('Questions about this?');
     expect(html).not.toMatch(RETIRED_DUNNING_WORDING);
@@ -134,7 +135,8 @@ describe('getEmailTemplate — session-settlement-failed (wallet-grain dunning)'
       expect(html).toContain(CONFIRMATION_SENTENCE);
       expect(html).toContain('Check the card in billing settings');
       expect(html).toContain('/settings/billing'); // the secondary link only
-      expect(html).toContain('Top up →');
+      expect(html).toContain('>Top up<');
+      expect(html).not.toContain('Top up →');
       expect(html).toContain('/billing/top-up');
       // A card swap after the attempt cannot make it false: it states a past fact about an attempt
       // and makes no present-tense claim about the card.

@@ -22,6 +22,7 @@ describe('engagement-time-entry-changed templates (BAL-626)', () => {
       'Priya @ CloudPeak changed your entry for 14 Oct to 3 hrs on CPQ implementation.'
     );
     expect(html).toContain('/engagements/eng-1');
+    expect(html).not.toContain('Entry changed');
 
     const inApp = getInAppTemplate('engagement-time-entry-changed', data);
     expect(inApp.title).toBe('Time entry changed');
@@ -37,6 +38,7 @@ describe('engagement-time-entry-changed templates (BAL-626)', () => {
     expect(email.subject).toBe('Priya @ CloudPeak removed your time entry on CPQ implementation');
     const html = await render(email.component);
     expect(html).toContain('Priya @ CloudPeak removed your 3-hour entry for 14 Oct');
+    expect(html).not.toContain('Entry removed');
 
     const inApp = getInAppTemplate('engagement-time-entry-changed', data);
     expect(inApp.title).toBe('Time entry removed');

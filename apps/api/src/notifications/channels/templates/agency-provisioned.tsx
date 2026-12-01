@@ -2,10 +2,10 @@ import { PartyJoinEmail } from './party-domain-join.js';
 
 /**
  * Agency-provisioned owner email (BAL-348). A corporate expert just provisioned a
- * new agency and became its owner. COMPOSES the exported `PartyJoinEmail` shell (hero
- * + body card + Callout + optional CTA + SupportFooter) rather than hand-rolling a
- * fresh `EmailShell` — reusing the shipped shell keeps Sonar's new-code duplication
- * gate (>3%) green and keeps the styling in lockstep with the domain-join family.
+ * new agency and became its owner. COMPOSES the exported `PartyJoinEmail` (title, lead,
+ * greeting, paragraph, notice and optional button on the email kit) rather than
+ * hand-rolling a fresh `EmailShell` — reusing it keeps Sonar's new-code duplication
+ * gate (>3%) green and keeps the layout in lockstep with the domain-join family.
  *
  * Owner-framed, prospective copy: colleagues who sign up with the email domain will
  * join automatically, and ownership can be transferred later.

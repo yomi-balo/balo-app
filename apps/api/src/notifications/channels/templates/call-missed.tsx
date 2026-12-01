@@ -1,5 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { EmailShell, LogoRow, StatusPill, SupportFooter, shared } from './shared.js';
+import { EmailShell, Greeting, Paragraph, PrimaryButton, Title } from './email-kit.js';
 import { recipientDisplayZone } from './meeting-guest-emails.js';
 
 /**
@@ -13,13 +12,6 @@ import { recipientDisplayZone } from './meeting-guest-emails.js';
  * ⚠ NAMING: the client is told the expert's first name; the expert is told the client company in
  * the subject and the person with their company in the body. Gender-neutral throughout.
  */
-
-const missedCallPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(217, 119, 6, 0.16)',
-  border: '1px solid rgba(217, 119, 6, 0.35)',
-  color: '#FDE68A',
-};
 
 /**
  * `10:41 (Melbourne time)` — the call's local time in the RECIPIENT's zone, or `10:41 (UTC)` when
@@ -93,24 +85,10 @@ export function CallMissedEmail({
 }: Readonly<CallMissedEmailProps>) {
   return (
     <EmailShell previewText={heading} baseUrl={baseUrl}>
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Missed call" style={missedCallPillStyle} />
-        <Heading style={shared.smallHeroHeading}>{heading}</Heading>
-      </Section>
-
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{body}</Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={caseUrl}>
-            Open case →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions?" />
-      </Section>
+      <Title>{heading}</Title>
+      <Greeting firstName={firstName} />
+      <Paragraph>{body}</Paragraph>
+      <PrimaryButton href={caseUrl}>Open case</PrimaryButton>
     </EmailShell>
   );
 }

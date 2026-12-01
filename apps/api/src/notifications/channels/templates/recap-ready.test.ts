@@ -27,6 +27,8 @@ describe('RecapReadyEmail (BAL-387)', () => {
     // `?from=notification` is what makes `recap_viewed.source` readable for the recap's PRIMARY
     // entry point — the recap page whitelists exactly this value (BAL-388).
     expect(html).toContain('/meetings/mtg-1?from=notification');
+    expect(html).not.toContain('Recap ready');
+    expect(html).not.toContain('→');
   });
 
   it('renders the summary callout when a headline is present', async () => {

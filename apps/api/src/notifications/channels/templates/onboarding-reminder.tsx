@@ -1,34 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, SupportFooter } from './shared.js';
-
-// ── Onboarding-reminder styles ───────────────────────────────────
-const styles = {
-  hero: {
-    ...shared.heroBase,
-    padding: '36px 40px 32px',
-  },
-  heroHeading: {
-    ...shared.heroHeadingBase,
-    fontSize: '24px',
-    margin: '14px 0 10px',
-    lineHeight: '1.28',
-  } as const,
-  heroSubtext: {
-    ...shared.heroSubtext,
-    fontSize: '15px',
-    color: 'rgba(255,255,255,0.70)',
-  } as const,
-  bodyText: {
-    ...shared.bodyText,
-    margin: '0 0 20px',
-  } as const,
-  ctaButton: {
-    ...shared.ctaButton,
-    fontSize: '15px',
-    padding: '13px 32px',
-    letterSpacing: '0.01em',
-  } as const,
-};
+import { EmailShell, Greeting, Lead, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 // ── Template ─────────────────────────────────────────────────────
 
@@ -55,40 +25,27 @@ export function OnboardingReminderEmail({
   const previewText = 'Pick up where you left off — no rush.';
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={styles.hero}>
-        <LogoRow />
-        <Heading style={styles.heroHeading}>Pick up where you left off</Heading>
-        <Text style={styles.heroSubtext}>
-          Your Balo account is a couple of minutes from ready — no rush.
-        </Text>
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Need a hand getting set up?"
+    >
+      <Title>Pick up where you left off</Title>
+      <Lead>Your Balo account is a couple of minutes from ready — no rush.</Lead>
+      <Greeting firstName={firstName} />
 
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
+      <Paragraph>
+        You started setting up your Balo account but didn&apos;t quite finish. It only takes a
+        couple of minutes, and there&apos;s no rush — pick up right where you left off whenever it
+        suits you.
+      </Paragraph>
 
-        <Text style={styles.bodyText}>
-          You started setting up your Balo account but didn&apos;t quite finish. It only takes a
-          couple of minutes, and there&apos;s no rush — pick up right where you left off whenever it
-          suits you.
-        </Text>
+      <Paragraph>
+        Once you&apos;re set up, you can find the right expert and get moving — Projects, Quick
+        Starts, and live consultations, all in one place.
+      </Paragraph>
 
-        <Text style={styles.bodyText}>
-          Once you&apos;re set up, you can find the right expert and get moving — Projects, Quick
-          Starts, and live consultations, all in one place.
-        </Text>
-
-        {/* CTA */}
-        <Section style={{ ...shared.ctaWrapper, margin: '32px 0 28px' }}>
-          <Button style={styles.ctaButton} href={ctaUrl}>
-            Finish setting up →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Need a hand getting set up?" />
-      </Section>
+      <PrimaryButton href={ctaUrl}>Finish setting up</PrimaryButton>
     </EmailShell>
   );
 }

@@ -23,6 +23,8 @@ describe('EngagementMilestoneCompletedClientEmail (BAL-332)', () => {
       })
     );
     expect(html).toContain('Priya @ CloudPeak');
+    expect(html).not.toContain('Milestone completed');
+    expect(html).not.toContain('→');
     expect(html).toContain('Discovery workshop');
     expect(html).toContain('30 Jun 2026');
     // Verbatim delivery note (the trust artifact).
@@ -136,8 +138,7 @@ describe('EngagementScopeChangedClientEmail (BAL-333)', () => {
         baseUrl: BASE,
       })
     );
-    // Hero pill + heading.
-    expect(html).toContain('Delivery plan updated');
+    expect(html).not.toContain('Delivery plan updated');
     expect(html).toContain('The delivery plan changed.');
     // Project context (hero subtext).
     expect(html).toContain('CPQ implementation');
@@ -255,6 +256,7 @@ describe('milestone estimate exceeded templates (BAL-624)', () => {
     const html = await render(result.component);
     expect(html).toContain('Priya @ CloudPeak has logged 8.5 hrs against &#x27;Discovery&#x27;');
     expect(html).toContain('over its 8 hrs estimate');
+    expect(html).not.toContain('Over estimate');
     expect(html).toContain('/engagements/eng-1');
     expect(html).not.toMatch(/A\$|AUD/);
   });
