@@ -1321,8 +1321,8 @@ export interface ConversationFileSharedPayload {
  * ⚠ `recipientUserId` IS RESOLVED AT SCHEDULE TIME AND STORED. The fire-time recheck reads
  * `conversation_read_states` by (conversation, user), and an `expertProfileId` cannot be
  * resolved to a user inside a recheck without a second hydration. The two counts, `preview`,
- * `fileName` and `latestActivityAtIso` are all REBUILT by the recheck from live state — the
- * stored values are only the default answer if the guard is ever removed.
+ * `fileName` and `latestActivityAtIso` are all REBUILT by the recheck from live state; the
+ * stored row carries no `preview` and no `fileName`.
  *
  * ⚠ THE TWO COUNTS ARE SEPARATE, NOT SUMMED. The subject line differs materially between
  * "3 new messages", "a new file" and "3 new messages and a file", and a single `unreadCount`

@@ -84,10 +84,11 @@ export const scheduledNotifications = pgTable(
      *   · NO PII BEYOND WHAT AN EVENT PAYLOAD ALREADY CARRIES. This row sits in Postgres
      *     for the life of the promise; the `email_address` recipient path's deliberate
      *     PII-in-payload exception must be re-justified per consumer before scheduling.
-     *   · NEVER STORE A THIRD-PARTY NAME — store the ids and resolve the name at send time.
-     *     Titles are allowed: `scheduledNotificationsRepository.scrubPayloadsForErasedRecipient`
-     *     removes them (and the other `ERASURE_SCRUBBED_PAYLOAD_KEYS`) from rows addressed to an
-     *     erased user.
+     *   · NEVER STORE A THIRD-PARTY NAME OR CONTENT (message text, file names) — store the ids
+     *     and resolve them at send time. Titles are allowed:
+     *     `scheduledNotificationsRepository.scrubPayloadsForErasedRecipient` removes them (and
+     *     the other `ERASURE_SCRUBBED_PAYLOAD_KEYS`, top-level keys only) from rows addressed to
+     *     an erased user.
      */
     payload: jsonb('payload').$type<ScheduledNotificationPayload>().notNull(),
 

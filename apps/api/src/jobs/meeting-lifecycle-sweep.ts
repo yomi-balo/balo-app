@@ -1264,14 +1264,6 @@ async function armAbsenceReminders(
       companyId: owner.companyId,
       scheduledStart: meeting.scheduledStart,
       clockStart,
-      // ⚠ IDS, NOT A NAME — the nudge's recheck resolves the party name at fire time
-      // (`deliveringPartyName`: the expert's AGENCY, or an independent expert's own name, per
-      // CLAUDE.md's prospective-attribution rule), so no name sits in the scheduled row. A
-      // `match`-routed discovery names nobody and still renders "Your expert is in the room".
-      waitingParty: {
-        expertProfileId: owner.expertProfileId,
-        deliveringAgency: owner.deliveringAgency,
-      },
       timers,
     });
   }

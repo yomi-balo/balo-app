@@ -58,8 +58,13 @@ function staleClaim(claimTtlMinutes: number): SQL {
 }
 
 /**
- * The payload keys an erasure removes from rows addressed to the erased user: names, titles and
- * message content. Ids and the correlation keys stay.
+ * The payload keys an erasure removes from rows addressed to the erased user: names and titles.
+ * Ids and the correlation keys stay.
+ *
+ * No producer stores a third party's name or content (message text, file names) any more — the
+ * recheck resolves them from live state at fire time. `senderName`, `waitingPartyName`, `preview`
+ * and `fileName` stay on this list only for rows scheduled before that change, which can still be
+ * pending (or a stranded claim) when an erasure lands.
  *
  * `companyName` and `clientCompanyName` are scrubbed too: a personal workspace is named
  * "{firstName}'s Workspace", so a company name can be a person's name. A pending reminder row

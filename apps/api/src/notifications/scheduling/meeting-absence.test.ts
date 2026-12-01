@@ -12,6 +12,7 @@ const {
   mockResolveSubject,
   mockFindByDedupeKey,
   mockDeliveringPartyName,
+  mockDeliveringOwner,
 } = vi.hoisted(() => ({
   mockMeetingFindById: vi.fn(),
   mockListByMeeting: vi.fn(),
@@ -24,6 +25,7 @@ const {
   mockResolveSubject: vi.fn(),
   mockFindByDedupeKey: vi.fn(),
   mockDeliveringPartyName: vi.fn(),
+  mockDeliveringOwner: vi.fn(),
 }));
 
 vi.mock('@balo/shared/logging', () => ({
@@ -43,8 +45,9 @@ vi.mock('@balo/analytics/server', () => ({
     MEETING_CLIENT_ABSENT_NUDGED: 'meeting_client_absent_nudged',
   },
 }));
-// The fire-time party-name resolver — the recheck resolves the waiting party from stored ids.
+// The fire-time party-name resolver — the recheck resolves the waiting party from the meeting.
 vi.mock('../../services/meetings/delivering-party.js', () => ({
+  deliveringContextOwnerForMeeting: mockDeliveringOwner,
   deliveringPartyName: mockDeliveringPartyName,
 }));
 vi.mock('./schedule.js', () => ({ scheduleNotification: mockScheduleNotification }));
@@ -75,6 +78,8 @@ import type { ScheduledNotification } from '@balo/db';
 beforeEach(() => {
   mockFindByDedupeKey.mockResolvedValue([]);
   mockListRings.mockResolvedValue([]);
+  mockDeliveringOwner.mockReset().mockResolvedValue(null);
+  mockDeliveringPartyName.mockReset().mockResolvedValue(null);
 });
 
 const MEETING_ID = '22222222-2222-4222-8222-222222222222';
@@ -82,7 +87,7 @@ const COMPANY_ID = '33333333-3333-4333-8333-333333333333';
 const START = new Date('2026-08-14T10:00:00.000Z');
 const CORRELATION_ID = 'c0000000-0000-4000-8000-000000000000';
 const EXPERT_PROFILE_ID = '44444444-4444-4444-8444-444444444444';
-const WAITING_PARTY = {
+const OWNER = {
   expertProfileId: EXPERT_PROFILE_ID,
   deliveringAgency: { from: 'engagement', deliveringAgencyId: 'agency-1' },
 } as const;
@@ -328,95 +333,77 @@ describe('meetingClientAbsentRecheck (BAL-134 §6.3)', () => {
   });
 
   describe('the waiting party is resolved at fire time, never stored', () => {
-    it('publishes the delivering agency name resolved from the stored ids', async () => {
+    it("publishes the delivering party's name, resolved from the meeting's current owner", async () => {
+      mockDeliveringOwner.mockResolvedValue(OWNER);
       mockDeliveringPartyName.mockResolvedValue('CloudPeak');
 
       const result = await meetingClientAbsentRecheck(
-        row({ companyId: COMPANY_ID, waitingPartyName: null, waitingParty: WAITING_PARTY })
+        row({ companyId: COMPANY_ID, waitingPartyName: null })
       );
 
-      expect(mockDeliveringPartyName).toHaveBeenCalledWith(WAITING_PARTY);
+      expect(mockDeliveringOwner).toHaveBeenCalledWith(MEETING_ID);
+      expect(mockDeliveringPartyName).toHaveBeenCalledWith(OWNER);
       expect(result.publish && result.payload.waitingPartyName).toBe('CloudPeak');
     });
 
-    it("publishes an independent expert's own name for an expert_profile source", async () => {
-      const independent = {
-        expertProfileId: EXPERT_PROFILE_ID,
-        deliveringAgency: { from: 'expert_profile' },
-      };
-      mockDeliveringPartyName.mockResolvedValue('Sam Rivera');
-
-      const result = await meetingClientAbsentRecheck(
-        row({ companyId: COMPANY_ID, waitingPartyName: null, waitingParty: independent })
-      );
-
-      expect(mockDeliveringPartyName).toHaveBeenCalledWith(independent);
-      expect(result.publish && result.payload.waitingPartyName).toBe('Sam Rivera');
-    });
-
-    it('publishes null — party-neutral copy — when the party has no name', async () => {
+    it('publishes null — party-neutral copy — when the party has no name and no legacy name is stored', async () => {
+      mockDeliveringOwner.mockResolvedValue(OWNER);
       mockDeliveringPartyName.mockResolvedValue(null);
 
       const result = await meetingClientAbsentRecheck(
-        row({ companyId: COMPANY_ID, waitingPartyName: null, waitingParty: WAITING_PARTY })
+        row({ companyId: COMPANY_ID, waitingPartyName: null })
       );
 
       expect(result.publish && result.payload.waitingPartyName).toBeNull();
     });
 
-    it('falls back to a legacy stored waitingPartyName when the row has no waitingParty', async () => {
+    it('falls back to a legacy stored waitingPartyName when the live lookup names nobody', async () => {
+      mockDeliveringOwner.mockResolvedValue(null);
+      mockDeliveringPartyName.mockResolvedValue(null);
+
       const result = await meetingClientAbsentRecheck(
         row({ companyId: COMPANY_ID, waitingPartyName: 'CloudPeak' })
       );
 
-      expect(mockDeliveringPartyName).not.toHaveBeenCalled();
+      expect(mockDeliveringPartyName).toHaveBeenCalledWith(null);
       expect(result.publish && result.payload.waitingPartyName).toBe('CloudPeak');
     });
 
-    it('publishes null when the row stores neither a party nor a name', async () => {
+    it('publishes null when the row stores no name and the meeting has no owner', async () => {
+      mockDeliveringOwner.mockResolvedValue(null);
+      mockDeliveringPartyName.mockResolvedValue(null);
+
       const result = await meetingClientAbsentRecheck(row({ companyId: COMPANY_ID }));
 
       expect(result.publish && result.payload.waitingPartyName).toBeNull();
     });
 
     it.each([
-      ['a non-object', 'CloudPeak'],
+      ['the owner lookup', () => mockDeliveringOwner.mockRejectedValue(new Error('db down'))],
       [
-        'an unknown agency source',
-        { expertProfileId: EXPERT_PROFILE_ID, deliveringAgency: { from: 'x' } },
+        'the name lookup',
+        () => {
+          mockDeliveringOwner.mockResolvedValue(OWNER);
+          mockDeliveringPartyName.mockRejectedValue(new Error('db down'));
+        },
       ],
-      ['a missing agency source', { expertProfileId: EXPERT_PROFILE_ID }],
-      [
-        'a non-string profile id',
-        { expertProfileId: 7, deliveringAgency: { from: 'expert_profile' } },
-      ],
-      [
-        'a non-string engagement pin',
-        { expertProfileId: null, deliveringAgency: { from: 'engagement', deliveringAgencyId: 7 } },
-      ],
-    ])('warns and publishes null for a malformed waitingParty (%s)', async (_label, bad) => {
-      const result = await meetingClientAbsentRecheck(
-        row({ companyId: COMPANY_ID, waitingPartyName: 'CloudPeak', waitingParty: bad })
-      );
+    ])(
+      'never strands the row when %s throws: it warns and still publishes with null',
+      async (_label, arrange) => {
+        arrange();
 
-      expect(mockDeliveringPartyName).not.toHaveBeenCalled();
-      expect(mockWarn).toHaveBeenCalledWith({ meetingId: MEETING_ID }, expect.any(String));
-      expect(result.publish && result.payload.waitingPartyName).toBeNull();
-    });
+        const result = await meetingClientAbsentRecheck(
+          row({ companyId: COMPANY_ID, waitingPartyName: 'CloudPeak' })
+        );
 
-    it('accepts a null expertProfileId and a null engagement pin', async () => {
-      const noProfile = {
-        expertProfileId: null,
-        deliveringAgency: { from: 'engagement', deliveringAgencyId: null },
-      };
-      mockDeliveringPartyName.mockResolvedValue(null);
-
-      await meetingClientAbsentRecheck(
-        row({ companyId: COMPANY_ID, waitingPartyName: null, waitingParty: noProfile })
-      );
-
-      expect(mockDeliveringPartyName).toHaveBeenCalledWith(noProfile);
-    });
+        expect(mockWarn).toHaveBeenCalledWith(
+          { meetingId: MEETING_ID, error: 'db down' },
+          expect.any(String)
+        );
+        expect(result.publish).toBe(true);
+        expect(result.publish && result.payload.waitingPartyName).toBeNull();
+      }
+    );
   });
 
   describe('an unanswered in-place ring leaves no attendance behind', () => {
@@ -689,7 +676,6 @@ describe('the two schedulers (§6.1)', () => {
       companyId: COMPANY_ID,
       scheduledStart: START,
       clockStart: START,
-      waitingParty: WAITING_PARTY,
       timers: DEFAULT_MEETING_TIMERS,
     });
 
@@ -710,7 +696,6 @@ describe('the two schedulers (§6.1)', () => {
       companyId: COMPANY_ID,
       scheduledStart: START,
       clockStart: START,
-      waitingParty: WAITING_PARTY,
       timers: DEFAULT_MEETING_TIMERS,
     });
     expect(mockScheduleNotification).not.toHaveBeenCalled();
@@ -793,7 +778,6 @@ describe('the two schedulers (§6.1)', () => {
       companyId: COMPANY_ID,
       scheduledStart: START,
       clockStart,
-      waitingParty: WAITING_PARTY,
       timers: DEFAULT_MEETING_TIMERS,
     });
 
@@ -805,9 +789,9 @@ describe('the two schedulers (§6.1)', () => {
     expect(event).toBe('meeting.client_absent');
     expect(payload).toMatchObject({
       companyId: COMPANY_ID,
-      waitingParty: WAITING_PARTY,
       waitingPartyName: null,
     });
+    expect(payload).not.toHaveProperty('waitingParty');
     // ⚠ THE ANCHOR: 10:05 + 5min = 10:10, NOT 10:05.
     expect(options.at).toEqual(new Date(clockStart.getTime() + 300_000));
     expect(options.recheck).toBe(MEETING_CLIENT_ABSENT_RECHECK);
@@ -851,7 +835,6 @@ describe('the two schedulers (§6.1)', () => {
       companyId: COMPANY_ID,
       scheduledStart: START,
       clockStart: START,
-      waitingParty: WAITING_PARTY,
       timers: DEFAULT_MEETING_TIMERS,
     });
 
@@ -877,7 +860,6 @@ describe('the two schedulers (§6.1)', () => {
       companyId: COMPANY_ID,
       scheduledStart: START,
       clockStart: START,
-      waitingParty: WAITING_PARTY,
       timers: DEFAULT_MEETING_TIMERS,
     });
 
@@ -982,7 +964,6 @@ describe('BAL-134 promises are decided ONCE per meeting', () => {
     companyId: COMPANY_ID,
     scheduledStart: START,
     clockStart: START,
-    waitingParty: WAITING_PARTY,
     timers: DEFAULT_MEETING_TIMERS,
   };
 

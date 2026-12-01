@@ -164,8 +164,6 @@ export interface ScheduleConversationUnreadDigestInput {
   recipientUserId: string;
   recipientRole: 'client' | 'expert';
   title: string;
-  preview?: string;
-  fileName?: string;
   projectRequestId?: string;
   engagementId?: string;
 }
@@ -177,8 +175,8 @@ export interface ScheduleConversationUnreadDigestInput {
  * caller inside the window is a cheap no-op (`already_pending`) rather than a second email —
  * whether that second caller was a message or a file share.
  *
- * The stored `preview` / `fileName` / counts are only the DEFAULT answer: the guard rebuilds
- * all of them from live state at fire time. They matter solely if the guard is ever removed.
+ * Message content is never stored: the stored payload carries no `preview` and no `fileName`,
+ * and the guard rebuilds both, with the counts, from live state at fire time.
  */
 export async function scheduleConversationUnreadDigest(
   input: ScheduleConversationUnreadDigestInput
@@ -227,8 +225,6 @@ export async function scheduleConversationUnreadDigest(
       unreadMessageCount: 0,
       unreadFileCount: 0,
       latestActivityAtIso: new Date().toISOString(),
-      ...(input.preview === undefined ? {} : { preview: input.preview }),
-      ...(input.fileName === undefined ? {} : { fileName: input.fileName }),
       ...(input.projectRequestId === undefined ? {} : { projectRequestId: input.projectRequestId }),
       ...(input.engagementId === undefined ? {} : { engagementId: input.engagementId }),
     },

@@ -162,10 +162,10 @@ describe('processNotificationEvent', () => {
           recipientUserId: 'user-client',
           recipientRole: 'client',
           projectRequestId: 'req-1',
-          preview: 'hello',
         })
       );
       expect(mockScheduleDigest.mock.calls[0]?.[0]).not.toHaveProperty('senderName');
+      expect(mockScheduleDigest.mock.calls[0]?.[0]).not.toHaveProperty('preview');
     });
 
     /**
@@ -196,7 +196,7 @@ describe('processNotificationEvent', () => {
      * ⚠⚠ BOTH EVENTS DISPATCH TO THE SAME HELPER — which uses the same dedupe key. That is
      * what makes a message plus a file inside one 10-minute window ONE email.
      */
-    it('routes conversation.file_shared to the SAME helper, seeding fileName not preview', async () => {
+    it('routes conversation.file_shared to the SAME helper, passing no file name or preview', async () => {
       const filePayload = {
         ...clientPayload,
         correlationId: 'f-1',
@@ -212,7 +212,8 @@ describe('processNotificationEvent', () => {
 
       expect(mockScheduleDigest).toHaveBeenCalledTimes(1);
       const [input] = mockScheduleDigest.mock.calls[0] ?? [];
-      expect(input).toMatchObject({ conversationId: 'conv-1', fileName: 'price-book.xlsx' });
+      expect(input).toMatchObject({ conversationId: 'conv-1' });
+      expect(input).not.toHaveProperty('fileName');
       expect(input).not.toHaveProperty('preview');
     });
 

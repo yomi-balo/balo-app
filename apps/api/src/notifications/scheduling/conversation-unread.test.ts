@@ -362,14 +362,13 @@ describe('scheduleConversationUnreadDigest', () => {
   };
 
   it('schedules +10 minutes, first_wins, guarded by the conversation_unread recheck', async () => {
-    await scheduleConversationUnreadDigest({ ...base, preview: 'hello' });
+    await scheduleConversationUnreadDigest(base);
     expect(mockScheduleNotification).toHaveBeenCalledWith(
       'conversation.unread_digest_due',
       expect.objectContaining({
         conversationId: CONVERSATION_ID,
         contextType: 'engagement',
         recipientUserId: RECIPIENT_USER_ID,
-        preview: 'hello',
       }),
       {
         key: conversationUnreadKey(CONVERSATION_ID, RECIPIENT_USER_ID),
@@ -384,14 +383,14 @@ describe('scheduleConversationUnreadDigest', () => {
   });
 
   it('stores no sender name — the recheck resolves it from the live newest sender', async () => {
-    await scheduleConversationUnreadDigest({ ...base, preview: 'hello' });
+    await scheduleConversationUnreadDigest(base);
     expect(mockScheduleNotification.mock.calls[0]?.[1]).toMatchObject({ senderName: null });
   });
 
   /** Both publishers reach the SAME key — the other half of the coalescing story. */
-  it('uses one key for a message-seeded and a file-seeded schedule', async () => {
-    await scheduleConversationUnreadDigest({ ...base, preview: 'hello' });
-    await scheduleConversationUnreadDigest({ ...base, fileName: 'x.pdf' });
+  it('uses one key for every schedule of the same pair', async () => {
+    await scheduleConversationUnreadDigest(base);
+    await scheduleConversationUnreadDigest(base);
     const [firstCall, secondCall] = mockScheduleNotification.mock.calls;
     expect(firstCall?.[2].key).toBe(secondCall?.[2].key);
   });
@@ -452,7 +451,7 @@ describe('scheduleConversationUnreadDigest', () => {
     }
   });
 
-  it('omits preview / fileName / anchor ids that were not supplied', async () => {
+  it('stores no message content, and omits anchor ids that were not supplied', async () => {
     await scheduleConversationUnreadDigest(base);
     const [, payload] = mockScheduleNotification.mock.calls[0] ?? [];
     expect(payload).not.toHaveProperty('preview');

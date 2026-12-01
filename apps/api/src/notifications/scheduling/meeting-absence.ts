@@ -56,8 +56,8 @@ import {
 import { resolveMeetingTimers } from '../../config/meeting-timers.js';
 import { resolveCaseBillingSubject } from '../../services/credit-session/case-billing-subject.js';
 import {
+  deliveringContextOwnerForMeeting,
   deliveringPartyName,
-  type DeliveringOwner,
 } from '../../services/meetings/delivering-party.js';
 import { scheduleNotification } from './schedule.js';
 import { isScheduledKeyDecided } from './scheduled-key-decided.js';
@@ -419,37 +419,13 @@ export const meetingClientAbsentRecheck: ScheduledRecheck = async (row) => {
 };
 
 /**
- * Parse the stored delivering-party ids. `null` for anything that is not the shape
- * `scheduleClientAbsentNudge` writes — the payload is a jsonb blob, so it is narrowed here.
- */
-function parseStoredWaitingParty(value: unknown): DeliveringOwner | null {
-  if (typeof value !== 'object' || value === null) {
-    return null;
-  }
-  const { expertProfileId, deliveringAgency } = value as Record<string, unknown>;
-  if (expertProfileId !== null && typeof expertProfileId !== 'string') {
-    return null;
-  }
-  if (typeof deliveringAgency !== 'object' || deliveringAgency === null) {
-    return null;
-  }
-  const { from, deliveringAgencyId } = deliveringAgency as Record<string, unknown>;
-  if (from === 'expert_profile') {
-    return { expertProfileId, deliveringAgency: { from } };
-  }
-  if (
-    from === 'engagement' &&
-    (deliveringAgencyId === null || typeof deliveringAgencyId === 'string')
-  ) {
-    return { expertProfileId, deliveringAgency: { from, deliveringAgencyId } };
-  }
-  return null;
-}
-
-/**
- * The party name the nudge renders, resolved at fire time so no name is stored:
- * the stored delivering-party ids first, then the legacy stored `waitingPartyName` string (rows
- * scheduled before names stopped being persisted), then `null` — which renders party-neutral copy.
+ * The party name the nudge renders, resolved at fire time so no name is stored: the meeting's
+ * current delivering owner, then the legacy stored `waitingPartyName` string (rows scheduled
+ * before names stopped being persisted), then `null` — which renders party-neutral copy.
+ *
+ * ⚠ A LOOKUP FAILURE MUST NEVER STRAND THE ROW. The nudge has already passed every guard and
+ * resolved its recipients, so a throw here would leave the row `claimed` to be re-claimed and
+ * fail again; it degrades to the neutral copy instead.
  */
 async function resolveWaitingPartyName(
   meetingId: string,
@@ -459,18 +435,16 @@ async function resolveWaitingPartyName(
     typeof payload.waitingPartyName === 'string' && payload.waitingPartyName.length > 0
       ? payload.waitingPartyName
       : null;
-  if (payload.waitingParty === undefined) {
-    return legacyName;
-  }
-  const owner = parseStoredWaitingParty(payload.waitingParty);
-  if (owner === null) {
+  try {
+    const owner = await deliveringContextOwnerForMeeting(meetingId);
+    return (await deliveringPartyName(owner)) ?? legacyName;
+  } catch (error) {
     log.warn(
-      { meetingId },
-      'Client nudge has a malformed stored waitingParty — rendering neutral copy'
+      { meetingId, error: error instanceof Error ? error.message : String(error) },
+      'Client nudge party-name lookup failed — rendering neutral copy'
     );
     return null;
   }
-  return (await deliveringPartyName(owner)) ?? legacyName;
 }
 
 export interface ScheduleExpertAbsentAlertInput {
@@ -535,8 +509,6 @@ export interface ScheduleClientAbsentNudgeInput {
   readonly scheduledStart: Date;
   /** `max(scheduled_start, expert first join)` — the EXPERT-PRESENT clock start. */
   readonly clockStart: Date;
-  /** The delivering party's ids; the recheck resolves the name at fire time, so none is stored. */
-  readonly waitingParty: DeliveringOwner;
   readonly timers: MeetingTimers;
 }
 
@@ -578,11 +550,8 @@ export async function scheduleClientAbsentNudge(
       // Seeded, then REBUILT by the guard at fire time — see `meetingClientAbsentRecheck`.
       recipientUserIds: [],
       scheduledStartIso: input.scheduledStart.toISOString(),
+      // Seeded `null`: the guard resolves the party name from the meeting at fire time.
       waitingPartyName: null,
-      waitingParty: {
-        expertProfileId: input.waitingParty.expertProfileId,
-        deliveringAgency: input.waitingParty.deliveringAgency,
-      },
       companyId: input.companyId,
     },
     {

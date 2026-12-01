@@ -1540,27 +1540,19 @@ describe('runMeetingLifecycleSweep (BAL-134 §5.6)', () => {
   });
 
   /**
-   * ⚠⚠ THE WAITING PARTY IS RESOLVED HERE, AT THE ONLY PRODUCER. It was hard-coded `null` with a
-   * comment claiming the template resolved a fallback — `meeting-absence-emails.tsx` resolves
-   * NOTHING — so EVERY client nudge shipped party-neutral copy while four tests asserted a
-   * capability nothing could reach. Prospective copy names the PARTY (CLAUDE.md): the expert's
-   * agency, or an independent expert's own name.
+   * ⚠⚠ THE WAITING PARTY IS NOT PASSED AT ALL. The nudge's recheck resolves the party name from
+   * the meeting at fire time, so the sweep hands over neither a name nor the party's ids.
    */
-  it('⚠⚠ hands the nudge the delivering party IDS from the meeting’s own expert, never a name', async () => {
+  it('⚠⚠ hands the nudge no waiting party — neither a name nor ids', async () => {
     mockListCandidates.mockResolvedValue([meeting()]);
     mockListByMeeting.mockResolvedValue([{ party: 'expert', joinedAt: at(5), leftAt: null }]);
 
     await runMeetingLifecycleSweep(at(6), () => {}, EMPTY_READER);
 
-    expect(mockScheduleClientAbsent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        waitingParty: {
-          expertProfileId: 'expert-1',
-          deliveringAgency: { from: 'engagement', deliveringAgencyId: 'agency-1' },
-        },
-      })
-    );
-    expect(mockScheduleClientAbsent.mock.calls[0]?.[0]).not.toHaveProperty('waitingPartyName');
+    expect(mockScheduleClientAbsent).toHaveBeenCalledTimes(1);
+    const input = mockScheduleClientAbsent.mock.calls[0]?.[0];
+    expect(input).not.toHaveProperty('waitingParty');
+    expect(input).not.toHaveProperty('waitingPartyName');
   });
 
   it('arms NOTHING before the scheduled start', async () => {

@@ -101,7 +101,7 @@ export async function deliveringExpertProfileIdForMeeting(
   return owner?.expertProfileId ?? null;
 }
 
-export type DeliveringOwner = Pick<MeetingContextOwner, 'expertProfileId' | 'deliveringAgency'>;
+type DeliveringOwner = Pick<MeetingContextOwner, 'expertProfileId' | 'deliveringAgency'>;
 
 /**
  * The agency the meeting is delivered under. An engagement-grain context carries the

@@ -57,8 +57,8 @@ function digestRecipientUserId(ctx: RuleContext): string | undefined {
  *
  * ⚠ BOTH `conversation.message_posted` AND `conversation.file_shared` ROUTE HERE, and both
  * land on the SAME dedupe key. That is what makes a message plus a file inside one 10-minute
- * window ONE email rather than two. The event name only decides which optional field SEEDS
- * the stored payload — the guard rebuilds both from live state at fire time.
+ * window ONE email rather than two. No message content is passed on: the guard rebuilds the
+ * preview and file name from live state at fire time.
  */
 async function scheduleConversationUnreadDigestFromContext(ctx: RuleContext): Promise<void> {
   const conversationId = payloadString(ctx.payload, 'conversationId');
@@ -81,10 +81,6 @@ async function scheduleConversationUnreadDigestFromContext(ctx: RuleContext): Pr
     return;
   }
 
-  const preview =
-    ctx.event === 'conversation.message_posted' ? payloadString(ctx.payload, 'preview') : undefined;
-  const fileName =
-    ctx.event === 'conversation.file_shared' ? payloadString(ctx.payload, 'fileName') : undefined;
   const projectRequestId = payloadString(ctx.payload, 'projectRequestId');
   const engagementId = payloadString(ctx.payload, 'engagementId');
 
@@ -95,8 +91,6 @@ async function scheduleConversationUnreadDigestFromContext(ctx: RuleContext): Pr
     recipientUserId,
     recipientRole,
     title: payloadString(ctx.payload, 'title') ?? 'your conversation',
-    ...(preview === undefined ? {} : { preview }),
-    ...(fileName === undefined ? {} : { fileName }),
     ...(projectRequestId === undefined ? {} : { projectRequestId }),
     ...(engagementId === undefined ? {} : { engagementId }),
   });
