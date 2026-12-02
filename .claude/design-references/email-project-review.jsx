@@ -1,3 +1,4 @@
+// LAYOUT SUPERSEDED by email-shell-v2.jsx (BAL-678). Kept for workflow/copy reference only.
 /**
  * DESIGN REFERENCE — email-project-review.jsx
  * BAL-334 / BAL-338 · Project completion review email family (sent to the CLIENT)

@@ -1,17 +1,5 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
 import type { ExpertApplicationEditSection } from '@balo/shared/experts';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter } from './shared.js';
-
-// BAL-593 — PRIMARY/INFO tone (blue), deliberately NOT the green `approvedPillStyle` and NOT the
-// muted `declinedPillStyle` on `expert-application-declined.tsx`: an edit is neither a decision
-// nor a failure, it's informational. Mirrors `infoPillStyle` on `billing-email-changed.tsx` /
-// `credit-saved-card-detached.tsx` / `party-domain-join.tsx`.
-const editedPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.18)',
-  border: '1px solid rgba(37, 99, 235, 0.35)',
-  color: '#BFDBFE',
-};
+import { EmailShell, Greeting, Lead, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /**
  * BAL-593 — EVERY SENTENCE OF THE BODY IS AN EXPORTED CONSTANT, following the
@@ -71,38 +59,23 @@ export function ExpertApplicationEditedEmail({
   const previewText = `Balo updated your expertise, ${firstName}.`;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Profile update" style={editedPillStyle} />
-        <Heading style={shared.smallHeroHeading}>Balo updated your expertise, {firstName}.</Heading>
-        <Text style={shared.smallHeroSubtext}>{EXPERT_APPLICATION_EDITED_COPY.heroSubtext}</Text>
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix={EXPERT_APPLICATION_EDITED_COPY.supportPrefix}
+    >
+      <Title>Balo updated your expertise, {firstName}.</Title>
+      <Lead>{EXPERT_APPLICATION_EDITED_COPY.heroSubtext}</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>{EXPERT_APPLICATION_EDITED_COPY.intro}</Paragraph>
 
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{EXPERT_APPLICATION_EDITED_COPY.intro}</Text>
+      {sections.map((section) => (
+        <Paragraph key={section}>{`• ${EXPERT_APPLICATION_EDIT_SECTION_LABEL[section]}`}</Paragraph>
+      ))}
 
-        <Section style={{ margin: '0 0 18px' }}>
-          {sections.map((section) => (
-            <Text key={section} style={{ ...shared.bodyText, margin: '0 0 6px' }}>
-              {`• ${EXPERT_APPLICATION_EDIT_SECTION_LABEL[section]}`}
-            </Text>
-          ))}
-        </Section>
+      <Paragraph>{EXPERT_APPLICATION_EDITED_COPY.liveNote}</Paragraph>
 
-        <Text style={shared.bodyText}>{EXPERT_APPLICATION_EDITED_COPY.liveNote}</Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={`${baseUrl}/expert/settings`}>
-            Review your profile →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix={EXPERT_APPLICATION_EDITED_COPY.supportPrefix} />
-      </Section>
+      <PrimaryButton href={`${baseUrl}/expert/settings`}>Review your profile</PrimaryButton>
     </EmailShell>
   );
 }

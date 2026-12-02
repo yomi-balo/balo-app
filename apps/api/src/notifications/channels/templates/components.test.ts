@@ -26,15 +26,7 @@ import { ProjectChangesRequestedEmail } from './project-changes-requested.js';
 import { ProjectProposalResubmittedEmail } from './project-proposal-resubmitted.js';
 import { OpsRequestEmail, ProjectStatusEmail } from './project-status-email.js';
 import { getEmailTemplate, sanitizeSubjectTitle } from './index.js';
-import {
-  EmailShell,
-  LogoRow,
-  StatusPill,
-  Callout,
-  SupportFooter,
-  pluralize,
-  buildSelectionSummary,
-} from './shared.js';
+import { pluralize, buildSelectionSummary } from './shared.js';
 
 describe('WelcomeEmail', () => {
   it('returns a React element for client role', () => {
@@ -89,6 +81,7 @@ describe('ExpertReferralInvitedEmail', () => {
     const element = ExpertReferralInvitedEmail({
       inviterName: 'Ada Lovelace',
       applyUrl: 'https://app.balo.expert/expert/apply',
+      baseUrl: 'https://app.balo.expert',
     });
     expect(element).toBeDefined();
     expect(element.type).toBeDefined();
@@ -99,11 +92,26 @@ describe('ExpertReferralInvitedEmail', () => {
       ExpertReferralInvitedEmail({
         inviterName: 'Ada Lovelace',
         applyUrl: 'https://app.balo.expert/expert/apply',
+        baseUrl: 'https://app.balo.expert',
       })
     );
     expect(html).toContain('Ada Lovelace');
     expect(html).toContain('https://app.balo.expert/expert/apply');
-    expect(html).toContain('Hi there,');
+    expect(html.split('<!-- -->').join('')).toContain('Hi there,');
+  });
+
+  it('serves the wordmark and legal links from the app origin, not the CTA url', async () => {
+    const applyUrl = 'https://app.balo.expert/expert/apply';
+    const html = await render(
+      ExpertReferralInvitedEmail({
+        inviterName: 'Ada Lovelace',
+        applyUrl,
+        baseUrl: 'https://app.balo.expert',
+      })
+    );
+    expect(html).toContain('https://app.balo.expert/brand/balo-wordmark.png');
+    expect(html).toContain('https://app.balo.expert/legal/privacy');
+    expect(html).not.toContain(`${applyUrl}/brand`);
   });
 });
 
@@ -1153,57 +1161,25 @@ describe('OpsRequestEmail', () => {
   });
 });
 
-describe('shared components', () => {
-  it('EmailShell renders with children', () => {
-    const element = EmailShell({
-      previewText: 'Test preview',
-      baseUrl: 'https://app.balo.expert',
-      children: 'Hello',
-    });
+describe('onboarding and request emails carry no status pill', () => {
+  const baseUrl = 'https://app.balo.expert';
+  const readable = (html: string): string => html.split('<!-- -->').join('');
 
-    expect(element).toBeDefined();
-    expect(element.type).toBeDefined();
-  });
+  it.each([
+    ['Under Review', () => ApplicationSubmittedEmail({ firstName: 'Carol', baseUrl })],
+    ['Approved', () => ExpertApprovedEmail({ firstName: 'Dave', baseUrl })],
+    [
+      "You're invited",
+      () => ExpertReferralInvitedEmail({ inviterName: 'Ada Lovelace', applyUrl: baseUrl, baseUrl }),
+    ],
+    [
+      'New Request',
+      () => ProjectRequestSubmittedEmail({ firstName: 'Bob', projectTitle: 'CPQ', baseUrl }),
+    ],
+  ])('leaves out the "%s" pill and the button arrow', async (pill, build) => {
+    const html = readable(await render(build()));
 
-  it('LogoRow renders at default size', () => {
-    const element = LogoRow({});
-    expect(element).toBeDefined();
-    expect(element.type).toBeDefined();
-  });
-
-  it('LogoRow renders at small size', () => {
-    const element = LogoRow({ size: 'small' });
-    expect(element).toBeDefined();
-    expect(element.type).toBeDefined();
-  });
-
-  it('StatusPill renders with label', () => {
-    const element = StatusPill({ label: '⏳ Under Review', style: { color: 'white' } });
-    expect(element).toBeDefined();
-    expect(element.type).toBeDefined();
-  });
-
-  it('Callout renders with all props', () => {
-    const element = Callout({
-      emoji: '💡',
-      heading: 'Test heading',
-      text: 'Test text',
-      bg: '#F5F3FF',
-      borderColor: '#DDD6FE',
-      headingColor: '#7C3AED',
-    });
-
-    expect(element).toBeDefined();
-    expect(element.type).toBeDefined();
-  });
-
-  it('SupportFooter renders with default prefix', () => {
-    const element = SupportFooter({});
-    expect(element).toBeDefined();
-  });
-
-  it('SupportFooter renders with custom prefix', () => {
-    const element = SupportFooter({ prefix: 'Need help?' });
-    expect(element).toBeDefined();
+    expect(html).not.toContain(pill);
+    expect(html).not.toContain('→');
   });
 });

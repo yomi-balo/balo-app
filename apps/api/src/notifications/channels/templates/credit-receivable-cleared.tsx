@@ -1,5 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter } from './shared.js';
+import { EmailShell, Greeting, Lead, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /**
  * Props for the receivable-cleared email (BAL-535 / ADR-1040 Amendment 6 §F, copy BAL-474 v2.1).
@@ -21,14 +20,6 @@ export interface CreditReceivableClearedEmailProps {
   readonly ctaUrl: string;
   readonly baseUrl: string;
 }
-
-/** Warm, success-toned pill — the hold is released; congratulatory, never an alarm. */
-const successPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(16, 185, 129, 0.16)',
-  border: '1px solid rgba(16, 185, 129, 0.32)',
-  color: '#6EE7B7',
-};
 
 /**
  * Receivable-cleared email (BAL-535 / ADR-1040 Amendment 6 §F) — a warm, congratulatory
@@ -56,32 +47,20 @@ export function CreditReceivableClearedEmail({
   const previewText = `That balance is settled — nothing's outstanding on your account.`;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="✅ Account clear" style={successPillStyle} />
-        <Heading style={shared.smallHeroHeading}>You&apos;re all set</Heading>
-        <Text style={shared.smallHeroSubtext}>That balance is settled.</Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>
-          Your balance now covers what your consultations came to, so your account is clear. It no
-          longer stops new bookings.
-        </Text>
-        <Text style={shared.bodyText}>Your balance is now {balanceAfter}.</Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={ctaUrl}>
-            View billing →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about your balance?" />
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about your balance?"
+    >
+      <Title>You&apos;re all set</Title>
+      <Lead>That balance is settled.</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>
+        Your balance now covers what your consultations came to, so your account is clear. It no
+        longer stops new bookings.
+      </Paragraph>
+      <Paragraph>Your balance is now {balanceAfter}.</Paragraph>
+      <PrimaryButton href={ctaUrl}>View billing</PrimaryButton>
     </EmailShell>
   );
 }

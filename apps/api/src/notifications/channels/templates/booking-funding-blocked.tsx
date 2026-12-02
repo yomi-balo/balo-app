@@ -1,5 +1,5 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter, pluralize } from './shared.js';
+import { EmailShell, Greeting, Lead, Paragraph, PrimaryButton, Title } from './email-kit.js';
+import { pluralize } from './shared.js';
 import {
   topUpPhrase,
   upperFirst,
@@ -39,14 +39,6 @@ export interface BookingFundingBlockedEmailProps {
   readonly ctaUrl: string;
   readonly baseUrl: string;
 }
-
-/** Calm, informational pill — a setup step, never a failure or a dunning notice. */
-const setupPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.18)',
-  border: '1px solid rgba(37, 99, 235, 0.35)',
-  color: '#BFDBFE',
-};
 
 /** The subject of the funding-blocked email. Labels arrive already run through `sanitizeSubjectTitle`. */
 export function bookingFundingBlockedSubject(
@@ -130,7 +122,7 @@ function subheadingFor(notice: FundingBlockNotice): string {
  * written by the refused submit (the funding gate runs before the only write), so the copy
  * states that PAST FACT ("nothing was booked, so no time was held") rather than a PRESENT-TENSE
  * claim about the slot's current availability — a billing admin might read this hours later,
- * by which point "the slot is still open" could easily be false. The pill never claims to be
+ * by which point "the slot is still open" could easily be false. The copy never claims to be
  * "from your team" either — this is a Balo notice ABOUT a teammate's attempt, not a message the
  * team sent. A money figure is dated "as of" the instant it was read, for the same reason.
  *
@@ -146,31 +138,16 @@ export function BookingFundingBlockedEmail(props: Readonly<BookingFundingBlocked
   const unfunded = notice.variant === 'unfunded';
 
   return (
-    <EmailShell previewText={previewTextFor(props)} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill
-          label={unfunded ? '🔔 A quick setup step' : '🔔 A quick heads-up'}
-          style={setupPillStyle}
-        />
-        <Heading style={shared.smallHeroHeading}>A booking couldn&apos;t go through</Heading>
-        <Text style={shared.smallHeroSubtext}>{subheadingFor(notice)}</Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{bodyFor(props)}</Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={ctaUrl}>
-            {unfunded ? 'Set up billing' : 'Top up'} →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about billing?" />
-      </Section>
+    <EmailShell
+      previewText={previewTextFor(props)}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about billing?"
+    >
+      <Title>A booking couldn&apos;t go through</Title>
+      <Lead>{subheadingFor(notice)}</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>{bodyFor(props)}</Paragraph>
+      <PrimaryButton href={ctaUrl}>{unfunded ? 'Set up billing' : 'Top up'}</PrimaryButton>
     </EmailShell>
   );
 }

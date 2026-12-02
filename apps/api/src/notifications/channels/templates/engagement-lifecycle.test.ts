@@ -19,6 +19,7 @@ const completionProps = (milestonesTotal: number) => ({
   autoDate: '11 Jul',
   reviewDays: 7,
   engagementUrl: `${BASE}/engagements/eng-1`,
+  baseUrl: BASE,
 });
 
 describe('CompletionRequestEmail (BAL-334, VARIANT 1)', () => {
@@ -45,6 +46,8 @@ describe('CompletionRequestEmail (BAL-334, VARIANT 1)', () => {
     expect(html).toContain('/engagements/eng-1?action=accept');
     expect(html).toContain('/engagements/eng-1?action=request-changes');
     expect(html).toContain('Accept project');
+    expect(html).not.toContain('Accept project →');
+    expect(html).not.toContain('Project delivered');
     expect(html).toContain('Request changes');
   });
 
@@ -125,16 +128,17 @@ describe('EngagementCancelledEmail (BAL-334)', () => {
     // The recorded reason renders verbatim in its own callout.
     expect(html).toContain('Client changed direction.');
     expect(html).toContain('Reply to this email or message Balo with any questions.');
+    expect(html).not.toContain('Engagement cancelled');
   });
 });
 
 describe('CompletionRequestEmail resubmission', () => {
-  it('renders the ready-again heading, pill and body lead', async () => {
+  it('renders the ready-again heading and body lead, with no pill', async () => {
     const html = await render(
       CompletionRequestEmail({ ...completionProps(4), isResubmission: true })
     );
     expect(html).toContain('Ready for another look');
-    expect(html).toContain('Ready again');
+    expect(html).not.toContain('Ready again');
     expect(html).toContain('worked through your feedback');
     expect(html).toContain('ready again on');
     expect(html).not.toContain('Your project is complete!');

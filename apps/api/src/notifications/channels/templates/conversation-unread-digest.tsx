@@ -1,13 +1,12 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
 import {
-  colors,
-  shared,
   EmailShell,
-  LogoRow,
-  StatusPill,
-  Callout,
-  SupportFooter,
-} from './shared.js';
+  Greeting,
+  Lead,
+  Notice,
+  Paragraph,
+  PrimaryButton,
+  Title,
+} from './email-kit.js';
 
 /**
  * BAL-424 (ADR-1045 §2 + ADR-1047) — the 10-minute DEBOUNCED unread digest. ONE component
@@ -49,13 +48,6 @@ export interface ConversationUnreadDigestEmailProps {
   readonly conversationUrl: string;
   readonly baseUrl: string;
 }
-
-const digestPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.16)',
-  border: '1px solid rgba(37, 99, 235, 0.35)',
-  color: '#BFDBFE',
-};
 
 /** "1 new message" / "3 new messages" — empty string when there are none. */
 function messagePhrase(count: number): string {
@@ -110,50 +102,18 @@ export function ConversationUnreadDigestEmail({
       ? `There's new activity on "${title}". Here's the latest — pick it up whenever suits you.`
       : `${senderName} has been in touch about "${title}". Here's the latest — pick it up whenever suits you.`;
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="New activity" style={digestPillStyle} />
-        <Heading style={shared.smallHeroHeading}>{summary} waiting for you.</Heading>
-        <Text style={shared.smallHeroSubtext}>{`On "${title}"`}</Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{openingLine}</Text>
-
-        {showPreview ? (
-          <Callout
-            emoji="💬"
-            heading={senderName === null ? 'Latest message' : `${senderName} said`}
-            text={preview ?? ''}
-            bg={colors.bg}
-            borderColor={colors.border}
-            headingColor={colors.text}
-          />
-        ) : null}
-
-        {showFile ? (
-          <Callout
-            emoji="📎"
-            heading="Shared with you"
-            text={fileName ?? ''}
-            bg={colors.bg}
-            borderColor={colors.border}
-            headingColor={colors.text}
-          />
-        ) : null}
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={conversationUrl}>
-            Open the conversation →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about this?" />
-      </Section>
+    <EmailShell previewText={previewText} baseUrl={baseUrl} supportPrefix="Questions about this?">
+      <Title>{summary} waiting for you.</Title>
+      <Lead>{`On "${title}"`}</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>{openingLine}</Paragraph>
+      {showPreview ? (
+        <Notice heading={senderName === null ? 'Latest message' : `${senderName} said`}>
+          {preview ?? ''}
+        </Notice>
+      ) : null}
+      {showFile ? <Notice heading="Shared with you">{fileName ?? ''}</Notice> : null}
+      <PrimaryButton href={conversationUrl}>Open the conversation</PrimaryButton>
     </EmailShell>
   );
 }

@@ -1,5 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter } from './shared.js';
+import { EmailShell, Greeting, Lead, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /** Which pre-expiry band this reminder addresses (BAL-380). */
 export type DormancyReminderWindow = 60 | 30;
@@ -18,14 +17,6 @@ export interface CreditDormancyReminderEmailProps {
   readonly ctaUrl: string;
   readonly baseUrl: string;
 }
-
-/** Calm, primary-toned pill (the balance is available — never an alarm). */
-const calmPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.18)',
-  border: '1px solid rgba(37, 99, 235, 0.35)',
-  color: '#BFDBFE',
-};
 
 /**
  * Dormancy-reminder email (BAL-380 / ADR-1040 Lane 3) — a warm, non-countdown nudge
@@ -69,32 +60,18 @@ export function CreditDormancyReminderEmail({
         };
 
   return (
-    <EmailShell previewText={copy.previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="💳 Your Balo balance" style={calmPillStyle} />
-        <Heading style={shared.smallHeroHeading}>{copy.heroHeading}</Heading>
-        <Text style={shared.smallHeroSubtext}>{copy.heroSubtext}</Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        {copy.bodyLines.map((line) => (
-          <Text key={line} style={shared.bodyText}>
-            {line}
-          </Text>
-        ))}
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={ctaUrl}>
-            {copy.ctaLabel} →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about your balance?" />
-      </Section>
+    <EmailShell
+      previewText={copy.previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about your balance?"
+    >
+      <Title>{copy.heroHeading}</Title>
+      <Lead>{copy.heroSubtext}</Lead>
+      <Greeting firstName={firstName} />
+      {copy.bodyLines.map((line) => (
+        <Paragraph key={line}>{line}</Paragraph>
+      ))}
+      <PrimaryButton href={ctaUrl}>{copy.ctaLabel}</PrimaryButton>
     </EmailShell>
   );
 }

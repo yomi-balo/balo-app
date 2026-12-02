@@ -1,10 +1,9 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter } from './shared.js';
+import { EmailShell, Greeting, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /**
  * BAL-522 — the TWO emails for `billing.email_changed`, in ONE file (the
  * `credit-saved-card-detached.tsx` / `meeting-guest-emails.tsx` precedent — co-located because
- * they share an audience-adjacent event and would otherwise duplicate the pill/greeting shell).
+ * they share an audience-adjacent event and would otherwise duplicate the greeting shell).
  *
  * `BillingEmailChangedEmail` — the `company_billing_admins` fan-out (includes the actor, as
  * confirmation). `BillingEmailChangedPreviousEmail` — the PREVIOUS address, notified that it is
@@ -44,13 +43,6 @@ export function buildBillingEmailChangedCopy(
   return { companyName, bareName, label, newEmail, previousEmail };
 }
 
-const infoPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.18)',
-  border: '1px solid rgba(37, 99, 235, 0.35)',
-  color: '#BFDBFE',
-};
-
 export interface BillingEmailChangedEmailProps {
   readonly firstName: string;
   readonly label: string;
@@ -79,32 +71,20 @@ export function BillingEmailChangedEmail({
   const previewText = leadSentence;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="💳 Billing update" style={infoPillStyle} />
-        <Heading style={shared.smallHeroHeading}>Billing email updated</Heading>
-      </Section>
-
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{leadSentence}</Text>
-        {previousEmail !== null && (
-          <Text style={shared.bodyText}>It replaces {previousEmail}.</Text>
-        )}
-        <Text style={shared.bodyText}>
-          Balo still sends your receipts itself — Stripe uses this address for its own records
-          (disputes, support lookup).
-        </Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={ctaUrl}>
-            Manage billing settings →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about billing?" />
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about billing?"
+    >
+      <Title>Billing email updated</Title>
+      <Greeting firstName={firstName} />
+      <Paragraph>{leadSentence}</Paragraph>
+      {previousEmail !== null && <Paragraph>It replaces {previousEmail}.</Paragraph>}
+      <Paragraph>
+        Balo still sends your receipts itself — Stripe uses this address for its own records
+        (disputes, support lookup).
+      </Paragraph>
+      <PrimaryButton href={ctaUrl}>Manage billing settings</PrimaryButton>
     </EmailShell>
   );
 }
@@ -127,24 +107,15 @@ export function BillingEmailChangedPreviousEmail({
   const previewText = `Your address is no longer ${companyName}'s billing contact.`;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="💳 Billing update" style={infoPillStyle} />
-        <Heading style={shared.smallHeroHeading}>Your billing contact changed</Heading>
-      </Section>
-
-      <Section style={shared.card}>
-        <Text style={shared.bodyText}>
-          {label} updated {companyName}&apos;s billing email on Balo. This address is no longer{' '}
-          {companyName}&apos;s billing contact.
-        </Text>
-        <Text style={shared.bodyText}>
-          If this doesn&apos;t look right, reach out to {companyName}&apos;s billing admin.
-        </Text>
-
-        <SupportFooter prefix="Questions about this?" />
-      </Section>
+    <EmailShell previewText={previewText} baseUrl={baseUrl} supportPrefix="Questions about this?">
+      <Title>Your billing contact changed</Title>
+      <Paragraph>
+        {label} updated {companyName}&apos;s billing email on Balo. This address is no longer{' '}
+        {companyName}&apos;s billing contact.
+      </Paragraph>
+      <Paragraph>
+        If this doesn&apos;t look right, reach out to {companyName}&apos;s billing admin.
+      </Paragraph>
     </EmailShell>
   );
 }

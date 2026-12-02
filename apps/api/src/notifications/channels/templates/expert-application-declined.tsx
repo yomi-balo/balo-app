@@ -1,24 +1,6 @@
-import { Heading, Section, Text } from '@react-email/components';
 import type { ExpertDeclineReason } from '@balo/shared/experts';
-import {
-  colors,
-  shared,
-  EmailShell,
-  LogoRow,
-  StatusPill,
-  Callout,
-  SupportFooter,
-} from './shared.js';
+import { EmailShell, Greeting, Lead, Notice, Paragraph, Title } from './email-kit.js';
 import { EXPERT_DECLINE_REASON_LABEL } from './expert-decline-reason-label.js';
-
-// BAL-549 — a MUTED/SLATE pill, deliberately NOT the green `approvedPillStyle` and NOT a
-// destructive/error style: a decline is a decision, not a system failure.
-const declinedPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(148, 163, 184, 0.16)',
-  border: `1px solid ${colors.border}`,
-  color: colors.textSecondary,
-};
 
 /**
  * BAL-549 WEB-REVIEW FIX ROUND (W1) — EVERY SENTENCE OF THE BODY IS AN EXPORTED CONSTANT.
@@ -118,35 +100,21 @@ export function ExpertApplicationDeclinedEmail({
   const previewText = `An update on your Balo expert application, ${firstName}.`;
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Application update" style={declinedPillStyle} />
-        <Heading style={shared.smallHeroHeading}>Thanks for applying, {firstName}.</Heading>
-        <Text style={shared.smallHeroSubtext}>{EXPERT_APPLICATION_DECLINED_COPY.heroSubtext}</Text>
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix={EXPERT_APPLICATION_DECLINED_COPY.supportPrefix}
+    >
+      <Title>Thanks for applying, {firstName}.</Title>
+      <Lead>{EXPERT_APPLICATION_DECLINED_COPY.heroSubtext}</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>{declinedLeadParagraph(reasonLabel)}</Paragraph>
 
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{declinedLeadParagraph(reasonLabel)}</Text>
+      <Paragraph>{EXPERT_APPLICATION_DECLINED_COPY.standing}</Paragraph>
 
-        <Text style={shared.bodyText}>{EXPERT_APPLICATION_DECLINED_COPY.standing}</Text>
-
-        <Callout
-          emoji="🔁"
-          heading={REAPPLY_HEADING}
-          text={
-            reapplyAvailableDate === null ? REAPPLY_TEXT_UNDATED : reapplyText(reapplyAvailableDate)
-          }
-          bg={colors.successLight}
-          borderColor={colors.successBorder}
-          headingColor={colors.success}
-        />
-
-        <SupportFooter prefix={EXPERT_APPLICATION_DECLINED_COPY.supportPrefix} />
-      </Section>
+      <Notice tone="success" heading={REAPPLY_HEADING}>
+        {reapplyAvailableDate === null ? REAPPLY_TEXT_UNDATED : reapplyText(reapplyAvailableDate)}
+      </Notice>
     </EmailShell>
   );
 }

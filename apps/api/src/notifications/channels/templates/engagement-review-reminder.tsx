@@ -1,11 +1,7 @@
-import { Hr, Section, Text } from '@react-email/components';
+import { Greeting, Paragraph, SmallNote } from './email-kit.js';
 import {
-  reviewStyles,
-  windowBlockStyle,
-  windowKickerStyle,
-  windowHeadlineStyle,
-  windowTextStyle,
   ReviewEmailLayout,
+  ReviewWindowBlock,
   DualCta,
   milestonePhrases,
 } from './review-email-shared.js';
@@ -34,6 +30,7 @@ export interface ReviewReminderEmailProps {
   readonly autoDate: string;
   readonly daysLeft: number;
   readonly engagementUrl: string;
+  readonly baseUrl: string;
 }
 
 /**
@@ -50,39 +47,37 @@ export function ReviewReminderEmail({
   autoDate,
   daysLeft = 2,
   engagementUrl,
+  baseUrl,
 }: Readonly<ReviewReminderEmailProps>) {
   const phrases = milestonePhrases(milestonesTotal);
   const daysLabel = daysLeft === 1 ? 'day' : 'days';
   return (
     <ReviewEmailLayout
       preview={`A friendly nudge: ${projectTitle} is delivered and waiting for your look. It wraps up as delivered on ${autoDate}.`}
-      pill="👋 Friendly nudge"
       heading="Your completed project is waiting"
       subtext={`${projectTitle} wraps up on ${autoDate} — a couple of minutes now makes it official.`}
+      baseUrl={baseUrl}
     >
-      <Text style={reviewStyles.greeting}>Hi {firstName},</Text>
-      <Text style={reviewStyles.bodyText}>
+      <Greeting firstName={firstName} />
+      <Paragraph>
         Just a friendly nudge — {expertParty} delivered <strong>{projectTitle}</strong> on{' '}
         {requestedDate}, and it&apos;s been waiting for {clientCompany}&apos;s look since.{' '}
         {phrases.doneClause === '' ? '' : `${phrases.doneClause}; `}the finish line is a click away.
-      </Text>
+      </Paragraph>
 
-      <Section style={windowBlockStyle('warning')}>
-        <p style={windowKickerStyle('warning')}>Wrapping up soon</p>
-        <p style={windowHeadlineStyle}>{`${daysLeft} ${daysLabel} to go — wraps up ${autoDate}`}</p>
-        <p style={windowTextStyle}>
-          Accept the project or request changes whenever suits before then. If the date passes,
-          we&apos;ll <strong>close it out as delivered automatically</strong> so nothing stalls —
-          the review takes just a couple of minutes.
-        </p>
-      </Section>
+      <ReviewWindowBlock
+        tone="warning"
+        kicker="Wrapping up soon"
+        headline={`${daysLeft} ${daysLabel} to go — wraps up ${autoDate}`}
+      >
+        Accept the project or request changes whenever suits before then. If the date passes,
+        we&apos;ll <strong>close it out as delivered automatically</strong> so nothing stalls — the
+        review takes just a couple of minutes.
+      </ReviewWindowBlock>
 
       <DualCta engagementUrl={engagementUrl} />
 
-      <Hr style={reviewStyles.divider} />
-      <Text style={{ ...reviewStyles.bodyText, fontSize: '13px', margin: 0 }}>
-        We keep nudges to just this one. Questions? Just reply to this email.
-      </Text>
+      <SmallNote>We keep nudges to just this one. Questions? Just reply to this email.</SmallNote>
     </ReviewEmailLayout>
   );
 }

@@ -48,6 +48,7 @@ describe('EngagementCancelledAgencyEmail (BAL-631)', () => {
       'Nothing more is needed from Cloudline Partners unless you&#x27;d like to follow up with the team.'
     );
     expect(html).toContain('Reason');
+    expect(html).not.toContain('Project cancelled');
     expect(html).toContain('Scope no longer needed');
     expect(html).toContain('View the project');
     expect(html).toContain(`${BASE}/engagements/eng-1?from=agency`);

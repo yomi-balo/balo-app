@@ -32,6 +32,8 @@ describe('ActionItemAssignedEmail (BAL-391)', () => {
     expect(html).toContain('9 Jul 2026');
     // CTA deep-links to the delivery workspace (not /projects).
     expect(html).toContain('/engagements/eng-1');
+    expect(html).not.toContain('Action item assigned');
+    expect(html).not.toContain('→');
   });
 
   it('omits the due-date line when no due date is set', async () => {

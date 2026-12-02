@@ -1,10 +1,9 @@
-import { Button, Section, Text } from '@react-email/components';
 import { CASE_INACTIVITY_DAYS } from '@balo/shared/engagements';
+import { Greeting, Paragraph, PrimaryButton } from './email-kit.js';
 import {
   consultationClause,
-  heroTitleOr,
   ReviewEmailLayout,
-  reviewStyles,
+  titleOr,
   WhatHappensNowBlock,
 } from './review-email-shared.js';
 
@@ -39,6 +38,7 @@ export interface CaseClosedExpertEmailProps {
   /** OPTIONAL — every sentence reads naturally without it (a never-consulted case). */
   readonly consultationCount?: number;
   readonly caseUrl: string;
+  readonly baseUrl: string;
 }
 
 export function CaseClosedExpertEmail({
@@ -48,25 +48,26 @@ export function CaseClosedExpertEmail({
   closedDate,
   consultationCount,
   caseUrl,
+  baseUrl,
 }: Readonly<CaseClosedExpertEmailProps>) {
   const consultations = consultationClause(consultationCount);
-  const heroTitle = heroTitleOr(caseTitle, 'The case');
+  const heroTitle = titleOr(caseTitle, 'The case');
   const workedClause = consultations === '' ? null : <> You worked on it{consultations}.</>;
 
   return (
     <ReviewEmailLayout
       preview={`${caseTitle} has been closed out — everything from it is still on the case page.`}
-      pill="✅ Case closed"
       heading={`${heroTitle} is closed`}
       subtext={`Closed out on ${closedDate}.`}
+      baseUrl={baseUrl}
     >
-      <Text style={reviewStyles.greeting}>Hi {firstName},</Text>
-      <Text style={reviewStyles.bodyText}>
+      <Greeting firstName={firstName} />
+      <Paragraph>
         <strong>{caseTitle}</strong> with {clientCompany} has had no consultations, bookings or
         messages for {CASE_INACTIVITY_DAYS} days, so we closed it out on {closedDate} rather than
         leave it hanging.
         {workedClause}
-      </Text>
+      </Paragraph>
 
       <WhatHappensNowBlock>
         Everything from the case stays on the case page. If there&apos;s more to do, {clientCompany}{' '}
@@ -74,11 +75,7 @@ export function CaseClosedExpertEmail({
         case.
       </WhatHappensNowBlock>
 
-      <Section style={reviewStyles.ctaWrapper}>
-        <Button style={reviewStyles.ctaPrimary} href={caseUrl}>
-          View case →
-        </Button>
-      </Section>
+      <PrimaryButton href={caseUrl}>View case</PrimaryButton>
     </ReviewEmailLayout>
   );
 }

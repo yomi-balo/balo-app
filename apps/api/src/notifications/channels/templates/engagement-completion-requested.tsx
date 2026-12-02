@@ -1,11 +1,7 @@
-import { Hr, Section, Text } from '@react-email/components';
+import { Greeting, Paragraph, SmallNote } from './email-kit.js';
 import {
-  reviewStyles,
-  windowBlockStyle,
-  windowKickerStyle,
-  windowHeadlineStyle,
-  windowTextStyle,
   ReviewEmailLayout,
+  ReviewWindowBlock,
   ProjectSummary,
   DualCta,
   milestonePhrases,
@@ -46,6 +42,7 @@ export interface CompletionRequestEmailProps {
   /** True when the expert is marking the project ready again after a change request. */
   readonly isResubmission?: boolean;
   readonly engagementUrl: string;
+  readonly baseUrl: string;
 }
 
 /**
@@ -64,6 +61,7 @@ export function CompletionRequestEmail({
   reviewDays,
   isResubmission = false,
   engagementUrl,
+  baseUrl,
 }: Readonly<CompletionRequestEmailProps>) {
   const phrases = milestonePhrases(milestonesTotal);
   return (
@@ -73,28 +71,28 @@ export function CompletionRequestEmail({
           ? `${actorExpert} worked through your feedback. Take another look — you have until ${autoDate}.`
           : `${actorExpert} ${phrases.previewLead}. Take a look and make it official — you have until ${autoDate}.`
       }
-      pill={isResubmission ? 'Ready again' : '🎉 Project delivered'}
       heading={isResubmission ? 'Ready for another look' : 'Your project is complete!'}
       subtext={
         isResubmission
           ? `${expertParty} has worked through your feedback — the finishing touch is ${clientCompany}'s.`
           : `${expertParty} has ${phrases.subtextLead} — the finishing touch is ${clientCompany}'s.`
       }
+      baseUrl={baseUrl}
     >
-      <Text style={reviewStyles.greeting}>Hi {firstName},</Text>
+      <Greeting firstName={firstName} />
       {isResubmission ? (
-        <Text style={reviewStyles.bodyText}>
+        <Paragraph>
           {actorExpert} worked through your feedback and marked <strong>{projectTitle}</strong>{' '}
           ready again on {requestedDate}. The last step is yours: take another look and make it
           official.
-        </Text>
+        </Paragraph>
       ) : (
-        <Text style={reviewStyles.bodyText}>
+        <Paragraph>
           Great news — {actorExpert} marked <strong>{projectTitle}</strong> complete on{' '}
           {requestedDate}
           {phrases.bodyClause === '' ? '' : `, with ${phrases.bodyClause}`}. Nice work getting this
           over the line together. The last step is yours: take a look and make it official.
-        </Text>
+        </Paragraph>
       )}
 
       <ProjectSummary
@@ -104,25 +102,24 @@ export function CompletionRequestEmail({
         requestedDate={requestedDate}
       />
 
-      <Section style={windowBlockStyle('warning')}>
-        <p style={windowKickerStyle('warning')}>The final step</p>
-        <p style={windowHeadlineStyle}>Take until {autoDate} — no rush</p>
-        <p style={windowTextStyle}>
-          {clientCompany} has {reviewDays} days to look everything over. Accept the project or
-          request changes any time before {autoDate} — and if the date slips by, we&apos;ll{' '}
-          <strong>close the project out as delivered automatically</strong>, so nothing is ever left
-          hanging.
-        </p>
-      </Section>
+      <ReviewWindowBlock
+        tone="warning"
+        kicker="The final step"
+        headline={`Take until ${autoDate} — no rush`}
+      >
+        {clientCompany} has {reviewDays} days to look everything over. Accept the project or request
+        changes any time before {autoDate} — and if the date slips by, we&apos;ll{' '}
+        <strong>close the project out as delivered automatically</strong>, so nothing is ever left
+        hanging.
+      </ReviewWindowBlock>
 
       <DualCta engagementUrl={engagementUrl} />
 
-      <Hr style={reviewStyles.divider} />
-      <Text style={{ ...reviewStyles.bodyText, fontSize: '13px', margin: 0 }}>
+      <SmallNote>
         Not sure about something in the delivery? Requesting changes sends the project back to{' '}
         {expertParty} with your note — nothing is final until you&apos;re happy or the window
         closes. Questions? Just reply to this email.
-      </Text>
+      </SmallNote>
     </ReviewEmailLayout>
   );
 }

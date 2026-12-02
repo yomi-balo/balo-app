@@ -1,5 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter } from './shared.js';
+import { EmailShell, Greeting, Lead, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /**
  * BAL-333 (D3) — the delivering expert changed the delivery plan (added / edited /
@@ -20,13 +19,6 @@ export interface EngagementScopeChangedClientEmailProps {
   readonly baseUrl: string;
 }
 
-const scopePillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.18)',
-  border: '1px solid rgba(37, 99, 235, 0.35)',
-  color: '#BFDBFE',
-};
-
 export function EngagementScopeChangedClientEmail({
   firstName = 'there',
   actorExpertLabel = 'Your expert',
@@ -37,33 +29,21 @@ export function EngagementScopeChangedClientEmail({
   baseUrl,
 }: Readonly<EngagementScopeChangedClientEmailProps>) {
   return (
-    <EmailShell previewText={`${actorExpertLabel} updated the delivery plan`} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Delivery plan updated" style={scopePillStyle} />
-        <Heading style={shared.smallHeroHeading}>The delivery plan changed.</Heading>
-        <Text style={shared.smallHeroSubtext}>{projectTitle}</Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>
-          {`${actorExpertLabel} updated the delivery plan: ${changeSummary}. The project price is unchanged.`}
-        </Text>
-        {changeDetail !== undefined && (
-          <Text style={shared.bodyText}>{`What changed: ${changeDetail}`}</Text>
-        )}
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={`${baseUrl}/engagements/${engagementId}`}>
-            View the delivery plan →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about this change?" />
-      </Section>
+    <EmailShell
+      previewText={`${actorExpertLabel} updated the delivery plan`}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about this change?"
+    >
+      <Title>The delivery plan changed.</Title>
+      <Lead>{projectTitle}</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>
+        {`${actorExpertLabel} updated the delivery plan: ${changeSummary}. The project price is unchanged.`}
+      </Paragraph>
+      {changeDetail !== undefined && <Paragraph>{`What changed: ${changeDetail}`}</Paragraph>}
+      <PrimaryButton href={`${baseUrl}/engagements/${engagementId}`}>
+        View the delivery plan
+      </PrimaryButton>
     </EmailShell>
   );
 }

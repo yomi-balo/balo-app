@@ -35,12 +35,13 @@ function clean(html: string): string {
 }
 
 /**
- * Visible copy only — strip tags (Sonar-safe `/<[^<>]*>/g`) + collapse whitespace. CSS `margin:`
- * and the `balo.expert` href live in tags/attributes, so a leak check must run on the rendered
- * TEXT, not the raw HTML.
+ * Visible copy only — drop the kit's `<style>` block, strip tags (Sonar-safe `/<[^<>]*>/g`) and
+ * collapse whitespace. CSS `margin` and the `balo.expert` href live in the style block, tags and
+ * attributes, so a leak check must run on the rendered TEXT, not the raw HTML.
  */
 function visibleText(html: string): string {
   return clean(html)
+    .replaceAll(/<style>[^<]*<\/style>/g, ' ')
     .replace(/<[^<>]*>/g, ' ')
     .replace(/\s+/g, ' ');
 }
@@ -64,7 +65,7 @@ describe('CreditReceivableClearedEmail (BAL-535)', () => {
   it('renders the approved resolution copy verbatim, with the balance and the CTA', async () => {
     const html = clean(await render(React.createElement(CreditReceivableClearedEmail, props())));
     expect(html).toContain('Hi Dana,');
-    expect(html).toContain('✅ Account clear');
+    expect(html).not.toContain('✅ Account clear');
     expect(html).toContain("You're all set");
     expect(html).toContain('That balance is settled.');
     expect(html).toContain(

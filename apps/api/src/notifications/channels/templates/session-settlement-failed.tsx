@@ -1,5 +1,14 @@
-import { Button, Heading, Link, Section, Text } from '@react-email/components';
-import { colors, shared, EmailShell, LogoRow, StatusPill, SupportFooter } from './shared.js';
+import { Link } from '@react-email/components';
+import {
+  EmailShell,
+  emailColors,
+  Greeting,
+  Lead,
+  Paragraph,
+  PrimaryButton,
+  SmallNote,
+  Title,
+} from './email-kit.js';
 
 /**
  * Props for the balance dunning email (BAL-474 / ADR-1040 Amendment 7 §G). ONE shape for the
@@ -28,14 +37,6 @@ export interface SessionSettlementFailedEmailProps {
   readonly cardSettingsUrl: string;
   readonly baseUrl: string;
 }
-
-/** Amber attention pill (needs a small action, but not an alarm). */
-const attentionPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(245, 158, 11, 0.18)',
-  border: '1px solid rgba(245, 158, 11, 0.35)',
-  color: '#FDE68A',
-};
 
 const PROMO_SENTENCE =
   "Anything beyond what's owed stays in your balance to use on consultations. Promo credit doesn't count towards clearing it, which is why this figure can be higher than what's owed.";
@@ -77,42 +78,28 @@ export function SessionSettlementFailedEmail(props: Readonly<SessionSettlementFa
   const { firstName = 'there', ctaUrl, cardSettingsUrl, baseUrl } = props;
 
   return (
-    <EmailShell previewText={previewTextFor(props)} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="💳 A quick heads-up" style={attentionPillStyle} />
-        <Heading style={shared.smallHeroHeading}>Let&apos;s settle the balance</Heading>
-        <Text style={shared.smallHeroSubtext}>
-          Consultations already booked aren&apos;t affected.
-        </Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{leadLineFor(props)}</Text>
-        {props.promoWasGranted && <Text style={shared.bodyText}>{PROMO_SENTENCE}</Text>}
-        {props.confirmationWasRequested && (
-          <Text style={shared.bodyText}>{CONFIRMATION_SENTENCE}</Text>
-        )}
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={ctaUrl}>
-            Top up →
-          </Button>
-        </Section>
-
-        {props.confirmationWasRequested && (
-          <Text style={{ ...shared.bodyText, fontSize: '13px', textAlign: 'center' }}>
-            <Link href={cardSettingsUrl} style={{ color: colors.primary }}>
-              Check the card in billing settings
-            </Link>
-          </Text>
-        )}
-
-        <SupportFooter prefix="Questions about this?" />
-      </Section>
+    <EmailShell
+      previewText={previewTextFor(props)}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about this?"
+    >
+      <Title>Let&apos;s settle the balance</Title>
+      <Lead>Consultations already booked aren&apos;t affected.</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>{leadLineFor(props)}</Paragraph>
+      {props.promoWasGranted && <Paragraph>{PROMO_SENTENCE}</Paragraph>}
+      {props.confirmationWasRequested && <Paragraph>{CONFIRMATION_SENTENCE}</Paragraph>}
+      <PrimaryButton href={ctaUrl}>Top up</PrimaryButton>
+      {props.confirmationWasRequested && (
+        <SmallNote>
+          <Link
+            href={cardSettingsUrl}
+            style={{ color: emailColors.primary, textDecoration: 'underline' }}
+          >
+            Check the card in billing settings
+          </Link>
+        </SmallNote>
+      )}
     </EmailShell>
   );
 }

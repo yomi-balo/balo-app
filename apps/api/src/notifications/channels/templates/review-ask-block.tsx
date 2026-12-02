@@ -1,6 +1,6 @@
 import { Column, Link, Row, Section, Text } from '@react-email/components';
 import type { CSSProperties } from 'react';
-import { reviewColors } from './review-email-shared.js';
+import { emailColors, PanelBleed } from './email-kit.js';
 
 /**
  * BAL-390 — the in-email star-rating ask. ONE component, four carriers:
@@ -26,8 +26,9 @@ import { reviewColors } from './review-email-shared.js';
  *    cannot fit a 560px container's padding on a 320px phone — the row wraps or
  *    clips, the worst available failure. So: one full-width row of five 20% cells
  *    with an `<a display:block>` filling each. It is five across and never wraps at
- *    ANY width. The row also bleeds out of its host card's horizontal padding (see
- *    `hostPaddingPx`) so each target stays ≥44px wide at a 320px viewport.
+ *    ANY width. The row also bleeds out of the panel's side padding (`PanelBleed` in
+ *    `email-kit.tsx`) so each target stays ≥44px wide at a 320px viewport; see
+ *    `starCellStyle` for the one client case that cannot.
  * 4. ⚠⚠ THE LINK PREFILLS — IT NEVER WRITES. Every star is a plain
  *    `GET /review/{token}?r={n}` that LANDS on the review form with that score
  *    filled in. Gmail's link proxy, Microsoft Defender Safe Links detonation,
@@ -49,40 +50,11 @@ import { reviewColors } from './review-email-shared.js';
  * All copy here is DRAFT pending MJ sign-off. Gender-neutral throughout.
  */
 
-/** ★ U+2605 — a FILLED glyph in a light colour, never ☆ U+2606 (see constraint 2). */
-const STAR_GLYPH = '★';
+/** U+2605 (black star) — a FILLED glyph in a light colour, never ☆ U+2606 (see constraint 2). */
+const STAR_GLYPH = '\u2605';
 
 /** The five discrete scores. Whole stars only — no halves, no fractional fill. */
 const STAR_VALUES = [1, 2, 3, 4, 5] as const;
-
-/**
- * Horizontal padding of the card this block is dropped into, in px. The star row
- * cancels it so the five targets get the FULL card width.
- *
- * ⚠⚠ THE NEGATIVE MARGIN ALONE DOES NOTHING — IT ONLY SHIFTS THE ROW. `Section` emits
- * `<table align="center" width="100%">`, and that `width="100%"` resolves against the
- * card's INNER box whatever the margins say; a lone `margin: 0 -40px` over-constrains
- * the margin equation, the browser discards `margin-right`, and the row is merely
- * TRANSLATED 40px left at the same width. The bleed therefore needs BOTH halves:
- *   · `width: calc(100% + 2 × hostPaddingPx)` — what actually buys the 80px back, and
- *   · `boxSizing: border-box`               — so the row's own `0 12px` gutter is taken
- *                                             OUT of that width instead of added to it.
- * Measured on the rendered HTML in headless Chromium (star `<a>` computed width, and
- * the row's centre against the prompt's):
- *   margin only  → 30.9px @320 · 39.4px @375 · 47.2px @414, row 34–40px off-centre
- *   both halves  → 44.4px @320 · 55.4px @375 · 63.2px @414, centred, no overflow
- * Only the second clears the ≥44px tap-target floor. `review-emails.test.ts` pins both
- * declarations so the pair cannot be half-reverted back to the no-op.
- *
- * Clients that drop `calc()` and negative table margins (Outlook desktop — which is
- * never 320px wide) simply render the row at the card's inner width: still five across,
- * still no wrap, just narrower. Defaults to the review-email family card's 40px
- * (`reviewStyles.card`).
- */
-const DEFAULT_HOST_PADDING_PX = 40;
-
-/** The star row's own inner gutter, in px — inside the bled width, not added to it. */
-const STAR_ROW_GUTTER_PX = 12;
 
 export interface ReviewAskBlockProps {
   /** App origin — `${baseUrl}/review/{token}` is the landing route. */
@@ -91,22 +63,31 @@ export interface ReviewAskBlockProps {
   readonly reviewToken: string;
   /** The carrier's own ask, e.g. "How was your consultation with CloudPeak Consulting?" */
   readonly promptLine: string;
-  /** Horizontal padding of the host card, cancelled by the star row. See above. */
-  readonly hostPaddingPx?: number;
 }
 
 const promptStyle: CSSProperties = {
   fontSize: '15px',
   fontWeight: '650',
-  color: reviewColors.text,
+  color: emailColors.text,
   textAlign: 'center',
-  margin: '0 0 4px',
+  margin: '0 0 10px',
   lineHeight: '1.5',
 };
 
+/**
+ * Each cell is 20% of the `PanelBleed` strip with 2px side padding, and its `<a>` fills it.
+ * Narrowest star on the rendered review-nudge in headless Chromium, at 320 / 360 / 375px:
+ *   phone styles applied             → 54.8 · 62.8 · 65.8
+ *   `<style>` stripped               → 51.6 · 59.6 · 62.6
+ *   negative margins dropped (Gmail) → 46.0 · 54.0 · 57.0
+ *   both dropped                     → 35.6 · 43.6 · 46.6
+ * The last case keeps the 40px desktop padding and has no bleed, so it cannot clear the ≥44px
+ * tap-target floor at 320px; the row is still five across, centred, with no overflow. 4px of
+ * cell padding drops the Gmail case to 42.0px at 320px.
+ */
 const starCellStyle: CSSProperties = {
   width: '20%',
-  padding: '0 4px',
+  padding: '0 2px',
   textAlign: 'center',
   verticalAlign: 'top',
 };
@@ -124,7 +105,7 @@ const starLinkStyle: CSSProperties = {
 const numeralStyle: CSSProperties = {
   fontSize: '11px',
   fontWeight: '600',
-  color: reviewColors.textTertiary,
+  color: emailColors.textMuted,
   textAlign: 'center',
   margin: '0',
   lineHeight: '1.2',
@@ -132,7 +113,7 @@ const numeralStyle: CSSProperties = {
 
 const disclosureStyle: CSSProperties = {
   fontSize: '12px',
-  color: reviewColors.textTertiary,
+  color: emailColors.textMuted,
   textAlign: 'center',
   margin: '14px 0 0',
   lineHeight: '1.55',
@@ -146,7 +127,7 @@ const escapeWrapperStyle: CSSProperties = {
 };
 
 const escapeLinkStyle: CSSProperties = {
-  color: reviewColors.textSecondary,
+  color: emailColors.textMuted,
   fontWeight: '600',
   textDecoration: 'underline',
 };
@@ -156,24 +137,14 @@ export function ReviewAskBlock({
   baseUrl,
   reviewToken,
   promptLine,
-  hostPaddingPx = DEFAULT_HOST_PADDING_PX,
 }: Readonly<ReviewAskBlockProps>) {
   const reviewUrl = `${baseUrl}/review/${reviewToken}`;
   return (
     <Section style={{ margin: '26px 0 4px' }}>
       <Text style={promptStyle}>{promptLine}</Text>
 
-      {/* Full-bleed star row — see constraint 3 and `hostPaddingPx`. The negative margin
-          and the `calc()` width are ONE mechanism: the margin without the width only
-          translates the row, it never widens it. Do not drop either. */}
-      <Section
-        style={{
-          margin: `10px -${hostPaddingPx}px 0`,
-          padding: `0 ${STAR_ROW_GUTTER_PX}px`,
-          width: `calc(100% + ${hostPaddingPx * 2}px)`,
-          boxSizing: 'border-box',
-        }}
-      >
+      {/* Full-bleed star row — see constraint 3 and `starCellStyle`. */}
+      <PanelBleed>
         <Row style={{ width: '100%' }}>
           {STAR_VALUES.map((value) => (
             <Column key={value} style={starCellStyle}>
@@ -188,7 +159,7 @@ export function ReviewAskBlock({
             </Column>
           ))}
         </Row>
-      </Section>
+      </PanelBleed>
 
       {/* The user-facing statement of the never-writes property. It must stay TRUE. */}
       <Text style={disclosureStyle}>
@@ -203,7 +174,7 @@ export function ReviewAskBlock({
           nothing filled in — say only that. */}
       <Text style={escapeWrapperStyle}>
         <Link href={reviewUrl} style={escapeLinkStyle}>
-          Rather open your review first? →
+          Rather open your review first?
         </Link>
       </Text>
     </Section>

@@ -1,13 +1,12 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
 import {
-  colors,
-  shared,
   EmailShell,
-  LogoRow,
-  StatusPill,
-  Callout,
-  SupportFooter,
-} from './shared.js';
+  Greeting,
+  Lead,
+  Notice,
+  Paragraph,
+  PrimaryButton,
+  Title,
+} from './email-kit.js';
 
 /** Which side of the billing reminder this email addresses (BAL-324). */
 export type BillingReminderRole = 'owner' | 'creator';
@@ -26,20 +25,6 @@ export interface ProjectBillingReminderEmailProps {
   readonly projectRequestId: string;
   readonly baseUrl: string;
 }
-
-const actionPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.18)',
-  border: '1px solid rgba(37, 99, 235, 0.35)',
-  color: '#BFDBFE',
-};
-
-const waitingPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(124, 58, 237, 0.18)',
-  border: '1px solid rgba(124, 58, 237, 0.35)',
-  color: '#DDD6FE',
-};
 
 /**
  * Billing-reminder email (BAL-324) — an admin nudged the client to complete their
@@ -61,8 +46,6 @@ export function ProjectBillingReminderEmail({
     role === 'owner'
       ? {
           previewText: `${firstName}, complete your billing details to kick off ${projectTitle}`,
-          pillLabel: '💳 Action needed',
-          pillStyle: actionPillStyle,
           heroHeading: 'Complete your billing details',
           heroSubtext: 'A proposal has been approved — one step left before kickoff.',
           bodyText: `A project proposal for ${companyName} has been approved and is ready to kick off. To move forward, we need your company's billing details on file.`,
@@ -73,8 +56,6 @@ export function ProjectBillingReminderEmail({
         }
       : {
           previewText: `${firstName}, ${companyName}'s billing details are still needed to start ${projectTitle}`,
-          pillLabel: '⏳ Waiting on billing',
-          pillStyle: waitingPillStyle,
           heroHeading: 'Billing details are still outstanding',
           heroSubtext: 'Your project is approved — it just needs billing details to proceed.',
           bodyText: `The proposal for ${companyName} has been approved, but the company's billing details are still outstanding, so kickoff is on hold. We've emailed your account owner to complete them.`,
@@ -85,41 +66,23 @@ export function ProjectBillingReminderEmail({
         };
 
   return (
-    <EmailShell previewText={copy.previewText} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label={copy.pillLabel} style={copy.pillStyle} />
-        <Heading style={shared.smallHeroHeading}>{copy.heroHeading}</Heading>
-        <Text style={shared.smallHeroSubtext}>{copy.heroSubtext}</Text>
-      </Section>
+    <EmailShell previewText={copy.previewText} baseUrl={baseUrl} supportPrefix={copy.supportPrefix}>
+      <Title>{copy.heroHeading}</Title>
+      <Lead>{copy.heroSubtext}</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>{copy.bodyText}</Paragraph>
 
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>{copy.bodyText}</Text>
+      <Notice tone="neutral" heading={copy.calloutHeading}>
+        {copy.calloutText}
+      </Notice>
 
-        <Callout
-          emoji="💡"
-          heading={copy.calloutHeading}
-          text={copy.calloutText}
-          bg={colors.accentLight}
-          borderColor={colors.accentBorder}
-          headingColor={colors.accent}
-        />
-
-        {/* Only the OWNER can act — they get the CTA (the request-detail page hosts
-            the billing-capture dialog); the creator email is a no-button FYI. */}
-        {role === 'owner' && (
-          <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-            <Button style={shared.smallCtaButton} href={`${baseUrl}/projects/${projectRequestId}`}>
-              Complete billing details →
-            </Button>
-          </Section>
-        )}
-
-        <SupportFooter prefix={copy.supportPrefix} />
-      </Section>
+      {/* Only the OWNER can act — they get the CTA (the request-detail page hosts
+          the billing-capture dialog); the creator email is a no-button FYI. */}
+      {role === 'owner' && (
+        <PrimaryButton href={`${baseUrl}/projects/${projectRequestId}`}>
+          Complete billing details
+        </PrimaryButton>
+      )}
     </EmailShell>
   );
 }

@@ -195,7 +195,7 @@ export function BookingConfirmedExpertEmail({
 }
 ```
 
-New templates use `email-kit.tsx`; `shared.tsx` pieces are legacy until BAL-678.
+Every template uses email-kit.tsx; shared.tsx holds only copy helpers (pluralize, buildSelectionSummary, optionalText).
 
 ### Required env vars
 

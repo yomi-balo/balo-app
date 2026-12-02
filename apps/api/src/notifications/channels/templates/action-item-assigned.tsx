@@ -1,13 +1,12 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
 import {
-  colors,
-  shared,
   EmailShell,
-  LogoRow,
-  StatusPill,
-  Callout,
-  SupportFooter,
-} from './shared.js';
+  Greeting,
+  Lead,
+  Notice,
+  Paragraph,
+  PrimaryButton,
+  Title,
+} from './email-kit.js';
 
 /**
  * BAL-391 (ADR-1043) — an action item was assigned to a SIDE of the engagement; the
@@ -29,13 +28,6 @@ export interface ActionItemAssignedEmailProps {
   readonly baseUrl: string;
 }
 
-const actionItemPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(37, 99, 235, 0.18)',
-  border: '1px solid rgba(37, 99, 235, 0.35)',
-  color: '#BFDBFE',
-};
-
 const BODY_MAX_LENGTH = 280;
 
 /** Cap the plain-text item body for a tidy email; append an ellipsis when truncated. */
@@ -54,39 +46,21 @@ export function ActionItemAssignedEmail({
 }: Readonly<ActionItemAssignedEmailProps>) {
   const dueLine = dueOn ? ` It's noted for ${dueOn} — no rush.` : '';
   return (
-    <EmailShell previewText={`${actorLabel} assigned you an action item`} baseUrl={baseUrl}>
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Action item assigned" style={actionItemPillStyle} />
-        <Heading style={shared.smallHeroHeading}>You have a new action item.</Heading>
-        <Text style={shared.smallHeroSubtext}>{projectTitle}</Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>
-          {`${actorLabel} assigned you an action item on ${projectTitle}.${dueLine}`}
-        </Text>
-
-        <Callout
-          emoji="✅"
-          heading="Action item"
-          text={capBody(actionItemBody)}
-          bg={colors.bg}
-          borderColor={colors.border}
-          headingColor={colors.text}
-        />
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={`${baseUrl}/engagements/${engagementId}`}>
-            View the project →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about this?" />
-      </Section>
+    <EmailShell
+      previewText={`${actorLabel} assigned you an action item`}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about this?"
+    >
+      <Title>You have a new action item.</Title>
+      <Lead>{projectTitle}</Lead>
+      <Greeting firstName={firstName} />
+      <Paragraph>
+        {`${actorLabel} assigned you an action item on ${projectTitle}.${dueLine}`}
+      </Paragraph>
+      <Notice heading="Action item">{capBody(actionItemBody)}</Notice>
+      <PrimaryButton href={`${baseUrl}/engagements/${engagementId}`}>
+        View the project
+      </PrimaryButton>
     </EmailShell>
   );
 }

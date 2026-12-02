@@ -1,13 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import {
-  colors,
-  shared,
-  EmailShell,
-  LogoRow,
-  StatusPill,
-  Callout,
-  SupportFooter,
-} from './shared.js';
+import { EmailShell, Greeting, Notice, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /**
  * BAL-332 (D2) — the delivering expert marked a milestone complete on a live
@@ -29,13 +20,6 @@ export interface EngagementMilestoneCompletedClientEmailProps {
   readonly baseUrl: string;
 }
 
-const completedPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(5, 150, 105, 0.18)',
-  border: '1px solid rgba(5, 150, 105, 0.35)',
-  color: '#A7F3D0',
-};
-
 export function EngagementMilestoneCompletedClientEmail({
   firstName = 'there',
   actorExpertLabel = 'Your expert',
@@ -53,42 +37,20 @@ export function EngagementMilestoneCompletedClientEmail({
     <EmailShell
       previewText={`${actorExpertLabel} marked '${milestoneTitle}' complete`}
       baseUrl={baseUrl}
+      supportPrefix="Questions about this delivery?"
     >
-      {/* ── Hero ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="✓ Milestone completed" style={completedPillStyle} />
-        <Heading style={shared.smallHeroHeading}>A milestone is delivered.</Heading>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>
-          {`${actorExpertLabel} marked '${milestoneTitle}' complete on ${completedOn}.`}
-        </Text>
-
-        {hasNote && (
-          <Callout
-            emoji="📦"
-            heading="Delivered"
-            text={completionNote as string}
-            bg={colors.successLight}
-            borderColor={colors.successBorder}
-            headingColor={colors.success}
-          />
-        )}
-
-        <Text style={shared.bodyText}>{progressLine}</Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={`${baseUrl}/engagements/${engagementId}`}>
-            View the delivery plan →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about this delivery?" />
-      </Section>
+      <Title>A milestone is delivered.</Title>
+      <Greeting firstName={firstName} />
+      <Paragraph>{`${actorExpertLabel} marked '${milestoneTitle}' complete on ${completedOn}.`}</Paragraph>
+      {hasNote && (
+        <Notice tone="success" heading="Delivered">
+          {completionNote as string}
+        </Notice>
+      )}
+      <Paragraph>{progressLine}</Paragraph>
+      <PrimaryButton href={`${baseUrl}/engagements/${engagementId}`}>
+        View the delivery plan
+      </PrimaryButton>
     </EmailShell>
   );
 }

@@ -1,5 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter } from './shared.js';
+import { EmailShell, Greeting, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /**
  * BAL-624 — logged time took a milestone past its estimate on a time-and-materials project;
@@ -16,13 +15,6 @@ export interface EngagementMilestoneEstimateExceededClientEmailProps {
   readonly baseUrl: string;
 }
 
-const overEstimatePillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(217, 119, 6, 0.18)',
-  border: '1px solid rgba(217, 119, 6, 0.35)',
-  color: '#FDE68A',
-};
-
 export function EngagementMilestoneEstimateExceededClientEmail({
   firstName = 'there',
   actorExpertLabel = 'Your expert',
@@ -33,27 +25,19 @@ export function EngagementMilestoneEstimateExceededClientEmail({
   baseUrl,
 }: Readonly<EngagementMilestoneEstimateExceededClientEmailProps>) {
   return (
-    <EmailShell previewText={`'${milestoneTitle}' has gone over its estimate`} baseUrl={baseUrl}>
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="Over estimate" style={overEstimatePillStyle} />
-        <Heading style={shared.smallHeroHeading}>A milestone has gone over its estimate.</Heading>
-      </Section>
-
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        <Text style={shared.bodyText}>
-          {`${actorExpertLabel} has logged ${loggedHoursLabel} against '${milestoneTitle}', over its ${estimatedHoursLabel} estimate. The time log on the milestone shows what the hours went on.`}
-        </Text>
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={`${baseUrl}/engagements/${engagementId}`}>
-            View the time log →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about the hours?" />
-      </Section>
+    <EmailShell
+      previewText={`'${milestoneTitle}' has gone over its estimate`}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about the hours?"
+    >
+      <Title>A milestone has gone over its estimate.</Title>
+      <Greeting firstName={firstName} />
+      <Paragraph>
+        {`${actorExpertLabel} has logged ${loggedHoursLabel} against '${milestoneTitle}', over its ${estimatedHoursLabel} estimate. The time log on the milestone shows what the hours went on.`}
+      </Paragraph>
+      <PrimaryButton href={`${baseUrl}/engagements/${engagementId}`}>
+        View the time log
+      </PrimaryButton>
     </EmailShell>
   );
 }

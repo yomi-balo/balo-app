@@ -17,12 +17,14 @@ function clean(html: string): string {
 }
 
 /**
- * Visible copy only — strip tags (Sonar-safe `/<[^<>]*>/g`) + collapse whitespace. CSS `margin:`
- * and the `balo.expert` href live in tags/attributes, so a leak check must run on the rendered
- * TEXT, not the raw HTML (else `margin` / `expert` false-positive on boilerplate).
+ * Visible copy only — drop the kit's `<style>` block, strip tags (Sonar-safe `/<[^<>]*>/g`) and
+ * collapse whitespace. CSS `margin` and the `balo.expert` href live in the style block, tags and
+ * attributes, so a leak check must run on the rendered TEXT, not the raw HTML (else `margin` /
+ * `expert` false-positive on boilerplate).
  */
 function visibleText(html: string): string {
   return clean(html)
+    .replaceAll(/<style>[^<]*<\/style>/g, ' ')
     .replace(/<[^<>]*>/g, ' ')
     .replace(/\s+/g, ' ');
 }
@@ -45,6 +47,8 @@ describe('CreditAutoTopupExecutedEmail (BAL-379)', () => {
   it('renders the warm confirmation copy with AUD face values', async () => {
     const html = clean(await render(CreditAutoTopupExecutedEmail(props())));
     expect(html).toContain('Hi Priya,');
+    expect(html).not.toContain('💳 Auto-top-up complete');
+    expect(html).not.toContain('💳 A quick heads-up');
     expect(html).toContain('We topped up your balance');
     expect(html).toContain('auto-top-up added A$100.00');
     expect(html).toContain('Your balance is now A$110.00');
@@ -59,8 +63,8 @@ describe('CreditAutoTopupExecutedEmail (BAL-379)', () => {
   });
 
   it('is gender-neutral (no gendered pronouns)', async () => {
-    const html = await render(CreditAutoTopupExecutedEmail(props()));
-    expect(html).not.toMatch(/\b(he|she|him|her|his|hers)\b/i);
+    const text = visibleText(await render(CreditAutoTopupExecutedEmail(props())));
+    expect(text).not.toMatch(/\b(he|she|him|her|his|hers)\b/i);
   });
 
   it('drops the expiry clause when expiryDate is empty (keeps the balance sentence)', async () => {

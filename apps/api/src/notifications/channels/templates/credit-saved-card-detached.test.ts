@@ -32,6 +32,7 @@ describe('CreditSavedCardDetachedEmail (BAL-521 §3)', () => {
   it('renders the pre-branched copy verbatim (calm, informational, not alarming)', async () => {
     const html = clean(await render(CreditSavedCardDetachedEmail(props())));
     expect(html).toContain('Hi Priya,');
+    expect(html).not.toContain('💳 Billing update');
     expect(html).toContain(
       'Your saved Visa ending 4242 was removed by your bank or card provider.'
     );

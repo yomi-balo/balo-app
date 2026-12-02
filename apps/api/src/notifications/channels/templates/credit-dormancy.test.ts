@@ -33,6 +33,7 @@ describe('CreditDormancyReminderEmail (BAL-380)', () => {
   it('renders the 60-day copy verbatim (still-here framing, no countdown)', async () => {
     const html = clean(await render(CreditDormancyReminderEmail(props())));
     expect(html).toContain('Hi Priya,');
+    expect(html).not.toContain('💳 Your Balo balance');
     expect(html).toContain('Your balance is still here');
     expect(html).toContain(
       "It's been a little while since your last consultation. Your balance of A$347.00 is still here, ready whenever a Salesforce question comes up."
@@ -76,6 +77,7 @@ describe('CreditBalanceExpiredEmail (BAL-380)', () => {
 
   it('renders the soft, provisional copy verbatim and offers a human', async () => {
     const html = clean(await render(CreditBalanceExpiredEmail(props())));
+    expect(html).not.toContain('About your balance');
     expect(html).toContain('Your balance reached its expiry date');
     expect(html).toContain('Your Balo balance reached its expiry date on 12 July 2027.');
     expect(html).toContain('just reply to this email — a real person will help');

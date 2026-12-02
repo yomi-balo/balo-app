@@ -54,6 +54,8 @@ describe('ConversationUnreadDigestEmail (BAL-424)', () => {
     expect(html).toContain('Salesforce CPQ');
     expect(html).toContain('/engagements/eng-1');
     expect(html).toContain('3 new messages waiting for you.');
+    expect(html).not.toContain('New activity');
+    expect(html).not.toContain('→');
   });
 
   it('renders the message preview callout, attributed to the sender', async () => {

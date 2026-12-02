@@ -18,6 +18,7 @@ const reminderProps = (over: Record<string, unknown> = {}) => ({
   autoDate: '11 Jul',
   daysLeft: 2,
   engagementUrl: ENGAGEMENT_URL,
+  baseUrl: BASE,
   ...over,
 });
 
@@ -46,6 +47,8 @@ describe('ReviewReminderEmail (BAL-338, VARIANT 2)', () => {
     expect(html).toContain('2 days to go');
     expect(html).toContain('close it out as delivered automatically');
     expect(html).toContain('We keep nudges to just this one');
+    expect(html).not.toContain('Friendly nudge');
+    expect(html).not.toContain('→');
     expect(html).toContain(`${ENGAGEMENT_URL}?action=accept`);
     expect(html).toContain(`${ENGAGEMENT_URL}?action=request-changes`);
   });

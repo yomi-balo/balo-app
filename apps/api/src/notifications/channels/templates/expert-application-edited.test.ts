@@ -44,7 +44,7 @@ describe('ExpertApplicationEditedEmail', () => {
       ExpertApplicationEditedEmail({ firstName: 'Priya', sections: ['ratings'], baseUrl: BASE_URL })
     );
 
-    expect(html).toContain('Profile update');
+    expect(html).not.toContain('Profile update');
     expect(html).toContain('Balo updated your expertise, Priya');
     expect(html).toContain(EXPERT_APPLICATION_EDIT_SECTION_LABEL.ratings);
     // Only the one changed section renders — not the other three.

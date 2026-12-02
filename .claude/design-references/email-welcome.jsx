@@ -1,3 +1,4 @@
+// LAYOUT SUPERSEDED by email-shell-v2.jsx (BAL-678). Kept for workflow/copy reference only.
 /**
  * DESIGN REFERENCE — email-welcome.jsx
  * BAL-176 · Welcome email sent after new user signup

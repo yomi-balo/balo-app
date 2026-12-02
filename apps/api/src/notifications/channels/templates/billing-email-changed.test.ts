@@ -69,6 +69,8 @@ describe('BillingEmailChangedEmail (BAL-522)', () => {
       await render(BillingEmailChangedEmail(props({ previousEmail: 'old@northwind.test' })))
     );
     expect(html).toContain('Hi Priya,');
+    expect(html).not.toContain('💳 Billing update');
+    expect(html).not.toContain('→');
     expect(html).toContain(
       "Dana @ Northwind Industrial set Northwind Industrial's billing email to dana@northwind.test."
     );

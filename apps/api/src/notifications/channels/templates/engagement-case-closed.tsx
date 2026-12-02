@@ -1,11 +1,10 @@
-import { Button, Hr, Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
 import { CASE_INACTIVITY_DAYS } from '@balo/shared/engagements';
+import { Greeting, Paragraph, PrimaryButton, SmallNote } from './email-kit.js';
 import {
   consultationClause,
-  heroTitleOr,
   ReviewEmailLayout,
-  reviewStyles,
+  titleOr,
   WhatHappensNowBlock,
 } from './review-email-shared.js';
 import { ReviewAskBlock } from './review-ask-block.js';
@@ -74,7 +73,7 @@ export function CaseClosedEmail({
   const neverConsulted = consultations === '';
   // A KNOWN zero, not an absent count: every resolved publisher sends `consultationCount`.
   const resolvedWithoutConsultation = !autoClosed && consultationCount === 0;
-  const heroTitle = heroTitleOr(caseTitle, 'Your case');
+  const heroTitle = titleOr(caseTitle, 'Your case');
 
   let lead: ReactNode;
   if (autoClosed && neverConsulted) {
@@ -122,9 +121,9 @@ export function CaseClosedEmail({
     );
   } else if (closeReason === 'resolved' && !resolvedWithoutConsultation) {
     reviewSection = (
-      <Text style={reviewStyles.ctaSubline}>
+      <SmallNote>
         Thanks for rating this one already — that is genuinely useful to the next client.
-      </Text>
+      </SmallNote>
     );
   }
 
@@ -135,16 +134,16 @@ export function CaseClosedEmail({
           ? `${caseTitle} has been closed out — everything from it is still in your workspace.`
           : `${caseTitle} is wrapped up — everything from it is still in your workspace.`
       }
-      pill={autoClosed ? '✅ Case closed' : '✅ Case resolved'}
       heading={autoClosed ? `${heroTitle} is closed` : `${heroTitle} is wrapped up`}
       subtext={
         autoClosed
           ? `Closed out on ${closedDate} for ${clientCompany}.`
           : `Closed on ${closedDate} for ${clientCompany}.`
       }
+      baseUrl={baseUrl}
     >
-      <Text style={reviewStyles.greeting}>Hi {firstName},</Text>
-      <Text style={reviewStyles.bodyText}>{lead}</Text>
+      <Greeting firstName={firstName} />
+      <Paragraph>{lead}</Paragraph>
 
       <WhatHappensNowBlock>
         Every consultation, note and action item from this case stays in your workspace, whenever
@@ -155,18 +154,13 @@ export function CaseClosedEmail({
       {reviewSection}
 
       {recapUrl === undefined ? null : (
-        <Section style={reviewStyles.ctaWrapper}>
-          <Button style={reviewStyles.ctaPrimary} href={recapUrl}>
-            View the recap →
-          </Button>
-        </Section>
+        <PrimaryButton href={recapUrl}>View the recap</PrimaryButton>
       )}
 
-      <Hr style={reviewStyles.divider} />
-      <Text style={{ ...reviewStyles.bodyText, fontSize: '13px', margin: 0 }}>
+      <SmallNote>
         Still something unresolved here? Just reply to this email and the Balo team will help —
         closing the case doesn&apos;t close the conversation.
-      </Text>
+      </SmallNote>
     </ReviewEmailLayout>
   );
 }

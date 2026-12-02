@@ -1,5 +1,4 @@
-import { Button, Heading, Section, Text } from '@react-email/components';
-import { shared, EmailShell, LogoRow, StatusPill, SupportFooter } from './shared.js';
+import { EmailShell, Greeting, Lead, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /** Why the auto-top-up couldn't complete (BAL-379). */
 export type AutoTopupFailureReason = 'declined' | 'requires_action';
@@ -18,14 +17,6 @@ export interface CreditAutoTopupFailedEmailProps {
   readonly ctaUrl: string;
   readonly baseUrl: string;
 }
-
-/** Soft, neutral pill — a small optional fix, never an alarm (no receivable, nothing owed). */
-const softPillStyle = {
-  ...shared.statusPillBase,
-  background: 'rgba(148, 163, 184, 0.16)',
-  border: '1px solid rgba(148, 163, 184, 0.32)',
-  color: 'rgba(255,255,255,0.75)',
-};
 
 /**
  * Auto-top-up failed email (BAL-379 / ADR-1040) — a calm heads-up to the billing admins that an
@@ -59,34 +50,18 @@ export function CreditAutoTopupFailedEmail({
       ];
 
   return (
-    <EmailShell previewText={previewText} baseUrl={baseUrl}>
-      {/* ── Hero (soft, neutral tone) ── */}
-      <Section style={shared.smallHero}>
-        <LogoRow size="small" />
-        <StatusPill label="💳 A quick heads-up" style={softPillStyle} />
-        <Heading style={shared.smallHeroHeading}>{heroHeading}</Heading>
-        <Text style={shared.smallHeroSubtext}>
-          Nothing&apos;s on hold — this just keeps it going.
-        </Text>
-      </Section>
-
-      {/* ── Body card ── */}
-      <Section style={shared.card}>
-        <Text style={shared.greeting}>Hi {firstName},</Text>
-        {bodyLines.map((line) => (
-          <Text key={line} style={shared.bodyText}>
-            {line}
-          </Text>
-        ))}
-
-        <Section style={{ ...shared.ctaWrapper, margin: '24px 0 20px' }}>
-          <Button style={shared.smallCtaButton} href={ctaUrl}>
-            {ctaLabel} →
-          </Button>
-        </Section>
-
-        <SupportFooter prefix="Questions about your balance?" />
-      </Section>
+    <EmailShell
+      previewText={previewText}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about your balance?"
+    >
+      <Title>{heroHeading}</Title>
+      <Lead>Nothing&apos;s on hold — this just keeps it going.</Lead>
+      <Greeting firstName={firstName} />
+      {bodyLines.map((line) => (
+        <Paragraph key={line}>{line}</Paragraph>
+      ))}
+      <PrimaryButton href={ctaUrl}>{ctaLabel}</PrimaryButton>
     </EmailShell>
   );
 }

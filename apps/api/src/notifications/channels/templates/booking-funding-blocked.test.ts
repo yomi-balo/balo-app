@@ -58,14 +58,14 @@ describe('BookingFundingBlockedEmail — unfunded arm (BAL-478, strings unchange
    * Fix round 3 — every line is LITERALLY TRUE AT READ TIME, not just at send time: "nothing
    * was booked, so no time was held" is a past fact, never a present-tense claim about the
    * slot's live availability (which could be false by the time a billing admin reads it). The
-   * pill never claims to be "from your team". And no line PROMISES an outcome ("goes straight
+   * copy never claims to be "from your team". And no line PROMISES an outcome ("goes straight
    * through" / "book right away") — the gate can refuse a second attempt too, so copy describes
    * the action available ("try booking again"), never a guaranteed result.
    */
   it('renders the setup-step copy — labelled first mention, no false claims, no promised outcome', async () => {
     const html = clean(await render(BookingFundingBlockedEmail(props())));
     expect(html).toContain('Hi Sam,');
-    expect(html).toContain('🔔 A quick setup step');
+    expect(html).not.toContain('🔔 A quick setup step');
     expect(html).toContain("A booking couldn't go through");
     expect(html).toContain('One quick setup and your team can try booking again.');
     expect(html).toContain(
@@ -104,7 +104,7 @@ describe('BookingFundingBlockedEmail — balance arms', () => {
         BookingFundingBlockedEmail(props({ variant: 'hold', figure: figure('A$275.00') }))
       )
     );
-    expect(html).toContain('🔔 A quick heads-up');
+    expect(html).not.toContain('🔔 A quick heads-up');
     expect(html).toContain("Consultations already booked aren't affected.");
     expect(html).toContain(
       `As of ${AS_OF_LABEL}, a top-up of A$275.00 or more clears Northwind Industrial's balance.`
