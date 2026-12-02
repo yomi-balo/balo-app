@@ -25,6 +25,14 @@ For the vendor contracts behind individual steps, see `.claude/skills/daily-co/S
 Phase 2 is written so you can run it later without re-deriving anything. Do not start it early: the
 Railway rename in Phase 2 Step 1 changes what the live dev API is called.
 
+**Production does not deploy on merge.** BAL-307 owns the promotion gate (merging to `main` deploys
+staging; production needs an explicit promotion) and is not a gate for Phase 2. Until it ships, the
+interim rule is in Phase 2 Steps 2 and 8: automatic deployments are off on the production Railway
+service, and Vercel builds production as staged deployments that you promote by hand. Without it,
+every merge to `main` would deploy to production and run `db:migrate` against `balo-prod`. This
+interim rule is a review default from 2026-12-02, not a ruling: to gate Phase 2 on BAL-307 instead,
+add it to the table above.
+
 Per ADR-1026, production gets its own keys. Nothing is swapped in place: every account, key and
 secret below is created fresh for production and never copied from dev or staging.
 
@@ -34,6 +42,10 @@ Today's topology, so you know what you are separating from:
 - Vercel Production, Preview and Development all resolve to non-production data today.
 - `balo.expert` still points at the Bubble app until BAL-80.
 
+Where this ends up: three app databases, `balo-dev` (exists), `balo-staging` (BAL-304, not this
+runbook) and `balo-prod`, plus `balo-migration`. The last one is a temporary landing database for
+the Bubble export, deleted after cutover. It is not an environment.
+
 ---
 
 ## What "production" means today
@@ -41,8 +53,9 @@ Today's topology, so you know what you are separating from:
 Every production-only check in the code keys on `NODE_ENV === 'production'`. That value is also
 true on dev, staging and Vercel previews:
 
-- On Railway it is pinned in the start command (`railway.toml`, `startCommand`), so the dev API
-  already runs as production. Do **not** set `NODE_ENV` as a Railway service variable.
+- On Railway it is pinned inline in the start command (`railway.toml`, `startCommand`), so the dev
+  API already runs as production. The inline pin is what counts: do **not** rely on a Railway
+  service variable for it.
 - On Vercel, `next build` sets it for every deployment, previews included.
 - Nothing in the code reads `RAILWAY_ENVIRONMENT*` or `VERCEL_ENV`
   (`apps/api/src/services/seed/truncate.ts` refuses to, on purpose).
@@ -73,38 +86,44 @@ Prod-only settings you must get right by value, because nothing else will catch 
 
 ---
 
-## Decisions for you
+## Decisions (made 2026-12-02)
 
-> **Decision — Yomi: D1, balo-prod compute and point-in-time recovery.**
-> Options: Micro with no PITR; Small with PITR (7 days); larger.
-> Recommendation: the smallest compute tier that offers PITR, with PITR switched on before the first
-> real money lands. This database holds the credit ledger, so a restore point matters more than
-> headroom. Size up on measured load.
+> **Decided — Yomi: D1, balo-prod compute and point-in-time recovery.**
+> Create `balo-prod` on Micro compute with no PITR while it is empty. Before the migrated Bubble
+> balances are loaded, which is also before any real money lands, move it to the smallest compute
+> tier that offers PITR (Small at the time of writing; confirm in the dashboard) and switch on
+> 7-day PITR. This database holds the credit ledger, so a restore point matters more than headroom.
+> Both are billed by the hour and can be changed later, so the empty weeks do not need them.
+> Size up further on measured load.
+> Options considered: Micro with no PITR; Small with PITR (7 days) from day one; larger.
 
-> **Decision — Yomi: D2, prod web hostname before BAL-80.**
-> Options: `balo-web.vercel.app` as the Vercel Production target; a `balo.expert` subdomain such as
-> `app.balo.expert`; a separate vercel.app alias.
-> Recommendation: a `balo.expert` subdomain. It keeps cookies first-party and gives WorkOS and
-> Stripe (`return_url`) a stable URL that does not change shape at BAL-80. Apiroc does not argue for
+> **Decided — Yomi: D2, prod web hostname before BAL-80.**
+> A `balo.expert` subdomain: `app.balo.expert`. The subdomain is the ruling; the name `app` is the
+> working choice from the review, so if you pick another, replace it everywhere in this file.
+> Options considered: `balo-web.vercel.app` as the Vercel Production target; a separate vercel.app
+> alias.
+> A subdomain keeps cookies first-party and gives WorkOS and Stripe (`return_url`) a stable URL
+> that does not change shape at BAL-80. Apiroc does not argue for
 > a subdomain: the connect nonce cookie's `Domain` is the **full hostname** of `APP_URL`
 > (`calendarConnectCookieDomain()`, `packages/shared/src/calendar/connect-cookie.ts`), so the Apiroc
 > callback must be on the same host as `APP_URL` on any host, subdomain or not.
 
 What D2 changes, and what moves to `https://balo.expert` at BAL-80:
 
-| Variable              | App  | Value under D2                                                                                                                                                                                                                                                                                                                   |
-| --------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `APP_URL`             | both | The chosen prod web origin.                                                                                                                                                                                                                                                                                                      |
-| `NEXT_PUBLIC_APP_URL` | web  | The chosen prod web origin. The WorkOS redirect URI is `${NEXT_PUBLIC_APP_URL}/api/auth/callback` (`apps/web/src/lib/auth/actions/oauth.ts`). Inlined at build time: redeploy after any change.                                                                                                                                  |
-| `CORS_ORIGIN`         | API  | The chosen prod web origin (`apps/api/src/app.ts`).                                                                                                                                                                                                                                                                              |
-| `APIROC_REDIRECT_URI` | API  | `<prod web origin>/auth/apiroc/callback` on any test host, `app.balo.expert` included. `next.config.js` proxies that path to the API through the `API_URL` rewrite. Allowlist that URI in Apiroc. The rule is "same host as `APP_URL`", so it may stay on the web origin when `APP_URL` becomes `https://balo.expert` at BAL-80. |
+| Variable              | App  | Value under D2                                                                                                                                                                                                                                                                            |
+| --------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_URL`             | both | `https://app.balo.expert`.                                                                                                                                                                                                                                                                |
+| `NEXT_PUBLIC_APP_URL` | web  | `https://app.balo.expert`. The WorkOS redirect URI is `${NEXT_PUBLIC_APP_URL}/api/auth/callback` (`apps/web/src/lib/auth/actions/oauth.ts`). Inlined at build time: redeploy after any change.                                                                                            |
+| `CORS_ORIGIN`         | API  | `https://app.balo.expert` (`apps/api/src/app.ts`).                                                                                                                                                                                                                                        |
+| `APIROC_REDIRECT_URI` | API  | `https://app.balo.expert/auth/apiroc/callback`. `next.config.js` proxies that path to the API through the `API_URL` rewrite. Allowlist that URI in Apiroc. The rule is "same host as `APP_URL`", so it may stay on the web origin when `APP_URL` becomes `https://balo.expert` at BAL-80. |
 
-> **Decision — Yomi: D3, Ybug feedback widget for real clients.**
-> The widget loads wherever `NEXT_PUBLIC_YBUG_ID` is set (`apps/web/src/components/providers/ybug-widget.tsx`).
-> It reads nothing else, so the control is setting or omitting that variable on the Vercel
-> Production scope.
-> Options: omit it; set it.
-> Recommendation: omit it at launch. Previews keep it.
+The hostname itself is added to Vercel and DNS in Phase 2 Step 8.
+
+> **Decided — Yomi: D3, Ybug feedback widget for real clients.**
+> Off at launch: leave `NEXT_PUBLIC_YBUG_ID` unset on the Vercel Production scope. Previews keep it.
+> The widget loads wherever that variable is set
+> (`apps/web/src/components/providers/ybug-widget.tsx`) and reads nothing else, so omitting the
+> variable is the whole control.
 
 **Data API and RLS (ruling, not a choice).** No migration enables row-level security on any table;
 that is a recorded deviation (`packages/db/src/schema/admin-alerts.ts`). The apps never use
@@ -126,7 +145,10 @@ Notes before the table:
 - `SENTRY_DSN` on Vercel does not turn on browser error capture: browser Sentry reads
   `process.env.SENTRY_DSN` (`apps/web/instrumentation-client.ts`), which is not exposed to the
   client. Do not count on it.
-- `NODE_ENV` is never a Railway service variable (see `railway.toml`, header comment on `startCommand`).
+- `NODE_ENV` is not in the tables: it is pinned inline in the start command (see `railway.toml`,
+  header comment on `startCommand`). Do not add it as a service variable on production. Dev has one
+  today (`production`; PR #432 notes it), which only dev's build and pre-deploy step see. Nothing in
+  `packages/db`'s migrate path reads `NODE_ENV`, but the build difference is not verified here.
 - `MIGRATION_DATABASE_URL` is a Railway service variable only. Never put it in a `.env` file.
 
 ### API (Railway)
@@ -157,7 +179,7 @@ Notes before the table:
 | `MUX_WEBHOOK_SECRET`                                                                                                                                                                                                                | Shown when you create the prod Mux webhook (Step 7).                                         | Y           | P2                |
 | `OPS_NOTIFICATION_EMAIL`                                                                                                                                                                                                            | Set. Ops alerts are silent when it is unset.                                                 | Y           | P2                |
 | `APIROC_API_KEY`, `APIROC_APP_ID`                                                                                                                                                                                                   | Apiroc production app.                                                                       | Y           | P2                |
-| `APIROC_REDIRECT_URI`                                                                                                                                                                                                               | `<prod web origin>/auth/apiroc/callback`, same host as `APP_URL` (per D2).                   | Y           | P2                |
+| `APIROC_REDIRECT_URI`                                                                                                                                                                                                               | `https://app.balo.expert/auth/apiroc/callback`, same host as `APP_URL` (D2).                 | Y           | P2                |
 | `APIROC_WEBHOOK_BASE_URL`                                                                                                                                                                                                           | `https://api.balo.expert`.                                                                   | Y           | P2                |
 | `CALENDAR_ENCRYPTION_KEY`                                                                                                                                                                                                           | Generated. Password manager. Loss makes stored calendar tokens unreadable.                   | Y           | P2                |
 | `INTERNAL_API_SECRET`                                                                                                                                                                                                               | Generated. Identical on web and API.                                                         | Y           | P2                |
@@ -171,7 +193,7 @@ Notes before the table:
 | `ABLY_API_KEY`                                                                                                                                                                                                                      | Key in the NEW production Ably app, publish-only: `{"notifications:*":["publish"]}`.         | Y           | P2                |
 | `SENTRY_DSN`                                                                                                                                                                                                                        | Sentry production DSN for the API.                                                           | Y           | P2                |
 | `AXIOM_TOKEN`, `AXIOM_DATASET`                                                                                                                                                                                                      | Production token and dataset or stream.                                                      | Y           | P2                |
-| `APP_URL`, `CORS_ORIGIN`                                                                                                                                                                                                            | Per D2.                                                                                      | Y           | P2                |
+| `APP_URL`, `CORS_ORIGIN`                                                                                                                                                                                                            | `https://app.balo.expert` (D2).                                                              | Y           | P2                |
 | `PORT`                                                                                                                                                                                                                              | Leave unset: Railway supplies it.                                                            | N           | P2                |
 | `LOG_LEVEL`                                                                                                                                                                                                                         | Leave unset. Never `debug` in production (`packages/shared/src/logging/index.ts`).           | N           | P2                |
 | `RESOLVER_HORIZON_DAYS`, `MIN_CONSULTATION_MINUTES`                                                                                                                                                                                 | Leave unset: the code default applies.                                                       | N           | P2                |
@@ -182,7 +204,7 @@ Notes before the table:
 
 | Variable                                                                                                              | Source / how to obtain                                                                                                                             | Prod-unique | Phase |
 | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ----- |
-| `APP_URL`, `NEXT_PUBLIC_APP_URL`                                                                                      | Per D2. `NEXT_PUBLIC_*` is inlined at build: redeploy.                                                                                             | Y           | P2    |
+| `APP_URL`, `NEXT_PUBLIC_APP_URL`                                                                                      | `https://app.balo.expert` (D2). `NEXT_PUBLIC_*` is inlined at build: redeploy.                                                                     | Y           | P2    |
 | `API_URL`, `NEXT_PUBLIC_API_URL`                                                                                      | `https://api.balo.expert`.                                                                                                                         | Y           | P2    |
 | `INTERNAL_API_SECRET`                                                                                                 | Same value as the API.                                                                                                                             | Y           | P2    |
 | `DATABASE_URL`                                                                                                        | `balo-prod` transaction pooler, port 6543.                                                                                                         | Y           | P2    |
@@ -190,13 +212,15 @@ Notes before the table:
 | `WORKOS_COOKIE_PASSWORD`                                                                                              | Generated.                                                                                                                                         | Y           | P2    |
 | `STRIPE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`                                                        | Stripe live publishable key.                                                                                                                       | Y           | P2    |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`                                                                 | PostHog production project.                                                                                                                        | Y           | P2    |
+| `POSTHOG_API_KEY`, `POSTHOG_HOST`                                                                                     | Same values as the API. Without the key, web's server-side tracking is silently off (`packages/analytics/src/server/posthog-server.ts`).           | Y           | P2    |
 | `SENTRY_DSN`, `SENTRY_AUTH_TOKEN`                                                                                     | Sentry production DSN and auth token.                                                                                                              | Y           | P2    |
 | `AXIOM_TOKEN`, `AXIOM_DATASET`                                                                                        | Production token and dataset or stream.                                                                                                            | Y           | P2    |
 | `ABLY_API_KEY`                                                                                                        | Key in the NEW production Ably app, capabilities per Phase 2 Step 4. Distinct from the API's publish-only key.                                     | Y           | P2    |
-| `NEXT_PUBLIC_YBUG_ID`                                                                                                 | Per D3.                                                                                                                                            | Y           | P2    |
+| `NEXT_PUBLIC_YBUG_ID`                                                                                                 | Leave unset on Production (D3). Preview keeps it.                                                                                                  | N           | P2    |
 | `NEXT_PUBLIC_DAILY_DOMAIN`                                                                                            | The prod Daily domain, `<domain>.daily.co`. Inlined at build: redeploy.                                                                            | Y           | P2    |
 | `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_KEY_PRIVATE`                                                                       | Same pair as the API.                                                                                                                              | Y           | P2    |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`                        | Same bucket and token as the API (`apps/web/src/lib/storage/r2.ts`). Not in `apps/web/.env.example`.                                               | Y           | P2    |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`                                         | Same bucket and token as the API (`apps/web/src/lib/storage/r2.ts`). Not in `apps/web/.env.example`.                                               | Y           | P2    |
+| `R2_PUBLIC_URL`                                                                                                       | Leave unset: `apps/web/src/lib/storage/r2.ts` exports it but nothing consumes it, and r2.dev access is off.                                        | N           | P2    |
 | `NEXT_PUBLIC_CDN_URL`                                                                                                 | Custom CDN domain bound to `balo-files-prod` (Phase 1 Step 3), never an r2.dev URL (`apps/web/src/lib/storage/avatar-url.ts`). Not in the example. | Y           | P2    |
 | `PAYOUT_ENCRYPTION_KEY`                                                                                               | Same value as the API. Web encrypts, API decrypts. Not in the example.                                                                             | Y           | P2    |
 | `E2E_TEST_SECRET`                                                                                                     | **Must be unset.** The test-login route returns 404 only when it is unset (`apps/web/src/app/api/auth/test-login/route.ts`).                       | N           | P2    |
@@ -207,10 +231,10 @@ Notes before the table:
 `packages/bubble-migration` loads no `.env` of its own and has no dry-run. Run it from the repo
 root through dotenv, with a file you create outside the repo (see Phase 1 Step 1).
 
-| Variable                         | Source / how to obtain                                                              | Prod-unique | Phase |
-| -------------------------------- | ----------------------------------------------------------------------------------- | ----------- | ----- |
-| `MIGRATION_LANDING_DATABASE_URL` | `balo-migration` URL. Enforced by `packages/bubble-migration/src/landing-guard.ts`. | Y           | P1    |
-| `BUBBLE_API_TOKEN`               | Bubble API token for the BAL-671 live run (`packages/bubble-migration/README.md`).  | Y           | P1    |
+| Variable                         | Source / how to obtain                                                             | Prod-unique | Phase |
+| -------------------------------- | ---------------------------------------------------------------------------------- | ----------- | ----- |
+| `MIGRATION_LANDING_DATABASE_URL` | `balo-migration` URL. Checked when `extract` starts; limits in Phase 1 Step 1.     | Y           | P1    |
+| `BUBBLE_API_TOKEN`               | Bubble API token for the BAL-671 live run (`packages/bubble-migration/README.md`). | Y           | P1    |
 
 ---
 
@@ -234,15 +258,23 @@ pnpm exec dotenv -e <absolute path to the migration env file> -- pnpm --filter @
 ```
 
 `check-drift` is the only read-only command (the others are `snapshot` and `extract`;
-`packages/bubble-migration/package.json`). It reads only Bubble (`BUBBLE_API_TOKEN`), so it proves the token, not the landing URL; the landing URL is first exercised by BAL-671's `extract`.
+`packages/bubble-migration/package.json`). It reads only Bubble's public `/meta` endpoint and sends
+the token only when one is set (`packages/bubble-migration/src/client.ts`), so a pass proves the
+dotenv wiring and that Bubble is reachable. It proves neither the token nor the landing URL: both
+are first exercised by BAL-671's `extract`.
 
 Verify:
 
 - No app environment (Railway, Vercel, any `.env`) holds the landing URL. Credentials live only in
   the password manager and the migration env file.
-- `MIGRATION_LANDING_DATABASE_URL` is in the migration env file, and the landing guard
-  (`packages/bubble-migration/src/landing-guard.ts`) accepts it when `extract` starts (it refuses a
-  URL that looks like dev, staging or production).
+- `MIGRATION_LANDING_DATABASE_URL` is in the migration env file, and its project ref is
+  `balo-migration`'s (compare it with the Supabase dashboard before the first `extract`). Do this
+  by eye, because `extract`'s two safety checks cannot tell an empty `balo-prod` from
+  `balo-migration`. It refuses a landing URL that names the same database as `DATABASE_URL`
+  (`packages/bubble-migration/src/landing-guard.ts`), but the migration env file holds no
+  `DATABASE_URL`. Once connected it refuses a database that has `public.users` or
+  `drizzle.__drizzle_migrations` (`assertNotAppDatabase`,
+  `packages/bubble-migration/src/landing-store.ts`), but `balo-prod` has neither until Phase 2.
 - Before BAL-671's run, `public` has no tables. After it, the only schema with tables, besides
   Supabase's own, is `bubble_raw`.
 
@@ -253,15 +285,19 @@ session cannot reach production data.
 
 ### Step 2. Supabase `balo-prod`
 
-Create a Supabase project named `balo-prod` in Sydney on Postgres 17, with the compute and PITR you
-chose in D1. Set a fresh database password and keep it out of every non-prod environment. Disable
-the Data API before the first migrate (see the ruling above).
+Create a Supabase project named `balo-prod` in Sydney on Postgres 17, on Micro compute with no PITR
+(D1). Set a fresh database password and keep it out of every non-prod environment. Disable the Data
+API before the first migrate (see the ruling above).
 
 Record the two pooler URLs in the password manager: port 6543 becomes `DATABASE_URL`, port 5432
 becomes `MIGRATION_DATABASE_URL`.
 
 Do not migrate or seed yet. The schema arrives through Railway's pre-deploy `db:migrate` (BAL-307)
 in Phase 2, and `db:seed` follows it (BAL-673, reference data only; `packages/db/package.json`).
+
+**Before the migrated Bubble balances are loaded** (D1), move `balo-prod` to the smallest compute
+tier that offers PITR and switch on 7-day PITR. Do it while nothing depends on the database: expect
+a short restart when compute changes (vendor behaviour, not verified here).
 
 Verify:
 
@@ -281,11 +317,18 @@ private file, so:
 1. Create a bucket named `balo-files-prod` and an API token scoped to that bucket only.
 2. Leave r2.dev public access **off**.
 3. Bind a custom CDN domain to the bucket. This is `NEXT_PUBLIC_CDN_URL`.
-4. Add a Cloudflare WAF custom rule on that hostname that **blocks** every request whose path does
-   not start with `/cdn-cgi/image/<params>/avatars/`. The expression shape is "hostname equals the
-   CDN host and the URI path does not match `^/cdn-cgi/image/[^/]+/avatars/`". Confirm the exact
-   syntax in the dashboard; it is not verified here.
-5. Add a bucket CORS rule allowing `PUT` from the prod web origin only (presigned uploads,
+4. Add a Cloudflare WAF custom rule on that hostname that **blocks** every request unless its path
+   starts with `/cdn-cgi/image/<params>/avatars/` or with `/avatars/`. The expression shape is
+   "hostname equals the CDN host, and the URI path matches neither
+   `^/cdn-cgi/image/[^/]+/avatars/` nor `^/avatars/`". The `/avatars/` arm is there because
+   Cloudflare runs rules again on the resizer's own fetch of the source image, which asks for
+   `/avatars/<key>` (that fetch carries `image-resizing` in its `Via` header); without it the rule
+   would block every transformation. Letting `/avatars/` through directly is harmless: avatars are
+   public. Confirm the exact syntax in the dashboard; neither it nor the resizer behaviour is
+   verified here.
+5. Add a bucket CORS rule allowing `PUT` from `https://app.balo.expert` only (D2), with
+   `Content-Type` in the allowed headers: every presigned upload sets it
+   (`apps/web/src/components/balo/document-uploader/upload-file.ts`,
    `apps/web/src/app/(dashboard)/expert/settings/_components/photo-upload.tsx`).
 
 Verify:
@@ -301,7 +344,7 @@ The long-term fix is a separate public avatar bucket, which is a code change and
 
 In WorkOS, create the production environment and configure Magic Auth, Google sign-in, identity
 linking (ADR-1059) and the OAuth credentials per BAL-185. Set the redirect URI to
-`${prod web origin}/api/auth/callback`, using the origin you chose in D2.
+`https://app.balo.expert/api/auth/callback` (D2).
 
 Verify: the production `WORKOS_CLIENT_ID` differs from dev's.
 
@@ -321,6 +364,9 @@ Verify: the dashboard's environment switcher shows these keys under the producti
 with a verify line. Order matters: the API must be live at `api.balo.expert` before any vendor
 webhook is registered against it.
 
+Production does not deploy on merge (see Status and gating). Steps 2 and 8 switch that off, and
+every release goes API first, then web.
+
 ### Step 1. Rename the Railway environment `production` to `dev`
 
 It serves balo-dev, so the name is wrong today. Per the section on what production means, the
@@ -329,11 +375,15 @@ rename changes no code behaviour.
 Verify:
 
 - The dev API is healthy at its domain.
-- If the generated domain changed, update every dev webhook that points at it: Daily
-  (`pnpm --filter api exec dotenv -e <dev-env-file> -- tsx scripts/daily-webhook.ts sync --url <url> --apply`,
-  dry run first without `--apply`; `sync` refuses while the subscription points at a different
-  url, `apps/api/src/services/daily/webhook-subscription.ts`), Mux, Stripe test mode and Apiroc
-  (webhook and redirect).
+- If the generated domain changed, update every dev webhook that points at it: Daily, Mux, Stripe
+  test mode and Apiroc (webhook and redirect). For Daily, `sync` cannot do it alone: it refuses
+  while a subscription points at a different url and never modifies or deletes one, and a domain
+  allows one subscription (`apps/api/src/services/daily/webhook-subscription.ts`). The old
+  subscription here is dev's own, so delete it first through Daily's REST API
+  (`DELETE /v1/webhooks/<uuid>`; `scripts/daily-webhook.ts verify` prints the uuid; vendor
+  behaviour, not verified here). Never do that on `getbalo`. Then run
+  `pnpm --filter api exec dotenv -e <dev-env-file> -- tsx scripts/daily-webhook.ts sync --url <url>`
+  as a dry run, and again with `--apply`.
 - The BAL-625 `RAILWAY_TOKEN` handling in the last section is read and applied.
 
 ### Step 2. Create the new Railway `production` environment
@@ -353,14 +403,32 @@ Add the API service and its own Redis, and set the service settings by hand, fro
 | Healthcheck path   | `/health`                                                   |
 | Restart policy     | On failure, up to 10 retries                                |
 | Region             | Set explicitly                                              |
+| Source             | `yomi-balo/balo-app`, branch `main`, root directory `/`     |
+| Auto-deploy        | **Disabled** (interim rule until BAL-307)                   |
+| Builder            | Railpack                                                    |
+| Watch paths        | `apps/api/**`, `packages/**`                                |
+| Static outbound IP | Enabled (BAL-206). Record the address for BAL-207.          |
 
 `railway.toml` is no longer read after 2026-12-01, so a new environment will not pick any of this
-up by itself. Keep `TZ` and `NODE_ENV` inline in the start command, never as service variables.
+up by itself. The Source, Builder and Watch paths rows are the live dev service's values, as
+recorded in PR #432's `.railway/railway.ts`. Keep `TZ` and `NODE_ENV` inline in the start command,
+never as service variables.
+
+**Deploys are manual until BAL-307.** Disable automatic deployments in the service's Settings, next
+to the trigger branch, so a merge to `main` does nothing to production. To release, run Deploy
+Latest Commit on the API first (its pre-deploy step runs the migrations), confirm `/health`, then
+promote web (Step 8). The order matters: a web build that reads a column before its migration has
+run fails reads of that table (BAL-307, from the BAL-617 review).
+
+The static outbound IP belongs to this service, and it may differ from dev's. It is the address
+BAL-207 allowlists on the Airwallex production key.
 
 Verify:
 
 - The Railway settings screen matches every row above.
 - The environment's variable list was empty before you added anything.
+- Automatic deployments read as disabled on the production service, and the next merge to `main`
+  starts no production deployment.
 - After Step 6, `POST /dev/seed/reset` on the prod API returns 404 (dev routes are not registered
   when `NODE_ENV` is `production`, `apps/api/src/app.ts`).
 
@@ -392,16 +460,35 @@ Bubble. Create a restricted secret key with exactly these permissions, matched t
 | SetupIntents   | Write      | `setupIntents.create`, `.retrieve`              |
 | PaymentMethods | Write      | `paymentMethods.attach`, `.detach`, `.retrieve` |
 | Charges        | Read       | `charges.retrieve`                              |
+| Balance        | Read       | expanded `balance_transaction`                  |
 
-Also take the live publishable key. If the first deploy shows a missing-permission error from
-Stripe, add only that permission.
+The Balance row is easy to miss. `retrieveSettlement` (`apps/api/src/services/stripe/charges.ts`)
+expands `balance_transaction` on the charge to read the settled amount, and a restricted key that
+cannot read an expanded object is reported to fail the whole call. Stripe's permission reference
+lists balance transactions under `balance_read`; the dashboard label, and whether the expansion
+needs exactly that permission, are not verified here.
+
+**Prove the permission set before you create the live key.** A missing permission cannot show at
+deploy: the Stripe client is built on first use, and the live webhook stays disabled until BAL-309.
+The first place it would surface is the first live top-up, as money charged and not credited. So:
+
+1. In the Stripe test environment dev uses today, create a restricted key with exactly the rows
+   above.
+2. Put it on dev as `STRIPE_SECRET_KEY`. Run one credit top-up end to end (card charged, webhook
+   delivered, wallet credited), then add and remove a saved card.
+3. If Stripe returns a permission error, it names the missing permission. Add that one, rerun, and
+   add the same row to the table above.
+4. Restore dev's usual key, then create the live restricted key with the proven set.
+
+Also take the live publishable key.
 
 **Daily.** Create the new prod Daily domain, paired with `balo-prod` (BAL-518); `balo2` stays with
 balo-dev. Recording needs **no** domain setting: it is set per room when the room is created
 (`apps/api/src/services/daily/rooms.ts`; `docs/ops/daily-domain-cutover.md`).
 
-**Apiroc.** Create the production Apiroc app and allowlist `<prod web origin>/auth/apiroc/callback`
-(D2). Add the API-host callback only if you later put `APP_URL` and the API on the same host.
+**Apiroc.** Create the production Apiroc app and allowlist
+`https://app.balo.expert/auth/apiroc/callback` (D2). Add the API-host callback only if you later put
+`APP_URL` and the API on the same host.
 
 **Ably.** Create a **new** Ably app for production. Never put production keys in the dev app. Web
 key: the web app only mints subscribe tokens (`capability` is `['subscribe']` per channel,
@@ -414,7 +501,8 @@ never the bare `*`. API key: publish only,
 
 **Brevo.** Production API key and SMTP login, a verified sender, and the organizer email.
 
-**Airwallex.** Production credentials, allowlist per BAL-207.
+**Airwallex.** Production credentials. The allowlist (BAL-207) takes the static outbound IP of the
+new production API service (Step 2), not dev's.
 
 **Anthropic, ExchangeRate-API, PostHog, Sentry (API and web), Axiom.** Production keys or streams.
 
@@ -450,13 +538,22 @@ pnpm --filter @balo/db exec dotenv -e <absolute path to prod env file> -- tsx sr
 Never put production values in `packages/db/.env`, and never pass `DATABASE_URL=` inline: it lands in
 shell history. The seed is reference data only (BAL-673).
 
+`dotenv` does not replace a variable that is already exported in your shell (that needs `-o`), so
+confirm `DATABASE_URL` is not exported before you run the seed. Otherwise it silently seeds whatever
+that variable points at.
+
 Verify, in the Railway deploy logs:
 
 - No throw at boot, and `/health` returns 200 on the Railway-generated domain.
-- No boot error or warning for `DAILY_WEBHOOK_SECRET` or `OPS_NOTIFICATION_EMAIL`, SMTP, `MUX_TOKEN_ID`
-  or `MUX_TOKEN_SECRET`.
+- No boot error or warning for `DAILY_API_KEY`, `DAILY_WEBHOOK_SECRET`, `OPS_NOTIFICATION_EMAIL`,
+  SMTP, `MUX_TOKEN_ID` or `MUX_TOKEN_SECRET`.
 - Expected until Step 7: boot reports `MUX_WEBHOOK_SECRET` missing, and `/webhooks/daily` answers 503
   if `DAILY_WEBHOOK_SECRET` is not yet set. Set `DAILY_WEBHOOK_SECRET` now (Step 3) so Daily is clean.
+
+Verify the seed:
+
+- It ends with `[reference] Seed complete.` and its counts.
+- One of the seeded tables, for example `verticals`, has rows in `balo-prod`.
 
 ### Step 6. DNS for `api.balo.expert`
 
@@ -480,13 +577,19 @@ immediately**, then copy its signing secret into `STRIPE_WEBHOOK_SECRET`:
 6. `payment_method.automatically_updated`
 7. `payment_method.detached`
 
+When you create the endpoint, set its API version to `2026-06-24.dahlia`, the version pinned as
+`STRIPE_API_VERSION` in `apps/api/src/lib/stripe.ts` (use the value in that file if the pin has
+moved). The handlers read `event.data.object` directly, and this is the Bubble app's account, whose
+default version may be older.
+
 The last two ship dead unless they are enabled on the endpoint: the repo has no allow-list, so the
 subscribed set is Stripe Dashboard configuration. Leave it disabled: this is the Bubble app's Stripe
 account, so live Bubble charge events would otherwise reach Balo and raise the
 "money charged but not credited" error (`dispatch.ts`). BAL-309 enables it at cutover.
 
-**Daily.** With the three `DAILY_*` / `NEXT_PUBLIC_DAILY_DOMAIN` values already set in Step 5,
-register the webhook against a file holding the production values:
+**Daily.** With `DAILY_API_KEY` and `DAILY_WEBHOOK_SECRET` already set on the API in Step 5,
+register the webhook against a file holding the same two production values
+(`NEXT_PUBLIC_DAILY_DOMAIN` is a web variable, set in Step 8; the script does not read it):
 
 ```bash
 pnpm --filter api exec dotenv -e <prod-env-file> -- tsx scripts/daily-webhook.ts sync --url https://api.balo.expert/webhooks/daily
@@ -510,6 +613,16 @@ Verify:
 
 ### Step 8. Vercel Production scope
 
+Add the D2 hostname first: add `app.balo.expert` to the balo-web project as a Production domain,
+and create the DNS record Vercel shows for it on `balo.expert`'s DNS. The root stays on Bubble until
+BAL-80.
+
+Then stage production builds (interim rule until BAL-307): in the project's Settings, under
+Environments, Production, turn off **Auto-assign Custom Production Domains**. A merge to `main` then
+builds a production deployment but does not put it on `app.balo.expert`; you promote it by hand
+after the API release (Step 2). A staged build still runs on production values at its generated URL,
+so check that Deployment Protection covers it.
+
 Put the production values from the web table on balo-web's **Production** scope only. Preview and
 Development keep dev values. For a variable that already exists with all scopes ticked, untick
 Production on the existing entry, then add a **new** Production-only entry and mark it Sensitive.
@@ -519,7 +632,9 @@ Verify:
 
 - Open each variable and read its environment list: no production value is on Preview or
   Development, and `E2E_TEST_SECRET` is absent from Production.
-- Web sign-in completes on the D2 host.
+- Web sign-in completes on `https://app.balo.expert`.
+- Auto-assign Custom Production Domains reads off, and the next merge to `main` shows as Staged.
+- `NEXT_PUBLIC_YBUG_ID` is absent from Production (D3).
 - The Supabase security advisor lists tables without RLS, and nothing else you did not expect. That
   finding is expected until BAL-680.
 
@@ -542,6 +657,15 @@ Phase 2:
 - [ ] **AC 8** The Supabase advisor shows no table without RLS. Blocked on BAL-680; until then the
       findings are expected.
 
+From the 2026-12-02 decisions and review:
+
+- [ ] **D1** `balo-prod` is on a PITR-capable compute tier with 7-day PITR on, before the migrated
+      Bubble balances are loaded.
+- [ ] The restricted Stripe key's permission set was proven in a test environment before the live
+      key was created (Phase 2 Step 4).
+- [ ] Production does not deploy on merge: Railway automatic deployments are disabled and Vercel
+      production builds are staged (Phase 2 Steps 2 and 8), until BAL-307.
+
 ---
 
 ## When PR #432 (BAL-625) merges
@@ -549,7 +673,11 @@ Phase 2:
 PR #432 moves Railway settings into `.railway/railway.ts`. This runbook does not depend on it. When it
 merges:
 
-- Reconcile the settings it manages with Phase 2 Step 2.
+- It deletes `railway.toml`. Every pointer to that file in this runbook then means
+  `.railway/railway.ts`.
+- Reconcile the settings it manages with Phase 2 Step 2. Its config is a partial that owns only
+  `service.balo-app`, applied with a token scoped to one environment, so whether the hand-set
+  production service comes under it is your call.
 - Railway tokens bind to an environment id, so after the rename `RAILWAY_TOKEN` still targets the
   renamed `dev` environment, not the new production one (confirm in the dashboard; this is vendor
   behaviour and not verified here). Keep that token non-production. Apply production changes by hand,
