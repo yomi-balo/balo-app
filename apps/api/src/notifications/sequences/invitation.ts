@@ -105,7 +105,6 @@ export const invitationSequence: ReminderSequence<'project.invitation_reminder'>
       relationshipId: entity.entityId,
       projectRequestId: freshString(entity, 'projectRequestId'),
       title: freshString(entity, 'title'),
-      companyName: freshString(entity, 'companyName'),
     };
   },
 };

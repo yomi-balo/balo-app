@@ -732,7 +732,9 @@ export const usersRepository = {
    * ⚠ PII IN THE AUDIT TRAIL. `metadata.from` / `metadata.to` hold the names VERBATIM. Fine while
    * `users` rows are only soft-deleted, but any personal-data ERASURE path must also scrub the
    * `user.name_changed` rows in `audit_events` (entity_type 'user', entity_id = the user) — erasing
-   * `users.first_name` / `last_name` alone leaves every past name here.
+   * `users.first_name` / `last_name` alone leaves every past name here. Likewise, it must call
+   * `scheduledNotificationsRepository.scrubPayloadsForErasedRecipient`: scheduled-notification
+   * payloads addressed to the user hold titles and names.
    */
   updateName: async (input: {
     userId: string;

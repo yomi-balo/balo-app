@@ -551,6 +551,17 @@ export interface EngagementReviewReminderPayload extends ReminderStepFields {
   daysLeft: number; // {daysLeft} — whole days remaining until autoDate (email window block)
 }
 
+/**
+ * What the `delivery_review` sequence stores on a scheduled row. {expertParty}, {title} and
+ * {clientCompany} are party names (a personal workspace is named after its owner), so a row
+ * never carries them: the recheck merges them in from live state at fire time, which is when the
+ * published `EngagementReviewReminderPayload` becomes whole.
+ */
+export type StoredEngagementReviewReminderPayload = Omit<
+  EngagementReviewReminderPayload,
+  'expertPartyLabel' | 'projectTitle' | 'clientCompanyName'
+>;
+
 // BAL-369 / ADR-1038 — a corporate + verified owner PROMOTED their personal
 // workspace into a typed COMPANY organization at the onboarding Intent step.
 // Published post-commit by the web action ONLY on the fresh `promoted` outcome
@@ -1310,16 +1321,19 @@ export interface ConversationFileSharedPayload {
  * ⚠ `recipientUserId` IS RESOLVED AT SCHEDULE TIME AND STORED. The fire-time recheck reads
  * `conversation_read_states` by (conversation, user), and an `expertProfileId` cannot be
  * resolved to a user inside a recheck without a second hydration. The two counts, `preview`,
- * `fileName` and `latestActivityAtIso` are all REBUILT by the recheck from live state — the
- * stored values are only the default answer if the guard is ever removed.
+ * `fileName` and `latestActivityAtIso` are all REBUILT by the recheck from live state; the
+ * stored row carries no `preview` and no `fileName`.
  *
  * ⚠ THE TWO COUNTS ARE SEPARATE, NOT SUMMED. The subject line differs materially between
  * "3 new messages", "a new file" and "3 new messages and a file", and a single `unreadCount`
  * cannot express the third. Mirrors `unreadSummaryFor`'s return shape exactly.
  *
- * ⚠ `senderName` IS THE ONLY COUNTERPARTY IDENTITY THIS PAYLOAD CARRIES, and it is a NAME.
- * ADR-1044's concealment rule — names cross the party boundary, email addresses never — is
- * why there is no address field of any kind here.
+ * ⚠ THE PAYLOAD CARRIES NO STORED COUNTERPARTY NAME. New rows are scheduled with
+ * `senderName: null` and the fire-time guard resolves the name from the live newest sender, so
+ * no third party's name sits in the table. A name can appear on a row only if it was scheduled
+ * before that change; the guard still reads it as a fallback. ADR-1044's concealment rule —
+ * names cross the party boundary, email addresses never — is why there is no address field of
+ * any kind here.
  */
 export interface ConversationUnreadDigestDuePayload {
   /**

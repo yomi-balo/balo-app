@@ -1,0 +1,3 @@
+CREATE INDEX "scheduled_notification_key_prefix_idx" ON "scheduled_notifications" USING btree ("dedupe_key" text_pattern_ops) WHERE "scheduled_notifications"."deleted_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "scheduled_notification_recipient_idx" ON "scheduled_notifications" USING btree (("payload"->>'recipientUserId'));--> statement-breakpoint
+CREATE INDEX "request_expert_relationship_live_status_idx" ON "request_expert_relationships" USING btree ("status","project_request_id") WHERE "request_expert_relationships"."deleted_at" IS NULL;

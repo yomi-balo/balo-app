@@ -1,5 +1,5 @@
 import type { ReminderChannel, ReminderSequenceId } from '@balo/shared/notifications';
-import type { EventPayloadMap } from '../events.js';
+import type { StoredReminderPayloadMap } from '../events.js';
 
 export type { ReminderChannel };
 
@@ -47,12 +47,13 @@ export interface ReminderSequence<E extends ReminderEvent = ReminderEvent> {
   evaluate(entityId: string): Promise<SequenceEntity | null>;
   /** The candidates who may still receive a step. */
   resolveRecipients(entity: SequenceEntity): Promise<readonly string[]>;
+  /** The row's payload: names are left out and merged in from live state at fire time. */
   buildPayload(
     entity: SequenceEntity,
     stepKey: string,
     recipientUserId: string,
     correlationId: string
-  ): EventPayloadMap[E];
+  ): StoredReminderPayloadMap[E];
   /**
    * True when a stored payload names `entityId` the way this sequence's own payload does. The
    * recheck's common guard cannot know the event's entity field, so each sequence checks it.

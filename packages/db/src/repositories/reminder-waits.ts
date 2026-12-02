@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isLookupUuid } from '@balo/shared/lookup';
 import { reminderSequenceKeyPrefix } from '@balo/shared/notifications';
@@ -17,6 +17,11 @@ import {
   type ScheduledNotificationPayload,
   type ScheduledNotificationStatus,
 } from '../schema';
+import {
+  PAYLOAD_RECIPIENT_USER_ID,
+  dedupeKeyStartsWithAny,
+  payloadRecipientIs,
+} from './scheduled-notification-predicates';
 
 /** The most relationship ids {@link reminderWaitsRepository.listRequestRelationshipIds} returns. */
 export const REQUEST_RELATIONSHIP_IDS_LIMIT = 200;
@@ -90,8 +95,7 @@ export interface ListReminderWaitRowsInput {
   limit: number;
 }
 
-/** The `payload.recipientUserId` / `payload.entityId` text a row's joins and filters read. */
-const PAYLOAD_RECIPIENT = sql`${scheduledNotifications.payload}->>'recipientUserId'`;
+/** The `payload.entityId` text a row's joins read. */
 const PAYLOAD_ENTITY = sql`${scheduledNotifications.payload}->>'entityId'`;
 
 /** The tables a row's entity is read from, one set per sequence, each joined by its own prefix. */
@@ -136,21 +140,18 @@ export const reminderWaitsRepository = {
    * Rows whose dedupe key starts with any of `keyPrefixes`, newest first.
    *
    * Prefixes match with `starts_with`, never `LIKE`: a key holds `_` (a LIKE wildcard), so a
-   * prefix built from one entity would otherwise match its siblings.
+   * prefix built from one entity would otherwise match its siblings. The match is served by
+   * `scheduled_notification_key_prefix_idx`, the recipient filter by
+   * `scheduled_notification_recipient_idx`.
    */
   async listRows(input: ListReminderWaitRowsInput): Promise<ReminderWaitRow[]> {
-    if (input.keyPrefixes.length === 0) {
+    const [firstPrefix, ...otherPrefixes] = input.keyPrefixes;
+    if (firstPrefix === undefined) {
       return [];
     }
-    const prefixMatch = or(
-      ...input.keyPrefixes.map(
-        (prefix) => sql`starts_with(${scheduledNotifications.dedupeKey}, ${prefix})`
-      )
-    );
+    const prefixMatch = dedupeKeyStartsWithAny([firstPrefix, ...otherPrefixes]);
     const recipientMatch =
-      input.recipientUserId === undefined
-        ? undefined
-        : sql`${PAYLOAD_RECIPIENT} = ${input.recipientUserId}`;
+      input.recipientUserId === undefined ? undefined : payloadRecipientIs(input.recipientUserId);
 
     const rows = await db
       .select({
@@ -182,7 +183,7 @@ export const reminderWaitsRepository = {
       .from(scheduledNotifications)
       .leftJoin(
         users,
-        and(sql`${users.id} = ${payloadUuid(PAYLOAD_RECIPIENT)}`, isNull(users.deletedAt))
+        and(sql`${users.id} = ${payloadUuid(PAYLOAD_RECIPIENT_USER_ID)}`, isNull(users.deletedAt))
       )
       .leftJoin(
         proposalRequest,

@@ -9,6 +9,19 @@ import { describe, expect, it } from 'vitest';
  */
 const REPOSITORY_FILE = join(__dirname, '..', 'repositories', 'reminder-waits.ts');
 
+/**
+ * The one sibling the repository may import: SQL predicate builders shared with the write-side
+ * repository, so both use the exact expressions the indexes are built on. It is scanned for writes
+ * like the repository itself, so importing it cannot bring a write in.
+ */
+const PREDICATES_SPECIFIER = './scheduled-notification-predicates';
+const PREDICATES_FILE = join(
+  __dirname,
+  '..',
+  'repositories',
+  'scheduled-notification-predicates.ts'
+);
+
 const WRITE_PATTERNS: readonly { name: string; pattern: RegExp }[] = [
   { name: '.insert(', pattern: /\.insert\s*\(/ },
   { name: '.update(', pattern: /\.update\s*\(/ },
@@ -40,6 +53,7 @@ function findWrites(source: string): string[] {
 const ALLOWED_IMPORTS: readonly string[] = [
   '../client',
   '../schema',
+  './scheduled-notification-predicates',
   '@balo/shared/lookup',
   '@balo/shared/notifications',
   'drizzle-orm',
@@ -56,7 +70,9 @@ function importSpecifiers(source: string): string[] {
 /** Imports that reach a sibling repository, where a borrowed write would come from. */
 function siblingRepositoryImports(source: string): string[] {
   return importSpecifiers(source).filter(
-    (spec) => spec.startsWith('./') || spec.startsWith('../repositories/')
+    (spec) =>
+      spec !== PREDICATES_SPECIFIER &&
+      (spec.startsWith('./') || spec.startsWith('../repositories/'))
   );
 }
 
@@ -95,6 +111,10 @@ describe('reminderWaitsRepository reads only', () => {
 
   it('contains no write', () => {
     expect(findWrites(readFileSync(REPOSITORY_FILE, 'utf8'))).toEqual([]);
+  });
+
+  it('imports a predicates module that contains no write', () => {
+    expect(findWrites(readFileSync(PREDICATES_FILE, 'utf8'))).toEqual([]);
   });
 
   it.each([

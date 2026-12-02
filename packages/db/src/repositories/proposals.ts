@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, type SQLWrapper } from 'drizzle-orm';
 import { db } from '../client';
 import {
   proposals,
@@ -369,6 +369,57 @@ async function readRequestBaloFeeBpsTx(
     throw new Error(`Project request not found: ${projectRequestId}`);
   }
   return request.baloFeeBps;
+}
+
+/**
+ * The query behind `proposalsRepository.listReviewCandidates`, exported so the integration suite
+ * can EXPLAIN it. The status filter rides `request_expert_relationship_live_status_idx`.
+ */
+export function reviewCandidatesQuery(input: {
+  projectRequestId?: string;
+  projectRequestIds?: readonly string[];
+}): PromiseLike<ProposalReviewCandidateRow[]> & SQLWrapper {
+  return db
+    .select({
+      projectRequestId: projectRequests.id,
+      companyId: projectRequests.companyId,
+      createdByUserId: projectRequests.createdByUserId,
+      title: projectRequests.title,
+      relationshipId: requestExpertRelationships.id,
+      relationshipStatus: requestExpertRelationships.status,
+      proposalStatus: proposals.status,
+      submittedAt: proposals.submittedAt,
+    })
+    .from(requestExpertRelationships)
+    .innerJoin(
+      projectRequests,
+      and(
+        eq(projectRequests.id, requestExpertRelationships.projectRequestId),
+        isNull(projectRequests.deletedAt),
+        eq(projectRequests.status, 'proposal_submitted')
+      )
+    )
+    .leftJoin(
+      proposals,
+      and(
+        eq(proposals.relationshipId, requestExpertRelationships.id),
+        eq(proposals.isCurrent, true),
+        isNull(proposals.deletedAt)
+      )
+    )
+    .where(
+      and(
+        eq(requestExpertRelationships.status, 'proposal_submitted'),
+        isNull(requestExpertRelationships.deletedAt),
+        input.projectRequestId === undefined
+          ? undefined
+          : eq(projectRequests.id, input.projectRequestId),
+        input.projectRequestIds === undefined
+          ? undefined
+          : inArray(projectRequests.id, [...input.projectRequestIds])
+      )
+    )
+    .orderBy(asc(projectRequests.id), asc(proposals.submittedAt));
 }
 
 export const proposalsRepository = {
@@ -789,47 +840,7 @@ export const proposalsRepository = {
     input: { projectRequestId?: string; projectRequestIds?: readonly string[] } = {}
   ): Promise<ProposalReviewCandidateRow[]> {
     if (input.projectRequestIds?.length === 0) return [];
-    return db
-      .select({
-        projectRequestId: projectRequests.id,
-        companyId: projectRequests.companyId,
-        createdByUserId: projectRequests.createdByUserId,
-        title: projectRequests.title,
-        relationshipId: requestExpertRelationships.id,
-        relationshipStatus: requestExpertRelationships.status,
-        proposalStatus: proposals.status,
-        submittedAt: proposals.submittedAt,
-      })
-      .from(requestExpertRelationships)
-      .innerJoin(
-        projectRequests,
-        and(
-          eq(projectRequests.id, requestExpertRelationships.projectRequestId),
-          isNull(projectRequests.deletedAt),
-          eq(projectRequests.status, 'proposal_submitted')
-        )
-      )
-      .leftJoin(
-        proposals,
-        and(
-          eq(proposals.relationshipId, requestExpertRelationships.id),
-          eq(proposals.isCurrent, true),
-          isNull(proposals.deletedAt)
-        )
-      )
-      .where(
-        and(
-          eq(requestExpertRelationships.status, 'proposal_submitted'),
-          isNull(requestExpertRelationships.deletedAt),
-          input.projectRequestId === undefined
-            ? undefined
-            : eq(projectRequests.id, input.projectRequestId),
-          input.projectRequestIds === undefined
-            ? undefined
-            : inArray(projectRequests.id, [...input.projectRequestIds])
-        )
-      )
-      .orderBy(asc(projectRequests.id), asc(proposals.submittedAt));
+    return reviewCandidatesQuery(input);
   },
 
   /** All live proposals for a relationship, oldest-submitted first (revision order). */

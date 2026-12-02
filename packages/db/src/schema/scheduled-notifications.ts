@@ -84,6 +84,11 @@ export const scheduledNotifications = pgTable(
      *   · NO PII BEYOND WHAT AN EVENT PAYLOAD ALREADY CARRIES. This row sits in Postgres
      *     for the life of the promise; the `email_address` recipient path's deliberate
      *     PII-in-payload exception must be re-justified per consumer before scheduling.
+     *   · NEVER STORE A THIRD-PARTY NAME OR CONTENT (message text, file names) — store the ids
+     *     and resolve them at send time. Titles are allowed:
+     *     `scheduledNotificationsRepository.scrubPayloadsForErasedRecipient` removes them (and
+     *     the other `ERASURE_SCRUBBED_PAYLOAD_KEYS`, top-level keys only) from rows addressed to
+     *     an erased user.
      */
     payload: jsonb('payload').$type<ScheduledNotificationPayload>().notNull(),
 
@@ -168,6 +173,24 @@ export const scheduledNotifications = pgTable(
 
     /** Ops/debug lookups by key across ALL statuses ("why hasn't this fired?"). */
     index('scheduled_notification_key_idx').on(t.dedupeKey),
+
+    /**
+     * Prefix reads (`dedupeKeyStartsWithAny`): `reminderWaitsRepository.listRows` and
+     * `countRecentSequenceSends`. `text_pattern_ops` is what lets a btree serve a prefix match
+     * whatever the database collation is.
+     */
+    index('scheduled_notification_key_prefix_idx')
+      .on(t.dedupeKey.op('text_pattern_ops'))
+      .where(sql`${t.deletedAt} IS NULL`),
+
+    /**
+     * Recipient reads and the erasure scrub (`payloadRecipientIs`). NOT partial: the scrub must
+     * reach soft-deleted rows too, and the reads that filter `deleted_at IS NULL` still use it.
+     * ⚠ The expression must match `PAYLOAD_RECIPIENT_USER_ID` in
+     * `repositories/scheduled-notification-predicates.ts` exactly, or the planner ignores it; the
+     * EXPLAIN test in that module's integration suite pins this.
+     */
+    index('scheduled_notification_recipient_idx').on(sql`(${t.payload}->>'recipientUserId')`),
 
     check('scheduled_notification_dedupe_key_nonempty', sql`length(btrim(${t.dedupeKey})) > 0`),
     check('scheduled_notification_attempts_nonneg', sql`${t.attempts} >= 0`),

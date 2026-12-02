@@ -214,6 +214,12 @@ export const requestExpertRelationships = pgTable(
     index('request_expert_relationship_status_idx')
       .on(t.projectRequestId, t.status)
       .where(sql`${t.deletedAt} IS NULL`),
+    // Status-led scans across all requests: `proposalsRepository.listReviewCandidates` and
+    // `requestExpertRelationshipsRepository.listInvitationReminderCandidates`. A leading
+    // `project_request_id` cannot serve a status-only filter.
+    index('request_expert_relationship_live_status_idx')
+      .on(t.status, t.projectRequestId)
+      .where(sql`${t.deletedAt} IS NULL`),
   ]
 );
 

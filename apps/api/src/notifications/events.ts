@@ -24,6 +24,7 @@ import type {
   ChangeOrderWithdrawnPayload,
   EngagementAutoAcceptedPayload,
   EngagementReviewReminderPayload,
+  StoredEngagementReviewReminderPayload,
   CompanyProvisionedPayload,
   PartyDomainAddedPayload,
   PartyDomainRemovedPayload,
@@ -239,6 +240,24 @@ export interface InvitationReminderPayload extends ReminderStepFields {
   projectRequestId: string; // → the email CTA
   title: string; // request title — email body
   companyName: string; // the client party the email names
+}
+
+/**
+ * What the invitation sequence stores on a scheduled row: no `companyName`, which is the client's
+ * company name (a personal workspace is named after its owner). The recheck merges it in from live
+ * state at fire time.
+ */
+export type StoredInvitationReminderPayload = Omit<InvitationReminderPayload, 'companyName'>;
+
+/**
+ * The payload each reminder sequence stores on its scheduled row, which is narrower than the
+ * published `EventPayloadMap` entry where a field names a party: the recheck merges those in at
+ * fire time.
+ */
+export interface StoredReminderPayloadMap {
+  'project.proposal_review_reminder': ProposalReviewReminderPayload;
+  'project.invitation_reminder': StoredInvitationReminderPayload;
+  'engagement.review_reminder': StoredEngagementReviewReminderPayload;
 }
 
 export interface ProjectProposalAcceptedPayload {

@@ -5,7 +5,7 @@ import {
   type ScheduledNotificationPayload,
 } from '@balo/db';
 import { createLogger } from '@balo/shared/logging';
-import type { EventPayloadMap, NotificationEvent } from '../events.js';
+import type { EventPayloadMap, NotificationEvent, StoredReminderPayloadMap } from '../events.js';
 
 const logger = createLogger('notification-scheduling');
 
@@ -95,6 +95,11 @@ function resolveScheduledFor(options: ScheduleOptions, now: Date): Date {
   }
   return new Date(now.getTime() + delayMs);
 }
+
+/** A reminder sequence's row payload, which leaves out the names the recheck merges in at fire time. */
+type StoredPayloadFor<E> = E extends keyof StoredReminderPayloadMap
+  ? StoredReminderPayloadMap[E]
+  : never;
 
 /**
  * Event payload interfaces carry no index signature, so TypeScript will not structurally
@@ -188,7 +193,7 @@ export type SchedulableNotificationEvent = Exclude<NotificationEvent, 'expert.re
  */
 export async function scheduleNotification<E extends SchedulableNotificationEvent>(
   event: E,
-  payload: EventPayloadMap[E],
+  payload: EventPayloadMap[E] | StoredPayloadFor<E>,
   options: ScheduleOptions,
   exec?: ScheduleExecutor
 ): Promise<ScheduleResult> {

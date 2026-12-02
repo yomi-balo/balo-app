@@ -1,6 +1,7 @@
 import { Worker, type Job } from 'bullmq';
 import { createLogger } from '@balo/shared/logging';
 import { createRedisConnection } from '../../lib/redis.js';
+import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
 import { notificationRules, type RuleContext } from './rules.js';
 import { resolveContext } from './resolver.js';
 import { dispatch } from './dispatcher.js';
@@ -56,8 +57,8 @@ function digestRecipientUserId(ctx: RuleContext): string | undefined {
  *
  * ⚠ BOTH `conversation.message_posted` AND `conversation.file_shared` ROUTE HERE, and both
  * land on the SAME dedupe key. That is what makes a message plus a file inside one 10-minute
- * window ONE email rather than two. The event name only decides which optional field SEEDS
- * the stored payload — the guard rebuilds both from live state at fire time.
+ * window ONE email rather than two. No message content is passed on: the guard rebuilds the
+ * preview and file name from live state at fire time.
  */
 async function scheduleConversationUnreadDigestFromContext(ctx: RuleContext): Promise<void> {
   const conversationId = payloadString(ctx.payload, 'conversationId');
@@ -80,10 +81,6 @@ async function scheduleConversationUnreadDigestFromContext(ctx: RuleContext): Pr
     return;
   }
 
-  const preview =
-    ctx.event === 'conversation.message_posted' ? payloadString(ctx.payload, 'preview') : undefined;
-  const fileName =
-    ctx.event === 'conversation.file_shared' ? payloadString(ctx.payload, 'fileName') : undefined;
   const projectRequestId = payloadString(ctx.payload, 'projectRequestId');
   const engagementId = payloadString(ctx.payload, 'engagementId');
 
@@ -94,9 +91,6 @@ async function scheduleConversationUnreadDigestFromContext(ctx: RuleContext): Pr
     recipientUserId,
     recipientRole,
     title: payloadString(ctx.payload, 'title') ?? 'your conversation',
-    senderName: payloadString(ctx.payload, 'senderName') ?? 'Someone',
-    ...(preview === undefined ? {} : { preview }),
-    ...(fileName === undefined ? {} : { fileName }),
     ...(projectRequestId === undefined ? {} : { projectRequestId }),
     ...(engagementId === undefined ? {} : { engagementId }),
   });
@@ -172,7 +166,8 @@ export async function processNotificationEvent(job: Job<NotificationEventJobData
   const context = await resolveContext(event, payload);
 
   // 3. Evaluate each rule and dispatch
-  for (const rule of rules) {
+  // Concurrency 1: rules dispatch in declaration order (in-app row before email, etc.).
+  await mapWithConcurrency(rules, 1, async (rule) => {
     try {
       await dispatch(rule, context);
     } catch (error) {
@@ -182,7 +177,7 @@ export async function processNotificationEvent(job: Job<NotificationEventJobData
       );
       // Individual rule failure doesn't fail the whole event
     }
-  }
+  });
 
   // 4. Deferred follow-up (BAL-424): schedule a SECOND, delayed event where one is warranted.
   //    Isolated in its own try/catch and swallowed — a scheduling hiccup must never fail the

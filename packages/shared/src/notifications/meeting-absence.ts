@@ -106,6 +106,10 @@ export interface MeetingClientAbsentPayload {
   /**
    * WHO IS WAITING, as a PARTY name — the expert's agency, or an independent expert's own
    * name. ⚠ `null` ⇒ the template renders party-neutral copy ("your expert"), never a guess.
+   *
+   * ⚠ SEEDED `null` at schedule time and RESOLVED by the recheck from the meeting's delivering
+   * owner, so no party name is stored. A non-null stored value exists only on rows scheduled
+   * before that change; the recheck keeps it as a fallback.
    */
   waitingPartyName: string | null;
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../client';
 import {
   proposals,
@@ -26,6 +26,7 @@ import {
   ProposalAcceptanceRequiresActorError,
   PROPOSAL_STATUS_TRANSITIONS,
   isAllowedProposalTransition,
+  reviewCandidatesQuery,
 } from './proposals';
 import { ProposalCoherenceError } from './proposal-coherence';
 import {
@@ -2982,5 +2983,17 @@ describe('proposalsRepository.listReviewCandidates', () => {
     });
 
     expect(rows).toEqual([]);
+  });
+
+  it('EXPLAIN — a status-only relationship filter rides request_expert_relationship_live_status_idx', async () => {
+    await proposalFactory();
+    await db.execute(sql`SET LOCAL enable_seqscan = off`);
+
+    const rows = await db.execute<Record<string, string>>(
+      sql`EXPLAIN SELECT id FROM request_expert_relationships WHERE status = 'proposal_submitted' AND deleted_at IS NULL`
+    );
+    const plan = Array.from(rows, (row) => row['QUERY PLAN']).join('\n');
+
+    expect(plan).toContain('request_expert_relationship_live_status_idx');
   });
 });
