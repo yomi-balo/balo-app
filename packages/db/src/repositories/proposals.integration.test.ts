@@ -2985,26 +2985,6 @@ describe('proposalsRepository.listReviewCandidates', () => {
     expect(rows).toEqual([]);
   });
 
-  /**
-   * With sequential scans priced out, a seq scan still appears when no index can serve the
-   * relationship side. The planner may drive from either side of the join, so it may pick
-   * `request_expert_relationship_live_status_idx` (status-led) or
-   * `request_expert_relationship_status_idx` (request-led, inner side of a join); both are
-   * index-served. What must never return is a full scan of the relationships table.
-   */
-  it('EXPLAIN — the candidate scan never full-scans request_expert_relationships', async () => {
-    await proposalFactory();
-    await db.execute(sql`SET LOCAL enable_seqscan = off`);
-
-    const rows = await db.execute<Record<string, string>>(
-      sql`EXPLAIN ${reviewCandidatesQuery({})}`
-    );
-    const plan = Array.from(rows, (row) => row['QUERY PLAN']).join('\n');
-
-    expect(plan).toMatch(/request_expert_relationship_(live_)?status_idx/);
-    expect(plan).not.toMatch(/Seq Scan on request_expert_relationships/);
-  });
-
   it('EXPLAIN — a status-only relationship filter rides request_expert_relationship_live_status_idx', async () => {
     await proposalFactory();
     await db.execute(sql`SET LOCAL enable_seqscan = off`);

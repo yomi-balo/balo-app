@@ -50,6 +50,7 @@ import { ALL_SOURCE_FILES, codeLines, readRaw } from './_source-scan.js';
  * producer stops storing it and the recheck supplies it at fire time.
  *
  * A source scan ties this to every producer: each non-test file that calls `scheduleNotification(`
+ * or `scheduledNotificationsRepository.schedule(`
  * is either built below or listed with the reason it needs no payload coverage here.
  */
 
@@ -288,13 +289,19 @@ const COVERED_PRODUCERS: Readonly<Record<string, string>> = {
 
 /** Producers deliberately not built above, each with the reason. */
 const UNCOVERED_PRODUCERS: Readonly<Record<string, string>> = {
+  'notifications/scheduling/schedule.ts':
+    'the `scheduleNotification` seam itself; it stores whatever payload the producers above pass',
   'notifications/scheduling/reschedule-proposal.ts':
     "BAL-679 — arms inside the caller's transaction; its stored `expertPartyLabel` and `caseTitle` are both on ERASURE_SCRUBBED_PAYLOAD_KEYS",
 };
 
-/** True when `source` has a non-comment line that calls `scheduleNotification(`. */
+/** The two ways to write a scheduled row: the seam, or the repository directly. */
+const SCHEDULING_CALLS = ['scheduleNotification(', 'scheduledNotificationsRepository.schedule('];
+
+/** True when `source` has a non-comment line that schedules a notification by either route. */
 function callsScheduleNotification(source: string): boolean {
-  return codeLines(source).includes('scheduleNotification(');
+  const code = codeLines(source);
+  return SCHEDULING_CALLS.some((call) => code.includes(call));
 }
 
 /** The files in `found` that appear in neither producer list. */
@@ -316,6 +323,9 @@ describe('every scheduled-notification producer is accounted for', () => {
     expect(callsScheduleNotification("await scheduleNotification('x', {}, {});")).toBe(true);
     expect(callsScheduleNotification(' * `scheduleNotification(` is documented here')).toBe(false);
     expect(callsScheduleNotification('export async function scheduleNotification<E>(')).toBe(false);
+    expect(
+      callsScheduleNotification('await scheduledNotificationsRepository.schedule({ payload });')
+    ).toBe(true);
   });
 
   it('flags a producer that is on neither list (positive control)', () => {
@@ -328,7 +338,7 @@ describe('every scheduled-notification producer is accounted for', () => {
     expect(unaccountedProducers(found, accounted)).toEqual([]);
   });
 
-  it('lists no file that no longer calls scheduleNotification', () => {
+  it('lists no file that no longer schedules a notification', () => {
     expect(accounted.filter((file) => !found.includes(file))).toEqual([]);
   });
 
