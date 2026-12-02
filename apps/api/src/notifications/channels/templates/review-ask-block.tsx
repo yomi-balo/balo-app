@@ -27,7 +27,8 @@ import { emailColors, PanelBleed } from './email-kit.js';
  *    clips, the worst available failure. So: one full-width row of five 20% cells
  *    with an `<a display:block>` filling each. It is five across and never wraps at
  *    ANY width. The row also bleeds out of the panel's side padding (`PanelBleed` in
- *    `email-kit.tsx`) so each target stays ≥44px wide at a 320px viewport.
+ *    `email-kit.tsx`) so each target stays ≥44px wide at a 320px viewport; see
+ *    `starCellStyle` for the one client case that cannot.
  * 4. ⚠⚠ THE LINK PREFILLS — IT NEVER WRITES. Every star is a plain
  *    `GET /review/{token}?r={n}` that LANDS on the review form with that score
  *    filled in. Gmail's link proxy, Microsoft Defender Safe Links detonation,
@@ -55,17 +56,6 @@ const STAR_GLYPH = '\u2605';
 /** The five discrete scores. Whole stars only — no halves, no fractional fill. */
 const STAR_VALUES = [1, 2, 3, 4, 5] as const;
 
-/**
- * The star row's inner gutter, in px, kept inside `PanelBleed`'s width. Narrowest star `<a>`
- * measured on the rendered review-nudge in headless Chromium:
- *   phone styles applied → 49.2px @320 · 57.2px @360 · 60.2px @375
- *   `<style>` stripped   → 46.0px @320 · 54.0px @360 · 57.0px @375
- * A 12px gutter drops the stripped case to 42.8px @320, under the ≥44px tap-target floor.
- * Clients that drop `calc()` and negative table margins (Outlook desktop, which is never
- * 320px wide) render the row at the panel's inner width: still five across, no wrap.
- */
-const STAR_ROW_GUTTER_PX = 4;
-
 export interface ReviewAskBlockProps {
   /** App origin — `${baseUrl}/review/{token}` is the landing route. */
   readonly baseUrl: string;
@@ -84,9 +74,20 @@ const promptStyle: CSSProperties = {
   lineHeight: '1.5',
 };
 
+/**
+ * Each cell is 20% of the `PanelBleed` strip with 2px side padding, and its `<a>` fills it.
+ * Narrowest star on the rendered review-nudge in headless Chromium, at 320 / 360 / 375px:
+ *   phone styles applied             → 54.8 · 62.8 · 65.8
+ *   `<style>` stripped               → 51.6 · 59.6 · 62.6
+ *   negative margins dropped (Gmail) → 46.0 · 54.0 · 57.0
+ *   both dropped                     → 35.6 · 43.6 · 46.6
+ * The last case keeps the 40px desktop padding and has no bleed, so it cannot clear the ≥44px
+ * tap-target floor at 320px; the row is still five across, centred, with no overflow. 4px of
+ * cell padding drops the Gmail case to 42.0px at 320px.
+ */
 const starCellStyle: CSSProperties = {
   width: '20%',
-  padding: '0 4px',
+  padding: '0 2px',
   textAlign: 'center',
   verticalAlign: 'top',
 };
@@ -142,8 +143,8 @@ export function ReviewAskBlock({
     <Section style={{ margin: '26px 0 4px' }}>
       <Text style={promptStyle}>{promptLine}</Text>
 
-      {/* Full-bleed star row — see constraint 3 and `STAR_ROW_GUTTER_PX`. */}
-      <PanelBleed gutterPx={STAR_ROW_GUTTER_PX}>
+      {/* Full-bleed star row — see constraint 3 and `starCellStyle`. */}
+      <PanelBleed>
         <Row style={{ width: '100%' }}>
           {STAR_VALUES.map((value) => (
             <Column key={value} style={starCellStyle}>

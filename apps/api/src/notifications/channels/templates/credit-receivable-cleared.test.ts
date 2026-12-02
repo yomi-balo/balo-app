@@ -41,7 +41,7 @@ function clean(html: string): string {
  */
 function visibleText(html: string): string {
   return clean(html)
-    .replace(/<style>[^<]*<\/style>/g, ' ')
+    .replaceAll(/<style>[^<]*<\/style>/g, ' ')
     .replace(/<[^<>]*>/g, ' ')
     .replace(/\s+/g, ' ');
 }

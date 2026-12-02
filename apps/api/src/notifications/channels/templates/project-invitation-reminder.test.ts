@@ -12,11 +12,17 @@ function clean(html: string): string {
   return html.replaceAll('<!-- -->', '').replaceAll('&amp;', '&').replaceAll('&#x27;', "'");
 }
 
-/** Visible prose only: one linear scan, no regex (S5852). */
+/** Visible prose only: drop the kit's `<style>` block, then one linear scan, no regex (S5852). */
 function visibleText(html: string): string {
+  const styleStart = html.indexOf('<style>');
+  const styleEnd = html.indexOf('</style>');
+  const body =
+    styleStart === -1 || styleEnd < styleStart
+      ? html
+      : html.slice(0, styleStart) + html.slice(styleEnd + '</style>'.length);
   let out = '';
   let depth = 0;
-  for (const character of html) {
+  for (const character of body) {
     if (character === '<') {
       depth += 1;
     } else if (character === '>' && depth > 0) {

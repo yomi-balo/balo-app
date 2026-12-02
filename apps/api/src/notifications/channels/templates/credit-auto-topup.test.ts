@@ -24,7 +24,7 @@ function clean(html: string): string {
  */
 function visibleText(html: string): string {
   return clean(html)
-    .replace(/<style>[^<]*<\/style>/g, ' ')
+    .replaceAll(/<style>[^<]*<\/style>/g, ' ')
     .replace(/<[^<>]*>/g, ' ')
     .replace(/\s+/g, ' ');
 }
@@ -63,8 +63,8 @@ describe('CreditAutoTopupExecutedEmail (BAL-379)', () => {
   });
 
   it('is gender-neutral (no gendered pronouns)', async () => {
-    const html = await render(CreditAutoTopupExecutedEmail(props()));
-    expect(html).not.toMatch(/\b(he|she|him|her|his|hers)\b/i);
+    const text = visibleText(await render(CreditAutoTopupExecutedEmail(props())));
+    expect(text).not.toMatch(/\b(he|she|him|her|his|hers)\b/i);
   });
 
   it('drops the expiry clause when expiryDate is empty (keeps the balance sentence)', async () => {

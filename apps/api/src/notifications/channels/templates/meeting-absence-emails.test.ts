@@ -50,8 +50,8 @@ const MONEY = [
 ];
 
 /**
- * The VISIBLE prose of a rendered email — tags, comments and inline `<style>` removed by a
- * single LINEAR SCAN.
+ * The VISIBLE prose of a rendered email: the kit's `<style>` block cut out by index, then tags
+ * and comments removed by a single LINEAR SCAN.
  *
  * ⚠ NOT A REGEX, DELIBERATELY. `/<[^>]*>/g` is a SonarCloud S5852 super-linear-backtracking
  * hotspot (`[^>]` still matches `<`, so overlapping start positions re-scan the same region);
@@ -60,9 +60,15 @@ const MONEY = [
  * so a raw-HTML check for `$` fails on every template ever written.
  */
 function visibleText(html: string): string {
+  const styleStart = html.indexOf('<style>');
+  const styleEnd = html.indexOf('</style>');
+  const body =
+    styleStart === -1 || styleEnd < styleStart
+      ? html
+      : html.slice(0, styleStart) + html.slice(styleEnd + '</style>'.length);
   let out = '';
   let depth = 0;
-  for (const character of html) {
+  for (const character of body) {
     if (character === '<') {
       depth += 1;
     } else if (character === '>' && depth > 0) {
