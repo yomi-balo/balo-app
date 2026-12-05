@@ -1,5 +1,6 @@
 import type {
   BeginRunInput,
+  CaptionValue,
   LandedRecord,
   LandingStore,
   Manifest,
@@ -26,6 +27,11 @@ function copyRun(run: StoredRun): RunRow {
     snapshotHash: run.snapshotHash,
     typeCounts: structuredClone(run.typeCounts),
   };
+}
+
+function compareIds(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
 }
 
 export function createMemoryStore(): MemoryStore {
@@ -77,6 +83,22 @@ export function createMemoryStore(): MemoryStore {
     },
     countRecords: async (runId: string, typeKey: string) =>
       records.get(`${runId}|${typeKey}`)?.size ?? 0,
+    getTypeEntry: async (runId: string, typeKey: string) => {
+      const entry = runs.get(runId)?.typeCounts[typeKey];
+      return entry === undefined ? undefined : structuredClone(entry);
+    },
+    readCaptionValues: async (runId: string, typeKey: string, caption: string) => {
+      const bucket = records.get(`${runId}|${typeKey}`);
+      const values: CaptionValue[] = [];
+      for (const row of bucket?.values() ?? []) {
+        const raw = row.payload[caption];
+        let value: string | null;
+        if (typeof raw === 'string') value = raw;
+        else value = raw === undefined || raw === null ? null : JSON.stringify(raw);
+        values.push({ bubbleId: row.bubbleId, value });
+      }
+      return values.sort((a, b) => compareIds(a.bubbleId, b.bubbleId));
+    },
     deleteRecords: async (runId: string, typeKey: string) => {
       records.delete(`${runId}|${typeKey}`);
     },

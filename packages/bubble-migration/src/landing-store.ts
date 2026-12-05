@@ -4,6 +4,7 @@ import postgres from 'postgres';
 import {
   ExtractError,
   type BeginRunInput,
+  type CaptionValue,
   type LandedRecord,
   type LandingStore,
   type Manifest,
@@ -108,6 +109,26 @@ export function openLandingStore(url: string): LandingStore {
         SELECT count(*)::int AS n FROM bubble_raw.records
         WHERE run_id = ${runId} AND bubble_type = ${typeKey}`;
       return row?.n ?? 0;
+    },
+
+    async getTypeEntry(runId: string, typeKey: string): Promise<TypeEntry | undefined> {
+      const [row] = await sql<{ entry: TypeEntry | null }[]>`
+        SELECT type_counts -> ${typeKey}::text AS entry
+        FROM bubble_raw.runs WHERE id = ${runId}`;
+      return row?.entry ?? undefined;
+    },
+
+    async readCaptionValues(
+      runId: string,
+      typeKey: string,
+      caption: string
+    ): Promise<CaptionValue[]> {
+      const rows = await sql<{ bubble_id: string; value: string | null }[]>`
+        SELECT bubble_id, payload ->> ${caption}::text AS value
+        FROM bubble_raw.records
+        WHERE run_id = ${runId} AND bubble_type = ${typeKey}
+        ORDER BY bubble_id`;
+      return rows.map((row) => ({ bubbleId: row.bubble_id, value: row.value }));
     },
 
     async deleteRecords(runId: string, typeKey: string): Promise<void> {
