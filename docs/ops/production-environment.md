@@ -117,7 +117,9 @@ What D2 changes, and what moves to `https://balo.expert` at BAL-80:
 | `CORS_ORIGIN`         | API  | `https://app.balo.expert` (`apps/api/src/app.ts`).                                                                                                                                                                                                                                        |
 | `APIROC_REDIRECT_URI` | API  | `https://app.balo.expert/auth/apiroc/callback`. `next.config.js` proxies that path to the API through the `API_URL` rewrite. Allowlist that URI in Apiroc. The rule is "same host as `APP_URL`", so it may stay on the web origin when `APP_URL` becomes `https://balo.expert` at BAL-80. |
 
-The hostname itself is added to Vercel and DNS in Phase 2 Step 8.
+The hostname itself is added to Vercel and DNS in Phase 2 Step 8. One setting outside the
+variables moves at BAL-80 too: the `balo-files-prod` CORS rule (Phase 1 Step 3) allows only
+`https://app.balo.expert`, so add `https://balo.expert` to it before `APP_URL` changes.
 
 > **Decided — Yomi: D3, Ybug feedback widget for real clients.**
 > Off at launch: leave `NEXT_PUBLIC_YBUG_ID` unset on the Vercel Production scope. Previews keep it.
@@ -221,7 +223,7 @@ Notes before the table:
 | `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_KEY_PRIVATE`                                                                       | Same pair as the API.                                                                                                                              | Y           | P2    |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`                                         | Same bucket and token as the API (`apps/web/src/lib/storage/r2.ts`). Not in `apps/web/.env.example`.                                               | Y           | P2    |
 | `R2_PUBLIC_URL`                                                                                                       | Leave unset: `apps/web/src/lib/storage/r2.ts` exports it but nothing consumes it, and r2.dev access is off.                                        | N           | P2    |
-| `NEXT_PUBLIC_CDN_URL`                                                                                                 | Custom CDN domain bound to `balo-files-prod` (Phase 1 Step 3), never an r2.dev URL (`apps/web/src/lib/storage/avatar-url.ts`). Not in the example. | Y           | P2    |
+| `NEXT_PUBLIC_CDN_URL`                                                                                                 | `https://cdn.balo.expert` on `balo-files-prod` (Phase 1 Step 3), not an r2.dev URL (`apps/web/src/lib/storage/avatar-url.ts`). Not in the example. | Y           | P2    |
 | `PAYOUT_ENCRYPTION_KEY`                                                                                               | Same value as the API. Web encrypts, API decrypts. Not in the example.                                                                             | Y           | P2    |
 | `E2E_TEST_SECRET`                                                                                                     | **Must be unset.** The test-login route returns 404 only when it is unset (`apps/web/src/app/api/auth/test-login/route.ts`).                       | N           | P2    |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_R2_PUBLIC_URL` | In the example but read by no code. Leave unset.                                                                                                   | N           | P2    |
@@ -316,26 +318,48 @@ private file, so:
 
 1. Create a bucket named `balo-files-prod` and an API token scoped to that bucket only.
 2. Leave r2.dev public access **off**.
-3. Bind a custom CDN domain to the bucket. This is `NEXT_PUBLIC_CDN_URL`.
-4. Add a Cloudflare WAF custom rule on that hostname that **blocks** every request unless its path
-   starts with `/cdn-cgi/image/<params>/avatars/` or with `/avatars/`. The expression shape is
-   "hostname equals the CDN host, and the URI path matches neither
-   `^/cdn-cgi/image/[^/]+/avatars/` nor `^/avatars/`". The `/avatars/` arm is there because
-   Cloudflare runs rules again on the resizer's own fetch of the source image, which asks for
-   `/avatars/<key>` (that fetch carries `image-resizing` in its `Via` header); without it the rule
-   would block every transformation. Letting `/avatars/` through directly is harmless: avatars are
-   public. Confirm the exact syntax in the dashboard; neither it nor the resizer behaviour is
-   verified here.
-5. Add a bucket CORS rule allowing `PUT` from `https://app.balo.expert` only (D2), with
+3. Add the WAF rule first, so the bucket is never public without it. On the `balo.expert` zone
+   (Security rules, Custom rules), create a rule with action **Block** and this expression:
+
+   ```text
+   (http.host eq "cdn.balo.expert" and not starts_with(http.request.uri.path, "/avatars/") and not http.request.uri.path strict wildcard "/cdn-cgi/image/*/avatars/*")
+   ```
+
+   It lets through `/avatars/<key>` and `/cdn-cgi/image/<params>/avatars/<key>` and blocks
+   everything else on that hostname. The zone is on the Free plan, which has no regex (`matches`)
+   operator, so this is the wildcard form. The `/avatars/` arm keeps the resizer's own fetch of the
+   source image working if Cloudflare evaluates rules on it (not verified), and letting avatars
+   through directly is harmless: they are public. The wildcard is looser than a regex, because `*`
+   also matches `/`. No private key contains `/avatars/` today: keys are built from ids and a
+   random UUID (the `generate*Key` functions in `apps/web/src/lib/storage/`). The rule cannot reach
+   the Bubble site: `balo.expert` and `www` are DNS-only records.
+
+4. Bind `cdn.balo.expert` to the bucket as a custom domain, with minimum TLS 1.2. This is
+   `NEXT_PUBLIC_CDN_URL` (`https://cdn.balo.expert`).
+5. Add `cdn.balo.expert` to the zone's image transformation sources (Images & Stream,
+   Transformations, `balo.expert`, Sources, Specified origins). Subdomains are not included
+   automatically. Without it, every `/cdn-cgi/image/` request on the host fails with
+   `ERROR 9401: Transformation origin is not in allowed origins list`. It is set to all paths
+   (Yomi, 2026-12-06); restricting it to `/avatars` would add a second fence behind the WAF rule.
+6. Add a bucket CORS rule allowing `PUT` from `https://app.balo.expert` only (D2), with
    `Content-Type` in the allowed headers: every presigned upload sets it
    (`apps/web/src/components/balo/document-uploader/upload-file.ts`,
-   `apps/web/src/app/(dashboard)/expert/settings/_components/photo-upload.tsx`).
+   `apps/web/src/app/(dashboard)/expert/settings/_components/photo-upload.tsx`). At BAL-80, add
+   `https://balo.expert` to the allowed origins before `APP_URL` moves, or every upload fails.
 
 Verify:
 
 - `balo-files` (the dev bucket) is untouched, and the new token cannot list it.
-- A non-avatar key (for example a `proposals/` key) requested through the CDN host returns 403.
-- An avatar renders through the CDN host.
+- A non-avatar key requested through the CDN host is blocked (403), both directly
+  (`/proposals/<key>`) and through the resizer (`/cdn-cgi/image/<params>/proposals/<key>`).
+- An avatar renders through the CDN host at `/cdn-cgi/image/<params>/avatars/<key>`.
+
+**Status, 2026-12-06:** steps 2 to 6 are done, and the two CDN checks passed. Still open: the API
+token in step 1 and the first check. The avatar check left an empty `avatars/` folder marker in the
+bucket.
+
+The zone's Free plan includes 5,000 unique image transformations a month, shared by dev and
+production. Watch it as avatars grow.
 
 The dev bucket likely has the same exposure today. That is out of scope here and flagged in the PR.
 The long-term fix is a separate public avatar bucket, which is a code change and not this ticket.
