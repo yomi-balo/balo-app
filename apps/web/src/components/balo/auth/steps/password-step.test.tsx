@@ -140,3 +140,10 @@ describe('PasswordStep — a rejected sign-in action', () => {
     expect(screen.getByRole('button', { name: /sign in/i })).toBeEnabled();
   });
 });
+
+describe('PasswordStep — legal consent', () => {
+  it('does not show the Terms & Conditions consent line', () => {
+    render(<PasswordStep {...makeProps()} />);
+    expect(screen.queryByRole('link', { name: /Terms & Conditions/ })).not.toBeInTheDocument();
+  });
+});

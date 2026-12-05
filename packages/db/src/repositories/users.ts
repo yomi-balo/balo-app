@@ -657,9 +657,16 @@ export const usersRepository = {
    * Create user with personal workspace (standard signup flow).
    * This is a TRANSACTION - all or nothing.
    *
-   * Used by:
-   * - apps/web: OAuth callback (BAL-43)
-   * - apps/api: Future invite acceptance webhooks
+   * When `data.acceptedUserTermsVersion` is a non-empty string, the same transaction records a
+   * `user.terms_accepted` audit row (actor and entity are the new user; metadata names the
+   * document and version). Without a version the column stays NULL and no audit row is written.
+   *
+   * Used by (apps/web):
+   * - `app/api/auth/callback/route.ts` (OAuth callback), with the User T&Cs version
+   * - `lib/auth/actions/sign-in.ts`, with the User T&Cs version
+   * - `lib/auth/actions/sign-up.ts`, with the User T&Cs version
+   * - `lib/auth/actions/verify-email.ts`, with the User T&Cs version
+   * - `app/api/auth/test-login/route.ts`, with no version
    */
   createWithWorkspace: async (
     data: NewUser
@@ -698,6 +705,21 @@ export const usersRepository = {
         })
         .returning();
       if (membership === undefined) throw new Error('company_members insert returned no row');
+
+      // 4. Record the accepted User T&Cs version
+      const version = data.acceptedUserTermsVersion;
+      if (typeof version === 'string' && version !== '') {
+        await auditEventsRepository.record(
+          {
+            actorUserId: user.id,
+            action: 'user.terms_accepted',
+            entityType: 'user',
+            entityId: user.id,
+            metadata: { document: 'user-terms', version },
+          },
+          tx
+        );
+      }
 
       // BAL-369 / ADR-1038: signup no longer claims a corporate domain. The domain
       // claim + org promotion now happen at the onboarding Intent step

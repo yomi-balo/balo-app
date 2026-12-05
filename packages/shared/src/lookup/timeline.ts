@@ -241,6 +241,8 @@ export const AUDIT_ACTION_SENTENCES: Record<
   (m: Record<string, unknown>, ctx: AuditSentenceContext) => string
 > = {
   'user.workos_relinked': () => 'Sign-in identity re-linked',
+  'user.terms_accepted': (m) =>
+    `Accepted the Terms & Conditions (version ${readString(m, 'version')})`,
 
   'impersonation.started': (m) =>
     `Impersonation started — "${truncate(readString(m, 'reason', ''), 140)}"`,

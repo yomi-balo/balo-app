@@ -7,6 +7,7 @@ import { unifiedSignUpSchema, type UnifiedSignUpFormData } from '@/components/ba
 import { getWorkOS, clientId } from '@/lib/auth/config';
 import { type AuthResult, mapWorkOSError } from '@/lib/auth/errors';
 import { log, errorMessage } from '@/lib/logging';
+import { USER_TERMS_VERSION } from '@/lib/legal/user-terms';
 
 interface SignUpResult {
   pendingAuthToken?: string;
@@ -92,6 +93,7 @@ export async function signUpAction(
       lastName: null,
       emailVerified: workosUser.emailVerified ?? false,
       activeMode: 'client',
+      acceptedUserTermsVersion: USER_TERMS_VERSION,
     });
 
     const session = await getSession();

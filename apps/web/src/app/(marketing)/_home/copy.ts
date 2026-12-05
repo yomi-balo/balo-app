@@ -1,4 +1,5 @@
 import type { MarketingHomeHeroMode } from '@/lib/analytics';
+import { LEGAL_DOCUMENT_META } from '@/lib/legal/legal-catalog';
 import type { MarketingIconKey } from './icons';
 
 /**
@@ -350,8 +351,8 @@ export interface MarketingFooterColumn {
  *   Company: About, Careers, Contact, Trust & security
  *   Resources: Blog, Status
  *   Experts: How vetting works, Payouts
- *   Legal: Privacy, Terms, Cookies (the bottom-bar `<nav aria-label="Legal">` is omitted
- *     entirely until these routes exist, rather than linking to them nowhere).
+ *   Legal: Cookies (the cookie policy is not yet published; Privacy and Terms ship in
+ *     `LEGAL_FOOTER_LINKS` below).
  */
 export const FOOTER_COLUMNS: readonly MarketingFooterColumn[] = [
   {
@@ -386,3 +387,10 @@ export const FOOTER_COLUMNS: readonly MarketingFooterColumn[] = [
 export function liveCountLabel(gated: boolean): string {
   return gated ? 'experts available now' : `vetted ${VERTICAL.name} experts`;
 }
+
+/** The bottom-bar `<nav aria-label="Legal">` links. */
+export const LEGAL_FOOTER_LINKS: readonly MarketingFooterLink[] = [
+  { label: 'Privacy', href: LEGAL_DOCUMENT_META['privacy-policy'].pagePath },
+  { label: 'Terms', href: LEGAL_DOCUMENT_META['website-terms'].pagePath },
+  { label: 'Client terms', href: LEGAL_DOCUMENT_META['user-terms'].pagePath },
+];

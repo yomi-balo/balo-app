@@ -2189,11 +2189,13 @@
 }
 .mk-footer-bottom nav {
   display: flex;
-  gap: 18px;
+  flex-wrap: wrap;
+  gap: 0 18px;
 }
 .mk-footer-bottom nav a {
   text-decoration: none;
-  color: var(--subtle-foreground);
+  color: var(--muted-foreground);
+  padding: 10px 0;
 }
 .mk-footer-bottom nav a:hover {
   color: var(--foreground);

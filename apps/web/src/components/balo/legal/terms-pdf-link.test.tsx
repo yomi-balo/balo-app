@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@/test/utils';
-import { track, PROJECT_EVENTS } from '@/lib/analytics';
+import { track, LEGAL_EVENTS, PROJECT_EVENTS } from '@/lib/analytics';
 import { TermsPdfLink } from './terms-pdf-link';
 
 const HREF = '/legal/balo-projects-msa-2025-07-23.pdf';
@@ -43,6 +43,28 @@ describe('TermsPdfLink', () => {
     expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_TERMS_PDF_DOWNLOADED, {
       version: '2025-07-23',
       surface: 'delivery',
+    });
+  });
+
+  it('tracks the legal event, not the project one, when given a document', () => {
+    vi.mocked(track).mockClear();
+    render(
+      <TermsPdfLink
+        href="/legal/balo-user-terms-2025-07-23.pdf"
+        version="2025-07-23"
+        document="user-terms"
+        mode="download"
+      >
+        PDF
+      </TermsPdfLink>
+    );
+    const link = screen.getByRole('link');
+    expect(link).toHaveAttribute('download', 'balo-user-terms-2025-07-23.pdf');
+    fireEvent.click(link);
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith(LEGAL_EVENTS.LEGAL_PDF_DOWNLOADED, {
+      document: 'user-terms',
+      version: '2025-07-23',
     });
   });
 });

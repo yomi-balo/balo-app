@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@/test/utils';
+import { render, screen, within } from '@/test/utils';
 import { axe } from '@/test/axe';
 import { resolveRouteDir } from '@/invariants/_source-scan';
 import type { MarketingHomeData } from '@/lib/marketing/load-home-data';
@@ -92,6 +92,22 @@ describe('(marketing)/ — assembled route landmarks (AC-9)', () => {
     // <MarketingFooter/> is the only contentinfo landmark. Two would be an axe violation
     // (landmark-no-duplicate-contentinfo) and a real screen-reader defect.
     expect(screen.getAllByRole('contentinfo')).toHaveLength(1);
+  });
+
+  it('renders the Legal nav with the three document links, signed out and signed in', async () => {
+    const expected = [
+      ['Privacy', '/privacy'],
+      ['Terms', '/terms'],
+      ['Client terms', '/terms-client'],
+    ];
+    for (const user of [null, { id: 'u1' }]) {
+      mockGetCurrentUser.mockResolvedValue(user);
+      const { unmount } = await renderAssembledRoute();
+      const nav = screen.getByRole('navigation', { name: 'Legal' });
+      const links = within(nav).getAllByRole('link');
+      expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual(expected);
+      unmount();
+    }
   });
 
   it('the <main> is the .mk-page rhythm root', async () => {

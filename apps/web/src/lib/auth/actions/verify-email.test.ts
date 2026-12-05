@@ -268,6 +268,7 @@ describe('verifyEmailAction', () => {
         lastName: null,
         emailVerified: true,
         activeMode: 'client',
+        acceptedUserTermsVersion: '2025-07-23',
       });
     });
 
