@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { USAGE, UUID_PATTERN } from './cli-usage';
 import { fetchMeta } from './client';
 import { ExtractError, safeErrorText, type LandingStore } from './contract';
 import { createDataClient } from './data-client';
@@ -6,9 +8,14 @@ import { checkDrift, formatDriftReport, hasDrift, type TypeDrift } from './drift
 import { runExtraction } from './extract';
 import { assertLandingTarget } from './landing-guard';
 import { openLandingStore } from './landing-store';
+import { runStripeBalanceReport, writeReportFilesUnder } from './stripe-balance-command';
 import { readMetaFile, readSnapshot, snapshotHash, writeSnapshot, type BubbleMeta } from './meta';
 
-type EnvName = 'BUBBLE_API_TOKEN' | 'MIGRATION_LANDING_DATABASE_URL' | 'DATABASE_URL';
+export type EnvName =
+  | 'BUBBLE_API_TOKEN'
+  | 'MIGRATION_LANDING_DATABASE_URL'
+  | 'DATABASE_URL'
+  | 'STRIPE_MIGRATION_READ_KEY';
 
 export interface CommandDeps {
   fetchMeta(): Promise<BubbleMeta>;
@@ -24,12 +31,15 @@ export interface CommandDeps {
   now(): Date;
   newRunId(): string;
   snapshotHash(): Promise<string>;
+  /** Writes the files into a new directory named `dirName` under the package's gitignored out/ and returns its absolute path. */
+  writeReportFiles(
+    dirName: string,
+    files: readonly { name: string; content: string }[]
+  ): Promise<string>;
 }
 
-const USAGE = 'Usage: cli <snapshot | check-drift [--live=<path>] | extract [--run=<uuid>]>\n';
 const LIVE_FLAG = '--live=';
 const RUN_FLAG = '--run=';
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function runSnapshot(deps: CommandDeps): Promise<number> {
   const meta = await deps.fetchMeta();
@@ -147,6 +157,7 @@ export async function runCommand(argv: readonly string[], deps: CommandDeps): Pr
     if (command === 'snapshot') return await runSnapshot(deps);
     if (command === 'check-drift') return await runCheckDrift(args, deps);
     if (command === 'extract') return await runExtract(args, deps);
+    if (command === 'stripe-balance-report') return await runStripeBalanceReport(args, deps);
     deps.err(USAGE);
     return 2;
   } catch (error) {
@@ -154,6 +165,8 @@ export async function runCommand(argv: readonly string[], deps: CommandDeps): Pr
     return 1;
   }
 }
+
+const OUT_DIR = fileURLToPath(new URL('../out/', import.meta.url));
 
 export function defaultDeps(): CommandDeps {
   return {
@@ -174,5 +187,6 @@ export function defaultDeps(): CommandDeps {
     now: () => new Date(),
     newRunId: () => randomUUID(),
     snapshotHash: () => snapshotHash(),
+    writeReportFiles: (dirName, files) => writeReportFilesUnder(OUT_DIR, dirName, files),
   };
 }
