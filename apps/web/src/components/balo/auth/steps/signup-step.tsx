@@ -9,6 +9,7 @@ import { Form, FormField, FormItem, FormControl, FormMessage } from '@/component
 import { InputFloating } from '@/components/enhanced/input-floating';
 import { InputPassword } from '@/components/enhanced/input-password';
 import { ShimmerButton } from '@/components/magicui/shimmer-button';
+import { LegalConsentLine } from '../legal-consent-line';
 import { AuthHeader } from '../auth-header';
 import { SocialAuthButtons } from '../social-auth-buttons';
 import { AuthDivider } from '../auth-divider';
@@ -163,6 +164,8 @@ export function SignupStep({
           </ShimmerButton>
         </form>
       </Form>
+
+      <LegalConsentLine />
 
       <p className="text-muted-foreground text-center text-sm">
         Already have an account?{' '}

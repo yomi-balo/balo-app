@@ -48,6 +48,14 @@ describe('isPublicRoute', () => {
     expect(isPublicRoute('/legal/balo-projects-msa-2025-07-23.pdf')).toBe(true);
     expect(isPublicRoute('/legal/other')).toBe(false);
     expect(isPublicRoute('/legal/')).toBe(false);
+    // BAL-681 — the Privacy Policy, Website T&Cs and User T&Cs pages and their frozen PDFs.
+    expect(isPublicRoute('/privacy')).toBe(true);
+    expect(isPublicRoute('/terms')).toBe(true);
+    expect(isPublicRoute('/terms-client')).toBe(true);
+    expect(isPublicRoute('/legal/balo-website-terms-2025-01-24.pdf')).toBe(true);
+    expect(isPublicRoute('/legal/balo-user-terms-2025-07-23.pdf')).toBe(true);
+    expect(isPublicRoute('/legal/balo-privacy-policy-2026-12-06.pdf')).toBe(true);
+    expect(isPublicRoute('/privacy/x')).toBe(false);
   });
 
   it('rejects protected routes', () => {

@@ -56,6 +56,12 @@ describe('(marketing-anon)/anon — renders the signed-out hero', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
+  it('renders the Legal nav', async () => {
+    const ui = await AnonMarketingHomePage();
+    render(ui);
+    expect(screen.getByRole('navigation', { name: 'Legal' })).toBeInTheDocument();
+  });
+
   it('mounts the hero search island (no session, no isLoggedIn prop to resolve)', async () => {
     const ui = await AnonMarketingHomePage();
     render(ui);

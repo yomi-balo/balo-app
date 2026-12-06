@@ -107,4 +107,16 @@ describe('SignupStep', () => {
     expect(props.onSuccess).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /create account/i })).toBeEnabled();
   });
+
+  it('shows the legal consent line', () => {
+    render(<SignupStep {...makeProps()} />);
+    expect(screen.getByRole('link', { name: /Terms & Conditions/ })).toHaveAttribute(
+      'href',
+      '/terms-client'
+    );
+    expect(screen.getByRole('link', { name: /Privacy Policy/ })).toHaveAttribute(
+      'href',
+      '/privacy'
+    );
+  });
 });

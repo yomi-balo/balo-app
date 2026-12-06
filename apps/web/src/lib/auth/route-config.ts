@@ -14,6 +14,11 @@ export const PUBLIC_PATHS = new Set([
   '/experts',
   // The public Projects MSA page. Exact path only: other `/legal/*` paths stay protected.
   '/legal/project-terms',
+  // BAL-681 — the public Privacy Policy, Website T&Cs and User T&Cs pages. Exact paths only:
+  // `/privacy/x` stays protected.
+  '/privacy',
+  '/terms',
+  '/terms-client',
   '/help',
   '/about',
   '/pricing',
@@ -74,6 +79,11 @@ export const PUBLIC_PREFIXES: readonly string[] = [
   // The frozen Projects MSA PDFs (`public/legal/balo-projects-msa-<version>.pdf`). A PDF link opened
   // signed out must not bounce to /login. The page itself is the exact path `/legal/project-terms`.
   '/legal/balo-projects-msa-',
+  // BAL-681 — the frozen PDFs of the Website T&Cs, User T&Cs and Privacy Policy
+  // (`public/legal/balo-<document>-<version>.pdf`), reachable signed out like the MSA's.
+  '/legal/balo-website-terms-',
+  '/legal/balo-user-terms-',
+  '/legal/balo-privacy-policy-',
   // BAL-386 — public, no-auth, email-bound magic-link proposal view.
   '/shared/proposals/',
   // The calendar invite email's "Add to calendar" page — reached from an email by members and

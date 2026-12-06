@@ -58,6 +58,7 @@ import type { RequestDocumentServerEventMap } from './events/request-documents';
 import type { NavEventMap } from './events/nav';
 import type { MarketingEventMap } from './events/marketing';
 import type { MarketingHomeEventMap } from './events/marketing-home';
+import type { LegalEventMap } from './events/legal';
 import type { SettingsEventMap } from './events/settings';
 import type { CommandPaletteEventMap } from './events/command-palette';
 import type { HelpEventMap } from './events/help';
@@ -118,6 +119,8 @@ export type AllEvents = AuthEventMap &
   // BAL-493 — the marketing HOME PAGE's CLIENT family. `useMarketingHomeTracking` (apps/web) is
   // the ONE dispatch point; no island calls `track()` directly.
   MarketingHomeEventMap &
+  // BAL-681 — the legal documents' CLIENT family: PDF downloads and the sign-in consent line.
+  LegalEventMap &
   // BAL-503 — the client Settings surface's CLIENT family. `SettingsSectionNav` (apps/web)
   // is the ONE dispatch point. Deliberately separate from `NavEventMap`.
   SettingsEventMap &

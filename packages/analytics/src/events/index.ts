@@ -465,6 +465,8 @@ export {
   type MarketingHomeProjectSeedTarget,
   type MarketingHomeProjectCtaSource,
 } from './marketing-home';
+// BAL-681 — the legal documents' CLIENT event family.
+export { LEGAL_EVENTS, type LegalEventMap, type LegalAnalyticsDocument } from './legal';
 // BAL-503 — the client Settings surface's CLIENT event family + canonical section tuple.
 // Deliberately separate from `NAV_EVENTS` (see `./settings.ts`'s header comment).
 export {

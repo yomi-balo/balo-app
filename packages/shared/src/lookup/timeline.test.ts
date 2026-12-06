@@ -239,6 +239,11 @@ describe('describeAuditEvent — mapped actions', () => {
   const cases: { action: string; metadata: Record<string, unknown>; expected: string }[] = [
     { action: 'user.workos_relinked', metadata: {}, expected: 'Sign-in identity re-linked' },
     {
+      action: 'user.terms_accepted',
+      metadata: { document: 'user-terms', version: '2025-07-23' },
+      expected: 'Accepted the Terms & Conditions (version 2025-07-23)',
+    },
+    {
       action: 'impersonation.started',
       metadata: { reason: 'Investigating a billing dispute' },
       expected: 'Impersonation started — "Investigating a billing dispute"',

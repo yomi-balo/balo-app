@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Form, FormField, FormItem, FormControl, FormMessage } from '@/components/ui/form';
 import { InputFloating } from '@/components/enhanced/input-floating';
 import { ShimmerButton } from '@/components/magicui/shimmer-button';
+import { LegalConsentLine } from '../legal-consent-line';
 import { AuthHeader } from '../auth-header';
 import { AuthDivider } from '../auth-divider';
 import { SocialAuthButtons } from '../social-auth-buttons';
@@ -75,6 +76,7 @@ export function EmailStep({
           </ShimmerButton>
         </form>
       </Form>
+      <LegalConsentLine />
       <p className="text-muted-foreground text-center text-sm">
         Don&apos;t have an account?{' '}
         <button
