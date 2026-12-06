@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "accepted_user_terms_version" text;
