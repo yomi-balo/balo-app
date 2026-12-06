@@ -182,7 +182,27 @@ export const PRIVACY_POLICY_DOCUMENT: LegalDocumentContent = {
       title: 'What information do we receive from Google and Microsoft?',
       clauses: [
         {
-          text: 'You can choose to sign in to the Website with a Google or Microsoft account. If you do, we receive from that provider your name, your email address, whether that email address has been verified, and your profile picture. We use this information only to create your Balo account, to sign you in and to show your name and picture on the Website.',
+          text: 'You can choose to sign in to the Website with a Google or Microsoft account. If you do, we receive from that provider your name, your email address, whether that email address has been verified, and your profile picture. We use this information to:',
+          children: [
+            {
+              text: 'create your Balo account and sign you in;',
+            },
+            {
+              text: 'show your name and picture on the Website;',
+            },
+            {
+              text: 'send you emails about your account, starting with a welcome email;',
+            },
+            {
+              text: 'if your email address is verified, check whether your organisation already uses Balo, by the domain of your email address, so that we can offer to add you to its workspace;',
+            },
+            {
+              text: 'if your email address is verified, link your new account to sessions you were invited to as a guest using the same email address; and',
+            },
+            {
+              text: 'link our record of how you use the Website to your account, as described in clause 10.3.',
+            },
+          ],
         },
         {
           text: 'A Service Provider can choose to connect a Google or Microsoft calendar to the Website. If you do, we:',

@@ -8,7 +8,7 @@ describe('Privacy Policy content', () => {
       sections: 19,
       preamble: 0,
       afters: 1,
-      clausesByDepth: { 2: 68, 3: 67, 4: 0, 5: 0 },
+      clausesByDepth: { 2: 68, 3: 73, 4: 0, 5: 0 },
     });
   });
 });

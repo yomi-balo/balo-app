@@ -77,7 +77,13 @@ after this Policy has been brought to your attention, you acknowledge and consen
 
 ## 5. What information do we receive from Google and Microsoft?
 
-5.1 You can choose to sign in to the Website with a Google or Microsoft account. If you do, we receive from that provider your name, your email address, whether that email address has been verified, and your profile picture. We use this information only to create your Balo account, to sign you in and to show your name and picture on the Website.
+5.1 You can choose to sign in to the Website with a Google or Microsoft account. If you do, we receive from that provider your name, your email address, whether that email address has been verified, and your profile picture. We use this information to:
+- 5.1.1 create your Balo account and sign you in;
+- 5.1.2 show your name and picture on the Website;
+- 5.1.3 send you emails about your account, starting with a welcome email;
+- 5.1.4 if your email address is verified, check whether your organisation already uses Balo, by the domain of your email address, so that we can offer to add you to its workspace;
+- 5.1.5 if your email address is verified, link your new account to sessions you were invited to as a guest using the same email address; and
+- 5.1.6 link our record of how you use the Website to your account, as described in clause 10.3.
 
 5.2 A Service Provider can choose to connect a Google or Microsoft calendar to the Website. If you do, we:
 - 5.2.1 read the list of your calendars and the times at which you are busy, so that we can show Users when you are available and avoid double bookings. We do not store the titles, descriptions or attendees of events that were not created through the Website;
