@@ -1,3 +1,5 @@
+import 'server-only';
+
 /**
  * The Balo Website Terms & Conditions, ported word for word from the published Google Doc
  * "(Published) Website T&Cs" (reference copy: `docs/legal/balo-website-terms.md`).

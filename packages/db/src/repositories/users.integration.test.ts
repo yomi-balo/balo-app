@@ -417,12 +417,13 @@ describe('usersRepository.createWithWorkspace accepted User T&Cs version (BAL-68
     await expect(termsAuditsFor(user.id)).resolves.toHaveLength(0);
   });
 
-  it('records no audit row when the version is an empty string', async () => {
+  it('stores NULL and records no audit row when the version is an empty string', async () => {
     const { user } = await usersRepository.createWithWorkspace({
       ...signupInput(randomUUID().slice(0, 8)),
       acceptedUserTermsVersion: '',
     });
 
+    expect(user.acceptedUserTermsVersion).toBeNull();
     await expect(termsAuditsFor(user.id)).resolves.toHaveLength(0);
   });
 

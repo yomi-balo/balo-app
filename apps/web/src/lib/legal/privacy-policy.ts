@@ -1,3 +1,5 @@
+import 'server-only';
+
 /**
  * The Balo Privacy Policy, version 2 (BAL-681): new wording written for Balo 2.0, not a copy of
  * the January 2025 policy. It is shown at balo.expert/privacy.

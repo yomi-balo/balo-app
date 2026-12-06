@@ -1,3 +1,5 @@
+import 'server-only';
+
 /**
  * The Balo User (aka Clients) Terms & Conditions, ported word for word from the published Google
  * Doc "(Published) User T&Cs".

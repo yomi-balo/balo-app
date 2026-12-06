@@ -1,3 +1,4 @@
+import 'server-only';
 import { LEGAL_DOCUMENT_META, type LegalDocument, type LegalDocumentKey } from './legal-catalog';
 import { PRIVACY_POLICY_DOCUMENT } from './privacy-policy';
 import {

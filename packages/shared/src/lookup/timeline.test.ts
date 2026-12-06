@@ -241,7 +241,17 @@ describe('describeAuditEvent — mapped actions', () => {
     {
       action: 'user.terms_accepted',
       metadata: { document: 'user-terms', version: '2025-07-23' },
-      expected: 'Accepted the Terms & Conditions (version 2025-07-23)',
+      expected: 'Accepted the User Terms & Conditions (version 2025-07-23)',
+    },
+    {
+      action: 'user.terms_accepted',
+      metadata: { document: 'privacy-policy', version: '2026-12-06' },
+      expected: 'Accepted the Privacy Policy (version 2026-12-06)',
+    },
+    {
+      action: 'user.terms_accepted',
+      metadata: { document: 'something-else', version: '2027-01-01' },
+      expected: 'Accepted a legal document (version 2027-01-01)',
     },
     {
       action: 'impersonation.started',
