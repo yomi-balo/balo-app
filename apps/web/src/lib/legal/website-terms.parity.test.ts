@@ -1,4 +1,5 @@
-import { expectReferenceParity } from '@/test/legal-suites';
+import { describe, it } from 'vitest';
+import { assertReferenceParity } from '@/test/legal-suites';
 import { WEBSITE_TERMS_DOCUMENT } from './website-terms';
 
 /**
@@ -6,4 +7,8 @@ import { WEBSITE_TERMS_DOCUMENT } from './website-terms';
  * is one clause: number, wording, markers). The first PR that changes wording deletes this test
  * and `docs/legal/balo-website-terms.md`.
  */
-expectReferenceParity(WEBSITE_TERMS_DOCUMENT, 'balo-website-terms.md');
+describe('Website T&Cs reference parity', () => {
+  it('matches the reference copy line for line', () => {
+    assertReferenceParity(WEBSITE_TERMS_DOCUMENT, 'balo-website-terms.md');
+  });
+});

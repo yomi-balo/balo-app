@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { describeLegalContent } from '@/test/legal-suites';
+import { assertLegalContent } from '@/test/legal-suites';
 import { PRIVACY_POLICY_DOCUMENT, PRIVACY_POLICY_VERSION } from './privacy-policy';
 
-describeLegalContent(PRIVACY_POLICY_DOCUMENT, {
-  sections: 19,
-  preamble: 0,
-  afters: 1,
-  clausesByDepth: { 2: 68, 3: 67, 4: 0, 5: 0 },
+describe('Privacy Policy content', () => {
+  it('passes the structural checks', () => {
+    assertLegalContent(PRIVACY_POLICY_DOCUMENT, {
+      sections: 19,
+      preamble: 0,
+      afters: 1,
+      clausesByDepth: { 2: 68, 3: 67, 4: 0, 5: 0 },
+    });
+  });
 });
 
 describe('privacy policy', () => {

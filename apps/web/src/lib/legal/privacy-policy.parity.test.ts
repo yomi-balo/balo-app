@@ -1,4 +1,5 @@
-import { expectReferenceParity } from '@/test/legal-suites';
+import { describe, it } from 'vitest';
+import { assertReferenceParity } from '@/test/legal-suites';
 import { PRIVACY_POLICY_DOCUMENT } from './privacy-policy';
 
 /**
@@ -6,4 +7,8 @@ import { PRIVACY_POLICY_DOCUMENT } from './privacy-policy';
  * clause: number, wording, markers). The first PR that changes wording deletes this test and
  * `docs/legal/balo-privacy-policy.md`.
  */
-expectReferenceParity(PRIVACY_POLICY_DOCUMENT, 'balo-privacy-policy.md');
+describe('Privacy Policy reference parity', () => {
+  it('matches the reference copy line for line', () => {
+    assertReferenceParity(PRIVACY_POLICY_DOCUMENT, 'balo-privacy-policy.md');
+  });
+});

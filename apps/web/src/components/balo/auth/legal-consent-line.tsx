@@ -23,8 +23,8 @@ export function LegalConsentLine(): React.JSX.Element {
           })
         }
       >
-        Terms &amp; Conditions
-        <span className="sr-only"> (opens in a new tab)</span>
+        {'Terms & Conditions'}
+        <span className="sr-only">{' (opens in a new tab)'}</span>
       </a>{' '}
       and{' '}
       <a
@@ -39,8 +39,8 @@ export function LegalConsentLine(): React.JSX.Element {
           })
         }
       >
-        Privacy Policy
-        <span className="sr-only"> (opens in a new tab)</span>
+        {'Privacy Policy'}
+        <span className="sr-only">{' (opens in a new tab)'}</span>
       </a>
       .
     </p>
