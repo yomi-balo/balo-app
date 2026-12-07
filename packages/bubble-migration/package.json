@@ -3,23 +3,29 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
+  "exports": {
+    "./text": "./src/text/index.ts"
+  },
   "scripts": {
     "snapshot": "tsx src/cli.ts snapshot",
     "check-drift": "tsx src/cli.ts check-drift",
     "extract": "tsx src/cli.ts extract",
     "stripe-balance-report": "tsx src/cli.ts stripe-balance-report",
+    "text-census": "tsx src/cli.ts text-census",
     "test": "vitest run",
     "typecheck": "tsc --noEmit --moduleResolution bundler --module esnext"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.15.3",
+    "@types/sanitize-html": "^2.16.1",
     "tsx": "^4.7.0",
     "typescript": "^5.0.0",
     "vitest": "^4.0.18"
   },
   "dependencies": {
     "@balo/shared": "workspace:*",
-    "postgres": "^3.4.0"
+    "postgres": "^3.4.0",
+    "sanitize-html": "^2.17.4"
   }
 }

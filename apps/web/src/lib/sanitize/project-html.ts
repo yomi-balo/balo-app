@@ -1,6 +1,7 @@
 import 'server-only';
 
 import sanitizeHtml from 'sanitize-html';
+import { RICH_TEXT_LINK_POLICY } from '@balo/shared/rich-text';
 import { PROJECT_HTML_ALLOWED_TAGS, PROPOSAL_OVERVIEW_ALLOWED_TAGS } from './allowed-tags';
 
 /**
@@ -20,15 +21,15 @@ export function sanitizeProjectHtml(dirty: string): string {
   return sanitizeHtml(dirty, {
     allowedTags: [...PROJECT_HTML_ALLOWED_TAGS],
     allowedAttributes: {
-      a: ['href', 'target', 'rel'],
+      a: [...RICH_TEXT_LINK_POLICY.attributes],
     },
-    allowedSchemes: ['http', 'https', 'mailto'],
+    allowedSchemes: [...RICH_TEXT_LINK_POLICY.schemes],
     // Disallow protocol-relative URLs (//evil.com) and bare schemes.
-    allowProtocolRelative: false,
+    allowProtocolRelative: RICH_TEXT_LINK_POLICY.allowProtocolRelative,
     transformTags: {
       a: sanitizeHtml.simpleTransform('a', {
-        rel: 'noopener noreferrer nofollow',
-        target: '_blank',
+        rel: RICH_TEXT_LINK_POLICY.rel,
+        target: RICH_TEXT_LINK_POLICY.target,
       }),
     },
   });
@@ -51,15 +52,15 @@ export function sanitizeProposalOverviewHtml(dirty: string): string {
   return sanitizeHtml(dirty, {
     allowedTags: [...PROPOSAL_OVERVIEW_ALLOWED_TAGS],
     allowedAttributes: {
-      a: ['href', 'target', 'rel'],
+      a: [...RICH_TEXT_LINK_POLICY.attributes],
     },
-    allowedSchemes: ['http', 'https', 'mailto'],
+    allowedSchemes: [...RICH_TEXT_LINK_POLICY.schemes],
     // Disallow protocol-relative URLs (//evil.com) and bare schemes.
-    allowProtocolRelative: false,
+    allowProtocolRelative: RICH_TEXT_LINK_POLICY.allowProtocolRelative,
     transformTags: {
       a: sanitizeHtml.simpleTransform('a', {
-        rel: 'noopener noreferrer nofollow',
-        target: '_blank',
+        rel: RICH_TEXT_LINK_POLICY.rel,
+        target: RICH_TEXT_LINK_POLICY.target,
       }),
     },
   });

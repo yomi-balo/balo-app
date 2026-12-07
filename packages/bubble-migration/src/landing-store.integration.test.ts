@@ -320,4 +320,23 @@ describe('read methods', () => {
       { bubbleId: 'd', value: null },
     ]);
   });
+
+  it('reads content, raw locked and project id per row, ordered by bubble id', async () => {
+    await begin();
+    await begin(OTHER_RUN);
+    const captions = { content: 'content', locked: 'Locked', project: 'Project' };
+    await store.upsertRecords(RUN_ID, 'alpha', [
+      record('c', { content: 'third', Locked: 'true', Project: 'p2' }),
+      record('a', { content: 'first', Locked: true, Project: 'p1' }),
+      record('b', { content: 'second', Locked: false }),
+      record('d', { Project: 'p3' }),
+    ]);
+    await store.upsertRecords(OTHER_RUN, 'alpha', [record('z', { content: 'other' })]);
+    expect(await store.readTermRows(RUN_ID, 'alpha', captions)).toEqual([
+      { content: 'first', locked: true, projectId: 'p1' },
+      { content: 'second', locked: false, projectId: null },
+      { content: 'third', locked: 'true', projectId: 'p2' },
+      { content: null, locked: null, projectId: 'p3' },
+    ]);
+  });
 });

@@ -6,13 +6,18 @@ import { revalidatePath } from 'next/cache';
 import { withAuth } from '@/lib/auth/with-auth';
 import { resolveApprovedExpert, APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
 import { expertsRepository } from '@balo/db';
-import { EXPERT_LANGUAGES_MAX, EXPERT_INDUSTRIES_MAX } from '@balo/shared/experts';
+import {
+  EXPERT_BIO_MAX,
+  EXPERT_HEADLINE_MAX,
+  EXPERT_LANGUAGES_MAX,
+  EXPERT_INDUSTRIES_MAX,
+} from '@balo/shared/experts';
 import { log } from '@/lib/logging';
 import { USERNAME_REGEX, RESERVED_USERNAMES, USERNAME_MIN, USERNAME_MAX } from './username-rules';
 
 const saveProfileSchema = z.object({
-  headline: z.string().max(100).optional(),
-  bio: z.string().max(1000).optional(),
+  headline: z.string().max(EXPERT_HEADLINE_MAX).optional(),
+  bio: z.string().max(EXPERT_BIO_MAX).optional(),
   username: z
     .string()
     .min(USERNAME_MIN)

@@ -10,6 +10,7 @@
     "./logging": "./src/logging/index.ts",
     "./errors": "./src/errors/index.ts",
     "./timezone": "./src/timezone/index.ts",
+    "./rich-text": "./src/rich-text/index.ts",
     "./notifications": "./src/notifications/index.ts",
     "./project-requests": "./src/project-requests/index.ts",
     "./pricing": "./src/pricing/index.ts",

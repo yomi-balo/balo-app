@@ -11,3 +11,9 @@ export const EXPERT_LANGUAGES_MAX = 10;
 
 /** Maximum number of industries an expert profile may list. */
 export const EXPERT_INDUSTRIES_MAX = 20;
+
+/** Maximum characters in an expert profile headline. */
+export const EXPERT_HEADLINE_MAX = 100;
+
+/** Maximum characters in an expert profile bio. */
+export const EXPERT_BIO_MAX = 1000;
