@@ -76,17 +76,33 @@ export interface CompanyWithoutCustomer {
   reason: JoinReason;
 }
 
+export interface MismatchRow {
+  customerId: string;
+  currency: string;
+  balanceMinor: number;
+  /** The credit map's figure for the default currency as Stripe signs it (0 when the key is absent). */
+  invoiceCreditRawMinor: number;
+  /** The same figure negated to the `balance` convention. */
+  invoiceCreditBalanceMinor: number;
+}
+
+export interface DuplicateRef {
+  stripeCustomerId: string;
+  bubbleId: string;
+}
+
 export interface JoinResult {
   runId: string;
   balancesWithoutCompany: BalanceRow[];
   companiesWithoutCustomer: CompanyWithoutCustomer[];
   duplicateCustomerRefs: number;
+  duplicateRefs: DuplicateRef[];
 }
 
 export interface BalanceReport {
   mode: 'live' | 'test';
   customersScanned: number;
-  balanceMismatches: number;
+  balanceMismatches: MismatchRow[];
   balances: BalanceRow[];
   openInvoices: InvoiceRow[];
   currencies: CurrencyTotals[];
@@ -170,7 +186,7 @@ function kindOf(balanceMinor: number): BalanceKind {
 
 interface CustomerRows {
   rows: BalanceRow[];
-  mismatch: boolean;
+  mismatch: MismatchRow | undefined;
 }
 
 /**
@@ -179,7 +195,7 @@ interface CustomerRows {
  */
 function rowsForCustomer(customer: CustomerBalance): CustomerRows {
   const rows: BalanceRow[] = [];
-  let mismatch = false;
+  let mismatch: MismatchRow | undefined;
   if (customer.balance !== 0 && customer.currency !== null) {
     rows.push({
       customerId: customer.id,
@@ -191,7 +207,16 @@ function rowsForCustomer(customer: CustomerBalance): CustomerRows {
   }
   const credits = customer.invoiceCreditBalance;
   if (credits !== null && customer.currency !== null) {
-    mismatch = -(credits[customer.currency] ?? 0) !== customer.balance;
+    const raw = credits[customer.currency] ?? 0;
+    if (-raw !== customer.balance) {
+      mismatch = {
+        customerId: customer.id,
+        currency: customer.currency,
+        balanceMinor: customer.balance,
+        invoiceCreditRawMinor: raw,
+        invoiceCreditBalanceMinor: -raw + 0,
+      };
+    }
   }
   for (const [currency, amount] of Object.entries(credits ?? {})) {
     const normalised = -amount;
@@ -263,12 +288,14 @@ function buildJoin(
 ): JoinResult {
   const companiesWithoutCustomer: CompanyWithoutCustomer[] = [];
   const refCounts = new Map<string, number>();
+  const refs: DuplicateRef[] = [];
   for (const { bubbleId, value } of values) {
     const stripeCustomerId = value?.trim() ?? '';
     if (stripeCustomerId === '') {
       companiesWithoutCustomer.push({ bubbleId, stripeCustomerId, reason: 'no_customer_id' });
       continue;
     }
+    refs.push({ stripeCustomerId, bubbleId });
     refCounts.set(stripeCustomerId, (refCounts.get(stripeCustomerId) ?? 0) + 1);
     if (!customerIds.has(stripeCustomerId)) {
       companiesWithoutCustomer.push({ bubbleId, stripeCustomerId, reason: 'not_in_stripe' });
@@ -279,6 +306,13 @@ function buildJoin(
     balancesWithoutCompany: balances.filter((b) => !refCounts.has(b.customerId)),
     companiesWithoutCustomer,
     duplicateCustomerRefs: [...refCounts.values()].filter((n) => n >= 2).length,
+    duplicateRefs: refs
+      .filter((r) => (refCounts.get(r.stripeCustomerId) ?? 0) >= 2)
+      .sort(
+        (a, b) =>
+          compareStrings(a.stripeCustomerId, b.stripeCustomerId) ||
+          compareStrings(a.bubbleId, b.bubbleId)
+      ),
   };
 }
 
@@ -292,11 +326,11 @@ export interface BuildReportInput {
 export function buildReport(input: BuildReportInput): BalanceReport {
   const sorted = [...input.customers].sort((a, b) => compareStrings(a.id, b.id));
   const balances: BalanceRow[] = [];
-  let balanceMismatches = 0;
+  const balanceMismatches: MismatchRow[] = [];
   for (const customer of sorted) {
     const { rows, mismatch } = rowsForCustomer(customer);
     balances.push(...rows);
-    if (mismatch) balanceMismatches += 1;
+    if (mismatch !== undefined) balanceMismatches.push(mismatch);
   }
   const openInvoices = aggregateInvoices(input.invoices);
   const currencies = [
@@ -344,9 +378,10 @@ function currencyLine(totals: CurrencyTotals): string {
 function joinLine(join: JoinResult): string {
   const without = (reason: JoinReason): number =>
     join.companiesWithoutCustomer.filter((c) => c.reason === reason).length;
-  const balanceCustomers = new Set(join.balancesWithoutCompany.map((b) => b.customerId)).size;
+  const rows = join.balancesWithoutCompany.length;
+  const customers = new Set(join.balancesWithoutCompany.map((b) => b.customerId)).size;
   return (
-    `join landing run ${join.runId}: ${balanceCustomers} balances without company, ` +
+    `join landing run ${join.runId}: ${customers} customers (${rows} rows) with a balance but no company, ` +
     `${without('no_customer_id')} companies without customer id, ` +
     `${without('not_in_stripe')} not in Stripe, ${join.duplicateCustomerRefs} duplicate_customer_refs`
   );
@@ -356,7 +391,7 @@ export function formatSummary(report: BalanceReport, outDir: string): string {
   const lines = [
     `Stripe balance report (${report.mode})`,
     `customers scanned: ${report.customersScanned}`,
-    `balance mismatches: ${report.balanceMismatches}`,
+    `balance mismatches: ${report.balanceMismatches.length}`,
     ...report.currencies.map(currencyLine),
   ];
   if (report.join !== undefined) lines.push(joinLine(report.join));
@@ -400,6 +435,25 @@ export function renderFiles(report: BalanceReport, outDir: string): ReportFile[]
         ])
       ),
     },
+    {
+      name: 'balance-mismatches.csv',
+      content: csv(
+        [
+          'customer_id',
+          'currency',
+          'balance_minor',
+          'invoice_credit_balance_raw_minor',
+          'invoice_credit_balance_normalised_minor',
+        ],
+        report.balanceMismatches.map((m) => [
+          m.customerId,
+          m.currency,
+          m.balanceMinor,
+          m.invoiceCreditRawMinor,
+          m.invoiceCreditBalanceMinor,
+        ])
+      ),
+    },
     { name: 'summary.txt', content: formatSummary(report, outDir) },
   ];
   if (report.join !== undefined) {
@@ -407,6 +461,13 @@ export function renderFiles(report: BalanceReport, outDir: string): ReportFile[]
       {
         name: 'balances-without-company.csv',
         content: csv(BALANCE_HEADER, report.join.balancesWithoutCompany.map(balanceCells)),
+      },
+      {
+        name: 'duplicate-customer-refs.csv',
+        content: csv(
+          ['stripe_customer_id', 'bubble_id'],
+          report.join.duplicateRefs.map((r) => [r.stripeCustomerId, r.bubbleId])
+        ),
       },
       {
         name: 'companies-without-customer.csv',

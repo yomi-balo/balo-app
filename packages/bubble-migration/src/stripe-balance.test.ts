@@ -195,7 +195,7 @@ describe('buildReport', () => {
     });
     expect(report.balances.filter((b) => b.currency === 'aud')).toHaveLength(3);
     expect(report.balances.every((b) => b.source === 'balance')).toBe(true);
-    expect(report.balanceMismatches).toBe(1);
+    expect(report.balanceMismatches).toHaveLength(1);
     expect(report.customersScanned).toBe(3);
     expect(formatSummary(report, 'dir')).toContain('\nbalance mismatches: 1\n');
   });
@@ -206,7 +206,7 @@ describe('buildReport', () => {
       customers: [customer({ id: 'cus_1', balance: -500, invoiceCreditBalance: { usd: 1 } })],
       invoices: [],
     });
-    expect(withMap.balanceMismatches).toBe(1);
+    expect(withMap.balanceMismatches).toHaveLength(1);
     expect(withMap.balances.map((b) => [b.currency, b.balanceMinor])).toEqual([
       ['aud', -500],
       ['usd', -1],
@@ -216,7 +216,29 @@ describe('buildReport', () => {
       customers: [customer({ id: 'cus_1', balance: -500 })],
       invoices: [],
     });
-    expect(noMap.balanceMismatches).toBe(0);
+    expect(noMap.balanceMismatches).toEqual([]);
+  });
+
+  it('records a mismatch row with raw and normalised figures and no balance row', () => {
+    const report = buildReport({
+      mode: 'live',
+      customers: [customer({ id: 'cus_1', balance: 0, invoiceCreditBalance: { aud: 500 } })],
+      invoices: [],
+    });
+    expect(report.balances).toEqual([]);
+    expect(report.balanceMismatches).toEqual([
+      {
+        customerId: 'cus_1',
+        currency: 'aud',
+        balanceMinor: 0,
+        invoiceCreditRawMinor: 500,
+        invoiceCreditBalanceMinor: -500,
+      },
+    ]);
+    const file = renderFiles(report, 'd').find((f) => f.name === 'balance-mismatches.csv');
+    expect(file?.content).toBe(
+      'customer_id,currency,balance_minor,invoice_credit_balance_raw_minor,invoice_credit_balance_normalised_minor\ncus_1,aud,0,500,-500\n'
+    );
   });
 
   it('combines both sources for one customer in different currencies', () => {
@@ -267,6 +289,10 @@ describe('join', () => {
       { bubbleId: 'b3', stripeCustomerId: 'cus_gone', reason: 'not_in_stripe' },
     ]);
     expect(result.duplicateCustomerRefs).toBe(1);
+    expect(result.duplicateRefs).toEqual([
+      { stripeCustomerId: 'cus_2', bubbleId: 'b4' },
+      { stripeCustomerId: 'cus_2', bubbleId: 'b5' },
+    ]);
     expect(result.balancesWithoutCompany.map((b) => b.customerId)).toEqual(['cus_1', 'cus_3']);
   });
 
@@ -283,7 +309,7 @@ describe('join', () => {
       join: { runId: 'run-1', values: [{ bubbleId: 'b1', value: 'cus_gone' }] },
     });
     expect(formatSummary(report, 'dir')).toContain(
-      'join landing run run-1: 3 balances without company, 0 companies without customer id, 1 not in Stripe, 0 duplicate_customer_refs'
+      'join landing run run-1: 3 customers (3 rows) with a balance but no company, 0 companies without customer id, 1 not in Stripe, 0 duplicate_customer_refs'
     );
   });
 });
@@ -321,6 +347,7 @@ describe('renderFiles', () => {
     expect(files.map((f) => f.name)).toEqual([
       'customer-balances.csv',
       'open-invoices.csv',
+      'balance-mismatches.csv',
       'summary.txt',
     ]);
     expect(files[0]?.content).toBe(
@@ -335,8 +362,10 @@ describe('renderFiles', () => {
     expect(renderFiles(joined, 'd').map((f) => f.name)).toEqual([
       'customer-balances.csv',
       'open-invoices.csv',
+      'balance-mismatches.csv',
       'summary.txt',
       'balances-without-company.csv',
+      'duplicate-customer-refs.csv',
       'companies-without-customer.csv',
     ]);
   });

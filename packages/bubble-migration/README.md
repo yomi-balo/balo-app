@@ -97,21 +97,29 @@ positive is owed):
 - `balance`, in the customer's default currency.
 - `invoice_credit_balance`, a map of currency to amount that Stripe signs the opposite way (positive
   is credit), so each entry is negated. The default currency is never emitted twice; when the map
-  disagrees with `balance` the customer is counted in `balance mismatches` and `balance` is used.
+  disagrees with `balance` the customer is listed in `balance-mismatches.csv` (counted in `balance mismatches`) and `balance` is used.
   Other currencies in the map become their own rows.
 
 Only ids, currencies and integer amounts are read. Names, emails, descriptions, addresses and
 metadata never enter the report.
 
 Files go to `packages/bubble-migration/out/stripe-balance-<timestamp>/` (gitignored):
-`customer-balances.csv` (`customer_id,currency,balance_minor,kind,source`), `open-invoices.csv`, and
-`summary.txt`. The console prints only the per-currency summary and the output directory.
+`customer-balances.csv` (`customer_id,currency,balance_minor,kind,source`), `open-invoices.csv`,
+`balance-mismatches.csv` (always written, header-only when empty; raw and normalised credit-map
+figures beside `balance`) and `summary.txt`: four files, seven with the join. The console prints only
+the per-currency summary and the output directory.
+
+The output directory holds live per-customer balances. After the summary is reviewed, delete the
+run's `out/stripe-balance-*` directory: ADR-1061 allows that data only in production and the landing
+project.
 
 With `--join-landing=<run-uuid>`, customers are matched to the landed `👥profile:clientcompany` rows
-of that run (it must be `complete`) by `🤑 Stripe: Customer ID`. This needs
+of that run (the run's `👥profile:clientcompany` entry must be `complete`) by `🤑 Stripe: Customer ID`. This needs
 `MIGRATION_LANDING_DATABASE_URL`, reads nothing but that one caption, and writes no DDL. It adds
-`balances-without-company.csv` and `companies-without-customer.csv` (`no_customer_id` or
-`not_in_stripe`); companies that share one customer id are counted as `duplicate_customer_refs`.
+`balances-without-company.csv` (one row per customer and currency; the summary counts customers
+and rows), `companies-without-customer.csv` (`no_customer_id` or `not_in_stripe`) and
+`duplicate-customer-refs.csv` (one row per company sharing a customer id); the summary counts the
+distinct shared ids as `duplicate_customer_refs`.
 
 ## Tests
 

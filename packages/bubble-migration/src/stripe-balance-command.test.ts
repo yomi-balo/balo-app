@@ -160,6 +160,7 @@ describe('stripe-balance-report', () => {
     expect(h.written[0]?.files.map((f) => f.name)).toEqual([
       'customer-balances.csv',
       'open-invoices.csv',
+      'balance-mismatches.csv',
       'summary.txt',
     ]);
     const text = h.out.join('');
@@ -186,9 +187,9 @@ describe('stripe-balance-report', () => {
     const bootstrap = vi.spyOn(store, 'bootstrap');
     const h = harness(JOIN_ENV, { store });
     expect(await runCommand(['stripe-balance-report', `--join-landing=${RUN}`], h.deps)).toBe(0);
-    expect(h.written[0]?.files).toHaveLength(5);
+    expect(h.written[0]?.files).toHaveLength(7);
     expect(h.out.join('')).toContain(
-      `join landing run ${RUN}: 1 balances without company, 1 companies without customer id, 1 not in Stripe, 0 duplicate_customer_refs`
+      `join landing run ${RUN}: 1 customers (1 rows) with a balance but no company, 1 companies without customer id, 1 not in Stripe, 0 duplicate_customer_refs`
     );
     const missing = h.written[0]?.files.find((f) => f.name === 'companies-without-customer.csv');
     expect(missing?.content).toBe(
@@ -241,6 +242,11 @@ describe('stripe-balance-report', () => {
     const missing = harness({});
     expect(await runCommand(['stripe-balance-report'], missing.deps)).toBe(1);
     expect(missing.err.join('')).toContain('is required');
+    const publishable = harness({ STRIPE_MIGRATION_READ_KEY: 'pk_live_PUBLISHABLE' });
+    expect(await runCommand(['stripe-balance-report'], publishable.deps)).toBe(1);
+    expect(publishable.err.join('')).toContain('restricted key');
+    expect(publishable.err.join('')).not.toContain('PUBLISHABLE');
+    expect(publishable.requests).toHaveLength(0);
     const secret = harness({ STRIPE_MIGRATION_READ_KEY: 'sk_live_SECRET' });
     expect(await runCommand(['stripe-balance-report'], secret.deps)).toBe(1);
     expect(secret.err.join('')).toContain('restricted key');
