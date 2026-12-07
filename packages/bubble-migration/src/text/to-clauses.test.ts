@@ -115,4 +115,16 @@ describe('toClauses warnings', () => {
     row('9'.repeat(100_000));
     expect(performance.now() - started).toBeLessThan(5000);
   });
+
+  it('strips one leading marker from a list item and matches defaults after it', () => {
+    expect(list('[ul][li]- Client provides access[/li][/ul]').clauses).toEqual([
+      'Client provides access',
+    ]);
+    const skipped = toClauses('[ul][li]- Default term[/li][/ul]', {
+      mode: 'list',
+      knownDefaults: ['default term'],
+    });
+    expect(skipped.clauses).toEqual([]);
+    expect(skipped.skippedDefaults).toBe(1);
+  });
 });

@@ -2,7 +2,6 @@ import {
   PROPOSAL_CLAUSE_MAX_CHARS,
   PROPOSAL_CLAUSE_MAX_ITEMS,
   clauseMentionsAmount,
-  normalizeClauseBody,
   stripListMarker,
 } from '@balo/shared/project-requests';
 import { parseBbcode, piecesText, type Block, type ListBlock } from './blocks';
@@ -29,7 +28,7 @@ function normalizeForDefaultMatch(text: string): string {
 
 function listClauses(list: ListBlock, out: string[]): void {
   for (const item of list.items) {
-    out.push(normalizeClauseBody(piecesText(item.pieces)));
+    out.push(stripListMarker(piecesText(item.pieces)));
     if (item.sub !== null) listClauses(item.sub, out);
   }
 }

@@ -7,6 +7,7 @@ export type TextWarningCode =
   | 'unsafe_link'
   | 'link_split'
   | 'stray_tag'
+  | 'bracketed_text'
   | 'html_entity'
   | 'protocol_relative_link'
   | 'over_limit'

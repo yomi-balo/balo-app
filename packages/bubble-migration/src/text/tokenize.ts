@@ -43,6 +43,32 @@ function isBbcodeTag(name: string): name is BbcodeTag {
   return KNOWN_TAGS.has(name);
 }
 
+/** Real BBCode names the converter does not support; a lone one of these is a stray tag. */
+const UNSUPPORTED_BBCODE = new Set([
+  'br',
+  'table',
+  'tr',
+  'td',
+  'th',
+  'list',
+  'strike',
+  'del',
+  'ins',
+  'spoiler',
+  'noparse',
+  'tt',
+  'pre',
+  'small',
+  'big',
+  'style',
+  'attachment',
+  'media',
+]);
+
+function loneTagCode(name: string): 'stray_tag' | 'bracketed_text' {
+  return UNSUPPORTED_BBCODE.has(name) ? 'stray_tag' : 'bracketed_text';
+}
+
 /** Tags whose content is taken verbatim up to the closer. */
 const RAW_CLOSERS: Partial<Record<BbcodeTag, RegExp>> = {
   img: /\[\/img\]/gi,
@@ -122,7 +148,7 @@ class Tokenizer {
       this.unknownOpen.set(name, open - 1);
       this.warnings.add('unknown_tag');
     } else {
-      this.warnings.add('stray_tag');
+      this.warnings.add(loneTagCode(name));
     }
   }
 
@@ -166,7 +192,7 @@ class Tokenizer {
       else this.unknownTag(name, closing, attr);
     }
     this.flushText(input.length);
-    for (const open of this.unknownOpen.values()) this.warnings.add('stray_tag', open);
+    for (const [name, open] of this.unknownOpen) this.warnings.add(loneTagCode(name), open);
     return this.tokens;
   }
 }

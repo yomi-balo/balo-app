@@ -485,7 +485,7 @@ function keepLinksInFirstBlock(blocks: readonly Block[], warnings: WarningCounte
   warnings.add('link_split', split.size);
 }
 
-const HTML_ENTITY = /&(?:amp|nbsp|lt|gt|quot|#\d+|#x[0-9a-f]+);/gi;
+const HTML_ENTITY = /&(?:[a-z][a-z0-9]{1,31}|#\d+|#x[0-9a-f]+);/gi;
 
 function countHtmlEntities(input: string): number {
   let count = 0;

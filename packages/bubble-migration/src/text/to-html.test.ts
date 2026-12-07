@@ -254,9 +254,26 @@ describe('toHtml links', () => {
   });
 
   it('counts a lone unknown tag as stray, and leaves the text', () => {
-    const result = toHtml('a [x] b [/y] c', 'project');
-    expect(result.html).toBe('<p>a [x] b [/y] c</p>');
+    const result = toHtml('a [br] b [/table] c', 'project');
+    expect(result.html).toBe('<p>a [br] b [/table] c</p>');
     expect(result.warnings).toEqual([{ code: 'stray_tag', count: 2 }]);
+  });
+
+  it.each([['[br]'], ['[/table]'], ['[strike]']])('counts %s as a stray tag', (input) => {
+    expect(toHtml(`a ${input} b`, 'project').warnings).toEqual([{ code: 'stray_tag', count: 1 }]);
+  });
+
+  it.each([['[TBC]'], ['[Client Name]'], ['[x]']])('counts %s as bracketed text', (input) => {
+    expect(toHtml(`a ${input} b`, 'project').warnings).toEqual([
+      { code: 'bracketed_text', count: 1 },
+    ]);
+  });
+
+  it('counts other named and numeric entities, but not a one-letter name', () => {
+    const count = (input: string): unknown =>
+      toHtml(input, 'project').warnings.find((w) => w.code === 'html_entity')?.count;
+    expect(count('a&rsquo;b &ndash; c &apos; d &#x2019; e &#8217;')).toBe(5);
+    expect(count('AT&T; and a & b;')).toBeUndefined();
   });
 
   it('counts html entities and still escapes them', () => {
@@ -302,9 +319,9 @@ describe('toHtml warnings', () => {
     expect(result.warnings).toEqual([{ code: 'unknown_tag', count: 1 }]);
   });
 
-  it('raises nothing for a lone bracket expression', () => {
+  it('counts a lone bracketed word as bracketed text, and a number as nothing', () => {
     expect(toHtml('see [1] and [x]', 'project').warnings).toEqual([
-      { code: 'stray_tag', count: 1 },
+      { code: 'bracketed_text', count: 1 },
     ]);
   });
 
