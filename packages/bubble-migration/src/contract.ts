@@ -34,6 +34,11 @@ export interface BeginRunInput {
   typeKeys: readonly string[];
 }
 
+export interface CaptionValue {
+  bubbleId: string;
+  value: string | null;
+}
+
 export interface LandingStore {
   /** Throws an ExtractError when the connected database already carries the application's schema. */
   assertNotAppDatabase(): Promise<void>;
@@ -44,6 +49,10 @@ export interface LandingStore {
   setTypeEntry(runId: string, typeKey: string, entry: TypeEntry): Promise<void>;
   upsertRecords(runId: string, typeKey: string, rows: readonly LandedRecord[]): Promise<void>;
   countRecords(runId: string, typeKey: string): Promise<number>;
+  /** The run's manifest entry for the type; undefined when the run or the key is absent. */
+  getTypeEntry(runId: string, typeKey: string): Promise<TypeEntry | undefined>;
+  /** One payload caption per row of the type, ordered by bubble id; null when the row lacks it. */
+  readCaptionValues(runId: string, typeKey: string, caption: string): Promise<CaptionValue[]>;
   /** Removes every row landed for the type in this run, so a re-extract starts from nothing. */
   deleteRecords(runId: string, typeKey: string): Promise<void>;
   close(): Promise<void>;

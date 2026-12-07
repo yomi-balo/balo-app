@@ -281,3 +281,43 @@ describe('runExtraction against the real store', () => {
     expect(run.typeCounts.beta).toEqual({ status: 'complete', apiTotal: 3, landed: 3 });
   });
 });
+
+describe('read methods', () => {
+  const OTHER_RUN = '22222222-2222-4222-8222-222222222222';
+  const CAPTION = '🤑 Stripe: Customer ID';
+
+  function record(bubbleId: string, payload: Record<string, unknown>) {
+    return { bubbleId, createdDate: STARTED, modifiedDate: null, payload };
+  }
+
+  it('returns the entry written by setTypeEntry, and undefined for an unknown key or run', async () => {
+    await begin();
+    await store.setTypeEntry(RUN_ID, 'alpha', { status: 'complete', apiTotal: 2, landed: 2 });
+    expect(await store.getTypeEntry(RUN_ID, 'alpha')).toEqual({
+      status: 'complete',
+      apiTotal: 2,
+      landed: 2,
+    });
+    expect(await store.getTypeEntry(RUN_ID, 'missing')).toBeUndefined();
+    expect(await store.getTypeEntry(OTHER_RUN, 'alpha')).toBeUndefined();
+  });
+
+  it('reads one caption per row of the type and run, ordered by bubble id', async () => {
+    await begin();
+    await begin(OTHER_RUN);
+    await store.upsertRecords(RUN_ID, 'alpha', [
+      record('b', { [CAPTION]: 'cus_b', other: 'x' }),
+      record('a', { [CAPTION]: 'cus_a' }),
+      record('c', { other: 'x' }),
+      record('d', { [CAPTION]: null }),
+    ]);
+    await store.upsertRecords(RUN_ID, 'beta', [record('z', { [CAPTION]: 'cus_beta' })]);
+    await store.upsertRecords(OTHER_RUN, 'alpha', [record('y', { [CAPTION]: 'cus_other' })]);
+    expect(await store.readCaptionValues(RUN_ID, 'alpha', CAPTION)).toEqual([
+      { bubbleId: 'a', value: 'cus_a' },
+      { bubbleId: 'b', value: 'cus_b' },
+      { bubbleId: 'c', value: null },
+      { bubbleId: 'd', value: null },
+    ]);
+  });
+});

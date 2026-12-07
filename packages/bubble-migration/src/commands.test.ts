@@ -36,6 +36,9 @@ function harness(over: Partial<CommandDeps> = {}): Harness {
     now: () => new Date('2030-01-01T00:00:00.000Z'),
     newRunId: () => '11111111-1111-4111-8111-111111111111',
     snapshotHash: async () => 'hash-1',
+    writeReportFiles: async () => {
+      throw new Error('writeReportFiles must not be called');
+    },
     ...over,
   };
   return { deps, out, err, written };
@@ -72,6 +75,15 @@ describe('runCommand', () => {
     expect(await runCommand(['check-drift', '--live=x'], h.deps)).toBe(1);
     expect(h.err.join('')).toContain(`- missing ${oldId}`);
     expect(h.err.join('')).toContain('1 drift');
+  });
+
+  it('dispatches stripe-balance-report and names it in the usage', async () => {
+    const h = harness();
+    expect(await runCommand(['stripe-balance-report'], h.deps)).toBe(1);
+    expect(h.err.join('')).toContain('STRIPE_MIGRATION_READ_KEY is required');
+    const usage = harness();
+    await runCommand(['nope'], usage.deps);
+    expect(usage.err.join('')).toContain('stripe-balance-report');
   });
 
   it('prints usage and returns 2 for an unknown command', async () => {
