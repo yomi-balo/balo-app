@@ -237,6 +237,7 @@ root through dotenv, with a file you create outside the repo (see Phase 1 Step 1
 | -------------------------------- | ---------------------------------------------------------------------------------- | ----------- | ----- |
 | `MIGRATION_LANDING_DATABASE_URL` | `balo-migration` URL. Checked when `extract` starts; limits in Phase 1 Step 1.     | Y           | P1    |
 | `BUBBLE_API_TOKEN`               | Bubble API token for the BAL-671 live run (`packages/bubble-migration/README.md`). | Y           | P1    |
+| `STRIPE_MIGRATION_READ_KEY`      | Read-only Stripe restricted key for `stripe-balance-report` (Phase 1 Step 1).      | Y           | P1    |
 
 ---
 
@@ -259,16 +260,35 @@ iCloud-synced `~/Desktop` and `~/Documents`), `chmod 600`, deleted when you fini
 pnpm exec dotenv -e <absolute path to the migration env file> -- pnpm --filter @balo/bubble-migration check-drift
 ```
 
-`check-drift` is the only read-only command (the others are `snapshot` and `extract`;
-`packages/bubble-migration/package.json`). It reads only Bubble's public `/meta` endpoint and sends
-the token only when one is set (`packages/bubble-migration/src/client.ts`), so a pass proves the
-dotenv wiring and that Bubble is reachable. It proves neither the token nor the landing URL: both
-are first exercised by BAL-671's `extract`.
+`check-drift` changes nothing and needs no credential (the other commands are `snapshot`, `extract`
+and `stripe-balance-report`; `packages/bubble-migration/package.json`). It reads only Bubble's
+public `/meta` endpoint and sends the token only when one is set
+(`packages/bubble-migration/src/client.ts`), so a pass proves the dotenv wiring and that Bubble is
+reachable. It proves neither the token nor the landing URL: both are first exercised by BAL-671's
+`extract`.
+
+`stripe-balance-report` (BAL-672) reports the credit balances Stripe holds, ahead of loading them
+into `balo-prod`. It only reads. Its Stripe calls are fixed `GET`s to `/v1/customers` and
+`/v1/invoices` (`packages/bubble-migration/src/stripe-read.ts`), and with `--join-landing=<run id>`
+it also reads that run's company rows from the landing database. It writes its report to
+`packages/bubble-migration/out/stripe-balance-<timestamp>/` on your machine.
+
+- It needs `STRIPE_MIGRATION_READ_KEY` in the migration env file. Create a separate restricted key
+  in the live Stripe account with Customers: Read and Invoices: Read and nothing else, and revoke it
+  after the run.
+- Do not reuse the API's restricted key (Phase 2 Step 4). The command refuses an `sk_` key but
+  cannot tell whether an `rk_` key can write
+  (`packages/bubble-migration/src/stripe-balance-command.ts`), and the API's key has Customers:
+  Write.
+- The report holds live per-customer balances. Delete its `out/stripe-balance-*` directory once you
+  have reviewed the summary (`packages/bubble-migration/README.md`).
 
 Verify:
 
 - No app environment (Railway, Vercel, any `.env`) holds the landing URL. Credentials live only in
   the password manager and the migration env file.
+- After the BAL-672 run, `STRIPE_MIGRATION_READ_KEY` is revoked in Stripe and gone from the
+  migration env file, and the report directory is deleted.
 - `MIGRATION_LANDING_DATABASE_URL` is in the migration env file, and its project ref is
   `balo-migration`'s (compare it with the Supabase dashboard before the first `extract`). Do this
   by eye, because `extract`'s two safety checks cannot tell an empty `balo-prod` from
@@ -354,9 +374,10 @@ Verify:
   (`/proposals/<key>`) and through the resizer (`/cdn-cgi/image/<params>/proposals/<key>`).
 - An avatar renders through the CDN host at `/cdn-cgi/image/<params>/avatars/<key>`.
 
-**Status, 2026-12-06:** steps 2 to 6 are done, and the two CDN checks passed. Still open: the API
-token in step 1 and the first check. The avatar check left an empty `avatars/` folder marker in the
-bucket.
+**Status, 2026-12-07:** all six steps are done, and the two CDN checks passed. The API token is
+scoped to `balo-files-prod` only (Object Read & Write). The first check rests on that scope as the
+dashboard shows it: nobody has tried the token against `balo-files`. The avatar check left an empty
+`avatars/` folder marker in the bucket.
 
 The zone's Free plan includes 5,000 unique image transformations a month, shared by dev and
 production. Watch it as avatars grow.
@@ -366,11 +387,85 @@ The long-term fix is a separate public avatar bucket, which is a code change and
 
 ### Step 4. WorkOS production environment
 
-In WorkOS, create the production environment and configure Magic Auth, Google sign-in, identity
-linking (ADR-1059) and the OAuth credentials per BAL-185. Set the redirect URI to
-`https://app.balo.expert/api/auth/callback` (D2).
+WorkOS creates a production environment with every project, so there is nothing to create. It
+starts locked and blank: no API key, no redirect URI, every sign-in method off, and shorter session
+lengths than dev. Settings are per environment, and nothing carries over from Staging (dev).
+Vendor behaviour below was read from WorkOS's, Google's and Microsoft's docs on 2026-12-06 and is
+not otherwise verified here.
 
-Verify: the production `WORKOS_CLIENT_ID` differs from dev's.
+1. Unlock production by adding billing details in the WorkOS dashboard.
+2. Create the production API key. It is shown once: store it as `WORKOS_API_KEY`.
+   `WORKOS_CLIENT_ID` is shown beside it and is not a secret.
+3. On the production application, set:
+   - the default redirect URI to `https://app.balo.expert/api/auth/callback` (D2). Production
+     accepts only `https`.
+   - the password reset URL to `https://app.balo.expert/reset-password`
+     (`apps/web/src/app/(auth)/reset-password/page.tsx`). The app only asks WorkOS for the reset
+     (`apps/web/src/lib/auth/actions/forgot-password.ts`); WorkOS sends the email, and its link
+     goes to this field.
+   - the maximum session length to 90 days and the inactivity timeout to 30 days, leaving the
+     access token at 5 minutes. The session cookie assumes 90 days (`SESSION_MAX_AGE_SECONDS`,
+     `apps/web/src/lib/auth/session-config.ts`). Production starts at 7 days and 2 days.
+4. Under Authentication, turn on what the app uses and nothing else:
+   - Email and password, with email verification required and dev's password policy: minimum
+     length 10 (`PASSWORD_MIN_LENGTH`, `apps/web/src/components/balo/auth/schemas.ts`), strength 3
+     and the breached-password check.
+   - Magic Auth (ADR-1059: a migrated user's first sign-in is an emailed code). The app has no
+     email-code sign-in yet, so the setting does nothing until that is built.
+   - Google and Microsoft (steps 5 and 6). The app offers no other provider
+     (`apps/web/src/lib/auth/actions/oauth.ts`), so leave Apple off although dev has it on.
+   - Leave passkeys, MFA and WorkOS impersonation off. Balo has its own admin impersonation
+     (BAL-553), and the sign-in callback does not read WorkOS's impersonator marker
+     (`apps/web/src/app/api/auth/callback/route.ts`). A session started from the WorkOS dashboard
+     would look like the user's own and skip Balo's impersonation guards.
+
+   Identity linking (ADR-1059) has no switch: WorkOS links sign-in methods that share a verified
+   email.
+
+5. Google (BAL-185). Dev runs on WorkOS's shared test credentials, which exist in Staging only, so
+   production needs Balo's own:
+   - In Google Cloud, create a project, set the Google Auth Platform's user type to External,
+     publish it to production, and create an OAuth client of type Web application.
+   - In WorkOS (Authentication, Providers, Google), enable Google with that client's ID and
+     secret. Leave "Return Google OAuth tokens" off and the scopes at email and profile: sensitive
+     scopes bring Google's scope verification and its 100-user cap.
+   - From the same row, set up the custom Google OAuth domain `auth.balo.expert`, so Google's
+     screen names Balo's domain and not `workos.com`. It needs two records on the `balo.expert`
+     zone: a DNS-only CNAME `auth` to `cname.workos-dns.com`, and the TXT record WorkOS shows for
+     `_workos-challenge.auth`. Then add the redirect URI WorkOS shows to the Google client.
+   - Google shows the Balo name and logo only after brand verification. That needs a public home
+     page and privacy policy on a domain verified in Search Console (`balo.expert` is), and no
+     authorised domain Balo cannot verify: remove the `auth.workos.com` redirect URI and
+     `workos.com` first. Use `https://app.balo.expert` and `https://app.balo.expert/privacy`
+     (BAL-681) once Phase 2 is live. `balo-web.vercel.app` is dev and must not be used.
+6. Microsoft (BAL-185). Register an app in Microsoft Entra with supported account types "Accounts
+   in any organizational directory and personal Microsoft accounts", the WorkOS redirect URI as a
+   Web platform, the optional claims `email`, `family_name` and `given_name`, and a client secret.
+   The secret lasts 24 months at most, so diarise its rotation. Enter the client ID and secret in
+   WorkOS (Authentication, Providers, Microsoft). WorkOS enables personal accounts only by
+   default: ask WorkOS support to enable work and school accounts, which is what Balo's clients
+   sign in with. BAL-185 covers personal accounts only and is out of date on this.
+7. Decide who the sign-in emails come from before BAL-80. WorkOS sends the verification, reset and
+   Magic Auth emails itself, from `workos-mail.com` unless a custom email domain (a paid add-on) or
+   a custom email provider is configured. Brevo is not among the providers WorkOS supports.
+
+Verify, in the WorkOS dashboard's production environment:
+
+- One API key exists, and its value is in the password manager only.
+- The default redirect URI and the password reset URL are the `app.balo.expert` ones, and the
+  session lengths read 90 days and 30 days.
+- Google and Microsoft show as enabled with Balo's own credentials, and Google's redirect URI
+  starts with `https://auth.balo.expert/`.
+- In Phase 2: a sign-up by email and one by each provider completes on `app.balo.expert`, and a
+  password reset email links to `app.balo.expert`. None of this can be tested end to end before
+  the web app is deployed.
+
+The production `WORKOS_CLIENT_ID` always differs from dev's, so comparing them proves nothing.
+
+**Status, 2026-12-07:** production is unlocked, the API key exists, and Google is enabled with
+Balo's own client on `auth.balo.expert`. Still open: steps 3 and 4 (no redirect URI or reset URL,
+sessions at 7 and 2 days, password and Magic Auth off), Microsoft, the sender decision, and
+Google's brand verification.
 
 ### Step 5. Mux production environment
 
@@ -379,6 +474,10 @@ In Mux, switch to (or create) the production environment. Create the access toke
 `MUX_SIGNING_KEY_PRIVATE`).
 
 Verify: the dashboard's environment switcher shows these keys under the production environment.
+
+**Status, 2026-12-06:** done. Production has one access token (Mux Video) and one signing key, and
+Development is unchanged. The token list does not show read against write: creating an asset needs
+write, which the first recorded session in Phase 2 proves.
 
 ---
 
@@ -689,6 +788,14 @@ From the 2026-12-02 decisions and review:
       key was created (Phase 2 Step 4).
 - [ ] Production does not deploy on merge: Railway automatic deployments are disabled and Vercel
       production builds are staged (Phase 2 Steps 2 and 8), until BAL-307.
+
+Added 2026-12-07:
+
+- [ ] WorkOS production has its redirect URI, reset URL, session lengths and sign-in methods set,
+      and WorkOS support has enabled Microsoft work and school accounts (Phase 1 Step 4).
+- [ ] The sender of the sign-in emails is decided before BAL-80 (Phase 1 Step 4).
+- [ ] `STRIPE_MIGRATION_READ_KEY` is revoked and its report directory deleted after the BAL-672
+      run (Phase 1 Step 1).
 
 ---
 
