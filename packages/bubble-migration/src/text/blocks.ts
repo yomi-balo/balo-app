@@ -77,6 +77,7 @@ const TRANSPARENT = new Set([
   'justify',
   'indent',
   'ml',
+  'img',
 ]);
 const LINK_TAGS = new Set(['url', 'email', 'youtube', 'video']);
 const LINE_BREAK = /\r\n|\r|\n/;
@@ -260,7 +261,7 @@ function itemsToBlocks(unresolved: readonly Item[]): Block[] {
 }
 
 function indentOf(attr: string): number {
-  const match = /=\s*["']?(\d{1,3})/.exec(attr);
+  const match = /\bindent\s*=\s*["']?(\d{1,3})/i.exec(attr);
   const value = match === null ? 0 : Number.parseInt(match[1] ?? '0', 10);
   return Math.min(value, MAX_LIST_LEVEL);
 }
@@ -359,7 +360,8 @@ function walkLink(node: ElementNode, ctx: WalkCtx): void {
     return;
   }
   if (href === null) {
-    env.warnings.add('unsafe_link');
+    const protocolRelative = node.name !== 'email' && value.trim().startsWith('//');
+    env.warnings.add(protocolRelative ? 'protocol_relative_link' : 'unsafe_link');
     if (isMedia) pushText(value, marks, out);
     else walk(node.children, marks, blocks, out, env);
     return;
@@ -473,10 +475,22 @@ function keepLinksInFirstBlock(blocks: readonly Block[], warnings: WarningCounte
         }
       });
       for (const id of here) seen.add(id);
-      if (stripped) pieces.splice(0, pieces.length, ...mergeAdjacent(pieces));
+      if (stripped) {
+        const merged = mergeAdjacent(pieces);
+        pieces.length = 0;
+        for (const piece of merged) pieces.push(piece);
+      }
     }
   }
   warnings.add('link_split', split.size);
+}
+
+const HTML_ENTITY = /&(?:amp|nbsp|lt|gt|quot|#\d+|#x[0-9a-f]+);/gi;
+
+function countHtmlEntities(input: string): number {
+  let count = 0;
+  for (const _entity of input.matchAll(HTML_ENTITY)) count += 1;
+  return count;
 }
 
 /** Parse BBCode into the block model. Never throws; bad nesting is repaired and counted. */
@@ -484,6 +498,7 @@ export function parseBbcode(input: string, options: ParseOptions): Parsed {
   const warnings = new WarningCounter();
   const images: string[] = [];
   if (input === '') return { blocks: [], images, warnings: [] };
+  warnings.add('html_entity', countHtmlEntities(input));
   const tree = buildTree(tokenize(input, warnings), warnings, images);
   const items: Item[] = [];
   walk(tree, [], true, items, { links: options.links, nextLinkId: 0, warnings });

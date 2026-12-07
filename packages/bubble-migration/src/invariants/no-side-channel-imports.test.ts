@@ -81,6 +81,21 @@ function specifiersOf(source: string): string[] {
   );
 }
 
+/** `.ts`, `.tsx`, a folder index, and a `.js` specifier mapped to its `.ts` source. */
+async function resolveRelative(target: string, read: ReadSource): Promise<string | undefined> {
+  const base = target.endsWith('.js') ? target.slice(0, -'.js'.length) : target;
+  const candidates = [
+    `${base}.ts`,
+    `${base}.tsx`,
+    path.join(target, 'index.ts'),
+    path.join(target, 'index.tsx'),
+  ];
+  for (const candidate of candidates) {
+    if ((await read(candidate)) !== undefined) return candidate;
+  }
+  return undefined;
+}
+
 /**
  * Follows the relative imports reachable from an allowed shared entry file. A module path that
  * names a notification module, or any non-relative package import, is an offence: the entry
@@ -108,13 +123,11 @@ export async function findTransitiveOffences(
         offences.push(`${path.basename(file)}: ${specifier}`);
         continue;
       }
-      const target = path.resolve(path.dirname(file), specifier);
-      const candidates = [`${target}.ts`, path.join(target, 'index.ts')];
-      const present = await Promise.all(
-        candidates.map(async (c) => ((await read(c)) === undefined ? [] : [c]))
-      );
-      const [resolved] = present.flat();
-      if (resolved === undefined) continue;
+      const resolved = await resolveRelative(path.resolve(path.dirname(file), specifier), read);
+      if (resolved === undefined) {
+        offences.push(`${path.basename(file)}: cannot resolve ${specifier}`);
+        continue;
+      }
       queue.push(resolved);
     }
   }
@@ -182,6 +195,11 @@ describe('findTransitiveOffences', () => {
     '/s/notifications/index.ts': `export const y = 1;`,
     '/s/viaFile/index.ts': `export * from './notification-text';`,
     '/s/viaFile/notification-text.ts': `export const w = 1;`,
+    '/s/viaJs/index.ts': `export * from './leaf.js';`,
+    '/s/viaJs/leaf.ts': `export const j = 1;`,
+    '/s/viaTsx/index.ts': `export * from './view';`,
+    '/s/viaTsx/view.tsx': `export const v = 1;`,
+    '/s/lost/index.ts': `export * from './missing';`,
     '/s/viaPkg/index.ts': `import { z } from './mid';`,
     '/s/viaPkg/mid.ts': `import zod from 'zod';`,
   };
@@ -197,6 +215,19 @@ describe('findTransitiveOffences', () => {
 
   it('flags a notification-named file inside an otherwise allowed folder', async () => {
     expect(await findTransitiveOffences('/s/viaFile/index.ts', read)).toHaveLength(1);
+  });
+
+  it.each(['/s/viaJs/index.ts', '/s/viaTsx/index.ts'])(
+    'resolves the imports of %s',
+    async (entry) => {
+      expect(await findTransitiveOffences(entry, read)).toEqual([]);
+    }
+  );
+
+  it('fails closed on a relative import it cannot resolve', async () => {
+    expect(await findTransitiveOffences('/s/lost/index.ts', read)).toEqual([
+      'index.ts: cannot resolve ./missing',
+    ]);
   });
 
   it('flags a non-relative package import reached transitively', async () => {

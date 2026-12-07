@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MESSAGE_MAX_TEXT } from '@balo/shared/rich-text';
+import { MAX_PROJECT_DESCRIPTION_TEXT_LENGTH } from '@balo/shared/project-requests';
+import { DESCRIPTION_MIN_TEXT, MESSAGE_MAX_TEXT } from '@balo/shared/rich-text';
 import { ExtractError } from './contract';
 import { readSnapshot, type BubbleMeta } from './meta';
 import { BUBBLE_DEFAULT_TERMS, resolveTextFields, TEXT_FIELDS } from './text-fields';
@@ -36,6 +37,18 @@ describe('resolveTextFields', () => {
 });
 
 describe('TEXT_FIELDS limits', () => {
+  it('gives the EoI pitch the description minimum as well as its maximum', () => {
+    const entry = TEXT_FIELDS.find((e) => e.typeKey === '📄project:eoi');
+    expect(entry?.output).toEqual({
+      kind: 'html',
+      profile: 'project',
+      limits: {
+        minTextLength: DESCRIPTION_MIN_TEXT,
+        maxTextLength: MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
+      },
+    });
+  });
+
   it('caps the message field at the shared message limit', () => {
     const entry = TEXT_FIELDS.find((e) => e.typeKey === '💬message');
     expect(entry?.output).toEqual({

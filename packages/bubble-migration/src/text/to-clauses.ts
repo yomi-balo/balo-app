@@ -48,6 +48,17 @@ function collectListClauses(blocks: readonly Block[]): string[] {
   return out;
 }
 
+const WINDOW_STEP = PROPOSAL_CLAUSE_MAX_CHARS - 100;
+
+/** Amount check over windows of at most PROPOSAL_CLAUSE_MAX_CHARS, overlapping by 100 characters. */
+function mentionsAmount(clause: string): boolean {
+  if (clause.length <= PROPOSAL_CLAUSE_MAX_CHARS) return clauseMentionsAmount(clause);
+  for (let start = 0; start < clause.length; start += WINDOW_STEP) {
+    if (clauseMentionsAmount(clause.slice(start, start + PROPOSAL_CLAUSE_MAX_CHARS))) return true;
+  }
+  return false;
+}
+
 /**
  * BBCode to proposal clauses. `row`: the input is one term and stays one clause (line breaks,
  * including before dash lines, become spaces). `list`: each list item, or each non-blank line
@@ -65,7 +76,7 @@ export function toClauses(
     const plain = toPlainText(input);
     warnings.addAll(plain.warnings);
     images = plain.images;
-    candidates = [normalizeClauseBody(plain.text)];
+    candidates = [stripListMarker(plain.text)];
   } else {
     const parsed = parseBbcode(input, { links: false });
     warnings.addAll(parsed.warnings);
@@ -87,7 +98,7 @@ export function toClauses(
 
   for (const clause of clauses) {
     if (clause.length > PROPOSAL_CLAUSE_MAX_CHARS) warnings.add('clause_too_long');
-    else if (clauseMentionsAmount(clause)) warnings.add('amount_in_clause');
+    if (mentionsAmount(clause)) warnings.add('amount_in_clause');
   }
   if (opts.mode === 'list' && clauses.length > PROPOSAL_CLAUSE_MAX_ITEMS) {
     warnings.add('too_many_clauses');

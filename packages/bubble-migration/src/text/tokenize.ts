@@ -121,6 +121,8 @@ class Tokenizer {
     if (attr === '' && open > 0) {
       this.unknownOpen.set(name, open - 1);
       this.warnings.add('unknown_tag');
+    } else {
+      this.warnings.add('stray_tag');
     }
   }
 
@@ -164,6 +166,7 @@ class Tokenizer {
       else this.unknownTag(name, closing, attr);
     }
     this.flushText(input.length);
+    for (const open of this.unknownOpen.values()) this.warnings.add('stray_tag', open);
     return this.tokens;
   }
 }

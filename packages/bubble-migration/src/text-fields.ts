@@ -43,7 +43,10 @@ const PROFILE_HEADLINE_LIMITS: TextLimits = { maxTextLength: EXPERT_HEADLINE_MAX
 const PROFILE_BIO_LIMITS: TextLimits = { maxTextLength: EXPERT_BIO_MAX };
 const REVIEW_LIMITS: TextLimits = { maxTextLength: REVIEW_BODY_MAX };
 const WORK_HISTORY_LIMITS: TextLimits = { maxTextLength: RESPONSIBILITIES_MAX_TEXT };
-const EOI_LIMITS: TextLimits = { maxTextLength: MAX_PROJECT_DESCRIPTION_TEXT_LENGTH };
+const EOI_LIMITS: TextLimits = {
+  minTextLength: DESCRIPTION_MIN_TEXT,
+  maxTextLength: MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
+};
 
 const PROJECT_LIMITS: TextLimits = {
   minTextLength: DESCRIPTION_MIN_TEXT,

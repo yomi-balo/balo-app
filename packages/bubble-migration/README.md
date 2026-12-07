@@ -10,6 +10,7 @@ pnpm --filter @balo/bubble-migration snapshot      # refresh schema/bubble-meta.
 pnpm --filter @balo/bubble-migration check-drift   # compare live /meta with the snapshot
 pnpm --filter @balo/bubble-migration extract [-- --run=<uuid>]
 pnpm --filter @balo/bubble-migration stripe-balance-report [-- --join-landing=<uuid>]
+pnpm --filter @balo/bubble-migration text-census -- --run=<uuid>
 ```
 
 ## Extract
@@ -120,6 +121,16 @@ of that run (the run's `👥profile:clientcompany` entry must be `complete`) by 
 and rows), `companies-without-customer.csv` (`no_customer_id` or `not_in_stripe`) and
 `duplicate-customer-refs.csv` (one row per company sharing a customer id); the summary counts the
 distinct shared ids as `duplicate_customer_refs`.
+
+## Text census
+
+`text-census --run=<uuid>` reads the landed text fields of one extract run and reports, per mapped
+field, row and BBCode counts, warning counts by code, default and locked terms skipped, and max and
+p95 text length. It prints counts only (no values, ids or emails) and exits 1 after printing when a
+mapped type is not `complete` for the run. It never writes to the database or to files.
+
+> **Run it against `balo-migration` landing data only, never balo-dev, staging or production.** It
+> uses `MIGRATION_LANDING_DATABASE_URL` and applies the same landing-database guards as `extract`.
 
 ## Tests
 

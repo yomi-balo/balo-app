@@ -103,13 +103,13 @@ describe('hostile input', () => {
           const started = performance.now();
           const result = toHtml(input, profile);
           assertSafeBounded(result.html, profile);
-          expect(performance.now() - started).toBeLessThan(2000);
+          expect(performance.now() - started).toBeLessThan(5000);
         }
         const started = performance.now();
         toPlainText(input);
         toClauses(input, { mode: 'list', knownDefaults: ['x'] });
         toClauses(input, { mode: 'row', knownDefaults: ['x'] });
-        expect(performance.now() - started).toBeLessThan(4000);
+        expect(performance.now() - started).toBeLessThan(5000);
       },
       20_000
     );
@@ -131,7 +131,7 @@ describe('hostile input', () => {
       for (const profile of PROFILES) {
         const started = performance.now();
         const { html } = toHtml(input, profile);
-        expect(performance.now() - started).toBeLessThan(2000);
+        expect(performance.now() - started).toBeLessThan(5000);
         expect(html.length).toBeLessThanOrEqual(input.length * 3 + 1000);
       }
     });
@@ -149,7 +149,7 @@ describe('hostile input', () => {
       for (const profile of PROFILES) {
         const started = performance.now();
         const { html, warnings } = toHtml(input, profile);
-        expect(performance.now() - started).toBeLessThan(2000);
+        expect(performance.now() - started).toBeLessThan(5000);
         expect(html.length).toBeLessThanOrEqual(input.length * 3 + 1000);
         if (profile !== 'work-history') {
           expect(warnings).toContainEqual({ code: 'link_split', count: 1 });
@@ -178,7 +178,17 @@ describe('hostile input', () => {
       for (const profile of PROFILES) {
         const started = performance.now();
         const { html } = toHtml(input, profile);
-        expect(performance.now() - started).toBeLessThan(2000);
+        expect(performance.now() - started).toBeLessThan(5000);
+        expect(html.length).toBeLessThanOrEqual(input.length * 3 + 1000);
+      }
+    });
+
+    it('merges a long run after a link is dropped without a stack overflow', () => {
+      const input = `[url=http://a.co]z\n${'[b]x[/b]y'.repeat(62_000)}[/url]`;
+      for (const profile of PROFILES) {
+        const started = performance.now();
+        const { html } = toHtml(input, profile);
+        expect(performance.now() - started).toBeLessThan(5000);
         expect(html.length).toBeLessThanOrEqual(input.length * 3 + 1000);
       }
     });

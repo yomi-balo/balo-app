@@ -247,15 +247,42 @@ describe('toHtml links', () => {
     );
   });
 
-  it.each([
-    '[url=//evil.com]x[/url]',
-    '[url=ftp://h/f]x[/url]',
-    '[url=javascript:alert(1)]x[/url]',
-  ])('unwraps %s and raises unsafe_link', (input) => {
-    const result = toHtml(input, 'project');
-    expect(result.html).toBe('<p>x</p>');
-    expect(result.warnings).toEqual([{ code: 'unsafe_link', count: 1 }]);
+  it('counts a protocol-relative link apart from unsafe links', () => {
+    const result = toHtml('[url=//x]y[/url]', 'project');
+    expect(result.html).toBe('<p>y</p>');
+    expect(result.warnings).toEqual([{ code: 'protocol_relative_link', count: 1 }]);
   });
+
+  it('counts a lone unknown tag as stray, and leaves the text', () => {
+    const result = toHtml('a [x] b [/y] c', 'project');
+    expect(result.html).toBe('<p>a [x] b [/y] c</p>');
+    expect(result.warnings).toEqual([{ code: 'stray_tag', count: 2 }]);
+  });
+
+  it('counts html entities and still escapes them', () => {
+    const result = toHtml('a &amp; b &#60; c', 'project');
+    expect(result.html).toBe('<p>a &amp;amp; b &amp;#60; c</p>');
+    expect(result.warnings).toEqual([{ code: 'html_entity', count: 2 }]);
+  });
+
+  it('keeps the text of an unclosed image inside a closed tag', () => {
+    const { html } = toHtml('[b]before [img]hello world[/b] after', 'project');
+    expect(html).toContain('hello world');
+  });
+
+  it('reads indent from the indent attribute only', () => {
+    const { html } = toHtml('[ul][li size=9 indent=0]a[/li][/ul]', 'project');
+    expect(html).toBe('<ul><li>a</li></ul>');
+  });
+
+  it.each(['[url=ftp://h/f]x[/url]', '[url=javascript:alert(1)]x[/url]'])(
+    'unwraps %s and raises unsafe_link',
+    (input) => {
+      const result = toHtml(input, 'project');
+      expect(result.html).toBe('<p>x</p>');
+      expect(result.warnings).toEqual([{ code: 'unsafe_link', count: 1 }]);
+    }
+  );
 
   it('does not raise unsafe_link when links are dropped', () => {
     expect(toHtml('[url=//evil.com]x[/url]', 'work-history').warnings).toEqual([]);
@@ -276,7 +303,9 @@ describe('toHtml warnings', () => {
   });
 
   it('raises nothing for a lone bracket expression', () => {
-    expect(toHtml('see [1] and [x]', 'project').warnings).toEqual([]);
+    expect(toHtml('see [1] and [x]', 'project').warnings).toEqual([
+      { code: 'stray_tag', count: 1 },
+    ]);
   });
 
   it('counts unbalanced and too-deep tags', () => {

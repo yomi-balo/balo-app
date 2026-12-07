@@ -23,7 +23,7 @@ describe('toClauses modes', () => {
 
   it('makes each list item one clause and joins line breaks inside an item', () => {
     expect(list('[ul][li]one\ntwo[/li][li]three[/li][/ul]').clauses).toEqual(['one two', 'three']);
-    expect(row('[ul][li]one[/li][li]two[/li][/ul]').clauses).toEqual(['- one - two']);
+    expect(row('[ul][li]one[/li][li]two[/li][/ul]').clauses).toEqual(['one - two']);
   });
 
   it('strips markup and drops blank clauses in both modes', () => {
@@ -95,5 +95,24 @@ describe('toClauses warnings', () => {
 
   it('does not count a skipped default toward any warning', () => {
     expect(list(FIXED).warnings).toEqual([]);
+  });
+
+  it('strips one leading marker in row mode and matches defaults after it', () => {
+    expect(row('- Client provides sandbox access').clauses).toEqual([
+      'Client provides sandbox access',
+    ]);
+    const skipped = toClauses('* Default term.', { mode: 'row', knownDefaults: ['default term'] });
+    expect(skipped.clauses).toEqual([]);
+    expect(skipped.skippedDefaults).toBe(1);
+  });
+
+  it('finds an amount deep inside a long clause, and stays fast on a digit run', () => {
+    const long = `${'word '.repeat(160)}costs $500 per hour ${'word '.repeat(60)}`;
+    const codes = row(long).warnings.map((w) => w.code);
+    expect(codes).toContain('clause_too_long');
+    expect(codes).toContain('amount_in_clause');
+    const started = performance.now();
+    row('9'.repeat(100_000));
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 });

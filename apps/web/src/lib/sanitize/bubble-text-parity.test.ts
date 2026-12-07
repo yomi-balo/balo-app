@@ -56,6 +56,8 @@ const CORPUS: string[] = [
   '[url=https://x.test/][/url]',
   '[ul][li]a[ul][li]b[/li][/ul]tail[/li][/ul]',
   '[url=https://x.test/]one\ntwo\nthree[/url]',
+  '[url=http://a.co]z\n' + '[b]x[/b]y'.repeat(2000) + '[/url]',
+  'fish &amp; chips',
   '',
   '   ',
 ];

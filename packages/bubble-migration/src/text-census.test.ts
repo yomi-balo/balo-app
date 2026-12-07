@@ -101,6 +101,20 @@ describe('censusTermRows', () => {
 });
 
 describe('formatCensusReport', () => {
+  it('lists the census warning codes by name', () => {
+    const base = censusField(HTML_ENTRY, ['x']);
+    const report = formatCensusReport(
+      [
+        {
+          ...base,
+          warnings: { html_entity: 2, protocol_relative_link: 3, stray_tag: 4, unsafe_link: 1 },
+        },
+      ],
+      []
+    );
+    expect(report).toContain('html_entity=2 protocol_relative_link=3 stray_tag=4 unsafe_link=1');
+  });
+
   it('prints counts and skipped types without any value', () => {
     const census = censusField(HTML_ENTRY, ['SENTINEL_VALUE [b]x[/b]']);
     const report = formatCensusReport([census], ['t:other']);
