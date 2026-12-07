@@ -110,6 +110,18 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 }
 
+/** The name a `user.terms_accepted` sentence gives the document in its metadata. */
+const LEGAL_DOCUMENT_NAMES: Readonly<Record<string, string>> = {
+  'user-terms': 'the User Terms & Conditions',
+  'website-terms': 'the Website Terms & Conditions',
+  'privacy-policy': 'the Privacy Policy',
+  'project-terms': 'the Balo Projects agreement',
+};
+
+function legalDocumentName(document: string): string {
+  return LEGAL_DOCUMENT_NAMES[document] ?? 'a legal document';
+}
+
 function readString(m: Record<string, unknown>, key: string, fallback = 'unknown'): string {
   const value = m[key];
   return typeof value === 'string' ? value : fallback;
@@ -241,6 +253,8 @@ export const AUDIT_ACTION_SENTENCES: Record<
   (m: Record<string, unknown>, ctx: AuditSentenceContext) => string
 > = {
   'user.workos_relinked': () => 'Sign-in identity re-linked',
+  'user.terms_accepted': (m) =>
+    `Accepted ${legalDocumentName(readString(m, 'document', ''))} (version ${readString(m, 'version')})`,
 
   'impersonation.started': (m) =>
     `Impersonation started — "${truncate(readString(m, 'reason', ''), 140)}"`,

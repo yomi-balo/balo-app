@@ -1,8 +1,8 @@
 import versionsJson from './project-terms-versions.json';
 
 /**
- * One published version of the Projects MSA. `sha256` is `projectTermsFingerprint()` at publish
- * time. The list is append-only: a listed entry and its PDF are never edited.
+ * One published version of the Projects MSA. `sha256` is `legalDocumentFingerprint()` (`legal-fingerprint.ts`) at
+ * publish time. The list is append-only: a listed entry and its PDF are never edited.
  */
 export interface ProjectTermsVersionEntry {
   version: string;

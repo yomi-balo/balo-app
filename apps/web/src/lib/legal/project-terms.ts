@@ -8,7 +8,7 @@
  * older lettered style ("clause 7(c)"). Curly quotes are part of the text. Do not tidy them.
  *
  * Changing any word means a new `PROJECT_TERMS_VERSION`; see
- * `docs/ops/changing-the-project-agreement.md`. `project-terms-guard.test.ts` fails otherwise.
+ * `docs/ops/changing-a-legal-document.md`. `legal-guard.test.ts` fails otherwise.
  *
  * `**bold**` and `*italic*` markers are the document's own formatting, read by `splitEmphasis`.
  */

@@ -4,12 +4,7 @@ import {
   ensurePdfFontsRegistered,
   PDF_FONT_FAMILY,
 } from '@/lib/project-request/proposal/pdf/pdf-fonts';
-import {
-  PROJECT_TERMS,
-  PROJECT_TERMS_LAST_UPDATED_LINE,
-  PROJECT_TERMS_TITLE,
-  PROJECT_TERMS_VERSION,
-} from '../project-terms';
+import type { LegalDocumentContent } from '../legal-catalog';
 import {
   buildClauseIndex,
   clauseLabel,
@@ -20,8 +15,6 @@ import {
 } from '../terms';
 
 ensurePdfFontsRegistered();
-
-const CLAUSE_INDEX = buildClauseIndex(PROJECT_TERMS);
 
 // react-pdf multiplies a numeric lineHeight by the element's own fontSize (default 18pt), and nested
 // bold Text inherits the raw number, so the leading is a unit string: 1.5 × the body size, in points.
@@ -55,6 +48,8 @@ const styles = StyleSheet.create({
   },
 });
 
+type ClauseIndex = ReadonlyMap<string, string>;
+
 function labelWidth(depth: number): number {
   return depth <= 3 ? 34 : 24;
 }
@@ -63,9 +58,12 @@ function labelWidth(depth: number): number {
  * Text with `**bold**` as real bold. Italic prints upright: Geist has no italic face, and a
  * `skewX` transform makes react-pdf throw (BAL-662 D15).
  */
-function Emphasised({ text }: Readonly<{ text: string }>): React.JSX.Element {
+function Emphasised({
+  text,
+  index,
+}: Readonly<{ text: string; index: ClauseIndex }>): React.JSX.Element {
   let offset = 0;
-  const parts = splitEmphasis(resolveClauseRefs(text, CLAUSE_INDEX)).map((run) => {
+  const parts = splitEmphasis(resolveClauseRefs(text, index)).map((run) => {
     const key = `${offset}-${run.text}`;
     offset += run.text.length;
     return run.emphasis === 'bold' ? (
@@ -82,7 +80,8 @@ function Emphasised({ text }: Readonly<{ text: string }>): React.JSX.Element {
 function Clause({
   node,
   path,
-}: Readonly<{ node: TermsNode; path: readonly number[] }>): React.JSX.Element {
+  index,
+}: Readonly<{ node: TermsNode; path: readonly number[]; index: ClauseIndex }>): React.JSX.Element {
   const label = clauseLabel(path);
   return (
     <View>
@@ -90,7 +89,7 @@ function Clause({
       <View style={styles.clause} wrap={false}>
         <Text style={[styles.label, { width: labelWidth(path.length) }]}>{label}</Text>
         <Text style={styles.body}>
-          <Emphasised text={node.text} />
+          <Emphasised text={node.text} index={index} />
         </Text>
       </View>
       {node.children ? (
@@ -100,30 +99,44 @@ function Clause({
               key={clauseLabel([...path, position + 1])}
               node={child}
               path={[...path, position + 1]}
+              index={index}
             />
           ))}
         </View>
       ) : null}
+      {node.after === undefined ? null : (
+        <Text style={[styles.paragraph, { marginLeft: labelWidth(path.length) }]}>
+          <Emphasised text={node.after} index={index} />
+        </Text>
+      )}
     </View>
   );
 }
 
-export function ProjectTermsPdfDocument(): React.JSX.Element {
+export function LegalPdfDocument({
+  doc,
+}: Readonly<{ doc: LegalDocumentContent }>): React.JSX.Element {
+  const index = buildClauseIndex(doc.sections);
   return (
-    <Document title={PROJECT_TERMS_TITLE}>
+    <Document title={doc.title}>
       <Page size="A4" style={styles.page} wrap>
-        <Text style={styles.title}>{PROJECT_TERMS_TITLE}</Text>
+        <Text style={styles.title}>{doc.title}</Text>
         <Text style={styles.dateLine}>
-          {splitEmphasis(PROJECT_TERMS_LAST_UPDATED_LINE)
+          {splitEmphasis(doc.lastUpdatedLine)
             .map((run) => run.text)
             .join('')}
         </Text>
-        {PROJECT_TERMS.map((section, sectionPosition) => (
+        {(doc.preamble ?? []).map((paragraph) => (
+          <Text key={paragraph} style={styles.paragraph}>
+            <Emphasised text={paragraph} index={index} />
+          </Text>
+        ))}
+        {doc.sections.map((section, sectionPosition) => (
           <View key={section.id}>
             <Text style={styles.sectionHeading}>{`${sectionPosition + 1}. ${section.title}`}</Text>
             {(section.intro ?? []).map((paragraph) => (
               <Text key={paragraph} style={styles.paragraph}>
-                <Emphasised text={paragraph} />
+                <Emphasised text={paragraph} index={index} />
               </Text>
             ))}
             {section.clauses.map((clause, position) => (
@@ -131,6 +144,7 @@ export function ProjectTermsPdfDocument(): React.JSX.Element {
                 key={clauseLabel([sectionPosition + 1, position + 1])}
                 node={clause}
                 path={[sectionPosition + 1, position + 1]}
+                index={index}
               />
             ))}
           </View>
@@ -139,7 +153,7 @@ export function ProjectTermsPdfDocument(): React.JSX.Element {
           style={styles.footer}
           fixed
           render={({ pageNumber, totalPages }: { pageNumber: number; totalPages: number }) =>
-            `${PROJECT_TERMS_TITLE} · ${formatTermsDate(PROJECT_TERMS_VERSION)} · Page ${pageNumber} of ${totalPages}`
+            `${doc.title} · ${formatTermsDate(doc.version)} · Page ${pageNumber} of ${totalPages}`
           }
         />
       </Page>
@@ -147,6 +161,6 @@ export function ProjectTermsPdfDocument(): React.JSX.Element {
   );
 }
 
-export function renderProjectTermsPdfToBuffer(): Promise<Buffer> {
-  return renderToBuffer(<ProjectTermsPdfDocument />);
+export function renderLegalPdfToBuffer(doc: LegalDocumentContent): Promise<Buffer> {
+  return renderToBuffer(<LegalPdfDocument doc={doc} />);
 }

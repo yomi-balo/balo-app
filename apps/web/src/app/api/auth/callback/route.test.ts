@@ -471,7 +471,9 @@ describe('OAuth callback — identity re-link + conflict resolution (BAL-360)', 
 
     await GET(makeReq('auth-code'));
 
-    expect(mockCreateWithWorkspace).toHaveBeenCalled();
+    expect(mockCreateWithWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ acceptedUserTermsVersion: '2025-07-23' })
+    );
     expect(mockRelinkWorkosId).not.toHaveBeenCalled();
     expect(mockTrackServerAndFlush).not.toHaveBeenCalled();
 

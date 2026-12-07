@@ -271,6 +271,14 @@ describe('signUpAction', () => {
       );
     });
 
+    it('passes the accepted user terms version to createWithWorkspace', async () => {
+      setupFallbackPath();
+      await signUpAction(validInput());
+      expect(mockCreateWithWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({ acceptedUserTermsVersion: '2025-07-23' })
+      );
+    });
+
     it('sets session.user with correct fields on success', async () => {
       setupFallbackPath();
       await signUpAction(validInput());

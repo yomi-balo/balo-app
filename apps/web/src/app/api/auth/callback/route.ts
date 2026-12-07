@@ -8,6 +8,7 @@ import { PENDING_APPLY_PATH } from '@/lib/auth/onboarding-return-to';
 import { AccountExistsError } from '@/lib/auth/errors';
 import { resolveLinkedUser } from '@/lib/auth/resolve-identity';
 import { log, errorMessage } from '@/lib/logging';
+import { USER_TERMS_VERSION } from '@/lib/legal/user-terms';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { trackServerAndFlush, AUTH_SERVER_EVENTS } from '@/lib/analytics/server';
 import { runDomainJoinAndEmit } from '@/lib/domain-join/run-domain-join';
@@ -51,6 +52,7 @@ async function resolveOrCreateUser(workosUser: {
       avatarUrl: workosUser.profilePictureUrl ?? null,
       emailVerified: workosUser.emailVerified ?? false,
       activeMode: 'client',
+      acceptedUserTermsVersion: USER_TERMS_VERSION,
     });
 
     return {

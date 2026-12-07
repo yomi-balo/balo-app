@@ -99,6 +99,19 @@ export const users = pgTable(
      * NOW()), with no audit row. Null = never initialised (first load seeds it without a toast).
      */
     notificationsLastSeenAt: timestamp('notifications_last_seen_at', { withTimezone: true }),
+    /**
+     * BAL-681 — the version of the Balo User Terms & Conditions the user accepted at sign-up.
+     * Written only by `usersRepository.createWithWorkspace`, in the same transaction as the
+     * `user.terms_accepted` audit row.
+     *
+     * The value is the document's ISO date version (e.g. `2025-07-23`) and names the frozen copy
+     * at `apps/web/public/legal/balo-user-terms-{version}.pdf`.
+     *
+     * NULL means the account predates recording (pre-BAL-681) or was created outside sign-up
+     * (test-login, `usersRepository.create`). Nullable with no default and no CHECK: existing
+     * rows have no version, and the web layer owns the list of valid versions.
+     */
+    acceptedUserTermsVersion: text('accepted_user_terms_version'),
 
     // Status
     status: userStatusEnum('status').default('active').notNull(),

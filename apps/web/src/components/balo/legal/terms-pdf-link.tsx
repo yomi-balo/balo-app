@@ -1,41 +1,44 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import type { ProjectTermsPdfSurface } from '@balo/analytics/events';
-import { track, PROJECT_EVENTS } from '@/lib/analytics';
-import { projectTermsPdfFileName } from '@/lib/legal/project-terms-versions';
+import type { LegalAnalyticsDocument, ProjectTermsPdfSurface } from '@balo/analytics/events';
+import { track, LEGAL_EVENTS, PROJECT_EVENTS } from '@/lib/analytics';
 
-interface TermsPdfLinkProps {
+/** Exactly one of `surface` (the Projects MSA) or `document` (any other legal document). */
+type TermsPdfLinkTracking =
+  | { surface: ProjectTermsPdfSurface; document?: never }
+  | { document: LegalAnalyticsDocument; surface?: never };
+
+type TermsPdfLinkProps = TermsPdfLinkTracking & {
   href: string;
   version: string;
-  surface: ProjectTermsPdfSurface;
   /** `download` saves the file; `new_tab` opens it in the browser's PDF viewer. */
   mode: 'download' | 'new_tab';
   className?: string;
   children: ReactNode;
-}
+};
 
-/** A link to a frozen Projects MSA PDF that records the click. */
+/** A link to a frozen legal-document PDF that records the click. */
 export function TermsPdfLink({
   href,
   version,
   surface,
+  document,
   mode,
   className,
   children,
 }: Readonly<TermsPdfLinkProps>): React.JSX.Element {
   const handleClick = (): void => {
-    track(PROJECT_EVENTS.PROJECT_TERMS_PDF_DOWNLOADED, { version, surface });
+    if (document === undefined) {
+      track(PROJECT_EVENTS.PROJECT_TERMS_PDF_DOWNLOADED, { version, surface });
+    } else {
+      track(LEGAL_EVENTS.LEGAL_PDF_DOWNLOADED, { document, version });
+    }
   };
 
   if (mode === 'download') {
     return (
-      <a
-        href={href}
-        download={projectTermsPdfFileName(version)}
-        onClick={handleClick}
-        className={className}
-      >
+      <a href={href} download={href.split('/').pop()} onClick={handleClick} className={className}>
         {children}
       </a>
     );

@@ -10,6 +10,7 @@ import { db, usersRepository, type User } from '@balo/db';
 import { type AuthResult, mapWorkOSError, AccountExistsError } from '@/lib/auth/errors';
 import { resolveLinkedUser, ACCOUNT_EXISTS_MESSAGE } from '@/lib/auth/resolve-identity';
 import { log, errorMessage } from '@/lib/logging';
+import { USER_TERMS_VERSION } from '@/lib/legal/user-terms';
 import { trackServerAndFlush, AUTH_SERVER_EVENTS } from '@/lib/analytics/server';
 import { runDomainJoinAndEmit } from '@/lib/domain-join/run-domain-join';
 import { runGuestConversionAndEmit } from '@/lib/guest-conversion/run-guest-conversion';
@@ -66,6 +67,7 @@ export async function signInAction(input: SignInFormData): Promise<AuthResult<Si
         avatarUrl: workosUser.profilePictureUrl ?? null,
         emailVerified: workosUser.emailVerified ?? false,
         activeMode: 'client',
+        acceptedUserTermsVersion: USER_TERMS_VERSION,
       });
       user = result.user;
 

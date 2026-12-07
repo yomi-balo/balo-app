@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import {
@@ -19,6 +19,7 @@ import {
   expectCheckViolation,
   expectConstraintViolation,
 } from '../test/helpers/expect-check-violation';
+import { auditEventsRepository } from './audit-events';
 import { usersRepository } from './users';
 
 describe('usersRepository.setPhoneVerified', () => {
@@ -347,6 +348,96 @@ describe('usersRepository.createWithWorkspace domain capture removed (BAL-369)',
       'membership',
       'user',
     ]);
+  });
+});
+
+describe('usersRepository.createWithWorkspace accepted User T&Cs version (BAL-681)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function signupInput(suffix: string): {
+    workosId: string;
+    email: string;
+    firstName: string;
+    emailVerified: boolean;
+    activeMode: 'client';
+  } {
+    return {
+      workosId: `wos-terms-${suffix}`,
+      email: `terms-${suffix}@example.com`,
+      firstName: 'Terms',
+      emailVerified: true,
+      activeMode: 'client',
+    };
+  }
+
+  async function termsAuditsFor(userId: string): Promise<(typeof auditEvents.$inferSelect)[]> {
+    return db
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.action, 'user.terms_accepted'),
+          eq(auditEvents.entityType, 'user'),
+          eq(auditEvents.entityId, userId)
+        )
+      );
+  }
+
+  it('stores the version on the row and records exactly one user.terms_accepted audit row', async () => {
+    const recordSpy = vi.spyOn(auditEventsRepository, 'record');
+    const { user } = await usersRepository.createWithWorkspace({
+      ...signupInput(randomUUID().slice(0, 8)),
+      acceptedUserTermsVersion: '2025-07-23',
+    });
+
+    expect(user.acceptedUserTermsVersion).toBe('2025-07-23');
+    const [stored] = await db
+      .select({ version: users.acceptedUserTermsVersion })
+      .from(users)
+      .where(eq(users.id, user.id));
+    expect(stored?.version).toBe('2025-07-23');
+
+    const audits = await termsAuditsFor(user.id);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.actorUserId).toBe(user.id);
+    expect(audits[0]?.metadata).toEqual({ document: 'user-terms', version: '2025-07-23' });
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+    expect(recordSpy.mock.calls[0]?.[1]).toBeDefined();
+    expect(recordSpy.mock.calls[0]?.[1] === db).toBe(false);
+  });
+
+  it('leaves the column NULL and records no audit row when no version is passed', async () => {
+    const { user } = await usersRepository.createWithWorkspace(
+      signupInput(randomUUID().slice(0, 8))
+    );
+
+    expect(user.acceptedUserTermsVersion).toBeNull();
+    await expect(termsAuditsFor(user.id)).resolves.toHaveLength(0);
+  });
+
+  it('stores NULL and records no audit row when the version is an empty string', async () => {
+    const { user } = await usersRepository.createWithWorkspace({
+      ...signupInput(randomUUID().slice(0, 8)),
+      acceptedUserTermsVersion: '',
+    });
+
+    expect(user.acceptedUserTermsVersion).toBeNull();
+    await expect(termsAuditsFor(user.id)).resolves.toHaveLength(0);
+  });
+
+  it('leaves no users row when the audit write rejects', async () => {
+    const input = signupInput(randomUUID().slice(0, 8));
+    vi.spyOn(auditEventsRepository, 'record').mockRejectedValueOnce(new Error('audit down'));
+
+    await expect(
+      usersRepository.createWithWorkspace({ ...input, acceptedUserTermsVersion: '2025-07-23' })
+    ).rejects.toThrow('audit down');
+
+    await expect(
+      db.select({ id: users.id }).from(users).where(eq(users.email, input.email))
+    ).resolves.toHaveLength(0);
   });
 });
 

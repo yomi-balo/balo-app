@@ -57,14 +57,6 @@ describe('project terms', () => {
     }
   });
 
-  it('uses no trailing `after` paragraph, which the PDF and Markdown renderers do not render', () => {
-    PROJECT_TERMS.forEach((section, i) => {
-      walk(section.clauses, [i + 1], (node) => {
-        expect(node.after).toBeUndefined();
-      });
-    });
-  });
-
   it('builds a clause index', () => {
     expect(buildClauseIndex(PROJECT_TERMS).get('definitions-and-interpretation')).toBe('1');
   });

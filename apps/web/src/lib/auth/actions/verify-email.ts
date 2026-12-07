@@ -10,6 +10,7 @@ import { type AuthResult, mapWorkOSError, AccountExistsError } from '@/lib/auth/
 import { resolveLinkedUser, ACCOUNT_EXISTS_MESSAGE } from '@/lib/auth/resolve-identity';
 import { verifyEmailSchema, type VerifyEmailFormData } from '@/components/balo/auth/schemas';
 import { log, errorMessage } from '@/lib/logging';
+import { USER_TERMS_VERSION } from '@/lib/legal/user-terms';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { trackServerAndFlush, AUTH_SERVER_EVENTS } from '@/lib/analytics/server';
 import { runDomainJoinAndEmit } from '@/lib/domain-join/run-domain-join';
@@ -73,6 +74,7 @@ export async function verifyEmailAction(
         lastName: workosUser.lastName ?? null,
         emailVerified: true,
         activeMode: 'client',
+        acceptedUserTermsVersion: USER_TERMS_VERSION,
       });
       existingUser = created.user;
       isNewUser = true;
