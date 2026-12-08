@@ -11,6 +11,7 @@ pnpm --filter @balo/bubble-migration check-drift   # compare live /meta with the
 pnpm --filter @balo/bubble-migration extract [-- --run=<uuid>]
 pnpm --filter @balo/bubble-migration stripe-balance-report [-- --join-landing=<uuid>]
 pnpm --filter @balo/bubble-migration text-census -- --run=<uuid>
+pnpm --filter @balo/bubble-migration load-accounts -- --run=<uuid> [--apply --target-ref=<ref> --workos-env=live|test]
 ```
 
 ## Extract
@@ -131,6 +132,69 @@ mapped type is not `complete` for the run. It never writes to the database or to
 
 > **Run it against `balo-migration` landing data only, never balo-dev, staging or production.** It
 > uses `MIGRATION_LANDING_DATABASE_URL` and applies the same landing-database guards as `extract`.
+
+## Load accounts
+
+`load-accounts --run=<uuid>` turns one complete landing run (`user` and `👥profile:clientcompany`
+both `complete`) into users, companies, memberships and domain claims. Unlike the other commands it
+can write to the product database, and only with `--apply`.
+
+**Dry run (the default).** Plans from landing data alone and writes the report. It does not import
+`@balo/db`, does not need `DATABASE_URL` or `WORKOS_API_KEY`, and never touches the target. Run it
+first: an option value the plan cannot map (a status, role or currency) fails the run here, before
+anything is written.
+
+**Apply.** `--apply --target-ref=<supabase project ref> --workos-env=live|test` are required
+together. Before anything is read or opened it refuses unless `DATABASE_URL` names exactly one
+Supabase host (a direct `db.<ref>.supabase.co` or a `*.pooler.supabase.com` pooler) whose project is
+`--target-ref`, with the host's and the user's ref agreeing; localhost, any other host, a host list
+and a `host=` query parameter are refused, and so is balo-dev. It also needs `WORKOS_API_KEY`, which
+must start with `sk_live_` for `--workos-env=live` and `sk_test_` for `--workos-env=test`, so a
+production load cannot run on a staging key. Then, as a second check, it confirms the key can see a
+user the target already has (a non-empty target only). Users go in one at a time (WorkOS first,
+throttled; 429s, 5xx and network errors are retried, other 4xx are not), then companies with their
+members and domain claims. A failed item is recorded and the run carries on; the exit code is 1 when
+any user or company failed.
+
+Keep `LOG_LEVEL` at `info` (the `load-accounts` script sets it). At `debug` the database client
+logs every query's SQL text to the console; the default outside production is `debug`.
+
+- **Idempotent.** A user is keyed by `users.legacy_bubble_id`, a company (and each extra personal
+  workspace) by `bubble_migration.id_map`, which the loader creates on the target. A re-run over
+  unchanged data writes nothing and leaves every `updated_at` alone. A changed email, name or
+  verified flag in Bubble is pushed to WorkOS and the row.
+- **Heals.** Every WorkOS user the loader creates is tagged with the Bubble user id in its
+  `metadata.bubbleId`. A WorkOS user found by email whose Balo row is missing is reused only when
+  that tag equals this Bubble user's id (a crashed earlier run); its `externalId` becomes the Balo
+  id and its name and verified flag are brought level with Bubble. Any other WorkOS user with that
+  email (an abandoned sign-up, an account made on the platform) is never reused or changed: no row
+  is written and the Bubble id is listed as `workos_user_not_ours`.
+- **Domain claims.** An organisation claims its `Company Domain` only when its owner's email is
+  verified and sits on that domain (the 2.0 sign-up rule). Otherwise it still loads, with no claim,
+  and is listed as `domain_unproven`.
+- **Never deletes or revives.** A user soft-deleted in the target is skipped and reported, as is a
+  member whose membership was soft-removed (`membership_removed_in_target`) and a domain the
+  company claimed and released (`org_domain_released_in_target`).
+- **Owner changes.** The loader never deletes, so re-running after a Bubble owner change leaves the
+  old owner's membership in place next to the new one. Rehearse into a fresh target.
+- **Bubble wins on re-run.** A re-run writes the Bubble value over every field the loader owns:
+  names, email, verified flag, and a live membership's role and join method. Run it before go-live
+  only; after go-live it would undo changes people made in 2.0, such as a demotion.
+- **Sends nothing.** No invitation, verification, magic-auth or password-reset email, no password
+  set, no notification and no analytics event. Invariant tests enforce it.
+
+**Test accounts.** Emails on `revido.io` and `revido.co` are always excluded. Put further exact
+emails in `packages/bubble-migration/excluded-emails.txt` (gitignored; one per line, `#` comments).
+
+**Report.** `out/load-accounts-<timestamp>/exceptions.csv` holds `kind,bubble_type,bubble_id` and
+nothing else. The console prints counts only. Run the dry run and review the exceptions before the
+first apply.
+
+| Variable                         | Purpose                                                                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `MIGRATION_LANDING_DATABASE_URL` | The landing database to read (required)                                                                  |
+| `DATABASE_URL`                   | The target database; checked against `--target-ref` on apply                                             |
+| `WORKOS_API_KEY`                 | WorkOS API key of the target's environment (apply only); `sk_live_`/`sk_test_` must match `--workos-env` |
 
 ## Tests
 

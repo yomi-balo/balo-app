@@ -112,6 +112,9 @@ describe('text-census against a real landing database', () => {
       newRunId: () => RUN_ID,
       snapshotHash: async () => 'hash',
       writeReportFiles: fail,
+      readExcludedEmails: fail,
+      openAccountTarget: fail,
+      createWorkosUsers: fail,
     };
     expect(await runCommand(['text-census', `--run=${RUN_ID}`], deps)).toBe(0);
     const report = out.join('');

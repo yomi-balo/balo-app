@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { openAccountTarget, type AccountTargetHandle } from './accounts/account-target';
+import { createWorkosUsers, type WorkosUsers } from './accounts/workos-users';
 import { USAGE, UUID_PATTERN } from './cli-usage';
 import { fetchMeta } from './client';
 import { ExtractError, safeErrorText, type LandingStore } from './contract';
@@ -8,6 +11,7 @@ import { checkDrift, formatDriftReport, hasDrift, type TypeDrift } from './drift
 import { runExtraction } from './extract';
 import { assertLandingTarget } from './landing-guard';
 import { openLandingStore } from './landing-store';
+import { runLoadAccounts } from './load-accounts-command';
 import { runTextCensus } from './text-census-command';
 import { runStripeBalanceReport, writeReportFilesUnder } from './stripe-balance-command';
 import { readMetaFile, readSnapshot, snapshotHash, writeSnapshot, type BubbleMeta } from './meta';
@@ -16,7 +20,8 @@ export type EnvName =
   | 'BUBBLE_API_TOKEN'
   | 'MIGRATION_LANDING_DATABASE_URL'
   | 'DATABASE_URL'
-  | 'STRIPE_MIGRATION_READ_KEY';
+  | 'STRIPE_MIGRATION_READ_KEY'
+  | 'WORKOS_API_KEY';
 
 export interface CommandDeps {
   fetchMeta(): Promise<BubbleMeta>;
@@ -37,6 +42,11 @@ export interface CommandDeps {
     dirName: string,
     files: readonly { name: string; content: string }[]
   ): Promise<string>;
+  /** The contents of the gitignored `excluded-emails.txt`; empty when the file is absent. */
+  readExcludedEmails(): Promise<string>;
+  /** Loads `@balo/db` and connects: called only once every apply guard has passed. */
+  openAccountTarget(): Promise<AccountTargetHandle>;
+  createWorkosUsers(apiKey: string): Promise<WorkosUsers>;
 }
 
 const LIVE_FLAG = '--live=';
@@ -160,6 +170,7 @@ export async function runCommand(argv: readonly string[], deps: CommandDeps): Pr
     if (command === 'extract') return await runExtract(args, deps);
     if (command === 'stripe-balance-report') return await runStripeBalanceReport(args, deps);
     if (command === 'text-census') return await runTextCensus(args, deps);
+    if (command === 'load-accounts') return await runLoadAccounts(args, deps);
     deps.err(USAGE);
     return 2;
   } catch (error) {
@@ -169,6 +180,20 @@ export async function runCommand(argv: readonly string[], deps: CommandDeps): Pr
 }
 
 const OUT_DIR = fileURLToPath(new URL('../out/', import.meta.url));
+const EXCLUDED_EMAILS_FILE = fileURLToPath(new URL('../excluded-emails.txt', import.meta.url));
+
+async function readExcludedEmailsFile(): Promise<string> {
+  try {
+    return await readFile(EXCLUDED_EMAILS_FILE, 'utf8');
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ENOENT') return '';
+    throw error;
+  }
+}
+
+function sleepFor(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export function defaultDeps(): CommandDeps {
   return {
@@ -185,10 +210,13 @@ export function defaultDeps(): CommandDeps {
     env: (name) => process.env[name],
     openLandingStore: (url) => openLandingStore(url),
     fetchImpl: fetch,
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    sleep: sleepFor,
     now: () => new Date(),
     newRunId: () => randomUUID(),
     snapshotHash: () => snapshotHash(),
     writeReportFiles: (dirName, files) => writeReportFilesUnder(OUT_DIR, dirName, files),
+    readExcludedEmails: () => readExcludedEmailsFile(),
+    openAccountTarget: () => openAccountTarget(),
+    createWorkosUsers: (apiKey) => createWorkosUsers(apiKey, sleepFor),
   };
 }

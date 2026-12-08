@@ -1,5 +1,5 @@
 // Client
-export { db, type Database } from './client';
+export { db, closeDb, type Database } from './client';
 
 // Schema (tables, types, enums)
 export * from './schema';

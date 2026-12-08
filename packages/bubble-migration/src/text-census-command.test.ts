@@ -43,6 +43,9 @@ function setup(
     newRunId: () => RUN,
     snapshotHash: async () => 'hash',
     writeReportFiles: fail('writeReportFiles'),
+    readExcludedEmails: fail('readExcludedEmails'),
+    openAccountTarget: fail('openAccountTarget'),
+    createWorkosUsers: fail('createWorkosUsers'),
   };
   return { deps, out, err, opened };
 }

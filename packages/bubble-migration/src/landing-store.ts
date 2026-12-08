@@ -148,6 +148,27 @@ export function openLandingStore(url: string): LandingStore {
       }));
     },
 
+    async readRecords(runId: string, typeKey: string): Promise<LandedRecord[]> {
+      const rows = await sql<
+        {
+          bubble_id: string;
+          created_date: Date;
+          modified_date: Date | null;
+          payload: Record<string, unknown>;
+        }[]
+      >`
+        SELECT bubble_id, created_date, modified_date, payload
+        FROM bubble_raw.records
+        WHERE run_id = ${runId} AND bubble_type = ${typeKey}
+        ORDER BY bubble_id`;
+      return rows.map((row) => ({
+        bubbleId: row.bubble_id,
+        createdDate: row.created_date,
+        modifiedDate: row.modified_date,
+        payload: row.payload,
+      }));
+    },
+
     async deleteRecords(runId: string, typeKey: string): Promise<void> {
       await sql`
         DELETE FROM bubble_raw.records

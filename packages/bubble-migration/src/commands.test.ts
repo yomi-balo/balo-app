@@ -39,6 +39,15 @@ function harness(over: Partial<CommandDeps> = {}): Harness {
     writeReportFiles: async () => {
       throw new Error('writeReportFiles must not be called');
     },
+    readExcludedEmails: async () => {
+      throw new Error('readExcludedEmails must not be called');
+    },
+    openAccountTarget: async () => {
+      throw new Error('openAccountTarget must not be called');
+    },
+    createWorkosUsers: async () => {
+      throw new Error('createWorkosUsers must not be called');
+    },
     ...over,
   };
   return { deps, out, err, written };
@@ -84,6 +93,14 @@ describe('runCommand', () => {
     const usage = harness();
     await runCommand(['nope'], usage.deps);
     expect(usage.err.join('')).toContain('stripe-balance-report');
+  });
+
+  it('dispatches load-accounts and names it in the usage', async () => {
+    const h = harness();
+    expect(await runCommand(['load-accounts'], h.deps)).toBe(2);
+    expect(h.err.join('')).toContain(
+      'load-accounts --run=<uuid> [--apply --target-ref=<ref> --workos-env=live|test]'
+    );
   });
 
   it('prints usage and returns 2 for an unknown command', async () => {

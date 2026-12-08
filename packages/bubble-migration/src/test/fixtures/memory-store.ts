@@ -128,6 +128,10 @@ export function createMemoryStore(): MemoryStore {
         .sort((a, b) => compareIds(a.bubbleId, b.bubbleId))
         .map(({ content, locked, projectId }) => ({ content, locked, projectId }));
     },
+    readRecords: async (runId: string, typeKey: string) => {
+      const bucket = records.get(`${runId}|${typeKey}`);
+      return [...(bucket?.values() ?? [])].sort((a, b) => compareIds(a.bubbleId, b.bubbleId));
+    },
     deleteRecords: async (runId: string, typeKey: string) => {
       writeCalls.push('deleteRecords');
       records.delete(`${runId}|${typeKey}`);
