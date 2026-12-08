@@ -932,6 +932,13 @@
       "when": 1796491579234,
       "tag": "0132_bal681_users_accepted_user_terms_version",
       "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1796725121835,
+      "tag": "0133_bal682_users_legacy_bubble_id",
+      "breakpoints": true
     }
   ]
 }
