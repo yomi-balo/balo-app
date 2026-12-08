@@ -10,6 +10,8 @@ import {
   type Manifest,
   type RunRow,
   type RunStatus,
+  type TermCaptions,
+  type TermRow,
   type TypeEntry,
 } from './contract';
 
@@ -129,6 +131,21 @@ export function openLandingStore(url: string): LandingStore {
         WHERE run_id = ${runId} AND bubble_type = ${typeKey}
         ORDER BY bubble_id`;
       return rows.map((row) => ({ bubbleId: row.bubble_id, value: row.value }));
+    },
+
+    async readTermRows(runId: string, typeKey: string, captions: TermCaptions): Promise<TermRow[]> {
+      const rows = await sql<{ content: string | null; locked: unknown; project: string | null }[]>`
+        SELECT payload ->> ${captions.content}::text AS content,
+               payload -> ${captions.locked}::text AS locked,
+               payload ->> ${captions.project}::text AS project
+        FROM bubble_raw.records
+        WHERE run_id = ${runId} AND bubble_type = ${typeKey}
+        ORDER BY bubble_id`;
+      return rows.map((row) => ({
+        content: row.content,
+        locked: row.locked,
+        projectId: row.project,
+      }));
     },
 
     async deleteRecords(runId: string, typeKey: string): Promise<void> {

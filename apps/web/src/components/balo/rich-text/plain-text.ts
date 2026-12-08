@@ -1,4 +1,4 @@
-import { htmlToPlainText } from '@balo/shared/notifications';
+import { DESCRIPTION_MIN_TEXT, htmlToPlainText, normalizeLinkUrl } from '@balo/shared/rich-text';
 import { MAX_PROJECT_DESCRIPTION_TEXT_LENGTH } from '@balo/shared/project-requests';
 
 /**
@@ -14,8 +14,6 @@ import { MAX_PROJECT_DESCRIPTION_TEXT_LENGTH } from '@balo/shared/project-reques
  * other. It is RE-EXPORTED here so every existing call site is unchanged.
  */
 
-/** Min plain-text length for a valid brief (design §2.3). */
-export const DESCRIPTION_MIN_TEXT = 10;
 /**
  * Max plain-text length for a brief (design §2.3 — UX limit, separate from the server DoS bound).
  * Defined in `@balo/shared/project-requests` so the AI brief prompt and the generated-draft fit
@@ -23,7 +21,7 @@ export const DESCRIPTION_MIN_TEXT = 10;
  */
 export const DESCRIPTION_MAX_TEXT = MAX_PROJECT_DESCRIPTION_TEXT_LENGTH;
 
-export { htmlToPlainText };
+export { DESCRIPTION_MIN_TEXT, htmlToPlainText, normalizeLinkUrl };
 
 /** Plain-text length of an HTML fragment (used for min/max validation). */
 export function plainTextLength(html: string): number {
@@ -47,30 +45,6 @@ export function validateDescription(html: string): string | null {
   if (length > DESCRIPTION_MAX_TEXT)
     return `Keep your brief under ${DESCRIPTION_MAX_TEXT.toLocaleString('en-US')} characters.`;
   return null;
-}
-
-/**
- * Normalise a user-entered link URL: prepend `https://` when no scheme is
- * present, then accept ONLY http(s)/mailto schemes. Returns the normalised URL,
- * or `null` when the scheme is unsafe (caller toasts + keeps the popover open).
- */
-export function normalizeLinkUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed === '') return null;
-
-  // mailto: passes through untouched.
-  if (/^mailto:/i.test(trimmed)) return trimmed;
-
-  // A bare scheme that isn't http/https is rejected outright (javascript:, data:, …).
-  const schemeMatch = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed);
-  if (schemeMatch) {
-    const scheme = (schemeMatch[1] ?? '').toLowerCase();
-    if (scheme !== 'http' && scheme !== 'https') return null;
-    return trimmed;
-  }
-
-  // No scheme → default to https.
-  return `https://${trimmed}`;
 }
 
 /**

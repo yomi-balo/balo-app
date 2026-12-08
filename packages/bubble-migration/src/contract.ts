@@ -39,6 +39,20 @@ export interface CaptionValue {
   value: string | null;
 }
 
+/** One per-term row: its content, the raw `Locked` value and the linked project's bubble id. */
+export interface TermRow {
+  content: string | null;
+  /** Raw jsonb, so a boolean `true` and the string `"true"` stay distinct. */
+  locked: unknown;
+  projectId: string | null;
+}
+
+export interface TermCaptions {
+  content: string;
+  locked: string;
+  project: string;
+}
+
 export interface LandingStore {
   /** Throws an ExtractError when the connected database already carries the application's schema. */
   assertNotAppDatabase(): Promise<void>;
@@ -53,6 +67,8 @@ export interface LandingStore {
   getTypeEntry(runId: string, typeKey: string): Promise<TypeEntry | undefined>;
   /** One payload caption per row of the type, ordered by bubble id; null when the row lacks it. */
   readCaptionValues(runId: string, typeKey: string, caption: string): Promise<CaptionValue[]>;
+  /** Content, locked and project link per row of a per-term type, ordered by bubble id. */
+  readTermRows(runId: string, typeKey: string, captions: TermCaptions): Promise<TermRow[]>;
   /** Removes every row landed for the type in this run, so a re-extract starts from nothing. */
   deleteRecords(runId: string, typeKey: string): Promise<void>;
   close(): Promise<void>;

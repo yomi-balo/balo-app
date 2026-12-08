@@ -1,3 +1,4 @@
+import { RESPONSIBILITIES_MAX_TEXT } from '@balo/shared/rich-text';
 import { z } from 'zod';
 import {
   htmlToPlainText,
@@ -16,8 +17,8 @@ import {
  * which passes editor HTML through and turns legacy plain text into escaped paragraphs.
  */
 
-/** The visible-text limit — unchanged from the textarea's 1,000 characters. */
-export const RESPONSIBILITIES_MAX_TEXT = 1000;
+/** The visible-text limit — unchanged from the textarea's 1,000 characters; defined in `@balo/shared/rich-text`. */
+export { RESPONSIBILITIES_MAX_TEXT };
 
 /**
  * A bound on the RAW HTML, separate from the visible-text limit: markup inflates the string, but

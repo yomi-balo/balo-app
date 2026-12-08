@@ -8,6 +8,7 @@ import { checkDrift, formatDriftReport, hasDrift, type TypeDrift } from './drift
 import { runExtraction } from './extract';
 import { assertLandingTarget } from './landing-guard';
 import { openLandingStore } from './landing-store';
+import { runTextCensus } from './text-census-command';
 import { runStripeBalanceReport, writeReportFilesUnder } from './stripe-balance-command';
 import { readMetaFile, readSnapshot, snapshotHash, writeSnapshot, type BubbleMeta } from './meta';
 
@@ -158,6 +159,7 @@ export async function runCommand(argv: readonly string[], deps: CommandDeps): Pr
     if (command === 'check-drift') return await runCheckDrift(args, deps);
     if (command === 'extract') return await runExtract(args, deps);
     if (command === 'stripe-balance-report') return await runStripeBalanceReport(args, deps);
+    if (command === 'text-census') return await runTextCensus(args, deps);
     deps.err(USAGE);
     return 2;
   } catch (error) {

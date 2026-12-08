@@ -34,9 +34,10 @@ import { UsernameInput } from './username-input';
 import { SettingsCard, SettingsEyebrow, SettingsStatusPill } from './settings-card';
 import type { ProfileFormData } from './profile-tab';
 import { PERSON_NAME_MAX } from '@/lib/auth/name-schema';
-
-const HEADLINE_MAX = 100;
-const BIO_MAX = 1000;
+import {
+  EXPERT_BIO_MAX as BIO_MAX,
+  EXPERT_HEADLINE_MAX as HEADLINE_MAX,
+} from '@balo/shared/experts';
 
 const PROFICIENCIES = ['beginner', 'intermediate', 'advanced', 'native'] as const;
 type Proficiency = (typeof PROFICIENCIES)[number];

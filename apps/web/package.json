@@ -69,6 +69,7 @@
     "zod": "^4.3.5"
   },
   "devDependencies": {
+    "@balo/bubble-migration": "workspace:*",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@testing-library/jest-dom": "^6.9.1",

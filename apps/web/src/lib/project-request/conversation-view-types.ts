@@ -9,6 +9,7 @@ import {
   isThreadOpenStatus,
   type ThreadOpenRelationshipStatus,
 } from '@balo/shared/conversations';
+import { MESSAGE_MAX_TEXT } from '@balo/shared/rich-text';
 import { previewOfPlainText } from '@balo/shared/notifications';
 import { relationshipIsOpened } from '@balo/shared/project-requests';
 import { htmlToPlainText } from '@/components/balo/rich-text/plain-text';
@@ -28,8 +29,8 @@ import type { ProjectRequestStatus } from './resolve-request-lens';
  * loader lives separately in `conversation-view.ts`.
  */
 
-/** Max PLAIN-TEXT chars per message (UX limit; the server re-enforces after strip). */
-export const MESSAGE_MAX_TEXT = 4000;
+/** Max PLAIN-TEXT chars per message (UX limit; the server re-enforces after strip). Defined in `@balo/shared/rich-text`. */
+export { MESSAGE_MAX_TEXT };
 
 /**
  * BAL-424: the 140-char truncation rule now lives in `@balo/shared/notifications`, so the

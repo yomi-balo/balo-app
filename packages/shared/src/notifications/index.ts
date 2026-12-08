@@ -18,6 +18,7 @@
  * while every local gate stays green. Opposite rule to `apps/api`.
  */
 import type { DebtCoveringCreditReason, MeetingSettlementShape } from '../credit';
+import { htmlToPlainText } from '../rich-text';
 import type { ReminderStepFields } from './reminder-sequences';
 /**
  * BAL-540 (fix round) — the two request-lifecycle unions are IMPORTED, never re-spelled inline,
@@ -40,48 +41,11 @@ import type {
 // new-code duplication gate. `apps/web`'s `conversation-view-types.ts` and
 // `rich-text/plain-text.ts` both delegate here rather than keeping their own copies.
 
+// `htmlToPlainText` / `stripHtmlTags` are defined in `../rich-text` and re-exported here unchanged.
+export { htmlToPlainText, stripHtmlTags } from '../rich-text';
+
 /** Preview length cap — the single source of the 140-char truncation rule. */
 export const PREVIEW_MAX_CHARS = 140;
-
-/**
- * Strip HTML tags with a single LINEAR SCAN (no regex) — each `<…>` span becomes a space so
- * word boundaries survive. Deliberately not `/<[^>]*>/g`: that pattern re-scans overlapping
- * start positions and is a SonarCloud S5852 super-linear-regex hotspot. Provably O(n).
- *
- * Input is sanitised/Tiptap HTML, where a literal `>` in text is already an entity, so a raw
- * `>` only ever closes a tag.
- */
-export function stripHtmlTags(html: string): string {
-  let out = '';
-  let inTag = false;
-  for (const ch of html) {
-    if (ch === '<') {
-      inTag = true;
-    } else if (ch === '>' && inTag) {
-      inTag = false;
-      out += ' ';
-    } else if (!inTag) {
-      out += ch;
-    }
-  }
-  return out;
-}
-
-/**
- * Strip tags + decode the handful of entities the editor emits, collapse whitespace runs, and
- * trim. Returns the human-visible text of a fragment of HTML.
- */
-export function htmlToPlainText(html: string): string {
-  return stripHtmlTags(html)
-    .replaceAll('&nbsp;', ' ')
-    .replaceAll('&amp;', '&')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 /** Truncate plain text to the preview rule: ≤140 chars, ellipsis on overflow. */
 export function previewOfPlainText(text: string): string {
