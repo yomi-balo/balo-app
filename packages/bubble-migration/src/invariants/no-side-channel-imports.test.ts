@@ -15,7 +15,6 @@ const BANNED_PACKAGES = [
   'bullmq',
   '@getbrevo/brevo',
   '@balo/api',
-  '@balo/db',
 ] as const;
 
 /** From `@balo/shared` only these pure entry points are allowed (and their relative imports are followed transitively); logging and the rest are not. */
@@ -26,6 +25,8 @@ const ALLOWED_SHARED_SUBPATHS: ReadonlySet<string> = new Set([
   '@balo/shared/project-requests',
   '@balo/shared/reviews',
   '@balo/shared/experts',
+  '@balo/shared/timezone',
+  '@balo/shared/domains',
 ]);
 const SHARED_SRC_DIR = fileURLToPath(new URL('../../../shared/src/', import.meta.url));
 
@@ -134,6 +135,105 @@ export async function findTransitiveOffences(
   return offences;
 }
 
+const DB_PACKAGE = '@balo/db';
+const DB_STATIC_SPECIFIER = /\bfrom\s*(['"])(@balo\/db(?:\/[^'"\n]*)?)\1/g;
+const DB_DYNAMIC_SPECIFIER = /\bimport\s*\(\s*(['"])(@balo\/db(?:\/[^'"\n]*)?)\1/g;
+
+function importedNames(braced: string): string[] {
+  const names: string[] = [];
+  for (const part of braced.split(',')) {
+    const tokens = part.split(/\s/).filter((token) => token !== '');
+    const [first, second] = tokens;
+    const name = first === 'type' && second !== undefined ? second : first;
+    if (name !== undefined) names.push(name);
+  }
+  return names;
+}
+
+/** The text inside the braces that end `text`, or undefined when it does not end in a brace group. */
+function bracesBefore(text: string): string | undefined {
+  const closing = text.trimEnd();
+  if (!closing.endsWith('}')) return undefined;
+  const open = closing.lastIndexOf('{');
+  return open === -1 ? undefined : closing.slice(open + 1, -1);
+}
+
+/**
+ * `@balo/db` re-exports the notification repositories, so a loader may import it only by name and
+ * never a name that mentions notifications. A namespace, default or un-destructured dynamic import
+ * could reach them through a property, so those are offences too.
+ */
+export function findDbNotificationImports(source: string): string[] {
+  const offences: string[] = [];
+  const named: string[] = [];
+  for (const match of source.matchAll(DB_STATIC_SPECIFIER)) {
+    const importStart = source.lastIndexOf('import', match.index);
+    const braced =
+      importStart === -1 ? undefined : bracesBefore(source.slice(importStart, match.index));
+    if (braced === undefined) offences.push(`${DB_PACKAGE}: non-named import`);
+    else named.push(...importedNames(braced));
+  }
+  for (const match of source.matchAll(DB_DYNAMIC_SPECIFIER)) {
+    const before = source.slice(0, match.index).trimEnd();
+    const awaited = before.endsWith('await') ? before.slice(0, -'await'.length).trimEnd() : '';
+    const braced = awaited.endsWith('=') ? bracesBefore(awaited.slice(0, -1)) : undefined;
+    if (braced === undefined) offences.push(`${DB_PACKAGE}: dynamic import without named bindings`);
+    else named.push(...importedNames(braced));
+  }
+  return [...offences, ...named.filter((name) => name.toLowerCase().includes('notification'))];
+}
+
+const WORKOS_PACKAGE = '@workos-inc/node';
+const WORKOS_ENTRY = path.join(SRC_DIR, 'accounts', 'workos-users.ts');
+/** The `userManagement` methods `workos-users.ts` may call: read a user, create one, update one. */
+const ALLOWED_WORKOS_METHODS: readonly string[] = [
+  'createUser',
+  'getUser',
+  'listUsers',
+  'updateUser',
+];
+const ALLOWED_WORKOS_CLIENT_MEMBERS: ReadonlySet<string> = new Set(['userManagement']);
+
+/** Files whose imports reach the WorkOS SDK. */
+export function importsWorkos(source: string): boolean {
+  return specifiersOf(source).some(
+    (specifier) => specifier === WORKOS_PACKAGE || specifier.startsWith(`${WORKOS_PACKAGE}/`)
+  );
+}
+
+const WORKOS_METHOD_ACCESS = /\b(?:sdk|userManagement)\.(\w+)/g;
+const WORKOS_CLIENT_ACCESS = /\b(?:client|workos)\.(\w+)/g;
+const WORKOS_BRACKET_ACCESS = /\b(?:sdk|userManagement|client|workos)\[\s*['"](\w+)['"]\s*\]/g;
+const WORKOS_PICK_TYPE = /Pick<\s*WorkOS\['userManagement'\],([^<>]+)>/g;
+const QUOTED_NAME = /'(\w+)'/g;
+
+/**
+ * Every `userManagement` method a source file reaches (`sdk.x`, `userManagement.x`, `sdk['x']` and
+ * the keys of a `Pick<WorkOS['userManagement'], …>`) and every member it reads off the client
+ * (`client.x`, `workos.x`) other than methods. Names, not calls: an allow-list needs the full set.
+ */
+export function findWorkosMemberAccesses(source: string): { methods: string[]; members: string[] } {
+  const methods = [...source.matchAll(WORKOS_METHOD_ACCESS)].map((match) => match[1] ?? '');
+  const members = [...source.matchAll(WORKOS_CLIENT_ACCESS)].map((match) => match[1] ?? '');
+  for (const match of source.matchAll(WORKOS_BRACKET_ACCESS)) {
+    const name = match[1] ?? '';
+    (ALLOWED_WORKOS_CLIENT_MEMBERS.has(name) ? members : methods).push(name);
+  }
+  for (const pick of source.matchAll(WORKOS_PICK_TYPE)) {
+    for (const quoted of (pick[1] ?? '').matchAll(QUOTED_NAME)) methods.push(quoted[1] ?? '');
+  }
+  return { methods, members };
+}
+
+/** Accesses outside the allow-list: any other `userManagement` method, or any other client member. */
+export function findDisallowedWorkosAccess(source: string): string[] {
+  const { methods, members } = findWorkosMemberAccesses(source);
+  return [
+    ...methods.filter((name) => !ALLOWED_WORKOS_METHODS.includes(name)),
+    ...members.filter((name) => !ALLOWED_WORKOS_CLIENT_MEMBERS.has(name)),
+  ];
+}
+
 async function listSourceFiles(): Promise<string[]> {
   const entries = await readdir(SRC_DIR, { recursive: true });
   return entries
@@ -156,8 +256,6 @@ describe('findBannedImports (positive controls)', () => {
 
   it.each([
     [`import { log } from '@balo/shared/logging';`, '@balo/shared/logging'],
-    [`import { db } from '@balo/db';`, '@balo/db'],
-    [`import { x } from '@balo/db/repositories';`, '@balo/db/repositories'],
     [`import { x } from '@balo/shared';`, '@balo/shared'],
     [`import { x } from '@balo/shared/authz';`, '@balo/shared/authz'],
     [`import { x } from '@balo/shared/notifications';`, '@balo/shared/notifications'],
@@ -181,9 +279,79 @@ describe('findBannedImports (positive controls)', () => {
       `import { mapWithConcurrency } from '@balo/shared/async';`,
       `import { normalizeLinkUrl } from '@balo/shared/rich-text';`,
       `import { clauseMentionsAmount } from '@balo/shared/project-requests';`,
+      `import { bubbleMigrationAccountsRepository } from '@balo/db';`,
+      `import { canonicalTimezone } from '@balo/shared/timezone';`,
+      `import { normalizeDomain } from '@balo/shared/domains';`,
       `import { x } from './extract';`,
     ].join('\n');
     expect(findBannedImports(source)).toEqual([]);
+  });
+});
+
+describe('findDbNotificationImports (positive controls)', () => {
+  it.each([
+    `import { notificationEventsRepository } from '@balo/db';`,
+    `import type { NotificationRow } from '@balo/db';`,
+    `import { x, notificationRulesRepository as r } from '@balo/db/repositories';`,
+    `const { closeDb, notificationsRepository } = await import('@balo/db');`,
+  ])('flags %s', (source) => {
+    expect(findDbNotificationImports(source)).toHaveLength(1);
+  });
+
+  it.each([
+    `import * as db from '@balo/db';`,
+    `import db from '@balo/db';`,
+    `const db = await import('@balo/db');`,
+  ])('flags the un-named import %s', (source) => {
+    expect(findDbNotificationImports(source)).toHaveLength(1);
+  });
+
+  it('allows named imports that do not mention notifications', () => {
+    expect(
+      findDbNotificationImports(
+        [
+          `import type { Database } from '@balo/db';`,
+          `import { bubbleMigrationAccountsRepository, closeDb } from '@balo/db';`,
+          `const { bubbleMigrationAccountsRepository: repo } = await import('@balo/db');`,
+          `import { x } from './notification-free';`,
+        ].join('\n')
+      )
+    ).toEqual([]);
+  });
+});
+
+describe('WorkOS usage helpers (positive controls)', () => {
+  it('detects an import of the SDK and its subpaths', () => {
+    expect(importsWorkos(`import { WorkOS } from '@workos-inc/node';`)).toBe(true);
+    expect(importsWorkos(`const m = await import('@workos-inc/node');`)).toBe(true);
+    expect(importsWorkos(`import x from './workos-users';`)).toBe(false);
+  });
+
+  it('allows exactly the calls the loader makes', () => {
+    const source = [
+      `const page = await sdk.listUsers({ email });`,
+      `await sdk.getUser(id); await sdk.createUser(input); await sdk.updateUser(input);`,
+      `const client = new WorkOSClient(apiKey);`,
+      `createWorkosUsersFrom(client.userManagement, clock);`,
+      `type S = Pick<WorkOS['userManagement'], 'listUsers' | 'getUser'>;`,
+    ].join('\n');
+    expect(findDisallowedWorkosAccess(source)).toEqual([]);
+  });
+
+  it.each([
+    [`await sdk.sendInvitation(x);`, 'sendInvitation'],
+    [`await sdk.sendMagicAuthCode(x);`, 'sendMagicAuthCode'],
+    [`await sdk.deleteUser(id);`, 'deleteUser'],
+    [`await client.userManagement.createMagicAuth(x);`, 'createMagicAuth'],
+    [`await sdk['resetPassword'](x);`, 'resetPassword'],
+    [`await client.organizations.listOrganizations();`, 'organizations'],
+    [`await workos.sso.getConnection(id);`, 'sso'],
+    [
+      `type S = Pick<WorkOS['userManagement'], 'getUser' | 'sendVerificationEmail'>;`,
+      'sendVerificationEmail',
+    ],
+  ])('flags %s', (source, name) => {
+    expect(findDisallowedWorkosAccess(source)).toEqual([name]);
   });
 });
 
@@ -255,6 +423,32 @@ describe('bubble-migration side channels', () => {
         offenders.push(`${path.relative(SRC_DIR, file)}: ${banned.join(', ')}`);
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('names no notification export when it imports @balo/db', async () => {
+    const offenders: string[] = [];
+    for (const file of await listSourceFiles()) {
+      const found = findDbNotificationImports(await readFile(file, 'utf8'));
+      if (found.length > 0) offenders.push(`${path.relative(SRC_DIR, file)}: ${found.join(', ')}`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('imports the WorkOS SDK only in accounts/workos-users.ts', async () => {
+    const importers: string[] = [];
+    for (const file of await listSourceFiles()) {
+      if (importsWorkos(await readFile(file, 'utf8'))) {
+        importers.push(path.relative(SRC_DIR, file).split(path.sep).join('/'));
+      }
+    }
+    expect(importers).toEqual(['accounts/workos-users.ts']);
+  });
+
+  it('reaches only the allow-listed WorkOS methods and client members in workos-users.ts', async () => {
+    const source = await readFile(WORKOS_ENTRY, 'utf8');
+    expect(findDisallowedWorkosAccess(source)).toEqual([]);
+    const { methods } = findWorkosMemberAccesses(source);
+    expect([...new Set(methods)].sort()).toEqual([...ALLOWED_WORKOS_METHODS]);
   });
 
   it('declares none of them as a dependency', async () => {

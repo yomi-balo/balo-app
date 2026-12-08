@@ -22,6 +22,16 @@ export const users = pgTable(
 
     // Auth (WorkOS)
     workosId: text('workos_id').notNull(),
+    /**
+     * BAL-682 / ADR-1059 — the Bubble `user` id of an account loaded from the Bubble app. NULL for
+     * every account created on the new platform. Written only by
+     * `bubbleMigrationAccountsRepository.upsertUser`, which uses it as the conflict target so a
+     * re-run updates the same row instead of creating a second one.
+     *
+     * The unique index below is deliberately NOT partial on `deleted_at`: a soft-deleted migrated
+     * account keeps its Bubble id, so a later load run cannot create a replacement for it.
+     */
+    legacyBubbleId: text('legacy_bubble_id'),
     email: text('email').notNull(),
     emailVerified: boolean('email_verified').default(false).notNull(),
 
@@ -148,6 +158,10 @@ export const users = pgTable(
     uniqueIndex('users_email_lower_unique')
       .on(sql`lower(${t.email})`)
       .where(sql`${t.deletedAt} IS NULL`),
+    // BAL-682: one row per Bubble user, live or soft-deleted (see `legacyBubbleId`). Non-partial,
+    // so `ON CONFLICT (legacy_bubble_id)` needs no predicate. NULLs are distinct, so the
+    // platform's own accounts never collide on it.
+    uniqueIndex('users_legacy_bubble_id_unique').on(t.legacyBubbleId),
     // BAL-494: FK columns get an index (drizzle-schema skill). Also serves the
     // reverse lookup "which users have this company as their active workspace",
     // which PG uses when validating the ON DELETE SET NULL on a company delete.

@@ -69,6 +69,8 @@ export interface LandingStore {
   readCaptionValues(runId: string, typeKey: string, caption: string): Promise<CaptionValue[]>;
   /** Content, locked and project link per row of a per-term type, ordered by bubble id. */
   readTermRows(runId: string, typeKey: string, captions: TermCaptions): Promise<TermRow[]>;
+  /** Every landed record of the type, whole, ordered by bubble id. */
+  readRecords(runId: string, typeKey: string): Promise<LandedRecord[]>;
   /** Removes every row landed for the type in this run, so a re-extract starts from nothing. */
   deleteRecords(runId: string, typeKey: string): Promise<void>;
   close(): Promise<void>;

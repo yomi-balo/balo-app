@@ -105,6 +105,15 @@ function harness(
       written.push({ dirName, files: [...files] });
       return `/abs/out/${dirName}`;
     },
+    readExcludedEmails: async () => {
+      throw new Error('readExcludedEmails must not be called');
+    },
+    openAccountTarget: async () => {
+      throw new Error('openAccountTarget must not be called');
+    },
+    createWorkosUsers: async () => {
+      throw new Error('createWorkosUsers must not be called');
+    },
   };
   return { deps, out, err, written, requests, opened };
 }

@@ -59,3 +59,6 @@ drizzle/meta
 
 # Documentation (local reference only)
 documentation_bubble_app.md
+
+# Bubble migration: exact emails excluded from load-accounts
+packages/bubble-migration/excluded-emails.txt

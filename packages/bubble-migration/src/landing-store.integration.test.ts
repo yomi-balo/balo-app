@@ -339,4 +339,26 @@ describe('read methods', () => {
       { content: null, locked: null, projectId: 'p3' },
     ]);
   });
+
+  it('reads whole records of the type and run, ordered by bubble id', async () => {
+    await begin();
+    await begin(OTHER_RUN);
+    const modified = new Date('2030-02-02T00:00:00.000Z');
+    await store.upsertRecords(RUN_ID, 'alpha', [
+      { ...record('b', { nested: { n: 1 }, Name: 'B' }), modifiedDate: modified },
+      record('a', { Name: 'A' }),
+    ]);
+    await store.upsertRecords(RUN_ID, 'beta', [record('z', { Name: 'other type' })]);
+    await store.upsertRecords(OTHER_RUN, 'alpha', [record('y', { Name: 'other run' })]);
+    expect(await store.readRecords(RUN_ID, 'alpha')).toEqual([
+      { bubbleId: 'a', createdDate: STARTED, modifiedDate: null, payload: { Name: 'A' } },
+      {
+        bubbleId: 'b',
+        createdDate: STARTED,
+        modifiedDate: modified,
+        payload: { nested: { n: 1 }, Name: 'B' },
+      },
+    ]);
+    expect(await store.readRecords(RUN_ID, 'missing')).toEqual([]);
+  });
 });

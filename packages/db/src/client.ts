@@ -7,6 +7,9 @@ const dbLogger = createLogger('db');
 
 export type Database = PostgresJsDatabase<typeof schema>;
 
+/** The postgres-js client behind the production `db`, kept so `closeDb` can end it. */
+let productionClient: postgres.Sql | undefined;
+
 function createProductionDb(): Database {
   const connectionString = process.env.DATABASE_URL!;
   // ⚠️ `prepare: false` IS LOAD-BEARING. Do not remove it, and do not "optimise" it away.
@@ -39,6 +42,7 @@ function createProductionDb(): Database {
   //
   // Pinned by `client.prepared-commit.integration.test.ts`. No other gate can see this.
   const client = postgres(connectionString, { prepare: false });
+  productionClient = client;
   return drizzle(client, {
     schema,
     logger: {
@@ -60,4 +64,16 @@ export let db: Database = process.env.DATABASE_URL
 /** @internal Override the DB instance — used by integration test setup */
 export function _setDb(testDb: Database): void {
   db = testDb;
+}
+
+/**
+ * Ends the production postgres-js client this module created, so a one-shot CLI process can
+ * exit once its work is done. A no-op when there is none (no `DATABASE_URL`, as in tests, where
+ * the harness owns the connection) or it has already been ended. `db` must not be used after it.
+ */
+export async function closeDb(): Promise<void> {
+  const client = productionClient;
+  if (client === undefined) return;
+  productionClient = undefined;
+  await client.end();
 }

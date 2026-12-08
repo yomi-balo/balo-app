@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ExtractError } from './contract';
-import { assertLandingTarget } from './landing-guard';
+import {
+  BALO_DEV_PROJECT_REF,
+  assertApplyTarget,
+  assertLandingTarget,
+  assertWorkosKeyEnvironment,
+  projectRef,
+} from './landing-guard';
 
 const PASSWORD = 'SENTINEL_PW';
 const APP = `postgresql://postgres.abc:${PASSWORD}@pooler.example.com:5432/postgres`;
@@ -121,5 +127,159 @@ describe('assertLandingTarget', () => {
       expect(message).not.toContain(PASSWORD);
       expect(message).not.toContain('example.com');
     }
+  });
+});
+
+function applyMessage(targetRef: string, appUrl: string | undefined): string {
+  try {
+    assertApplyTarget(targetRef, appUrl);
+  } catch (error) {
+    expect(error).toBeInstanceOf(ExtractError);
+    return (error as Error).message;
+  }
+  return '';
+}
+
+describe('projectRef', () => {
+  it('reads the ref from a pooler user and from a direct host', () => {
+    expect(
+      projectRef(new URL('postgresql://postgres.AbCd:p@pooler.example.com:6543/postgres'))
+    ).toBe('abcd');
+    expect(projectRef(new URL('postgresql://postgres:p@db.abcd.supabase.co:5432/postgres'))).toBe(
+      'abcd'
+    );
+  });
+
+  it('is undefined for a URL that names no project', () => {
+    expect(projectRef(new URL('postgres://u:p@localhost:5432/db'))).toBeUndefined();
+  });
+});
+
+describe('assertApplyTarget', () => {
+  const POOLER = `postgresql://postgres.abcd:${PASSWORD}@aws-0-ap.pooler.supabase.com:5432/postgres`;
+  const DIRECT = `postgresql://postgres:${PASSWORD}@db.abcd.supabase.co:5432/postgres`;
+
+  it.each([POOLER, DIRECT])('accepts a matching ref on %#', (url) => {
+    expect(applyMessage('abcd', url)).toBe('');
+  });
+
+  it('matches the ref case-insensitively and ignores surrounding space', () => {
+    expect(applyMessage(' ABCD ', POOLER)).toBe('');
+  });
+
+  it.each([undefined, ''])('refuses an unset DATABASE_URL (%j)', (url) => {
+    expect(applyMessage('abcd', url)).toBe('DATABASE_URL is required to apply');
+  });
+
+  it('refuses a DATABASE_URL that does not parse', () => {
+    expect(applyMessage('abcd', `not a url ${PASSWORD}`)).toBe('DATABASE_URL is not a valid URL');
+  });
+
+  it('refuses a localhost URL because it is not a Supabase host', () => {
+    expect(applyMessage('abcd', `postgres://u:${PASSWORD}@localhost:5432/db`)).toBe(
+      'DATABASE_URL is not a Supabase host, so it cannot be applied to'
+    );
+  });
+
+  it('refuses a pooler URL whose user names no project', () => {
+    expect(
+      applyMessage('abcd', `postgres://postgres:${PASSWORD}@aws-0-ap.pooler.supabase.com:6543/db`)
+    ).toBe('DATABASE_URL does not name a Supabase project, so it cannot be applied to');
+  });
+
+  it('refuses a ref that differs from the one in DATABASE_URL', () => {
+    expect(applyMessage('wxyz', POOLER)).toBe(
+      '--target-ref does not match the project in DATABASE_URL'
+    );
+  });
+
+  it('refuses the balo-dev ref even when it matches', () => {
+    const url = `postgresql://postgres.${BALO_DEV_PROJECT_REF}:${PASSWORD}@aws-0-ap.pooler.supabase.com:5432/postgres`;
+    expect(applyMessage(BALO_DEV_PROJECT_REF, url)).toBe(
+      'Applying to the balo-dev project is refused'
+    );
+  });
+
+  it('never echoes a URL or password in any message', () => {
+    const messages = [
+      applyMessage('wxyz', POOLER),
+      applyMessage('abcd', `postgres://u:${PASSWORD}@localhost/db`),
+      applyMessage('abcd', `not a url ${PASSWORD}`),
+    ];
+    for (const message of messages) {
+      expect(message).not.toContain(PASSWORD);
+      expect(message).not.toContain('pooler.supabase.com');
+    }
+  });
+
+  it('refuses a localhost URL whose user carries a project ref', () => {
+    expect(applyMessage('abcd', `postgres://postgres.abcd:${PASSWORD}@localhost:5432/db`)).toBe(
+      'DATABASE_URL is not a Supabase host, so it cannot be applied to'
+    );
+  });
+
+  it('refuses a host that is neither a direct nor a pooler Supabase host', () => {
+    expect(
+      applyMessage('abcd', `postgres://postgres.abcd:${PASSWORD}@pooler.example.com:5432/db`)
+    ).toBe('DATABASE_URL is not a Supabase host, so it cannot be applied to');
+    expect(
+      applyMessage('abcd', `postgres://postgres:${PASSWORD}@db.abcd.supabase.co.evil.test/db`)
+    ).toBe('DATABASE_URL is not a Supabase host, so it cannot be applied to');
+  });
+
+  it('refuses the balo-dev direct host with another project’s user', () => {
+    const url = `postgres://postgres.abcd:${PASSWORD}@db.${BALO_DEV_PROJECT_REF}.supabase.co:5432/postgres`;
+    expect(applyMessage('abcd', url)).toBe(
+      'DATABASE_URL names different projects in its host and its user'
+    );
+    expect(applyMessage(BALO_DEV_PROJECT_REF, url)).toBe(
+      'DATABASE_URL names different projects in its host and its user'
+    );
+  });
+
+  it('accepts a direct host with a user carrying the same ref', () => {
+    const url = `postgres://postgres.ABCD:${PASSWORD}@db.abcd.supabase.co:5432/postgres`;
+    expect(applyMessage('abcd', url)).toBe('');
+  });
+
+  it.each([
+    `postgres://postgres.abcd:${PASSWORD}@db.abcd.supabase.co,db.${BALO_DEV_PROJECT_REF}.supabase.co/postgres`,
+    `postgres://postgres.abcd:${PASSWORD}@db.abcd.supabase.co:5432,db.${BALO_DEV_PROJECT_REF}.supabase.co:5432/postgres`,
+    `postgres://postgres.abcd:${PASSWORD}@aws-0-ap.pooler.supabase.com:6543/postgres?host=localhost`,
+    `postgres://postgres.abcd:${PASSWORD}@aws-0-ap.pooler.supabase.com:6543/postgres?hostaddr=10.0.0.1`,
+  ])('refuses a URL that can reach more than one host (%#)', (url) => {
+    const message = applyMessage('abcd', url);
+    expect(message).not.toBe('');
+    expect(message).not.toContain(PASSWORD);
+  });
+});
+
+describe('assertWorkosKeyEnvironment', () => {
+  const messageOf = (key: string, env: 'live' | 'test'): string => {
+    try {
+      assertWorkosKeyEnvironment(key, env);
+      return '';
+    } catch (error) {
+      return error instanceof ExtractError ? error.message : 'unexpected';
+    }
+  };
+
+  it.each([
+    ['sk_live_abc', 'live'],
+    ['sk_test_abc', 'test'],
+  ] as const)('accepts %s as a %s key', (key, env) => {
+    expect(messageOf(key, env)).toBe('');
+  });
+
+  it.each([
+    ['sk_test_abc', 'live'],
+    ['sk_live_abc', 'test'],
+    ['not-a-key', 'live'],
+    ['', 'test'],
+    ['  sk_live_abc', 'live'],
+  ] as const)('refuses %j as a %s key without echoing it', (key, env) => {
+    const message = messageOf(key, env);
+    expect(message).toBe(`WORKOS_API_KEY is not a ${env} key`);
+    expect(message).not.toContain('abc');
   });
 });

@@ -1167,3 +1167,16 @@ export {
   type CountProposalDraftGenerationsInput,
 } from './proposal-draft-generations';
 export type { ProposalDraftGeneration, NewProposalDraftGeneration } from '../schema';
+// ── Bubble account loader (BAL-682) — the write path of `@balo/bubble-migration`'s
+// `load-accounts`, and the only reader/writer of `users.legacy_bubble_id` and
+// `bubble_migration.id_map`.
+export {
+  bubbleMigrationAccountsRepository,
+  type MigrationWriteOutcome,
+  type MigratedUserInput,
+  type MigratedUserRow,
+  type LiveUserEmailRow,
+  type MigratedMemberInput,
+  type MigratedCompanyInput,
+  type MigratedCompanyResult,
+} from './bubble-migration-accounts';
