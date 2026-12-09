@@ -53,12 +53,9 @@ export function ResultsToolbar({
             <Shield className="text-success h-3.5 w-3.5 shrink-0" />
             <span className="text-muted-foreground text-xs md:text-[13px]">
               <span className="hidden md:inline">
-                Every Balo expert is individually vetted &middot; prices in A$ &middot; 100%
-                money-back if the first 5 minutes don&apos;t help
+                Every Balo expert is individually vetted &middot; prices in A$
               </span>
-              <span className="md:hidden">
-                Every expert is vetted &middot; money-back guarantee
-              </span>
+              <span className="md:hidden">Every expert is vetted &middot; prices in A$</span>
             </span>
           </div>
         </div>

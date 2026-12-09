@@ -1240,8 +1240,8 @@ function Toolbar({
             <Svg d={I.shield} size={13} color={c.success} style={{ flexShrink: 0 }} />
             <span style={{ fontSize: isMobile ? 12 : 13, color: c.textSecondary }}>
               {isMobile
-                ? 'Every expert is vetted · money-back guarantee'
-                : "Every Balo expert is individually vetted · prices in A$ · 100% money-back if the first 5 minutes don't help"}
+                ? 'Every expert is vetted · prices in A$'
+                : 'Every Balo expert is individually vetted · prices in A$'}
             </span>
           </div>
         </div>
