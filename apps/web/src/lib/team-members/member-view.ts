@@ -29,14 +29,26 @@ function originOf(row: PartyMemberForSettings): MemberOrigin {
   return { kind: 'joined', at: row.joinedAt };
 }
 
+/**
+ * `approved` shows the rating (or "New to Balo"); `submitted`/`under_review` show an application
+ * in progress; `draft` and `rejected` show nothing, so a decline is never revealed to teammates.
+ */
 function standingOf(expert: PartyMemberForSettings['expert']): ExpertStanding | null {
   if (expert === null) return null;
-  if (!expert.approved) return { kind: 'applying' };
-  const rating = parseRatingAverage(expert.ratingAverage);
-  if (rating !== null && expert.ratingCount > 0) {
-    return { kind: 'rated', rating, reviewCount: expert.ratingCount };
+  switch (expert.applicationStatus) {
+    case 'approved': {
+      const rating = parseRatingAverage(expert.ratingAverage);
+      if (rating !== null && expert.ratingCount > 0) {
+        return { kind: 'rated', rating, reviewCount: expert.ratingCount };
+      }
+      return { kind: 'new' };
+    }
+    case 'submitted':
+    case 'under_review':
+      return { kind: 'applying' };
+    default:
+      return null;
   }
-  return { kind: 'new' };
 }
 
 /** Project a repository row into the client-safe card view. Pure. */

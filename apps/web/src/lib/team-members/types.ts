@@ -25,7 +25,7 @@ export interface TeamMemberView {
   avatarUrl: string | null;
   role: string;
   origin: MemberOrigin;
-  /** Agency only; null for a company member or an agency member with no expert profile. */
+  /** Agency only; null for a company member, or an agency member with no profile to show (none, draft or declined). */
   expert: ExpertStanding | null;
 }
 

@@ -102,13 +102,25 @@ describe('toTeamMemberView — expert standing', () => {
     expect(toTeamMemberView(row({ expert: null })).expert).toBeNull();
   });
 
-  it('is applying while unapproved', () => {
-    const expert = { ratingAverage: '4.5', ratingCount: 3, approved: false };
+  it.each(['submitted', 'under_review'] as const)('is applying while %s', (applicationStatus) => {
+    const expert = { ratingAverage: '4.5', ratingCount: 3, applicationStatus };
     expect(toTeamMemberView(row({ expert })).expert).toEqual({ kind: 'applying' });
   });
 
+  it.each(['draft', 'rejected'] as const)(
+    'shows nothing for %s, never revealing a decline',
+    (applicationStatus) => {
+      const expert = { ratingAverage: '4.5', ratingCount: 3, applicationStatus };
+      expect(toTeamMemberView(row({ expert })).expert).toBeNull();
+    }
+  );
+
   it('is rated with a parsed numeric rating and review count', () => {
-    const expert = { ratingAverage: '4.3', ratingCount: 12, approved: true };
+    const expert = {
+      ratingAverage: '4.3',
+      ratingCount: 12,
+      applicationStatus: 'approved' as const,
+    };
     expect(toTeamMemberView(row({ expert })).expert).toEqual({
       kind: 'rated',
       rating: 4.3,
@@ -117,12 +129,12 @@ describe('toTeamMemberView — expert standing', () => {
   });
 
   it('is new when approved with no reviews', () => {
-    const expert = { ratingAverage: null, ratingCount: 0, approved: true };
+    const expert = { ratingAverage: null, ratingCount: 0, applicationStatus: 'approved' as const };
     expect(toTeamMemberView(row({ expert })).expert).toEqual({ kind: 'new' });
   });
 
   it('is new when there is an average but a zero count', () => {
-    const expert = { ratingAverage: '5.0', ratingCount: 0, approved: true };
+    const expert = { ratingAverage: '5.0', ratingCount: 0, applicationStatus: 'approved' as const };
     expect(toTeamMemberView(row({ expert })).expert).toEqual({ kind: 'new' });
   });
 });

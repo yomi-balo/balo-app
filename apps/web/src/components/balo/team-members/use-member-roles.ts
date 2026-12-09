@@ -10,9 +10,9 @@ import { withArticle } from './members-format';
 import { memberRowPolicy } from './row-policy';
 
 /**
- * An optimistic role, valid only while the server still reports `from`. Once the refreshed
- * list carries a different role (the change landed, or someone else changed it), the override
- * stops applying on its own — no effect needed to clear it.
+ * An optimistic role, valid only while the server still reports `from` and the change is in
+ * flight. It is dropped as soon as the action settles (the refreshed list then carries the
+ * truth), so a stale override can never re-apply if the server role later returns to `from`.
  */
 interface RoleOverride {
   from: string;
@@ -59,15 +59,15 @@ export function useMemberRoles({ party, partyId, viewer }: Readonly<PartyScope>)
         setOverrides((current) => ({ ...current, [userId]: { from: fromRole, to: toRole } }));
         setBusyIds((current) => [...current, userId]);
 
-        const rollback = (): void =>
+        const clearOverride = (): void =>
           setOverrides((current) =>
             Object.fromEntries(Object.entries(current).filter(([id]) => id !== userId))
           );
 
         try {
           const result = await changeMemberRole({ partyType: party, partyId, userId, toRole });
+          clearOverride();
           if (!result.success) {
-            rollback();
             toast.error(result.error);
             router.refresh();
             return;
@@ -92,7 +92,7 @@ export function useMemberRoles({ party, partyId, viewer }: Readonly<PartyScope>)
           });
         } catch (error) {
           Sentry.captureException(error);
-          rollback();
+          clearOverride();
           toast.error(GENERIC_ERROR);
         } finally {
           setBusyIds((current) => current.filter((id) => id !== userId));

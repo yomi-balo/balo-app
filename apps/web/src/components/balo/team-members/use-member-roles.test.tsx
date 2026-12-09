@@ -163,16 +163,29 @@ describe('useMemberRoles', () => {
     expect(mocks.changeMemberRole).not.toHaveBeenCalled();
   });
 
-  it('stops applying an override once the server reports a different role', async () => {
+  it('drops the override once the change settles, so a later return to the original role shows the server role', async () => {
     mocks.changeMemberRole.mockResolvedValue({ success: true, changed: true });
     const { result } = setup(ADMIN);
 
     await act(async () => result.current.change(member('member'), 'admin'));
 
-    // Still on the role it was applied over: the optimistic role shows.
-    expect(result.current.roleOf(member('member'))).toBe('admin');
-    // The refreshed list carries the landed role, or someone else's: the override steps aside.
+    // The refreshed list carried the promoted role, then someone else demoted them again:
+    // the server row is back at the original role and the row must show it, not a stale 'admin'.
     expect(result.current.roleOf(member('admin'))).toBe('admin');
+    expect(result.current.roleOf(member('member'))).toBe('member');
     expect(result.current.roleOf(member('expert'))).toBe('expert');
+  });
+
+  it('still applies the override while the change is in flight', async () => {
+    let resolve: (v: unknown) => void = () => {};
+    mocks.changeMemberRole.mockReturnValue(new Promise((r) => (resolve = r)));
+    const { result } = setup(ADMIN);
+
+    act(() => result.current.change(member('member'), 'admin'));
+    expect(result.current.roleOf(member('member'))).toBe('admin');
+    expect(result.current.roleOf(member('expert'))).toBe('expert');
+
+    await act(async () => resolve({ success: true, changed: true }));
+    expect(result.current.roleOf(member('member'))).toBe('member');
   });
 });

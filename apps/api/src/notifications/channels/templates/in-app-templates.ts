@@ -916,7 +916,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: 'Domain added',
       body: partyDomainAddedBody(data.partyType, partyName, domain),
-      actionUrl: partyDomainsPath(data.partyType, 'added'),
+      actionUrl: partyDomainsPath(data.partyType),
     };
   },
 
@@ -925,7 +925,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: 'Domain removed',
       body: `${domain} is no longer linked to ${partyName}. New signups with a ${domain} email won't join ${partyName}.`,
-      actionUrl: partyDomainsPath(data.partyType, 'removed'),
+      actionUrl: partyDomainsPath(data.partyType),
     };
   },
 

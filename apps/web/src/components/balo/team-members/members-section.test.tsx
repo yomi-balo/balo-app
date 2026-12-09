@@ -86,8 +86,8 @@ describe('MembersSection — ready', () => {
       .map((el) => el.textContent);
     expect(names).toEqual(['Jordan Ellis', 'Priya Anand', 'Riley Chen', 'Bo Kim', 'Cy Ray']);
 
-    expect(screen.getByText('Set up the team, Jul 3')).toBeInTheDocument();
-    expect(screen.getByText('Approved by Riley Chen @ Northwind, Jul 3')).toBeInTheDocument();
+    expect(screen.getByText(/^Set up the team,/)).toHaveTextContent('Set up the team, 3 Jul');
+    expect(screen.getByText(/^Approved by Riley Chen @ Northwind,/)).toBeInTheDocument();
     expect(screen.getByText('You')).toBeInTheDocument();
     // A five-member list is a plain list: no filter, no "Show all".
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
@@ -109,6 +109,14 @@ describe('MembersSection — ready', () => {
   it('hides the copy link when a company has joining switched off', () => {
     render(<MembersSection dto={dto({ joinMode: 'off' })} />);
     expect(screen.getByText(/Joining by domain is off/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy sign-up link' })).not.toBeInTheDocument();
+  });
+
+  it('omits the copy link from a manager footer when the party has no domain', () => {
+    render(<MembersSection dto={dto({ primaryDomain: null })} />);
+    expect(
+      screen.getByText(/Add your team's email domain through Balo support/)
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Copy sign-up link' })).not.toBeInTheDocument();
   });
 
@@ -166,7 +174,7 @@ describe('MembersSection — ready', () => {
   it('changes a role through the row menu', async () => {
     mocks.changeMemberRole.mockResolvedValue({ success: true, changed: true });
     const user = userEvent.setup();
-    render(<MembersSection dto={dto()} />);
+    const { rerender } = render(<MembersSection dto={dto()} />);
 
     await user.click(screen.getByRole('button', { name: 'Member. Access for Bo Kim' }));
     await user.click(screen.getByRole('menuitemradio', { name: /Admin/ }));
@@ -177,6 +185,12 @@ describe('MembersSection — ready', () => {
       userId: 'bo',
       toRole: 'admin',
     });
+    // The action revalidates the page; the refreshed list then carries the new role.
+    rerender(
+      <MembersSection
+        dto={dto({ members: FIVE.map((m) => (m.userId === 'bo' ? { ...m, role: 'admin' } : m)) })}
+      />
+    );
     expect(
       await screen.findByRole('button', { name: 'Admin. Access for Bo Kim' })
     ).toBeInTheDocument();
@@ -306,5 +320,22 @@ describe('MembersSection — error', () => {
 
     await user.click(screen.getByRole('button', { name: /Try again/ }));
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('still renders the waiting band, pill and resolved history when only the members read failed', () => {
+    render(
+      <MembersSection
+        dto={dto({ members: null })}
+        headerPill="2 waiting"
+        waitingBand={<div>Waiting band</div>}
+        footerDisclosure={<div>Resolved history</div>}
+      />
+    );
+
+    expect(screen.getByText('Waiting band')).toBeInTheDocument();
+    expect(screen.getByText('2 waiting')).toBeInTheDocument();
+    expect(screen.getByText('Resolved history')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent("We couldn't load your team");
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 });

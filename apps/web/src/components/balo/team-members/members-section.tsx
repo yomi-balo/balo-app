@@ -50,10 +50,12 @@ function canManage(dto: TeamMembersDto): boolean {
 function HeaderMeta({
   count,
   pill,
-}: Readonly<{ count: number; pill: string | undefined }>): React.JSX.Element {
+}: Readonly<{ count: number | null; pill: string | undefined }>): React.JSX.Element {
   return (
     <div className="flex flex-none items-center gap-2">
-      <span className="text-muted-foreground text-[13px] font-medium">{count}</span>
+      {count !== null && (
+        <span className="text-muted-foreground text-[13px] font-medium">{count}</span>
+      )}
       {pill && (
         <span className="bg-primary/10 text-primary rounded-full px-2.5 py-0.5 text-xs font-bold">
           {pill}
@@ -74,7 +76,7 @@ function MembersFooter({
       </div>
     );
   }
-  const showCopy = joiningByDomainIsOn(dto.party, dto.joinMode);
+  const showCopy = dto.primaryDomain !== null && joiningByDomainIsOn(dto.party, dto.joinMode);
   return (
     <div className="border-border mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
       <p className="text-muted-foreground max-w-prose text-[13px] leading-relaxed">
@@ -155,7 +157,7 @@ function MembersList({
               member={member}
               role={roleOf(member)}
               isViewer={member.userId === dto.viewer.userId}
-              joined={lines[index] ?? ''}
+              joined={lines[index] ?? { lead: 'Joined', iso: member.origin.at.toISOString() }}
               policy={memberRowPolicy({
                 party: dto.party,
                 viewer: dto.viewer,
@@ -227,7 +229,16 @@ function MembersReady({
   );
 }
 
-function MembersUnavailable({ dto }: Readonly<{ dto: TeamMembersDto }>): React.JSX.Element {
+/**
+ * The members read failed: only the list is replaced by the error and retry. The waiting band,
+ * the pill and the resolved history come from reads that succeeded, so they still render.
+ */
+function MembersUnavailable({
+  dto,
+  headerPill,
+  waitingBand,
+  footerDisclosure,
+}: Readonly<MembersSectionProps>): React.JSX.Element {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const handleRetry = useCallback(
@@ -235,8 +246,14 @@ function MembersUnavailable({ dto }: Readonly<{ dto: TeamMembersDto }>): React.J
     [router, startTransition]
   );
   return (
-    <SectionCard title={CARD_TITLE} description={cardDescription(dto.party, dto.partyName)}>
+    <SectionCard
+      title={CARD_TITLE}
+      description={cardDescription(dto.party, dto.partyName)}
+      headerRight={headerPill ? <HeaderMeta count={null} pill={headerPill} /> : undefined}
+    >
+      {waitingBand}
       {pending ? <SectionSkeleton /> : <SectionError label="your team" onRetry={handleRetry} />}
+      {footerDisclosure}
     </SectionCard>
   );
 }
@@ -254,7 +271,14 @@ export function MembersSection({
   footerDisclosure,
 }: Readonly<MembersSectionProps>): React.JSX.Element {
   if (dto.members === null) {
-    return <MembersUnavailable dto={dto} />;
+    return (
+      <MembersUnavailable
+        dto={dto}
+        headerPill={headerPill}
+        waitingBand={waitingBand}
+        footerDisclosure={footerDisclosure}
+      />
+    );
   }
   return (
     <MembersReady

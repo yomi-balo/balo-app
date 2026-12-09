@@ -20,6 +20,7 @@ import {
   users,
   type PartyType,
   type Company,
+  type ApplicationStatus,
 } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
@@ -102,7 +103,11 @@ export interface PartyMemberForSettings {
     approverLastName: string | null;
   } | null;
   /** Agency only (always null for a company): the member's expert profile standing, if any. */
-  expert: { ratingAverage: string | null; ratingCount: number; approved: boolean } | null;
+  expert: {
+    ratingAverage: string | null;
+    ratingCount: number;
+    applicationStatus: ApplicationStatus;
+  } | null;
 }
 
 export interface ChangeRoleInput {
@@ -471,15 +476,19 @@ function approvalForMember(
     (a) => a.userId === member.userId && a.approvedAt.getTime() >= earliest
   );
   if (match === undefined) return null;
-  const { userId: _userId, ...approval } = match;
-  return approval;
+  return {
+    approvedAt: match.approvedAt,
+    approverFirstName: match.approverFirstName,
+    approverLastName: match.approverLastName,
+  };
 }
 
 type ExpertFacts = NonNullable<PartyMemberForSettings['expert']>;
 
 /** Prefer an approved profile, then the most-reviewed one. */
 function betterExpertFacts(a: ExpertFacts, b: ExpertFacts): ExpertFacts {
-  if (a.approved !== b.approved) return a.approved ? a : b;
+  const aApproved = a.applicationStatus === 'approved';
+  if (aApproved !== (b.applicationStatus === 'approved')) return aApproved ? a : b;
   return b.ratingCount > a.ratingCount ? b : a;
 }
 
@@ -495,7 +504,7 @@ async function selectExpertFactsByUser(
       userId: expertProfiles.userId,
       ratingAverage: expertProfiles.ratingAverage,
       ratingCount: expertProfiles.ratingCount,
-      approvedAt: expertProfiles.approvedAt,
+      applicationStatus: expertProfiles.applicationStatus,
     })
     .from(expertProfiles)
     .where(and(eq(expertProfiles.agencyId, agencyId), inArray(expertProfiles.userId, userIds)));
@@ -503,7 +512,7 @@ async function selectExpertFactsByUser(
     const facts: ExpertFacts = {
       ratingAverage: row.ratingAverage,
       ratingCount: row.ratingCount,
-      approved: row.approvedAt !== null,
+      applicationStatus: row.applicationStatus,
     };
     const existing = byUser.get(row.userId);
     byUser.set(row.userId, existing === undefined ? facts : betterExpertFacts(existing, facts));

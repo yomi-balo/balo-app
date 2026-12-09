@@ -115,4 +115,19 @@ describe('CopySignupLink', () => {
     expect(await screen.findByRole('button', { name: 'Copy didn’t work' })).toBeInTheDocument();
     expect(mockCapture).toHaveBeenCalledTimes(1);
   });
+
+  it('settles as refused, without throwing, when there is no clipboard API', async () => {
+    const user = userEvent.setup();
+    render(<CopySignupLink />);
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      value: undefined,
+      configurable: true,
+    });
+
+    await user.click(screen.getByRole('button'));
+
+    expect(await screen.findByRole('button', { name: 'Copy didn’t work' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Sign-up link' })).toBeInTheDocument();
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
 });

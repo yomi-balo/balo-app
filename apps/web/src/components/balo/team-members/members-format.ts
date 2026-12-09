@@ -1,5 +1,4 @@
 import { CAPABILITIES, memberRoleRank, roleHasCapability } from '@balo/shared/authz';
-import { formatShortDate } from '@/components/balo/domain-join/format';
 import type { TeamMembersDto, TeamMemberView } from '@/lib/team-members/types';
 
 type Party = TeamMembersDto['party'];
@@ -87,16 +86,22 @@ function attribute(name: string, partyName: string, seen: Set<string>): string {
   return `${name} @ ${partyName}`;
 }
 
+/** A "Joined …" line: the words, then the date — rendered by `<LocalDate>` in the viewer's zone. */
+export interface JoinedLine {
+  lead: string;
+  iso: string;
+}
+
 /** One "Joined …" line per member, in the order given — first mentions carry the party. */
-export function joinedLines(members: readonly TeamMemberView[], partyName: string): string[] {
+export function joinedLines(members: readonly TeamMemberView[], partyName: string): JoinedLine[] {
   const seen = new Set<string>();
   return members.map(({ origin }) => {
-    const date = formatShortDate(origin.at);
-    if (origin.kind === 'founded') return `Set up the team, ${date}`;
+    const iso = origin.at.toISOString();
+    if (origin.kind === 'founded') return { lead: 'Set up the team,', iso };
     if (origin.kind === 'approved') {
-      return `Approved by ${attribute(origin.byName, partyName, seen)}, ${date}`;
+      return { lead: `Approved by ${attribute(origin.byName, partyName, seen)},`, iso };
     }
-    return `Joined ${date}`;
+    return { lead: 'Joined', iso };
   });
 }
 

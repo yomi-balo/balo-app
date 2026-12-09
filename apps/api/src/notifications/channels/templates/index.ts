@@ -463,10 +463,7 @@ function partyActorName(data: Record<string, unknown>): string {
 }
 
 /** BAL-594 — the snapshotted party name and domain from the payload, with neutral fallbacks. */
-function partyDomainCopyInputs(
-  data: Record<string, unknown>,
-  event: 'added' | 'removed'
-): {
+function partyDomainCopyInputs(data: Record<string, unknown>): {
   partyName: string;
   domain: string;
   domainsUrl: string;
@@ -476,7 +473,7 @@ function partyDomainCopyInputs(
   return {
     partyName: sanitizeSubjectTitle(rawName) || 'your organization',
     domain: sanitizeSubjectTitle(rawDomain) || 'A domain',
-    domainsUrl: `${BASE_URL}${partyDomainsPath(data.partyType, event)}`,
+    domainsUrl: `${BASE_URL}${partyDomainsPath(data.partyType)}`,
   };
 }
 
@@ -1621,7 +1618,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
 
   // BAL-594 — Balo staff changed a party's domains; owners and admins are told, never the staffer.
   'party-domain-added': (data) => {
-    const { partyName, domain, domainsUrl } = partyDomainCopyInputs(data, 'added');
+    const { partyName, domain, domainsUrl } = partyDomainCopyInputs(data);
     return {
       component: React.createElement(PartyDomainAddedEmail, {
         firstName: (data.recipientName as string) ?? 'there',
@@ -1636,7 +1633,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
   },
 
   'party-domain-removed': (data) => {
-    const { partyName, domain, domainsUrl } = partyDomainCopyInputs(data, 'removed');
+    const { partyName, domain, domainsUrl } = partyDomainCopyInputs(data);
     return {
       component: React.createElement(PartyDomainRemovedEmail, {
         firstName: (data.recipientName as string) ?? 'there',

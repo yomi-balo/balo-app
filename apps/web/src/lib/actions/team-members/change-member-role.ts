@@ -162,8 +162,9 @@ async function gateRoleChange(
 
 /**
  * Change a member's role between admin and the party's base role (BAL-684, ADR-1029
- * (BAL-684 edit)). Making or demoting an admin needs the owner-only `manage_org`; moving a
- * base member needs `manage_members`; the owner role is never assignable or changeable. The
+ * (BAL-684 edit)). Making a member an admin needs `manage_members`; changing an existing admin
+ * (demoting them) needs the owner-only `manage_org`; the owner role is never assignable or
+ * changeable. The
  * repository write is a compare-and-set against the role this action just read, so a
  * concurrent change reports "stale" instead of overwriting.
  */

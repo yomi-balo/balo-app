@@ -24,8 +24,9 @@ to ask.
 
 ## What an admin can do
 
-Owners and admins manage the team. They can change who is an admin and who is an expert, and keep
-the agency's email domains up to date. Admins can also open all of the agency's engagements.
+Owners and admins manage the team. They can change who is an admin and who is an expert. Admins
+can also open all of the agency's engagements. The agency's email domains are shown here but can't
+be edited in the app; to change them, contact Balo support.
 
 ## Making someone an admin
 

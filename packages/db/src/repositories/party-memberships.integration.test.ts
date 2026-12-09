@@ -781,20 +781,22 @@ describe('partyMembershipsRepository.listForSettings (BAL-684)', () => {
     });
   });
 
-  it('projects agency expert facts: rated, unrated-approved, unapproved and no profile', async () => {
+  it('projects agency expert facts: rated, unrated-approved, in review, declined and no profile', async () => {
     const agency = await agencyFactory();
     const owner = await userFactory();
     const rated = await userFactory();
     const unrated = await userFactory();
     const applying = await userFactory();
+    const declined = await userFactory();
     const noProfile = await userFactory();
     await agencyMemberFactory({ agencyId: agency.id, userId: owner.id, role: 'owner' });
-    for (const u of [rated, unrated, applying, noProfile]) {
+    for (const u of [rated, unrated, applying, declined, noProfile]) {
       await agencyMemberFactory({ agencyId: agency.id, userId: u.id, role: 'expert' });
     }
     const ratedProfile = await expertFactory({ userId: rated.id });
     const unratedProfile = await expertFactory({ userId: unrated.id });
     const applyingProfile = await expertFactory({ userId: applying.id });
+    const declinedProfile = await expertFactory({ userId: declined.id });
     await db
       .update(expertProfiles)
       .set({ agencyId: agency.id, ratingAverage: '4.6', ratingCount: 12 })
@@ -805,18 +807,35 @@ describe('partyMembershipsRepository.listForSettings (BAL-684)', () => {
       .where(eq(expertProfiles.id, unratedProfile.id));
     await db
       .update(expertProfiles)
-      .set({ agencyId: agency.id, approvedAt: null })
+      .set({ agencyId: agency.id, applicationStatus: 'under_review', approvedAt: null })
       .where(eq(expertProfiles.id, applyingProfile.id));
+    await db
+      .update(expertProfiles)
+      .set({ agencyId: agency.id, applicationStatus: 'rejected', approvedAt: null })
+      .where(eq(expertProfiles.id, declinedProfile.id));
 
     const rows = await partyMembershipsRepository.listForSettings('agency', agency.id);
     const byUser = new Map(rows.map((r) => [r.userId, r.expert]));
 
-    expect(byUser.get(rated.id)).toEqual({ ratingAverage: '4.6', ratingCount: 12, approved: true });
-    expect(byUser.get(unrated.id)).toEqual({ ratingAverage: null, ratingCount: 0, approved: true });
+    expect(byUser.get(rated.id)).toEqual({
+      ratingAverage: '4.6',
+      ratingCount: 12,
+      applicationStatus: 'approved',
+    });
+    expect(byUser.get(unrated.id)).toEqual({
+      ratingAverage: null,
+      ratingCount: 0,
+      applicationStatus: 'approved',
+    });
     expect(byUser.get(applying.id)).toEqual({
       ratingAverage: null,
       ratingCount: 0,
-      approved: false,
+      applicationStatus: 'under_review',
+    });
+    expect(byUser.get(declined.id)).toEqual({
+      ratingAverage: null,
+      ratingCount: 0,
+      applicationStatus: 'rejected',
     });
     expect(byUser.get(noProfile.id)).toBeNull();
     expect(byUser.get(owner.id)).toBeNull();

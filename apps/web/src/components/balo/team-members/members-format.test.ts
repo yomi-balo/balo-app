@@ -107,11 +107,12 @@ describe('joinedLines', () => {
       ],
       'Northwind'
     );
+    const iso = AT.toISOString();
     expect(lines).toEqual([
-      'Set up the team, Jul 3',
-      'Approved by Dana Reyes @ Northwind, Jul 3',
-      'Approved by Dana Reyes, Jul 3',
-      'Joined Jul 3',
+      { lead: 'Set up the team,', iso },
+      { lead: 'Approved by Dana Reyes @ Northwind,', iso },
+      { lead: 'Approved by Dana Reyes,', iso },
+      { lead: 'Joined', iso },
     ]);
   });
 });

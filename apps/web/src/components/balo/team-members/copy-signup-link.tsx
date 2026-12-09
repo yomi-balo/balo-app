@@ -52,8 +52,13 @@ export function CopySignupLink({
   }, []);
 
   const copy = useCallback(async (): Promise<void> => {
+    const clipboard = globalThis.navigator?.clipboard;
+    if (clipboard === undefined) {
+      settle('refused');
+      return;
+    }
     try {
-      await globalThis.navigator.clipboard.writeText(signupUrl());
+      await clipboard.writeText(signupUrl());
       settle('copied');
     } catch (error) {
       Sentry.captureException(error);

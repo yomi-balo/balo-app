@@ -27,8 +27,10 @@ to ask.
 Owners and admins manage the team. They can:
 
 - change who is an admin and who is a member,
-- decide how people with your company's email domain join, and approve or decline their requests,
-- keep the company's email domains up to date.
+- decide how people with your company's email domain join, and approve or decline their requests.
+
+Your company's email domains are shown here but can't be edited in the app. To change them,
+contact Balo support.
 
 Members can't change any of this. Their view of the page is just the list of who is on the team.
 

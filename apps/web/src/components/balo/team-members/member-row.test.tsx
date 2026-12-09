@@ -22,7 +22,7 @@ function setup(over: Partial<React.ComponentProps<typeof MemberRow>> = {}) {
       member={MEMBER}
       role="expert"
       isViewer={false}
-      joined="Joined Jul 3"
+      joined={{ lead: 'Joined', iso: '2026-07-03T00:00:00Z' }}
       policy={{ mode: 'edit', choices: ['admin', 'expert'] }}
       busy={false}
       onRoleChange={onRoleChange}
@@ -37,7 +37,8 @@ describe('MemberRow', () => {
     setup();
     expect(screen.getByText('Sam Okafor')).toBeInTheDocument();
     expect(screen.getByText('sam@lattice.com')).toBeInTheDocument();
-    expect(screen.getByText('Joined Jul 3')).toBeInTheDocument();
+    expect(screen.getByText(/^Joined/)).toHaveTextContent('Joined 3 Jul');
+    expect(screen.getByText('3 Jul')).toHaveAttribute('datetime', '2026-07-03T00:00:00Z');
     expect(screen.getByText('SO')).toBeInTheDocument();
     expect(screen.queryByText('You')).not.toBeInTheDocument();
   });

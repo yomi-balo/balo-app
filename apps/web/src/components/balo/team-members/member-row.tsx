@@ -2,8 +2,10 @@
 
 import { useCallback } from 'react';
 import { Star } from 'lucide-react';
+import { LocalDate } from '@/components/local-date';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import type { ExpertStanding, TeamMemberView, TeamMembersDto } from '@/lib/team-members/types';
+import type { JoinedLine } from './members-format';
 import { RoleMenu } from './role-menu';
 import type { RowPolicy } from './row-policy';
 
@@ -13,7 +15,7 @@ interface MemberRowProps {
   /** The role to show — the optimistic one while a change is in flight. */
   role: string;
   isViewer: boolean;
-  joined: string;
+  joined: JoinedLine;
   policy: RowPolicy;
   busy: boolean;
   onRoleChange: (member: TeamMemberView, role: string) => void;
@@ -89,7 +91,9 @@ export function MemberRow({
         <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
           <span className="truncate">{member.email}</span>
           <span aria-hidden="true">·</span>
-          <span>{joined}</span>
+          <span>
+            {joined.lead} <LocalDate iso={joined.iso} />
+          </span>
         </div>
         {party === 'agency' && member.expert !== null && (
           <div className="mt-1">
