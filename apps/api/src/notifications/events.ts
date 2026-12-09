@@ -28,6 +28,7 @@ import type {
   CompanyProvisionedPayload,
   PartyDomainAddedPayload,
   PartyDomainRemovedPayload,
+  PartyMemberRoleChangedPayload,
   OnboardingReminderPayload,
   CreditDormancyReminderPayload,
   CreditBalanceExpiredPayload,
@@ -661,6 +662,7 @@ export type NotificationEvent =
   | 'party.join_request_declined'
   | 'party.domain_added'
   | 'party.domain_removed'
+  | 'party.member_role_changed'
   | 'agency.provisioned'
   | 'company.provisioned'
   | 'onboarding.reminder'
@@ -1066,6 +1068,7 @@ export interface EventPayloadMap {
   'party.join_request_declined': PartyJoinRequestDeclinedPayload;
   'party.domain_added': PartyDomainAddedPayload;
   'party.domain_removed': PartyDomainRemovedPayload;
+  'party.member_role_changed': PartyMemberRoleChangedPayload;
   'agency.provisioned': AgencyProvisionedPayload;
   'company.provisioned': CompanyProvisionedPayload;
   'onboarding.reminder': OnboardingReminderPayload;

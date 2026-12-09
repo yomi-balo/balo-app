@@ -1,0 +1,37 @@
+import {
+  CAPABILITIES,
+  assignableRoles,
+  requiredCapabilityForRoleChange,
+  roleIsOwner,
+} from '@balo/shared/authz';
+import type { TeamMembersDto, TeamViewer } from '@/lib/team-members/types';
+
+export const OWNER_LOCK_REASON =
+  'Every team keeps one owner. To hand ownership to someone else, contact Balo support.';
+export const SELF_LOCK_REASON = 'Your own access is changed by the owner.';
+export const ADMIN_LOCK_REASON = 'Only the owner can change or remove an admin.';
+
+export type RowPolicy =
+  | { mode: 'read' }
+  | { mode: 'locked'; reason: string }
+  | { mode: 'edit'; choices: readonly string[] };
+
+/**
+ * What the viewer may do to one member's role. Every branch resolves through the shared
+ * capability map (ADR-1029): there is no role literal here. Mirrors `changeMemberRole`, which
+ * re-checks all of it live on the server — this only decides what the menu offers.
+ */
+export function memberRowPolicy(input: {
+  party: TeamMembersDto['party'];
+  viewer: TeamViewer;
+  member: { userId: string; role: string };
+}): RowPolicy {
+  const { party, viewer, member } = input;
+  if (!viewer.capabilities.includes(CAPABILITIES.MANAGE_MEMBERS)) return { mode: 'read' };
+  if (roleIsOwner(member.role)) return { mode: 'locked', reason: OWNER_LOCK_REASON };
+  if (member.userId === viewer.userId) return { mode: 'locked', reason: SELF_LOCK_REASON };
+  if (!viewer.capabilities.includes(requiredCapabilityForRoleChange(member.role))) {
+    return { mode: 'locked', reason: ADMIN_LOCK_REASON };
+  }
+  return { mode: 'edit', choices: assignableRoles(party) };
+}

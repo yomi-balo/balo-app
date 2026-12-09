@@ -121,6 +121,7 @@ describe('the engagement axis is disjoint from the membership axis (BAL-413 / AC
       CAPABILITIES.MANAGE_MEMBERS,
       CAPABILITIES.MANAGE_BILLING,
       CAPABILITIES.CONSUME_CREDITS,
+      CAPABILITIES.MANAGE_ORG,
     ];
     expect([...pinned].sort()).toEqual([...membershipTokens].sort());
   });

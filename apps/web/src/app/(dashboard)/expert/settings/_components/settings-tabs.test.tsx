@@ -26,11 +26,11 @@ vi.mock('./certifications-tab', () => ({
   CertificationsTab: () => <div data-testid="certifications-tab" />,
 }));
 vi.mock('./schedule-tab', () => ({ ScheduleTab: () => <div data-testid="schedule-tab" /> }));
-vi.mock('./agency-domains-tab', () => ({
-  AgencyDomainsTab: () => <div data-testid="agency-domains-tab" />,
+vi.mock('./agency-team-tab', () => ({
+  AgencyTeamTab: () => <div data-testid="agency-team-tab" />,
 }));
 
-import { SettingsTabs, type AgencyDomainsTabData } from './settings-tabs';
+import { SettingsTabs, type AgencyTeamTabData } from './settings-tabs';
 
 const PROFILE = {
   competencies: [],
@@ -41,13 +41,22 @@ const PROFILE = {
 } as unknown as ProfileSettingsData;
 
 const REFERENCE = { languages: [], industries: [] };
-const AGENCY: AgencyDomainsTabData = { partyName: 'Lattice', domains: [] };
+const AGENCY: AgencyTeamTabData = {
+  party: 'agency',
+  partyId: 'agency-1',
+  partyName: 'Lattice',
+  primaryDomain: null,
+  joinMode: null,
+  members: [],
+  viewer: { userId: 'u1', capabilities: [] },
+  domains: [],
+};
 
 interface RenderOptions {
   defaultTab?: string;
   setupStep?: string | null;
-  showDomainsTab?: boolean;
-  agencyDomains?: AgencyDomainsTabData | null;
+  showTeamTab?: boolean;
+  agencyTeam?: AgencyTeamTabData | null;
   profileData?: ProfileSettingsData | null;
   referenceData?: { languages: never[]; industries: never[] } | null;
   certCategories?: never[] | null;
@@ -65,8 +74,8 @@ function tabsElement(over: RenderOptions = {}): React.JSX.Element {
       certCategories={over.certCategories ?? null}
       initialPhone={null}
       phoneVerifiedAt={null}
-      showDomainsTab={over.showDomainsTab ?? false}
-      agencyDomains={over.agencyDomains ?? null}
+      showTeamTab={over.showTeamTab ?? false}
+      agencyTeam={over.agencyTeam ?? null}
     />
   );
 }
@@ -164,9 +173,9 @@ describe('SettingsTabs — panel widths', () => {
     expect(classesOf(wrapperOf('certifications-tab'))).toEqual(['max-w-[620px]']);
   });
 
-  it('caps the Domains panel at the wide width', () => {
-    renderTabs({ defaultTab: 'domains', showDomainsTab: true, agencyDomains: AGENCY });
-    expect(classesOf(wrapperOf('agency-domains-tab'))).toEqual(['max-w-[860px]']);
+  it('caps the Team panel at the wide width', () => {
+    renderTabs({ defaultTab: 'team', showTeamTab: true, agencyTeam: AGENCY });
+    expect(classesOf(wrapperOf('agency-team-tab'))).toEqual(['max-w-[860px]']);
   });
 
   it('gives the Profile builder the full container — no width wrapper', () => {
@@ -175,25 +184,44 @@ describe('SettingsTabs — panel widths', () => {
   });
 });
 
-describe('SettingsTabs — agency Domains tab (BAL-347)', () => {
-  it('does NOT show a Domains tab when the expert cannot manage an agency', () => {
-    renderTabs({ showDomainsTab: false });
+describe('SettingsTabs — agency Team tab (BAL-684)', () => {
+  it('does NOT show a Team tab when the expert has no agency team to show', () => {
+    renderTabs({ showTeamTab: false });
+    expect(screen.queryByRole('tab', { name: /team/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /domains/i })).not.toBeInTheDocument();
   });
 
-  it('shows the Domains tab and renders AgencyDomainsTab when selected', async () => {
-    const user = userEvent.setup();
-    renderTabs({ showDomainsTab: true, agencyDomains: AGENCY });
-
-    const domainsTab = screen.getByRole('tab', { name: /domains/i });
-    expect(domainsTab).toBeInTheDocument();
-
-    await user.click(domainsTab);
-    expect(screen.getByTestId('agency-domains-tab')).toBeInTheDocument();
+  it('lands on Profile when defaultTab is team but the Team tab is hidden', () => {
+    renderTabs({
+      defaultTab: 'team',
+      showTeamTab: false,
+      agencyTeam: null,
+      profileData: PROFILE,
+      referenceData: REFERENCE,
+    });
+    expect(screen.getAllByRole('tab', { name: 'Profile', selected: true }).length).toBeGreaterThan(
+      0
+    );
+    expect(screen.queryByRole('tab', { name: /^team$/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('profile-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('agency-team-tab')).not.toBeInTheDocument();
   });
 
-  it('renders an empty panel on Domains when the agency payload is missing', () => {
-    renderTabs({ defaultTab: 'domains', showDomainsTab: true, agencyDomains: null });
+  it('shows the Team tab and renders AgencyTeamTab when selected', async () => {
+    const user = userEvent.setup();
+    renderTabs({ showTeamTab: true, agencyTeam: AGENCY });
+
+    const teamTab = screen.getByRole('tab', { name: /team/i });
+    expect(teamTab).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /domains/i })).not.toBeInTheDocument();
+
+    await user.click(teamTab);
+    expect(screen.getByTestId('agency-team-tab')).toBeInTheDocument();
+    expect(mockReplace).toHaveBeenCalledWith('/expert/settings?tab=team', { scroll: false });
+  });
+
+  it('renders an empty panel on Team when the agency payload is missing', () => {
+    renderTabs({ defaultTab: 'team', showTeamTab: true, agencyTeam: null });
     expect(screen.getByRole('tabpanel')).toBeEmptyDOMElement();
   });
 });
@@ -244,14 +272,14 @@ describe('SettingsTabs — URL sync', () => {
 
 describe('SettingsTabs — pill main strip, underline sub strip', () => {
   it('lists the main tabs in order, each with a decorative icon', () => {
-    renderTabs({ showDomainsTab: true, agencyDomains: AGENCY });
+    renderTabs({ showTeamTab: true, agencyTeam: AGENCY });
     const tabs = mainTablist().getAllByRole('tab');
     expect(tabs.map((t) => t.textContent)).toEqual([
       'Profile',
       'Rate',
       'Schedule',
       'Payouts',
-      'Domains',
+      'Team',
     ]);
     for (const tab of tabs) {
       const icon = tab.querySelector('svg');
@@ -409,12 +437,12 @@ describe('SettingsTabs — deliberately static (ADR-1053, BAL-511)', () => {
   });
 
   it('puts the new panel in the DOM synchronously — no await, no findBy, no exit hold', () => {
-    renderTabs({ showDomainsTab: true, agencyDomains: AGENCY });
+    renderTabs({ showTeamTab: true, agencyTeam: AGENCY });
     // `fireEvent` (not `userEvent`) on purpose: it is fully synchronous, so a single expression
     // after it proves the panel swapped in the same commit. Under `AnimatePresence mode="wait"`
     // the outgoing panel is held for an extra commit and this fails.
-    fireEvent.click(screen.getByRole('tab', { name: /domains/i }));
-    expect(screen.getByTestId('agency-domains-tab')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /team/i }));
+    expect(screen.getByTestId('agency-team-tab')).toBeInTheDocument();
     expect(screen.queryByTestId('rate-tab')).not.toBeInTheDocument();
   });
 

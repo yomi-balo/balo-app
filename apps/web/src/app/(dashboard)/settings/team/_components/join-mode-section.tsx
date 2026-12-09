@@ -31,12 +31,12 @@ const MODE_OPTIONS: ReadonlyArray<{
   {
     value: 'request',
     title: 'Request to join',
-    description: 'People with your domain ask to join, and an admin approves each one below.',
+    description: 'People with your domain ask to join, and an admin approves each one in Members.',
   },
   {
     value: 'off',
     title: 'Off',
-    description: 'No one joins by domain. You add members yourself by invitation.',
+    description: 'No one joins by domain. The team stays as it is until you switch this back on.',
   },
 ];
 

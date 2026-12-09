@@ -49,7 +49,7 @@ function ResolvedRow({ item }: Readonly<{ item: ResolvedJoinRequestRow }>): Reac
 }
 
 /**
- * The collapsed "Resolved (N)" disclosure (BAL-347 history). Collapsed by default;
+ * The collapsed "Resolved requests (N)" disclosure (BAL-347 history). Collapsed by default;
  * expands to the approved/declined/withdrawn rows with "…by {Name}" attribution.
  */
 export function ResolvedDisclosure({
@@ -68,13 +68,13 @@ export function ResolvedDisclosure({
         onClick={toggle}
         aria-expanded={open}
         aria-controls={panelId}
-        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-sm font-semibold"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none sm:min-h-8"
       >
         <ChevronDown
           className={cn('h-4 w-4 transition-transform', open ? 'rotate-0' : '-rotate-90')}
           aria-hidden="true"
         />
-        Resolved ({resolved.length})
+        Resolved requests ({resolved.length})
       </button>
       {/* Always rendered (toggled via `hidden`) so the `aria-controls` target node is
           always present in the DOM — a reference to an absent node is a dangling a11y

@@ -16,7 +16,7 @@ vi.mock('@/lib/navigation/nav-context', async () => ({
 }));
 vi.mock('@/lib/authz', () => ({
   hasCapability: mockHasCapability,
-  CAPABILITIES: { MANAGE_MEMBERS: 'manage_members' },
+  CAPABILITIES: { PARTICIPATE: 'participate' },
 }));
 
 import { resolveSettingsChrome } from './resolve-settings-chrome';
@@ -36,6 +36,18 @@ describe('resolveSettingsChrome', () => {
     await expect(resolveSettingsChrome(USER)).resolves.toEqual({
       showSectionNav: true,
       showTeamSection: true,
+    });
+  });
+
+  it('gates the Team tab on PARTICIPATE (every live member), never on a manager capability', async () => {
+    mockNavWorkspaceTypeOf.mockReturnValue('company');
+    mockHasCapability.mockResolvedValue(true);
+    mockFindById.mockResolvedValue({ id: 'company-1', isPersonal: false });
+
+    await resolveSettingsChrome(USER);
+
+    expect(mockHasCapability).toHaveBeenCalledWith(USER, 'participate', {
+      companyId: 'company-1',
     });
   });
 

@@ -3,13 +3,21 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { CAPABILITIES, rolesWithCapability } from '@balo/shared/authz';
 import { db } from '../client';
-import { companyMembers, agencyMembers, auditEvents } from '../schema';
+import {
+  companyMembers,
+  agencyMembers,
+  auditEvents,
+  expertProfiles,
+  partyJoinRequests,
+  users,
+} from '../schema';
 import {
   userFactory,
   companyFactory,
   companyMemberFactory,
   agencyFactory,
   agencyMemberFactory,
+  expertFactory,
 } from '../test/factories';
 import { partyMembershipsRepository } from './party-memberships';
 
@@ -546,3 +554,440 @@ describe('partyMembershipsRepository.listMemberUserIds (BAL-631)', () => {
     ).resolves.toEqual([owner.id]);
   });
 });
+
+describe('partyMembershipsRepository.listUserIdsWithCapability (BAL-684)', () => {
+  it('returns only owners for MANAGE_ORG and owners + admins for MANAGE_MEMBERS (company)', async () => {
+    const company = await companyFactory();
+    const owner = await userFactory();
+    const admin = await userFactory();
+    const member = await userFactory();
+    await companyMemberFactory({ companyId: company.id, userId: owner.id, role: 'owner' });
+    await companyMemberFactory({ companyId: company.id, userId: admin.id, role: 'admin' });
+    await companyMemberFactory({ companyId: company.id, userId: member.id, role: 'member' });
+
+    await expect(
+      partyMembershipsRepository.listUserIdsWithCapability(
+        'company',
+        company.id,
+        CAPABILITIES.MANAGE_ORG
+      )
+    ).resolves.toEqual([owner.id]);
+    const managers = await partyMembershipsRepository.listUserIdsWithCapability(
+      'company',
+      company.id,
+      CAPABILITIES.MANAGE_MEMBERS
+    );
+    expect(managers.slice().sort()).toEqual([owner.id, admin.id].sort());
+  });
+
+  it('returns only owners for MANAGE_ORG (agency), excluding a soft-removed owner', async () => {
+    const agency = await agencyFactory();
+    const owner = await userFactory();
+    const gone = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: owner.id, role: 'owner' });
+    await agencyMemberFactory({
+      agencyId: agency.id,
+      userId: gone.id,
+      role: 'owner',
+      deletedAt: new Date(),
+      deletedByUserId: owner.id,
+    });
+
+    await expect(
+      partyMembershipsRepository.listUserIdsWithCapability(
+        'agency',
+        agency.id,
+        CAPABILITIES.MANAGE_ORG
+      )
+    ).resolves.toEqual([owner.id]);
+  });
+});
+
+const SETTINGS_KEYS = [
+  'approval',
+  'avatarUrl',
+  'email',
+  'expert',
+  'firstName',
+  'joinedAt',
+  'joinMethod',
+  'lastName',
+  'membershipId',
+  'role',
+  'userId',
+];
+
+describe('partyMembershipsRepository.listForSettings (BAL-684)', () => {
+  it('projects exactly the expected keys and excludes soft-deleted members and users (company)', async () => {
+    const company = await companyFactory();
+    const owner = await userFactory({ firstName: 'Olive', lastName: 'Owner' });
+    const removed = await userFactory();
+    const deletedUser = await userFactory();
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: owner.id,
+      role: 'owner',
+      joinMethod: 'owner',
+    });
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: removed.id,
+      deletedAt: new Date(),
+      deletedByUserId: owner.id,
+    });
+    await companyMemberFactory({ companyId: company.id, userId: deletedUser.id });
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, deletedUser.id));
+
+    const rows = await partyMembershipsRepository.listForSettings('company', company.id);
+
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
+    if (row === undefined) throw new Error('expected one member');
+    expect(Object.keys(row).sort((a, b) => a.localeCompare(b))).toEqual(SETTINGS_KEYS);
+    expect(row).toMatchObject({
+      userId: owner.id,
+      firstName: 'Olive',
+      lastName: 'Owner',
+      email: owner.email,
+      role: 'owner',
+      joinMethod: 'owner',
+      approval: null,
+      expert: null,
+    });
+  });
+
+  it('sets "approved by" for an approved request and null for an auto-join', async () => {
+    const company = await companyFactory();
+    const approver = await userFactory({ firstName: 'Ada', lastName: 'Admin' });
+    const approved = await userFactory();
+    const auto = await userFactory();
+    await companyMemberFactory({ companyId: company.id, userId: approver.id, role: 'admin' });
+    const approvedAt = new Date();
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: approved.id,
+      joinMethod: 'domain_match',
+      joinedAt: approvedAt,
+    });
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: auto.id,
+      joinMethod: 'domain_match',
+    });
+    await db.insert(partyJoinRequests).values({
+      partyType: 'company',
+      partyId: company.id,
+      userId: approved.id,
+      status: 'approved',
+      resolvedByUserId: approver.id,
+      resolvedAt: approvedAt,
+    });
+
+    const rows = await partyMembershipsRepository.listForSettings('company', company.id);
+    const byUser = new Map(rows.map((r) => [r.userId, r]));
+
+    expect(byUser.get(approved.id)?.approval).toEqual({
+      approvedAt,
+      approverFirstName: 'Ada',
+      approverLastName: 'Admin',
+    });
+    expect(byUser.get(auto.id)?.approval).toBeNull();
+    expect(byUser.get(approver.id)?.approval).toBeNull();
+  });
+
+  it('ignores a stale approval from before a re-join', async () => {
+    const company = await companyFactory();
+    const approver = await userFactory();
+    const rejoiner = await userFactory();
+    await companyMemberFactory({ companyId: company.id, userId: approver.id, role: 'admin' });
+    await db.insert(partyJoinRequests).values({
+      partyType: 'company',
+      partyId: company.id,
+      userId: rejoiner.id,
+      status: 'approved',
+      resolvedByUserId: approver.id,
+      resolvedAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+    });
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: rejoiner.id,
+      joinMethod: 'domain_match',
+      joinedAt: new Date(),
+    });
+
+    const rows = await partyMembershipsRepository.listForSettings('company', company.id);
+
+    expect(rows.find((r) => r.userId === rejoiner.id)?.approval).toBeNull();
+  });
+
+  it('keeps an approval with a deleted approver as an approval with null names', async () => {
+    const company = await companyFactory();
+    const joined = await userFactory();
+    const owner = await userFactory();
+    await companyMemberFactory({ companyId: company.id, userId: owner.id, role: 'owner' });
+    const when = new Date();
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: joined.id,
+      joinMethod: 'domain_match',
+      joinedAt: when,
+    });
+    await db.insert(partyJoinRequests).values({
+      partyType: 'company',
+      partyId: company.id,
+      userId: joined.id,
+      status: 'approved',
+      resolvedByUserId: null,
+      resolvedAt: when,
+    });
+
+    const rows = await partyMembershipsRepository.listForSettings('company', company.id);
+
+    expect(rows.find((r) => r.userId === joined.id)?.approval).toEqual({
+      approvedAt: when,
+      approverFirstName: null,
+      approverLastName: null,
+    });
+  });
+
+  it('drops the approver name when the approver user is soft-deleted', async () => {
+    const company = await companyFactory();
+    const approver = await userFactory({ firstName: 'Gone', lastName: 'Admin' });
+    const joined = await userFactory();
+    await companyMemberFactory({ companyId: company.id, userId: approver.id, role: 'admin' });
+    const when = new Date();
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: joined.id,
+      joinMethod: 'domain_match',
+      joinedAt: when,
+    });
+    await db.insert(partyJoinRequests).values({
+      partyType: 'company',
+      partyId: company.id,
+      userId: joined.id,
+      status: 'approved',
+      resolvedByUserId: approver.id,
+      resolvedAt: when,
+    });
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, approver.id));
+
+    const rows = await partyMembershipsRepository.listForSettings('company', company.id);
+
+    expect(rows.find((r) => r.userId === joined.id)?.approval).toEqual({
+      approvedAt: when,
+      approverFirstName: null,
+      approverLastName: null,
+    });
+  });
+
+  it('projects agency expert facts: rated, unrated-approved, unapproved and no profile', async () => {
+    const agency = await agencyFactory();
+    const owner = await userFactory();
+    const rated = await userFactory();
+    const unrated = await userFactory();
+    const applying = await userFactory();
+    const noProfile = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: owner.id, role: 'owner' });
+    for (const u of [rated, unrated, applying, noProfile]) {
+      await agencyMemberFactory({ agencyId: agency.id, userId: u.id, role: 'expert' });
+    }
+    const ratedProfile = await expertFactory({ userId: rated.id });
+    const unratedProfile = await expertFactory({ userId: unrated.id });
+    const applyingProfile = await expertFactory({ userId: applying.id });
+    await db
+      .update(expertProfiles)
+      .set({ agencyId: agency.id, ratingAverage: '4.6', ratingCount: 12 })
+      .where(eq(expertProfiles.id, ratedProfile.id));
+    await db
+      .update(expertProfiles)
+      .set({ agencyId: agency.id })
+      .where(eq(expertProfiles.id, unratedProfile.id));
+    await db
+      .update(expertProfiles)
+      .set({ agencyId: agency.id, approvedAt: null })
+      .where(eq(expertProfiles.id, applyingProfile.id));
+
+    const rows = await partyMembershipsRepository.listForSettings('agency', agency.id);
+    const byUser = new Map(rows.map((r) => [r.userId, r.expert]));
+
+    expect(byUser.get(rated.id)).toEqual({ ratingAverage: '4.6', ratingCount: 12, approved: true });
+    expect(byUser.get(unrated.id)).toEqual({ ratingAverage: null, ratingCount: 0, approved: true });
+    expect(byUser.get(applying.id)).toEqual({
+      ratingAverage: null,
+      ratingCount: 0,
+      approved: false,
+    });
+    expect(byUser.get(noProfile.id)).toBeNull();
+    expect(byUser.get(owner.id)).toBeNull();
+  });
+
+  it("does not attribute another agency's expert profile to a member", async () => {
+    const agency = await agencyFactory();
+    const other = await agencyFactory();
+    const member = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: member.id, role: 'expert' });
+    const profile = await expertFactory({ userId: member.id });
+    await db
+      .update(expertProfiles)
+      .set({ agencyId: other.id })
+      .where(eq(expertProfiles.id, profile.id));
+
+    const rows = await partyMembershipsRepository.listForSettings('agency', agency.id);
+
+    expect(rows.find((r) => r.userId === member.id)?.expert).toBeNull();
+  });
+});
+
+describe.each([
+  { partyType: 'company', baseRole: 'member' },
+  { partyType: 'agency', baseRole: 'expert' },
+] as const)(
+  'partyMembershipsRepository.changeRole ($partyType, BAL-684)',
+  ({ partyType, baseRole }) => {
+    async function seed(
+      role: string
+    ): Promise<{ partyId: string; actorId: string; targetId: string }> {
+      const actor = await userFactory();
+      const target = await userFactory();
+      if (partyType === 'company') {
+        const company = await companyFactory();
+        await companyMemberFactory({ companyId: company.id, userId: actor.id, role: 'owner' });
+        await companyMemberFactory({
+          companyId: company.id,
+          userId: target.id,
+          role: role as 'admin' | 'member',
+        });
+        return { partyId: company.id, actorId: actor.id, targetId: target.id };
+      }
+      const agency = await agencyFactory();
+      await agencyMemberFactory({ agencyId: agency.id, userId: actor.id, role: 'owner' });
+      await agencyMemberFactory({
+        agencyId: agency.id,
+        userId: target.id,
+        role: role as 'admin' | 'expert',
+      });
+      return { partyId: agency.id, actorId: actor.id, targetId: target.id };
+    }
+
+    const input = (
+      ctx: { partyId: string; actorId: string; targetId: string },
+      fromRole: string,
+      toRole: string
+    ): Parameters<typeof partyMembershipsRepository.changeRole>[0] => ({
+      partyType,
+      partyId: ctx.partyId,
+      userId: ctx.targetId,
+      fromRole,
+      toRole,
+      actorUserId: ctx.actorId,
+    });
+
+    const liveRole = (ctx: { partyId: string; targetId: string }): Promise<string | undefined> =>
+      partyMembershipsRepository.getMemberRole(partyType, ctx.partyId, ctx.targetId);
+
+    it('changes the role and writes exactly one audit row with actor, from and to', async () => {
+      const ctx = await seed(baseRole);
+
+      const result = await partyMembershipsRepository.changeRole(input(ctx, baseRole, 'admin'));
+
+      if (result.outcome !== 'changed') throw new Error(`expected changed, got ${result.outcome}`);
+      await expect(liveRole(ctx)).resolves.toBe('admin');
+      const audits = (await auditRowsForEntity(result.membershipId)).filter(
+        (a) => a.action === 'party_membership.role_changed'
+      );
+      expect(audits).toHaveLength(1);
+      expect(audits[0]?.id).toBe(result.auditEventId);
+      expect(audits[0]?.actorUserId).toBe(ctx.actorId);
+      expect(audits[0]?.entityType).toBe(`${partyType}_member`);
+      expect(audits[0]?.metadata).toEqual({
+        partyType,
+        partyId: ctx.partyId,
+        userId: ctx.targetId,
+        fromRole: baseRole,
+        toRole: 'admin',
+      });
+    });
+
+    it('demotes an admin back to the base role', async () => {
+      const ctx = await seed('admin');
+
+      const result = await partyMembershipsRepository.changeRole(input(ctx, 'admin', baseRole));
+
+      expect(result.outcome).toBe('changed');
+      await expect(liveRole(ctx)).resolves.toBe(baseRole);
+    });
+
+    it('is unchanged on a repeat and writes no second audit row', async () => {
+      const ctx = await seed(baseRole);
+      const first = await partyMembershipsRepository.changeRole(input(ctx, baseRole, 'admin'));
+      if (first.outcome !== 'changed') throw new Error('expected changed');
+
+      const second = await partyMembershipsRepository.changeRole(input(ctx, baseRole, 'admin'));
+
+      expect(second).toEqual({ outcome: 'unchanged' });
+      const audits = (await auditRowsForEntity(first.membershipId)).filter(
+        (a) => a.action === 'party_membership.role_changed'
+      );
+      expect(audits).toHaveLength(1);
+    });
+
+    it('is stale when the role moved to something else concurrently, leaving it untouched', async () => {
+      const ctx = await seed('admin');
+
+      // The caller believed the target was the base role; they are already an admin, and the
+      // requested role is the base role — neither the expected nor the requested role is live.
+      const result = await partyMembershipsRepository.changeRole(input(ctx, baseRole, baseRole));
+
+      expect(result).toEqual({ outcome: 'stale' });
+      await expect(liveRole(ctx)).resolves.toBe('admin');
+    });
+
+    it('is stale for a soft-removed target', async () => {
+      const ctx = await seed(baseRole);
+      if (partyType === 'company') {
+        await db
+          .update(companyMembers)
+          .set({ deletedAt: new Date(), deletedByUserId: ctx.actorId })
+          .where(eq(companyMembers.userId, ctx.targetId));
+      } else {
+        await db
+          .update(agencyMembers)
+          .set({ deletedAt: new Date(), deletedByUserId: ctx.actorId })
+          .where(eq(agencyMembers.userId, ctx.targetId));
+      }
+
+      const result = await partyMembershipsRepository.changeRole(input(ctx, baseRole, 'admin'));
+
+      expect(result).toEqual({ outcome: 'stale' });
+    });
+
+    it('refuses the owner role on either side, leaving the role unchanged', async () => {
+      const ctx = await seed(baseRole);
+
+      await expect(
+        partyMembershipsRepository.changeRole(input(ctx, baseRole, 'owner'))
+      ).resolves.toEqual({ outcome: 'refused_owner' });
+      await expect(liveRole(ctx)).resolves.toBe(baseRole);
+
+      await expect(
+        partyMembershipsRepository.changeRole({
+          ...input(ctx, 'owner', baseRole),
+          userId: ctx.actorId,
+        })
+      ).resolves.toEqual({ outcome: 'refused_owner' });
+      await expect(
+        partyMembershipsRepository.getMemberRole(partyType, ctx.partyId, ctx.actorId)
+      ).resolves.toBe('owner');
+    });
+
+    it('throws on a role the party does not have', async () => {
+      const ctx = await seed(baseRole);
+      const wrongRole = partyType === 'company' ? 'expert' : 'member';
+
+      await expect(
+        partyMembershipsRepository.changeRole(input(ctx, baseRole, wrongRole))
+      ).rejects.toThrow(/not an? (company|agency) role change/);
+    });
+  }
+);

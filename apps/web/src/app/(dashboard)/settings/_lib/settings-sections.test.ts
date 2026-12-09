@@ -33,8 +33,8 @@ describe('SETTINGS_SECTION_ORDER', () => {
     }
   });
 
-  it('exactly one row requires MANAGE_MEMBERS, and it is team', () => {
-    const gated = SETTINGS_SECTION_ORDER.filter((s) => s.requiresManageMembers);
+  it('exactly one row requires team access, and it is team', () => {
+    const gated = SETTINGS_SECTION_ORDER.filter((s) => s.requiresTeamAccess);
     expect(gated).toHaveLength(1);
     expect(gated[0]?.key).toBe('team');
   });

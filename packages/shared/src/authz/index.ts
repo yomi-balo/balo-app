@@ -50,6 +50,13 @@ export const CAPABILITIES = {
    * membership ⇒ `hasCapability` fails closed).
    */
   CONSUME_CREDITS: 'consume_credits',
+  /**
+   * Owner-ONLY governance capability (ADR-1029 (BAL-684 edit)). Gates changing or removing an
+   * ADMIN — an admin holds `MANAGE_MEMBERS` but not this, so an admin can promote a base member
+   * yet can never demote a peer. `changeMemberRole` (BAL-684) is its first check site.
+   * Deliberately absent from `REPRESENTABLE_CAPABILITIES`: governance stays with the customer.
+   */
+  MANAGE_ORG: 'manage_org',
 } as const;
 
 export type Capability = (typeof CAPABILITIES)[keyof typeof CAPABILITIES];
@@ -74,6 +81,9 @@ const ADMIN_BUNDLE: readonly Capability[] = [
   CAPABILITIES.MANAGE_BILLING,
 ];
 
+// The owner bundle = the admin bundle PLUS the owner-only governance token (`MANAGE_ORG`).
+const OWNER_BUNDLE: readonly Capability[] = [...ADMIN_BUNDLE, CAPABILITIES.MANAGE_ORG];
+
 /**
  * Static, membership-axis-only role→capability map. Company roles are
  * `owner|admin|member`; agency roles are `owner|admin|expert`. `member` (company
@@ -85,7 +95,7 @@ const ADMIN_BUNDLE: readonly Capability[] = [
  * `MANAGE_MEMBERS`; wiring it to `MANAGE_REQUESTS` would be privilege escalation.
  */
 export const ROLE_CAPABILITIES: Record<string, readonly Capability[]> = {
-  owner: ADMIN_BUNDLE,
+  owner: OWNER_BUNDLE,
   admin: ADMIN_BUNDLE,
   member: MEMBER_BUNDLE, // company base
   expert: MEMBER_BUNDLE, // agency base
@@ -93,6 +103,7 @@ export const ROLE_CAPABILITIES: Record<string, readonly Capability[]> = {
 
 /** True when `role`'s bundle grants `capability`. Unknown role ⇒ false. */
 export function roleHasCapability(role: string, capability: Capability): boolean {
+  if (!Object.hasOwn(ROLE_CAPABILITIES, role)) return false;
   return (ROLE_CAPABILITIES[role] ?? []).includes(capability);
 }
 
@@ -266,6 +277,11 @@ export { actorHasExpertSideVisibility } from './expert-side-visibility';
 // consumer (`const lookup: AgencyRoleLookup = …` would not compile).
 export type { ExpertSideVisibilityProfile, AgencyRoleLookup } from './expert-side-visibility';
 
+// BAL-684 — the pure role-change rule module (single-owner invariant, who may change whom,
+// display rank). Every role literal it needs lives in `MEMBERSHIP_ROLES`; it asks the
+// capability map above for everything else.
+export * from './role-change';
+
 // The company-level `PARTICIPATE` rule (BAL-566 D14) — the membership axis at COMPANY scope,
 // extracted from `authorizeEngagementConversation`'s client arm so the dashboard's Up next card
 // (and BAL-567) consume ONE definition. NOT a new axis, no new token. See
@@ -292,10 +308,11 @@ export function rolesWithCapability(capability: Capability): string[] {
  * `MEMBER_BUNDLE` would hand a Balo AE `CONSUME_CREDITS` — a BASE member capability — and let
  * them draw down the customer's wallet.
  *
- * The four excluded tokens, each for a stated reason:
+ * The five excluded tokens, each for a stated reason:
  *   · `APPROVE_OWN_PROPOSALS` — acceptance stays with the customer.
  *   · `MANAGE_BILLING`, `CONSUME_CREDITS` — money stays with the customer.
  *   · `MANAGE_MEMBERS` — governance stays with the customer.
+ *   · `MANAGE_ORG` — owner-only governance (ADR-1029 (BAL-684 edit)); stays with the customer.
  * Adding a token here widens what a non-member may do on a customer's behalf. Not without an
  * ADR.
  */

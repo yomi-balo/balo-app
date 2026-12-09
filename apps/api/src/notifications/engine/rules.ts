@@ -87,6 +87,18 @@ function emailAndInApp(
   ];
 }
 
+/** BAL-684: the role change promoted the member to admin. */
+const isMadeAdmin: NonNullable<NotificationRule['condition']> = (ctx) =>
+  ctx.payload.change === 'made_admin';
+
+/** BAL-684: the role change demoted the member to the base role. */
+const isMadeBase: NonNullable<NotificationRule['condition']> = (ctx) =>
+  ctx.payload.change === 'made_base';
+
+/** BAL-684: a non-owner promoted someone, so the publisher named the owner to tell. */
+const madeAdminWithOwnerToTell: NonNullable<NotificationRule['condition']> = (ctx) =>
+  ctx.payload.change === 'made_admin' && typeof ctx.payload.ownerUserId === 'string';
+
 /** The publisher resolved at least one fan-out recipient into `payload.recipientUserIds`. */
 const hasPartyRecipients: NonNullable<NotificationRule['condition']> = (ctx) =>
   Array.isArray(ctx.payload.recipientUserIds) && ctx.payload.recipientUserIds.length > 0;
@@ -1140,6 +1152,28 @@ export const notificationRules: Record<string, NotificationRule[]> = {
   // publishes both events, one per party.
   'party.domain_added': emailAndInApp('party_admins', 'party-domain-added'),
   'party.domain_removed': emailAndInApp('party_admins', 'party-domain-removed'),
+  // BAL-684: a party owner/admin changed a member's role. The member (`self`, payload.userId)
+  // hears about a promotion by email + in-app and about a demotion in-app only. When a
+  // non-owner promoted someone, the publisher names the owner in `payload.ownerUserId` and the
+  // owner gets an in-app FYI. Deliberately NOT in PARTY_ADMIN_FANOUT_EVENTS: the audience is
+  // the target and the owner, never every admin.
+  'party.member_role_changed': [
+    ...emailAndInApp('self', 'party-member-made-admin', isMadeAdmin),
+    {
+      channel: 'in-app',
+      recipient: 'self',
+      template: 'party-member-made-base',
+      timing: 'immediate',
+      condition: isMadeBase,
+    },
+    {
+      channel: 'in-app',
+      recipient: 'owner',
+      template: 'party-member-made-admin-owner',
+      timing: 'immediate',
+      condition: madeAdminWithOwnerToTell,
+    },
+  ],
   // BAL-348: a corporate expert provisioned a new agency. The new OWNER
   // (recipient:'owner' → payload.ownerUserId; a single recipient, NOT a fan-out) gets
   // an email + in-app milestone notice naming the team. Corporate-only gating lives at

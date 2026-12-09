@@ -10,6 +10,9 @@ import type { SessionUser } from '@/lib/auth/session';
  * Both fields are a UX AFFORDANCE only, never the authorization decision — every gated section
  * keeps its own server-side gate untouched (`settings/team/page.tsx`'s `hasCapability` +
  * `isPersonal` → `notFound()`).
+ *
+ * BAL-684: the Team tab is now every live member's (`PARTICIPATE`), not only a manager's — the
+ * Members list is readable by the whole company; management stays inside the page.
  */
 export interface SettingsChrome {
   /** Nav SCOPING (ADR-1053), never authorization: true iff the actor's workspace is a company. */
@@ -26,7 +29,7 @@ export interface SettingsChrome {
  * gates on `activeMode` directly. It is PURE and costs no read, which is what lets the expert
  * branch below return before touching the database at all.
  *
- * `showTeamSection` is a LIVE read — `hasCapability(user, MANAGE_MEMBERS, { companyId })` AND
+ * `showTeamSection` is a LIVE read — `hasCapability(user, PARTICIPATE, { companyId })` AND
  * `company.isPersonal === false` — the SAME two conditions `settings/team/page.tsx` itself
  * enforces. Deliberately NOT `NavContext.capabilities`: that set is stale by construction
  * (derived from the 7-day session cookie), and `nav-registry.ts:64` names this ticket explicitly
@@ -47,7 +50,7 @@ export async function resolveSettingsChrome(user: SessionUser): Promise<Settings
 
   try {
     const [allowed, company] = await Promise.all([
-      hasCapability(user, CAPABILITIES.MANAGE_MEMBERS, { companyId: user.companyId }),
+      hasCapability(user, CAPABILITIES.PARTICIPATE, { companyId: user.companyId }),
       readCompanyForRequest(user.companyId),
     ]);
     const showTeamSection = allowed && company !== undefined && !company.isPersonal;

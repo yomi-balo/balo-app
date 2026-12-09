@@ -1,0 +1,174 @@
+import { CAPABILITIES, memberRoleRank, roleHasCapability } from '@balo/shared/authz';
+import { formatShortDate } from '@/components/balo/domain-join/format';
+import type { TeamMembersDto, TeamMemberView } from '@/lib/team-members/types';
+
+type Party = TeamMembersDto['party'];
+type JoinMode = NonNullable<TeamMembersDto['joinMode']>;
+
+/** Past this many members the card shows a filter and collapses to this many rows. */
+export const FILTER_FROM = 8;
+
+const ROLE_LABEL: Readonly<Record<string, string>> = {
+  owner: 'Owner',
+  admin: 'Admin',
+  member: 'Member',
+  expert: 'Expert',
+};
+
+/** What each assignable role can do, per party — display copy only. */
+export const ROLE_HELP: Readonly<Record<Party, Readonly<Record<string, string>>>> = {
+  company: {
+    admin: 'Manages the team, billing and how people join.',
+    member: 'Books consultations and works on projects.',
+  },
+  agency: {
+    admin: 'Manages the team and can open all of its engagements.',
+    expert: 'Delivers their own work and sees their own engagements.',
+  },
+};
+
+export function roleLabel(role: string): string {
+  return ROLE_LABEL[role] ?? role;
+}
+
+/** "an admin" / "a member" — the article follows the label's first letter. */
+export function withArticle(role: string): string {
+  const label = roleLabel(role).toLowerCase();
+  return `${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label}`;
+}
+
+/** Owner first, then admins, then everyone else; ties by name. Returns a new array. */
+export function sortMembers(members: readonly TeamMemberView[]): TeamMemberView[] {
+  return [...members].sort(
+    (a, b) => memberRoleRank(a.role) - memberRoleRank(b.role) || a.name.localeCompare(b.name)
+  );
+}
+
+/** Members whose name or email contains the trimmed, case-insensitive query. */
+export function filterMembers(members: readonly TeamMemberView[], query: string): TeamMemberView[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return [...members];
+  return members.filter((m) => `${m.name} ${m.email}`.toLowerCase().includes(needle));
+}
+
+export interface VisibleMembers {
+  /** The members the list renders now. */
+  visible: TeamMemberView[];
+  /** The filter and "Show all" are on offer. */
+  long: boolean;
+  /** A non-empty filter is active. */
+  searching: boolean;
+  /** The filter matched nobody. */
+  noMatch: boolean;
+}
+
+/** Apply the filter, then collapse a long list to its first rows unless expanded. */
+export function pickVisible(
+  sorted: readonly TeamMemberView[],
+  query: string,
+  showAll: boolean
+): VisibleMembers {
+  const long = sorted.length > FILTER_FROM;
+  const searching = query.trim() !== '';
+  const matches = filterMembers(sorted, query);
+  const collapsed = long && !showAll && !searching;
+  return {
+    visible: collapsed ? matches.slice(0, FILTER_FROM) : matches,
+    long,
+    searching,
+    noMatch: searching && matches.length === 0,
+  };
+}
+
+/** "Approved by Dana @ Northwind" on a name's first mention, the bare name afterwards. */
+function attribute(name: string, partyName: string, seen: Set<string>): string {
+  if (seen.has(name)) return name;
+  seen.add(name);
+  return `${name} @ ${partyName}`;
+}
+
+/** One "Joined …" line per member, in the order given — first mentions carry the party. */
+export function joinedLines(members: readonly TeamMemberView[], partyName: string): string[] {
+  const seen = new Set<string>();
+  return members.map(({ origin }) => {
+    const date = formatShortDate(origin.at);
+    if (origin.kind === 'founded') return `Set up the team, ${date}`;
+    if (origin.kind === 'approved') {
+      return `Approved by ${attribute(origin.byName, partyName, seen)}, ${date}`;
+    }
+    return `Joined ${date}`;
+  });
+}
+
+/** "Need a change? Ask A or B." — the first two members who can manage the team. */
+export function askLine(sorted: readonly TeamMemberView[]): string {
+  const names = sorted
+    .filter((m) => roleHasCapability(m.role, CAPABILITIES.MANAGE_MEMBERS))
+    .slice(0, 2)
+    .map((m) => m.name);
+  if (names.length === 0) return 'Need a change? Ask an owner or admin.';
+  return `Need a change? Ask ${names.join(' or ')}.`;
+}
+
+export const CARD_TITLE = 'Members';
+
+export function cardDescription(party: Party, partyName: string): string {
+  return party === 'company'
+    ? `Everyone who can book consultations and work on projects for ${partyName}.`
+    : `Experts who deliver work as ${partyName}.`;
+}
+
+const NO_DOMAIN_BODY =
+  "Add your team's email domain through Balo support, and people who sign up with it land here with you.";
+
+/** A run of footer copy; `strong` marks the email domain. */
+export interface LineSegment {
+  text: string;
+  strong?: boolean;
+}
+
+/** How people join, as the footer states it (the reference's Invites-off branch). */
+export function joinLine(
+  party: Party,
+  mode: JoinMode | null,
+  domain: string | null
+): LineSegment[] {
+  if (party === 'company' && (mode === null || mode === 'off')) {
+    return [
+      {
+        text: 'Joining by domain is off, so the team stays as it is until you switch it back on.',
+      },
+    ];
+  }
+  if (domain === null) return [{ text: NO_DOMAIN_BODY }];
+  const at = { text: `@${domain}`, strong: true };
+  if (party === 'agency') {
+    return [
+      { text: 'Experts who sign up with a verified ' },
+      at,
+      { text: ' email join your team right away.' },
+    ];
+  }
+  const tail = mode === 'auto' ? 'join right away.' : 'ask to join, and wait here for approval.';
+  return [{ text: 'People who sign up with a verified ' }, at, { text: ` email ${tail}` }];
+}
+
+/** Whether people can arrive by email domain: always for an agency, unless a company's join mode is off. */
+export function joiningByDomainIsOn(party: Party, mode: JoinMode | null): boolean {
+  return party === 'agency' || (mode !== null && mode !== 'off');
+}
+
+const JOINING_OFF_BODY =
+  'Joining by domain is off, so no one lands here on their own. Switch it on and colleagues who sign up with a verified email join you.';
+
+/** A company viewer without `manage_members` is never sent the join mode, so it is unknown to them. */
+const JOIN_MODE_UNKNOWN_BODY = 'Owners and admins choose how colleagues join the team.';
+
+/** The body of the "just you" invitation. */
+export function bringTeamBody(party: Party, domain: string | null, mode: JoinMode | null): string {
+  if (party === 'company' && mode === null) return JOIN_MODE_UNKNOWN_BODY;
+  if (!joiningByDomainIsOn(party, mode)) return JOINING_OFF_BODY;
+  if (domain === null) return NO_DOMAIN_BODY;
+  const who = party === 'company' ? 'Colleagues' : 'Experts';
+  return `${who} who sign up with a verified @${domain} email land here with you.`;
+}

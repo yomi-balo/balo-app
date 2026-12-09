@@ -1,0 +1,272 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { PartyDomainForSettings } from '@balo/db';
+import type { TeamMemberView } from '@/lib/team-members/types';
+
+const mocks = vi.hoisted(() => ({
+  getSummaryById: vi.fn(),
+  listForPartySettings: vi.fn(),
+  hasCapability: vi.fn(),
+  loadTeamMembers: vi.fn(),
+  resolveTeamViewer: vi.fn(),
+  logError: vi.fn(),
+  logWarn: vi.fn(),
+}));
+
+vi.mock('@balo/db', () => ({
+  agenciesRepository: { getSummaryById: mocks.getSummaryById },
+  partyDomainsRepository: { listForPartySettings: mocks.listForPartySettings },
+}));
+vi.mock('@/lib/authz', () => ({
+  hasCapability: (...args: unknown[]) => mocks.hasCapability(...args),
+  CAPABILITIES: { PARTICIPATE: 'participate', MANAGE_MEMBERS: 'manage_members' },
+}));
+vi.mock('@/lib/team-members/load-team-members', () => ({
+  loadTeamMembers: (...args: unknown[]) => mocks.loadTeamMembers(...args),
+  resolveTeamViewer: (...args: unknown[]) => mocks.resolveTeamViewer(...args),
+}));
+vi.mock('@/lib/logging', () => ({
+  log: {
+    error: (...args: unknown[]) => mocks.logError(...args),
+    warn: (...args: unknown[]) => mocks.logWarn(...args),
+  },
+}));
+
+import { resolveAgencyTeamTab } from './resolve-agency-team-tab';
+
+const USER = { id: 'expert-1' };
+const AGENCY_ID = '33333333-3333-4333-8333-333333333333';
+
+const DOMAIN: PartyDomainForSettings = {
+  id: 'a1',
+  domain: 'latticeconsulting.com',
+  createdAt: new Date('2020-01-01T00:00:00Z'),
+  attribution: { kind: 'signup', name: 'Sam Okafor' },
+};
+
+function member(userId: string): TeamMemberView {
+  return {
+    userId,
+    name: userId,
+    email: `${userId}@latticeconsulting.com`,
+    avatarUrl: null,
+    role: 'expert',
+    origin: { kind: 'joined', at: new Date('2026-07-03T12:00:00Z') },
+    expert: null,
+  };
+}
+
+const MANAGER = { userId: USER.id, capabilities: ['manage_members'] };
+const PLAIN = { userId: USER.id, capabilities: [] };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.hasCapability.mockResolvedValue(true);
+  mocks.getSummaryById.mockResolvedValue({ name: 'Lattice' });
+  mocks.listForPartySettings.mockResolvedValue([DOMAIN]);
+  mocks.loadTeamMembers.mockResolvedValue([member('a'), member('b')]);
+  mocks.resolveTeamViewer.mockResolvedValue(MANAGER);
+});
+
+describe('resolveAgencyTeamTab', () => {
+  it('returns no tab (no reads) when there is no agency', async () => {
+    const result = await resolveAgencyTeamTab(USER, null);
+    expect(result).toEqual({ showTeamTab: false, agencyTeam: null });
+    expect(mocks.hasCapability).not.toHaveBeenCalled();
+    expect(mocks.listForPartySettings).not.toHaveBeenCalled();
+  });
+
+  it('gates on PARTICIPATE and returns no tab (no reads) for a non-member', async () => {
+    mocks.hasCapability.mockResolvedValue(false);
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+    expect(result).toEqual({ showTeamTab: false, agencyTeam: null });
+    expect(mocks.hasCapability).toHaveBeenCalledWith(USER, 'participate', { agencyId: AGENCY_ID });
+    expect(mocks.listForPartySettings).not.toHaveBeenCalled();
+    expect(mocks.loadTeamMembers).not.toHaveBeenCalled();
+  });
+
+  it('builds the full payload for a manager, including domains and the primary domain', async () => {
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(mocks.loadTeamMembers).toHaveBeenCalledWith('agency', AGENCY_ID);
+    expect(mocks.resolveTeamViewer).toHaveBeenCalledWith(USER, { agencyId: AGENCY_ID });
+    expect(result.showTeamTab).toBe(true);
+    expect(result.agencyTeam).toEqual({
+      party: 'agency',
+      partyId: AGENCY_ID,
+      partyName: 'Lattice',
+      primaryDomain: 'latticeconsulting.com',
+      joinMode: null,
+      members: [member('a'), member('b')],
+      viewer: MANAGER,
+      domains: [DOMAIN],
+    });
+  });
+
+  it('withholds domains from a non-manager and never reads them', async () => {
+    mocks.resolveTeamViewer.mockResolvedValue(PLAIN);
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.showTeamTab).toBe(true);
+    expect(result.agencyTeam).toMatchObject({
+      primaryDomain: null,
+      domains: undefined,
+      viewer: PLAIN,
+    });
+    expect(mocks.listForPartySettings).not.toHaveBeenCalled();
+  });
+
+  it('resolves the viewer before reading anything else', async () => {
+    const order: string[] = [];
+    mocks.resolveTeamViewer.mockImplementation(async () => {
+      order.push('viewer');
+      return MANAGER;
+    });
+    mocks.listForPartySettings.mockImplementation(async () => {
+      order.push('domains');
+      return [DOMAIN];
+    });
+    mocks.loadTeamMembers.mockImplementation(async () => {
+      order.push('members');
+      return [member('a'), member('b')];
+    });
+    await resolveAgencyTeamTab(USER, AGENCY_ID);
+    expect(order[0]).toBe('viewer');
+  });
+
+  it('shows the tab for a solo agency that has a domain (manager)', async () => {
+    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+    expect(result.showTeamTab).toBe(true);
+  });
+
+  it('shows the tab for a multi-member agency with no domain', async () => {
+    mocks.listForPartySettings.mockResolvedValue([]);
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+    expect(result.showTeamTab).toBe(true);
+    expect(result.agencyTeam).toMatchObject({ primaryDomain: null, domains: [] });
+  });
+
+  it('hides the tab for a solo agency with no domain (ADR-1034), without a warning', async () => {
+    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    mocks.listForPartySettings.mockResolvedValue([]);
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+    expect(result).toEqual({ showTeamTab: false, agencyTeam: null });
+    expect(mocks.logWarn).not.toHaveBeenCalled();
+  });
+
+  it('hides the tab for a solo non-manager (no domain evidence is readable)', async () => {
+    mocks.resolveTeamViewer.mockResolvedValue(PLAIN);
+    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+    expect(result.showTeamTab).toBe(false);
+    expect(mocks.logWarn).not.toHaveBeenCalled();
+  });
+
+  it('hides the tab and warns when a manager’s domains fail and members are not enough', async () => {
+    mocks.listForPartySettings.mockRejectedValue(new Error('db exploded'));
+    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result).toEqual({ showTeamTab: false, agencyTeam: null });
+    expect(mocks.logError).toHaveBeenCalledWith(
+      'Failed to load agency domains for the Team tab',
+      expect.objectContaining({ agencyId: AGENCY_ID, error: 'db exploded' })
+    );
+    expect(mocks.logWarn).toHaveBeenCalledWith(
+      expect.stringContaining('Hiding the Team tab'),
+      expect.objectContaining({ agencyId: AGENCY_ID })
+    );
+  });
+
+  it('keeps the tab with a domains error card when members alone are enough', async () => {
+    mocks.listForPartySettings.mockRejectedValue(new Error('db exploded'));
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+    expect(result.showTeamTab).toBe(true);
+    expect(result.agencyTeam).toMatchObject({ primaryDomain: null, domains: null });
+  });
+
+  it('hides the tab and warns when a non-manager’s members fail to load', async () => {
+    mocks.resolveTeamViewer.mockResolvedValue(PLAIN);
+    mocks.loadTeamMembers.mockResolvedValue(null);
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result).toEqual({ showTeamTab: false, agencyTeam: null });
+    expect(mocks.logWarn).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the tab with the Members error card for a manager whose domains has a domain', async () => {
+    mocks.loadTeamMembers.mockResolvedValue(null);
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.showTeamTab).toBe(true);
+    expect(result.agencyTeam).toMatchObject({ members: null, domains: [DOMAIN] });
+  });
+
+  it('hides the tab and warns for a manager when members fail and there is no domain', async () => {
+    mocks.loadTeamMembers.mockResolvedValue(null);
+    mocks.listForPartySettings.mockResolvedValue([]);
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result).toEqual({ showTeamTab: false, agencyTeam: null });
+    expect(mocks.logWarn).toHaveBeenCalledTimes(1);
+  });
+
+  it('CONTAINS a rejected members load (does not throw to the page)', async () => {
+    mocks.loadTeamMembers.mockRejectedValue(new Error('boom'));
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.showTeamTab).toBe(true);
+    expect(result.agencyTeam).toMatchObject({ members: null });
+    expect(mocks.logError).toHaveBeenCalledWith(
+      'Failed to load agency team members',
+      expect.objectContaining({ error: 'boom' })
+    );
+  });
+
+  it('falls back to a sensible partyName label when the summary read fails', async () => {
+    mocks.getSummaryById.mockRejectedValue(new Error('summary down'));
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+    expect(result.agencyTeam).toMatchObject({ partyName: 'Your agency' });
+    expect(mocks.logError).toHaveBeenCalledWith(
+      'Failed to load agency summary for the Team tab',
+      expect.objectContaining({ error: 'summary down' })
+    );
+  });
+
+  it('falls back to a name label when the agency has no summary row', async () => {
+    mocks.getSummaryById.mockResolvedValue(null);
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+    expect(result.agencyTeam).toMatchObject({ partyName: 'Your agency' });
+  });
+
+  it('degrades to a read-only viewer when the capability read fails, never reading domains', async () => {
+    mocks.resolveTeamViewer.mockRejectedValue(new Error('authz down'));
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.agencyTeam).toMatchObject({
+      viewer: { userId: USER.id, capabilities: [] },
+      domains: undefined,
+      primaryDomain: null,
+    });
+    expect(mocks.listForPartySettings).not.toHaveBeenCalled();
+    expect(mocks.logError).toHaveBeenCalledWith(
+      'Failed to resolve the Team tab viewer',
+      expect.objectContaining({ error: 'authz down' })
+    );
+  });
+
+  it('logs a non-Error rejection by its string form', async () => {
+    mocks.listForPartySettings.mockRejectedValue('weird');
+    await resolveAgencyTeamTab(USER, AGENCY_ID);
+    expect(mocks.logError).toHaveBeenCalledWith(
+      'Failed to load agency domains for the Team tab',
+      expect.objectContaining({ error: 'weird', stack: undefined })
+    );
+  });
+});

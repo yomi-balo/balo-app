@@ -1,0 +1,211 @@
+import { describe, it, expect } from 'vitest';
+import type { TeamMemberView } from '@/lib/team-members/types';
+import {
+  FILTER_FROM,
+  askLine,
+  bringTeamBody,
+  joiningByDomainIsOn,
+  cardDescription,
+  filterMembers,
+  joinLine,
+  joinedLines,
+  pickVisible,
+  roleLabel,
+  sortMembers,
+  withArticle,
+} from './members-format';
+
+const AT = new Date('2026-07-03T12:00:00.000Z');
+
+function member(over: Partial<TeamMemberView> & { name: string }): TeamMemberView {
+  return {
+    userId: over.name,
+    email: `${over.name.toLowerCase().replaceAll(' ', '.')}@northwind.com`,
+    avatarUrl: null,
+    role: 'member',
+    origin: { kind: 'joined', at: AT },
+    expert: null,
+    ...over,
+  };
+}
+
+describe('role display', () => {
+  it('labels known roles and passes unknown ones through', () => {
+    expect(roleLabel('admin')).toBe('Admin');
+    expect(roleLabel('expert')).toBe('Expert');
+    expect(roleLabel('guest')).toBe('guest');
+  });
+
+  it('picks the article from the label', () => {
+    expect(withArticle('admin')).toBe('an admin');
+    expect(withArticle('member')).toBe('a member');
+    expect(withArticle('expert')).toBe('an expert');
+  });
+});
+
+describe('sortMembers / filterMembers', () => {
+  const people = [
+    member({ name: 'Zoe Park' }),
+    member({ name: 'Ann Lee', role: 'admin' }),
+    member({ name: 'Bo Kim' }),
+    member({ name: 'Jordan Ellis', role: 'owner' }),
+    member({ name: 'Cy Ray', role: 'admin' }),
+  ];
+
+  it('orders owner, admins, then the rest — each by name — without mutating the input', () => {
+    const before = people.map((p) => p.name);
+    expect(sortMembers(people).map((p) => p.name)).toEqual([
+      'Jordan Ellis',
+      'Ann Lee',
+      'Cy Ray',
+      'Bo Kim',
+      'Zoe Park',
+    ]);
+    expect(people.map((p) => p.name)).toEqual(before);
+  });
+
+  it('filters by name or email, trimmed and case-insensitive', () => {
+    expect(filterMembers(people, '  ZOE ').map((p) => p.name)).toEqual(['Zoe Park']);
+    expect(filterMembers(people, 'bo.kim@').map((p) => p.name)).toEqual(['Bo Kim']);
+    expect(filterMembers(people, 'nobody')).toEqual([]);
+  });
+
+  it('returns everyone for a blank query', () => {
+    expect(filterMembers(people, '   ')).toHaveLength(people.length);
+  });
+});
+
+describe('pickVisible', () => {
+  const many = Array.from({ length: 14 }, (_, i) => member({ name: `Person ${i + 10}` }));
+
+  it('shows everything and no filter at or below the threshold', () => {
+    const eight = many.slice(0, FILTER_FROM);
+    expect(pickVisible(eight, '', false)).toMatchObject({ long: false, noMatch: false });
+    expect(pickVisible(eight, '', false).visible).toHaveLength(8);
+  });
+
+  it('collapses a long list to the first rows until expanded', () => {
+    expect(pickVisible(many, '', false)).toMatchObject({ long: true, searching: false });
+    expect(pickVisible(many, '', false).visible).toHaveLength(FILTER_FROM);
+    expect(pickVisible(many, '', true).visible).toHaveLength(14);
+  });
+
+  it('ignores the collapse while searching and reports no match', () => {
+    expect(pickVisible(many, 'person 1', false).visible).toHaveLength(10);
+    expect(pickVisible(many, 'zzz', false)).toMatchObject({ visible: [], noMatch: true });
+  });
+});
+
+describe('joinedLines', () => {
+  it('words each origin and attributes an approver once', () => {
+    const lines = joinedLines(
+      [
+        member({ name: 'A', origin: { kind: 'founded', at: AT } }),
+        member({ name: 'B', origin: { kind: 'approved', at: AT, byName: 'Dana Reyes' } }),
+        member({ name: 'C', origin: { kind: 'approved', at: AT, byName: 'Dana Reyes' } }),
+        member({ name: 'D', origin: { kind: 'joined', at: AT } }),
+      ],
+      'Northwind'
+    );
+    expect(lines).toEqual([
+      'Set up the team, Jul 3',
+      'Approved by Dana Reyes @ Northwind, Jul 3',
+      'Approved by Dana Reyes, Jul 3',
+      'Joined Jul 3',
+    ]);
+  });
+});
+
+describe('askLine', () => {
+  it('names the first two managers', () => {
+    const sorted = sortMembers([
+      member({ name: 'Jordan Ellis', role: 'owner' }),
+      member({ name: 'Riley Chen', role: 'admin' }),
+      member({ name: 'Priya Anand', role: 'admin' }),
+      member({ name: 'Bo Kim' }),
+    ]);
+    expect(askLine(sorted)).toBe('Need a change? Ask Jordan Ellis or Priya Anand.');
+  });
+
+  it('names a single manager', () => {
+    expect(askLine([member({ name: 'Jordan Ellis', role: 'owner' }), member({ name: 'Bo' })])).toBe(
+      'Need a change? Ask Jordan Ellis.'
+    );
+  });
+
+  it('falls back when nobody manages', () => {
+    expect(askLine([member({ name: 'Bo' })])).toBe('Need a change? Ask an owner or admin.');
+  });
+});
+
+describe('copy', () => {
+  it('describes each party', () => {
+    expect(cardDescription('company', 'Northwind')).toMatch(/book consultations.*Northwind/);
+    expect(cardDescription('agency', 'Lattice')).toBe('Experts who deliver work as Lattice.');
+  });
+
+  it.each([
+    ['company', 'auto', 'People who sign up with a verified @northwind.com email join right away.'],
+    [
+      'company',
+      'request',
+      'People who sign up with a verified @northwind.com email ask to join, and wait here for approval.',
+    ],
+    [
+      'company',
+      'off',
+      'Joining by domain is off, so the team stays as it is until you switch it back on.',
+    ],
+    [
+      'company',
+      null,
+      'Joining by domain is off, so the team stays as it is until you switch it back on.',
+    ],
+    [
+      'agency',
+      null,
+      'Experts who sign up with a verified @northwind.com email join your team right away.',
+    ],
+  ] as const)('joinLine %s / %s', (party, mode, expected) => {
+    const text = joinLine(party, mode, 'northwind.com')
+      .map((s) => s.text)
+      .join('');
+    expect(text).toBe(expected);
+  });
+
+  it('marks the domain strong and falls back without one', () => {
+    expect(joinLine('company', 'auto', 'northwind.com').filter((s) => s.strong)).toEqual([
+      { text: '@northwind.com', strong: true },
+    ]);
+    expect(joinLine('company', 'auto', null)).toEqual([
+      { text: expect.stringMatching(/through Balo support/) },
+    ]);
+  });
+
+  it('words the solo invitation per party, with a fallback and no domain', () => {
+    expect(bringTeamBody('company', 'northwind.com', 'request')).toBe(
+      'Colleagues who sign up with a verified @northwind.com email land here with you.'
+    );
+    expect(bringTeamBody('agency', 'lattice.co', null)).toMatch(/^Experts who sign up/);
+    expect(bringTeamBody('company', null, 'auto')).toMatch(/through Balo support/);
+  });
+
+  it('does not promise colleagues land here when a company has joining off', () => {
+    expect(bringTeamBody('company', 'northwind.com', 'off')).toMatch(/Joining by domain is off/);
+    expect(bringTeamBody('company', 'northwind.com', 'off')).not.toMatch(/land here with you/);
+  });
+
+  it('makes no join-mode claim to a company viewer who was never sent the mode', () => {
+    const body = bringTeamBody('company', 'northwind.com', null);
+    expect(body).toBe('Owners and admins choose how colleagues join the team.');
+    expect(body).not.toMatch(/Switch it on|land here with you/);
+  });
+
+  it('knows when joining by domain is on', () => {
+    expect(joiningByDomainIsOn('agency', null)).toBe(true);
+    expect(joiningByDomainIsOn('company', 'auto')).toBe(true);
+    expect(joiningByDomainIsOn('company', 'request')).toBe(true);
+    expect(joiningByDomainIsOn('company', 'off')).toBe(false);
+    expect(joiningByDomainIsOn('company', null)).toBe(false);
+  });
+});

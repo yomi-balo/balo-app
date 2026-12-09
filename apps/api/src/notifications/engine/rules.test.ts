@@ -818,6 +818,51 @@ describe('notificationRules', () => {
     });
   });
 
+  describe('BAL-684 member role changes', () => {
+    const rules = notificationRules['party.member_role_changed'] ?? [];
+    const ctx = (payload: Record<string, unknown>): RuleContext => ({
+      event: 'party.member_role_changed',
+      payload,
+      data: {},
+    });
+    const fires = (template: string, payload: Record<string, unknown>): string[] =>
+      rules
+        .filter((r) => r.template === template && (r.condition?.(ctx(payload)) ?? true))
+        .map((r) => r.channel)
+        .sort((a, b) => a.localeCompare(b));
+
+    it('made_admin tells the member by email + in-app', () => {
+      expect(fires('party-member-made-admin', { change: 'made_admin' })).toEqual([
+        'email',
+        'in-app',
+      ]);
+      expect(fires('party-member-made-admin', { change: 'made_base' })).toEqual([]);
+    });
+
+    it('made_base tells the member in-app only', () => {
+      expect(fires('party-member-made-base', { change: 'made_base' })).toEqual(['in-app']);
+      expect(fires('party-member-made-base', { change: 'made_admin' })).toEqual([]);
+    });
+
+    it('the owner FYI needs made_admin AND a named owner', () => {
+      const owner = { change: 'made_admin', ownerUserId: 'owner-1' };
+      expect(fires('party-member-made-admin-owner', owner)).toEqual(['in-app']);
+      expect(fires('party-member-made-admin-owner', { change: 'made_admin' })).toEqual([]);
+      expect(
+        fires('party-member-made-admin-owner', { change: 'made_base', ownerUserId: 'owner-1' })
+      ).toEqual([]);
+    });
+
+    it('addresses self for the member rules and owner for the FYI', () => {
+      const recipients = Object.fromEntries(rules.map((r) => [r.template, r.recipient]));
+      expect(recipients).toEqual({
+        'party-member-made-admin': 'self',
+        'party-member-made-base': 'self',
+        'party-member-made-admin-owner': 'owner',
+      });
+    });
+  });
+
   describe('BAL-345 domain auto-join', () => {
     it('member_joined_via_domain notifies party_admins in-app ONLY (low-signal FYI)', () => {
       const rules = notificationRules['party.member_joined_via_domain'];

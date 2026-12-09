@@ -82,6 +82,7 @@ import {
   PartyDomainRemovedEmail,
   partyDomainsPath,
 } from './party-domain-ownership.js';
+import { PartyMemberMadeAdminEmail, partyMemberRolePath } from './party-member-role.js';
 import { AgencyProvisionedEmail } from './agency-provisioned.js';
 import { OnboardingReminderEmail } from './onboarding-reminder.js';
 import { CalendarReconnectRequiredEmail } from './calendar-reconnect-required.js';
@@ -1645,6 +1646,23 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `${domain} is no longer linked to ${partyName}`,
+    };
+  },
+
+  // BAL-684 — a member was made an admin. `data.actorLabel` is the resolver-hydrated
+  // "Name @ Party"; the party name is the payload's snapshot.
+  'party-member-made-admin': (data) => {
+    const partyName = sanitizeSubjectTitle(String(data.partyName ?? '')) || 'your organization';
+    return {
+      component: React.createElement(PartyMemberMadeAdminEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        actorLabel: typeof data.actorLabel === 'string' ? data.actorLabel : 'A teammate',
+        partyName,
+        partyType: data.partyType,
+        teamUrl: `${BASE_URL}${partyMemberRolePath(data.partyType)}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: `You're now an admin of ${partyName}`,
     };
   },
 

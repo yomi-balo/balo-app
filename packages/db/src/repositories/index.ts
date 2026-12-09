@@ -546,6 +546,9 @@ export type {
   SoftRemoveMembershipResult,
   PartyJoinSettings,
   EligibleAgency,
+  PartyMemberForSettings,
+  ChangeRoleInput,
+  ChangeRoleResult,
 } from './party-memberships';
 export {
   clientPartyRecipientsRepository,

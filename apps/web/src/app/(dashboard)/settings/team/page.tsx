@@ -10,7 +10,8 @@ import {
 import { getCurrentUser } from '@/lib/auth/session';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { log } from '@/lib/logging';
-import { MembersAccessClient } from './_components/members-access-client';
+import { loadTeamMembers, resolveTeamViewer } from '@/lib/team-members/load-team-members';
+import { MembersAccessClient, type MembersAdminDto } from './_components/members-access-client';
 
 /**
  * The read-only Domains list for this company, contained so a failed read degrades to the
@@ -29,12 +30,54 @@ async function loadDomains(companyId: string): Promise<PartyDomainForSettings[] 
   }
 }
 
+async function loadLastChangedByName(
+  actorUserId: string | null | undefined
+): Promise<string | null> {
+  if (!actorUserId) return null;
+  const [changer] = await usersRepository.findNamesByIds([actorUserId]);
+  const name = changer
+    ? [changer.firstName, changer.lastName].filter(Boolean).join(' ').trim()
+    : '';
+  return name.length > 0 ? name : null;
+}
+
 /**
- * Company "Members & access" (BAL-347) — the THREE-section admin surface (Domains +
- * Join mode + Join-request queue). Gating order: sign-in → `MANAGE_MEMBERS` on the
- * session company → `notFound()` for a PERSONAL workspace (only a company promoted to a
- * shared organization at the onboarding Intent step reaches this surface). Data is loaded in
- * a `Promise.all` and assembled into a PII-free DTO for the client shell.
+ * The manager-only reads: domains, the latest join-mode change, and the pending and resolved
+ * join requests. Called ONLY for a viewer who holds `MANAGE_MEMBERS`, so a plain member's
+ * request never reads (or serialises) any of it.
+ */
+async function loadAdminData(
+  companyId: string,
+  mode: MembersAdminDto['mode']
+): Promise<MembersAdminDto> {
+  const [domains, latestChange, pending, resolved] = await Promise.all([
+    loadDomains(companyId),
+    auditEventsRepository.findLatestByEntityAndAction({
+      entityType: 'company',
+      entityId: companyId,
+      action: 'company.join_mode_changed',
+    }),
+    partyJoinRequestsRepository.listPendingByParty('company', companyId),
+    partyJoinRequestsRepository.listResolvedByParty('company', companyId),
+  ]);
+
+  return {
+    domains,
+    mode,
+    lastChangedByName: await loadLastChangedByName(latestChange?.actorUserId),
+    lastChangedAt: latestChange?.createdAt ?? null,
+    pending,
+    resolved,
+  };
+}
+
+/**
+ * Company Team (BAL-347, reshaped by BAL-684). Gating order: sign-in → `PARTICIPATE` on the
+ * session company (every live member sees the list) → `notFound()` for a PERSONAL workspace
+ * (only a company promoted to a shared organization at the onboarding Intent step reaches this
+ * surface). The viewer's `MANAGE_MEMBERS` / `MANAGE_ORG` are read live, in parallel with the
+ * member list; only a manager then triggers the domains / join-mode / request-queue reads, and
+ * the client DTO carries `admin: null` for everyone else.
  */
 export default async function MembersAccessPage(): Promise<React.JSX.Element> {
   const user = await getCurrentUser();
@@ -44,7 +87,7 @@ export default async function MembersAccessPage(): Promise<React.JSX.Element> {
 
   const companyId = user.companyId;
 
-  const allowed = await hasCapability(user, CAPABILITIES.MANAGE_MEMBERS, { companyId });
+  const allowed = await hasCapability(user, CAPABILITIES.PARTICIPATE, { companyId });
   if (!allowed) {
     notFound();
   }
@@ -57,37 +100,28 @@ export default async function MembersAccessPage(): Promise<React.JSX.Element> {
   }
 
   try {
-    const [domains, latestChange, pending, resolved] = await Promise.all([
-      loadDomains(companyId),
-      auditEventsRepository.findLatestByEntityAndAction({
-        entityType: 'company',
-        entityId: companyId,
-        action: 'company.join_mode_changed',
-      }),
-      partyJoinRequestsRepository.listPendingByParty('company', companyId),
-      partyJoinRequestsRepository.listResolvedByParty('company', companyId),
+    const [viewer, members] = await Promise.all([
+      resolveTeamViewer(user, { companyId }),
+      loadTeamMembers('company', companyId),
     ]);
-
-    let lastChangedByName: string | null = null;
-    if (latestChange?.actorUserId) {
-      const [changer] = await usersRepository.findNamesByIds([latestChange.actorUserId]);
-      const name = changer
-        ? [changer.firstName, changer.lastName].filter(Boolean).join(' ').trim()
-        : '';
-      lastChangedByName = name.length > 0 ? name : null;
-    }
+    const manages = viewer.capabilities.includes(CAPABILITIES.MANAGE_MEMBERS);
+    const admin = manages ? await loadAdminData(companyId, company.domainJoinMode) : null;
 
     return (
       <MembersAccessClient
         dto={{
           companyId,
           companyName: company.name,
-          domains,
-          mode: company.domainJoinMode,
-          lastChangedByName,
-          lastChangedAt: latestChange?.createdAt ?? null,
-          pending,
-          resolved,
+          team: {
+            party: 'company',
+            partyId: companyId,
+            partyName: company.name,
+            primaryDomain: admin?.domains?.[0]?.domain ?? null,
+            joinMode: admin?.mode ?? null,
+            members,
+            viewer,
+          },
+          admin,
         }}
       />
     );
