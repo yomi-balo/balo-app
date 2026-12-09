@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 import { SectionCard } from '@/components/balo/section/section-states';
-import { formatShortDate } from '@/components/balo/domain-join/format';
+import { LocalDate } from '@/components/local-date';
 import { setCompanyJoinMode } from '../_actions/set-join-mode';
 import { cn } from '@/lib/utils';
 
@@ -134,7 +134,12 @@ export function JoinModeSection({
     lastChangedByName === null ? undefined : (
       <span className="text-muted-foreground text-xs whitespace-nowrap">
         Last changed by {lastChangedByName}
-        {lastChangedAt === null ? '' : ` · ${formatShortDate(lastChangedAt)}`}
+        {lastChangedAt !== null && (
+          <>
+            {' · '}
+            <LocalDate iso={lastChangedAt.toISOString()} />
+          </>
+        )}
       </span>
     );
 

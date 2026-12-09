@@ -44,6 +44,8 @@ describe('WaitingToJoinBand', () => {
     expect(screen.getByText('priya@northwind.com')).toBeInTheDocument();
     expect(screen.getByText('marco@northwind.io')).toBeInTheDocument();
     expect(screen.queryByText(/join mode is set to/i)).not.toBeInTheDocument();
+    expect(screen.getByText('7 Jul')).toHaveAttribute('datetime', '2020-07-07T00:00:00.000Z');
+    expect(screen.getByText('8 Jul')).toHaveAttribute('datetime', '2020-07-08T00:00:00.000Z');
   });
 
   it('routes Approve and Decline to the queue handlers with the request id', async () => {

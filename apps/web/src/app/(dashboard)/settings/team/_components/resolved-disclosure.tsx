@@ -3,7 +3,7 @@
 import { useCallback, useId, useState } from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
 import type { ResolvedJoinRequestRow } from '@balo/db';
-import { formatShortDate } from '@/components/balo/domain-join/format';
+import { LocalDate } from '@/components/local-date';
 import { cn } from '@/lib/utils';
 
 const STATUS_VERB: Record<ResolvedJoinRequestRow['status'], string> = {
@@ -24,7 +24,7 @@ function ResolvedRow({ item }: Readonly<{ item: ResolvedJoinRequestRow }>): Reac
 
   const verb = STATUS_VERB[item.status];
   const by = resolverName.length > 0 ? `${verb} by ${resolverName}` : verb;
-  const when = item.resolvedAt === null ? '' : ` · ${formatShortDate(item.resolvedAt)}`;
+  const { resolvedAt } = item;
 
   return (
     <div className="flex items-center gap-3 py-2.5">
@@ -42,7 +42,15 @@ function ResolvedRow({ item }: Readonly<{ item: ResolvedJoinRequestRow }>): Reac
           {displayName}
           <span className="text-muted-foreground font-normal"> · {item.requester.email}</span>
         </div>
-        <div className="text-muted-foreground text-xs">{`${by}${when}`}</div>
+        <div className="text-muted-foreground text-xs">
+          {by}
+          {resolvedAt !== null && (
+            <>
+              {' · '}
+              <LocalDate iso={resolvedAt.toISOString()} />
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

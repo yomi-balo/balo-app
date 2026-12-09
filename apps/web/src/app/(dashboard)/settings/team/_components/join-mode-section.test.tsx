@@ -79,6 +79,7 @@ describe('JoinModeSection', () => {
       lastChangedAt: new Date('2020-07-03T00:00:00Z'),
     });
     expect(screen.getByText(/last changed by jordan ellis/i)).toBeInTheDocument();
+    expect(screen.getByText('3 Jul')).toHaveAttribute('datetime', '2020-07-03T00:00:00.000Z');
   });
 
   it('has no accessibility violations', async () => {

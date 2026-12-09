@@ -43,6 +43,12 @@ describe('ResolvedDisclosure', () => {
     expect(screen.getByText(/approved by jordan ellis/i)).toBeVisible();
   });
 
+  it('renders the resolved date as a <time> after the attribution, and omits it when unresolved', () => {
+    render(<ResolvedDisclosure resolved={RESOLVED} />);
+    expect(screen.getByText('2 Jul')).toHaveAttribute('datetime', '2020-07-02T00:00:00.000Z');
+    expect(screen.getAllByRole('time', { hidden: true })).toHaveLength(1);
+  });
+
   it('falls back to the email and a bare verb when names and dates are missing', () => {
     render(<ResolvedDisclosure resolved={RESOLVED} />);
     expect(screen.getAllByText('dana@northwind.com', { exact: false })).toHaveLength(2);
