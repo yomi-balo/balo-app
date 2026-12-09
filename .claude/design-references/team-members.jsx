@@ -17,8 +17,8 @@
  *   4. One control per row. The role opens a menu holding the role choices and, one click deep,
  *      "Remove from {party}". Nothing destructive stands on the row.
  *   5. Floor rules are disabled states with copy, never a failed save (the staff-access.jsx
- *      rule): the owner row, your own row, an admin seen by another admin, and an agency expert
- *      who is still delivering work each open a menu that says why.
+ *      rule): the owner row, your own row and an admin seen by another admin each open a menu
+ *      that says why.
  *   6. Agency rows carry two facts an owner actually reads: the expert's rating and how many
  *      engagements they are delivering. The Bubble page's cases / consultations / rating columns
  *      are not ported to the company side.
@@ -48,6 +48,11 @@
  *     invite skips the approval queue. An invited agency expert still goes through the expert
  *     application.
  *   - Agency rows show "Application in progress" for a member Balo has not approved yet.
+ *   - Agency removal and leaving (ADR-1062): a handover takes effect at once and the client is
+ *     told, with no approval step. Open proposals are handed over in the same list as
+ *     engagements. Rates are not shown here: a project keeps its agreed price, and a case bills
+ *     at the new expert's rate from the next consultation, as the code already works. There is
+ *     no way back in the product; Balo support restores a retired login.
  *
  * WHAT EACH TICKET BUILDS
  *   - List and roles (first): everything here with the harness set to Invites: Off, minus the
@@ -55,19 +60,31 @@
  *     agency rows (they arrive with removal).
  *   - Own-domain invites (later): the Invite button, the invite field and the invite rows.
  *   - Company member removal (later): "Remove from {party}" for a company, as shown.
- *   - Agency removal and leaving (later, after ADR-1062): NOT as shown. See below.
+ *   - Agency removal and leaving (after ADR-1062): everything under AGENCY REMOVAL AND
+ *     LEAVING below, including the "N active" counts on agency rows.
  *
- * SUPERSEDED BY ADR-1062 (do not build from this file)
- *   The agency removal shown here blocks removal while an expert is delivering, and says the
- *   expert "comes off Balo search". ADR-1062 replaces both: removal is immediate, live work
- *   passes to the agency's owner and admins for reassignment, the login on the agency's email
- *   stops working, and the profile goes dormant with its approval and ratings intact. This
- *   reference is updated before that ticket is written.
+ * AGENCY REMOVAL AND LEAVING (ADR-1062)
+ *   One path for every ended agency membership, removed or left.
+ *   - Removal is immediate, whatever the expert is delivering. The confirmation sorts what
+ *     happens into three fates: what stops now (access to the agency's work, and the login on
+ *     the agency's email), what stays with the person (Balo approval, expertise and ratings),
+ *     and what comes to the owner and admins (the expert's live work, listed).
+ *   - That work then waits in a "Needs an expert" band at the top of Members until each item
+ *     is handed to another expert. Owners and admins can host and manage it meanwhile. Time
+ *     can only be logged once an expert takes over (ADR-1046: `log_time` belongs to the
+ *     delivering expert alone).
+ *   - Leaving is the same confirmation in the first person, one click deep on your own row.
+ *     The owner cannot leave.
+ *   - After leaving, and the next time a removed expert signs in, the sign-in modal carries a
+ *     notice (harness: Screen -> Sign-in). It is a notice, not the red error line, and it names
+ *     no agency because the page does not know who is asking.
+ *   - Company removal is unchanged from the earlier design and is its own ticket.
  *
  * NOT DECIDED
  *   - Invites to addresses OUTSIDE the team's domains (contractors, personal email). That is
  *     ADR-1039; nothing here depends on it. A team with no domain on file gets the shipped
  *     "contact Balo support" line and no invite field.
+ *   - Leaving a company yourself. Not shown.
  *
  * AUTHORIZATION NOTE FOR IMPLEMENTATION
  *   `rowPolicy` below compares role names so the prototype is readable. Real code resolves
@@ -462,6 +479,98 @@ const CSS = `
   font-size: 13px; color: var(--muted-foreground); line-height: 1.6;
 }
 
+/* ---------- agency departure: fates and the handover band (ADR-1062) ---------- */
+.tm-pill[data-tone='handover'] {
+  color: var(--warning-strong); background: color-mix(in oklch, var(--warning) 16%, transparent);
+}
+.tm-band[data-tone='handover'] {
+  background: color-mix(in oklch, var(--warning) 8%, transparent);
+  border-color: color-mix(in oklch, var(--warning) 34%, transparent);
+}
+.tm-band[data-tone='handover'] .tm-band-title { color: var(--warning-strong); }
+.tm-band[data-tone='handover'] .tm-list > li + li {
+  border-top-color: color-mix(in oklch, var(--warning) 26%, transparent);
+}
+.tm-band-sub { font-size: 12.5px; color: var(--muted-foreground); line-height: 1.55; margin-top: 2px; max-width: 64ch; }
+.tm-kind {
+  width: 36px; height: 36px; border-radius: 10px; flex: none; display: grid; place-items: center;
+  color: var(--muted-foreground); background: var(--card); border: 1px solid var(--border);
+}
+.tm-menu-scroll { max-height: 296px; overflow-y: auto; }
+.tm-menu-title .tm-you { margin-left: 6px; }
+
+.tm-depart {
+  margin: 10px 0; padding: 16px; border-radius: 14px; border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--muted) 60%, transparent);
+}
+.tm-fates { display: grid; grid-template-columns: minmax(0, 148px) minmax(0, 1fr); gap: 12px 16px; margin: 14px 0 0; }
+.tm-fates dt { font-size: 12.5px; font-weight: 600; color: var(--muted-foreground); padding-top: 1px; }
+.tm-fates dd { margin: 0; font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.tm-fates dd > p + p { margin-top: 2px; }
+.tm-fates .tm-sub { margin-top: 6px; line-height: 1.55; }
+.tm-work { list-style: none; margin: 0; padding: 0; }
+.tm-work li + li { margin-top: 4px; }
+.tm-work span { color: var(--muted-foreground); }
+.tm-depart-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+@media (max-width: 520px) {
+  .tm-fates { grid-template-columns: 1fr; gap: 2px 0; }
+  .tm-fates dd { margin-bottom: 12px; }
+  .tm-depart-actions .tm-btn { flex: 1; }
+}
+
+/* ---------- sign-in after leaving: the auth page and modal, abbreviated ---------- */
+.au-page {
+  position: relative; overflow: hidden; display: flex; justify-content: center;
+  min-height: calc(100vh - 44px); padding: 40px 16px 120px;
+}
+.au-glow {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(420px 420px at 24% 20%, color-mix(in oklch, var(--primary) 15%, transparent), transparent 70%),
+    radial-gradient(360px 360px at 78% 30%, color-mix(in oklch, var(--purple-600) 10%, transparent), transparent 70%);
+}
+.au-col { position: relative; width: 100%; max-width: 440px; }
+.au-brand { text-align: center; margin: 8px 0 28px; }
+.au-wordmark { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
+.au-brand p { font-size: 14px; color: var(--muted-foreground); margin-top: 8px; }
+.au-card {
+  background: var(--card); border-radius: 14px; padding: 24px; display: flex; flex-direction: column;
+  gap: 20px; border: 1.5px solid color-mix(in oklch, var(--primary) 38%, var(--border));
+  box-shadow: 0 20px 50px rgb(15 23 41 / 0.12);
+}
+.au-head { text-align: center; }
+.au-mark {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
+  margin-bottom: 14px; color: #fff; font-weight: 700;
+  background: linear-gradient(135deg, var(--primary), var(--purple-600));
+}
+.au-head h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; margin: 0; }
+.au-head p { font-size: 14px; color: var(--muted-foreground); margin-top: 6px; line-height: 1.6; }
+.au-notice {
+  display: flex; gap: 10px; align-items: flex-start; border-radius: 12px; padding: 14px;
+  font-size: 13.5px; line-height: 1.55; border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--muted) 70%, transparent);
+}
+.au-notice > svg { color: var(--primary); flex: none; margin-top: 3px; }
+.au-notice-title { font-size: 14px; font-weight: 600; }
+.au-notice-body { color: var(--muted-foreground); margin-top: 4px; }
+.au-notice-body + .au-notice-body { margin-top: 8px; }
+.au-notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
+.au-notice-actions .tm-link { font-size: 13px; }
+.au-social { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.au-social .tm-btn, .au-submit { height: 44px; }
+.au-divider {
+  display: flex; align-items: center; gap: 12px; font-size: 12px; letter-spacing: 0.05em;
+  text-transform: uppercase; color: var(--muted-foreground);
+}
+.au-divider::before, .au-divider::after { content: ''; height: 1px; flex: 1; background: var(--border); }
+.au-form { display: flex; flex-direction: column; gap: 14px; }
+.au-form .tm-input { height: 44px; }
+.au-submit { width: 100%; }
+.au-legal { font-size: 12px; text-align: center; color: var(--muted-foreground); line-height: 1.6; }
+.au-legal u { color: var(--foreground); text-underline-offset: 2px; }
+.au-alt { font-size: 14px; text-align: center; color: var(--muted-foreground); }
+
 /* ---------- toast (sonner in the app) ---------- */
 .tm-toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50;
@@ -659,6 +768,27 @@ const IconInfo = (p) => (
   </Svg>
 );
 
+const IconBriefcase = (p) => (
+  <Svg {...p}>
+    <path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+    <rect width="20" height="14" x="2" y="6" rx="2" />
+  </Svg>
+);
+const IconMessage = (p) => (
+  <Svg {...p}>
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  </Svg>
+);
+const IconFileText = (p) => (
+  <Svg {...p}>
+    <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+    <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+    <path d="M10 9H8" />
+    <path d="M16 13H8" />
+    <path d="M16 17H8" />
+  </Svg>
+);
+
 /* ------------------------------------------------------------------ data */
 const PARTIES = {
   // `domain` is the primary; `domains` is every active party_domains row (see the Domains card).
@@ -741,7 +871,7 @@ const AGENCY_PEOPLE = [
     reviews: 17,
     active: 2,
   },
-  // The blocked removal: still delivering.
+  // The removal with a handover: a case, a project and a proposal in flight.
   {
     id: 'a3',
     name: 'Kai Tanaka',
@@ -797,6 +927,67 @@ const VIEWER_ID = {
   company: { owner: 'c1', admin: 'c2', member: 'c4' },
   agency: { owner: 'a1', admin: 'a2', member: 'a4' },
 };
+
+/**
+ * Live work by expert, soonest first. A proposal is pre-sales: it is handed over with the rest
+ * but does not count toward "N active".
+ */
+const WORK = {
+  a2: [
+    {
+      id: 'w1',
+      kind: 'case',
+      title: 'Territory rules misfiring',
+      client: 'Castell Logistics',
+      next: 'Consultation Fri Dec 12, 2:00 PM',
+    },
+    {
+      id: 'w2',
+      kind: 'project',
+      title: 'CPQ pricing rebuild',
+      client: 'Meridian Health',
+      next: 'Milestone 3 due Dec 19',
+    },
+  ],
+  a3: [
+    {
+      id: 'w3',
+      kind: 'case',
+      title: 'Flow errors on case close',
+      client: 'Harbour Freight',
+      next: 'Consultation Thu Dec 11, 10:00 AM',
+    },
+    {
+      id: 'w4',
+      kind: 'project',
+      title: 'Service Cloud rollout',
+      client: 'Northwind',
+      next: 'Milestone 2 due Dec 18',
+    },
+    {
+      id: 'w5',
+      kind: 'proposal',
+      title: 'Data migration scoping',
+      client: 'Acme Robotics',
+      next: 'Sent Dec 5',
+    },
+  ],
+};
+const WORK_POOL = [
+  ['project', 'Sales Cloud health check', 'Brightline Energy', 'Milestone 1 due Dec 16'],
+  ['case', 'Report subscriptions failing', 'Kestrel Insurance', 'Consultation Mon Dec 15, 9:30 AM'],
+  ['project', 'Experience Cloud portal', 'Tidewater Council', 'Milestone 4 due Jan 9'],
+  ['case', 'Duplicate rules blocking imports', 'Orchard Foods', 'Consultation Tue Dec 16, 3:00 PM'],
+];
+function workFor(person) {
+  if (WORK[person.id]) return WORK[person.id];
+  return Array.from({ length: person.active || 0 }, (_, i) => {
+    const [kind, title, client, next] = WORK_POOL[(person.name.length + i) % WORK_POOL.length];
+    return { id: `${person.id}-w${i}`, kind, title, client, next };
+  });
+}
+/** "Handover: Waiting" in the harness opens the page as it looks after this removal. */
+const DEPARTED = { id: 'a3', name: 'Kai Tanaka' };
 
 const SEED_REQUESTS = [
   { id: 'r1', name: 'Avery Stone', when: 'Dec 4' },
@@ -942,18 +1133,8 @@ function Toast({ toast, onDismiss }) {
 }
 
 /* ------------------------------------------------------------------ role control */
-function RoleControl({
-  party,
-  partyName,
-  person,
-  policy,
-  open,
-  onToggle,
-  onClose,
-  onRole,
-  onAskRemove,
-}) {
-  const ref = useRef(null);
+/** Closes a row menu on an outside press or Escape. */
+function useMenuDismiss(ref, open, onClose) {
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (e) => {
@@ -968,14 +1149,29 @@ function RoleControl({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open, onClose]);
+  }, [ref, open, onClose]);
+}
 
-  if (policy.mode === 'read') {
+function RoleControl({
+  party,
+  partyName,
+  person,
+  policy,
+  open,
+  onToggle,
+  onClose,
+  onRole,
+  onAskRemove,
+  onAskLeave,
+}) {
+  const ref = useRef(null);
+  useMenuDismiss(ref, open, onClose);
+
+  // Leaving sits one click deep on your own row, so that row keeps a menu even when read-only.
+  const canLeave = Boolean(onAskLeave);
+  if (policy.mode === 'read' && !canLeave) {
     return <span className="tm-role-static">{ROLE_LABEL[person.role]}</span>;
   }
-
-  const first = firstName(person.name);
-  const delivering = party === 'agency' ? person.active : 0;
 
   return (
     <div className="tm-role" ref={ref}>
@@ -994,9 +1190,8 @@ function RoleControl({
 
       {open ? (
         <div className="tm-menu" role="menu" aria-label={`Access for ${person.name}`}>
-          {policy.mode === 'locked' ? (
-            <p className="tm-menu-note">{policy.reason}</p>
-          ) : (
+          {policy.mode === 'locked' ? <p className="tm-menu-note">{policy.reason}</p> : null}
+          {policy.mode === 'edit' ? (
             <>
               {['admin', BASE_ROLE[party]].map((role) => (
                 <button
@@ -1017,31 +1212,30 @@ function RoleControl({
                 </button>
               ))}
               <div className="tm-menu-sep" />
-              {delivering > 0 ? (
-                // Floor rule as a disabled state with copy, never a failed save.
-                <div className="tm-menu-blocked">
-                  <span className="tm-menu-title">Remove from {partyName}</span>
-                  <span className="tm-menu-help">
-                    {first} is delivering{' '}
-                    {plural(delivering, 'active engagement', 'active engagements')}. Hand{' '}
-                    {delivering === 1 ? 'it' : 'them'} over before removing {first}.
-                  </span>
-                  <button type="button" className="tm-link" onClick={onClose}>
-                    View {first}&rsquo;s engagements
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="tm-menu-item tm-menu-danger"
-                  onClick={onAskRemove}
-                >
-                  Remove from {partyName}
-                </button>
-              )}
+              {/* Never blocked: an agency can let someone go whatever they are delivering. */}
+              <button
+                type="button"
+                role="menuitem"
+                className="tm-menu-item tm-menu-danger"
+                onClick={onAskRemove}
+              >
+                Remove from {partyName}
+              </button>
             </>
-          )}
+          ) : null}
+          {canLeave ? (
+            <>
+              {policy.mode === 'locked' ? <div className="tm-menu-sep" /> : null}
+              <button
+                type="button"
+                role="menuitem"
+                className="tm-menu-item tm-menu-danger"
+                onClick={onAskLeave}
+              >
+                Leave {partyName}
+              </button>
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -1109,6 +1303,181 @@ function RemoveConfirm({ party, partyName, person, onKeep, onRemove }) {
   );
 }
 
+/* ------------------------------------------------------------------ agency departure (ADR-1062) */
+const KIND = {
+  project: { label: 'Project', Icon: IconBriefcase },
+  case: { label: 'Case', Icon: IconMessage },
+  proposal: { label: 'Proposal', Icon: IconFileText },
+};
+
+function standingText(person) {
+  const base =
+    person.reviews > 0
+      ? `${person.rating.toFixed(1)} from ${plural(person.reviews, 'review', 'reviews')}`
+      : 'New to Balo';
+  return person.active > 0 ? `${base}, ${person.active} active` : base;
+}
+
+/**
+ * One confirmation for both ways out of an agency: `remove` (an owner or admin acting on someone
+ * else) and `leave` (your own row). It sorts the consequences by where each thing ends up, so
+ * nothing is learned afterwards.
+ */
+function DepartureConfirm({ kind, partyName, person, work, onKeep, onConfirm }) {
+  const first = firstName(person.name);
+  const leaving = kind === 'leave';
+  const these = work.length === 1 ? 'this' : 'these';
+  return (
+    <div
+      className="tm-depart"
+      role="group"
+      aria-label={leaving ? `Leave ${partyName}` : `Remove ${person.name}`}
+    >
+      <p className="tm-confirm-title">
+        {leaving ? `Leave ${partyName}?` : `Remove ${person.name} from ${partyName}?`}
+      </p>
+      <dl className="tm-fates">
+        <dt>Stops now</dt>
+        <dd>
+          <p>
+            {leaving ? 'Your access' : `${first}\u2019s access`} to {partyName}&rsquo;s clients,
+            cases and projects
+          </p>
+          <p>
+            {leaving ? 'This login' : 'The login'}, {person.email}
+          </p>
+        </dd>
+
+        <dt>Stays with {leaving ? 'you' : first}</dt>
+        <dd>
+          <p>
+            {person.applying
+              ? 'The expert application in progress'
+              : 'Balo approval, expertise and ratings'}
+          </p>
+          <p className="tm-sub">
+            {leaving
+              ? `Create an account with a personal email, and Balo support moves ${person.applying ? 'it' : 'them'} across.`
+              : `${first} can carry ${person.applying ? 'it' : 'them'} to an account on a personal email.`}
+          </p>
+        </dd>
+
+        {work.length > 0 ? (
+          <>
+            <dt>{leaving ? `Stays with ${partyName}` : 'Comes to you'}</dt>
+            <dd>
+              <ul className="tm-work">
+                {work.map((item) => (
+                  <li key={item.id}>
+                    {item.title}{' '}
+                    <span>
+                      {KIND[item.kind].label} for {item.client}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="tm-sub">
+                {leaving
+                  ? `${partyName} hands ${these} to another expert.`
+                  : `You and the other admins hand ${these} to another expert once ${first} is removed.`}
+              </p>
+            </dd>
+          </>
+        ) : null}
+      </dl>
+      <div className="tm-depart-actions">
+        {/* "Keep" holds the emphasis; the destructive confirm is a ghost with red text. */}
+        <button type="button" className="tm-btn tm-btn-outline" onClick={onKeep}>
+          {leaving ? `Stay at ${partyName}` : `Keep ${first}`}
+        </button>
+        <button type="button" className="tm-btn tm-btn-danger" onClick={onConfirm}>
+          {leaving ? `Leave ${partyName}` : `Remove ${first}`}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AssignControl({ item, candidates, viewer, open, onToggle, onClose, onAssign }) {
+  const ref = useRef(null);
+  useMenuDismiss(ref, open, onClose);
+  return (
+    <div className="tm-role" ref={ref}>
+      <button
+        type="button"
+        className="tm-btn tm-btn-sm tm-btn-outline"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Assign ${item.title}`}
+        onClick={onToggle}
+      >
+        Assign <IconChevronDown size={14} />
+      </button>
+      {open ? (
+        <div
+          className="tm-menu tm-menu-scroll"
+          role="menu"
+          aria-label={`Who takes over ${item.title}`}
+        >
+          {candidates.map((expert) => (
+            <button
+              key={expert.id}
+              type="button"
+              role="menuitem"
+              className="tm-menu-item"
+              onClick={() => onAssign(expert)}
+            >
+              <span>
+                <span className="tm-menu-title">
+                  {expert.name}
+                  {expert.id === viewer.id ? <span className="tm-you">You</span> : null}
+                </span>
+                <span className="tm-menu-help">{standingText(expert)}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** One piece of a departed expert's work, waiting for someone to take it over. */
+function HandoverRow({ item, candidates, viewer, menuOpen, onToggleMenu, onCloseMenu, onAssign }) {
+  const { label, Icon } = KIND[item.kind];
+  return (
+    <div className="tm-row tm-row-act">
+      <span className="tm-kind" aria-hidden="true">
+        <Icon size={16} />
+      </span>
+      <div className="tm-who">
+        <div className="tm-name">{item.title}</div>
+        <Meta>
+          <span>
+            {label} for {item.client}
+          </span>
+          <span>{item.next}</span>
+          <span>Was {item.from}&rsquo;s</span>
+        </Meta>
+      </div>
+      <div className="tm-req-actions">
+        <button type="button" className="tm-btn tm-btn-sm tm-btn-ghost">
+          Open
+        </button>
+        <AssignControl
+          item={item}
+          candidates={candidates}
+          viewer={viewer}
+          open={menuOpen}
+          onToggle={onToggleMenu}
+          onClose={onCloseMenu}
+          onAssign={onAssign}
+        />
+      </div>
+    </div>
+  );
+}
+
 function MemberRow({
   party,
   partyName,
@@ -1120,6 +1489,7 @@ function MemberRow({
   onCloseMenu,
   onRole,
   onAskRemove,
+  onAskLeave,
 }) {
   const policy = rowPolicy(viewer, person);
   return (
@@ -1148,6 +1518,7 @@ function MemberRow({
           onClose={onCloseMenu}
           onRole={onRole}
           onAskRemove={onAskRemove}
+          onAskLeave={onAskLeave}
         />
       </div>
     </div>
@@ -1429,11 +1800,26 @@ function MembersSection({
   requestsOn,
   mode,
   sendFails,
+  handoverOn,
   onRetry,
+  onLeft,
   notify,
 }) {
   const { name: partyName, domain } = PARTIES[party];
-  const [people, setPeople] = useState(() => buildPeople(party, size));
+  // "Handover: Waiting" opens the page as it looks after DEPARTED was removed.
+  const seeded = party === 'agency' && handoverOn && size !== 'solo';
+  const [people, setPeople] = useState(() =>
+    buildPeople(party, size).filter((p) => !(seeded && p.id === DEPARTED.id))
+  );
+  // Who is delivering what. Removal moves a person's list to `handovers`; Assign moves one back.
+  const [work, setWork] = useState(() =>
+    Object.fromEntries(
+      buildPeople(party, size).map((p) => [p.id, party === 'agency' ? workFor(p) : []])
+    )
+  );
+  const [handovers, setHandovers] = useState(() =>
+    seeded ? WORK[DEPARTED.id].map((item) => ({ ...item, from: DEPARTED.name })) : []
+  );
   const [pending, setPending] = useState(() =>
     party === 'company' && requestsOn && size !== 'solo' ? SEED_REQUESTS : []
   );
@@ -1453,7 +1839,7 @@ function MembersSection({
       : []
   );
   const [menuId, setMenuId] = useState(null);
-  const [confirmId, setConfirmId] = useState(null);
+  const [confirm, setConfirm] = useState(null); // { id, kind: 'remove' | 'leave' }
   const [composing, setComposing] = useState(false);
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
@@ -1482,11 +1868,37 @@ function MembersSection({
     notify({ message: `${person.name} is now ${withArticle(role)}`, undo: () => apply(previous) });
   };
 
+  const workOf = (person) => work[person.id] ?? [];
+  // "N active" counts engagements, not proposals.
+  const withActive = (person) =>
+    party === 'agency'
+      ? { ...person, active: workOf(person).filter((item) => item.kind !== 'proposal').length }
+      : person;
+
   const remove = (person) => {
     setPeople((list) => list.filter((p) => p.id !== person.id));
-    setConfirmId(null);
+    setConfirm(null);
+    if (party === 'agency') {
+      // No handover step before removal: the work goes to the owner and admins, listed.
+      setHandovers((list) => [
+        ...list,
+        ...workOf(person).map((item) => ({ ...item, from: person.name })),
+      ]);
+    }
     notify({ message: `${person.name} was removed from ${partyName}` });
   };
+
+  const assign = (item, expert) => {
+    closeMenu();
+    setHandovers((list) => list.filter((w) => w.id !== item.id));
+    setWork((map) => ({ ...map, [expert.id]: [...(map[expert.id] ?? []), item] }));
+    notify({
+      message: `${expert.name} takes over ${item.title}. ${item.client} has been told.`,
+    });
+  };
+
+  // Anyone Balo has approved can take work over, the viewer included.
+  const candidates = sorted.filter((p) => !p.applying).map(withActive);
 
   const resolve = (request, outcome) => {
     setPending((list) => list.filter((r) => r.id !== request.id));
@@ -1567,6 +1979,11 @@ function MembersSection({
           {view === 'ready' && manages && pending.length > 0 ? (
             <span className="tm-pill">{pending.length} waiting</span>
           ) : null}
+          {view === 'ready' && manages && handovers.length > 0 ? (
+            <span className="tm-pill" data-tone="handover">
+              {handovers.length} to hand over
+            </span>
+          ) : null}
         </h2>
         <p className="tm-desc">{description}</p>
       </div>
@@ -1640,6 +2057,33 @@ function MembersSection({
         </div>
       ) : null}
 
+      {manages && handovers.length > 0 ? (
+        <div className="tm-band" data-tone="handover">
+          <p className="tm-band-title">Needs an expert</p>
+          <p className="tm-band-sub">
+            You and the other admins can host and manage this work in the meantime. Time can only be
+            logged once an expert takes over.
+          </p>
+          <ul className="tm-list">
+            {handovers.map((item) => (
+              <li key={item.id}>
+                <HandoverRow
+                  item={item}
+                  candidates={candidates}
+                  viewer={viewer}
+                  menuOpen={menuId === `assign:${item.id}`}
+                  onToggleMenu={() =>
+                    setMenuId((id) => (id === `assign:${item.id}` ? null : `assign:${item.id}`))
+                  }
+                  onCloseMenu={closeMenu}
+                  onAssign={(expert) => assign(item, expert)}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {composing && !solo ? (
         <InviteComposer
           party={party}
@@ -1669,19 +2113,28 @@ function MembersSection({
       <ul className="tm-list">
         {visible.map((person) => (
           <li key={person.id}>
-            {confirmId === person.id ? (
+            {confirm?.id === person.id && party === 'agency' ? (
+              <DepartureConfirm
+                kind={confirm.kind}
+                partyName={partyName}
+                person={person}
+                work={workOf(person)}
+                onKeep={() => setConfirm(null)}
+                onConfirm={() => (confirm.kind === 'leave' ? onLeft() : remove(person))}
+              />
+            ) : confirm?.id === person.id ? (
               <RemoveConfirm
                 party={party}
                 partyName={partyName}
                 person={person}
-                onKeep={() => setConfirmId(null)}
+                onKeep={() => setConfirm(null)}
                 onRemove={() => remove(person)}
               />
             ) : (
               <MemberRow
                 party={party}
                 partyName={partyName}
-                person={person}
+                person={withActive(person)}
                 viewer={viewer}
                 joined={joinedLine(person, partyName, seen)}
                 menuOpen={menuId === person.id}
@@ -1690,8 +2143,17 @@ function MembersSection({
                 onRole={(role) => changeRole(person, role)}
                 onAskRemove={() => {
                   closeMenu();
-                  setConfirmId(person.id);
+                  setConfirm({ id: person.id, kind: 'remove' });
                 }}
+                onAskLeave={
+                  // Agency only, your own row, and never the owner.
+                  party === 'agency' && person.id === viewer.id && person.role !== 'owner'
+                    ? () => {
+                        closeMenu();
+                        setConfirm({ id: person.id, kind: 'leave' });
+                      }
+                    : undefined
+                }
               />
             )}
           </li>
@@ -1979,6 +2441,98 @@ function PartyHeader({ manages }) {
   );
 }
 
+/* ------------------------------------------------------------------ sign-in after leaving */
+/**
+ * The shipped sign-in page (`(auth)/layout.tsx`) and modal (`auth-modal.tsx`, `email-step.tsx`),
+ * abbreviated, with ONE addition: the notice. Today an account refusal reaches this modal as a
+ * red one-line `formError`. A login retired by ADR-1062 is not an error the person made, so it
+ * gets a notice with its own next step. It names no agency: the page only has an error code.
+ * The logo is a stand-in and the provider icons are left out.
+ */
+function SignInScreen({ notes, notify }) {
+  return (
+    <div className="au-page">
+      <div className="au-glow" aria-hidden="true" />
+      <div className="au-col">
+        <ProtoNote show={notes} tag="New">
+          The notice under the header. The rest is the sign-in modal as shipped.
+        </ProtoNote>
+        <div className="au-brand">
+          <span className="au-wordmark">balo</span>
+          <p>Connect with expert technology consultants</p>
+        </div>
+        <div className="au-card" role="dialog" aria-label="Authentication">
+          <div className="au-head">
+            <span className="au-mark" aria-hidden="true">
+              b
+            </span>
+            <h2>Welcome to Balo</h2>
+            <p>Sign in or create an account to continue</p>
+          </div>
+
+          <div className="au-notice" role="status">
+            <IconInfo size={16} />
+            <div>
+              <p className="au-notice-title">That login has stopped working</p>
+              <p className="au-notice-body">
+                It was on an agency&rsquo;s email, and you are no longer on that agency&rsquo;s team
+                on Balo.
+              </p>
+              <p className="au-notice-body">
+                Your Balo approval, expertise and ratings are still yours. Create an account with a
+                personal email, then ask Balo support to move them across.
+              </p>
+              <div className="au-notice-actions">
+                <button
+                  type="button"
+                  className="tm-btn tm-btn-sm tm-btn-outline"
+                  onClick={() => notify({ message: 'Opens the create-account step' })}
+                >
+                  Create an account
+                </button>
+                <button type="button" className="tm-link">
+                  Contact Balo support
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="au-social">
+            <button type="button" className="tm-btn tm-btn-outline">
+              Google
+            </button>
+            <button type="button" className="tm-btn tm-btn-outline">
+              Microsoft
+            </button>
+          </div>
+          <div className="au-divider">or continue with email</div>
+          <div className="au-form">
+            <input
+              className="tm-input"
+              type="text"
+              inputMode="email"
+              placeholder="Email address"
+              aria-label="Email address"
+            />
+            <button type="button" className="tm-btn tm-btn-primary au-submit">
+              Continue with email
+            </button>
+          </div>
+          <p className="au-legal">
+            By continuing, you agree to the <u>Terms &amp; Conditions</u> and <u>Privacy Policy</u>.
+          </p>
+          <p className="au-alt">
+            Don&rsquo;t have an account?{' '}
+            <button type="button" className="tm-link">
+              Create one
+            </button>
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ prototype */
 function Seg({ label, value, options, onChange, disabled }) {
   return (
@@ -2002,13 +2556,15 @@ function Seg({ label, value, options, onChange, disabled }) {
 }
 
 export default function TeamMembers() {
-  const [party, setParty] = useState('company');
-  const [viewerKey, setViewerKey] = useState('admin');
+  const [screen, setScreen] = useState('team');
+  const [party, setParty] = useState('agency');
+  const [viewerKey, setViewerKey] = useState('owner');
   const [size, setSize] = useState('short');
   const [view, setView] = useState('ready');
   const [invitesOn, setInvitesOn] = useState(true);
   const [sendFails, setSendFails] = useState(false);
   const [requestsOn, setRequestsOn] = useState(true);
+  const [handoverOn, setHandoverOn] = useState(false);
   const [notes, setNotes] = useState(true);
   const [mode, setMode] = useState('request');
   const [toast, setToast] = useState(null);
@@ -2017,8 +2573,8 @@ export default function TeamMembers() {
   // A one-person team is its owner, so the lens is fixed there.
   const lens = size === 'solo' ? 'owner' : viewerKey;
   const manages = lens !== 'member';
-  const sectionKey = [party, lens, size, view, invitesOn, requestsOn].join('|');
-  useEffect(() => setToast(null), [sectionKey]);
+  const sectionKey = [party, lens, size, view, invitesOn, requestsOn, handoverOn].join('|');
+  useEffect(() => setToast(null), [sectionKey, screen]);
 
   return (
     <div className="tm-root">
@@ -2028,6 +2584,15 @@ export default function TeamMembers() {
         <span>
           <b>Prototype</b>not part of the design
         </span>
+        <Seg
+          label="Screen"
+          value={screen}
+          onChange={setScreen}
+          options={[
+            ['team', 'Team'],
+            ['signin', 'Sign-in'],
+          ]}
+        />
         <Seg
           label="Team"
           value={party}
@@ -2102,6 +2667,18 @@ export default function TeamMembers() {
             ]}
           />
         ) : null}
+        {party === 'agency' ? (
+          <Seg
+            label="Handover"
+            value={handoverOn}
+            onChange={setHandoverOn}
+            disabled={!manages || size === 'solo'}
+            options={[
+              [false, 'None'],
+              [true, 'Waiting'],
+            ]}
+          />
+        ) : null}
         <Seg
           label="Notes"
           value={notes}
@@ -2113,73 +2690,92 @@ export default function TeamMembers() {
         />
       </div>
 
-      <div className="tm-page">
-        {party === 'company' ? (
-          <>
-            <p className="tm-crumb">Settings</p>
-            <SectionTabs tabs={COMPANY_TABS} />
-            <PartyHeader manages={manages} />
-          </>
-        ) : (
-          <>
-            <p className="tm-crumb">Expert settings</p>
-            <ProtoNote show={notes} tag="Changed">
-              Team replaces today&rsquo;s Domains tab.
-            </ProtoNote>
-            <SectionTabs tabs={EXPERT_TABS} />
-          </>
-        )}
-
-        <div className="tm-stack">
-          <div>
-            {!manages ? (
-              <ProtoNote show={notes} tag="Decision">
-                Today this tab is hidden from anyone who can&rsquo;t manage members. Shown here:
-                they see the list, read-only.
-              </ProtoNote>
-            ) : null}
-            <ProtoNote show={notes} tag="New">
-              {party === 'company' && manages
-                ? 'Members. Today’s Join requests card is folded into it.'
-                : 'Members.'}
-            </ProtoNote>
-            <MembersSection
-              key={sectionKey}
-              party={party}
-              viewerKey={lens}
-              size={size}
-              view={view}
-              invitesOn={invitesOn}
-              requestsOn={requestsOn}
-              mode={mode}
-              sendFails={sendFails}
-              onRetry={() => setView('ready')}
-              notify={setToast}
-            />
-          </div>
-
-          {manages && view === 'ready' ? (
+      {screen === 'signin' ? (
+        <SignInScreen notes={notes} notify={setToast} />
+      ) : (
+        <div className="tm-page">
+          {party === 'company' ? (
             <>
-              <div>
-                <ProtoNote show={notes} tag="As shipped">
-                  Unchanged.
+              <p className="tm-crumb">Settings</p>
+              <SectionTabs tabs={COMPANY_TABS} />
+              <PartyHeader manages={manages} />
+            </>
+          ) : (
+            <>
+              <p className="tm-crumb">Expert settings</p>
+              <ProtoNote show={notes} tag="Changed">
+                Team replaces today&rsquo;s Domains tab.
+              </ProtoNote>
+              <SectionTabs tabs={EXPERT_TABS} />
+            </>
+          )}
+
+          <div className="tm-stack">
+            <div>
+              {!manages ? (
+                <ProtoNote show={notes} tag="Decision">
+                  Today this tab is hidden from anyone who can&rsquo;t manage members. Shown here:
+                  they see the list, read-only.
                 </ProtoNote>
-                <DomainsCard party={party} />
-              </div>
-              {party === 'company' ? (
+              ) : null}
+              <ProtoNote show={notes} tag="New">
+                {party === 'company' && manages
+                  ? 'Members. Today’s Join requests card is folded into it.'
+                  : 'Members.'}
+              </ProtoNote>
+              {party === 'agency' && size !== 'solo' ? (
+                <ProtoNote show={notes} tag="ADR-1062">
+                  {lens === 'owner'
+                    ? 'Removal is immediate. Open Kai Tanaka’s role to remove someone with live work, or Jesse Park’s for someone still applying.'
+                    : lens === 'admin'
+                      ? 'Open your own row to leave with live work. Removing an expert works as it does for the owner.'
+                      : 'Open your own row to leave.'}
+                </ProtoNote>
+              ) : null}
+              <MembersSection
+                key={sectionKey}
+                party={party}
+                viewerKey={lens}
+                size={size}
+                view={view}
+                invitesOn={invitesOn}
+                requestsOn={requestsOn}
+                mode={mode}
+                sendFails={sendFails}
+                handoverOn={handoverOn}
+                onRetry={() => setView('ready')}
+                onLeft={() => {
+                  // Leaving signs you out; the next thing you see is the sign-in notice.
+                  setScreen('signin');
+                  window.scrollTo(0, 0);
+                }}
+                notify={setToast}
+              />
+            </div>
+
+            {manages && view === 'ready' ? (
+              <>
                 <div>
                   <ProtoNote show={notes} tag="As shipped">
-                    {invitesOn
-                      ? 'One line of copy changes: where requests are approved.'
-                      : 'Two lines of copy change: where requests are approved, and what Off means without invites.'}
+                    Unchanged.
                   </ProtoNote>
-                  <JoinModeCard mode={mode} setMode={setMode} invitesOn={invitesOn} />
+                  <DomainsCard party={party} />
                 </div>
-              ) : null}
-            </>
-          ) : null}
+                {party === 'company' ? (
+                  <div>
+                    <ProtoNote show={notes} tag="As shipped">
+                      {invitesOn
+                        ? 'One line of copy changes: where requests are approved.'
+                        : 'Two lines of copy change: where requests are approved, and what Off means without invites.'}
+                    </ProtoNote>
+                    <JoinModeCard mode={mode} setMode={setMode} invitesOn={invitesOn} />
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
 
       <Toast toast={toast} onDismiss={dismissToast} />
     </div>
