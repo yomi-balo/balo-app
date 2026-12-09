@@ -13,6 +13,8 @@ const {
   mockRedirect,
   mockNotFound,
   mockLogError,
+  mockResolveViewer,
+  mockLoadMembers,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockHasCapability: vi.fn(),
@@ -29,6 +31,8 @@ const {
     throw new Error('NOT_FOUND');
   }),
   mockLogError: vi.fn(),
+  mockResolveViewer: vi.fn(),
+  mockLoadMembers: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({ redirect: mockRedirect, notFound: mockNotFound }));
@@ -36,7 +40,15 @@ vi.mock('@/lib/logging', () => ({ log: { error: mockLogError } }));
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 vi.mock('@/lib/authz', () => ({
   hasCapability: mockHasCapability,
-  CAPABILITIES: { MANAGE_MEMBERS: 'manage_members' },
+  CAPABILITIES: {
+    PARTICIPATE: 'participate',
+    MANAGE_MEMBERS: 'manage_members',
+    MANAGE_ORG: 'manage_org',
+  },
+}));
+vi.mock('@/lib/team-members/load-team-members', () => ({
+  resolveTeamViewer: mockResolveViewer,
+  loadTeamMembers: mockLoadMembers,
 }));
 vi.mock('@balo/db', () => ({
   companiesRepository: { findById: mockFindById },
@@ -49,14 +61,50 @@ vi.mock('@balo/db', () => ({
   usersRepository: { findNamesByIds: mockFindNames },
 }));
 vi.mock('./_components/members-access-client', () => ({
-  MembersAccessClient: ({ dto }: { dto: Record<string, unknown> }) => (
-    <div data-testid="shell">{`${dto.companyName}|${dto.mode}|${(dto.domains as unknown[] | null)?.length ?? 'error'}|${dto.lastChangedByName}`}</div>
-  ),
+  MembersAccessClient: ({ dto }: { dto: Record<string, unknown> }) => {
+    const admin = dto.admin as {
+      mode: string;
+      domains: unknown[] | null;
+      lastChangedByName: string | null;
+    } | null;
+    return (
+      <div data-testid="shell">
+        {admin === null
+          ? `${dto.companyName}|member`
+          : `${dto.companyName}|${admin.mode}|${admin.domains?.length ?? 'error'}|${admin.lastChangedByName}`}
+      </div>
+    );
+  },
 }));
 
 import MembersAccessPage from './page';
 
 const COMPANY_ID = '22222222-2222-4222-8222-222222222222';
+const MANAGER_VIEWER = { userId: 'admin-1', capabilities: ['manage_members'] };
+const MEMBER_VIEWER = { userId: 'member-1', capabilities: [] };
+
+function company(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: COMPANY_ID,
+    name: 'Northwind',
+    isPersonal: false,
+    domainJoinMode: 'auto',
+    ...over,
+  };
+}
+
+function propsOf(ui: unknown): { dto: Record<string, unknown> } {
+  return (ui as { props: { dto: Record<string, unknown> } }).props;
+}
+
+function asManager(): void {
+  mockGetCurrentUser.mockResolvedValue({ id: 'admin-1', companyId: COMPANY_ID });
+  mockHasCapability.mockResolvedValue(true);
+  mockResolveViewer.mockResolvedValue(MANAGER_VIEWER);
+  mockLoadMembers.mockResolvedValue([]);
+  mockListPending.mockResolvedValue([]);
+  mockListResolved.mockResolvedValue([]);
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -75,24 +123,25 @@ describe('MembersAccessPage gating', () => {
     expect(mockRedirect).toHaveBeenCalledWith('/login');
   });
 
-  it('notFound() when the actor lacks MANAGE_MEMBERS', async () => {
+  it('gates on PARTICIPATE (every live member), and notFound() for a non-member', async () => {
     mockGetCurrentUser.mockResolvedValue({ id: 'u1', companyId: COMPANY_ID });
     mockHasCapability.mockResolvedValue(false);
     await expect(MembersAccessPage()).rejects.toThrow('NOT_FOUND');
+    expect(mockHasCapability).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'u1' }),
+      'participate',
+      { companyId: COMPANY_ID }
+    );
     expect(mockFindById).not.toHaveBeenCalled();
   });
 
   it('notFound() for a personal workspace (only a promoted organization reaches this surface)', async () => {
     mockGetCurrentUser.mockResolvedValue({ id: 'u1', companyId: COMPANY_ID });
     mockHasCapability.mockResolvedValue(true);
-    mockFindById.mockResolvedValue({
-      id: COMPANY_ID,
-      name: 'Personal',
-      isPersonal: true,
-      domainJoinMode: 'auto',
-    });
+    mockFindById.mockResolvedValue(company({ name: 'Personal', isPersonal: true }));
     await expect(MembersAccessPage()).rejects.toThrow('NOT_FOUND');
     expect(mockNotFound).toHaveBeenCalled();
+    expect(mockLoadMembers).not.toHaveBeenCalled();
   });
 
   it('notFound() when the company row is missing', async () => {
@@ -101,99 +150,140 @@ describe('MembersAccessPage gating', () => {
     mockFindById.mockResolvedValue(undefined);
     await expect(MembersAccessPage()).rejects.toThrow('NOT_FOUND');
   });
+});
 
-  it('renders the shell with a PII-free DTO for an eligible company admin', async () => {
-    mockGetCurrentUser.mockResolvedValue({ id: 'admin-1', companyId: COMPANY_ID });
+describe('MembersAccessPage as a plain member', () => {
+  beforeEach(() => {
+    mockGetCurrentUser.mockResolvedValue({ id: 'member-1', companyId: COMPANY_ID });
     mockHasCapability.mockResolvedValue(true);
-    mockFindById.mockResolvedValue({
-      id: COMPANY_ID,
-      name: 'Northwind',
-      isPersonal: false,
-      domainJoinMode: 'request',
+    mockFindById.mockResolvedValue(company());
+    mockResolveViewer.mockResolvedValue(MEMBER_VIEWER);
+    mockLoadMembers.mockResolvedValue([{ userId: 'member-1' }]);
+  });
+
+  it('hands the client admin: null and never reads domains, audit, pending or resolved', async () => {
+    const ui = await MembersAccessPage();
+    render(ui);
+
+    expect(screen.getByTestId('shell')).toHaveTextContent('Northwind|member');
+    expect(propsOf(ui).dto.admin).toBeNull();
+    expect(mockListDomains).not.toHaveBeenCalled();
+    expect(mockFindLatest).not.toHaveBeenCalled();
+    expect(mockListPending).not.toHaveBeenCalled();
+    expect(mockListResolved).not.toHaveBeenCalled();
+    expect(mockFindNames).not.toHaveBeenCalled();
+  });
+
+  it('builds the team DTO without a primary domain or join mode for a non-manager', async () => {
+    const ui = await MembersAccessPage();
+
+    expect(propsOf(ui).dto.team).toEqual({
+      party: 'company',
+      partyId: COMPANY_ID,
+      partyName: 'Northwind',
+      primaryDomain: null,
+      joinMode: null,
+      members: [{ userId: 'member-1' }],
+      viewer: MEMBER_VIEWER,
     });
-    mockListDomains.mockResolvedValue([{ id: 'd1' }]);
+    expect(mockLoadMembers).toHaveBeenCalledWith('company', COMPANY_ID);
+  });
+});
+
+describe('MembersAccessPage as a manager', () => {
+  it('renders the shell with the admin DTO and the last-changed-by name', async () => {
+    asManager();
+    mockFindById.mockResolvedValue(company({ domainJoinMode: 'request' }));
+    mockListDomains.mockResolvedValue([{ id: 'd1', domain: 'northwind.com' }]);
     mockFindLatest.mockResolvedValue({
       actorUserId: 'u9',
       createdAt: new Date('2020-07-03T00:00:00Z'),
     });
     mockFindNames.mockResolvedValue([{ id: 'u9', firstName: 'Jordan', lastName: 'Ellis' }]);
-    mockListPending.mockResolvedValue([]);
-    mockListResolved.mockResolvedValue([]);
 
     const ui = await MembersAccessPage();
     render(ui);
 
-    const shell = screen.getByTestId('shell');
-    expect(shell).toHaveTextContent('Northwind');
-    expect(shell).toHaveTextContent('request');
-    expect(shell).toHaveTextContent('Jordan Ellis');
+    expect(screen.getByTestId('shell')).toHaveTextContent('Northwind|request|1|Jordan Ellis');
     expect(mockFindNames).toHaveBeenCalledWith(['u9']);
   });
 
+  it('puts the first domain and the join mode on the team DTO', async () => {
+    asManager();
+    mockFindById.mockResolvedValue(company({ domainJoinMode: 'request' }));
+    mockListDomains.mockResolvedValue([
+      { id: 'd1', domain: 'northwind.com' },
+      { id: 'd2', domain: 'northwind.io' },
+    ]);
+    mockFindLatest.mockResolvedValue(undefined);
+
+    const ui = await MembersAccessPage();
+
+    const team = propsOf(ui).dto.team as { primaryDomain: string | null; joinMode: string | null };
+    expect(team.primaryDomain).toBe('northwind.com');
+    expect(team.joinMode).toBe('request');
+  });
+
   it('hands the client the projected domains only, with no staff identity', async () => {
-    mockGetCurrentUser.mockResolvedValue({ id: 'admin-1', companyId: COMPANY_ID });
-    mockHasCapability.mockResolvedValue(true);
-    mockFindById.mockResolvedValue({
-      id: COMPANY_ID,
-      name: 'Northwind',
-      isPersonal: false,
-      domainJoinMode: 'auto',
-    });
+    asManager();
+    mockFindById.mockResolvedValue(company());
     const projected = [{ id: 'd1', domain: 'northwind.com', attribution: { kind: 'balo' } }];
     mockListDomains.mockResolvedValue(projected);
     mockFindLatest.mockResolvedValue(undefined);
-    mockListPending.mockResolvedValue([]);
-    mockListResolved.mockResolvedValue([]);
 
     const ui = await MembersAccessPage();
 
     expect(mockListDomains).toHaveBeenCalledWith('company', COMPANY_ID);
-    const props = (ui as { props: { dto: { domains: unknown } } }).props;
-    expect(props.dto.domains).toBe(projected);
-    expect(JSON.stringify(props.dto.domains)).not.toMatch(/firstName|lastName|createdBy/);
+    const admin = propsOf(ui).dto.admin as { domains: unknown };
+    expect(admin.domains).toBe(projected);
+    expect(JSON.stringify(admin.domains)).not.toMatch(/firstName|lastName|createdBy/);
   });
 
   it('degrades a failed domains read to domains: null and logs it, without failing the page', async () => {
-    mockGetCurrentUser.mockResolvedValue({ id: 'admin-1', companyId: COMPANY_ID });
-    mockHasCapability.mockResolvedValue(true);
-    mockFindById.mockResolvedValue({
-      id: COMPANY_ID,
-      name: 'Northwind',
-      isPersonal: false,
-      domainJoinMode: 'auto',
-    });
+    asManager();
+    mockFindById.mockResolvedValue(company());
     mockListDomains.mockRejectedValue(new Error('db down'));
     mockFindLatest.mockResolvedValue(undefined);
-    mockListPending.mockResolvedValue([]);
-    mockListResolved.mockResolvedValue([]);
 
-    render(await MembersAccessPage());
+    const ui = await MembersAccessPage();
+    render(ui);
 
     expect(screen.getByTestId('shell')).toHaveTextContent('Northwind|auto|error|null');
     expect(mockLogError).toHaveBeenCalledWith(
       'Failed to load company domains for members & access',
       expect.objectContaining({ companyId: COMPANY_ID, error: 'db down' })
     );
+    expect((propsOf(ui).dto.team as { primaryDomain: string | null }).primaryDomain).toBeNull();
   });
 
-  it('leaves lastChangedByName null when the mode was never changed', async () => {
-    mockGetCurrentUser.mockResolvedValue({ id: 'admin-1', companyId: COMPANY_ID });
-    mockHasCapability.mockResolvedValue(true);
-    mockFindById.mockResolvedValue({
-      id: COMPANY_ID,
-      name: 'Northwind',
-      isPersonal: false,
-      domainJoinMode: 'auto',
-    });
+  it('leaves lastChangedByName null when the mode was never changed, or the changer has no name', async () => {
+    asManager();
+    mockFindById.mockResolvedValue(company());
     mockListDomains.mockResolvedValue([]);
     mockFindLatest.mockResolvedValue(undefined);
-    mockListPending.mockResolvedValue([]);
-    mockListResolved.mockResolvedValue([]);
 
-    const ui = await MembersAccessPage();
-    render(ui);
-
+    render(await MembersAccessPage());
     expect(screen.getByTestId('shell')).toHaveTextContent('Northwind|auto|0|null');
     expect(mockFindNames).not.toHaveBeenCalled();
+
+    mockFindLatest.mockResolvedValue({ actorUserId: 'u9', createdAt: new Date('2020-07-03') });
+    mockFindNames.mockResolvedValue([{ id: 'u9', firstName: null, lastName: null }]);
+    const ui = await MembersAccessPage();
+    expect(
+      (propsOf(ui).dto.admin as { lastChangedByName: string | null }).lastChangedByName
+    ).toBeNull();
+  });
+
+  it('logs and rethrows when a manager read fails', async () => {
+    asManager();
+    mockFindById.mockResolvedValue(company());
+    mockListDomains.mockResolvedValue([]);
+    mockFindLatest.mockRejectedValue(new Error('audit down'));
+
+    await expect(MembersAccessPage()).rejects.toThrow('audit down');
+    expect(mockLogError).toHaveBeenCalledWith(
+      'Failed to load members & access',
+      expect.objectContaining({ userId: 'admin-1', companyId: COMPANY_ID })
+    );
   });
 });

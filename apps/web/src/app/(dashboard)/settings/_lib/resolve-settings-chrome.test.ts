@@ -16,7 +16,7 @@ vi.mock('@/lib/navigation/nav-context', async () => ({
 }));
 vi.mock('@/lib/authz', () => ({
   hasCapability: mockHasCapability,
-  CAPABILITIES: { MANAGE_MEMBERS: 'manage_members' },
+  CAPABILITIES: { PARTICIPATE: 'participate' },
 }));
 
 import { resolveSettingsChrome } from './resolve-settings-chrome';
@@ -28,49 +28,37 @@ beforeEach(() => {
 });
 
 describe('resolveSettingsChrome', () => {
-  it('company + capable + non-personal → showSectionNav true, showTeamSection true', async () => {
+  // A missing company row is the case where failing OPEN would be worst, so it gets its own row.
+  it.each([
+    { label: 'capable + non-personal', capable: true, company: { isPersonal: false }, team: true },
+    { label: 'capable + personal', capable: true, company: { isPersonal: true }, team: false },
+    { label: 'not capable', capable: false, company: { isPersonal: false }, team: false },
+    { label: 'capable + a MISSING company row', capable: true, company: undefined, team: false },
+  ])(
+    'company + $label → showSectionNav true, showTeamSection $team',
+    async ({ capable, company, team }) => {
+      mockNavWorkspaceTypeOf.mockReturnValue('company');
+      mockHasCapability.mockResolvedValue(capable);
+      mockFindById.mockResolvedValue(
+        company === undefined ? undefined : { id: 'company-1', ...company }
+      );
+
+      await expect(resolveSettingsChrome(USER)).resolves.toEqual({
+        showSectionNav: true,
+        showTeamSection: team,
+      });
+    }
+  );
+
+  it('gates the Team tab on PARTICIPATE (every live member), never on a manager capability', async () => {
     mockNavWorkspaceTypeOf.mockReturnValue('company');
     mockHasCapability.mockResolvedValue(true);
     mockFindById.mockResolvedValue({ id: 'company-1', isPersonal: false });
 
-    await expect(resolveSettingsChrome(USER)).resolves.toEqual({
-      showSectionNav: true,
-      showTeamSection: true,
-    });
-  });
+    await resolveSettingsChrome(USER);
 
-  it('company + capable + personal → showTeamSection false', async () => {
-    mockNavWorkspaceTypeOf.mockReturnValue('company');
-    mockHasCapability.mockResolvedValue(true);
-    mockFindById.mockResolvedValue({ id: 'company-1', isPersonal: true });
-
-    await expect(resolveSettingsChrome(USER)).resolves.toEqual({
-      showSectionNav: true,
-      showTeamSection: false,
-    });
-  });
-
-  it('company + not capable → showTeamSection false', async () => {
-    mockNavWorkspaceTypeOf.mockReturnValue('company');
-    mockHasCapability.mockResolvedValue(false);
-    mockFindById.mockResolvedValue({ id: 'company-1', isPersonal: false });
-
-    await expect(resolveSettingsChrome(USER)).resolves.toEqual({
-      showSectionNav: true,
-      showTeamSection: false,
-    });
-  });
-
-  it('company + a MISSING company row → showTeamSection false', async () => {
-    // The `company !== undefined` arm of the conjunction. A deleted/missing row is exactly the
-    // case where failing OPEN would be worst, and SonarCloud counts uncovered conditions.
-    mockNavWorkspaceTypeOf.mockReturnValue('company');
-    mockHasCapability.mockResolvedValue(true);
-    mockFindById.mockResolvedValue(undefined);
-
-    await expect(resolveSettingsChrome(USER)).resolves.toEqual({
-      showSectionNav: true,
-      showTeamSection: false,
+    expect(mockHasCapability).toHaveBeenCalledWith(USER, 'participate', {
+      companyId: 'company-1',
     });
   });
 

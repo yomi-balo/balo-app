@@ -48,7 +48,7 @@ export function SettingsSectionNav({
   const pathname = usePathname();
   const active = resolveActiveSection(pathname);
   const visible = SETTINGS_SECTION_ORDER.filter(
-    (section) => !section.requiresManageMembers || showTeamSection
+    (section) => !section.requiresTeamAccess || showTeamSection
   );
   const isVisible = active !== null && visible.some((section) => section.key === active);
   const lastFired = useRef<SettingsSection | null>(null);

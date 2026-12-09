@@ -276,6 +276,27 @@ async function hydrateBillingEmailChangeActor(
   }
 }
 
+/**
+ * BAL-684 — name the member who changed a role. The payload's actor key is `actorUserId`
+ * (`userId` is the TARGET, hydrated as `data.user` above), so the actor needs its own lookup.
+ * STRINGS ONLY (BAL-530): `actorName` (bare, for the owner FYI) and `actorLabel`
+ * ("Dana @ Northwind Industrial" via `personWithOrgLabel`, only when a real name resolved).
+ * The party name is the payload's snapshot.
+ */
+async function hydrateRoleChangeActor(
+  event: string,
+  payload: Record<string, unknown>,
+  data: Record<string, unknown>
+): Promise<void> {
+  if (event !== 'party.member_role_changed' || typeof payload.actorUserId !== 'string') return;
+  const user = await usersRepository.findById(payload.actorUserId);
+  const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim();
+  const bareName = name.length > 0 ? name : 'A teammate';
+  const partyName = typeof payload.partyName === 'string' ? payload.partyName : undefined;
+  data.actorName = bareName;
+  data.actorLabel = name.length > 0 ? personWithOrgLabel(bareName, partyName) : bareName;
+}
+
 /** BAL-631: engagement events that also notify the delivering expert's agency owners/admins. */
 const DELIVERING_AGENCY_FANOUT_EVENTS: ReadonlySet<string> = new Set([
   'engagement.changes_requested',
@@ -451,6 +472,9 @@ export async function resolveContext(
 
   // BAL-522: name the member who changed the billing email, for the fan-out copy.
   await hydrateBillingEmailChangeActor(event, payload, data);
+
+  // BAL-684: name the member who changed a role (extracted — see hydrateRoleChangeActor).
+  await hydrateRoleChangeActor(event, payload, data);
 
   // BAL-478 fix round 2 (B2): name the booker for booking.funding_blocked AND drop them from
   // the billing fan-out if they are themselves a holder (extracted — see

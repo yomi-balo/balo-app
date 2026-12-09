@@ -1,5 +1,11 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { rolesWithCapability, CAPABILITIES, type Capability } from '@balo/shared/authz';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import {
+  rolesWithCapability,
+  roleIsOwner,
+  CAPABILITIES,
+  type Capability,
+} from '@balo/shared/authz';
 import type { EligibleCompany } from '@balo/shared/credit';
 import { db } from '../client';
 import {
@@ -9,8 +15,12 @@ import {
   companyRoleEnum,
   agencyMembers,
   agencyRoleEnum,
+  expertProfiles,
+  partyJoinRequests,
+  users,
   type PartyType,
   type Company,
+  type ApplicationStatus,
 } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
@@ -68,6 +78,62 @@ export interface PartyJoinSettings {
   /** `companies.isPersonal` for a company; always `false` for an agency. */
   isPersonal: boolean;
 }
+
+type JoinMethod = (typeof companyMembers.$inferSelect)['joinMethod'];
+
+/**
+ * One live member as the Settings → Team list renders it (BAL-684). An explicit projection —
+ * never a full `users` row — so nothing the card does not show (phone, workosId, …) can reach
+ * a client component.
+ */
+export interface PartyMemberForSettings {
+  membershipId: string;
+  userId: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string;
+  avatarUrl: string | null;
+  role: string;
+  joinMethod: JoinMethod;
+  joinedAt: Date;
+  /** Set only for a `domain_match` member whose join came through an approved request. */
+  approval: {
+    approvedAt: Date;
+    approverFirstName: string | null;
+    approverLastName: string | null;
+  } | null;
+  /** Agency only (always null for a company): the member's expert profile standing, if any. */
+  expert: {
+    ratingAverage: string | null;
+    ratingCount: number;
+    applicationStatus: ApplicationStatus;
+  } | null;
+}
+
+export interface ChangeRoleInput {
+  partyType: PartyType;
+  partyId: string;
+  userId: string;
+  fromRole: string;
+  toRole: string;
+  actorUserId: string;
+}
+
+export type ChangeRoleResult =
+  | { outcome: 'changed'; membershipId: string; auditEventId: string }
+  | { outcome: 'unchanged' }
+  | { outcome: 'stale' }
+  | { outcome: 'refused_owner' };
+
+type MemberBaseRow = Omit<PartyMemberForSettings, 'approval' | 'expert'>;
+
+/**
+ * An approval materialises its membership in ONE transaction (`party-join-requests.ts`
+ * `approve`), so the request's `resolved_at` sits within moments of the member's `joined_at`.
+ * The slack absorbs clock granularity; the lower bound is what stops an approval from an
+ * EARLIER, since soft-removed membership being attributed to a later re-join.
+ */
+const APPROVAL_JOIN_SLACK_MS = 60_000;
 
 // ── Table-specific query primitives (the ONLY partyType branches) ─────────
 
@@ -261,6 +327,15 @@ async function selectAdminUserIds(
   return rows.map((r) => r.userId);
 }
 
+/** Live member user ids whose role grants `capability` (role set derived, never a literal). */
+async function selectUserIdsWithCapability(
+  partyType: PartyType,
+  partyId: string,
+  capability: Capability
+): Promise<string[]> {
+  return selectAdminUserIds(partyType, partyId, rolesWithCapability(capability));
+}
+
 /** Live company member user ids whose role grants MANAGE_BILLING (the wallet billing admins). */
 async function selectBillingUserIds(companyId: string): Promise<string[]> {
   return selectAdminUserIds('company', companyId, rolesWithCapability(CAPABILITIES.MANAGE_BILLING));
@@ -292,6 +367,207 @@ async function selectPartyJoinSettings(
     .limit(1);
   // Agencies have no `isPersonal` column — they are never personal.
   return row === undefined ? undefined : { ...row, isPersonal: false };
+}
+
+/** Live members of a party inner-joined to their live `users` row. */
+async function selectLiveMemberRows(
+  partyType: PartyType,
+  partyId: string
+): Promise<MemberBaseRow[]> {
+  if (partyType === 'company') {
+    return db
+      .select({
+        membershipId: companyMembers.id,
+        userId: companyMembers.userId,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        email: users.email,
+        avatarUrl: users.avatarUrl,
+        role: companyMembers.role,
+        joinMethod: companyMembers.joinMethod,
+        joinedAt: companyMembers.joinedAt,
+      })
+      .from(companyMembers)
+      .innerJoin(users, eq(users.id, companyMembers.userId))
+      .where(
+        and(
+          eq(companyMembers.companyId, partyId),
+          isNull(companyMembers.deletedAt),
+          isNull(users.deletedAt)
+        )
+      );
+  }
+  return db
+    .select({
+      membershipId: agencyMembers.id,
+      userId: agencyMembers.userId,
+      firstName: users.firstName,
+      lastName: users.lastName,
+      email: users.email,
+      avatarUrl: users.avatarUrl,
+      role: agencyMembers.role,
+      joinMethod: agencyMembers.joinMethod,
+      joinedAt: agencyMembers.joinedAt,
+    })
+    .from(agencyMembers)
+    .innerJoin(users, eq(users.id, agencyMembers.userId))
+    .where(
+      and(
+        eq(agencyMembers.agencyId, partyId),
+        isNull(agencyMembers.deletedAt),
+        isNull(users.deletedAt)
+      )
+    );
+}
+
+type ApprovalRow = NonNullable<PartyMemberForSettings['approval']> & { userId: string };
+
+/** Approved join requests for `userIds` in the party, newest resolution first, with approver names. */
+async function selectApprovals(
+  partyType: PartyType,
+  partyId: string,
+  userIds: string[]
+): Promise<ApprovalRow[]> {
+  if (userIds.length === 0) return [];
+  const approver = alias(users, 'approver');
+  const rows = await db
+    .select({
+      userId: partyJoinRequests.userId,
+      resolvedAt: partyJoinRequests.resolvedAt,
+      approverFirstName: approver.firstName,
+      approverLastName: approver.lastName,
+    })
+    .from(partyJoinRequests)
+    .leftJoin(
+      approver,
+      and(eq(approver.id, partyJoinRequests.resolvedByUserId), isNull(approver.deletedAt))
+    )
+    .where(
+      and(
+        eq(partyJoinRequests.partyType, partyType),
+        eq(partyJoinRequests.partyId, partyId),
+        eq(partyJoinRequests.status, 'approved'),
+        isNull(partyJoinRequests.deletedAt),
+        inArray(partyJoinRequests.userId, userIds)
+      )
+    )
+    .orderBy(desc(partyJoinRequests.resolvedAt));
+  const approvals: ApprovalRow[] = [];
+  for (const row of rows) {
+    if (row.resolvedAt === null) continue;
+    approvals.push({
+      userId: row.userId,
+      approvedAt: row.resolvedAt,
+      approverFirstName: row.approverFirstName,
+      approverLastName: row.approverLastName,
+    });
+  }
+  return approvals;
+}
+
+/** The latest approval that belongs to THIS membership, or null (see `APPROVAL_JOIN_SLACK_MS`). */
+function approvalForMember(
+  member: MemberBaseRow,
+  approvals: readonly ApprovalRow[]
+): PartyMemberForSettings['approval'] {
+  if (member.joinMethod !== 'domain_match') return null;
+  const earliest = member.joinedAt.getTime() - APPROVAL_JOIN_SLACK_MS;
+  const match = approvals.find(
+    (a) => a.userId === member.userId && a.approvedAt.getTime() >= earliest
+  );
+  if (match === undefined) return null;
+  return {
+    approvedAt: match.approvedAt,
+    approverFirstName: match.approverFirstName,
+    approverLastName: match.approverLastName,
+  };
+}
+
+type ExpertFacts = NonNullable<PartyMemberForSettings['expert']>;
+
+/** Prefer an approved profile, then the most-reviewed one. */
+function betterExpertFacts(a: ExpertFacts, b: ExpertFacts): ExpertFacts {
+  const aApproved = a.applicationStatus === 'approved';
+  if (aApproved !== (b.applicationStatus === 'approved')) return aApproved ? a : b;
+  return b.ratingCount > a.ratingCount ? b : a;
+}
+
+/** Expert-profile standing per user for an agency's members; one entry per user. */
+async function selectExpertFactsByUser(
+  agencyId: string,
+  userIds: string[]
+): Promise<Map<string, ExpertFacts>> {
+  const byUser = new Map<string, ExpertFacts>();
+  if (userIds.length === 0) return byUser;
+  const rows = await db
+    .select({
+      userId: expertProfiles.userId,
+      ratingAverage: expertProfiles.ratingAverage,
+      ratingCount: expertProfiles.ratingCount,
+      applicationStatus: expertProfiles.applicationStatus,
+    })
+    .from(expertProfiles)
+    .where(and(eq(expertProfiles.agencyId, agencyId), inArray(expertProfiles.userId, userIds)));
+  for (const row of rows) {
+    const facts: ExpertFacts = {
+      ratingAverage: row.ratingAverage,
+      ratingCount: row.ratingCount,
+      applicationStatus: row.applicationStatus,
+    };
+    const existing = byUser.get(row.userId);
+    byUser.set(row.userId, existing === undefined ? facts : betterExpertFacts(existing, facts));
+  }
+  return byUser;
+}
+
+/**
+ * Compare-and-set the LIVE membership role: only a row still holding `fromRole` is written, so a
+ * concurrent change makes this return `undefined` rather than clobber it. `toRole` is validated
+ * against the party's pgEnum — a bad value fails here, loudly, not as a `22P02` at the database.
+ */
+async function updateLiveRoleRow(
+  exec: DbExecutor,
+  input: ChangeRoleInput
+): Promise<string | undefined> {
+  const { partyType, partyId, userId, fromRole, toRole } = input;
+  if (partyType === 'company') {
+    const next = companyRoleEnum.enumValues.find((role) => role === toRole);
+    const from = companyRoleEnum.enumValues.find((role) => role === fromRole);
+    if (next === undefined || from === undefined) {
+      throw new Error(`changeRole: "${fromRole}" → "${toRole}" is not a company role change`);
+    }
+    const [row] = await exec
+      .update(companyMembers)
+      .set({ role: next })
+      .where(
+        and(
+          eq(companyMembers.companyId, partyId),
+          eq(companyMembers.userId, userId),
+          isNull(companyMembers.deletedAt),
+          eq(companyMembers.role, from)
+        )
+      )
+      .returning({ id: companyMembers.id });
+    return row?.id;
+  }
+  const next = agencyRoleEnum.enumValues.find((role) => role === toRole);
+  const from = agencyRoleEnum.enumValues.find((role) => role === fromRole);
+  if (next === undefined || from === undefined) {
+    throw new Error(`changeRole: "${fromRole}" → "${toRole}" is not an agency role change`);
+  }
+  const [row] = await exec
+    .update(agencyMembers)
+    .set({ role: next })
+    .where(
+      and(
+        eq(agencyMembers.agencyId, partyId),
+        eq(agencyMembers.userId, userId),
+        isNull(agencyMembers.deletedAt),
+        eq(agencyMembers.role, from)
+      )
+    )
+    .returning({ id: agencyMembers.id });
+  return row?.id;
 }
 
 // ── Public repository ─────────────────────────────────────────────────────
@@ -435,8 +711,90 @@ export const partyMembershipsRepository = {
    * the role→capability map the single place a role is interpreted.
    */
   listAdminUserIds: async (partyType: PartyType, partyId: string): Promise<string[]> => {
-    const adminRoles = rolesWithCapability(CAPABILITIES.MANAGE_MEMBERS);
-    return selectAdminUserIds(partyType, partyId, adminRoles);
+    return selectUserIdsWithCapability(partyType, partyId, CAPABILITIES.MANAGE_MEMBERS);
+  },
+
+  /**
+   * Live member user ids whose role grants `capability`. The role set is derived from
+   * `rolesWithCapability` (never a role literal), so the capability map stays the one place a
+   * role is interpreted. `MANAGE_ORG` ⇒ the owner(s) — the BAL-684 owner-FYI recipient.
+   */
+  listUserIdsWithCapability: async (
+    partyType: PartyType,
+    partyId: string,
+    capability: Capability
+  ): Promise<string[]> => {
+    return selectUserIdsWithCapability(partyType, partyId, capability);
+  },
+
+  /**
+   * BAL-684 — the Settings → Team list: every LIVE member (live `users` row too) with the
+   * facts the card shows. Three reads: members, the approvals that admitted `domain_match`
+   * members, and (agency only) their expert profiles. Order is unspecified — the caller sorts.
+   */
+  listForSettings: async (
+    partyType: PartyType,
+    partyId: string
+  ): Promise<PartyMemberForSettings[]> => {
+    const members = await selectLiveMemberRows(partyType, partyId);
+    const userIds = members.map((m) => m.userId);
+    const domainMatchIds = members
+      .filter((m) => m.joinMethod === 'domain_match')
+      .map((m) => m.userId);
+    const [approvals, expertFacts] = await Promise.all([
+      selectApprovals(partyType, partyId, domainMatchIds),
+      partyType === 'agency'
+        ? selectExpertFactsByUser(partyId, userIds)
+        : Promise.resolve(new Map<string, ExpertFacts>()),
+    ]);
+    return members.map((member) => ({
+      ...member,
+      approval: approvalForMember(member, approvals),
+      expert: expertFacts.get(member.userId) ?? null,
+    }));
+  },
+
+  /**
+   * BAL-684 — move a live member between roles in ONE transaction: compare-and-set the role,
+   * then audit `party_membership.role_changed`. Reuses `agenciesRepository.transferOwnership`'s
+   * transaction shape (which stays untouched and caller-less).
+   *
+   *   · the owner role on EITHER side → `refused_owner`, no write (the single-owner invariant
+   *     lives here AND in `evaluateRoleChange`; no write path in this PR can mint a second owner)
+   *   · a row still holding `fromRole` is updated → audit → `changed`
+   *   · no row updated → re-read the live role (same tx): already `toRole` → `unchanged`
+   *     (a repeat or double-click — no second audit row); anything else, including no
+   *     membership at all, → `stale`
+   */
+  changeRole: async (input: ChangeRoleInput, exec?: DbExecutor): Promise<ChangeRoleResult> => {
+    if (roleIsOwner(input.fromRole) || roleIsOwner(input.toRole)) {
+      return { outcome: 'refused_owner' };
+    }
+    const run = async (tx: DbExecutor): Promise<ChangeRoleResult> => {
+      const membershipId = await updateLiveRoleRow(tx, input);
+      if (membershipId === undefined) {
+        const live = await selectLiveRole(input.partyType, input.partyId, input.userId, tx);
+        return live === input.toRole ? { outcome: 'unchanged' } : { outcome: 'stale' };
+      }
+      const audit = await auditEventsRepository.record(
+        {
+          actorUserId: input.actorUserId,
+          action: 'party_membership.role_changed',
+          entityType: PARTY_MEMBERSHIP[input.partyType].entityType,
+          entityId: membershipId,
+          metadata: {
+            partyType: input.partyType,
+            partyId: input.partyId,
+            userId: input.userId,
+            fromRole: input.fromRole,
+            toRole: input.toRole,
+          },
+        },
+        tx
+      );
+      return { outcome: 'changed', membershipId, auditEventId: audit.id };
+    };
+    return exec ? run(exec) : db.transaction(run);
   },
 
   /**

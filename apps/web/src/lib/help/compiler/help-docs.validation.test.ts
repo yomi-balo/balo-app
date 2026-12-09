@@ -41,9 +41,11 @@ const EXPECTED_FILES = [
   'what-a-call-costs.md',
   'what-happens-after-you-apply.md',
   'writing-and-sending-a-proposal.md',
+  'your-agency-team.md',
   'your-cases.md',
   'your-live-status.md',
   'your-reviews.md',
+  'your-team-and-admins.md',
 ];
 
 /** Publishing is a reviewed decision: flipping a guide means adding it here too. */

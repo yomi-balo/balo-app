@@ -2006,5 +2006,27 @@ export interface PartyDomainChangedPayload {
 export type PartyDomainAddedPayload = PartyDomainChangedPayload; // correlationId = the new row id
 export type PartyDomainRemovedPayload = PartyDomainChangedPayload; // correlationId = the removed row id
 
+/**
+ * BAL-684 — a party owner/admin changed a member's role between admin and the base role.
+ * Recipient is the member whose role changed (`self`, driven by `userId`), plus the party
+ * owner as an FYI when a non-owner made someone an admin (`owner`, driven by `ownerUserId`).
+ *
+ * `correlationId` is the `audit_events` row id written by the same transaction (a uuid,
+ * COLON-FREE, unique per change), so a later change to the same member never collides.
+ * `partyName` is snapshotted so the copy is stable if the party is renamed.
+ * `ownerUserId` is set ONLY for `made_admin` when the actor does not themself hold the
+ * owner-only capability — an owner who makes an admin needs no FYI to themself.
+ */
+export interface PartyMemberRoleChangedPayload {
+  correlationId: string;
+  partyType: 'company' | 'agency';
+  partyId: string;
+  partyName: string;
+  userId: string;
+  actorUserId: string;
+  change: 'made_admin' | 'made_base';
+  ownerUserId?: string;
+}
+
 export * from './reminder-sequences';
 export * from './reminder-waits';

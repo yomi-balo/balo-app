@@ -1,0 +1,96 @@
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { TeamMemberView } from '@/lib/team-members/types';
+import { MemberRow } from './member-row';
+
+const MEMBER: TeamMemberView = {
+  userId: 'u-1',
+  name: 'Sam Okafor',
+  email: 'sam@lattice.com',
+  avatarUrl: null,
+  role: 'expert',
+  origin: { kind: 'joined', at: new Date('2026-07-03T00:00:00Z') },
+  expert: null,
+};
+
+function setup(over: Partial<React.ComponentProps<typeof MemberRow>> = {}) {
+  const onRoleChange = vi.fn();
+  render(
+    <MemberRow
+      party="agency"
+      member={MEMBER}
+      role="expert"
+      isViewer={false}
+      joined={{ lead: 'Joined', iso: '2026-07-03T00:00:00Z' }}
+      policy={{ mode: 'edit', choices: ['admin', 'expert'] }}
+      busy={false}
+      onRoleChange={onRoleChange}
+      {...over}
+    />
+  );
+  return { onRoleChange };
+}
+
+describe('MemberRow', () => {
+  it('shows the name, email, joined line and initials fallback', () => {
+    setup();
+    expect(screen.getByText('Sam Okafor')).toBeInTheDocument();
+    expect(screen.getByText('sam@lattice.com')).toBeInTheDocument();
+    expect(screen.getByText(/^Joined/)).toHaveTextContent('Joined 3 Jul');
+    expect(screen.getByText('3 Jul')).toHaveAttribute('datetime', '2026-07-03T00:00:00Z');
+    expect(screen.getByText('SO')).toBeInTheDocument();
+    expect(screen.queryByText('You')).not.toBeInTheDocument();
+  });
+
+  it('marks the viewer’s own row', () => {
+    setup({ isViewer: true });
+    expect(screen.getByText('You')).toBeInTheDocument();
+  });
+
+  it('reports a role pick with the member', async () => {
+    const user = userEvent.setup();
+    const { onRoleChange } = setup();
+    await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
+    await user.click(screen.getByRole('menuitemradio', { name: /Admin/ }));
+    expect(onRoleChange).toHaveBeenCalledWith(MEMBER, 'admin');
+  });
+
+  it.each([
+    ['rated', { kind: 'rated', rating: 4.26, reviewCount: 12 } as const, '4.3 (12)'],
+    ['new', { kind: 'new' } as const, 'New to Balo'],
+    ['applying', { kind: 'applying' } as const, 'Application in progress'],
+  ])('shows the %s expert stat for an agency', (_label, expert, text) => {
+    setup({ member: { ...MEMBER, expert } });
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('shows the review count in the stat title, singular for one', () => {
+    setup({ member: { ...MEMBER, expert: { kind: 'rated', rating: 5, reviewCount: 1 } } });
+    expect(screen.getByTitle('5.0 from 1 review')).toBeInTheDocument();
+  });
+
+  it('gives screen readers the review count beside the rating', () => {
+    setup({ member: { ...MEMBER, expert: { kind: 'rated', rating: 4.26, reviewCount: 12 } } });
+    expect(screen.getByText('4.3 from 12 reviews')).toHaveClass('sr-only');
+  });
+
+  it('shows no stat for an agency member without a profile, nor for a company', () => {
+    setup();
+    expect(screen.queryByText('New to Balo')).not.toBeInTheDocument();
+  });
+
+  it('never shows an expert stat on a company row', () => {
+    setup({
+      party: 'company',
+      member: { ...MEMBER, expert: { kind: 'new' } },
+    });
+    expect(screen.queryByText('New to Balo')).not.toBeInTheDocument();
+  });
+
+  it('renders plain role text for a read-only row', () => {
+    setup({ policy: { mode: 'read' } });
+    expect(screen.getByText('Expert')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});

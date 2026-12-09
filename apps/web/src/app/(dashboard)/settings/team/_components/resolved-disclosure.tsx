@@ -3,7 +3,7 @@
 import { useCallback, useId, useState } from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
 import type { ResolvedJoinRequestRow } from '@balo/db';
-import { formatShortDate } from '@/components/balo/domain-join/format';
+import { LocalDate } from '@/components/local-date';
 import { cn } from '@/lib/utils';
 
 const STATUS_VERB: Record<ResolvedJoinRequestRow['status'], string> = {
@@ -24,7 +24,7 @@ function ResolvedRow({ item }: Readonly<{ item: ResolvedJoinRequestRow }>): Reac
 
   const verb = STATUS_VERB[item.status];
   const by = resolverName.length > 0 ? `${verb} by ${resolverName}` : verb;
-  const when = item.resolvedAt === null ? '' : ` · ${formatShortDate(item.resolvedAt)}`;
+  const { resolvedAt } = item;
 
   return (
     <div className="flex items-center gap-3 py-2.5">
@@ -42,14 +42,22 @@ function ResolvedRow({ item }: Readonly<{ item: ResolvedJoinRequestRow }>): Reac
           {displayName}
           <span className="text-muted-foreground font-normal"> · {item.requester.email}</span>
         </div>
-        <div className="text-muted-foreground text-xs">{`${by}${when}`}</div>
+        <div className="text-muted-foreground text-xs">
+          {by}
+          {resolvedAt !== null && (
+            <>
+              {' · '}
+              <LocalDate iso={resolvedAt.toISOString()} />
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
 /**
- * The collapsed "Resolved (N)" disclosure (BAL-347 history). Collapsed by default;
+ * The collapsed "Resolved requests (N)" disclosure (BAL-347 history). Collapsed by default;
  * expands to the approved/declined/withdrawn rows with "…by {Name}" attribution.
  */
 export function ResolvedDisclosure({
@@ -68,13 +76,13 @@ export function ResolvedDisclosure({
         onClick={toggle}
         aria-expanded={open}
         aria-controls={panelId}
-        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-sm font-semibold"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none sm:min-h-8"
       >
         <ChevronDown
           className={cn('h-4 w-4 transition-transform', open ? 'rotate-0' : '-rotate-90')}
           aria-hidden="true"
         />
-        Resolved ({resolved.length})
+        Resolved requests ({resolved.length})
       </button>
       {/* Always rendered (toggled via `hidden`) so the `aria-controls` target node is
           always present in the DOM — a reference to an absent node is a dangling a11y

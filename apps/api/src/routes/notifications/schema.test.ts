@@ -2,6 +2,33 @@ import { describe, it, expect } from 'vitest';
 import { publishBodySchema } from './schema.js';
 import { EXPERT_CHECKLIST_ITEM_KEYS } from '@balo/shared/experts';
 
+describe('publishBodySchema — BAL-684 party member role change', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440000',
+    partyType: 'agency',
+    partyId: '550e8400-e29b-41d4-a716-446655440001',
+    partyName: 'CloudPeak',
+    userId: '550e8400-e29b-41d4-a716-446655440002',
+    actorUserId: '550e8400-e29b-41d4-a716-446655440003',
+    change: 'made_admin',
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'party.member_role_changed', payload: p }).success;
+
+  it('accepts both changes, with or without ownerUserId', () => {
+    expect(parse(payload)).toBe(true);
+    expect(parse({ ...payload, change: 'made_base' })).toBe(true);
+    expect(parse({ ...payload, ownerUserId: '550e8400-e29b-41d4-a716-446655440004' })).toBe(true);
+  });
+
+  it('rejects an unknown change, a non-uuid owner, an extra key and a missing actor', () => {
+    expect(parse({ ...payload, change: 'removed' })).toBe(false);
+    expect(parse({ ...payload, ownerUserId: 'owner' })).toBe(false);
+    expect(parse({ ...payload, role: 'admin' })).toBe(false);
+    expect(parse({ ...payload, actorUserId: undefined })).toBe(false);
+  });
+});
+
 describe('publishBodySchema — BAL-594 party domain events', () => {
   const payload = {
     correlationId: '550e8400-e29b-41d4-a716-446655440000',

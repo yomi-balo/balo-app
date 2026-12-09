@@ -82,6 +82,7 @@ import {
   PartyDomainRemovedEmail,
   partyDomainsPath,
 } from './party-domain-ownership.js';
+import { PartyMemberMadeAdminEmail, partyMemberRolePath } from './party-member-role.js';
 import { AgencyProvisionedEmail } from './agency-provisioned.js';
 import { OnboardingReminderEmail } from './onboarding-reminder.js';
 import { CalendarReconnectRequiredEmail } from './calendar-reconnect-required.js';
@@ -462,10 +463,7 @@ function partyActorName(data: Record<string, unknown>): string {
 }
 
 /** BAL-594 — the snapshotted party name and domain from the payload, with neutral fallbacks. */
-function partyDomainCopyInputs(
-  data: Record<string, unknown>,
-  event: 'added' | 'removed'
-): {
+function partyDomainCopyInputs(data: Record<string, unknown>): {
   partyName: string;
   domain: string;
   domainsUrl: string;
@@ -475,7 +473,7 @@ function partyDomainCopyInputs(
   return {
     partyName: sanitizeSubjectTitle(rawName) || 'your organization',
     domain: sanitizeSubjectTitle(rawDomain) || 'A domain',
-    domainsUrl: `${BASE_URL}${partyDomainsPath(data.partyType, event)}`,
+    domainsUrl: `${BASE_URL}${partyDomainsPath(data.partyType)}`,
   };
 }
 
@@ -1620,7 +1618,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
 
   // BAL-594 — Balo staff changed a party's domains; owners and admins are told, never the staffer.
   'party-domain-added': (data) => {
-    const { partyName, domain, domainsUrl } = partyDomainCopyInputs(data, 'added');
+    const { partyName, domain, domainsUrl } = partyDomainCopyInputs(data);
     return {
       component: React.createElement(PartyDomainAddedEmail, {
         firstName: (data.recipientName as string) ?? 'there',
@@ -1635,7 +1633,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
   },
 
   'party-domain-removed': (data) => {
-    const { partyName, domain, domainsUrl } = partyDomainCopyInputs(data, 'removed');
+    const { partyName, domain, domainsUrl } = partyDomainCopyInputs(data);
     return {
       component: React.createElement(PartyDomainRemovedEmail, {
         firstName: (data.recipientName as string) ?? 'there',
@@ -1645,6 +1643,25 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `${domain} is no longer linked to ${partyName}`,
+    };
+  },
+
+  // BAL-684 — a member was made an admin. `data.actorLabel` is the resolver-hydrated
+  // "Name @ Party"; the party name is the payload's snapshot.
+  'party-member-made-admin': (data) => {
+    const partyName =
+      sanitizeSubjectTitle(typeof data.partyName === 'string' ? data.partyName : '') ||
+      'your organization';
+    return {
+      component: React.createElement(PartyMemberMadeAdminEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        actorLabel: typeof data.actorLabel === 'string' ? data.actorLabel : 'A teammate',
+        partyName,
+        partyType: data.partyType,
+        teamUrl: `${BASE_URL}${partyMemberRolePath(data.partyType)}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: `You're now an admin of ${partyName}`,
     };
   },
 

@@ -8,6 +8,7 @@ import { calendarProviderLabel } from '../../../lib/apiroc/provider-labels.js';
 import { optionalText, pluralize } from './shared.js';
 import { passedStageClause } from './project-track-passed-stage.js';
 import { partyDomainAddedBody, partyDomainsPath } from './party-domain-ownership.js';
+import { baseRoleWithArticle, partyMemberRolePath } from './party-member-role.js';
 import { consultationClause } from './review-email-shared.js';
 import {
   buildTopUpFigure,
@@ -233,6 +234,26 @@ function partyDomainInputs(data: Record<string, unknown>): { partyName: string; 
   const partyName = typeof data.partyName === 'string' ? data.partyName.trim() : '';
   const domain = typeof data.domain === 'string' ? data.domain.trim() : '';
   return { partyName: partyName || 'your organization', domain: domain || 'A domain' };
+}
+
+/** BAL-684 — the "Name @ Party" actor label (resolver-hydrated), degrading to "A teammate". */
+function roleChangeActorLabel(data: Record<string, unknown>): string {
+  return typeof data.actorLabel === 'string' && data.actorLabel.length > 0
+    ? data.actorLabel
+    : 'A teammate';
+}
+
+/** BAL-684 — the bare actor name (resolver-hydrated), degrading to "A teammate". */
+function roleChangeActorName(data: Record<string, unknown>): string {
+  return typeof data.actorName === 'string' && data.actorName.length > 0
+    ? data.actorName
+    : 'A teammate';
+}
+
+/** BAL-684 — the snapshotted party name from the payload. */
+function roleChangePartyName(data: Record<string, unknown>): string {
+  const name = typeof data.partyName === 'string' ? data.partyName.trim() : '';
+  return name || 'your organization';
 }
 
 /** BAL-345 — human noun for the party type carried in `data.partyType`. */
@@ -895,7 +916,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: 'Domain added',
       body: partyDomainAddedBody(data.partyType, partyName, domain),
-      actionUrl: partyDomainsPath(data.partyType, 'added'),
+      actionUrl: partyDomainsPath(data.partyType),
     };
   },
 
@@ -904,9 +925,29 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: 'Domain removed',
       body: `${domain} is no longer linked to ${partyName}. New signups with a ${domain} email won't join ${partyName}.`,
-      actionUrl: partyDomainsPath(data.partyType, 'removed'),
+      actionUrl: partyDomainsPath(data.partyType),
     };
   },
+
+  // BAL-684 — member role changes. `data.actorLabel` ("Name @ Party") and `data.actorName`
+  // (bare) are resolver-hydrated; `data.user` is the member whose role changed.
+  'party-member-made-admin': (data) => ({
+    title: "You're now an admin",
+    body: `${roleChangeActorLabel(data)} made you an admin of ${roleChangePartyName(data)}`,
+    actionUrl: partyMemberRolePath(data.partyType),
+  }),
+
+  'party-member-made-base': (data) => ({
+    title: 'Your access changed',
+    body: `${roleChangeActorLabel(data)} made you ${baseRoleWithArticle(data.partyType)} of ${roleChangePartyName(data)}`,
+    actionUrl: partyMemberRolePath(data.partyType),
+  }),
+
+  'party-member-made-admin-owner': (data) => ({
+    title: 'New admin on your team',
+    body: `${roleChangeActorName(data)} made ${partyMemberName(data)} an admin of ${roleChangePartyName(data)}`,
+    actionUrl: partyMemberRolePath(data.partyType),
+  }),
 
   // BAL-348 agency provisioned — owner in-app milestone. `data.agency` is the
   // resolver-hydrated summary (name only). Deep-links to team/members settings.

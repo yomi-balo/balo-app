@@ -1,5 +1,5 @@
 import { getChecklistStatus } from '@/lib/actions/expert-checklist';
-import { SettingsTabs, type AgencyDomainsTabData } from './_components/settings-tabs';
+import { SettingsTabs, type AgencyTeamTabData } from './_components/settings-tabs';
 import { SetupBanner } from './_components/setup-banner';
 import { CHECKLIST_ITEMS } from '@/lib/constants/expert-checklist';
 import { log } from '@/lib/logging';
@@ -13,7 +13,7 @@ import {
   type ProfileSettingsData,
   type CertificationsByCategory,
 } from '@balo/db';
-import { resolveAgencyDomainsTab } from './_lib/resolve-agency-domains-tab';
+import { resolveAgencyTeamTab } from './_lib/resolve-agency-team-tab';
 import type { PayoutDetailsSummary } from './_components/payouts-tab';
 
 const VALID_TABS = new Set<string>([
@@ -24,7 +24,7 @@ const VALID_TABS = new Set<string>([
   'rate',
   'schedule',
   'payouts',
-  'domains',
+  'team',
 ]);
 const VALID_SETUP_KEYS = new Set<string>(CHECKLIST_ITEMS.map((item) => item.key));
 
@@ -36,8 +36,8 @@ interface ExpertSettingsData {
   certCategories: CertificationsByCategory[] | null;
   phone: string | null;
   phoneVerifiedAt: string | null;
-  showDomainsTab: boolean;
-  agencyDomains: AgencyDomainsTabData | null;
+  showTeamTab: boolean;
+  agencyTeam: AgencyTeamTabData | null;
 }
 
 const EMPTY_SETTINGS_DATA: ExpertSettingsData = {
@@ -48,13 +48,13 @@ const EMPTY_SETTINGS_DATA: ExpertSettingsData = {
   certCategories: null,
   phone: null,
   phoneVerifiedAt: null,
-  showDomainsTab: false,
-  agencyDomains: null,
+  showTeamTab: false,
+  agencyTeam: null,
 };
 
 /**
  * Load everything the settings tabs need (payouts, profile + reference data, phone,
- * and the BAL-347 agency Domains tab). Extracted from the page so the component stays
+ * and the BAL-684 agency Team tab). Extracted from the page so the component stays
  * flat; returns defaults for a session without an expert profile.
  */
 async function loadExpertSettingsData(): Promise<ExpertSettingsData> {
@@ -75,7 +75,7 @@ async function loadExpertSettingsData(): Promise<ExpertSettingsData> {
     usersRepository.findById(user.id),
   ]);
 
-  const agencyResult = await resolveAgencyDomainsTab(user, profile?.agencyId ?? null);
+  const agencyResult = await resolveAgencyTeamTab(user, profile?.agencyId ?? null);
 
   return {
     initialPayoutDetails: payoutDetails
@@ -101,8 +101,8 @@ async function loadExpertSettingsData(): Promise<ExpertSettingsData> {
     certCategories: certs,
     phone: userData?.phone ?? null,
     phoneVerifiedAt: userData?.phoneVerifiedAt?.toISOString() ?? null,
-    showDomainsTab: agencyResult.showDomainsTab,
-    agencyDomains: agencyResult.agencyDomains,
+    showTeamTab: agencyResult.showTeamTab,
+    agencyTeam: agencyResult.agencyTeam,
   };
 }
 
@@ -114,7 +114,9 @@ export default async function ExpertSettingsPage({
   searchParams,
 }: Readonly<ExpertSettingsPageProps>): Promise<React.JSX.Element> {
   const params = await searchParams;
-  const activeTab = params.tab && VALID_TABS.has(params.tab) ? params.tab : 'profile';
+  // `?tab=domains` is the pre-BAL-684 deep link: Domains now lives inside the Team tab.
+  const requestedTab = params.tab === 'domains' ? 'team' : params.tab;
+  const activeTab = requestedTab && VALID_TABS.has(requestedTab) ? requestedTab : 'profile';
   const setupStep = params.setup && VALID_SETUP_KEYS.has(params.setup) ? params.setup : null;
 
   let checklistStatus = null;
@@ -137,8 +139,8 @@ export default async function ExpertSettingsPage({
     });
   }
 
-  // A hidden Domains tab can't be forced via the URL — coerce it back to profile.
-  const resolvedTab = activeTab === 'domains' && !data.showDomainsTab ? 'profile' : activeTab;
+  // A hidden Team tab can't be forced via the URL — coerce it back to profile.
+  const resolvedTab = activeTab === 'team' && !data.showTeamTab ? 'profile' : activeTab;
 
   const hasReferenceData = data.languages.length > 0 || data.industries.length > 0;
 
@@ -161,8 +163,8 @@ export default async function ExpertSettingsPage({
         certCategories={data.certCategories}
         initialPhone={data.phone}
         phoneVerifiedAt={data.phoneVerifiedAt}
-        showDomainsTab={data.showDomainsTab}
-        agencyDomains={data.agencyDomains}
+        showTeamTab={data.showTeamTab}
+        agencyTeam={data.agencyTeam}
       />
     </div>
   );

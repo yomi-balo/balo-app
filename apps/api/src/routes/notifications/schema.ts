@@ -670,6 +670,20 @@ const partyDomainChangedPayload = z.strictObject({
   domain: z.string().min(1).max(253),
 });
 
+// BAL-684 member role change. `correlationId` = the audit_events row id written in the same
+// transaction. `userId` is the member whose role changed (`self` + data.user hydration).
+// `ownerUserId` is set only when a non-owner made someone an admin (owner FYI).
+const partyMemberRoleChangedPayload = z.strictObject({
+  correlationId: z.uuid(),
+  partyType: z.enum(['company', 'agency']),
+  partyId: z.uuid(),
+  partyName: z.string().min(1).max(200),
+  userId: z.uuid(),
+  actorUserId: z.uuid(),
+  change: z.enum(['made_admin', 'made_base']),
+  ownerUserId: z.uuid().optional(),
+});
+
 // BAL-348 agency provisioned (corporate expert → new agency owner). `correlationId`
 // = agencyId (stable → jobId dedup); `ownerUserId` is the new owner (subject +
 // recipient). All three are uuids. Mirrors apps/web/src/lib/notifications/types.ts.
@@ -1214,6 +1228,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('party.domain_removed'),
     payload: partyDomainChangedPayload,
+  }),
+  z.object({
+    event: z.literal('party.member_role_changed'),
+    payload: partyMemberRoleChangedPayload,
   }),
   z.object({
     event: z.literal('agency.provisioned'),

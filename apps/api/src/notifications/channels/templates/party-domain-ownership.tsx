@@ -6,12 +6,11 @@ import { PartyJoinEmail } from './party-domain-join.js';
  */
 
 /**
- * Where a party's domains are listed, per party type. A removal links the agency to the bare
- * settings page, since the Domains tab disappears once the last domain is gone.
+ * Where a party's team and domains are shown, per party type. An agency's domains live on the
+ * Team tab; a settings page whose Team tab is hidden falls back to Profile on its own.
  */
-export function partyDomainsPath(partyType: unknown, event: 'added' | 'removed'): string {
-  if (partyType !== 'agency') return '/settings/team';
-  return event === 'removed' ? '/expert/settings' : '/expert/settings?tab=domains';
+export function partyDomainsPath(partyType: unknown): string {
+  return partyType === 'agency' ? '/expert/settings?tab=team' : '/settings/team';
 }
 
 /**

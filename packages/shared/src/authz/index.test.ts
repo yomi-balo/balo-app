@@ -116,12 +116,44 @@ describe('roleHasCapability — the base member bundle', () => {
   });
 });
 
+describe('roleHasCapability — MANAGE_ORG (owner-only governance, ADR-1029 (BAL-684 edit))', () => {
+  it('grants MANAGE_ORG to owner only', () => {
+    expect(roleHasCapability('owner', CAPABILITIES.MANAGE_ORG)).toBe(true);
+    for (const role of ['admin', 'member', 'expert']) {
+      expect(roleHasCapability(role, CAPABILITIES.MANAGE_ORG)).toBe(false);
+    }
+  });
+
+  it('keeps the owner a superset of the admin bundle', () => {
+    for (const capability of ROLE_CAPABILITIES['admin'] ?? []) {
+      expect(roleHasCapability('owner', capability)).toBe(true);
+    }
+  });
+
+  it('rolesWithCapability(MANAGE_ORG) is exactly [owner]', () => {
+    expect(rolesWithCapability(CAPABILITIES.MANAGE_ORG)).toEqual(['owner']);
+  });
+
+  it('is NOT representable — governance stays with the customer', () => {
+    expect(isRepresentableCapability(CAPABILITIES.MANAGE_ORG)).toBe(false);
+    expect(isRepresentableCapability('manage_org')).toBe(false);
+  });
+});
+
 describe('roleHasCapability — unknown role', () => {
   it('grants nothing to an unknown role (fail closed)', () => {
     for (const cap of Object.values(CAPABILITIES)) {
       expect(roleHasCapability('super_admin', cap)).toBe(false);
       expect(roleHasCapability('', cap)).toBe(false);
       expect(roleHasCapability('nonsense', cap)).toBe(false);
+    }
+  });
+
+  it('grants nothing — and does not throw — for Object.prototype keys', () => {
+    for (const key of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      for (const cap of Object.values(CAPABILITIES)) {
+        expect(roleHasCapability(key, cap)).toBe(false);
+      }
     }
   });
 

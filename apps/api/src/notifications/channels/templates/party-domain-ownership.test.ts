@@ -17,11 +17,9 @@ const data = {
 };
 
 describe('partyDomainsPath', () => {
-  it('maps company to team settings and agency to the domains tab (bare settings on removal)', () => {
-    expect(partyDomainsPath('company', 'added')).toBe('/settings/team');
-    expect(partyDomainsPath('company', 'removed')).toBe('/settings/team');
-    expect(partyDomainsPath('agency', 'added')).toBe('/expert/settings?tab=domains');
-    expect(partyDomainsPath('agency', 'removed')).toBe('/expert/settings');
+  it('maps company to team settings and agency to the Team tab', () => {
+    expect(partyDomainsPath('company')).toBe('/settings/team');
+    expect(partyDomainsPath('agency')).toBe('/expert/settings?tab=team');
   });
 });
 
@@ -86,18 +84,18 @@ describe('getEmailTemplate — party domain events', () => {
     expect(subject).not.toMatch(/[\r\n]/);
   });
 
-  it('company CTA links to team settings, agency CTA to the domains tab or bare settings on removal', async () => {
+  it('company CTA links to team settings, agency CTA to the Team tab', async () => {
     const company = await render(getEmailTemplate('party-domain-added', data).component);
     expect(company).toContain('/settings/team');
     const agency = await render(
       getEmailTemplate('party-domain-removed', { ...data, partyType: 'agency' }).component
     );
-    expect(agency).toContain('/expert/settings"');
+    expect(agency).toContain('/expert/settings?tab=team');
     expect(agency).not.toContain('tab=domains');
     const agencyAdded = await render(
       getEmailTemplate('party-domain-added', { ...data, partyType: 'agency' }).component
     );
-    expect(agencyAdded).toContain('/expert/settings?tab=domains');
+    expect(agencyAdded).toContain('/expert/settings?tab=team');
   });
 
   it('falls back to neutral copy when the snapshot is missing', () => {
@@ -126,13 +124,13 @@ describe('getInAppTemplate — party domain events', () => {
     expect(getInAppTemplate('party-domain-removed', { ...data, partyType: 'agency' })).toEqual({
       title: 'Domain removed',
       body: "northwind.co.nz is no longer linked to Northwind Industrial. New signups with a northwind.co.nz email won't join Northwind Industrial.",
-      actionUrl: '/expert/settings',
+      actionUrl: '/expert/settings?tab=team',
     });
   });
 
-  it('added, agency deep link keeps the domains tab', () => {
+  it('added, agency deep link opens the Team tab', () => {
     expect(getInAppTemplate('party-domain-added', { ...data, partyType: 'agency' }).actionUrl).toBe(
-      '/expert/settings?tab=domains'
+      '/expert/settings?tab=team'
     );
   });
 

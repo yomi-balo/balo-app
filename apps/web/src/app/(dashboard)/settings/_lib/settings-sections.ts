@@ -15,8 +15,11 @@ export interface SettingsSectionMeta {
   readonly label: string;
   readonly href: string;
   readonly icon: LucideIcon;
-  /** True only for `team` — the one section whose tab is capability-gated. */
-  readonly requiresManageMembers: boolean;
+  /**
+   * True only for `team` — the one section whose tab is gated (on company membership with a
+   * shared organization, never on a manager capability since BAL-684).
+   */
+  readonly requiresTeamAccess: boolean;
 }
 
 /** Design-reference order (`balo-nav-explorer.jsx:192`). The tab bar renders this verbatim. */
@@ -26,28 +29,28 @@ export const SETTINGS_SECTION_ORDER: readonly SettingsSectionMeta[] = [
     label: 'Company',
     href: '/settings/company',
     icon: Building2,
-    requiresManageMembers: false,
+    requiresTeamAccess: false,
   },
   {
     key: 'team',
     label: 'Team',
     href: '/settings/team',
     icon: Users,
-    requiresManageMembers: true,
+    requiresTeamAccess: true,
   },
   {
     key: 'billing',
     label: 'Credits & billing',
     href: '/settings/billing',
     icon: Wallet,
-    requiresManageMembers: false,
+    requiresTeamAccess: false,
   },
   {
     key: 'notifications',
     label: 'Notifications',
     href: '/settings/notifications',
     icon: Bell,
-    requiresManageMembers: false,
+    requiresTeamAccess: false,
   },
 ];
 

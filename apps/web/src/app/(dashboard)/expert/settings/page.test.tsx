@@ -32,9 +32,9 @@ vi.mock('@balo/db', () => ({
   usersRepository: { findById: (...a: unknown[]) => mockFindUser(...a) },
 }));
 
-const mockResolveAgencyDomainsTab = vi.fn();
-vi.mock('./_lib/resolve-agency-domains-tab', () => ({
-  resolveAgencyDomainsTab: (...a: unknown[]) => mockResolveAgencyDomainsTab(...a),
+const mockResolveAgencyTeamTab = vi.fn();
+vi.mock('./_lib/resolve-agency-team-tab', () => ({
+  resolveAgencyTeamTab: (...a: unknown[]) => mockResolveAgencyTeamTab(...a),
 }));
 
 // The chrome's two children, stubbed to expose exactly what the page hands them.
@@ -99,7 +99,7 @@ beforeEach(() => {
   mockGetIndustries.mockResolvedValue([{ id: 'i1', name: 'Retail', extra: 'dropped' }]);
   mockGetCerts.mockResolvedValue([]);
   mockFindUser.mockResolvedValue({ phone: '+61400000000', phoneVerifiedAt: null });
-  mockResolveAgencyDomainsTab.mockResolvedValue({ showDomainsTab: false, agencyDomains: null });
+  mockResolveAgencyTeamTab.mockResolvedValue({ showTeamTab: false, agencyTeam: null });
 });
 
 describe('ExpertSettingsPage — chrome', () => {
@@ -144,36 +144,36 @@ describe('ExpertSettingsPage — tab + setup params', () => {
     expect(lastProps(tabsProps).defaultTab).toBe(expected);
   });
 
-  it('coerces Domains back to Profile when the Domains tab is hidden', async () => {
-    await renderPage({ tab: 'domains' });
+  it.each(['team', 'domains'])(
+    'coerces ?tab=%s back to Profile when the Team tab is hidden',
+    async (tab) => {
+      await renderPage({ tab });
+      expect(lastProps(bannerProps).activeTab).toBe('profile');
+      expect(lastProps(tabsProps)).toMatchObject({ defaultTab: 'profile', showTeamTab: false });
+    }
+  );
+
+  it('coerces ?tab=team back to Profile for a solo agency with no domain', async () => {
+    mockFindProfile.mockResolvedValue({ agencyId: 'a1' });
+    mockResolveAgencyTeamTab.mockResolvedValue({ showTeamTab: false, agencyTeam: null });
+    await renderPage({ tab: 'team' });
+
     expect(lastProps(bannerProps).activeTab).toBe('profile');
-    expect(lastProps(tabsProps)).toMatchObject({ defaultTab: 'profile', showDomainsTab: false });
+    expect(lastProps(tabsProps)).toMatchObject({ defaultTab: 'profile', showTeamTab: false });
   });
 
-  it('coerces Domains back to Profile for an agency admin whose agency has no domains', async () => {
+  it.each(['team', 'domains'])('renders the Team tab for ?tab=%s when it is shown', async (tab) => {
+    const agencyTeam = { partyName: 'Lattice', domains: [] };
     mockFindProfile.mockResolvedValue({ agencyId: 'a1' });
-    mockResolveAgencyDomainsTab.mockResolvedValue({
-      showDomainsTab: false,
-      agencyDomains: { partyName: 'Lattice', domains: [] },
-    });
-    await renderPage({ tab: 'domains' });
+    mockResolveAgencyTeamTab.mockResolvedValue({ showTeamTab: true, agencyTeam });
+    await renderPage({ tab });
 
-    expect(lastProps(bannerProps).activeTab).toBe('profile');
-    expect(lastProps(tabsProps)).toMatchObject({ defaultTab: 'profile', showDomainsTab: false });
-  });
-
-  it('keeps Domains when the Domains tab is shown', async () => {
-    const agencyDomains = { partyName: 'Lattice', domains: [] };
-    mockFindProfile.mockResolvedValue({ agencyId: 'a1' });
-    mockResolveAgencyDomainsTab.mockResolvedValue({ showDomainsTab: true, agencyDomains });
-    await renderPage({ tab: 'domains' });
-
-    expect(mockResolveAgencyDomainsTab).toHaveBeenCalledWith(EXPERT_USER, 'a1');
-    expect(lastProps(bannerProps).activeTab).toBe('domains');
+    expect(mockResolveAgencyTeamTab).toHaveBeenCalledWith(EXPERT_USER, 'a1');
+    expect(lastProps(bannerProps).activeTab).toBe('team');
     expect(lastProps(tabsProps)).toMatchObject({
-      defaultTab: 'domains',
-      showDomainsTab: true,
-      agencyDomains,
+      defaultTab: 'team',
+      showTeamTab: true,
+      agencyTeam,
     });
   });
 
@@ -242,7 +242,7 @@ describe('ExpertSettingsPage — settings data', () => {
       profileData: null,
       referenceData: null,
       initialPhone: null,
-      showDomainsTab: false,
+      showTeamTab: false,
     });
   });
 

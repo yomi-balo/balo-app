@@ -30,6 +30,7 @@ import react from 'eslint-plugin-react';
  *   unicorn/no-typeof-undefined          — S7741, compare with `undefined` directly (not `typeof`)
  *   unicorn/catch-error-name             — S7718, name the catch parameter `error` (or `…Error`)
  *   unicorn/prefer-set-has               — S7776, a membership-only array should be a `Set`
+ *   sonarjs/no-try-promise               — S4822, a promise created in a `try` but not awaited there
  *   no-await-in-loop                     — "Unexpected `await` inside a loop" (ESLint core)
  *   @typescript-eslint/prefer-optional-chain — S6582, "Prefer using an optional chain expression"
  *   @typescript-eslint/no-floating-promises  — S4822-family "Promises must be awaited…"; a single
@@ -80,6 +81,7 @@ export default [
       'unicorn/no-typeof-undefined': 'error',
       'unicorn/catch-error-name': 'error',
       'unicorn/prefer-set-has': 'error',
+      'sonarjs/no-try-promise': 'error',
       'no-await-in-loop': 'error',
     },
   },

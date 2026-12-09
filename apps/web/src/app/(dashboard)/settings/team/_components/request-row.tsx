@@ -5,7 +5,7 @@ import { AlertTriangle, Check, Clock, X } from 'lucide-react';
 import type { PendingJoinRequestRow } from '@balo/db';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { formatShortDate } from '@/components/balo/domain-join/format';
+import { LocalDate } from '@/components/local-date';
 import { cn } from '@/lib/utils';
 
 interface RequestRowProps {
@@ -62,7 +62,7 @@ export function RequestRow({
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1">
               <Clock className="h-3 w-3" aria-hidden="true" />
-              Requested {formatShortDate(request.createdAt)}
+              Requested <LocalDate iso={request.createdAt.toISOString()} />
             </span>
           </div>
         </div>

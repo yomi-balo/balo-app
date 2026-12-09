@@ -979,6 +979,61 @@ describe('resolveContext', () => {
     });
   });
 
+  describe('party.member_role_changed hydration (BAL-684)', () => {
+    const payload = {
+      correlationId: 'audit-1',
+      partyType: 'company',
+      partyId: 'party-1',
+      partyName: 'Northwind Industrial',
+      userId: 'target-1',
+      actorUserId: 'actor-1',
+      change: 'made_admin',
+    };
+
+    it('hydrates the target as data.user and names the actor, label carrying the party', async () => {
+      mockFindById.mockImplementation(async (id: string) =>
+        id === 'actor-1'
+          ? { id, firstName: 'Dana', lastName: 'Okoro' }
+          : { id, firstName: 'Sam', lastName: 'Lee' }
+      );
+
+      const context = await resolveContext('party.member_role_changed', payload);
+
+      expect(context.data.user).toEqual({ id: 'target-1', firstName: 'Sam', lastName: 'Lee' });
+      expect(context.data.actorName).toBe('Dana Okoro');
+      expect(context.data.actorLabel).toBe('Dana Okoro @ Northwind Industrial');
+    });
+
+    it('falls back to "A teammate" with no org clause for a nameless actor', async () => {
+      mockFindById.mockResolvedValue({ id: 'x', firstName: null, lastName: null });
+
+      const context = await resolveContext('party.member_role_changed', payload);
+
+      expect(context.data.actorName).toBe('A teammate');
+      expect(context.data.actorLabel).toBe('A teammate');
+    });
+
+    it('does not fan out to party admins', async () => {
+      mockFindById.mockResolvedValue({ id: 'x', firstName: 'A' });
+
+      const context = await resolveContext('party.member_role_changed', payload);
+
+      expect(mockListAdminUserIds).not.toHaveBeenCalled();
+      expect(context.data.partyAdminUserIds).toBeUndefined();
+    });
+
+    it('skips the actor lookup when the payload names no actor', async () => {
+      mockFindById.mockResolvedValue({ id: 'x', firstName: 'A' });
+
+      const context = await resolveContext('party.member_role_changed', {
+        ...payload,
+        actorUserId: undefined,
+      });
+
+      expect(context.data.actorLabel).toBeUndefined();
+    });
+  });
+
   describe('booking.funding_blocked hydration (BAL-478, fix round 2 B2)', () => {
     it('hydrates data.billingUserIds from companyId (the BILLING_FANOUT_EVENTS entry) — the silent-failure guard', async () => {
       // ⚠ The ONLY thing standing between this event and a silently unaddressed email is its

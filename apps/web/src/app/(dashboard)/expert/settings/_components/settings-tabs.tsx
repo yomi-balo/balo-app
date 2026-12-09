@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, Calendar, CreditCard, DollarSign, Globe, User } from 'lucide-react';
+import { AlertCircle, Calendar, CreditCard, DollarSign, User, Users } from 'lucide-react';
 import { RateTab } from './rate-tab';
 import { PayoutsTab, type PayoutDetailsSummary } from './payouts-tab';
 import { ProfileTab } from './profile-tab';
@@ -10,8 +10,9 @@ import { ExpertiseTab } from './expertise-tab';
 import { WorkHistoryTab } from './work-history-tab';
 import { CertificationsTab } from './certifications-tab';
 import { ScheduleTab } from './schedule-tab';
-import { AgencyDomainsTab } from './agency-domains-tab';
+import { AgencyTeamTab } from './agency-team-tab';
 import { cn } from '@/lib/utils';
+import type { TeamMembersDto } from '@/lib/team-members/types';
 import type {
   ProfileSettingsData,
   ApplicationCertWithRelations,
@@ -27,14 +28,18 @@ const MAIN_TABS = [
   { key: 'payouts', label: 'Payouts', icon: CreditCard },
 ] as const;
 
-// BAL-347: the agency Domains tab is appended only for agency owners/admins whose agency has
-// at least one domain (or whose domains failed to load, so the tab's error state can show).
-const DOMAINS_TAB = { key: 'domains', label: 'Domains', icon: Globe } as const;
+// BAL-684: the agency Team tab (replacing the BAL-347 Domains tab) is appended for any live agency
+// member whose agency has a second member or a domain. The tab needs that positive evidence: a
+// failed read hides it rather than risk showing a solo expert an agency tab (ADR-1034).
+const TEAM_TAB = { key: 'team', label: 'Team', icon: Users } as const;
 
-/** Agency-domains payload threaded through only when the Domains tab is shown. */
-export interface AgencyDomainsTabData {
-  partyName: string;
-  domains: PartyDomainForSettings[] | null;
+/**
+ * Agency Team payload threaded through only when the Team tab is shown. `domains` is `undefined`
+ * for a viewer who cannot manage the agency (the Domains card is withheld), `null` on a failed
+ * read.
+ */
+export interface AgencyTeamTabData extends TeamMembersDto {
+  domains: PartyDomainForSettings[] | null | undefined;
 }
 
 // ── Sub tabs (underline strip, under the Profile main tab) ──────
@@ -100,9 +105,9 @@ interface SettingsTabsProps {
   certCategories: CertificationsByCategory[] | null;
   initialPhone: string | null;
   phoneVerifiedAt: string | null;
-  /** True only when the Domains tab should appear (agency owner/admin with domains, or a load error). */
-  showDomainsTab: boolean;
-  agencyDomains: AgencyDomainsTabData | null;
+  /** True only when the Team tab should appear (an agency with a second member or a domain; never on a failed read alone). */
+  showTeamTab: boolean;
+  agencyTeam: AgencyTeamTabData | null;
 }
 
 export function SettingsTabs({
@@ -115,17 +120,19 @@ export function SettingsTabs({
   certCategories,
   initialPhone,
   phoneVerifiedAt,
-  showDomainsTab,
-  agencyDomains,
+  showTeamTab,
+  agencyTeam,
 }: Readonly<SettingsTabsProps>): React.JSX.Element {
-  const [tab, setTab] = useState(defaultTab);
+  const [requestedTab, setRequestedTab] = useState(defaultTab);
+  // A hidden Team tab can't be reached by a stale `?tab=team` — it lands on Profile.
+  const tab = requestedTab === 'team' && !showTeamTab ? 'profile' : requestedTab;
   const router = useRouter();
   const idBase = useId();
-  const mainTabs = showDomainsTab ? [...MAIN_TABS, DOMAINS_TAB] : MAIN_TABS;
+  const mainTabs = showTeamTab ? [...MAIN_TABS, TEAM_TAB] : MAIN_TABS;
 
   // Sync tab state when URL changes externally (browser back/forward, checklist click)
   useEffect(() => {
-    setTab(defaultTab);
+    setRequestedTab(defaultTab);
   }, [defaultTab]);
 
   const mainTab = getMainTab(tab);
@@ -137,7 +144,7 @@ export function SettingsTabs({
   const panelId = `${idBase}-panel`;
 
   const handleTabChange = (key: string): void => {
-    setTab(key);
+    setRequestedTab(key);
     const params = new URLSearchParams();
     params.set('tab', key);
     if (setupStep) params.set('setup', setupStep);
@@ -238,7 +245,7 @@ export function SettingsTabs({
           phoneVerifiedAt={phoneVerifiedAt}
           initialRateCents={initialRateCents}
           initialPayoutDetails={initialPayoutDetails}
-          agencyDomains={agencyDomains}
+          agencyTeam={agencyTeam}
         />
       </div>
     </div>
@@ -261,7 +268,7 @@ interface TabPanelContentProps {
   phoneVerifiedAt: string | null;
   initialRateCents: number | null;
   initialPayoutDetails: PayoutDetailsSummary | null;
-  agencyDomains: AgencyDomainsTabData | null;
+  agencyTeam: AgencyTeamTabData | null;
 }
 
 /** Profile main-tab sub-content (profile / expertise / work-history / certifications). */
@@ -326,13 +333,13 @@ function ProfileSubTabContent({
 
 /** Resolves the active tab to its content — flat early returns (no nested ternaries). */
 function TabPanelContent(props: Readonly<TabPanelContentProps>): React.JSX.Element | null {
-  const { tab, agencyDomains, initialRateCents, initialPayoutDetails } = props;
+  const { tab, agencyTeam, initialRateCents, initialPayoutDetails } = props;
 
-  if (tab === 'domains') {
-    if (!agencyDomains) return null;
+  if (tab === 'team') {
+    if (!agencyTeam) return null;
     return (
       <div className={WIDE_PANEL_CLASSES}>
-        <AgencyDomainsTab partyName={agencyDomains.partyName} domains={agencyDomains.domains} />
+        <AgencyTeamTab team={agencyTeam} />
       </div>
     );
   }

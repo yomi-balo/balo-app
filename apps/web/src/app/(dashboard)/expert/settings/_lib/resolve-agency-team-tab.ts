@@ -1,0 +1,126 @@
+import 'server-only';
+
+import { agenciesRepository, partyDomainsRepository, type PartyDomainForSettings } from '@balo/db';
+import { hasCapability, CAPABILITIES } from '@/lib/authz';
+import { log } from '@/lib/logging';
+import { loadTeamMembers, resolveTeamViewer } from '@/lib/team-members/load-team-members';
+import type { TeamViewer } from '@/lib/team-members/types';
+import type { AgencyTeamTabData } from '../_components/settings-tabs';
+
+export interface AgencyTeamTabResult {
+  showTeamTab: boolean;
+  agencyTeam: AgencyTeamTabData | null;
+}
+
+const HIDDEN: AgencyTeamTabResult = { showTeamTab: false, agencyTeam: null };
+const AGENCY_NAME_FALLBACK = 'Your agency';
+/** A solo agency with a live domain still gets the tab (the Domains card lives there). */
+const MIN_MEMBERS_FOR_TEAM_TAB = 2;
+
+function describeFailure(reason: unknown): { error: string; stack: string | undefined } {
+  return {
+    error: reason instanceof Error ? reason.message : String(reason),
+    stack: reason instanceof Error ? reason.stack : undefined,
+  };
+}
+
+function settledOr<T>(
+  result: PromiseSettledResult<T>,
+  fallback: T,
+  message: string,
+  ctx: object
+): T {
+  if (result.status === 'fulfilled') return result.value;
+  log.error(message, { ...ctx, ...describeFailure(result.reason) });
+  return fallback;
+}
+
+/** The viewer's capabilities; a failed read degrades to "can do nothing" (read-only). */
+async function resolveViewer(user: { id: string }, agencyId: string): Promise<TeamViewer> {
+  try {
+    return await resolveTeamViewer(user, { agencyId });
+  } catch (error) {
+    log.error('Failed to resolve the Team tab viewer', { agencyId, ...describeFailure(error) });
+    return { userId: user.id, capabilities: [] };
+  }
+}
+
+/**
+ * Resolve the agency Team tab payload (BAL-684, replacing the BAL-347 Domains tab). Every live
+ * agency member can read the tab — `PARTICIPATE` is the read gate — but the viewer's
+ * `MANAGE_MEMBERS` is resolved FIRST, and the domains are read for, and sent to, managers
+ * only (`domains` is `undefined` for everyone else, so they are never even fetched for a
+ * non-manager).
+ *
+ * The tab's own reads are CONTAINED here (`Promise.allSettled`) so a failure degrades to the
+ * card's own error state (`members: null` / `domains: null`) instead of rejecting up to the
+ * page-level catch, which would blank the ENTIRE expert-settings surface.
+ *
+ * Showing the tab needs POSITIVE evidence that the agency is not solo (ADR-1034): at least
+ * `MIN_MEMBERS_FOR_TEAM_TAB` live members, or at least one live domain. When the reads that
+ * would supply that evidence fail, the tab is hidden (with a warning) rather than shown as an
+ * error to a possibly-solo expert. A manager whose domain read succeeded with a domain still
+ * gets the tab, with the Members card in its error state. `agencyId === null` (independent
+ * expert) yields no tab either.
+ */
+export async function resolveAgencyTeamTab(
+  user: { id: string },
+  agencyId: string | null
+): Promise<AgencyTeamTabResult> {
+  if (!agencyId) {
+    return HIDDEN;
+  }
+  const isMember = await hasCapability(user, CAPABILITIES.PARTICIPATE, { agencyId });
+  if (!isMember) {
+    return HIDDEN;
+  }
+
+  const ctx = { agencyId };
+  const viewer = await resolveViewer(user, agencyId);
+  const manages = viewer.capabilities.includes(CAPABILITIES.MANAGE_MEMBERS);
+
+  const [summaryResult, membersResult, domainsResult] = await Promise.allSettled([
+    agenciesRepository.getSummaryById(agencyId),
+    loadTeamMembers('agency', agencyId),
+    manages ? partyDomainsRepository.listForPartySettings('agency', agencyId) : undefined,
+  ]);
+
+  const summary = settledOr(
+    summaryResult,
+    null,
+    'Failed to load agency summary for the Team tab',
+    ctx
+  );
+  const members = settledOr(membersResult, null, 'Failed to load agency team members', ctx);
+  const domains = manages
+    ? settledOr<PartyDomainForSettings[] | null | undefined>(
+        domainsResult,
+        null,
+        'Failed to load agency domains for the Team tab',
+        ctx
+      )
+    : undefined;
+
+  const hasEvidence =
+    (members?.length ?? 0) >= MIN_MEMBERS_FOR_TEAM_TAB || (domains?.length ?? 0) >= 1;
+  if (!hasEvidence) {
+    if (members === null || domains === null) {
+      log.warn('Hiding the Team tab: the reads that decide its visibility failed', ctx);
+    }
+    return HIDDEN;
+  }
+
+  return {
+    showTeamTab: true,
+    agencyTeam: {
+      party: 'agency',
+      partyId: agencyId,
+      partyName: summary?.name ?? AGENCY_NAME_FALLBACK,
+      primaryDomain: domains?.[0]?.domain ?? null,
+      joinMode: null,
+      members,
+      viewer,
+      domains,
+    },
+  };
+}
