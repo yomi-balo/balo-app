@@ -123,7 +123,7 @@ export function SettingsTabs({
   showTeamTab,
   agencyTeam,
 }: Readonly<SettingsTabsProps>): React.JSX.Element {
-  const [requestedTab, setTab] = useState(defaultTab);
+  const [requestedTab, setRequestedTab] = useState(defaultTab);
   // A hidden Team tab can't be reached by a stale `?tab=team` — it lands on Profile.
   const tab = requestedTab === 'team' && !showTeamTab ? 'profile' : requestedTab;
   const router = useRouter();
@@ -132,7 +132,7 @@ export function SettingsTabs({
 
   // Sync tab state when URL changes externally (browser back/forward, checklist click)
   useEffect(() => {
-    setTab(defaultTab);
+    setRequestedTab(defaultTab);
   }, [defaultTab]);
 
   const mainTab = getMainTab(tab);
@@ -144,7 +144,7 @@ export function SettingsTabs({
   const panelId = `${idBase}-panel`;
 
   const handleTabChange = (key: string): void => {
-    setTab(key);
+    setRequestedTab(key);
     const params = new URLSearchParams();
     params.set('tab', key);
     if (setupStep) params.set('setup', setupStep);

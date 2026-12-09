@@ -80,7 +80,10 @@ export function useMemberRoles({ party, partyId, viewer }: Readonly<PartyScope>)
               ? {
                   label: 'Undo',
                   onClick: () => {
-                    run(member, toRole, fromRole).catch((error: unknown) =>
+                    // The undo reverses the change: it starts from the new role.
+                    const undoFromRole = toRole;
+                    const undoToRole = fromRole;
+                    run(member, undoFromRole, undoToRole).catch((error: unknown) =>
                       Sentry.captureException(error)
                     );
                   },

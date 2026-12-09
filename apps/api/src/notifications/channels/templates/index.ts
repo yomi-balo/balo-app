@@ -1652,7 +1652,9 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
   // BAL-684 — a member was made an admin. `data.actorLabel` is the resolver-hydrated
   // "Name @ Party"; the party name is the payload's snapshot.
   'party-member-made-admin': (data) => {
-    const partyName = sanitizeSubjectTitle(String(data.partyName ?? '')) || 'your organization';
+    const partyName =
+      sanitizeSubjectTitle(typeof data.partyName === 'string' ? data.partyName : '') ||
+      'your organization';
     return {
       component: React.createElement(PartyMemberMadeAdminEmail, {
         firstName: (data.recipientName as string) ?? 'there',

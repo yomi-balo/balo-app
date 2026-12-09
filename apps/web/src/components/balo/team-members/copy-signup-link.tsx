@@ -51,18 +51,19 @@ export function CopySignupLink({
     event.target.select();
   }, []);
 
-  const handleClick = useCallback(() => {
-    const url = signupUrl();
-    const refuse = (error: unknown): void => {
+  const copy = useCallback(async (): Promise<void> => {
+    try {
+      await globalThis.navigator.clipboard.writeText(signupUrl());
+      settle('copied');
+    } catch (error) {
       Sentry.captureException(error);
       settle('refused');
-    };
-    try {
-      globalThis.navigator.clipboard.writeText(url).then(() => settle('copied'), refuse);
-    } catch (error) {
-      refuse(error);
     }
   }, [settle]);
+
+  const handleClick = useCallback(() => {
+    copy().catch((error: unknown) => Sentry.captureException(error));
+  }, [copy]);
 
   const Icon = state === 'copied' ? Check : Link2;
   return (
