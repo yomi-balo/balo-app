@@ -62,10 +62,14 @@ async function createSupportType(verticalId: string, name: string): Promise<stri
   return row!.id;
 }
 
-async function createLanguage(name: string, flagEmoji: string | null = '🏳️'): Promise<string> {
+async function createLanguage(
+  name: string,
+  flagEmoji: string | null = '🏳️',
+  sortOrder = 0
+): Promise<string> {
   const [row] = await db
     .insert(languages)
-    .values({ name, code: uniq('lang'), flagEmoji })
+    .values({ name, code: uniq('lang'), flagEmoji, sortOrder })
     .returning();
   return row!.id;
 }
@@ -990,6 +994,28 @@ describe('expertSearchRepository.languageFacetCounts', () => {
       [m.polish]: 1,
       [m.english]: 2,
     });
+  });
+
+  it('orders by the curated sort order, then by name', async () => {
+    const verticalId = await getVerticalId();
+    const productId = await createProduct(verticalId, uniq('OrderLangSkill'));
+    const stId = await createSupportType(verticalId, 'Technical');
+    const zulu = await createLanguage(uniq('Zulu'), null, 0);
+    const beta = await createLanguage(uniq('Beta'), null, 2);
+    const alpha = await createLanguage(uniq('Alpha'), null, 2);
+    const mid = await createLanguage(uniq('Mid'), null, 1);
+
+    await searchExpertFactory({
+      verticalId,
+      competencies: [{ productId, supportTypeId: stId }],
+      languages: [beta, alpha, mid, zulu].map((languageId) => ({ languageId })),
+    });
+
+    const facets = await expertSearchRepository.languageFacetCounts(
+      params({ verticalId, productIds: [productId] })
+    );
+
+    expect(facets.map((f) => f.id)).toEqual([zulu, mid, alpha, beta]);
   });
 
   it('respects the availability gate', async () => {

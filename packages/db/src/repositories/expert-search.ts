@@ -782,6 +782,7 @@ export const expertSearchRepository = {
    * the other languages in the result set stay on offer to widen the search. A selected
    * language is always returned, with count 0 when no matching expert speaks it, so its
    * pill stays visible for the user to deselect. Pagination and sort do not affect it.
+   * Ordered by the curated `languages.sort_order`, then name, so the pill order is stable.
    */
   async languageFacetCounts(params: ExpertSearchParams): Promise<FacetCount[]> {
     const conditions = buildWhereConditions({ ...params, languageIds: [] }, params.now);
@@ -816,7 +817,8 @@ export const expertSearchRepository = {
           ? or(spokenInResults, inArray(languages.id, params.languageIds))
           : spokenInResults
       )
-      .groupBy(languages.id, languages.name);
+      .groupBy(languages.id, languages.name, languages.sortOrder)
+      .orderBy(languages.sortOrder, languages.name);
 
     return rows.map(toFacet);
   },
