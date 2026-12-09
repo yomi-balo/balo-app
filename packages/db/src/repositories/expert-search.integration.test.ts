@@ -820,7 +820,6 @@ describe('expertSearchRepository.facetCounts', () => {
     const productB = await createProduct(verticalId, uniq('SkillB'));
     const stTech = await createSupportType(verticalId, 'Technical');
     const stArch = await createSupportType(verticalId, 'Architecture');
-    const english = await createLanguage('English');
 
     // Expert with productA under TWO support types → count(DISTINCT) must dedupe to 1.
     await searchExpertFactory({
@@ -829,12 +828,10 @@ describe('expertSearchRepository.facetCounts', () => {
         { productId: productA, supportTypeId: stTech },
         { productId: productA, supportTypeId: stArch },
       ],
-      languages: [{ languageId: english }],
     });
     await searchExpertFactory({
       verticalId,
       competencies: [{ productId: productB, supportTypeId: stTech }],
-      languages: [{ languageId: english }],
     });
 
     const facets = await expertSearchRepository.facetCounts(verticalId, false, NOW);
@@ -843,10 +840,7 @@ describe('expertSearchRepository.facetCounts', () => {
     const productBFacet = facets.products.find((f) => f.id === productB);
     expect(productAFacet?.count).toBe(1); // deduped despite 2 support-type rows
     expect(productBFacet?.count).toBe(1);
-
-    // English: both experts → 2.
-    const englishFacet = facets.languages.find((f) => f.id === english);
-    expect(englishFacet?.count).toBe(2);
+    expect(facets).not.toHaveProperty('languages');
 
     // Selection-independence: the route would pass the same args regardless of
     // applied filters/q, so facetCounts ignores them by construction. Re-running
@@ -876,6 +870,163 @@ describe('expertSearchRepository.facetCounts', () => {
 
     const gateOn = await expertSearchRepository.facetCounts(verticalId, true, NOW);
     expect(gateOn.products.find((f) => f.id === productId)?.count).toBe(1);
+  });
+});
+
+// ── 10b. Language facet counts (result-scoped) ──────────────────────
+
+describe('expertSearchRepository.languageFacetCounts', () => {
+  async function seedLanguageMatrix(): Promise<{
+    verticalId: string;
+    productA: string;
+    productB: string;
+    polish: string;
+    english: string;
+    danish: string;
+  }> {
+    const verticalId = await getVerticalId();
+    const productA = await createProduct(verticalId, uniq('LangSkillA'));
+    const productB = await createProduct(verticalId, uniq('LangSkillB'));
+    const stId = await createSupportType(verticalId, 'Technical');
+    const polish = await createLanguage(uniq('Polish'));
+    const english = await createLanguage(uniq('English'));
+    const danish = await createLanguage(uniq('Danish'));
+
+    await searchExpertFactory({
+      verticalId,
+      competencies: [{ productId: productA, supportTypeId: stId }],
+      languages: [{ languageId: polish }, { languageId: english }],
+    });
+    await searchExpertFactory({
+      verticalId,
+      competencies: [{ productId: productA, supportTypeId: stId }],
+      languages: [{ languageId: english }],
+    });
+    await searchExpertFactory({
+      verticalId,
+      competencies: [{ productId: productB, supportTypeId: stId }],
+      languages: [{ languageId: danish }],
+    });
+
+    return { verticalId, productA, productB, polish, english, danish };
+  }
+
+  function countsFor(
+    facets: { id: string; count: number }[],
+    ids: string[]
+  ): Record<string, number | undefined> {
+    return Object.fromEntries(ids.map((id) => [id, facets.find((f) => f.id === id)?.count]));
+  }
+
+  it('offers only the languages spoken by experts in the results', async () => {
+    const m = await seedLanguageMatrix();
+
+    const facets = await expertSearchRepository.languageFacetCounts(
+      params({ verticalId: m.verticalId, productIds: [m.productA] })
+    );
+
+    expect(countsFor(facets, [m.polish, m.english, m.danish])).toEqual({
+      [m.polish]: 1,
+      [m.english]: 2,
+      [m.danish]: undefined, // spoken only by the productB expert, who is not in the results
+    });
+  });
+
+  it('applies the query and every non-language filter, like the search itself', async () => {
+    const m = await seedLanguageMatrix();
+    const languageIds = [m.polish, m.english, m.danish];
+
+    const bothProducts = params({ verticalId: m.verticalId, productIds: [m.productA, m.productB] });
+    const unfiltered = await expertSearchRepository.languageFacetCounts(bothProducts);
+    expect(countsFor(unfiltered, languageIds)).toEqual({
+      [m.polish]: 1,
+      [m.english]: 2,
+      [m.danish]: 1,
+    });
+
+    // A rate ceiling no seeded expert is under empties the result set, and with it the list.
+    const priced = await expertSearchRepository.languageFacetCounts({
+      ...bothProducts,
+      rateMaxCents: 0,
+    });
+    expect(countsFor(priced, languageIds)).toEqual({
+      [m.polish]: undefined,
+      [m.english]: undefined,
+      [m.danish]: undefined,
+    });
+  });
+
+  it('ignores its own selection, so the other languages in the results stay on offer', async () => {
+    const m = await seedLanguageMatrix();
+
+    const facets = await expertSearchRepository.languageFacetCounts(
+      params({
+        verticalId: m.verticalId,
+        productIds: [m.productA, m.productB],
+        languageIds: [m.polish],
+      })
+    );
+
+    expect(countsFor(facets, [m.polish, m.english, m.danish])).toEqual({
+      [m.polish]: 1,
+      [m.english]: 2,
+      [m.danish]: 1,
+    });
+  });
+
+  it('keeps a selected language at count 0 when no expert in the results speaks it', async () => {
+    const m = await seedLanguageMatrix();
+
+    const facets = await expertSearchRepository.languageFacetCounts(
+      params({ verticalId: m.verticalId, productIds: [m.productA], languageIds: [m.danish] })
+    );
+
+    expect(facets.find((f) => f.id === m.danish)).toEqual({
+      id: m.danish,
+      name: expect.stringContaining('Danish'),
+      count: 0,
+    });
+    expect(countsFor(facets, [m.polish, m.english])).toEqual({
+      [m.polish]: 1,
+      [m.english]: 2,
+    });
+  });
+
+  it('respects the availability gate', async () => {
+    const verticalId = await getVerticalId();
+    const productId = await createProduct(verticalId, uniq('GateLangSkill'));
+    const stId = await createSupportType(verticalId, 'Technical');
+    const bookable = await createLanguage(uniq('Bookable'));
+    const unbookable = await createLanguage(uniq('Unbookable'));
+
+    await searchExpertFactory({
+      verticalId,
+      competencies: [{ productId, supportTypeId: stId }],
+      languages: [{ languageId: bookable }],
+      earliestAvailableAt: new Date(NOW.getTime() + DAY),
+    });
+    await searchExpertFactory({
+      verticalId,
+      competencies: [{ productId, supportTypeId: stId }],
+      languages: [{ languageId: unbookable }],
+      earliestAvailableAt: undefined,
+    });
+
+    const base = params({ verticalId, productIds: [productId] });
+    const gateOff = await expertSearchRepository.languageFacetCounts(base);
+    expect(countsFor(gateOff, [bookable, unbookable])).toEqual({
+      [bookable]: 1,
+      [unbookable]: 1,
+    });
+
+    const gateOn = await expertSearchRepository.languageFacetCounts({
+      ...base,
+      availabilityGateEnabled: true,
+    });
+    expect(countsFor(gateOn, [bookable, unbookable])).toEqual({
+      [bookable]: 1,
+      [unbookable]: undefined,
+    });
   });
 });
 
@@ -1013,9 +1164,12 @@ describe('expertSearchRepository — owner liveness', () => {
     const seeded = await seedOwnerStates();
 
     const facets = await expertSearchRepository.facetCounts(seeded.verticalId, false, NOW);
+    const languageFacets = await expertSearchRepository.languageFacetCounts(
+      params({ verticalId: seeded.verticalId, productIds: [seeded.productId] })
+    );
 
     expect(facets.products.find((f) => f.id === seeded.productId)?.count).toBe(1);
-    expect(facets.languages.find((f) => f.id === seeded.languageId)?.count).toBe(1);
+    expect(languageFacets.find((f) => f.id === seeded.languageId)?.count).toBe(1);
   });
 
   it('a paused expert stays searchable and carries availableForWork=false', async () => {
