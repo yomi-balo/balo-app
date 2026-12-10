@@ -211,6 +211,9 @@ export function FacetControls({
   const clearLanguages = useCallback(() => clearSection('languages'), [clearSection]);
 
   const hasRate = values.rateMinDollars !== null || values.rateMaxDollars !== null;
+  // Language options are scoped to the current results, and a selected language always comes
+  // back, so an empty list means the results offer no language to filter by.
+  const showLanguages = facetCounts.languages.length > 0;
 
   return (
     <div className="space-y-[18px] text-sm">
@@ -266,6 +269,7 @@ export function FacetControls({
         label="Rate (A$ per minute)"
         clearLabel={CLEAR_LABELS.rate}
         onClear={hasRate ? clearRate : undefined}
+        bordered={showLanguages}
       >
         <RateRangeSlider
           rateMinDollars={values.rateMinDollars}
@@ -274,19 +278,21 @@ export function FacetControls({
         />
       </Section>
 
-      <Section
-        icon={Globe}
-        label="Languages"
-        bordered={false}
-        onClear={values.languages.length > 0 ? clearLanguages : undefined}
-      >
-        <PillRow
-          options={facetsToPillOptions(facetCounts.languages)}
-          selected={selectedLanguages}
-          onToggle={(id) => toggleArray('languages', id)}
-          ariaLabel="Languages"
-        />
-      </Section>
+      {showLanguages && (
+        <Section
+          icon={Globe}
+          label="Languages"
+          bordered={false}
+          onClear={values.languages.length > 0 ? clearLanguages : undefined}
+        >
+          <PillRow
+            options={facetsToPillOptions(facetCounts.languages)}
+            selected={selectedLanguages}
+            onToggle={(id) => toggleArray('languages', id)}
+            ariaLabel="Languages"
+          />
+        </Section>
+      )}
     </div>
   );
 }

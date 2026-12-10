@@ -25,7 +25,7 @@ function searchDistinctId(ip: string): string {
   return `search:${crypto.createHash('sha256').update(ip).digest('hex')}`;
 }
 
-/** TTL for the facet-count cache. Facet totals are selection-independent and
+/** TTL for the facet-count cache. Product and support-type totals are selection-independent and
  *  change slowly, so a short window absorbs the GROUP-BY cost across the burst
  *  of requests a single browsing session generates. */
 const FACET_CACHE_TTL_SECONDS = 60;
@@ -147,10 +147,18 @@ export async function searchRoute(fastify: FastifyInstance): Promise<void> {
           now,
         };
 
-        const [{ rows, total }, facetCounts] = await Promise.all([
+        // Language totals depend on the query and every other filter, so they are computed per
+        // request rather than cached with the selection-independent product/support totals.
+        const [{ rows, total }, cachedFacetCounts, languageFacetCounts] = await Promise.all([
           expertSearchRepository.search(searchParams),
           getCachedFacetCounts(verticalId, availabilityGateEnabled, now),
+          expertSearchRepository.languageFacetCounts(searchParams),
         ]);
+        const facetCounts = {
+          products: cachedFacetCounts.products,
+          supportTypes: cachedFacetCounts.supportTypes,
+          languages: languageFacetCounts,
+        };
 
         const experts = rows.map((row) => mapRowToExpertSearchResult(row, now));
         const distinctId = searchDistinctId(request.ip);

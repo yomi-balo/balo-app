@@ -7,6 +7,7 @@ import {
   isNotNull,
   inArray,
   exists,
+  or,
   sql,
   type AnyColumn,
   type SQL,
@@ -486,6 +487,10 @@ function facetEligibilityConditions(
   return conditions;
 }
 
+function toFacet(r: { id: string; name: string; count: number }): FacetCount {
+  return { id: r.id, name: r.name, count: Number(r.count) };
+}
+
 // ── Internal: shape of the raw search SELECT ─────────────────────
 
 /**
@@ -705,13 +710,13 @@ export const expertSearchRepository = {
   },
 
   /**
-   * Selection-INDEPENDENT facet totals (one GROUP BY per facet group). Respects
-   * base visibility + availability gate ONLY — EXCLUDES `q` and all facet
+   * Selection-INDEPENDENT product and support-type totals (one GROUP BY per facet group).
+   * Respects base visibility + availability gate ONLY — EXCLUDES `q` and all facet
    * selections, so the result depends solely on `(verticalId, gateOn)`.
    * `count(DISTINCT expert_profile_id)` prevents double-counting an expert with
-   * multiple competencies mapping to one facet value. Product and support-type totals
-   * count only ratings at or above `SEARCH_MIN_PROFICIENCY`, so a single option's count
-   * equals the result count for selecting it.
+   * multiple competencies mapping to one facet value. Totals count only ratings at or above
+   * `SEARCH_MIN_PROFICIENCY`, so a single option's count equals the result count for
+   * selecting it. Language totals are result-scoped instead: see `languageFacetCounts`.
    */
   async facetCounts(
     verticalId: string,
@@ -720,7 +725,6 @@ export const expertSearchRepository = {
   ): Promise<{
     products: FacetCount[];
     supportTypes: FacetCount[];
-    languages: FacetCount[];
   }> {
     const eligible = facetEligibilityConditions(verticalId, availabilityGateEnabled, now);
     const eligibleWhere = and(...eligible);
@@ -731,7 +735,7 @@ export const expertSearchRepository = {
       .leftJoin(sql`availability_cache ac`, sql`ac.expert_profile_id = ${expertProfiles.id}`)
       .where(eligibleWhere);
 
-    const [productRows, supportTypeRows, languageRows] = await Promise.all([
+    const [productRows, supportTypeRows] = await Promise.all([
       db
         .select({
           id: products.id,
@@ -763,29 +767,59 @@ export const expertSearchRepository = {
           )
         )
         .groupBy(supportTypes.id, supportTypes.name),
-
-      db
-        .select({
-          id: languages.id,
-          name: languages.name,
-          count: sql<number>`count(DISTINCT ${expertLanguages.expertProfileId})::int`,
-        })
-        .from(expertLanguages)
-        .innerJoin(languages, eq(languages.id, expertLanguages.languageId))
-        .where(inArray(expertLanguages.expertProfileId, eligibleSet))
-        .groupBy(languages.id, languages.name),
     ]);
-
-    const toFacet = (r: { id: string; name: string; count: number }): FacetCount => ({
-      id: r.id,
-      name: r.name,
-      count: Number(r.count),
-    });
 
     return {
       products: productRows.map(toFacet),
       supportTypes: supportTypeRows.map(toFacet),
-      languages: languageRows.map(toFacet),
     };
+  },
+
+  /**
+   * Result-scoped language totals: the languages spoken by the experts that match `params`,
+   * so the filter offers only languages that are in the results. Every filter applies
+   * EXCEPT the language selection itself. Languages are OR-within, so after picking Polish
+   * the other languages in the result set stay on offer to widen the search. A selected
+   * language is always returned, with count 0 when no matching expert speaks it, so its
+   * pill stays visible for the user to deselect. Pagination and sort do not affect it.
+   * Ordered by the curated `languages.sort_order`, then name, so the pill order is stable.
+   */
+  async languageFacetCounts(params: ExpertSearchParams): Promise<FacetCount[]> {
+    const conditions = buildWhereConditions({ ...params, languageIds: [] }, params.now);
+
+    // Same `users u` + `availability_cache ac` join shape as `search`: the conditions
+    // reference both aliases.
+    const matchedSet = db
+      .select({ id: expertProfiles.id })
+      .from(expertProfiles)
+      .innerJoin(sql`users u`, sql`u.id = ${expertProfiles.userId}`)
+      .leftJoin(sql`availability_cache ac`, sql`ac.expert_profile_id = ${expertProfiles.id}`)
+      .where(and(...conditions));
+
+    const spokenInResults = isNotNull(expertLanguages.expertProfileId);
+
+    const rows = await db
+      .select({
+        id: languages.id,
+        name: languages.name,
+        count: sql<number>`count(DISTINCT ${expertLanguages.expertProfileId})::int`,
+      })
+      .from(languages)
+      .leftJoin(
+        expertLanguages,
+        and(
+          eq(expertLanguages.languageId, languages.id),
+          inArray(expertLanguages.expertProfileId, matchedSet)
+        )
+      )
+      .where(
+        params.languageIds.length
+          ? or(spokenInResults, inArray(languages.id, params.languageIds))
+          : spokenInResults
+      )
+      .groupBy(languages.id, languages.name, languages.sortOrder)
+      .orderBy(languages.sortOrder, languages.name);
+
+    return rows.map(toFacet);
   },
 };

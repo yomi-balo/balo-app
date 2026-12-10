@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@/test/utils';
+import { render, screen, within } from '@/test/utils';
 import userEvent from '@testing-library/user-event';
 import { SEARCH_CLEARABLE_FACETS, SEARCH_EVENTS } from '@balo/analytics/events';
 import { track } from '@/lib/analytics';
@@ -202,6 +202,42 @@ describe('FacetControls — pending mode', () => {
     renderPending(onPendingChange);
     await user.click(screen.getByRole('button', { name: 'This week' }));
     expect(onPendingChange).toHaveBeenCalledWith(expect.objectContaining({ timeframe: 'week' }));
+  });
+});
+
+describe('FacetControls — Languages section', () => {
+  function renderWithLanguages(languages: FacetCountDTO[]) {
+    return render(
+      <FacetControls
+        mode="committed"
+        taxonomy={taxonomy}
+        facetCounts={{ ...facetCounts, languages }}
+        productNameMap={{ p1: 'Agentforce' }}
+        filters={EMPTY_FILTERS}
+        hasResults
+        refineSurface="rail"
+        productSurface="rail"
+      />
+    );
+  }
+
+  it('offers exactly the languages the results carry', () => {
+    renderWithLanguages([
+      { id: 'l1', name: 'English', count: 3 },
+      { id: 'l2', name: 'Polish', count: 1 },
+    ]);
+    const group = screen.getByRole('group', { name: 'Languages' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((b) => b.textContent)
+    ).toEqual(['English', 'Polish']);
+  });
+
+  it('hides the section when the results offer no language to filter by', () => {
+    renderWithLanguages([]);
+    expect(screen.queryByText('Languages')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Languages' })).not.toBeInTheDocument();
   });
 });
 

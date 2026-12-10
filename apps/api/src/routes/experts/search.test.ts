@@ -7,6 +7,7 @@ const {
   mockResolveVerticalId,
   mockSearch,
   mockFacetCounts,
+  mockLanguageFacetCounts,
   mockCountMatchingIgnoringGate,
   mockCheckRateLimit,
   mockTrackServer,
@@ -20,6 +21,7 @@ const {
     mockResolveVerticalId: vi.fn(),
     mockSearch: vi.fn(),
     mockFacetCounts: vi.fn(),
+    mockLanguageFacetCounts: vi.fn(),
     mockCountMatchingIgnoringGate: vi.fn(),
     mockCheckRateLimit: vi.fn(),
     mockTrackServer: vi.fn(),
@@ -36,6 +38,7 @@ vi.mock('@balo/db', () => ({
     resolveVerticalId: mockResolveVerticalId,
     search: mockSearch,
     facetCounts: mockFacetCounts,
+    languageFacetCounts: mockLanguageFacetCounts,
     countMatchingIgnoringGate: mockCountMatchingIgnoringGate,
   },
 }));
@@ -121,6 +124,8 @@ function buildRow(overrides: Partial<ExpertSearchRow> = {}): ExpertSearchRow {
 }
 
 const EMPTY_FACETS = { products: [], supportTypes: [], languages: [] };
+/** What `facetCounts` (the cached, selection-independent half) returns: no languages. */
+const EMPTY_CACHED_FACETS = { products: [], supportTypes: [] };
 
 describe('GET /experts/search', () => {
   let app: FastifyInstance;
@@ -138,7 +143,8 @@ describe('GET /experts/search', () => {
     mockCheckRateLimit.mockResolvedValue({ allowed: true, current: 1, ttlSeconds: 60 });
     mockResolveVerticalId.mockResolvedValue(VERTICAL_ID);
     mockSearch.mockResolvedValue({ rows: [buildRow()], total: 1 });
-    mockFacetCounts.mockResolvedValue(EMPTY_FACETS);
+    mockFacetCounts.mockResolvedValue(EMPTY_CACHED_FACETS);
+    mockLanguageFacetCounts.mockResolvedValue([]);
     mockCountMatchingIgnoringGate.mockResolvedValue(0);
     delete process.env.EXPERT_SEARCH_AVAILABILITY_GATE;
     // Facet cache: miss by default → route computes live via facetCounts.
@@ -301,7 +307,7 @@ describe('GET /experts/search', () => {
     expect(mockRedisGet).toHaveBeenCalledWith('search:facets:vertical-uuid-1:off');
     expect(mockRedisSet).toHaveBeenCalledWith(
       'search:facets:vertical-uuid-1:off',
-      JSON.stringify(EMPTY_FACETS),
+      JSON.stringify(EMPTY_CACHED_FACETS),
       'EX',
       60
     );
@@ -311,14 +317,38 @@ describe('GET /experts/search', () => {
     const cached = {
       products: [{ id: 'p1', name: 'P', count: 3 }],
       supportTypes: [],
-      languages: [],
     };
     mockRedisGet.mockResolvedValue(JSON.stringify(cached));
     const res = await inject();
     expect(res.statusCode).toBe(200);
-    expect(res.json().facetCounts).toEqual(cached);
+    expect(res.json().facetCounts).toEqual({ ...cached, languages: [] });
     expect(mockFacetCounts).not.toHaveBeenCalled();
     expect(mockRedisSet).not.toHaveBeenCalled();
+  });
+
+  it('takes language facets from the result-scoped query, with the same params as the search', async () => {
+    const polish = { id: UUID_A, name: 'Polish', count: 2 };
+    mockLanguageFacetCounts.mockResolvedValue([polish]);
+    const res = await inject(`?q=agentforce&languages=${UUID_A}&rateMax=500`);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().facetCounts.languages).toEqual([polish]);
+    expect(mockLanguageFacetCounts).toHaveBeenCalledWith(mockSearch.mock.calls[0]?.[0]);
+    expect(mockLanguageFacetCounts).toHaveBeenCalledWith(
+      expect.objectContaining({ query: 'agentforce', languageIds: [UUID_A] })
+    );
+  });
+
+  it('never serves languages from the cache, even a cached entry that still carries them', async () => {
+    const stale = {
+      products: [],
+      supportTypes: [],
+      languages: [{ id: 'every-language-in-the-vertical', name: 'Danish', count: 9 }],
+    };
+    mockRedisGet.mockResolvedValue(JSON.stringify(stale));
+    const res = await inject();
+    expect(res.statusCode).toBe(200);
+    expect(res.json().facetCounts.languages).toEqual([]);
+    expect(mockLanguageFacetCounts).toHaveBeenCalledOnce();
   });
 
   it('fails open: computes facet counts live when Redis throws', async () => {
