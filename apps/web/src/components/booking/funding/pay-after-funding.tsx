@@ -6,7 +6,6 @@ import { toast } from 'sonner';
 import type { StripeElementsOptions } from '@stripe/stripe-js';
 import { Elements, useElements, useStripe } from '@stripe/react-stripe-js';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
 import { BOOKING_EVENTS, CREDIT_EVENTS, track } from '@/lib/analytics';
 import type { BookingFundingFailureReason } from '@balo/analytics/events';
 import type { PaymentMethodSource } from '@/lib/credit/api-client';
@@ -16,7 +15,6 @@ import { getStripe } from '@/lib/stripe/loader';
 import type { BookingFundingBlockProps } from './booking-funding-block';
 import {
   BusyButton,
-  CTA_GRADIENT,
   FundingFooter,
   FundingSection,
   bookingFundingTracker,
@@ -308,7 +306,7 @@ function PayAfterBody({
       <Button
         type="button"
         size="lg"
-        className={cn('min-h-11 w-full', CTA_GRADIENT)}
+        className="min-h-11 w-full"
         disabled={ctaDisabled}
         onClick={handleCheckAgain}
       >
@@ -320,7 +318,7 @@ function PayAfterBody({
       <Button
         type="button"
         size="lg"
-        className={cn('min-h-11 w-full', CTA_GRADIENT)}
+        className="min-h-11 w-full"
         disabled={ctaDisabled || !stripeConfigured || stripe === null || elements === null}
         onClick={handlePressClick}
       >

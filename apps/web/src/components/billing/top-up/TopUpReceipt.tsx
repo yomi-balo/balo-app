@@ -186,12 +186,7 @@ export function TopUpReceipt({
       )}
 
       <div className="mt-6 flex flex-col gap-2.5">
-        <Button
-          type="button"
-          size="lg"
-          onClick={onFindExpert}
-          className="from-primary w-full bg-gradient-to-br to-violet-600 text-white"
-        >
+        <Button type="button" size="lg" onClick={onFindExpert} className="w-full">
           Find an expert <ArrowRight className="size-4" strokeWidth={2.6} aria-hidden="true" />
         </Button>
         <Button type="button" variant="ghost" onClick={onDone}>

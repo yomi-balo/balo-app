@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 // BAL-591 — the public profile's booking card when the expert is paused
 // (`available_for_work = false`). Mirrors the shipped booking-card.tsx: rate header →
-// availability row → primary CTA → "or" → Start a project → message link → trust card.
+// availability row → primary CTA → "or" → Request a quote → message link → trust card.
 //
 // Paused rule: never show a disabled "Book a consultation". The card stops offering this
 // expert and offers the two honest alternatives instead, so the visitor leaves with a next step.
@@ -382,7 +382,7 @@ function BookingCard({ paused, onAction }) {
               <OrDivider />
               <SecondaryRow
                 icon={<I.briefcase size={16} color={c.violet} />}
-                title="Start a project"
+                title="Request a quote"
                 sub="Get a scoped proposal for larger work"
                 onClick={() => onAction('project')}
               />
@@ -516,7 +516,7 @@ const ACTION_NOTES = {
     'Get matched for a project → opens the project panel already on Match (no Direct card, no unavailable notice to click through).',
   message: 'Send a message → existing messaging flow, unchanged.',
   book: 'Book a consultation → existing BAL-400 booking flow.',
-  project: 'Start a project → existing BAL-588 panel, defaulting to Direct.',
+  project: 'Request a quote → existing BAL-588 panel, defaulting to Direct.',
 };
 
 const NOTES = [

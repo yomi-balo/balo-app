@@ -22,7 +22,7 @@ describe('QuickStartsSection — empty state', () => {
   it('leads with an invitation, not absence-framed copy', () => {
     render(<QuickStartsSection packages={[]} firstName="Priya" onStartProject={vi.fn()} />);
 
-    expect(screen.getByText('Start a project with Priya')).toBeInTheDocument();
+    expect(screen.getByText('Request a quote from Priya')).toBeInTheDocument();
     // The reframe must not define the section by what's missing.
     expect(screen.queryByText(/no .* yet/i)).not.toBeInTheDocument();
   });
@@ -32,7 +32,7 @@ describe('QuickStartsSection — empty state', () => {
     const onStartProject = vi.fn();
     render(<QuickStartsSection packages={[]} firstName="Priya" onStartProject={onStartProject} />);
 
-    await user.click(screen.getByRole('button', { name: /start a project/i }));
+    await user.click(screen.getByRole('button', { name: /request a quote/i }));
     expect(onStartProject).toHaveBeenCalledTimes(1);
   });
 });
@@ -50,7 +50,7 @@ describe('QuickStartsSection — populated state', () => {
 
     expect(screen.getByText('Flow Audit')).toBeInTheDocument();
     expect(screen.getByText(/buy in a click/i)).toBeInTheDocument();
-    expect(screen.queryByText('Start a project with Priya')).not.toBeInTheDocument();
+    expect(screen.queryByText('Request a quote from Priya')).not.toBeInTheDocument();
   });
 
   it('calls onViewDetails with the package id when a card is opened', async () => {

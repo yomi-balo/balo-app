@@ -24,7 +24,7 @@ interface NudgeButtonProps {
   label: string;
   /** The billing admin's display name for the confirmation ("We let {admin} know"). */
   adminName?: string;
-  /** `subtle` = light-fill secondary; `primary` = gradient fill (the wrap CTA). */
+  /** `subtle` = light-fill secondary; `primary` = solid primary fill (the wrap CTA). */
   tone?: 'primary' | 'subtle';
   /** Stretch to the container width. */
   block?: boolean;
@@ -80,7 +80,7 @@ export function NudgeButton({
       className={cn(
         'focus-visible:ring-ring inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[10px] px-4 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60',
         isPrimary
-          ? 'from-primary bg-gradient-to-r to-violet-600 text-white shadow-sm'
+          ? 'bg-primary text-primary-foreground shadow-sm'
           : 'border-primary/30 bg-primary/10 text-primary border',
         block && 'w-full',
         className

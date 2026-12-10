@@ -116,7 +116,7 @@ function PromoHeader({ onMint }: Readonly<{ onMint: () => void }>): React.JSX.El
       <button
         type="button"
         onClick={onMint}
-        className="from-primary text-primary-foreground focus-visible:ring-ring inline-flex items-center gap-2 rounded-lg bg-gradient-to-r to-violet-600 px-4 py-2 text-sm font-semibold shadow-sm transition-all hover:opacity-95 focus-visible:ring-2 focus-visible:outline-none"
+        className="bg-primary text-primary-foreground focus-visible:ring-ring inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold shadow-sm transition-all hover:opacity-95 focus-visible:ring-2 focus-visible:outline-none"
       >
         <Sparkles className="h-4 w-4" aria-hidden="true" />
         Mint a code

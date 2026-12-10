@@ -269,7 +269,7 @@ export function UnifiedBar({
         <button
           type="submit"
           className={cn(
-            'from-primary focus-visible:ring-ring flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r to-violet-600 font-semibold text-white shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:outline-none dark:to-violet-500',
+            'bg-primary focus-visible:ring-ring text-primary-foreground hover:bg-primary/90 flex items-center justify-center gap-2 rounded-xl font-semibold shadow-sm transition hover:shadow-md focus-visible:ring-2 focus-visible:outline-none',
             compact ? 'h-10 px-4.5' : 'h-12 px-5.5'
           )}
         >

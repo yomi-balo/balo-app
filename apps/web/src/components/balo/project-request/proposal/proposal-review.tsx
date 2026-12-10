@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, RotateCcw, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatWholeCurrency } from '@/lib/utils/currency';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { ProposalDoc } from './proposal-doc';
 import { ProposalSectionNav, REVIEW_SECTIONS, type ReviewSection } from './proposal-section-nav';
 import { ReviewSummaryCard } from './review-summary-card';
@@ -281,7 +281,7 @@ export function ProposalReview({
                   onClick={() => setModalOpen(true)}
                   className={cn(
                     'focus-visible:ring-ring inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-semibold transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none',
-                    PROPOSAL_CTA_GRADIENT_CLASS
+                    PROPOSAL_CTA_FILL_CLASS
                   )}
                 >
                   <Check className="h-4 w-4" aria-hidden="true" />

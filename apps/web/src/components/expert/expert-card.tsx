@@ -10,6 +10,7 @@ import {
   Award,
   Video,
   User,
+  Briefcase,
   Phone,
   Clock,
   Shield,
@@ -637,12 +638,60 @@ function ViewProfileButton({
   );
 }
 
+/**
+ * Replaces View profile once the whole card is a link to the profile (the card already covers
+ * that). A real link to the profile with the quote panel opening on arrival, so it opens in a new
+ * tab too. Unlike View profile it is a separate destination, so it keeps its own tab stop.
+ */
+function RequestQuoteButton({
+  href,
+  onClick,
+}: Readonly<{ href: string; onClick?: () => void }>): React.JSX.Element {
+  return (
+    <Link
+      href={href}
+      onClick={onClick}
+      onAuxClick={(event) => {
+        if (event.button === 1) onClick?.();
+      }}
+      className="border-border text-foreground hover:bg-muted focus-visible:ring-ring relative z-[2] flex h-11 flex-1 items-center justify-center gap-2 rounded-lg border text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+    >
+      <Briefcase className="h-4 w-4" />
+      Request a quote
+    </Link>
+  );
+}
+
+/** The card's secondary CTA: Request a quote when the card offers it, else View profile. */
+function SecondaryCta({
+  quoteHref,
+  onQuoteClick,
+  onViewProfile,
+  profileHref,
+  onProfileLinkClick,
+}: Readonly<{
+  quoteHref?: string;
+  onQuoteClick?: () => void;
+  onViewProfile?: () => void;
+  profileHref?: string;
+  onProfileLinkClick?: ProfileLinkCallback;
+}>): React.JSX.Element {
+  if (quoteHref) return <RequestQuoteButton href={quoteHref} onClick={onQuoteClick} />;
+  return (
+    <ViewProfileButton
+      onClick={onViewProfile}
+      href={profileHref}
+      onProfileLinkClick={onProfileLinkClick}
+    />
+  );
+}
+
 function BookCallButton({
   onClick,
   pending = false,
 }: Readonly<{ onClick?: () => void; pending?: boolean }>): React.JSX.Element {
   const className =
-    'from-primary relative z-[2] flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-gradient-to-r to-violet-600 text-xs font-semibold text-white shadow-sm transition-shadow hover:shadow-md aria-disabled:cursor-wait dark:to-violet-500';
+    'bg-primary text-primary-foreground hover:bg-primary/90 relative z-[2] flex h-11 flex-1 items-center justify-center gap-2 rounded-lg text-xs font-semibold shadow-sm transition-colors aria-disabled:cursor-wait';
   if (onClick) {
     return (
       <motion.button
@@ -687,6 +736,8 @@ function GridCard({
   onViewProfile,
   profileHref,
   onProfileLinkClick,
+  quoteHref,
+  onQuoteClick,
 }: Readonly<{
   expert: ExpertCardData;
   orderedExpertise: ExpertiseItem[];
@@ -697,6 +748,8 @@ function GridCard({
   onViewProfile?: () => void;
   profileHref?: string;
   onProfileLinkClick?: ProfileLinkCallback;
+  quoteHref?: string;
+  onQuoteClick?: () => void;
 }>): React.JSX.Element {
   const moreHref = profileHref ? `${profileHref}${PROFILE_EXPERTISE_HASH}` : undefined;
 
@@ -771,9 +824,11 @@ function GridCard({
 
         {/* CTA row */}
         <div className="mx-4 mt-auto flex gap-2 pt-3.5 pb-4">
-          <ViewProfileButton
-            onClick={onViewProfile}
-            href={profileHref}
+          <SecondaryCta
+            quoteHref={quoteHref}
+            onQuoteClick={onQuoteClick}
+            onViewProfile={onViewProfile}
+            profileHref={profileHref}
             onProfileLinkClick={onProfileLinkClick}
           />
           <BookCallButton onClick={onBook} pending={bookPending} />
@@ -795,6 +850,8 @@ function ListRow({
   onViewProfile,
   profileHref,
   onProfileLinkClick,
+  quoteHref,
+  onQuoteClick,
 }: Readonly<{
   expert: ExpertCardData;
   orderedExpertise: ExpertiseItem[];
@@ -805,6 +862,8 @@ function ListRow({
   onViewProfile?: () => void;
   profileHref?: string;
   onProfileLinkClick?: ProfileLinkCallback;
+  quoteHref?: string;
+  onQuoteClick?: () => void;
 }>): React.JSX.Element {
   const meta = buildListMeta(expert);
   const moreHref = profileHref ? `${profileHref}${PROFILE_EXPERTISE_HASH}` : undefined;
@@ -870,9 +929,11 @@ function ListRow({
             every row matches the tallest card's height. */}
         <div className="mt-auto flex gap-2.5">
           <div className="flex max-w-[200px] flex-1">
-            <ViewProfileButton
-              onClick={onViewProfile}
-              href={profileHref}
+            <SecondaryCta
+              quoteHref={quoteHref}
+              onQuoteClick={onQuoteClick}
+              onViewProfile={onViewProfile}
+              profileHref={profileHref}
               onProfileLinkClick={onProfileLinkClick}
             />
           </div>
@@ -896,6 +957,8 @@ export function ExpertCard({
   onViewProfile,
   profileHref,
   onProfileLinkClick,
+  quoteHref,
+  onQuoteClick,
 }: Readonly<ExpertCardProps>): React.JSX.Element {
   const orderedExpertise = useMemo(
     () => getOrderedExpertise(expert.expertise, orderBy),
@@ -918,6 +981,8 @@ export function ExpertCard({
         onViewProfile={onViewProfile}
         profileHref={profileHref}
         onProfileLinkClick={onProfileLinkClick}
+        quoteHref={quoteHref}
+        onQuoteClick={onQuoteClick}
       />
     );
   }
@@ -933,6 +998,8 @@ export function ExpertCard({
       onViewProfile={onViewProfile}
       profileHref={profileHref}
       onProfileLinkClick={onProfileLinkClick}
+      quoteHref={quoteHref}
+      onQuoteClick={onQuoteClick}
     />
   );
 }

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Briefcase, Coffee, Inbox, User } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { NewRequestButton } from '@/components/balo/project-request/new-request-button';
 import type { RequestLens } from '@/lib/project-request/resolve-request-lens';
 import { EXPERT_PROFILE_HREF } from './constants';
@@ -79,7 +79,7 @@ export function InboxEmptyState({ lens }: Readonly<InboxEmptyStateProps>): React
             <NewRequestButton
               label={content.cta.label}
               entryPoint="projects"
-              className={PROPOSAL_CTA_GRADIENT_CLASS}
+              className={PROPOSAL_CTA_FILL_CLASS}
             />
           ) : (
             <Button asChild variant="outline">

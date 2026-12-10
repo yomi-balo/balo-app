@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 
 interface CompleteMilestoneModalProps {
   open: boolean;
@@ -32,7 +32,7 @@ const NOTE_FIELD_ID = 'complete-milestone-note';
  * The delivery-note capture dialog (BAL-332 / D2). Captures an OPTIONAL plain-text
  * delivery note (link-friendly, no minimum — an empty note is valid → completes with
  * no note). Blocks close while `pending` (`onOpenChange` no-ops; the close button is
- * hidden). The gradient "Mark complete" stays enabled and shows a spinner in flight.
+ * hidden). The primary "Mark complete" stays enabled and shows a spinner in flight.
  */
 export function CompleteMilestoneModal({
   open,
@@ -97,7 +97,7 @@ export function CompleteMilestoneModal({
             onClick={handleConfirm}
             className={cn(
               'focus-visible:ring-ring inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none',
-              PROPOSAL_CTA_GRADIENT_CLASS
+              PROPOSAL_CTA_FILL_CLASS
             )}
           >
             {pending ? (

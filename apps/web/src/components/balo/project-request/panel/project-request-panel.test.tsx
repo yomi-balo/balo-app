@@ -299,7 +299,7 @@ describe('ProjectRequestPanel', () => {
   it('opens to the start step with both path cards', () => {
     renderPanel();
     expect(
-      screen.getByRole('heading', { name: /start a project with priya sharma/i })
+      screen.getByRole('heading', { name: /request a quote from priya sharma/i })
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /describe it yourself/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /upload docs/i })).toBeInTheDocument();
@@ -842,6 +842,25 @@ describe('ProjectRequestPanel', () => {
       renderPanel();
       await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
       expect(screen.getByText('Priya Sharma')).toBeInTheDocument();
+    });
+
+    it('titles a Direct expert-bound panel "Request a quote", naming the expert', () => {
+      renderPanel();
+      expect(screen.getByRole('dialog', { name: 'Request a quote' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Request a quote from Priya Sharma' })
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Priya replies with a scoped proposal/)).toBeInTheDocument();
+    });
+
+    it('titles an expert-bound panel opened on Match "Start a project": Balo picks the expert', () => {
+      renderPanel({ initialRouting: 'match' });
+      expect(screen.getByRole('dialog', { name: 'Start a project' })).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { name: /^start a project$/i }).length).toBeGreaterThan(
+        0
+      );
+      expect(screen.queryByRole('heading', { name: /request a quote/i })).not.toBeInTheDocument();
+      expect(screen.getByText(/we'll match you with the right expert/)).toBeInTheDocument();
     });
 
     it('is ignored on a context-free mount', async () => {

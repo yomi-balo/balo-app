@@ -533,6 +533,84 @@ describe('ExpertCard — profile links', () => {
     expect(screen.getByRole('button', { name: /view profile/i })).toBeInTheDocument();
   });
 
+  function renderWithQuote(variant: 'grid' | 'list') {
+    const onProfileLinkClick = vi.fn();
+    const onQuoteClick = vi.fn();
+    const utils = render(
+      <ExpertCard
+        expert={manyProducts}
+        variant={variant}
+        profileHref="/experts/jane"
+        onProfileLinkClick={onProfileLinkClick}
+        onBook={vi.fn()}
+        quoteHref="/experts/jane?project=1"
+        onQuoteClick={onQuoteClick}
+      />
+    );
+    return { ...utils, onProfileLinkClick, onQuoteClick };
+  }
+
+  it.each(['grid', 'list'] as const)(
+    'replaces View profile with a Request a quote link when quoteHref is set (%s)',
+    async (variant) => {
+      const user = userEvent.setup();
+      const { container, onProfileLinkClick, onQuoteClick } = renderWithQuote(variant);
+
+      const quote = screen.getByRole('link', { name: 'Request a quote' });
+      expect(quote).toHaveAttribute('href', '/experts/jane?project=1');
+      expect(screen.queryByText('View profile')).not.toBeInTheDocument();
+      expect(container.querySelector('a[aria-hidden="true"]')).toBeNull();
+
+      await user.click(quote);
+      expect(onQuoteClick).toHaveBeenCalledOnce();
+      expect(onProfileLinkClick).not.toHaveBeenCalled();
+    }
+  );
+
+  it('tracks a middle-click on Request a quote', () => {
+    const { onQuoteClick } = renderWithQuote('grid');
+    const quote = screen.getByRole('link', { name: 'Request a quote' });
+
+    fireEvent(quote, new MouseEvent('auxclick', { bubbles: true, button: 2 }));
+    expect(onQuoteClick).not.toHaveBeenCalled();
+
+    fireEvent(quote, new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    expect(onQuoteClick).toHaveBeenCalledOnce();
+  });
+
+  it.each(['grid', 'list'] as const)(
+    'tabs name link → more products → Request a quote → Book a call (%s)',
+    async (variant) => {
+      const user = userEvent.setup();
+      renderWithQuote(variant);
+
+      await user.tab();
+      await user.tab();
+      expect(screen.getByRole('link', { name: 'Jane Doe' })).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole('link', { name: /more products/i })).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole('link', { name: 'Request a quote' })).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole('button', { name: /book a call/i })).toHaveFocus();
+    }
+  );
+
+  it.each(['grid', 'list'] as const)(
+    'has no axe violations with Request a quote (%s)',
+    async (variant) => {
+      const { container } = renderWithQuote(variant);
+      expect(await axe(container)).toHaveNoViolations();
+    }
+  );
+
+  it('renders Book a call as a solid primary button, not a gradient', () => {
+    renderLinked('grid');
+    const book = screen.getByRole('button', { name: /book a call/i });
+    expect(book).toHaveClass('bg-primary', 'text-primary-foreground');
+    expect(book).not.toHaveClass('bg-gradient-to-r');
+  });
+
   it.each(['grid', 'list'] as const)('has no axe violations when linked (%s)', async (variant) => {
     const { container } = renderLinked(variant);
     expect(await axe(container)).toHaveNoViolations();

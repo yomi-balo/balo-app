@@ -106,7 +106,7 @@ function OutcomeCard({
           size="lg"
           onClick={onContinue}
           disabled={busy}
-          className="from-primary shadow-primary/20 hover:shadow-primary/25 w-full bg-gradient-to-r to-violet-600 text-white shadow-md hover:shadow-lg"
+          className="shadow-primary/20 hover:shadow-primary/25 w-full shadow-md hover:shadow-lg"
         >
           {busy ? (
             <span className="inline-flex items-center gap-2">

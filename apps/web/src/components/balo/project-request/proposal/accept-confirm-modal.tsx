@@ -18,7 +18,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { upfrontDueCents } from '@balo/shared/project-requests';
 import { formatWholeCurrency } from '@/lib/utils/currency';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { track, PROJECT_EVENTS } from '@/lib/analytics';
 import { acceptProposalAction } from '@/app/(dashboard)/projects/[requestId]/_actions/accept-proposal';
 import { BaloTermsBlock } from './balo-terms-block';
@@ -335,7 +335,7 @@ export function AcceptConfirmModal({
             disabled={!ack || pending}
             className={cn(
               'focus-visible:ring-ring inline-flex min-h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50',
-              PROPOSAL_CTA_GRADIENT_CLASS
+              PROPOSAL_CTA_FILL_CLASS
             )}
           >
             {pending ? (

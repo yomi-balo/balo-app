@@ -220,9 +220,7 @@ describe('marketing-home.css — button colours beat the anchor reset (BAL-493 f
     ]) {
       expect(marketingHomeCss).toContain(sel);
     }
-    // solid + grad share one rule; assert both selectors are present in it.
     expect(marketingHomeCss).toContain('.mk-page a.mk-btn-solid');
-    expect(marketingHomeCss).toContain('.mk-page a.mk-btn-grad');
   });
 
   it('still resets ordinary prose links to inherit', () => {
@@ -311,37 +309,21 @@ describe('marketing-home.css — Table B (dark rhythm), exactly nine overrides',
 });
 
 /**
- * BAL-493 fix round 1 (UX MAJOR 1) — AC-7 row 10, the gradient CTA's hover crossfade.
- *
- * ⚠ THE PSEUDO-ELEMENT IS THE POINT. `.mk-btn-grad::before` declares its OWN
- * `transition: opacity 0.25s`, and a `transition-duration` set on the HOST (`.mk-btn`) does
- * not cascade into it — a pseudo-element inherits inheritable properties, and `transition` is
- * not one. The reduced-motion block therefore appeared to satisfy AC-7 while the crossfade
- * still ran at full duration. Both halves are asserted below: that the pseudo-element really
- * declares its own transition (so the host rule cannot possibly cover it), and that the
- * reduced-motion block carries a matching entry for it.
+ * AC-7 row 10 — reduced motion reaches the primary CTA. `.mk-btn-solid` animates only through
+ * the host `.mk-btn` transition (no pseudo-element of its own), so the host entry in the
+ * reduced-motion block covers it.
  */
-describe('marketing-home.css — reduced motion reaches the gradient CTA pseudo-element', () => {
+describe('marketing-home.css — reduced motion reaches the primary CTA', () => {
   const reducedBody = atRuleBody(marketingHomeCss, '@media (prefers-reduced-motion: reduce)');
 
-  it('has a prefers-reduced-motion block', () => {
+  it('has a prefers-reduced-motion block that damps the host .mk-btn transition', () => {
     expect(reducedBody).toBeDefined();
-  });
-
-  it('the pseudo-element declares its own transition outside the query (why the host rule is not enough)', () => {
-    const base = firstRuleBody(marketingHomeCss, '.mk-btn-grad::before');
-    expect(base).toBeDefined();
-    expect(base ?? '').toContain('transition:');
-  });
-
-  it('damps the host .mk-btn transition (the entry that LOOKED sufficient)', () => {
     expect(reducedBody ?? '').toContain('.mk-page .mk-btn,');
   });
 
-  it('ALSO damps .mk-page .mk-btn-grad::before', () => {
-    const body = firstRuleBody(reducedBody ?? '', '.mk-page .mk-btn-grad::before');
-    expect(body).toBeDefined();
-    expect(body ?? '').toContain('transition-duration');
+  it('.mk-btn-solid has no pseudo-element with its own transition the host rule would miss', () => {
+    expect(firstRuleBody(marketingHomeCss, '.mk-btn-solid::before')).toBeUndefined();
+    expect(firstRuleBody(marketingHomeCss, '.mk-btn-solid::after')).toBeUndefined();
   });
 });
 

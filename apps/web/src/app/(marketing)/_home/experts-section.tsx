@@ -96,7 +96,7 @@ export function ExpertsSection({
                 placement="experts"
                 label="Browse every vetted expert"
                 href="/experts"
-                className="mk-btn mk-btn-grad"
+                className="mk-btn mk-btn-solid"
               >
                 Browse every vetted expert
                 <ArrowRight size={16} aria-hidden="true" />

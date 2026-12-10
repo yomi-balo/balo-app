@@ -62,7 +62,7 @@ describe('BookingCard', () => {
     await user.click(screen.getByRole('button', { name: /book a consultation/i }));
     expect(props.onBook).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: /start a project/i }));
+    await user.click(screen.getByRole('button', { name: /request a quote/i }));
     expect(props.onStartProject).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: /send a message first/i }));
@@ -75,7 +75,7 @@ describe('BookingCard', () => {
       expect(
         screen.queryByRole('button', { name: /book a consultation/i })
       ).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /^start a project/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^request a quote/i })).not.toBeInTheDocument();
       expect(screen.queryByText(/send a message first/i)).not.toBeInTheDocument();
     });
 

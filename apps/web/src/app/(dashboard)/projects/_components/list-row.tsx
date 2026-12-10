@@ -7,14 +7,14 @@ import { cn } from '@/lib/utils';
 import { track, PROJECTS_INBOX_EVENTS } from '@/lib/analytics';
 import type { ProjectsInboxFilter } from '@/lib/analytics';
 import type { RequestLens } from '@/lib/project-request/resolve-request-lens';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import type { PortfolioRowView } from '@/lib/projects-inbox/portfolio-row';
 import { StageChip } from './stage-chip';
 
 /**
  * ListRow — one row of the COMPLETE ranked portfolio list (the design's
  * `ListRow`). Carries TWO distinct chips: `<StageChip>` (WHERE in the pipeline)
- * + a nudge chip (WHAT to do) — needs-you rows get the gradient nudge chip, the
+ * + a nudge chip (WHAT to do) — needs-you rows get the primary nudge chip, the
  * rest get a quiet `Clock` + status. Unread dot, truncated title,
  * `updatedRelative` on the right (desktop). Needs-you rows appear here AND in the
  * hero (promotion). Fires `inbox_list_row_clicked`. Engagement rows (including
@@ -79,7 +79,7 @@ export function ListRow({
         <span
           className={cn(
             'inline-flex max-w-[60%] min-w-0 shrink items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold shadow-sm sm:max-w-none sm:shrink-0',
-            PROPOSAL_CTA_GRADIENT_CLASS
+            PROPOSAL_CTA_FILL_CLASS
           )}
         >
           <Zap className="h-3 w-3 shrink-0" aria-hidden="true" />

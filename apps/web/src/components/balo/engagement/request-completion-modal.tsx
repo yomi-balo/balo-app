@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { usePendingDialogClose } from './use-engagement-lifecycle-action';
 
 interface RequestCompletionModalProps {
@@ -30,7 +30,7 @@ interface RequestCompletionModalProps {
 /**
  * The confirm dialog for marking the whole project ready for the client's review (BAL-334 / D4). Body is
  * pre-derived server-side (`AUTO_ACCEPT_DAYS`, party names baked in) so the client
- * never touches `@balo/db`. Blocks close while `pending`; the gradient CTA shows a
+ * never touches `@balo/db`. Blocks close while `pending`; the primary CTA shows a
  * spinner in flight.
  */
 export function RequestCompletionModal({
@@ -62,7 +62,7 @@ export function RequestCompletionModal({
             disabled={pending}
             className={cn(
               'focus-visible:ring-ring inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-70',
-              PROPOSAL_CTA_GRADIENT_CLASS
+              PROPOSAL_CTA_FILL_CLASS
             )}
           >
             {pending ? (

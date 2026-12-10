@@ -37,7 +37,7 @@ describe('RequestCompletionModal', () => {
     expect(screen.getByRole('heading', { name: 'Mark project ready again' })).toBeInTheDocument();
   });
 
-  it('calls onConfirm when the gradient CTA is clicked', async () => {
+  it('calls onConfirm when the primary CTA is clicked', async () => {
     const user = userEvent.setup();
     const { onConfirm } = setup();
     await user.click(screen.getByRole('button', { name: /Send for Northwind's review/i }));

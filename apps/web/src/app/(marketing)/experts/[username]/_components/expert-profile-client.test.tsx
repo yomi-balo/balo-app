@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, within, waitFor } from '@/test/utils';
 import userEvent from '@testing-library/user-event';
 import { axe } from '@/test/axe';
-import { track, EXPERT_PROFILE_EVENTS } from '@/lib/analytics';
+import { track, EXPERT_PROFILE_EVENTS, PROJECT_EVENTS } from '@/lib/analytics';
 import { toast } from 'sonner';
 import type { ExpertProfileView } from '@/components/expert/profile';
 import { EMPTY_TAXONOMY } from '@/lib/search/taxonomy';
@@ -82,6 +82,8 @@ const bookingProps = {
   viewerEmailDomain: null as string | null,
   autoOpenBooking: false,
   autoOpenBookingSource: 'profile' as const,
+  autoOpenProject: false,
+  autoOpenProjectEntryPoint: 'profile' as const,
 };
 
 /**
@@ -384,9 +386,13 @@ describe('ExpertProfileClient — sparse profile', () => {
       renderPaused();
       await user.click(screen.getByRole('button', { name: /get matched for a project/i }));
 
+      // Matched, not a quote from Anil: the panel opens under the generic heading.
       expect(
-        await screen.findByRole('heading', { name: /start a project with anil pilania/i })
-      ).toBeInTheDocument();
+        (await screen.findAllByRole('heading', { name: /^start a project$/i })).length
+      ).toBeGreaterThan(0);
+      expect(
+        screen.queryByRole('heading', { name: /request a quote from/i })
+      ).not.toBeInTheDocument();
       expect(mockTrack).toHaveBeenCalledWith(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, {
         expert_id: 'expert-1',
         cta: 'match_project',
@@ -544,17 +550,17 @@ describe('ExpertProfileClient — CTA handlers', () => {
 
     // The drawer is closed initially — its start-step heading is absent.
     expect(
-      screen.queryByRole('heading', { name: /start a project with anil pilania/i })
+      screen.queryByRole('heading', { name: /request a quote from anil pilania/i })
     ).not.toBeInTheDocument();
 
-    // "Start a project" appears in both the BookingCard and the QuickStarts
+    // "Request a quote" appears in both the BookingCard and the QuickStarts
     // empty-state — both route through the same `project` handler.
-    const [startProject] = screen.getAllByRole('button', { name: /start a project/i });
+    const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
 
     // Drawer opened — start-step heading visible.
     expect(
-      await screen.findByRole('heading', { name: /start a project with anil pilania/i })
+      await screen.findByRole('heading', { name: /request a quote from anil pilania/i })
     ).toBeInTheDocument();
 
     // Profile-level CTA event still fired with cta:'project'.
@@ -577,7 +583,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
         {...bookingProps}
       />
     );
-    const [startProject] = screen.getAllByRole('button', { name: /start a project/i });
+    const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
     await user.click(await screen.findByRole('button', { name: /describe it yourself/i }));
 
@@ -596,7 +602,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
         {...bookingProps}
       />
     );
-    const [startProject] = screen.getAllByRole('button', { name: /start a project/i });
+    const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
     await user.click(await screen.findByRole('button', { name: /describe it yourself/i }));
 
@@ -613,7 +619,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
    * 15-line clone between these two cases and a 12-line clone against the Book equivalent
    * above — enough new duplicated lines on its own to fail SonarCloud's 3% new-code gate.
    */
-  const PANEL_HEADING = /start a project with anil pilania/i;
+  const PANEL_HEADING = /request a quote from anil pilania/i;
 
   function renderProfile(isLoggedIn: boolean) {
     return render(
@@ -629,7 +635,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
   }
 
   async function clickStartProject(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-    const [startProject] = screen.getAllByRole('button', { name: /start a project/i });
+    const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
   }
 
@@ -666,6 +672,211 @@ describe('ExpertProfileClient — CTA handlers', () => {
 
   // The gate defers the panel, it does not discard the intent: `router.refresh()` re-resolves
   // `isLoggedIn` server-side, and the panel then opens without a second click.
+  // `?project=1&src=search` — a search card's Request a quote lands here with the panel opening.
+  it('auto-opens the project panel on a ?project=1 arrival, counted as a search entry and not as a profile click', async () => {
+    render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenProject
+        autoOpenProjectEntryPoint="search"
+      />
+    );
+
+    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    // The card click was counted on search; the arrival is not a second, profile-level click.
+    expect(mockTrack).not.toHaveBeenCalledWith(
+      EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED,
+      expect.anything()
+    );
+    expect(mockTrack).toHaveBeenCalledWith(
+      PROJECT_EVENTS.PROJECT_DRAWER_OPENED,
+      expect.objectContaining({ expert_id: 'expert-1', entry_point: 'search' })
+    );
+  });
+
+  it("counts the profile's own Request a quote as a profile entry", async () => {
+    const user = userEvent.setup();
+    renderProfile(true);
+
+    await clickStartProject(user);
+
+    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(mockTrack).toHaveBeenCalledWith(
+      PROJECT_EVENTS.PROJECT_DRAWER_OPENED,
+      expect.objectContaining({ expert_id: 'expert-1', entry_point: 'profile' })
+    );
+  });
+
+  it('opens Request a quote on Direct even when the saved draft was switched to Match, keeping the brief', async () => {
+    globalThis.localStorage.setItem(
+      'balo:project-draft:expert-1',
+      JSON.stringify({ routing: 'match', title: 'Migrate our CPQ' })
+    );
+    const user = userEvent.setup();
+    renderProfile(true);
+
+    await clickStartProject(user);
+
+    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    await waitFor(() => {
+      const saved = globalThis.localStorage.getItem('balo:project-draft:expert-1') ?? '';
+      expect(saved).toContain('"routing":"direct"');
+      expect(saved).toContain('"title":"Migrate our CPQ"');
+    });
+  });
+
+  it('drops the deep-link parameters from the address bar once the panel opens', async () => {
+    globalThis.history.replaceState(null, '', '/experts/anil?project=1&src=search&ref=x');
+    render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenProject
+        autoOpenProjectEntryPoint="search"
+      />
+    );
+
+    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    // A reload, or Back to this page, does not reopen the panel; unrelated parameters stay.
+    expect(globalThis.location.pathname).toBe('/experts/anil');
+    expect(globalThis.location.search).toBe('?ref=x');
+    globalThis.history.replaceState(null, '', '/');
+  });
+
+  // Google / Microsoft sign-in leaves the page and returns to `pathname + search` as it stood at
+  // the click: the parameters must survive until the panel actually opens.
+  it('keeps ?project=1 in the address bar while a signed-out visitor signs in, then drops it once the panel opens', async () => {
+    globalThis.history.replaceState(null, '', '/experts/anil?project=1&src=search');
+    const { rerender } = render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn={false}
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        bookingContext={null}
+        autoOpenProject
+        autoOpenProjectEntryPoint="search"
+      />
+    );
+
+    expect(mockAuthModalOpen).toHaveBeenCalledOnce();
+    expect(globalThis.location.search).toBe('?project=1&src=search');
+
+    rerender(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenProject
+        autoOpenProjectEntryPoint="search"
+      />
+    );
+
+    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(globalThis.location.search).toBe('');
+    globalThis.history.replaceState(null, '', '/');
+  });
+
+  it('keeps ?book=1 in the address bar while a signed-out visitor signs in, then drops it once booking opens', async () => {
+    globalThis.history.replaceState(null, '', '/experts/anil?book=1&src=book_again');
+    const { rerender } = render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn={false}
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        bookingContext={null}
+        autoOpenBooking
+        autoOpenBookingSource="book_again"
+      />
+    );
+
+    expect(mockAuthModalOpen).toHaveBeenCalledOnce();
+    expect(globalThis.location.search).toBe('?book=1&src=book_again');
+
+    rerender(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenBooking
+        autoOpenBookingSource="book_again"
+      />
+    );
+
+    expect(await screen.findByText('Book a consultation with Anil Pilania')).toBeInTheDocument();
+    expect(globalThis.location.search).toBe('');
+    globalThis.history.replaceState(null, '', '/');
+  });
+
+  it('drops the ?book=1 parameters once the booking flow opens, without a profile click event', async () => {
+    globalThis.history.replaceState(null, '', '/experts/anil?book=1&src=search');
+    render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenBooking
+        autoOpenBookingSource="search"
+      />
+    );
+
+    expect(await screen.findByText('Book a consultation with Anil Pilania')).toBeInTheDocument();
+    expect(globalThis.location.search).toBe('');
+    expect(mockTrack).not.toHaveBeenCalledWith(
+      EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED,
+      expect.anything()
+    );
+    globalThis.history.replaceState(null, '', '/');
+  });
+
+  it('routes the ?project=1 deep link through the auth gate for a signed-out visitor', async () => {
+    const { rerender } = render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn={false}
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        bookingContext={null}
+        autoOpenProject
+      />
+    );
+
+    expect(mockAuthModalOpen).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('heading', { name: PANEL_HEADING })).not.toBeInTheDocument();
+
+    rerender(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenProject
+      />
+    );
+
+    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    // One open, not one per render: the refresh after auth does not fire the deep link again.
+    expect(mockAuthModalOpen).toHaveBeenCalledOnce();
+  });
+
   it('opens the ProjectRequestPanel once auth resolves after a signed-out click', async () => {
     const user = userEvent.setup();
     const { rerender } = renderProfile(false);
@@ -680,7 +891,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
 
   /**
    * ⚠⚠ TWO ARMED INTENTS, ONE AUTH FLIP. A signed-out visitor can click Book, dismiss the auth
-   * modal, then click Start a project before signing in. Nothing clears a pending ref on
+   * modal, then click Request a quote before signing in. Nothing clears a pending ref on
    * dismiss, so with one boolean per surface BOTH were still set when `router.refresh()`
    * flipped `isLoggedIn`, and the booking dialog and the request panel opened on top of each
    * other. One `pendingOpenRef` slot makes the LAST intent win.
@@ -691,7 +902,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
 
     // Intent 1: Book. The modal opens; dismissing it clears nothing.
     await user.click(screen.getByRole('button', { name: /book a consultation/i }));
-    // Intent 2: Start a project, which supersedes it.
+    // Intent 2: Request a quote, which supersedes it.
     await clickStartProject(user);
 
     // Auth lands.

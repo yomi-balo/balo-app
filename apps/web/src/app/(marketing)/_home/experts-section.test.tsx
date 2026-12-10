@@ -49,7 +49,7 @@ describe('ExpertsSection — the 0-card state (the SHIPPED DEFAULT, §8.4)', () 
 
     const cta = screen.getByRole('link', { name: 'Browse every vetted expert' });
     expect(cta).toHaveAttribute('href', '/experts');
-    expect(cta.className).toContain('mk-btn-grad');
+    expect(cta.className).toContain('mk-btn-solid');
 
     expect(screen.getByText('128 Salesforce experts are on Balo right now.')).toBeInTheDocument();
   });

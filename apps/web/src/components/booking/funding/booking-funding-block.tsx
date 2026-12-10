@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Sentry from '@sentry/nextjs';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
 import type { BookingFundingMethodProperty } from '@balo/analytics/events';
 import { track, BOOKING_EVENTS, CREDIT_EVENTS } from '@/lib/analytics';
 import type { StartPurchaseInput } from '@/lib/credit/actions';
@@ -21,7 +20,6 @@ import { buildAmountChips, parseOtherAmount, type OtherAmountResult } from './fu
 import { FundingAmountPicker } from './funding-amount-picker';
 import {
   BusyButton,
-  CTA_GRADIENT,
   FundingFooter,
   FundingSection,
   bookingFundingTracker,
@@ -151,7 +149,7 @@ function MemberFunding({
           <Button
             type="button"
             size="lg"
-            className={cn('min-h-11 w-full', CTA_GRADIENT)}
+            className="min-h-11 w-full"
             disabled={ctaDisabled}
             onClick={handleSave}
           >
@@ -348,7 +346,7 @@ function ManagerFunding({
   let cta: React.ReactNode;
   if (!stripeConfigured) {
     cta = (
-      <Button type="button" size="lg" disabled className={cn('min-h-11 w-full', CTA_GRADIENT)}>
+      <Button type="button" size="lg" disabled className="min-h-11 w-full">
         {idleLabel}
       </Button>
     );
@@ -379,7 +377,7 @@ function ManagerFunding({
       <Button
         type="button"
         size="lg"
-        className={cn('min-h-11 w-full', CTA_GRADIENT)}
+        className="min-h-11 w-full"
         disabled={ctaDisabled}
         onClick={handleBookNow}
       >

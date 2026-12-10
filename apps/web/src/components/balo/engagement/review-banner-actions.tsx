@@ -5,7 +5,7 @@ import { MessageSquare, RotateCcw, ThumbsUp } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import type { EngagementLens } from '@/lib/engagement/resolve-engagement-lens';
 import type { ReviewClientDecisionView } from '@/lib/engagement/engagement-view';
 import { withdrawCompletionRequestAction } from '@/app/(dashboard)/engagements/[id]/_actions/withdraw-completion-request';
@@ -138,7 +138,7 @@ export function ReviewBannerActions({
         disabled={isPending}
         className={cn(
           'focus-visible:ring-ring inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-semibold text-white hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-70',
-          PROPOSAL_CTA_GRADIENT_CLASS
+          PROPOSAL_CTA_FILL_CLASS
         )}
       >
         <ThumbsUp className="size-3.5" aria-hidden />

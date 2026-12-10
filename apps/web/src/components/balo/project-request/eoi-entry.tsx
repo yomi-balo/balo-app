@@ -228,7 +228,7 @@ export function EoiEntry({
           type="button"
           onClick={handleSubmit}
           disabled={isPending || validationError !== null}
-          className="from-primary focus-visible:ring-ring inline-flex min-h-11 items-center gap-2 rounded-[10px] bg-gradient-to-r to-violet-600 px-4 text-[13.5px] font-semibold text-white transition-opacity focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-60 dark:to-violet-500"
+          className="bg-primary focus-visible:ring-ring text-primary-foreground hover:bg-primary/90 inline-flex min-h-11 items-center gap-2 rounded-[10px] px-4 text-[13.5px] font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-60"
         >
           {isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

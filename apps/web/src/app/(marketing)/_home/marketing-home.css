@@ -159,34 +159,9 @@
   font-size: 15px;
   border-radius: 14px;
 }
-/* AC-2 amendment (2026-08-30): every CTA with the blue→violet gradient background
-   renders WHITE text. `color` is declared here, on `.mk-btn-grad` itself, and no later
-   rule in this file (or a shared Button variant) may override it — pinned by
-   `_home/gradient-cta.test.tsx` (P4). */
-.mk-btn-grad {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  background: var(--grad);
-  color: var(--primary-foreground);
-  box-shadow: 0 2px 10px rgba(37, 99, 235, 0.28);
-}
-.mk-btn-grad::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--grad-hover);
-  opacity: 0;
-  transition: opacity 0.25s;
-  z-index: -1;
-}
-.mk-btn-grad:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.32);
-}
-.mk-btn-grad:hover::before {
-  opacity: 1;
-}
+/* Primary CTAs are solid primary blue with white text (no gradient buttons, 2026-12-10).
+   `color` is declared here and no later rule overrides it — pinned by
+   `_home/primary-cta.test.tsx`. */
 .mk-btn-solid {
   background: var(--primary);
   color: var(--primary-foreground);
@@ -252,8 +227,7 @@
 .mk-page a.mk-btn-outline-light {
   color: var(--night-foreground);
 }
-.mk-page a.mk-btn-solid,
-.mk-page a.mk-btn-grad {
+.mk-page a.mk-btn-solid {
   color: var(--primary-foreground);
 }
 .mk-page a.mk-btn-ghost {
@@ -2256,14 +2230,6 @@
   .mk-page .mk-sent-alt button,
   .mk-page .mk-nudge-go,
   .mk-page .mk-nudge-go svg {
-    transition-duration: 0.01s;
-  }
-  /* The gradient CTA's hover crossfade lives on a PSEUDO-ELEMENT with its own
-     `transition: opacity 0.25s` (see `.mk-btn-grad::before` above). A host-element rule does
-     NOT cascade into a pseudo-element's independently-declared transition, so the `.mk-btn`
-     entry above leaves this one animating at full duration — AC-7 row 10 would read satisfied
-     while the crossfade still ran. It needs its own entry. */
-  .mk-page .mk-btn-grad::before {
     transition-duration: 0.01s;
   }
 }
