@@ -21,7 +21,7 @@ import { toast } from 'sonner';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { track, ENGAGEMENT_EVENTS } from '@/lib/analytics';
 import type { EmptyStateView, MilestoneNodeView } from '@/lib/engagement/engagement-view';
 import type {
@@ -199,7 +199,7 @@ function ProposeFirstMilestone({
  * optimistic patch against server truth on BOTH outcomes.
  *
  * Also owns the EMPTY case: when there are no milestones it renders the expert
- * invitation with the "Add the first milestone" gradient CTA — so every D3 affordance
+ * invitation with the "Add the first milestone" primary CTA — so every D3 affordance
  * lives in this single client island.
  */
 export function ExpertMilestoneRail({
@@ -295,7 +295,7 @@ export function ExpertMilestoneRail({
 
   const [optimistic, applyOptimistic] = useOptimistic(milestones, reducer);
 
-  // One emphasized action at a time: the gradient "Mark complete" is the sole
+  // One emphasized action at a time: the primary "Mark complete" is the sole
   // prominent button whenever anything is in progress; otherwise the NEXT pending
   // milestone's Start gets primary weight (all other Starts render ghost).
   const hasInProgress = optimistic.some((m) => m.status === 'in_progress');
@@ -680,7 +680,7 @@ export function ExpertMilestoneRail({
           onClick={() => setCompleteTarget(node)}
           className={cn(
             'focus-visible:ring-ring inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-semibold hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50',
-            PROPOSAL_CTA_GRADIENT_CLASS
+            PROPOSAL_CTA_FILL_CLASS
           )}
         >
           <Check className="size-3.5" aria-hidden />
@@ -799,7 +799,7 @@ export function ExpertMilestoneRail({
     </>
   );
 
-  // ── Empty case: the invitation + "Add the first milestone" gradient CTA ──────
+  // ── Empty case: the invitation + "Add the first milestone" primary CTA ──────
   if (optimistic.length === 0) {
     return (
       <>
@@ -835,7 +835,7 @@ export function ExpertMilestoneRail({
               onClick={openAdd}
               className={cn(
                 'focus-visible:ring-ring inline-flex h-10 items-center justify-center gap-2 rounded-md px-5 text-sm font-semibold hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50',
-                PROPOSAL_CTA_GRADIENT_CLASS
+                PROPOSAL_CTA_FILL_CLASS
               )}
             >
               <Plus className="size-4" aria-hidden />

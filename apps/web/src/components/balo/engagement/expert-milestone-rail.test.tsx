@@ -135,7 +135,7 @@ describe('ExpertMilestoneRail — emphasis', () => {
     expect(starts[1]!.className).not.toContain('bg-primary');
   });
 
-  it('makes the gradient "Mark complete" the sole prominent button while one is in progress', () => {
+  it('makes the primary "Mark complete" the sole prominent button while one is in progress', () => {
     renderRail([
       node({
         id: 'a',
@@ -147,7 +147,8 @@ describe('ExpertMilestoneRail — emphasis', () => {
       node({ id: 'b', title: 'Second' }),
     ]);
     const complete = screen.getByRole('button', { name: /mark complete/i });
-    expect(complete.className).toContain('bg-gradient-to-r');
+    expect(complete.className).toContain('bg-primary');
+    expect(complete.className).not.toContain('bg-gradient');
     // The remaining pending Start is de-emphasised (ghost, not default).
     const start = screen.getByRole('button', { name: /start milestone/i });
     expect(start.className).not.toContain('bg-primary');
@@ -262,7 +263,7 @@ describe('ExpertMilestoneRail — actions', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Refresh and try again.'));
     expect(refresh).toHaveBeenCalled();
     // The optimistic in-progress patch is reverted once the rejected transition ends:
-    // the gradient "Mark complete" is gone and the node is back to its pending
+    // the primary "Mark complete" is gone and the node is back to its pending
     // "Start milestone" state (plan-mandated rollback-on-failure).
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /mark complete/i })).not.toBeInTheDocument()
@@ -277,7 +278,7 @@ describe('ExpertMilestoneRail — actions', () => {
     renderRail([node({ id: 'a', title: 'First' })]);
     await user.click(screen.getByRole('button', { name: /start milestone/i }));
 
-    // Optimistic patch: the row flips to in-progress → the gradient "Mark complete" appears.
+    // Optimistic patch: the row flips to in-progress → the primary "Mark complete" appears.
     await waitFor(() => expect(screen.getByText('In progress')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: /mark complete/i })).toBeDisabled();
 
@@ -306,12 +307,13 @@ describe('ExpertMilestoneRail — D3 scope edits', () => {
     expect(screen.getByRole('button', { name: /move Second down/i })).toBeDisabled();
   });
 
-  it('empty state renders the "Add the first milestone" gradient CTA', () => {
+  it('empty state renders the "Add the first milestone" primary CTA', () => {
     renderRail([]);
     expect(screen.getByText('Shape the delivery plan')).toBeInTheDocument();
     const cta = screen.getByRole('button', { name: /add the first milestone/i });
     expect(cta).toBeInTheDocument();
-    expect(cta.className).toContain('bg-gradient-to-r');
+    expect(cta.className).toContain('bg-primary');
+    expect(cta.className).not.toContain('bg-gradient');
   });
 
   it('add: opens the form modal, optimistically appends a row, calls the action, toasts, refreshes', async () => {

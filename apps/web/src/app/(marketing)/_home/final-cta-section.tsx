@@ -8,11 +8,9 @@ import { VERTICAL } from './copy';
  * islands (placement `'final'`).
  *
  * The band's OWN card background is the gradient (`.mk-final-card { background: var(--grad) }`
- * in `marketing-home.css`) — this is the "final CTA band" the gradient budget is reserved for,
- * alongside the hero search submit and the spotlight card's "Book a call" (`button.tsx`'s
- * gradient-variant docblock). The two buttons ON TOP of that gradient card are `mk-btn-white` /
- * `mk-btn-outline-light`, not `mk-btn-grad` — a gradient button on a gradient background would
- * be invisible, and `.mk-final-card`'s own `color: var(--primary-foreground)` already renders
+ * in `marketing-home.css`): a panel, not a button. The two buttons ON TOP of it are
+ * `mk-btn-white` / `mk-btn-outline-light` — a primary-blue button would barely show on the blue
+ * end of the panel, and `.mk-final-card`'s own `color: var(--primary-foreground)` already renders
  * the whole card's text white.
  *
  * ⚠ THE SECONDARY CTA IS THE PAGE'S CLIENT SIGNUP PATH (plan §19 deviation #12). D3 removed

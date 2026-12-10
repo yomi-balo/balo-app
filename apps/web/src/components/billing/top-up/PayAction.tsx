@@ -662,7 +662,7 @@ export function PayAction({
         onAnimationEnd={stopShake}
         disabled={status === 'processing' || !stripe || disabled}
         className={cn(
-          'from-primary bg-gradient-to-br to-violet-600 text-white transition-transform active:scale-[0.98] motion-reduce:active:scale-100',
+          'transition-transform active:scale-[0.98] motion-reduce:active:scale-100',
           compact ? 'w-auto whitespace-nowrap' : 'w-full',
           shake && 'motion-safe:animate-[topupShake_0.4s_ease-in-out] motion-reduce:animate-none'
         )}

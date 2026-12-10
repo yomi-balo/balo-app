@@ -275,6 +275,7 @@ trackServer(EXPERT_PAYOUT_SERVER_EVENTS.AIRWALLEX_BENEFICIARY_REGISTERED, {
 - Dark mode from day one via `next-themes`
 - All four states on every async component: loading, empty, error, success
 - Design source of truth: interactive JSX prototypes in `.claude/design-references/` define layout, spacing, colour, Lucide icons, and animation. Implement from the referenced prototype; the Bubble app is workflow reference only, never a UI guide.
+- Primary buttons are solid blue (the default `Button` variant, `bg-primary`), never a blue→violet gradient fill, even where an older prototype draws one. Gradients are for backgrounds and decoration only.
 - Empty states: hiding is the exception. If the user could act in an empty section, KEEP it with invitation copy ("Start a project with {name}"), never absence-framed ("No X yet"). Hide only purely retrospective data the user can't act on (reviews, completed history), with justification.
 - Toast (Sonner) on every user-initiated mutation
 

@@ -11,8 +11,6 @@ import { caseSavedCopy, type CaseSavedNote } from '../booking-error-panels';
 import { fundingCopyFor, isCallFunding, type FundingContext } from './funding-copy';
 import type { RefusedFundingView } from './funding-disposition';
 
-export const CTA_GRADIENT = 'from-primary bg-gradient-to-br to-violet-600 text-white';
-
 function trackNothing(): void {}
 
 /**
@@ -140,13 +138,7 @@ export function FundingFooter({
 
 export function BusyButton({ label }: Readonly<{ label: string }>) {
   return (
-    <Button
-      type="button"
-      size="lg"
-      disabled
-      aria-busy="true"
-      className={cn('min-h-11 w-full', CTA_GRADIENT)}
-    >
+    <Button type="button" size="lg" disabled aria-busy="true" className="min-h-11 w-full">
       <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
       {label}
     </Button>

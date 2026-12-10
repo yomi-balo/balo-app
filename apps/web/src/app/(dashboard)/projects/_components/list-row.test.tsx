@@ -31,7 +31,7 @@ describe('ListRow', () => {
     trackMock.mockClear();
   });
 
-  it('renders both chips for a needs-you row (stage + gradient nudge)', () => {
+  it('renders both chips for a needs-you row (stage + primary nudge)', () => {
     render(
       <ListRow
         row={makeRow({ needsYou: true, nudgeLabel: 'Submit your EOI' })}

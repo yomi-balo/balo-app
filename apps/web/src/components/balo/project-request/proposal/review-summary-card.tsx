@@ -4,7 +4,7 @@ import { Check, RotateCcw } from 'lucide-react';
 import { InlineRating } from '@/components/balo/rating-display';
 import { cn } from '@/lib/utils';
 import { formatWholeCurrency } from '@/lib/utils/currency';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { BackChannel } from './back-channel';
 import { firstName } from './proposal-name';
 import { buildProposalSummaryCells, SUMMARY_EMPTY_VALUE } from './proposal-summary-cells';
@@ -129,7 +129,7 @@ export function ReviewSummaryCard({
             onClick={onAccept}
             className={cn(
               'focus-visible:ring-ring mb-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-semibold transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none',
-              PROPOSAL_CTA_GRADIENT_CLASS
+              PROPOSAL_CTA_FILL_CLASS
             )}
           >
             <Check className="h-4 w-4" aria-hidden="true" />

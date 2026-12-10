@@ -8,15 +8,15 @@ import { cn } from '@/lib/utils';
 import { track, PROJECTS_INBOX_EVENTS } from '@/lib/analytics';
 import { baloCardClassName } from '@/components/balo/card/balo-card';
 import type { RequestLens } from '@/lib/project-request/resolve-request-lens';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import type { PortfolioRowView } from '@/lib/projects-inbox/portfolio-row';
 import { StageChip } from './stage-chip';
 import { readTimeToFirstAction } from './projects-inbox-analytics';
 
 /**
  * HeroCard — a needs-you item promoted to an action card (the design's
- * `HeroCard`). Left gradient strip, freshest-signal block, gradient primary CTA
- * (the nudge → `row.href`) reusing `PROPOSAL_CTA_GRADIENT_CLASS`, secondary
+ * `HeroCard`). Left gradient strip, freshest-signal block, primary CTA
+ * (the nudge → `row.href`) reusing `PROPOSAL_CTA_FILL_CLASS`, secondary
  * chevron link. Unread → pulsing primary dot. Fires `inbox_hero_cta_clicked` on
  * the primary CTA (with `time_to_first_action_ms`). These rows ALSO appear,
  * badged, in the list below (promotion, not partition).
@@ -85,7 +85,7 @@ export function HeroCard({ row, lens, index }: Readonly<HeroCardProps>): React.J
           onClick={handleCtaClick}
           className={cn(
             'focus-visible:ring-ring inline-flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none',
-            PROPOSAL_CTA_GRADIENT_CLASS
+            PROPOSAL_CTA_FILL_CLASS
           )}
         >
           <Zap className="h-4 w-4" aria-hidden="true" />

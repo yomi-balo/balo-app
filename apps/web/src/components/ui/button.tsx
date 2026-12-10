@@ -9,8 +9,7 @@ const buttonVariants = cva(
   // line 33: "press scale .97, 120-160ms"), applied broadly so every variant gets tactile press
   // feedback via the existing `transition-all` above (no separate `transition-transform` — that
   // would win a tailwind-merge conflict against `transition-all` and silently kill the hover
-  // color/shadow transitions on every button). `gradient` overrides this with its own .98 +
-  // hover lift below (the design reference's `.bn-cta`, reserved for the CTA class of button).
+  // color/shadow transitions on every button).
   // `motion-reduce:active:scale-100` is the stacked-variant idiom already proven in this repo
   // (`PaymentSection.tsx`) — it beats the plain `active:scale-[.97]` rule on source order at
   // equal specificity, so the press effect is fully inert under prefers-reduced-motion.
@@ -26,26 +25,6 @@ const buttonVariants = cva(
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         ghost: 'hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50',
         link: 'text-primary underline-offset-4 hover:underline',
-        /**
-         * BAL-502 — the signature blue→violet conversion CTA, promoted from ~20 inline
-         * copies of this literal to a named variant (the design reference calls it
-         * `variant="gradient"`). Reserved for conversion CTAs — never for a secondary action.
-         * ⚠ BAL-493 (D3) — the marketing header's signed-out CTA is no longer "Get started"
-         * and no longer `gradient`; it is now solid `--primary` "Find an expert" (`marketing-
-         * header.tsx`). `gradient` itself is now reserved for the marketing HOME page's
-         * (`(marketing)/_home/`) three highest-intent CTAs — the hero search submit, the
-         * spotlight "Book a call", and the final CTA band — see AC-2's white-text amendment,
-         * which this variant's `text-white` satisfies.
-         * ⚠ tailwind-merge trap: a CONDITIONAL solid background layered over this needs an
-         * explicit `bg-none` to win. See `(apply)/expert/apply/_components/wizard-action-bar.tsx:65`.
-         *
-         * BAL-502 FIX round — motion spec line 33 (`.bn-cta`): hover lift 1px + press scale
-         * .98, both inert under `motion-reduce` via the stacked-variant idiom. `active:scale-[.98]`
-         * overrides the base's broader `active:scale-[.97]` (this class string is concatenated
-         * AFTER the base string, so tailwind-merge keeps this one).
-         */
-        gradient:
-          'from-primary bg-gradient-to-r to-violet-600 text-white shadow-sm hover:shadow-md hover:-translate-y-px active:scale-[.98] motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 dark:to-violet-500',
       },
       size: {
         default: 'h-9 px-4 py-2 has-[>svg]:px-3',

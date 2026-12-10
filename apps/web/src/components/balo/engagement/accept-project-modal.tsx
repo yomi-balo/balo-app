@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { usePendingDialogClose } from './use-engagement-lifecycle-action';
 
 interface AcceptProjectModalProps {
@@ -28,7 +28,7 @@ interface AcceptProjectModalProps {
  * The sticky confirm dialog for the client ACCEPTING the project (BAL-338 / D7). Accept
  * is explicit + irreversible, so the body (server-derived — party names baked, never
  * `@balo/db` on the client) states it can't be un-accepted and that Balo raises the
- * final invoice from here. Blocks close while `pending`; the gradient CTA shows a
+ * final invoice from here. Blocks close while `pending`; the primary CTA shows a
  * spinner in flight.
  */
 export function AcceptProjectModal({
@@ -58,7 +58,7 @@ export function AcceptProjectModal({
             disabled={pending}
             className={cn(
               'focus-visible:ring-ring inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-70',
-              PROPOSAL_CTA_GRADIENT_CLASS
+              PROPOSAL_CTA_FILL_CLASS
             )}
           >
             {pending ? (

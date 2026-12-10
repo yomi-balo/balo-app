@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import type { RelationshipStatus } from '@/lib/project-request/conversation-view-types';
 
 interface ProposalSlotProps {
@@ -30,7 +30,7 @@ const AWAITING_PROPOSAL_REQUEST = new Set<RelationshipStatus>(['invited', 'eoi_s
 
 const PROPOSAL_CTA_CLASS = cn(
   'focus-visible:ring-ring inline-flex min-h-9 items-center gap-1.5 rounded-[9px] px-3.5 py-1.5 text-[13px] font-bold transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none',
-  PROPOSAL_CTA_GRADIENT_CLASS
+  PROPOSAL_CTA_FILL_CLASS
 );
 
 /**

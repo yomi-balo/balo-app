@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, ChevronRight, ShieldCheck } from 'lucide-r
 import { sumEstimatedMinutes } from '@balo/shared/pricing';
 import { cn } from '@/lib/utils';
 import { formatWholeCurrency } from '@/lib/utils/currency';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { PayoutAssuranceNote } from './payout-assurance-note';
 import { DraftingLabel, draftingLabel } from './proposal-draft-indicators';
 import { pricingMethodLabel } from './proposal-summary-cells';
@@ -231,7 +231,7 @@ export function ProposalSummaryCard({
         onClick={onPreview}
         className={cn(
           'focus-visible:ring-ring mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-semibold transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none',
-          PROPOSAL_CTA_GRADIENT_CLASS
+          PROPOSAL_CTA_FILL_CLASS
         )}
       >
         {previewCtaLabel(reviseMode)}

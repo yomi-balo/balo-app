@@ -137,7 +137,7 @@ export function BookingCard({
               <button
                 type="button"
                 onClick={onBook}
-                className="from-primary flex w-full items-center justify-center gap-2 rounded-[11px] bg-gradient-to-r to-violet-600 px-4 py-3.5 text-[15px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-violet-500/50 focus-visible:outline-none dark:to-violet-500"
+                className="bg-primary text-primary-foreground hover:bg-primary/90 flex w-full items-center justify-center gap-2 rounded-[11px] px-4 py-3.5 text-[15px] font-semibold shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-violet-500/50 focus-visible:outline-none"
               >
                 <Video className="h-4 w-4" /> Book a consultation
               </button>
@@ -203,7 +203,7 @@ export function BookingCard({
                     cta: 'find_similar',
                   })
                 }
-                className="from-primary flex w-full items-center justify-center gap-2 rounded-[11px] bg-gradient-to-r to-violet-600 px-4 py-3.5 text-[15px] font-semibold text-white shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-violet-500/50 focus-visible:outline-none dark:to-violet-500"
+                className="bg-primary text-primary-foreground hover:bg-primary/90 flex w-full items-center justify-center gap-2 rounded-[11px] px-4 py-3.5 text-[15px] font-semibold shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-violet-500/50 focus-visible:outline-none"
               >
                 <Search className="h-4 w-4" aria-hidden="true" /> Find a similar expert
               </Link>

@@ -29,7 +29,7 @@ function initialsOf(name: string): string {
 /**
  * One pending join-request row (BAL-347 company queue): avatar, name, email ·
  * requested date, then ghost Decline + success-solid Approve (neither is the
- * gradient CTA — that is reserved for Add domain). On an optimistic-rollback error
+ * primary CTA — that is reserved for Add domain). On an optimistic-rollback error
  * the row shakes (reduced-motion-safe via globals) and shows an inline banner.
  */
 export function RequestRow({

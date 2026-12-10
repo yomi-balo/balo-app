@@ -5,7 +5,7 @@ import { Check, Loader2 } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { track, ENGAGEMENT_EVENTS } from '@/lib/analytics';
 import type { CompletionCardView } from '@/lib/engagement/engagement-view';
 import { requestCompletionAction } from '@/app/(dashboard)/engagements/[id]/_actions/request-completion';
@@ -20,7 +20,7 @@ interface ExpertCompletionCardProps {
 }
 
 /**
- * The expert "Finish the project" card (BAL-334 / D4). A gradient "Mark project
+ * The expert "Finish the project" card (BAL-334 / D4). A primary "Mark project
  * ready" CTA whose DISABLED state EXPLAINS (the pre-derived `bodyCopy` names the
  * blocker); confirming opens {@link RequestCompletionModal} → `requestCompletionAction`.
  *
@@ -75,7 +75,7 @@ export function ExpertCompletionCard({
             disabled={disabled}
             className={cn(
               'focus-visible:ring-ring inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50',
-              PROPOSAL_CTA_GRADIENT_CLASS
+              PROPOSAL_CTA_FILL_CLASS
             )}
           >
             {isPending ? (

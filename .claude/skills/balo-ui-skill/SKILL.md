@@ -151,6 +151,7 @@ Tailwind v4 uses OKLCH color format. Values are defined in `globals.css` and bri
 - **Backgrounds:** Create depth with subtle gradients, layered transparencies, and gentle color washes rather than flat white/dark surfaces. A `bg-gradient-to-b from-background to-muted/30` adds atmosphere without distraction.
 - **Dark mode gradients:** MORE vivid and saturated. Light mode gradients: subtler and softer. Dark mode is where the brand really glows.
 - **Accent usage:** Use `primary` boldly but sparingly — one accent color per viewport section. Too many competing accents create visual noise.
+- **Buttons — solid primary (2026-12-10):** a primary button is solid blue: the default `Button` variant (`bg-primary text-primary-foreground hover:bg-primary/90`), or those same classes on a plain `<button>`/`<Link>`. Never a blue→violet gradient fill, even where a design reference draws one. Gradients are for backgrounds and decoration (hero panels, progress fills, avatars), not buttons.
 
 ### Cards — flat (BAL-618)
 

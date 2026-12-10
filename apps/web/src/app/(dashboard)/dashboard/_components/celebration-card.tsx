@@ -97,11 +97,7 @@ export function CelebrationCard({
       {/* CTA */}
       {publicProfileHref !== null && (
         <motion.div variants={itemVariants} className="mt-6">
-          <Button
-            asChild
-            className="text-white"
-            style={{ background: 'linear-gradient(135deg, #059669, #0891B2)' }}
-          >
+          <Button asChild>
             <a href={publicProfileHref} target="_blank" rel="noopener noreferrer">
               View your public profile
               <ExternalLink size={14} aria-hidden="true" />

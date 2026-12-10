@@ -228,7 +228,7 @@ export function CertificationsTab({
           type="button"
           onClick={handleSave}
           disabled={!isDirty || isSaving}
-          className="from-primary w-full bg-gradient-to-r to-violet-600 text-white sm:w-auto"
+          className="w-full sm:w-auto"
         >
           {isSaving ? 'Saving...' : 'Save certifications'}
         </Button>

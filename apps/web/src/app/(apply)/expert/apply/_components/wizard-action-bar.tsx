@@ -62,10 +62,6 @@ function SaveExitButton({ className }: Readonly<{ className?: string }>): React.
  * `form.trigger()` in the handler, which surfaces the zod message and focuses the
  * checkbox. Single definition so both viewport slots share it (avoids duplication).
  *
- * The success state adds `bg-none`: it and the base `bg-gradient-to-r` are in the
- * same background-image group, so `cn()`/tailwind-merge drops the gradient and the
- * solid `bg-success` shows through (mode-independent, order-independent).
- *
  * FIX round (copy) — the idle label is honest about what a click actually does:
  * for an anonymous visitor it never submits anything (it opens the sign-in modal —
  * §22.4), so labelling it "Submit Application" would be a lie the whole way
@@ -82,8 +78,8 @@ function SubmitButton({ className }: Readonly<{ className?: string }>): React.JS
       size="lg"
       onClick={submit}
       className={cn(
-        'group from-primary shadow-primary/20 hover:shadow-primary/25 bg-gradient-to-r to-violet-600 text-white shadow-md hover:shadow-lg',
-        submitState === 'success' && 'bg-success hover:bg-success text-success-foreground bg-none',
+        'group shadow-primary/20 hover:shadow-primary/25 shadow-md hover:shadow-lg',
+        submitState === 'success' && 'bg-success hover:bg-success text-success-foreground',
         className
       )}
     >
@@ -184,7 +180,7 @@ export function WizardActionBar(): React.JSX.Element {
                 type="button"
                 size="lg"
                 onClick={() => void goNext()}
-                className="group from-primary shadow-primary/20 hover:shadow-primary/25 bg-gradient-to-r to-violet-600 text-white shadow-md hover:shadow-lg"
+                className="group shadow-primary/20 hover:shadow-primary/25 shadow-md hover:shadow-lg"
               >
                 <motion.span className="inline-flex items-center gap-1.5" whileHover={{ x: 3 }}>
                   {nextLabel}
@@ -223,11 +219,7 @@ export function WizardActionBar(): React.JSX.Element {
             (isLast ? (
               <SubmitButton className="min-h-11 flex-1" />
             ) : (
-              <Button
-                type="button"
-                className="from-primary min-h-11 flex-1 bg-gradient-to-r to-violet-600 text-white"
-                onClick={() => void goNext()}
-              >
+              <Button type="button" className="min-h-11 flex-1" onClick={() => void goNext()}>
                 {nextLabel}
                 <ArrowRight className="ml-1 h-4 w-4" />
               </Button>

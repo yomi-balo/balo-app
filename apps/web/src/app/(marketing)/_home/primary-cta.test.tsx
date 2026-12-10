@@ -14,22 +14,15 @@ import { TestimonialsSection } from './testimonials-section';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 /**
- * BAL-493 AC-2 amendment — "every CTA with the blue→violet gradient background renders WHITE
- * text." This is a component-level ENUMERATION of every gradient surface actually shipped on
- * the page, cross-checked against a source scan of `marketing-home.css`.
- *
- * ⚠ Ground truth, verified against the shipped components (not the plan's early test-strategy
- * shorthand, which undercounts by one): `.mk-btn-grad` is used in exactly TWO places —
- * `hero-search.tsx`'s submit button AND `experts-section.tsx`'s 0-card "Browse every vetted
- * expert" invitation CTA (plan §8.4 explicitly calls that one "gradient CTA" too). The
- * spotlight "Book a call" button is a SEPARATE gradient surface — the canonical, UNMODIFIED
- * `ExpertCard` (plan §8.3 forbids a marketing-only variant) renders it with its own Tailwind
- * gradient utility classes, never `.mk-btn-grad` — verified below via a source scan of
- * `expert-card.tsx` rather than a full `ExpertCard` render (which needs a much larger mock
- * surface unrelated to this file's concern). The final CTA band's gradient is the
- * `.mk-final-card` PANEL itself (`background: var(--grad)`), not either of its two buttons —
- * `final-cta-section.tsx`'s own docblock states this: a gradient button on a gradient card
- * would be invisible, so those two buttons are `mk-btn-white` / `mk-btn-outline-light`.
+ * Primary CTAs on the marketing home are SOLID primary blue with white text (2026-12-10: the
+ * blue→violet gradient button was removed from the app). Three surfaces:
+ * - `hero-search.tsx`'s submit and `experts-section.tsx`'s 0-card "Browse every vetted expert"
+ *   invitation carry `.mk-btn-solid`;
+ * - the spotlight "Book a call" is the canonical `ExpertCard`'s `BookCallButton`, which uses
+ *   Tailwind's `bg-primary` utilities (verified by a source scan of `expert-card.tsx` rather than
+ *   a full `ExpertCard` render, which needs a much larger mock surface).
+ * The final CTA band's gradient is the `.mk-final-card` PANEL, not a button: its two buttons are
+ * `mk-btn-white` / `mk-btn-outline-light`.
  */
 const HOME_DIR = resolveRouteDir([
   'src/app/(marketing)/_home',
@@ -57,15 +50,15 @@ function ruleBody(source: string, selector: string): string {
   return end === -1 ? '' : source.slice(start + marker.length, end);
 }
 
-describe('gradient-cta — source files were found (guard)', () => {
+describe('primary-cta — source files were found (guard)', () => {
   it('resolved marketing-home.css and expert-card.tsx with non-trivial content', () => {
     expect(marketingHomeCss.length).toBeGreaterThan(1000);
     expect(expertCardSource.length).toBeGreaterThan(1000);
   });
 });
 
-describe('gradient-cta — the hero search submit (surface 1 of 3)', () => {
-  it('carries .mk-btn-grad', () => {
+describe('primary-cta — the hero search submit (surface 1 of 3)', () => {
+  it('carries .mk-btn-solid', () => {
     render(
       <HeroSearch
         taxonomy={{ groups: [] }}
@@ -78,23 +71,24 @@ describe('gradient-cta — the hero search submit (surface 1 of 3)', () => {
       />
     );
     const submit = screen.getByRole('button', { name: /Find experts/i });
-    expect(submit.className).toContain('mk-btn-grad');
+    expect(submit.className).toContain('mk-btn-solid');
+    expect(submit.className).not.toContain('mk-btn-grad');
   });
 });
 
-describe('gradient-cta — the experts-section 0-card invitation CTA (surface 2 of 3)', () => {
-  it('carries .mk-btn-grad, and the sibling "Browse all experts" head-link does not', () => {
+describe('primary-cta — the experts-section 0-card invitation CTA (surface 2 of 3)', () => {
+  it('carries .mk-btn-solid, and the sibling "Browse all experts" head-link does not', () => {
     render(<ExpertsSection experts={[]} expertTotal={null} />);
     const invite = screen.getByRole('link', { name: 'Browse every vetted expert' });
-    expect(invite.className).toContain('mk-btn-grad');
+    expect(invite.className).toContain('mk-btn-solid');
 
     const headLink = screen.getByRole('link', { name: 'Browse all experts' });
-    expect(headLink.className).not.toContain('mk-btn-grad');
+    expect(headLink.className).not.toContain('mk-btn-solid');
   });
 });
 
-describe('gradient-cta — the spotlight "Book a call" button (surface 3 of 3, a DIFFERENT mechanism)', () => {
-  it("expert-card.tsx's BookCallButton uses its own gradient utility classes, not .mk-btn-grad", () => {
+describe('primary-cta — the spotlight "Book a call" button (surface 3 of 3, a DIFFERENT mechanism)', () => {
+  it("expert-card.tsx's BookCallButton uses solid primary utility classes, not a gradient", () => {
     const marker = 'function BookCallButton(';
     const start = expertCardSource.indexOf(marker);
     expect(start).toBeGreaterThan(-1);
@@ -109,14 +103,12 @@ describe('gradient-cta — the spotlight "Book a call" button (surface 3 of 3, a
   });
 });
 
-describe('gradient-cta — the final CTA band is the gradient PANEL, and its two buttons are not', () => {
+describe('primary-cta — the final CTA band is the gradient PANEL, and its two buttons are not', () => {
   it('renders mk-btn-white / mk-btn-outline-light on the buttons, and .mk-final-card wraps them', () => {
     const { container } = render(<FinalCtaSection />);
     const findAnExpert = screen.getByRole('link', { name: 'Find an expert' });
     const createAccount = screen.getByRole('link', { name: 'Create a free account' });
 
-    expect(findAnExpert.className).not.toContain('mk-btn-grad');
-    expect(createAccount.className).not.toContain('mk-btn-grad');
     expect(findAnExpert.className).toContain('mk-btn-white');
     expect(createAccount.className).toContain('mk-btn-outline-light');
 
@@ -146,8 +138,8 @@ describe('gradient-cta — the final CTA band is the gradient PANEL, and its two
   });
 });
 
-describe('gradient-cta — no OTHER section on the page uses the gradient budget', () => {
-  it('Ways / How-it-works / Pricing / For-experts / Testimonials render zero .mk-btn-grad elements', () => {
+describe('primary-cta — no OTHER section on the page carries a primary CTA', () => {
+  it('Ways / How-it-works / Pricing / For-experts / Testimonials render zero .mk-btn-solid elements', () => {
     for (const Section of [
       WaysSection,
       HowItWorksSection,
@@ -156,20 +148,21 @@ describe('gradient-cta — no OTHER section on the page uses the gradient budget
       TestimonialsSection,
     ]) {
       const { container, unmount } = render(<Section />);
-      expect(container.querySelectorAll('.mk-btn-grad')).toHaveLength(0);
+      expect(container.querySelectorAll('.mk-btn-solid')).toHaveLength(0);
       unmount();
     }
   });
 });
 
-describe('gradient-cta — CSS: .mk-btn-grad declares white text once, and it is not overridden', () => {
-  it('.mk-btn-grad sets color: var(--primary-foreground); neither :hover nor ::before redeclare color', () => {
-    const base = ruleBody(marketingHomeCss, '.mk-btn-grad');
+describe('primary-cta — CSS: the solid CTA keeps white text, and no gradient button rule is left', () => {
+  it('.mk-btn-solid sets color: var(--primary-foreground), and :hover does not redeclare it', () => {
+    const base = ruleBody(marketingHomeCss, '.mk-btn-solid');
+    expect(base).toContain('background: var(--primary)');
     expect(base).toContain('color: var(--primary-foreground)');
+    expect(ruleBody(marketingHomeCss, '.mk-btn-solid:hover')).not.toContain('color:');
+  });
 
-    const hover = ruleBody(marketingHomeCss, '.mk-btn-grad:hover');
-    const before = ruleBody(marketingHomeCss, '.mk-btn-grad::before');
-    expect(hover).not.toContain('color:');
-    expect(before).not.toContain('color:');
+  it('declares no .mk-btn-grad rule', () => {
+    expect(marketingHomeCss).not.toContain('.mk-btn-grad');
   });
 });

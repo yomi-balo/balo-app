@@ -155,7 +155,7 @@ function ErrorBannerActions({
           type="button"
           onClick={onWriteItMyself}
           className={cn(
-            'from-primary inline-flex min-h-11 w-full items-center justify-center rounded-[11px] bg-gradient-to-r to-violet-600 px-4 text-sm font-semibold text-white shadow-sm transition-all focus-visible:ring-2 focus-visible:ring-violet-500/50 focus-visible:outline-none sm:w-auto dark:to-violet-500'
+            'bg-primary text-primary-foreground hover:bg-primary/90 inline-flex min-h-11 w-full items-center justify-center rounded-[11px] px-4 text-sm font-semibold shadow-sm transition-all focus-visible:ring-2 focus-visible:ring-violet-500/50 focus-visible:outline-none sm:w-auto'
           )}
         >
           Write it myself instead

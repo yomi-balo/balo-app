@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { pluralise, previewCtaLabel, railTotal } from './proposal-summary-card';
 import { MOBILE_DRAFTING } from './proposal-draft-indicators';
 import type { ProposalDraftState, ReadinessResult } from './proposal-composer-state';
@@ -69,7 +69,7 @@ export function ComposerMobileBar({
           onClick={onPreview}
           className={cn(
             'focus-visible:ring-ring inline-flex h-11 shrink-0 items-center justify-center rounded-[10px] px-4 text-sm font-semibold transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none',
-            PROPOSAL_CTA_GRADIENT_CLASS
+            PROPOSAL_CTA_FILL_CLASS
           )}
         >
           {previewCtaLabel(reviseMode)}

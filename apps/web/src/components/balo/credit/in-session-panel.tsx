@@ -265,7 +265,7 @@ function CtaArea({
       <button
         type="button"
         onClick={onTopUp}
-        className="from-primary focus-visible:ring-ring inline-flex min-h-11 items-center gap-1.5 rounded-[10px] bg-gradient-to-r to-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none"
+        className="bg-primary focus-visible:ring-ring text-primary-foreground inline-flex min-h-11 items-center gap-1.5 rounded-[10px] px-4 py-2.5 text-sm font-semibold shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none"
       >
         <Plus className="size-[15px]" strokeWidth={2.6} aria-hidden />
         {cta.label}

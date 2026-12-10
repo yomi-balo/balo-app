@@ -123,7 +123,7 @@ export function HeroSearch({
    * StrictMode's mount→cleanup→mount replay — via `intentAppliedRef`, not the effect's own
    * dependency array (which changes identity every time `changeMode` is recreated). No
    * `useSearchParams`: reading `location.search` directly keeps the `useRouter`-only mocks in
-   * this file's, `rhythm.test.tsx`'s and `gradient-cta.test.tsx`'s tests valid.
+   * this file's, `rhythm.test.tsx`'s and `primary-cta.test.tsx`'s tests valid.
    */
   useEffect(() => {
     if (intentAppliedRef.current) return;
@@ -313,7 +313,7 @@ export function HeroSearch({
               />
             </PopoverContent>
           </Popover>
-          <button type="submit" className="mk-btn mk-btn-grad">
+          <button type="submit" className="mk-btn mk-btn-solid">
             {HERO_MODE_COPY.submit[mode]}
             <ArrowRight size={16} aria-hidden="true" />
           </button>

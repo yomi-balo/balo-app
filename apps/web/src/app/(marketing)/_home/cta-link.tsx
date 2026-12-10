@@ -18,7 +18,7 @@ interface CtaLinkProps {
  * `marketing_home_cta_clicked{placement,label}` via `useMarketingHomeTracking` before
  * navigating — no CTA on this page calls `track()` directly.
  *
- * A plain `<Link>`, not the shadcn `Button` — every visual CTA class (`mk-btn`, `mk-btn-grad`,
+ * A plain `<Link>`, not the shadcn `Button` — every visual CTA class (`mk-btn`, `mk-btn-solid`,
  * `mk-btn-white`, …) comes from `marketing-home.css` via `className`, matching the ported
  * design reference's own `<a className="mk-btn …">` markup.
  */

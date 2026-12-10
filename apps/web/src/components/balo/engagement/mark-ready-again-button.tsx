@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { Loader2, Send } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
-import { PROPOSAL_CTA_GRADIENT_CLASS } from '@/lib/project-request/proposal-cta';
+import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { requestCompletionAction } from '@/app/(dashboard)/engagements/[id]/_actions/request-completion';
 import { RequestCompletionModal } from './request-completion-modal';
 import { useEngagementLifecycleAction } from './use-engagement-lifecycle-action';
@@ -48,7 +48,7 @@ export function MarkReadyAgainButton({
         disabled={isPending}
         className={cn(
           'focus-visible:ring-ring inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50',
-          PROPOSAL_CTA_GRADIENT_CLASS
+          PROPOSAL_CTA_FILL_CLASS
         )}
       >
         {isPending ? (

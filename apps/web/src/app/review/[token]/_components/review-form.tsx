@@ -314,7 +314,7 @@ export function ReviewForm({
       <button
         type="submit"
         disabled={rating === null || isPending || !isReviewerRoleAllowed(role)}
-        className="from-primary focus-visible:ring-ring mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r to-violet-600 px-4 text-[14px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+        className="bg-primary focus-visible:ring-ring text-primary-foreground mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-4 text-[14px] font-semibold shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
       >
         {isPending && (
           <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />

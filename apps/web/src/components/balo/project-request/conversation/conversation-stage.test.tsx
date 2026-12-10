@@ -1014,7 +1014,7 @@ describe('ConversationStage — request proposal (BAL-272 / A5)', () => {
         relationshipId: 'rel-1',
       })
     );
-    // Local flip: warning pill in, gradient CTA out — no refetch needed.
+    // Local flip: warning pill in, primary CTA out — no refetch needed.
     expect(await screen.findByText('Proposal requested')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Request proposal' })).not.toBeInTheDocument();
     // The re-keyed thread nudge flips to the waiting cell.
