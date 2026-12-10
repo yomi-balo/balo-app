@@ -14,6 +14,7 @@ import { loadBookingContext } from '@/lib/booking/load-booking-context';
 import { serializeBookingContext } from '@/lib/booking/serialize-booking-context';
 import type { BookingContext } from '@/components/booking';
 import type { BookingSource } from '@/lib/analytics';
+import type { ProjectRequestEntryPoint } from '@balo/shared/project-requests';
 import { ExpertProfileClient } from './_components/expert-profile-client';
 
 interface ExpertProfilePageProps {
@@ -82,6 +83,8 @@ export default async function ExpertProfilePage({
   // `?project=1` (a search card's Request a quote) opens the project request panel. When both are
   // set, booking wins, so only one surface opens.
   const autoOpenProject = project === '1' && !autoOpenBooking;
+  const autoOpenProjectEntryPoint: ProjectRequestEntryPoint =
+    src === 'search' ? 'search' : 'profile';
 
   let profile: Awaited<ReturnType<typeof loadPublicProfile>>;
   try {
@@ -135,6 +138,7 @@ export default async function ExpertProfilePage({
       autoOpenBooking={autoOpenBooking}
       autoOpenBookingSource={autoOpenBookingSource}
       autoOpenProject={autoOpenProject}
+      autoOpenProjectEntryPoint={autoOpenProjectEntryPoint}
     />
   );
 }

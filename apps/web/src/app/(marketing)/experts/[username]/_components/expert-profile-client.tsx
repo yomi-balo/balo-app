@@ -25,7 +25,11 @@ import { WorkSection } from './work-section';
 import { ReviewsSection } from './reviews-section';
 import { BookingCard } from './booking-card';
 import { ExpertProfileAnalytics } from './expert-profile-analytics';
-import { ProjectRequestPanel, type ProjectRouting } from '@/components/balo/project-request/panel';
+import {
+  ProjectRequestPanel,
+  type ProjectRequestEntryPoint,
+  type ProjectRouting,
+} from '@/components/balo/project-request/panel';
 import { buildBookingFlowExpert } from '@/lib/booking/booking-flow-expert';
 
 interface ExpertProfileClientProps {
@@ -44,6 +48,24 @@ interface ExpertProfileClientProps {
   autoOpenBookingSource: BookingSource;
   /** `?project=1` deep link (a search card's Request a quote) — auto-opens the project panel. */
   autoOpenProject: boolean;
+  /** Where the `?project=1` visitor came from (`?src=search` → `'search'`), for the panel funnel. */
+  autoOpenProjectEntryPoint: ProjectRequestEntryPoint;
+}
+
+/** The deep-link parameters this page acts on once. */
+const DEEP_LINK_PARAMS = ['book', 'project', 'src'] as const;
+
+/**
+ * Drops the deep-link parameters from the address bar once they have been acted on, so a reload,
+ * or Back to this page from a later one, does not open the booking flow or the panel again. The
+ * native `history.replaceState` keeps Next's router in sync without a server round trip.
+ */
+function stripDeepLinkParams(): void {
+  if (globalThis.window === undefined) return;
+  const url = new URL(globalThis.location.href);
+  if (!DEEP_LINK_PARAMS.some((param) => url.searchParams.has(param))) return;
+  for (const param of DEEP_LINK_PARAMS) url.searchParams.delete(param);
+  globalThis.history.replaceState(globalThis.history.state, '', url.toString());
 }
 
 /**
@@ -87,6 +109,7 @@ export function ExpertProfileClient({
   autoOpenBooking,
   autoOpenBookingSource,
   autoOpenProject,
+  autoOpenProjectEntryPoint,
 }: Readonly<ExpertProfileClientProps>): React.JSX.Element {
   const isMobile = useIsMobile(820);
   const router = useRouter();
@@ -111,6 +134,9 @@ export function ExpertProfileClient({
   const [projectInitialRouting, setProjectInitialRouting] = useState<ProjectRouting | undefined>(
     undefined
   );
+  // Where this open came from: `'profile'` for the profile's own buttons, or the deep link's
+  // source. Only the funnel events read it — an expert-bound draft is keyed by expert alone.
+  const [projectEntryPoint, setProjectEntryPoint] = useState<ProjectRequestEntryPoint>('profile');
 
   // Suppress scroll-spy updates briefly while a programmatic smooth-scroll runs.
   const jumpingRef = useRef(false);
@@ -199,9 +225,11 @@ export function ExpertProfileClient({
   const pendingOpenRef = useRef<'book' | 'project' | null>(null);
   const autoOpenFiredRef = useRef(false);
 
+  // Opens booking without tracking: a profile button tracks its own click (`onBook`), while a
+  // `?book=1` arrival was already counted where the visitor clicked (`booking_*` events carry
+  // the source).
   const openBookingFlow = useCallback(
     (openSource: BookingSource) => {
-      track(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, { expert_id: view.expertId, cta: 'book' });
       if (!isLoggedIn) {
         pendingOpenRef.current = 'book';
         setBookingSource(openSource);
@@ -211,10 +239,13 @@ export function ExpertProfileClient({
       setBookingSource(openSource);
       setBookingOpen(true);
     },
-    [isLoggedIn, view.expertId, authModal, router]
+    [isLoggedIn, authModal, router]
   );
 
-  const onBook = useCallback(() => openBookingFlow('profile'), [openBookingFlow]);
+  const onBook = useCallback(() => {
+    track(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, { expert_id: view.expertId, cta: 'book' });
+    openBookingFlow('profile');
+  }, [view.expertId, openBookingFlow]);
 
   // A signed-out visitor who completes auth (via the CTA's `onSuccess`) lands back here once
   // `router.refresh()` re-resolves `isLoggedIn` + `bookingContext` server-side. ONE effect for
@@ -234,6 +265,7 @@ export function ExpertProfileClient({
     // alternatives are what the visitor sees.
     if (!autoOpenBooking || autoOpenFiredRef.current || !view.availableForWork) return;
     autoOpenFiredRef.current = true;
+    stripDeepLinkParams();
     openBookingFlow(autoOpenBookingSource);
   }, [autoOpenBooking, autoOpenBookingSource, openBookingFlow, view.availableForWork]);
 
@@ -255,8 +287,9 @@ export function ExpertProfileClient({
   // opens, not inside it: there is no draft yet at this point, so auth costs the visitor
   // nothing. A gate placed after the panel opens would have to survive `router.refresh()`.
   const openProjectPanel = useCallback(
-    (routing: ProjectRouting | undefined) => {
+    (routing: ProjectRouting, entryPoint: ProjectRequestEntryPoint) => {
       setProjectInitialRouting(routing);
+      setProjectEntryPoint(entryPoint);
       if (!isLoggedIn) {
         pendingOpenRef.current = 'project';
         authModal.open({ onSuccess: () => router.refresh() });
@@ -267,20 +300,24 @@ export function ExpertProfileClient({
     [isLoggedIn, authModal, router]
   );
 
+  // Request a quote goes to THIS expert, so it always opens on Direct — even when the saved
+  // draft was last switched to Match (the draft keeps that choice; the brief is untouched).
   const onStartProject = useCallback(() => {
     track(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, { expert_id: view.expertId, cta: 'project' });
-    openProjectPanel(undefined);
+    openProjectPanel('direct', 'profile');
   }, [view.expertId, openProjectPanel]);
 
-  // `?project=1` deep link — opens the panel once, through the same auth gate as the button. A
-  // paused expert still gets the panel: it shows the "not taking on new work" note and offers
-  // Get matched instead.
+  // `?project=1` deep link — opens the panel once, on Direct, through the same auth gate as the
+  // button. Not a profile click, so no `profile_cta_clicked`: the card click was counted on
+  // search, and the panel's funnel events carry the entry point. A paused expert still gets the
+  // panel: it shows the "not taking on new work" note and offers Get matched instead.
   const autoOpenProjectFiredRef = useRef(false);
   useEffect(() => {
     if (!autoOpenProject || autoOpenProjectFiredRef.current) return;
     autoOpenProjectFiredRef.current = true;
-    onStartProject();
-  }, [autoOpenProject, onStartProject]);
+    stripDeepLinkParams();
+    openProjectPanel('direct', autoOpenProjectEntryPoint);
+  }, [autoOpenProject, autoOpenProjectEntryPoint, openProjectPanel]);
 
   // The paused card's "Get matched for a project": the panel opens already on Match.
   const onGetMatched = useCallback(() => {
@@ -288,7 +325,7 @@ export function ExpertProfileClient({
       expert_id: view.expertId,
       cta: 'match_project',
     });
-    openProjectPanel('match');
+    openProjectPanel('match', 'profile');
   }, [view.expertId, openProjectPanel]);
 
   const analyticsSections = useMemo<ExpertProfileSection[]>(
@@ -360,7 +397,7 @@ export function ExpertProfileClient({
       <ProjectRequestPanel
         open={projectOpen}
         onClose={() => setProjectOpen(false)}
-        entryPoint="profile"
+        entryPoint={projectEntryPoint}
         expertProfileId={view.expertId}
         expert={{
           name: view.name,

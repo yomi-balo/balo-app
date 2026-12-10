@@ -2313,7 +2313,7 @@ function BackButton({
 
 /** Shared by {@link PrimaryButton} and the done step's "View request" link. */
 const PRIMARY_BUTTON_CLASS =
-  'bg-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-[11px] px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-all focus-visible:ring-2 focus-visible:ring-violet-500/50 focus-visible:outline-none hover:bg-primary/90';
+  'bg-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-[11px] px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-all focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none hover:bg-primary/90';
 
 function PrimaryButton({
   onClick,

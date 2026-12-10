@@ -160,7 +160,7 @@ export function FilterSheet({
           <button
             type="button"
             onClick={handleShow}
-            className="bg-primary focus-visible:ring-ring text-primary-foreground hover:bg-primary/90 flex h-12 w-full items-center justify-center rounded-xl text-[15px] font-semibold shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:outline-none"
+            className="bg-primary focus-visible:ring-ring text-primary-foreground hover:bg-primary/90 flex h-12 w-full items-center justify-center rounded-xl text-[15px] font-semibold shadow-sm transition hover:shadow-md focus-visible:ring-2 focus-visible:outline-none"
           >
             Show {count} {count === 1 ? 'expert' : 'experts'}
           </button>

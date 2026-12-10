@@ -224,7 +224,10 @@ describe('SearchResultCard', () => {
         bookPending={false}
       />
     );
-    expect(container.querySelector('[data-quote-href="/experts/anil?project=1"]')).not.toBeNull();
+    expect(container.querySelector('[data-quote-href]')).toHaveAttribute(
+      'data-quote-href',
+      '/experts/anil?project=1&src=search'
+    );
   });
 
   it('emits search_result_clicked with action quote when Request a quote is followed', async () => {

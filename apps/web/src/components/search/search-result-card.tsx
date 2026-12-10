@@ -25,8 +25,9 @@ interface SearchResultCardProps {
  * whole-card link and "+N more products" link navigate natively. This wrapper only tracks them,
  * with the `target` that was followed.
  *
- * Request a quote is a link too, to the profile with `?project=1`, which opens the project request
- * panel on arrival (signing in first when needed).
+ * Request a quote is a link too, to the profile with `?project=1&src=search`, which opens the
+ * project request panel on arrival (signing in first when needed); `src` tells the panel funnel
+ * the request started on search.
  *
  * Book a call opens the booking flow in place: `onBook` (owned by `ResultsGrid`, which mounts the
  * one dialog) loads it for this expert's username. Same null-username guard as the profile links —
@@ -86,7 +87,7 @@ export function SearchResultCard({
       variant={variant}
       profileHref={profileHref}
       onProfileLinkClick={profileHref ? handleProfileLinkClick : undefined}
-      quoteHref={profileHref ? `${profileHref}?project=1` : undefined}
+      quoteHref={profileHref ? `${profileHref}?project=1&src=search` : undefined}
       onQuoteClick={profileHref ? handleQuote : undefined}
       onBook={expert.username ? handleBook : undefined}
       bookPending={bookPending}
