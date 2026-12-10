@@ -60,7 +60,8 @@ async function settle(page: Page): Promise<void> {
 }
 
 function drawer(page: Page): Locator {
-  return page.getByRole('dialog', { name: 'Start a project' });
+  // "Request a quote" while it goes to the case's expert, "Start a project" once switched to Match.
+  return page.getByRole('dialog', { name: /^(Start a project|Request a quote)$/ });
 }
 
 /** The description field: its label, AI draft chip, Redraft link, editor and helper line. */

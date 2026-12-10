@@ -82,6 +82,7 @@ const bookingProps = {
   viewerEmailDomain: null as string | null,
   autoOpenBooking: false,
   autoOpenBookingSource: 'profile' as const,
+  autoOpenProject: false,
 };
 
 /**
@@ -384,9 +385,13 @@ describe('ExpertProfileClient — sparse profile', () => {
       renderPaused();
       await user.click(screen.getByRole('button', { name: /get matched for a project/i }));
 
+      // Matched, not a quote from Anil: the panel opens under the generic heading.
       expect(
-        await screen.findByRole('heading', { name: /start a project with anil pilania/i })
-      ).toBeInTheDocument();
+        (await screen.findAllByRole('heading', { name: /^start a project$/i })).length
+      ).toBeGreaterThan(0);
+      expect(
+        screen.queryByRole('heading', { name: /request a quote from/i })
+      ).not.toBeInTheDocument();
       expect(mockTrack).toHaveBeenCalledWith(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, {
         expert_id: 'expert-1',
         cta: 'match_project',
@@ -544,17 +549,17 @@ describe('ExpertProfileClient — CTA handlers', () => {
 
     // The drawer is closed initially — its start-step heading is absent.
     expect(
-      screen.queryByRole('heading', { name: /start a project with anil pilania/i })
+      screen.queryByRole('heading', { name: /request a quote from anil pilania/i })
     ).not.toBeInTheDocument();
 
-    // "Start a project" appears in both the BookingCard and the QuickStarts
+    // "Request a quote" appears in both the BookingCard and the QuickStarts
     // empty-state — both route through the same `project` handler.
-    const [startProject] = screen.getAllByRole('button', { name: /start a project/i });
+    const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
 
     // Drawer opened — start-step heading visible.
     expect(
-      await screen.findByRole('heading', { name: /start a project with anil pilania/i })
+      await screen.findByRole('heading', { name: /request a quote from anil pilania/i })
     ).toBeInTheDocument();
 
     // Profile-level CTA event still fired with cta:'project'.
@@ -577,7 +582,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
         {...bookingProps}
       />
     );
-    const [startProject] = screen.getAllByRole('button', { name: /start a project/i });
+    const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
     await user.click(await screen.findByRole('button', { name: /describe it yourself/i }));
 
@@ -596,7 +601,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
         {...bookingProps}
       />
     );
-    const [startProject] = screen.getAllByRole('button', { name: /start a project/i });
+    const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
     await user.click(await screen.findByRole('button', { name: /describe it yourself/i }));
 
@@ -613,7 +618,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
    * 15-line clone between these two cases and a 12-line clone against the Book equivalent
    * above — enough new duplicated lines on its own to fail SonarCloud's 3% new-code gate.
    */
-  const PANEL_HEADING = /start a project with anil pilania/i;
+  const PANEL_HEADING = /request a quote from anil pilania/i;
 
   function renderProfile(isLoggedIn: boolean) {
     return render(
@@ -629,7 +634,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
   }
 
   async function clickStartProject(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-    const [startProject] = screen.getAllByRole('button', { name: /start a project/i });
+    const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
   }
 
@@ -666,6 +671,60 @@ describe('ExpertProfileClient — CTA handlers', () => {
 
   // The gate defers the panel, it does not discard the intent: `router.refresh()` re-resolves
   // `isLoggedIn` server-side, and the panel then opens without a second click.
+  // `?project=1` — a search card's Request a quote lands here with the panel opening.
+  it('auto-opens the project panel when autoOpenProject is true, and tracks the CTA', async () => {
+    render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenProject
+      />
+    );
+
+    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    const ctaClicks = mockTrack.mock.calls.filter(
+      ([event]) => event === EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED
+    );
+    expect(ctaClicks).toEqual([
+      [EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, { expert_id: 'expert-1', cta: 'project' }],
+    ]);
+  });
+
+  it('routes the ?project=1 deep link through the auth gate for a signed-out visitor', async () => {
+    const { rerender } = render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn={false}
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        bookingContext={null}
+        autoOpenProject
+      />
+    );
+
+    expect(mockAuthModalOpen).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('heading', { name: PANEL_HEADING })).not.toBeInTheDocument();
+
+    rerender(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenProject
+      />
+    );
+
+    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    // One open, not one per render: the refresh after auth does not fire the deep link again.
+    expect(mockAuthModalOpen).toHaveBeenCalledOnce();
+  });
+
   it('opens the ProjectRequestPanel once auth resolves after a signed-out click', async () => {
     const user = userEvent.setup();
     const { rerender } = renderProfile(false);
@@ -680,7 +739,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
 
   /**
    * ⚠⚠ TWO ARMED INTENTS, ONE AUTH FLIP. A signed-out visitor can click Book, dismiss the auth
-   * modal, then click Start a project before signing in. Nothing clears a pending ref on
+   * modal, then click Request a quote before signing in. Nothing clears a pending ref on
    * dismiss, so with one boolean per surface BOTH were still set when `router.refresh()`
    * flipped `isLoggedIn`, and the booking dialog and the request panel opened on top of each
    * other. One `pendingOpenRef` slot makes the LAST intent win.
@@ -691,7 +750,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
 
     // Intent 1: Book. The modal opens; dismissing it clears nothing.
     await user.click(screen.getByRole('button', { name: /book a consultation/i }));
-    // Intent 2: Start a project, which supersedes it.
+    // Intent 2: Request a quote, which supersedes it.
     await clickStartProject(user);
 
     // Auth lands.

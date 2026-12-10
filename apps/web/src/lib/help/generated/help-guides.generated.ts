@@ -2017,7 +2017,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "cases-projects"
     },
     "order": 2,
-    "updated": "2026-10-31",
+    "updated": "2026-12-10",
     "related": [
       "turning-a-case-into-a-project",
       "booking-a-consultation"
@@ -2054,12 +2054,12 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>When you start a project from an expert's profile, the request goes straight to that expert. They\nreview your brief and reply with a proposal.</p>\n<p>If you'd rather we find the right fit, choose <strong>Get matched with someone else instead</strong>. Our team\nthen reviews your brief and introduces a matched expert. Everything you've written stays exactly\nas it is, so you can switch back and forth without starting over.</p>",
+            "html": "<p>Choose <strong>Request a quote</strong> on an expert's profile, or on their card in the expert search, and the\nrequest goes straight to that expert. They review your brief and reply with a proposal: their\nquote for the work.</p>\n<p>If you'd rather we find the right fit, choose <strong>Get matched with someone else instead</strong>. Our team\nthen reviews your brief and introduces a matched expert. Everything you've written stays exactly\nas it is, so you can switch back and forth without starting over.</p>",
             "id": "s2-b0"
           }
         ],
         "screenshot": {
-          "alt": "The Start a project panel opened from Priya Raman's profile, with Get matched with someone else instead highlighted under Priya's card.",
+          "alt": "The Request a quote panel opened from Priya Raman's profile, with Get matched with someone else instead highlighted under Priya's card.",
           "lightSrc": "/help/requesting-a-project/02-light.png",
           "darkSrc": "/help/requesting-a-project/02-dark.png",
           "width": 1120,
@@ -2077,7 +2077,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           }
         ],
         "screenshot": {
-          "alt": "The Start a project panel for an expert who has paused new work, with the note saying Priya isn't taking on new work right now and the Get matched instead button highlighted.",
+          "alt": "The Request a quote panel for an expert who has paused new work, with the note saying Priya isn't taking on new work right now and the Get matched instead button highlighted.",
           "lightSrc": "/help/requesting-a-project/03-light.png",
           "darkSrc": "/help/requesting-a-project/03-dark.png",
           "width": 1120,
@@ -2365,7 +2365,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "cases-projects"
     },
     "order": 3,
-    "updated": "2026-10-31",
+    "updated": "2026-12-10",
     "related": [
       "requesting-a-project",
       "your-cases"
@@ -2407,7 +2407,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           }
         ],
         "screenshot": {
-          "alt": "The Start a project form, with the AI-drafted description under What do you need? highlighted.",
+          "alt": "The Request a quote form, with the AI-drafted description under What do you need? highlighted.",
           "lightSrc": "/help/turning-a-case-into-a-project/02-light.png",
           "darkSrc": "/help/turning-a-case-into-a-project/02-dark.png",
           "width": 1090,

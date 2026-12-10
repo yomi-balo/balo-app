@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 2
 published: true
-updated: 2026-10-31
+updated: 2026-12-10
 related: [turning-a-case-into-a-project, booking-a-consultation]
 ---
 
@@ -24,14 +24,15 @@ right experience.
 
 ## From an expert's profile
 
-When you start a project from an expert's profile, the request goes straight to that expert. They
-review your brief and reply with a proposal.
+Choose **Request a quote** on an expert's profile, or on their card in the expert search, and the
+request goes straight to that expert. They review your brief and reply with a proposal: their
+quote for the work.
 
 If you'd rather we find the right fit, choose **Get matched with someone else instead**. Our team
 then reviews your brief and introduces a matched expert. Everything you've written stays exactly
 as it is, so you can switch back and forth without starting over.
 
-![The Start a project panel opened from Priya Raman's profile, with Get matched with someone else instead highlighted under Priya's card.](02)
+![The Request a quote panel opened from Priya Raman's profile, with Get matched with someone else instead highlighted under Priya's card.](02)
 
 ## If an expert isn't taking on new work
 
@@ -44,7 +45,7 @@ work right now. If they pause while you're writing, the note appears when you se
 choose **Get matched instead** and we'll find someone with similar experience, keeping your brief
 as you wrote it.
 
-![The Start a project panel for an expert who has paused new work, with the note saying Priya isn't taking on new work right now and the Get matched instead button highlighted.](03)
+![The Request a quote panel for an expert who has paused new work, with the note saying Priya isn't taking on new work right now and the Get matched instead button highlighted.](03)
 
 ## Calls with your expert
 

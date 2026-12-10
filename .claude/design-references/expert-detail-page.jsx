@@ -3376,7 +3376,7 @@ function ProjectDrawer({ onClose }) {
                 letterSpacing: '-0.01em',
               }}
             >
-              Start a project with {EXPERT.name}
+              Request a quote from {EXPERT.name}
             </h3>
             <p
               style={{
@@ -4112,7 +4112,7 @@ function BookingCard() {
               </div>
               <div style={{ flex: 1 }}>
                 <p style={{ fontSize: 14, fontWeight: 650, color: c.text, margin: 0 }}>
-                  Start a project
+                  Request a quote
                 </p>
                 <p style={{ fontSize: 12, color: c.textTertiary, margin: '1px 0 0' }}>
                   Get a scoped proposal for larger work

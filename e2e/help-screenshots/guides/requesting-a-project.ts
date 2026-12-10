@@ -31,7 +31,9 @@ async function boxOf(locator: Locator): Promise<Box> {
   return box;
 }
 
-const drawer = (page: Page): Locator => page.getByRole('dialog', { name: 'Start a project' });
+// "Request a quote" when sent straight to an expert, "Start a project" when Balo matches one.
+const drawer = (page: Page): Locator =>
+  page.getByRole('dialog', { name: /^(Start a project|Request a quote)$/ });
 
 /** The "Send request to" group on the Describe step: heading, label, recipient block and toggle. */
 const sendToGroup = (page: Page): Locator =>
@@ -93,7 +95,7 @@ defineGuide('requesting-a-project', [
     setup: async (page) => {
       await openDescribeStep(
         page,
-        page.getByRole('button', { name: /^Start a project Get a scoped proposal/ })
+        page.getByRole('button', { name: /^Request a quote Get a scoped proposal/ })
       );
       // The toggle sits flush under the helper line; a little room keeps the ring off that text.
       // Side padding offset by an equal negative margin widens its box without moving the words,
@@ -117,7 +119,7 @@ defineGuide('requesting-a-project', [
     route: PRIYA_PROFILE,
     // The Quick Starts button: its exact name leaves out the booking card, which a pause hides.
     setup: (page) =>
-      openDescribeStep(page, page.getByRole('button', { name: 'Start a project', exact: true })),
+      openDescribeStep(page, page.getByRole('button', { name: 'Request a quote', exact: true })),
     target: (page) =>
       drawer(page)
         .getByText("Priya isn't taking on new work right now.")

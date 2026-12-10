@@ -160,7 +160,7 @@ export function BookingCard({
                 </span>
                 <span className="flex-1">
                   <span className="text-foreground block text-sm font-semibold">
-                    Start a project
+                    Request a quote
                   </span>
                   <span className="text-muted-foreground/70 block text-xs">
                     Get a scoped proposal for larger work

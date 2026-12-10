@@ -297,7 +297,7 @@ interface RoutingCopy {
   /**
    * Routing-aware framing line above the `manual`-step routing selector. Match
    * gets an explicit matching promise; Direct stays unframed (the panel's
-   * "Start a project with {expertName}" heading is sufficient).
+   * "Request a quote from {expertName}" heading is sufficient).
    */
   manualHeading: string | null;
   formDescription: string;
@@ -1082,11 +1082,15 @@ export function ProjectRequestPanel({
   // rewritten under it.
   const submitDisabled = !reviewValid || submitting || uploading || isGenerating || directBlocked;
 
-  const startHeading = expert ? `Start a project with ${expert.name}` : 'Start a project';
-  const startBody =
-    expertFirstName === undefined
-      ? "Tell us what you need and we'll match you with the right expert. Pick how you'd like to begin — it only takes a minute or two."
-      : `Tell us what you need and ${expertFirstName} replies with a scoped proposal. Pick how you'd like to begin — it only takes a minute or two.`;
+  // Sent Direct, the request goes to the bound expert (profile, case), who replies with a scoped
+  // proposal: a quote. Sent to Match (no expert, or the paused card's "Get matched"), Balo picks
+  // the expert, so it is not a quote from anyone yet.
+  const quoteExpert = routing === 'direct' ? expert : undefined;
+  const panelTitle = quoteExpert ? 'Request a quote' : 'Start a project';
+  const startHeading = quoteExpert ? `Request a quote from ${quoteExpert.name}` : 'Start a project';
+  const startBody = quoteExpert
+    ? `Tell us what you need and ${quoteExpert.firstName} replies with a scoped proposal. Pick how you'd like to begin — it only takes a minute or two.`
+    : "Tell us what you need and we'll match you with the right expert. Pick how you'd like to begin — it only takes a minute or two.";
 
   const descriptionRefinePerson =
     expertFirstName === undefined ? 'with your expert' : `with ${expertFirstName}`;
@@ -1187,7 +1191,7 @@ export function ProjectRequestPanel({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title="Start a project"
+      title={panelTitle}
       widthClassName="sm:max-w-[560px]"
     >
       <div className="flex h-full flex-col">

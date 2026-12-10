@@ -42,6 +42,8 @@ interface ExpertProfileClientProps {
   /** `?book=1` deep link (entry points 2 and 4, D4a) — auto-opens the booking wrapper. */
   autoOpenBooking: boolean;
   autoOpenBookingSource: BookingSource;
+  /** `?project=1` deep link (a search card's Request a quote) — auto-opens the project panel. */
+  autoOpenProject: boolean;
 }
 
 /**
@@ -84,6 +86,7 @@ export function ExpertProfileClient({
   viewerEmailDomain,
   autoOpenBooking,
   autoOpenBookingSource,
+  autoOpenProject,
 }: Readonly<ExpertProfileClientProps>): React.JSX.Element {
   const isMobile = useIsMobile(820);
   const router = useRouter();
@@ -186,7 +189,7 @@ export function ExpertProfileClient({
   const [bookingSource, setBookingSource] = useState<BookingSource>('profile');
   /**
    * ⚠⚠ ONE ref for BOTH surfaces, not one each. A signed-out visitor can arm more than one
-   * intent before authenticating — click Book, dismiss the modal, click Start a project, sign
+   * intent before authenticating — click Book, dismiss the modal, click Request a quote, sign
    * in — and neither ref is cleared on dismiss. Two independent booleans would both still be
    * set when `router.refresh()` flips `isLoggedIn`, so BookingFlowDialog and
    * ProjectRequestPanel would open on top of each other. A single slot makes the LAST intent
@@ -268,6 +271,16 @@ export function ExpertProfileClient({
     track(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, { expert_id: view.expertId, cta: 'project' });
     openProjectPanel(undefined);
   }, [view.expertId, openProjectPanel]);
+
+  // `?project=1` deep link — opens the panel once, through the same auth gate as the button. A
+  // paused expert still gets the panel: it shows the "not taking on new work" note and offers
+  // Get matched instead.
+  const autoOpenProjectFiredRef = useRef(false);
+  useEffect(() => {
+    if (!autoOpenProject || autoOpenProjectFiredRef.current) return;
+    autoOpenProjectFiredRef.current = true;
+    onStartProject();
+  }, [autoOpenProject, onStartProject]);
 
   // The paused card's "Get matched for a project": the panel opens already on Match.
   const onGetMatched = useCallback(() => {

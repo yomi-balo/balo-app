@@ -18,7 +18,7 @@ import { ExpertProfileClient } from './_components/expert-profile-client';
 
 interface ExpertProfilePageProps {
   params: Promise<{ username: string }>;
-  searchParams: Promise<{ book?: string; src?: string }>;
+  searchParams: Promise<{ book?: string; src?: string; project?: string }>;
 }
 
 /** `?src=` → `BookingSource` (D4a entry points 2 and 4, which deep-link here). Default `'profile'`. */
@@ -76,9 +76,12 @@ export default async function ExpertProfilePage({
   const { username } = await params;
   // ⚠ Next 16: `searchParams` is a Promise — must be awaited (memory
   // `reference_web_searchparams_promise_next16`).
-  const { book, src } = await searchParams;
+  const { book, src, project } = await searchParams;
   const autoOpenBooking = book === '1';
   const autoOpenBookingSource = resolveBookingSource(src);
+  // `?project=1` (a search card's Request a quote) opens the project request panel. When both are
+  // set, booking wins, so only one surface opens.
+  const autoOpenProject = project === '1' && !autoOpenBooking;
 
   let profile: Awaited<ReturnType<typeof loadPublicProfile>>;
   try {
@@ -131,6 +134,7 @@ export default async function ExpertProfilePage({
       viewerEmailDomain={viewerEmailDomain}
       autoOpenBooking={autoOpenBooking}
       autoOpenBookingSource={autoOpenBookingSource}
+      autoOpenProject={autoOpenProject}
     />
   );
 }

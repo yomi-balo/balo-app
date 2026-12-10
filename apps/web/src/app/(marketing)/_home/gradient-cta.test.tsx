@@ -102,8 +102,9 @@ describe('gradient-cta — the spotlight "Book a call" button (surface 3 of 3, a
     const body = end === -1 ? expertCardSource.slice(start) : expertCardSource.slice(start, end);
 
     expect(body).toContain('Book a call');
-    expect(body).toContain('bg-gradient-to-r');
-    expect(body).toContain('text-white');
+    expect(body).toContain('bg-primary');
+    expect(body).toContain('text-primary-foreground');
+    expect(body).not.toContain('bg-gradient-to-r');
     expect(body).not.toContain('mk-btn-grad');
   });
 });

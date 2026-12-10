@@ -81,7 +81,7 @@ export function QuickStartsSection({
         </div>
         <p className="text-muted-foreground mb-4 text-[13px] leading-relaxed">
           {hasPackages
-            ? `Pre-packaged, fixed-price projects you can buy in a click. Need something custom? Start a project and ${firstName} will scope a proposal.`
+            ? `Pre-packaged, fixed-price projects you can buy in a click. Need something custom? Request a quote and ${firstName} will scope a proposal.`
             : `${firstName} scopes custom, fixed-price projects on request — tailored to exactly what you need.`}
         </p>
 
@@ -98,7 +98,7 @@ export function QuickStartsSection({
             </div>
             <div>
               <p className="text-foreground text-sm font-semibold">
-                Start a project with {firstName}
+                Request a quote from {firstName}
               </p>
               <p className="text-muted-foreground mt-1 max-w-md text-[13px] leading-relaxed">
                 Tell {firstName} what you need and you&apos;ll get a proposal to review — no
@@ -110,7 +110,7 @@ export function QuickStartsSection({
               onClick={onStartProject}
               className="border-border text-foreground hover:bg-muted focus-visible:ring-ring mt-1 inline-flex items-center gap-2 rounded-[10px] border px-4 py-2 text-[13px] font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none"
             >
-              <Briefcase className="h-4 w-4" /> Start a project
+              <Briefcase className="h-4 w-4" /> Request a quote
             </button>
           </div>
         )}

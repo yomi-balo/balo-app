@@ -65,6 +65,8 @@ const I = {
   award: 'M12 15a7 7 0 100-14 7 7 0 000 14zM8.2 13.9L7 22l5-3 5 3-1.2-8.1',
   video: 'M23 7l-7 5 7 5V7zM1 5h15v14H1z',
   user: 'M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z',
+  briefcase:
+    'M16 20V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v16|M4 6h16a2 2 0 012 2v10a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2z',
   phone:
     'M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6 19.8 19.8 0 01-3.1-8.7A2 2 0 014.1 2h3a2 2 0 012 1.7c.1 1 .4 1.9.7 2.8a2 2 0 01-.5 2.1L8.1 9.9a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c.9.3 1.8.6 2.8.7a2 2 0 011.7 2z',
   chevRight: 'M9 18l6-6-6-6',
@@ -719,7 +721,7 @@ function ExpertCard({ expert }) {
               cursor: 'pointer',
             }}
           >
-            <Svg d={I.user} size={15} color={c.text} /> View profile
+            <Svg d={I.briefcase} size={15} color={c.text} /> Request a quote
           </button>
           <button
             style={{
@@ -901,7 +903,7 @@ function ExpertListRow({ expert }) {
               cursor: 'pointer',
             }}
           >
-            <Svg d={I.user} size={16} color={c.text} /> View profile
+            <Svg d={I.briefcase} size={16} color={c.text} /> Request a quote
           </button>
           <button
             style={{

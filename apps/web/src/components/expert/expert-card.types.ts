@@ -76,4 +76,11 @@ export interface ExpertCardProps {
   profileHref?: string;
   /** Fires when one of the card's profile links is followed (click or middle-click). */
   onProfileLinkClick?: (target: ExpertCardProfileTarget) => void;
+  /**
+   * Opt-in: replaces View profile with a Request a quote link to this URL. Pass it only with
+   * `profileHref`, so the card itself still opens the profile. Only search results pass it.
+   */
+  quoteHref?: string;
+  /** Fires when Request a quote is followed (click or middle-click). */
+  onQuoteClick?: () => void;
 }

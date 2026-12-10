@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 3
 published: true
-updated: 2026-10-31
+updated: 2026-12-10
 related: [requesting-a-project, your-cases]
 ---
 
@@ -44,7 +44,7 @@ description blank for you to write yourself.
 If you close the form and come back to it, you'll pick up where you left off — we only draft
 automatically while the description is still blank and no files are attached.
 
-![The Start a project form, with the AI-drafted description under What do you need? highlighted.](02)
+![The Request a quote form, with the AI-drafted description under What do you need? highlighted.](02)
 
 ## Editing and redrafting
 

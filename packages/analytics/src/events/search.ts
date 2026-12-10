@@ -49,6 +49,9 @@ export interface SearchComposerSnapshot {
  * Which part of a result card opened the profile: the whole-card/name link, the View profile
  * button, or the "+N more products" link. The tuple is the source; the union is DERIVED from it
  * so a test can pin the exact set.
+ *
+ * ⚠ `button` is no longer emitted: search result cards replaced View profile with Request a quote
+ * (action `quote`) in 2026-12. It stays in the set because earlier events carry it.
  */
 export const SEARCH_RESULT_PROFILE_TARGETS = ['card', 'button', 'more_products'] as const;
 
@@ -63,7 +66,7 @@ export interface SearchEventMap {
   } & (
     | {
         /**
-         * Which of the card's two CTAs was taken. `book` fires before the booking flow loads, so
+         * Which of the card's CTAs was taken. `book` fires before the booking flow loads, so
          * a signed-out visitor who stops at the auth modal is still counted.
          *
          * ⚠ Added 2026-10-23 (PR #411); Book clicks were untracked before then. Earlier events
@@ -80,6 +83,11 @@ export interface SearchEventMap {
         target?: SearchResultProfileTarget;
       }
     | { action: 'book'; target?: never }
+    /**
+     * Request a quote: opens the expert's profile with the project request panel open.
+     * ⚠ Added 2026-12; the button did not exist before then.
+     */
+    | { action: 'quote'; target?: never }
   );
   [SEARCH_EVENTS.ZERO_RESULTS_VIEWED]: {
     filters: Record<string, unknown>;

@@ -17,14 +17,27 @@ vi.mock('@/components/expert', () => ({
     onProfileLinkClick,
     onBook,
     bookPending,
+    quoteHref,
+    onQuoteClick,
   }: {
     expert: { name: string };
     profileHref?: string;
     onProfileLinkClick?: (target: SearchResultProfileTarget) => void;
     onBook?: () => void;
     bookPending?: boolean;
+    quoteHref?: string;
+    onQuoteClick?: () => void;
   }) => (
-    <div data-book-pending={String(bookPending)} data-profile-href={profileHref ?? ''}>
+    <div
+      data-book-pending={String(bookPending)}
+      data-profile-href={profileHref ?? ''}
+      data-quote-href={quoteHref ?? ''}
+    >
+      {onQuoteClick && (
+        <button type="button" onClick={onQuoteClick}>
+          Request a quote
+        </button>
+      )}
       <span>{expert.name}</span>
       {onProfileLinkClick ? (
         <>
@@ -197,6 +210,61 @@ describe('SearchResultCard', () => {
       />
     );
     expect(container.querySelector('[data-book-pending="true"]')).not.toBeNull();
+  });
+
+  it('offers Request a quote, linking to the profile with the project panel open', () => {
+    const { container } = render(
+      <SearchResultCard
+        expert={expert()}
+        variant="list"
+        position={1}
+        sort="best_match"
+        page={1}
+        onBook={mockOnBook}
+        bookPending={false}
+      />
+    );
+    expect(container.querySelector('[data-quote-href="/experts/anil?project=1"]')).not.toBeNull();
+  });
+
+  it('emits search_result_clicked with action quote when Request a quote is followed', async () => {
+    const user = userEvent.setup();
+    render(
+      <SearchResultCard
+        expert={expert()}
+        variant="grid"
+        position={4}
+        sort="lowest_rate"
+        page={3}
+        onBook={mockOnBook}
+        bookPending={false}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Request a quote' }));
+    expect(mockTrack).toHaveBeenCalledExactlyOnceWith(SEARCH_EVENTS.RESULT_CLICKED, {
+      expert_id: 'e1',
+      action: 'quote',
+      position: 4,
+      sort: 'lowest_rate',
+      page: 3,
+    });
+    expect(mockOnBook).not.toHaveBeenCalled();
+  });
+
+  it('offers no Request a quote when the expert has no username', () => {
+    const { container } = render(
+      <SearchResultCard
+        expert={expert({ username: null })}
+        variant="grid"
+        position={1}
+        sort="best_match"
+        page={1}
+        onBook={mockOnBook}
+        bookPending={false}
+      />
+    );
+    expect(container.querySelector('[data-quote-href=""]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Request a quote' })).not.toBeInTheDocument();
   });
 
   it('renders an inert Book CTA (no handler) when the expert has no username', () => {
