@@ -750,6 +750,78 @@ describe('ExpertProfileClient — CTA handlers', () => {
     globalThis.history.replaceState(null, '', '/');
   });
 
+  // Google / Microsoft sign-in leaves the page and returns to `pathname + search` as it stood at
+  // the click: the parameters must survive until the panel actually opens.
+  it('keeps ?project=1 in the address bar while a signed-out visitor signs in, then drops it once the panel opens', async () => {
+    globalThis.history.replaceState(null, '', '/experts/anil?project=1&src=search');
+    const { rerender } = render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn={false}
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        bookingContext={null}
+        autoOpenProject
+        autoOpenProjectEntryPoint="search"
+      />
+    );
+
+    expect(mockAuthModalOpen).toHaveBeenCalledOnce();
+    expect(globalThis.location.search).toBe('?project=1&src=search');
+
+    rerender(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenProject
+        autoOpenProjectEntryPoint="search"
+      />
+    );
+
+    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(globalThis.location.search).toBe('');
+    globalThis.history.replaceState(null, '', '/');
+  });
+
+  it('keeps ?book=1 in the address bar while a signed-out visitor signs in, then drops it once booking opens', async () => {
+    globalThis.history.replaceState(null, '', '/experts/anil?book=1&src=book_again');
+    const { rerender } = render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn={false}
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        bookingContext={null}
+        autoOpenBooking
+        autoOpenBookingSource="book_again"
+      />
+    );
+
+    expect(mockAuthModalOpen).toHaveBeenCalledOnce();
+    expect(globalThis.location.search).toBe('?book=1&src=book_again');
+
+    rerender(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenBooking
+        autoOpenBookingSource="book_again"
+      />
+    );
+
+    expect(await screen.findByText('Book a consultation with Anil Pilania')).toBeInTheDocument();
+    expect(globalThis.location.search).toBe('');
+    globalThis.history.replaceState(null, '', '/');
+  });
+
   it('drops the ?book=1 parameters once the booking flow opens, without a profile click event', async () => {
     globalThis.history.replaceState(null, '', '/experts/anil?book=1&src=search');
     render(

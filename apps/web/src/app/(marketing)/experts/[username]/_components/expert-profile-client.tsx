@@ -56,8 +56,12 @@ interface ExpertProfileClientProps {
 const DEEP_LINK_PARAMS = ['book', 'project', 'src'] as const;
 
 /**
- * Drops the deep-link parameters from the address bar once they have been acted on, so a reload,
- * or Back to this page from a later one, does not open the booking flow or the panel again. The
+ * Drops the deep-link parameters from the address bar once the booking flow or the panel has
+ * actually OPENED, so a reload, or Back to this page from a later one, does not open it again.
+ *
+ * ⚠ Never before then: a signed-out visitor who picks Google or Microsoft in the sign-in modal
+ * leaves the page, and the OAuth round trip returns them to `pathname + search` as it stood at
+ * the click. The parameters must still be there for the panel or booking to open on return. The
  * native `history.replaceState` keeps Next's router in sync without a server round trip.
  */
 function stripDeepLinkParams(): void {
@@ -237,6 +241,7 @@ export function ExpertProfileClient({
         return;
       }
       setBookingSource(openSource);
+      stripDeepLinkParams();
       setBookingOpen(true);
     },
     [isLoggedIn, authModal, router]
@@ -255,6 +260,7 @@ export function ExpertProfileClient({
     const pending = pendingOpenRef.current;
     if (pending === null) return;
     pendingOpenRef.current = null;
+    stripDeepLinkParams();
     if (pending === 'book') setBookingOpen(true);
     else setProjectOpen(true);
   }, [isLoggedIn]);
@@ -265,7 +271,6 @@ export function ExpertProfileClient({
     // alternatives are what the visitor sees.
     if (!autoOpenBooking || autoOpenFiredRef.current || !view.availableForWork) return;
     autoOpenFiredRef.current = true;
-    stripDeepLinkParams();
     openBookingFlow(autoOpenBookingSource);
   }, [autoOpenBooking, autoOpenBookingSource, openBookingFlow, view.availableForWork]);
 
@@ -295,6 +300,7 @@ export function ExpertProfileClient({
         authModal.open({ onSuccess: () => router.refresh() });
         return;
       }
+      stripDeepLinkParams();
       setProjectOpen(true);
     },
     [isLoggedIn, authModal, router]
@@ -315,7 +321,6 @@ export function ExpertProfileClient({
   useEffect(() => {
     if (!autoOpenProject || autoOpenProjectFiredRef.current) return;
     autoOpenProjectFiredRef.current = true;
-    stripDeepLinkParams();
     openProjectPanel('direct', autoOpenProjectEntryPoint);
   }, [autoOpenProject, autoOpenProjectEntryPoint, openProjectPanel]);
 
