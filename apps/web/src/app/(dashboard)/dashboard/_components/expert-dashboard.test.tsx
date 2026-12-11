@@ -38,6 +38,7 @@ function status(overrides: Partial<ChecklistStatus> = {}): ChecklistStatus {
     rateCents: 313,
     availableForWork: true,
     calendarNeedsReconnect: false,
+    payoutsWaitingOn: null,
     searchable: true,
     username: 'dana',
     liveCelebrationSeen: false,

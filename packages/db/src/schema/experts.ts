@@ -24,7 +24,6 @@ import { agencies } from './agencies';
 import { verticals, products, supportTypes, certifications } from './verticals';
 import { languages } from './languages';
 import { industries } from './industries';
-import { expertPayoutDetails } from './payouts';
 import { calendarConnections } from './calendar';
 import { timestamps } from './helpers';
 
@@ -460,10 +459,6 @@ export const expertProfilesRelations = relations(expertProfiles, ({ one, many })
   languages: many(expertLanguages),
   industries: many(expertIndustries),
   workHistory: many(workHistory),
-  payoutDetails: one(expertPayoutDetails, {
-    fields: [expertProfiles.id],
-    references: [expertPayoutDetails.expertProfileId],
-  }),
   /**
    * ⚠⚠ D1 (BAL-467 review WARNING) — WAS `calendarConnection: one(calendarConnections, …)`.
    * Under ADR-1021's 18-Aug-2026 amendment §1 an expert may hold TWO live connections (one

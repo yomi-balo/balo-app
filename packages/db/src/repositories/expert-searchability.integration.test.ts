@@ -10,7 +10,7 @@ import {
   type CalendarCredentialStatus,
 } from '../schema';
 import { hasLiveCalendarConnection, deriveExpertChecklist } from '@balo/shared/experts';
-import { expertDraftFactory, userFactory } from '../test/factories';
+import { agencyFactory, expertDraftFactory, userFactory } from '../test/factories';
 import { seedApirocConnection } from '../test/helpers/seed-apiroc-connection';
 import { availabilityRulesRepository } from './availability-rules';
 import { expertsRepository } from './experts';
@@ -82,15 +82,26 @@ async function connect(
   return { id: row.id };
 }
 
-/** Satisfy the `payouts` checklist item. */
-async function addPayoutDetails(expertProfileId: string): Promise<void> {
-  await payoutsRepository.upsertPayoutDetails(expertProfileId, {
+/** Give `agencyId` live payout details. */
+async function addAgencyPayoutDetails(agencyId: string): Promise<void> {
+  await payoutsRepository.upsertPayoutDetails(agencyId, {
     countryCode: 'AU',
     currency: 'AUD',
     transferMethod: 'LOCAL',
     entityType: 'PERSONAL',
     formValues: { account_name: 'Test Expert' },
   });
+}
+
+/**
+ * Satisfy the `payouts` checklist item: link the expert to a fresh agency (their agency of one)
+ * and give that agency payout details. Returns the agency id.
+ */
+async function addPayoutDetails(expertProfileId: string): Promise<string> {
+  const agency = await agencyFactory();
+  await expertsRepository.linkAgency(expertProfileId, agency.id);
+  await addAgencyPayoutDetails(agency.id);
+  return agency.id;
 }
 
 /** Satisfy the `availability` checklist item. */
@@ -360,8 +371,9 @@ describe('expertSearchabilityRepository.loadInputs — projection', () => {
   it('ignores soft-deleted availability rules and soft-deleted payout details', async () => {
     const expert = await expertDraftFactory();
     await addWeeklyRule(expert.id);
-    await addPayoutDetails(expert.id);
+    const agencyId = await addPayoutDetails(expert.id);
     expect((await loadOrFail(expert.id)).inputs.hasActiveAvailabilityRules).toBe(true);
+    expect((await loadOrFail(expert.id)).inputs.hasPayoutDetails).toBe(true);
 
     await availabilityRulesRepository.deleteAllForExpert(expert.id);
     // `payoutsRepository` exposes no soft-delete today, so stamp the column directly — the
@@ -370,10 +382,59 @@ describe('expertSearchabilityRepository.loadInputs — projection', () => {
     await db
       .update(expertPayoutDetails)
       .set({ deletedAt: new Date() })
-      .where(eq(expertPayoutDetails.expertProfileId, expert.id));
+      .where(eq(expertPayoutDetails.agencyId, agencyId));
 
     const snapshot = await loadOrFail(expert.id);
     expect(snapshot.inputs.hasActiveAvailabilityRules).toBe(false);
+    expect(snapshot.inputs.hasPayoutDetails).toBe(false);
+  });
+});
+
+// ── loadInputs: payouts belong to the agency (BAL-688) ────────────
+
+describe("expertSearchabilityRepository.loadInputs — payouts read the profile's agency", () => {
+  it('marks every member of an agency done once the agency has live payout details, and returns the agency', async () => {
+    const agency = await agencyFactory();
+    const owner = await expertDraftFactory();
+    const member = await expertDraftFactory();
+    await expertsRepository.linkAgency(owner.id, agency.id);
+    await expertsRepository.linkAgency(member.id, agency.id);
+
+    expect((await loadOrFail(member.id)).inputs.hasPayoutDetails).toBe(false);
+
+    await addAgencyPayoutDetails(agency.id);
+
+    const ownerSnapshot = await loadOrFail(owner.id);
+    const memberSnapshot = await loadOrFail(member.id);
+    expect(ownerSnapshot.inputs.hasPayoutDetails).toBe(true);
+    expect(memberSnapshot.inputs.hasPayoutDetails).toBe(true);
+    expect(memberSnapshot.agencyId).toBe(agency.id);
+    expect(Object.keys(memberSnapshot.inputs)).not.toContain('agencyId');
+  });
+
+  it("does not count another agency's payout details", async () => {
+    const mine = await agencyFactory();
+    const theirs = await agencyFactory();
+    const expert = await expertDraftFactory();
+    await expertsRepository.linkAgency(expert.id, mine.id);
+    await addAgencyPayoutDetails(theirs.id);
+
+    expect((await loadOrFail(expert.id)).inputs.hasPayoutDetails).toBe(false);
+  });
+
+  it('reads false, with a null agency, for a profile with no agency, even with a legacy profile-keyed row', async () => {
+    const expert = await expertDraftFactory();
+    await db.insert(expertPayoutDetails).values({
+      expertProfileId: expert.id,
+      countryCode: 'AU',
+      currency: 'AUD',
+      formValues: { account_name: 'Legacy Row' },
+    });
+    // A live agency-keyed row elsewhere must not match the NULL agency either.
+    await addAgencyPayoutDetails((await agencyFactory()).id);
+
+    const snapshot = await loadOrFail(expert.id);
+    expect(snapshot.agencyId).toBeNull();
     expect(snapshot.inputs.hasPayoutDetails).toBe(false);
   });
 });

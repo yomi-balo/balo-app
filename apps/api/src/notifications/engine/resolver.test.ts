@@ -10,6 +10,7 @@ const {
   mockListByRequest,
   mockListAdminUserIds,
   mockListBillingUserIds,
+  mockListUserIdsWithCapability,
   mockGetAgencySummaryById,
   mockFindDisplayProfileById,
   mockFindEngagementById,
@@ -26,6 +27,7 @@ const {
   mockListByRequest: vi.fn(),
   mockListAdminUserIds: vi.fn(),
   mockListBillingUserIds: vi.fn(),
+  mockListUserIdsWithCapability: vi.fn(),
   mockGetAgencySummaryById: vi.fn(),
   mockFindDisplayProfileById: vi.fn(),
   mockFindEngagementById: vi.fn(),
@@ -52,6 +54,7 @@ vi.mock('@balo/db', () => ({
   partyMembershipsRepository: {
     listAdminUserIds: mockListAdminUserIds,
     listBillingUserIds: mockListBillingUserIds,
+    listUserIdsWithCapability: mockListUserIdsWithCapability,
   },
   agenciesRepository: { getSummaryById: mockGetAgencySummaryById },
   engagementsRepository: { findById: mockFindEngagementById },
@@ -634,6 +637,94 @@ describe('resolveContext', () => {
   });
 
   // ── BAL-348 agency.provisioned hydration ──
+  describe('agency billing hydration (BAL-688)', () => {
+    const AGENCY_ID = '550e8400-e29b-41d4-a716-446655440021';
+    const MEMBER_ID = 'member-user';
+    const recordedPayload = {
+      correlationId: 'session-1:payout_recorded',
+      expertProfileId: 'profile-1',
+      agencyId: AGENCY_ID,
+      expertName: 'Dana Okoro',
+    };
+    const neededPayload = {
+      correlationId: 'audit-1',
+      agencyId: AGENCY_ID,
+      expertProfileId: 'profile-1',
+      memberUserId: MEMBER_ID,
+    };
+
+    beforeEach(() => {
+      mockListUserIdsWithCapability.mockResolvedValue(['owner-1', MEMBER_ID, 'admin-2']);
+      mockGetAgencySummaryById.mockResolvedValue({
+        id: AGENCY_ID,
+        name: 'CloudPeak',
+        memberCount: 3,
+      });
+      mockFindById.mockResolvedValue({ id: MEMBER_ID, firstName: 'Dana', lastName: 'Okoro' });
+    });
+
+    it('payout.recorded lists the MANAGE_BILLING holders, KEEPING the delivering expert', async () => {
+      const context = await resolveContext('payout.recorded', recordedPayload);
+
+      expect(mockListUserIdsWithCapability).toHaveBeenCalledWith(
+        'agency',
+        AGENCY_ID,
+        'manage_billing'
+      );
+      expect(context.data.agencyBillingUserIds).toEqual(['owner-1', MEMBER_ID, 'admin-2']);
+      expect(context.data.payeeAgencyName).toBe('CloudPeak');
+      expect(context.data.payeeAgencyIsSolo).toBe(false);
+      expect(context.data.memberName).toBeUndefined();
+    });
+
+    it('agency.payout_details_needed excludes memberUserId and names the approved expert', async () => {
+      const context = await resolveContext('agency.payout_details_needed', neededPayload);
+
+      expect(context.data.agencyBillingUserIds).toEqual(['owner-1', 'admin-2']);
+      expect(context.data.payeeAgencyName).toBe('CloudPeak');
+      expect(context.data.memberName).toBe('Dana Okoro');
+    });
+
+    it('falls back to "A new expert" when the approved expert has no name', async () => {
+      mockFindById.mockResolvedValue({ id: MEMBER_ID, firstName: null, lastName: null });
+      const context = await resolveContext('agency.payout_details_needed', neededPayload);
+      expect(context.data.memberName).toBe('A new expert');
+    });
+
+    it('marks an agency of one as solo, and resolves the new event to nobody', async () => {
+      mockListUserIdsWithCapability.mockResolvedValue([MEMBER_ID]);
+      mockGetAgencySummaryById.mockResolvedValue({
+        id: AGENCY_ID,
+        name: 'Dana Okoro',
+        memberCount: 1,
+      });
+
+      const needed = await resolveContext('agency.payout_details_needed', neededPayload);
+      expect(needed.data.agencyBillingUserIds).toEqual([]);
+
+      const recorded = await resolveContext('payout.recorded', recordedPayload);
+      expect(recorded.data.payeeAgencyIsSolo).toBe(true);
+      expect(recorded.data.agencyBillingUserIds).toEqual([MEMBER_ID]);
+    });
+
+    it('leaves the agency name and solo flag unset when the agency cannot be read', async () => {
+      mockGetAgencySummaryById.mockResolvedValue(undefined);
+      const context = await resolveContext('payout.recorded', recordedPayload);
+      expect(context.data.payeeAgencyName).toBeUndefined();
+      expect(context.data.payeeAgencyIsSolo).toBeUndefined();
+    });
+
+    it.each([[null], [undefined]])(
+      'hydrates nothing for payout.recorded with agencyId %s',
+      async (agencyId) => {
+        const context = await resolveContext('payout.recorded', { ...recordedPayload, agencyId });
+
+        expect(mockListUserIdsWithCapability).not.toHaveBeenCalled();
+        expect(context.data.agencyBillingUserIds).toBeUndefined();
+      }
+    );
+  });
+
   describe('agency.provisioned hydration', () => {
     it('hydrates data.agency from the projected summary and does NOT hydrate data.user', async () => {
       const summary = { id: 'agency-1', name: 'CloudPeak Consulting', memberCount: 3 };

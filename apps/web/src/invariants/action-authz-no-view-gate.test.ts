@@ -305,8 +305,6 @@ const CANCEL_CONSULTATION = `${CASE_ACTIONS}cancel-consultation.ts`;
 const ADOPTERS: readonly string[] = [
   ...[
     'save-rate',
-    'save-payout-details',
-    'get-payout-form-schema',
     'save-profile',
     'save-work-history',
     'save-certifications',
@@ -317,8 +315,15 @@ const ADOPTERS: readonly string[] = [
     'check-username',
     'set-work-availability',
   ].map((name) => `${DASH}expert/settings/_actions/${name}.ts`),
+  `${DASH}expert/settings/_lib/resolve-payout-manager.ts`,
   'lib/actions/expert-checklist.ts',
 ];
+
+/** The payout actions reach `resolveApprovedExpert` through the shared payout-manager gate. */
+const PAYOUT_GATE_ADOPTERS: readonly string[] = [
+  'save-payout-details',
+  'get-payout-form-schema',
+].map((name) => `${DASH}expert/settings/_actions/${name}.ts`);
 
 describe('BAL-438 — no Server Action authorizes by role / lens / activeMode', () => {
   it('scans a non-vacuous set that includes the lib/actions write path', () => {
@@ -388,6 +393,14 @@ describe('BAL-438 — no Server Action authorizes by role / lens / activeMode', 
     expect(missing, 'each adopter must gate on resolveApprovedExpert(').toEqual([]);
     const duplicates = ALL_SOURCES.filter((file) => file.code.includes('function requireExpert('));
     expect(duplicates.map((file) => file.rel)).toEqual([]);
+  });
+
+  it('pins both payout actions to the shared payout-manager gate', () => {
+    const missing = PAYOUT_GATE_ADOPTERS.filter((rel) => {
+      const file = ALL_SOURCES.find((candidate) => candidate.rel === rel);
+      return file === undefined || !file.code.includes('resolvePayoutManagerAgency(');
+    });
+    expect(missing, 'each payout action must gate on resolvePayoutManagerAgency(').toEqual([]);
   });
 
   it('flags every view-gate spelling (guards the guard)', () => {

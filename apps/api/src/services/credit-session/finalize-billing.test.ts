@@ -6,16 +6,23 @@ const {
   mockPublishPaymentCharged,
   mockPublishPayoutRecorded,
   mockPublishSessionMissedCall,
+  mockResolvePayeeAgencyId,
+  mockLogWarn,
 } = vi.hoisted(() => ({
   mockRecord: vi.fn(),
   mockTrackServer: vi.fn(),
   mockPublishPaymentCharged: vi.fn(),
   mockPublishPayoutRecorded: vi.fn(),
   mockPublishSessionMissedCall: vi.fn(),
+  mockResolvePayeeAgencyId: vi.fn(),
+  mockLogWarn: vi.fn(),
 }));
 
 vi.mock('@balo/shared/logging', () => ({
-  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: mockLogWarn, error: vi.fn() }),
+}));
+vi.mock('./resolve-payee-agency.js', () => ({
+  resolvePayeeAgencyId: mockResolvePayeeAgencyId,
 }));
 vi.mock('@balo/db', () => ({
   expertPayoutRecordsRepository: { record: mockRecord },
@@ -67,6 +74,37 @@ describe('finalizeBilling', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRecord.mockResolvedValue({ record: { id: 'payout_1' }, created: true });
+    mockResolvePayeeAgencyId.mockResolvedValue('agency_1');
+  });
+
+  it('books the payout for the resolved payee agency and passes it to the payout notice', async () => {
+    await finalizeBilling(session(), 'live_capture', NOW);
+    expect(mockResolvePayeeAgencyId).toHaveBeenCalledTimes(1);
+    expect(mockRecord).toHaveBeenCalledWith(expect.objectContaining({ agencyId: 'agency_1' }));
+    expect(mockPublishPayoutRecorded).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'session_1' }),
+      NOW,
+      'agency_1'
+    );
+    expect(mockLogWarn).not.toHaveBeenCalled();
+  });
+
+  it('books a NULL payee as NULL and warns, without inventing an agency', async () => {
+    mockResolvePayeeAgencyId.mockResolvedValue(null);
+    await finalizeBilling(session(), 'live_capture', NOW);
+    expect(mockRecord).toHaveBeenCalledWith(expect.objectContaining({ agencyId: null }));
+    expect(mockPublishPayoutRecorded).toHaveBeenCalledWith(expect.anything(), NOW, null);
+    expect(mockLogWarn).toHaveBeenCalledWith(
+      { sessionId: 'session_1' },
+      'Payout booked with no payee agency'
+    );
+  });
+
+  it('aborts without booking when the payee read fails, so the caller retries', async () => {
+    mockResolvePayeeAgencyId.mockRejectedValue(new Error('db down'));
+    await expect(finalizeBilling(session(), 'live_capture', NOW)).rejects.toThrow('db down');
+    expect(mockRecord).not.toHaveBeenCalled();
+    expect(mockPublishPayoutRecorded).not.toHaveBeenCalled();
   });
 
   it('books the payout from the ALREADY-FINALIZED accrual with the session idempotency key', async () => {

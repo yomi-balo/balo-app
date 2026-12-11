@@ -875,14 +875,21 @@ export interface PaymentChargedPayload {
 }
 
 /**
- * A consultation's expert payout obligation was booked. Recipient 'expert' via
- * `expertProfileId` → the resolver hydrates `data.expert` → the dispatcher resolves the expert's
- * user id. No expert-facing payout notice existed before BAL-399. Email + in-app. `amountAudMinor`
- * is the expert's OWN earnings (= expertAccruedMinor) — NO client charge / markup / margin.
+ * A consultation's expert payout obligation was booked. Payouts belong to the agency (ADR-1034,
+ * BAL-688): when `agencyId` is a string the notice goes to that payee agency's billing holders
+ * (recipient `agency_billing_admins`, the delivering expert kept if they hold the capability).
+ * With no payee agency (`null`) it falls back to recipient 'expert' via `expertProfileId` → the
+ * resolver hydrates `data.expert` → the dispatcher resolves the expert's user id. Email +
+ * in-app. `amountAudMinor` is the expert's OWN earnings (= expertAccruedMinor) — NO client
+ * charge / markup / margin.
  */
 export interface PayoutRecordedPayload {
   correlationId: string; // `${sessionId}:payout_recorded` → BullMQ jobId dedup
-  expertProfileId: string; // → data.expert → recipient 'expert'
+  expertProfileId: string; // → data.expert → recipient 'expert' (the `agencyId: null` fallback)
+  /** The payee agency booked on the payout record (`null` when none was known at booking). */
+  agencyId: string | null;
+  /** The delivering expert's display name, for the agency copy ("session by {name} @ {agency}"). */
+  expertName: string;
   sessionId: string;
   amountAudMinor: number; // = expertAccruedMinor (own earnings)
   durationMinutes: number;
@@ -891,6 +898,21 @@ export interface PayoutRecordedPayload {
   settlementShape?: MeetingSettlementShape;
   actualMinutes?: number;
   billingFloorMinutes?: number;
+}
+
+/**
+ * BAL-688 (ADR-1034) — an expert was approved while their agency has no payout details, so
+ * they cannot appear in search until the agency adds them. Published best-effort by the admin
+ * approval action. Recipient `agency_billing_admins` on `agencyId`, minus `memberUserId` (the
+ * approved expert is told in-product, not by this notice). `memberUserId` is deliberately NOT
+ * named `userId`, so neither the `self` recipient nor the auto `payload.userId → data.user`
+ * hydration fires. `correlationId` is the approval's audit event id → BullMQ jobId dedup.
+ */
+export interface AgencyPayoutDetailsNeededPayload {
+  correlationId: string; // = the approval audit event id → BullMQ jobId dedup
+  agencyId: string; // → data.agencyBillingUserIds → recipient 'agency_billing_admins'
+  expertProfileId: string;
+  memberUserId: string; // the approved expert; excluded from the recipients
 }
 
 /**

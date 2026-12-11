@@ -594,6 +594,40 @@ describe('dispatch', () => {
       expect(mockAdd).not.toHaveBeenCalled();
     });
 
+    // ── BAL-688: agency_billing_admins fan-out ──
+    const agencyBillingRule: NotificationRule = {
+      channel: 'email',
+      recipient: 'agency_billing_admins',
+      template: 'agency-payout-details-needed',
+      timing: 'immediate',
+    };
+
+    it('enqueues one job per id in data.agencyBillingUserIds (BAL-688)', async () => {
+      const context: RuleContext = {
+        event: 'agency.payout_details_needed',
+        payload: { correlationId: 'audit-1' },
+        data: { agencyBillingUserIds: ['owner-1', 'admin-2'] },
+      };
+
+      await dispatch(agencyBillingRule, context);
+
+      expect(mockAdd).toHaveBeenCalledTimes(2);
+      expect(mockAdd.mock.calls.map((call) => call[1].recipientId)).toEqual(['owner-1', 'admin-2']);
+      expect(new Set(mockAdd.mock.calls.map((call) => call[2].jobId)).size).toBe(2);
+    });
+
+    it('does not enqueue when data.agencyBillingUserIds is empty or absent (BAL-688)', async () => {
+      for (const data of [{ agencyBillingUserIds: [] }, {}]) {
+        await dispatch(agencyBillingRule, {
+          event: 'agency.payout_details_needed',
+          payload: { correlationId: 'audit-1' },
+          data,
+        });
+      }
+
+      expect(mockAdd).not.toHaveBeenCalled();
+    });
+
     it('does not enqueue when data.adminUserIds is absent', async () => {
       const context: RuleContext = {
         event: 'project.proposal_accepted',

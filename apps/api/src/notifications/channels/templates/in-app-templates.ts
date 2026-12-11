@@ -464,6 +464,23 @@ function missedCallItem(
   };
 }
 
+/**
+ * BAL-688 (ADR-1034) — the payee agency's names for the agency variant of `payout-recorded`.
+ * `agency` is the bare name ("your agency" if the resolver could not read it); `person` is the
+ * delivering expert with their agency on first mention ("Dana @ CloudPeak").
+ */
+export function agencyPayeeNames(data: Record<string, unknown>): {
+  agency: string;
+  person: string;
+} {
+  const agencyName = typeof data.payeeAgencyName === 'string' ? data.payeeAgencyName.trim() : '';
+  const expertName = typeof data.expertName === 'string' ? data.expertName : 'your expert';
+  return {
+    agency: agencyName.length > 0 ? agencyName : 'your agency',
+    person: personWithOrgLabel(expertName, agencyName),
+  };
+}
+
 const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> = {
   // BAL-400 (D4) — a consultation was booked into a case. The CLIENT in-app notice: prospective
   // copy names the PARTY (`expertPartyLabel`), never a pronoun. Deep-links to the case, never to
@@ -989,6 +1006,23 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
       title: 'Your team is set up',
       body: `${teamName} is on Balo — colleagues who sign up with your email domain will join automatically.`,
       actionUrl: '/settings/team',
+    };
+  },
+
+  // BAL-688 (ADR-1034) agency payout details needed — an expert was approved while their agency
+  // has no payout details. In-app to the agency's billing holders; deep-links to the Payouts tab.
+  // A holder whose own application is still under review cannot reach that tab yet, hence the
+  // closing sentence (same as the email's).
+  'agency-payout-details-needed': (data) => {
+    const memberName = (data.memberName as string) ?? 'A new expert';
+    const agencyName =
+      typeof data.payeeAgencyName === 'string' && data.payeeAgencyName.trim().length > 0
+        ? data.payeeAgencyName
+        : 'your agency';
+    return {
+      title: 'Payout details needed',
+      body: `${memberName} was approved. Add ${agencyName}'s payout details so they can appear in search. If your own expert application is still being reviewed, you can add them as soon as it's approved.`,
+      actionUrl: '/expert/settings?tab=payouts',
     };
   },
 
@@ -1849,8 +1883,19 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
   //
   // BAL-412 (F16): the AC's expert-side no-show "accrual confirmation" — in-app, factual, and
   // never a judgement about the client side.
+  //
+  // BAL-688 (ADR-1034): a payee agency with more than one member gets the agency variant (the
+  // notice goes to its billing holders); any other payee keeps this copy unchanged.
   'payout-recorded': (data) => {
     const amount = formatAudMinor(numberOrZero(data.amountAudMinor));
+    if (data.payeeAgencyIsSolo === false) {
+      const { agency, person } = agencyPayeeNames(data);
+      return {
+        title: 'Earnings recorded',
+        body: `${amount} from a recent session by ${person} is recorded for ${agency}.${noShowClientClause(data, 'expert')}`,
+        actionUrl: '/settings/earnings',
+      };
+    }
     return {
       title: 'Earnings recorded',
       body: `${amount} from your recent session is recorded and on its way.${noShowClientClause(data, 'expert')}`,

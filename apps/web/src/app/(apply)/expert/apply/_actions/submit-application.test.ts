@@ -37,6 +37,7 @@ vi.mock('@/lib/notifications/publish', () => ({
 
 import { submitApplicationAction } from './submit-application';
 import { DECLINED_APPLICATION_ERROR } from './declined-application-copy';
+import { log } from '@/lib/logging';
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -58,6 +59,7 @@ function mockApplication(opts: MockAppOptions = {}) {
       id: PROFILE_ID,
       userId: USER_ID,
       verticalId: VERTICAL_ID,
+      agencyId: 'agency-1',
       applicationStatus: 'draft',
       ...opts.profileOverrides,
     },
@@ -179,6 +181,33 @@ describe('submitApplicationAction', () => {
         error: 'At least one industry is required',
         failingStep: 'profile',
       });
+    });
+
+    it('returns failingStep=agency and never submits when the profile has no agency', async () => {
+      setupValidApplication({ profileOverrides: { agencyId: null } });
+      const result = await submitApplicationAction(PROFILE_ID);
+      expect(result).toEqual({
+        success: false,
+        error: 'Finish the Get Started step before you submit.',
+        failingStep: 'agency',
+      });
+      expect(mockSubmitApplication).not.toHaveBeenCalled();
+      expect(log.warn).toHaveBeenCalledWith(
+        'Expert application submission validation failed',
+        expect.objectContaining({ failingStep: 'agency', expertProfileId: PROFILE_ID })
+      );
+    });
+
+    it('reports the profile step before the agency step when both fail (wizard order)', async () => {
+      setupValidApplication({ languages: [], profileOverrides: { agencyId: null } });
+      const result = await submitApplicationAction(PROFILE_ID);
+      expect(result.failingStep).toBe('profile');
+    });
+
+    it('reports the agency step before the products step when both fail (wizard order)', async () => {
+      setupValidApplication({ competencies: [], profileOverrides: { agencyId: null } });
+      const result = await submitApplicationAction(PROFILE_ID);
+      expect(result.failingStep).toBe('agency');
     });
 
     it('returns error with failingStep=products when no competencies', async () => {

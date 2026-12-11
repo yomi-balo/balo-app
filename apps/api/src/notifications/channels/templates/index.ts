@@ -85,6 +85,8 @@ import {
 import { PartyMemberMadeAdminEmail, partyMemberRolePath } from './party-member-role.js';
 import { PartyMemberInvitedEmail } from './party-member-invited.js';
 import { AgencyProvisionedEmail } from './agency-provisioned.js';
+import { AgencyPayoutDetailsNeededEmail } from './agency-payout-details-needed.js';
+import { agencyPayeeNames } from './in-app-templates.js';
 import { OnboardingReminderEmail } from './onboarding-reminder.js';
 import { CalendarReconnectRequiredEmail } from './calendar-reconnect-required.js';
 import { CreditDormancyReminderEmail } from './credit-dormancy-reminder.js';
@@ -327,6 +329,38 @@ function noShowClientSentence(
     `No one from your side joined this one — ${who} ${waited}, so it settles at the ` +
     `${floorMinutes}-minute minimum.`
   );
+}
+
+/**
+ * BAL-688 (ADR-1034) — `payout-recorded` for a payee agency with more than one member: the notice
+ * goes to its billing holders, so it names the agency and the delivering person. Own-side earnings
+ * only (`amountAudMinor`), no rate. A solo payee (and the `'expert'` fallback, where
+ * `payeeAgencyIsSolo` is absent) keeps today's copy unchanged.
+ */
+function agencyPayoutRecordedEmail(data: Record<string, unknown>): TemplateOutput {
+  const amount = formatAudMinor(numberCount(data.amountAudMinor));
+  const durationMinutes = numberCount(data.durationMinutes);
+  const recordedOn = (data.recordedOn as string) ?? '';
+  const noShowLine = noShowClientSentence(data, 'expert');
+  const { agency, person } = agencyPayeeNames(data);
+  return {
+    component: React.createElement(CaseBillingReceiptEmail, {
+      firstName: (data.recipientName as string) ?? 'there',
+      previewText: `${amount} from a ${durationMinutes}-minute session is recorded for ${agency}.`,
+      heading: `Earnings recorded for ${agency}`,
+      subtext: "Nice work — this one's in the books.",
+      bodyLines: [
+        `A ${durationMinutes}-minute session by ${person} on ${recordedOn} wrapped up, and ${amount} in earnings is recorded for ${agency}.`,
+        ...(noShowLine === null ? [] : [noShowLine]),
+        `Balo pays ${agency} for all work its experts deliver. It will be included in ${agency}'s next payout.`,
+      ],
+      ctaLabel: 'View earnings',
+      ctaUrl: `${BASE_URL}/settings/earnings`,
+      footerPrefix: 'Questions about your earnings?',
+      baseUrl: BASE_URL,
+    }),
+    subject: `Earnings recorded for ${sanitizeSubjectTitle(agency)}`,
+  };
 }
 
 /** The lines of `session-missed-call-client` that depend on who turned up. */
@@ -1720,6 +1754,28 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
     };
   },
 
+  // BAL-688 (ADR-1034) agency payout details needed — an expert was approved while their agency
+  // has no payout details. Sent to the agency's billing holders (`data.memberName` is the
+  // resolver-hydrated approved expert; the greeting is the recipient admin's `recipientName`).
+  'agency-payout-details-needed': (data) => {
+    const memberName = (data.memberName as string) ?? 'A new expert';
+    const agencyName =
+      typeof data.payeeAgencyName === 'string' && data.payeeAgencyName.trim().length > 0
+        ? data.payeeAgencyName
+        : 'your agency';
+    return {
+      component: React.createElement(AgencyPayoutDetailsNeededEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        memberName,
+        memberLabel: personWithOrgLabel(memberName, agencyName),
+        agencyName,
+        payoutsUrl: `${BASE_URL}/expert/settings?tab=payouts`,
+        baseUrl: BASE_URL,
+      }),
+      subject: `${sanitizeSubjectTitle(memberName)} is approved — add ${sanitizeSubjectTitle(agencyName)}'s payout details`,
+    };
+  },
+
   // BAL-374 onboarding-completion reminder — server-only, EMAIL ONLY to the
   // un-onboarded user. The greeting uses `recipientName` (adapter = user.firstName,
   // 'there' fallback for a name-less bouncer); `cadenceStep` only parameterises the
@@ -2107,7 +2163,13 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
   //
   // BAL-412 (F16): ONE extra sentence on a `no_show_client` settlement — the AC's expert-side
   // "accrual confirmation". Never names or judges the client side.
+  //
+  // BAL-688 (ADR-1034): when the payee agency has more than one member the notice goes to its
+  // billing holders and uses the agency variant; any other payee keeps this copy unchanged.
   'payout-recorded': (data) => {
+    if (data.payeeAgencyIsSolo === false) {
+      return agencyPayoutRecordedEmail(data);
+    }
     const amount = formatAudMinor(numberCount(data.amountAudMinor));
     const durationMinutes = numberCount(data.durationMinutes);
     const recordedOn = (data.recordedOn as string) ?? '';

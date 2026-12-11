@@ -45,6 +45,11 @@ export interface NotificationRule {
     // hydrated by the resolver from the payload's `expertProfileId`; the delivering expert and the
     // actor are already excluded from the list.
     | 'delivering_agency_admins'
+    // BAL-688 (ADR-1034) — the MANAGE_BILLING holders of the agency named by `payload.agencyId`
+    // (`data.agencyBillingUserIds`), hydrated by the resolver. The payee agency's owners and admins,
+    // and a solo expert (the owner of their own agency of one). On `agency.payout_details_needed`
+    // the approved expert (`payload.memberUserId`) is already excluded from the list.
+    | 'agency_billing_admins'
     // BAL-652 — the one user a Call now ring is aimed at (`payload.calleeUserId`). A single
     // publisher-resolved id like `requester`, so it flows the single-recipient path and stays out
     // of the fan-out kinds. The callee's side flips with `payload.callerSide`, which is why the
@@ -106,6 +111,19 @@ const madeAdminWithOwnerToTell: NonNullable<NotificationRule['condition']> = (ct
 /** The publisher resolved at least one fan-out recipient into `payload.recipientUserIds`. */
 const hasPartyRecipients: NonNullable<NotificationRule['condition']> = (ctx) =>
   Array.isArray(ctx.payload.recipientUserIds) && ctx.payload.recipientUserIds.length > 0;
+
+/** BAL-688: the payee agency has billing holders (hydrated from `payload.agencyId`) to tell. */
+const payeeBillingHoldersResolved: NonNullable<NotificationRule['condition']> = (ctx) =>
+  typeof ctx.payload.agencyId === 'string' &&
+  Array.isArray(ctx.data.agencyBillingUserIds) &&
+  ctx.data.agencyBillingUserIds.length > 0;
+
+/**
+ * BAL-688: no payee agency was known at booking, or it has no billing holders, so the delivering
+ * expert is told, as before. The exact complement of {@link payeeBillingHoldersResolved}.
+ */
+const payeeBillingHoldersMissing: NonNullable<NotificationRule['condition']> = (ctx) =>
+  !payeeBillingHoldersResolved(ctx);
 
 /** Creator FYI fires only when the creator differs from the owner (recipientId). */
 const creatorIsDistinctMember: NonNullable<NotificationRule['condition']> = (ctx) =>
@@ -1385,7 +1403,20 @@ export const notificationRules: Record<string, NotificationRule[]> = {
   // earnings notice (recipient 'expert' via payload.expertProfileId → data.expert; email + in-app).
   // Both server-published once at `finalizeBilling`; templates carry own-side figures ONLY.
   'payment.charged': emailAndInApp('self', 'payment-charged'),
-  'payout.recorded': emailAndInApp('expert', 'payout-recorded'),
+  // BAL-688 (ADR-1034): the payout belongs to the PAYEE AGENCY, so when it has billing holders the
+  // notice goes to them (recipient 'agency_billing_admins'; a solo expert is the owner of their
+  // agency of one, so they still get it); with no payee agency, or one with no holder, it falls
+  // back to the delivering expert as before. The two pairs are mutually exclusive.
+  'payout.recorded': [
+    ...emailAndInApp('agency_billing_admins', 'payout-recorded', payeeBillingHoldersResolved),
+    ...emailAndInApp('expert', 'payout-recorded', payeeBillingHoldersMissing),
+  ],
+  // BAL-688 (ADR-1034): an expert was approved while their agency has no payout details. Tells the
+  // agency's billing holders (minus the approved expert) to add them. Email + in-app, no SMS.
+  'agency.payout_details_needed': emailAndInApp(
+    'agency_billing_admins',
+    'agency-payout-details-needed'
+  ),
   // BAL-412 (ADR-1044 §7, D8): the expert never joined — nothing was charged, the hold is
   // released in full. One event, TWO conditioned rules on TWO DIFFERENT recipient kinds (the
   // `recap.ready` two-rules-on-one-event pattern, but neither is conditioned — both always

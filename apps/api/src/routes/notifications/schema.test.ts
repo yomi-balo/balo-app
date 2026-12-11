@@ -1438,6 +1438,48 @@ describe('publishBodySchema', () => {
     );
   });
 
+  describe('agency.payout_details_needed (BAL-688)', () => {
+    // The shape the web approval action publishes: the approval's audit event id as the
+    // correlationId, the agency, the approved profile, and the approved member.
+    const valid = {
+      correlationId: '550e8400-e29b-41d4-a716-446655440010',
+      agencyId: '550e8400-e29b-41d4-a716-446655440011',
+      expertProfileId: '550e8400-e29b-41d4-a716-446655440012',
+      memberUserId: '550e8400-e29b-41d4-a716-446655440013',
+    };
+
+    it('accepts the canonical payload', () => {
+      const result = publishBodySchema.safeParse({
+        event: 'agency.payout_details_needed',
+        payload: valid,
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it.each(['correlationId', 'agencyId', 'expertProfileId', 'memberUserId'] as const)(
+      'rejects a non-UUID %s',
+      (field) => {
+        const result = publishBodySchema.safeParse({
+          event: 'agency.payout_details_needed',
+          payload: { ...valid, [field]: 'not-a-uuid' },
+        });
+        expect(result.success).toBe(false);
+      }
+    );
+
+    it.each(['correlationId', 'agencyId', 'expertProfileId', 'memberUserId'] as const)(
+      'rejects a missing %s',
+      (field) => {
+        const { [field]: _omitted, ...rest } = valid;
+        const result = publishBodySchema.safeParse({
+          event: 'agency.payout_details_needed',
+          payload: rest,
+        });
+        expect(result.success).toBe(false);
+      }
+    );
+  });
+
   describe('company.provisioned (BAL-369)', () => {
     // This is the EXACT shape apps/web publishes (name-workspace-and-complete.ts):
     // { correlationId: companyId, companyId, ownerUserId }. Asserting it here doubles

@@ -5,16 +5,16 @@ import { CHECKLIST_ITEMS } from '@/lib/constants/expert-checklist';
 import { log } from '@/lib/logging';
 import { getSession } from '@/lib/auth/session';
 import {
-  payoutsRepository,
   expertsRepository,
   referenceDataRepository,
   usersRepository,
-  type BeneficiaryStatus,
   type ProfileSettingsData,
   type CertificationsByCategory,
 } from '@balo/db';
 import { resolveAgencyTeamTab } from './_lib/resolve-agency-team-tab';
+import { resolvePayoutsTab } from './_lib/resolve-payouts-tab';
 import type { PayoutDetailsSummary } from './_components/payouts-tab';
+import { DEFAULT_PAYOUTS_VIEWER, type PayoutsViewer } from './_types/payouts-viewer';
 
 const VALID_TABS = new Set<string>([
   'profile',
@@ -30,6 +30,7 @@ const VALID_SETUP_KEYS = new Set<string>(CHECKLIST_ITEMS.map((item) => item.key)
 
 interface ExpertSettingsData {
   initialPayoutDetails: PayoutDetailsSummary | null;
+  payoutsViewer: PayoutsViewer;
   profileData: ProfileSettingsData | null;
   languages: Array<{ id: string; name: string; code: string; flagEmoji: string | null }>;
   industries: Array<{ id: string; name: string }>;
@@ -42,6 +43,7 @@ interface ExpertSettingsData {
 
 const EMPTY_SETTINGS_DATA: ExpertSettingsData = {
   initialPayoutDetails: null,
+  payoutsViewer: DEFAULT_PAYOUTS_VIEWER,
   profileData: null,
   languages: [],
   industries: [],
@@ -64,8 +66,7 @@ async function loadExpertSettingsData(): Promise<ExpertSettingsData> {
     return EMPTY_SETTINGS_DATA;
   }
 
-  const [payoutDetails, profile, languages, industries, certs, userData] = await Promise.all([
-    payoutsRepository.findByExpertProfileId(user.expertProfileId),
+  const [profile, languages, industries, certs, userData] = await Promise.all([
     expertsRepository.findProfileForSettings(user.expertProfileId),
     referenceDataRepository.getLanguages(),
     referenceDataRepository.getIndustries(),
@@ -75,21 +76,15 @@ async function loadExpertSettingsData(): Promise<ExpertSettingsData> {
     usersRepository.findById(user.id),
   ]);
 
-  const agencyResult = await resolveAgencyTeamTab(user, profile?.agencyId ?? null);
+  const agencyId = profile?.agencyId ?? null;
+  const [agencyResult, payoutsResult] = await Promise.all([
+    resolveAgencyTeamTab(user, agencyId),
+    resolvePayoutsTab(user, agencyId),
+  ]);
 
   return {
-    initialPayoutDetails: payoutDetails
-      ? {
-          countryCode: payoutDetails.countryCode,
-          currency: payoutDetails.currency,
-          transferMethod: payoutDetails.transferMethod,
-          entityType: payoutDetails.entityType,
-          tradingName: payoutDetails.tradingName ?? null,
-          formValues: payoutDetails.formValues as Record<string, string>,
-          verifiedAt: payoutDetails.verifiedAt?.toISOString() ?? null,
-          beneficiaryStatus: (payoutDetails.beneficiaryStatus as BeneficiaryStatus) ?? null,
-        }
-      : null,
+    initialPayoutDetails: payoutsResult.initialPayoutDetails,
+    payoutsViewer: payoutsResult.viewer,
     profileData: profile ?? null,
     languages: languages.map((l) => ({
       id: l.id,
@@ -156,6 +151,7 @@ export default async function ExpertSettingsPage({
         setupStep={setupStep}
         initialRateCents={initialRateCents}
         initialPayoutDetails={data.initialPayoutDetails}
+        payoutsViewer={data.payoutsViewer}
         profileData={data.profileData}
         referenceData={
           hasReferenceData ? { languages: data.languages, industries: data.industries } : null

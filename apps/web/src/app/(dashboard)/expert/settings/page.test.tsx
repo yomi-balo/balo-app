@@ -15,14 +15,12 @@ vi.mock('@/lib/auth/session', () => ({ getSession: () => mockGetSession() }));
 const mockLogWarn = vi.fn();
 vi.mock('@/lib/logging', () => ({ log: { warn: (...a: unknown[]) => mockLogWarn(...a) } }));
 
-const mockFindPayouts = vi.fn();
 const mockFindProfile = vi.fn();
 const mockGetLanguages = vi.fn();
 const mockGetIndustries = vi.fn();
 const mockGetCerts = vi.fn();
 const mockFindUser = vi.fn();
 vi.mock('@balo/db', () => ({
-  payoutsRepository: { findByExpertProfileId: (...a: unknown[]) => mockFindPayouts(...a) },
   expertsRepository: { findProfileForSettings: (...a: unknown[]) => mockFindProfile(...a) },
   referenceDataRepository: {
     getLanguages: () => mockGetLanguages(),
@@ -30,6 +28,11 @@ vi.mock('@balo/db', () => ({
     getCertificationsByVertical: (...a: unknown[]) => mockGetCerts(...a),
   },
   usersRepository: { findById: (...a: unknown[]) => mockFindUser(...a) },
+}));
+
+const mockResolvePayoutsTab = vi.fn();
+vi.mock('./_lib/resolve-payouts-tab', () => ({
+  resolvePayoutsTab: (...a: unknown[]) => mockResolvePayoutsTab(...a),
 }));
 
 const mockResolveAgencyTeamTab = vi.fn();
@@ -73,6 +76,7 @@ const STATUS: ChecklistStatus = {
   username: 'dana',
   liveCelebrationSeen: false,
   liveStatus: null,
+  payoutsWaitingOn: null,
 };
 
 const EXPERT_USER = { id: 'user-1', expertProfileId: 'ep-1', verticalId: 'v-1' };
@@ -91,7 +95,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockGetChecklistStatus.mockResolvedValue(STATUS);
   mockGetSession.mockResolvedValue({ user: EXPERT_USER });
-  mockFindPayouts.mockResolvedValue(null);
+  mockResolvePayoutsTab.mockResolvedValue({
+    viewer: { kind: 'solo', agencyRole: null },
+    initialPayoutDetails: null,
+  });
   mockFindProfile.mockResolvedValue({ agencyId: null });
   mockGetLanguages.mockResolvedValue([
     { id: 'l1', name: 'English', code: 'en', flagEmoji: null, extra: 'dropped' },
@@ -191,31 +198,27 @@ describe('ExpertSettingsPage — tab + setup params', () => {
 describe('ExpertSettingsPage — settings data', () => {
   it('maps the loaded rows into the tabs’ props', async () => {
     const verifiedAt = new Date('2026-01-02T03:04:05.000Z');
-    mockFindPayouts.mockResolvedValue({
+    const payoutDetails = {
       countryCode: 'AU',
       currency: 'AUD',
       transferMethod: 'LOCAL',
       entityType: 'PERSONAL',
       tradingName: null,
       formValues: { bsb: '000000' },
-      verifiedAt,
+      verifiedAt: verifiedAt.toISOString(),
       beneficiaryStatus: 'verified',
+    };
+    mockResolvePayoutsTab.mockResolvedValue({
+      viewer: { kind: 'manager', agencyName: 'Lattice', agencyRole: 'admin' },
+      initialPayoutDetails: payoutDetails,
     });
     mockFindUser.mockResolvedValue({ phone: '+61400000000', phoneVerifiedAt: verifiedAt });
     await renderPage();
 
     expect(mockGetCerts).toHaveBeenCalledWith('v-1');
     expect(lastProps(tabsProps)).toMatchObject({
-      initialPayoutDetails: {
-        countryCode: 'AU',
-        currency: 'AUD',
-        transferMethod: 'LOCAL',
-        entityType: 'PERSONAL',
-        tradingName: null,
-        formValues: { bsb: '000000' },
-        verifiedAt: verifiedAt.toISOString(),
-        beneficiaryStatus: 'verified',
-      },
+      initialPayoutDetails: payoutDetails,
+      payoutsViewer: { kind: 'manager', agencyName: 'Lattice', agencyRole: 'admin' },
       profileData: { agencyId: null },
       referenceData: {
         languages: [{ id: 'l1', name: 'English', code: 'en', flagEmoji: null }],
@@ -224,6 +227,45 @@ describe('ExpertSettingsPage — settings data', () => {
       certCategories: [],
       initialPhone: '+61400000000',
       phoneVerifiedAt: verifiedAt.toISOString(),
+    });
+  });
+
+  it('resolves the payouts tab for the profile’s agency and hands the tabs its viewer', async () => {
+    mockFindProfile.mockResolvedValue({ agencyId: 'agency-1' });
+    await renderPage();
+
+    expect(mockResolvePayoutsTab).toHaveBeenCalledWith(EXPERT_USER, 'agency-1');
+    expect(mockResolveAgencyTeamTab).toHaveBeenCalledWith(EXPERT_USER, 'agency-1');
+  });
+
+  it('passes no payout details for an agency member who does not manage billing', async () => {
+    mockFindProfile.mockResolvedValue({ agencyId: 'agency-1' });
+    mockResolvePayoutsTab.mockResolvedValue({
+      viewer: {
+        kind: 'member',
+        agencyName: 'Lattice',
+        ownerName: 'Sam Okafor',
+        soleManager: false,
+        agencyHasDetails: true,
+      },
+      initialPayoutDetails: null,
+    });
+    await renderPage();
+
+    expect(lastProps(tabsProps)).toMatchObject({
+      initialPayoutDetails: null,
+      payoutsViewer: { kind: 'member', agencyName: 'Lattice' },
+    });
+  });
+
+  it('defaults the viewer to solo for a session with no expert profile', async () => {
+    mockGetSession.mockResolvedValue({ user: { id: 'user-1', expertProfileId: null } });
+    await renderPage();
+
+    expect(mockResolvePayoutsTab).not.toHaveBeenCalled();
+    expect(lastProps(tabsProps)).toMatchObject({
+      payoutsViewer: { kind: 'solo', agencyRole: null },
+      initialPayoutDetails: null,
     });
   });
 

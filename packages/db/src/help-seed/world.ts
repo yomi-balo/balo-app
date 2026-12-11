@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { mapWithConcurrency } from '@balo/shared/async';
 import { DEFAULT_BALO_FEE_BPS } from '@balo/shared/pricing';
 import type { Database } from '../client';
 import {
@@ -18,6 +19,8 @@ import {
   engagementMilestones,
   engagements,
   engagementTimeEntries,
+  expertPayoutDetails,
+  expertPayoutRecords,
   expertProfiles,
   expressionsOfInterest,
   products,
@@ -237,10 +240,18 @@ export async function deleteHelpWorld(db: HelpExecutor): Promise<void> {
   await db.delete(engagements).where(inArray(engagements.id, WORLD_ENGAGEMENT_IDS));
   await db.delete(projectRequests).where(inArray(projectRequests.id, WORLD_REQUEST_IDS));
 
+  // `restoreBase` links Priya back to her agency of one; the reset deletes her profile.
   await db
     .update(expertProfiles)
     .set({ agencyId: null })
     .where(eq(expertProfiles.id, HELP_IDS.expertProfile));
+  // Payout rows hold the world's agencies (RESTRICT), including any the running app wrote.
+  await db
+    .delete(expertPayoutDetails)
+    .where(inArray(expertPayoutDetails.agencyId, WORLD_AGENCY_IDS));
+  await db
+    .delete(expertPayoutRecords)
+    .where(inArray(expertPayoutRecords.agencyId, WORLD_AGENCY_IDS));
   await db.delete(agencyMembers).where(inArray(agencyMembers.agencyId, WORLD_AGENCY_IDS));
   await db.delete(agencyMembers).where(inArray(agencyMembers.userId, TEAMMATE_USER_IDS));
   await db.delete(expertProfiles).where(inArray(expertProfiles.id, TEAMMATE_PROFILE_IDS));
@@ -1523,8 +1534,9 @@ async function insertMatchedRequest(db: HelpExecutor, ctx: HelpWorldContext): Pr
       message: '<p>I can help with the flow and with cleaning up the quote data it relies on.</p>',
     },
   ];
-  for (const track of tracks) {
-    await insertRelationship(db, ctx, {
+  // One at a time: the fixture writes through a single connection inside one transaction.
+  await mapWithConcurrency(tracks, 1, (track) =>
+    insertRelationship(db, ctx, {
       id: track.id,
       requestId: RQ.matched,
       expertProfileId: track.profile,
@@ -1536,8 +1548,8 @@ async function insertMatchedRequest(db: HelpExecutor, ctx: HelpWorldContext): Pr
         message: track.message,
         submittedAt: atAnchor(ctx, -10, track.hour - 1),
       },
-    });
-  }
+    })
+  );
 
   // Created a few seconds before the frozen 09:00 browser clock: the server-rendered Files card
   // and the browser both print "just now", so hydration matches whatever day the run is.
@@ -1838,7 +1850,8 @@ async function insertExpertDeliveries(db: HelpExecutor, ctx: HelpWorldContext): 
       activatedDays: 40,
     },
   ];
-  for (const delivery of deliveries) {
+  // One at a time: the fixture writes through a single connection inside one transaction.
+  await mapWithConcurrency(deliveries, 1, async (delivery) => {
     const activated = hoursAgo(ctx, delivery.activatedDays * 24);
     await insertRequest(db, ctx, {
       id: delivery.requestId,
@@ -1864,7 +1877,7 @@ async function insertExpertDeliveries(db: HelpExecutor, ctx: HelpWorldContext): 
         submittedAt: hoursAgo(ctx, (delivery.activatedDays + 12) * 24),
       },
     });
-  }
+  });
 
   await insertProjectEngagement(db, {
     id: DB_.migrationEngagement,
@@ -2475,7 +2488,8 @@ async function insertAgencyProjects(
   firstMilestone: number
 ): Promise<void> {
   let milestoneIndex = firstMilestone;
-  for (const project of projects) {
+  // Strictly in order: each project's milestone ids continue from the previous project's.
+  await mapWithConcurrency(projects, 1, async (project) => {
     const { profileId, userId } = delivererIds(ctx, project.deliverer);
     const activated = hoursAgo(ctx, project.activatedDays * 24);
     await insertRequest(db, ctx, {
@@ -2519,7 +2533,7 @@ async function insertAgencyProjects(
         };
       })
     );
-  }
+  });
 }
 
 /** Milestone count of a project list, so the second agency's ids follow the first's. */
@@ -2626,6 +2640,24 @@ export async function seedAgencyWorld(
     .where(eq(expertProfiles.id, HELP_IDS.expertProfile));
 
   const joined = hoursAgo(ctx, 400 * 24);
+  // Payout details belong to the agency, so CloudPeak needs its own for Priya's payouts step to
+  // stay done while her profile links CloudPeak. Already-masked display values, obviously fake.
+  await db.insert(expertPayoutDetails).values({
+    id: P.cloudPeakPayoutDetails,
+    agencyId: P.cloudPeak,
+    expertProfileId: null,
+    countryCode: 'AU',
+    currency: 'AUD',
+    entityType: 'COMPANY',
+    tradingName: 'CloudPeak Consulting',
+    formValues: {
+      'beneficiary.bank_details.account_name': 'CloudPeak Consulting',
+      'beneficiary.bank_details.account_routing_value1': '062-***',
+      'beneficiary.bank_details.account_number': '****4321',
+    },
+    beneficiaryStatus: 'verified',
+    verifiedAt: joined,
+  });
   await db.insert(agencyMembers).values([
     {
       id: P.priyaCloudPeak,

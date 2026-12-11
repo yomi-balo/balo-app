@@ -719,6 +719,17 @@ const agencyProvisionedPayload = z.object({
   ownerUserId: z.uuid(),
 });
 
+// BAL-688 agency payout details needed (an approved expert's agency has none). `correlationId` =
+// the approval audit event id (stable → jobId dedup); `memberUserId` is the approved expert,
+// excluded from the recipients. All four are uuids. Mirrors the shared
+// `AgencyPayoutDetailsNeededPayload`.
+const agencyPayoutDetailsNeededPayload = z.object({
+  correlationId: z.uuid(),
+  agencyId: z.uuid(),
+  expertProfileId: z.uuid(),
+  memberUserId: z.uuid(),
+});
+
 // BAL-369 company provisioned (corporate + verified owner → personal workspace
 // promoted to a typed org). `correlationId` = companyId (stable → jobId dedup);
 // `ownerUserId` is the promoting owner (subject + recipient). All three are uuids.
@@ -1270,6 +1281,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('agency.provisioned'),
     payload: agencyProvisionedPayload,
+  }),
+  z.object({
+    event: z.literal('agency.payout_details_needed'),
+    payload: agencyPayoutDetailsNeededPayload,
   }),
   z.object({
     event: z.literal('company.provisioned'),

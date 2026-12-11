@@ -27,6 +27,9 @@ export const HELP_IDS = {
   autoClosedEngagement: 'b1a10598-0000-4000-8000-000000000015',
   autoClosedConversation: 'b1a10598-0000-4000-8000-000000000016',
   autoClosedConversationContext: 'b1a10598-0000-4000-8000-000000000017',
+  /** Priya's agency of one: every expert has an agency, and it holds her payout details. */
+  soloAgency: 'b1a10598-0000-4000-8000-000000000018',
+  soloAgencyOwnerMember: 'b1a10598-0000-4000-8000-000000000019',
 } as const;
 
 export const HELP_AVAILABILITY_RULE_IDS: readonly string[] = [1, 2, 3, 4, 5].map(
@@ -102,6 +105,7 @@ export const HELP_WORLD_IDS = {
     'tomCloudPeak',
     'lenaSummitRidge',
     'priyaSummitRidge',
+    'cloudPeakPayoutDetails',
   ]),
   fixed: helpIdBlock(0x1101, [
     'request',

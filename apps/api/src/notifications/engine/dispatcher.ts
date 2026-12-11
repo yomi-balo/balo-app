@@ -30,6 +30,8 @@ const FANOUT_RECIPIENTS = new Set<NotificationRule['recipient']>([
   'request_track_experts',
   // BAL-631 — the delivering expert's agency owners/admins.
   'delivering_agency_admins',
+  // BAL-688 — the payee agency's MANAGE_BILLING holders.
+  'agency_billing_admins',
 ]);
 
 /**
@@ -271,11 +273,22 @@ function resolveRecipientIds(
       // (`hydrateDeliveringAgencyAdmins`) with the delivering expert and the actor excluded.
       source = context.data.deliveringAgencyAdminUserIds;
       break;
+    case 'agency_billing_admins':
+      // BAL-688: the payee agency's MANAGE_BILLING holders, hydrated by the resolver
+      // (`hydrateAgencyBilling`) from `payload.agencyId`.
+      source = context.data.agencyBillingUserIds;
+      break;
     default:
       return [];
   }
   if (!Array.isArray(source)) return [];
   return source.filter((id): id is string => typeof id === 'string');
+}
+
+/** A payload field as a string, or `undefined` when it is absent or not a string. */
+function payloadString(payload: Record<string, unknown>, key: string): string | undefined {
+  const value = payload[key];
+  return typeof value === 'string' ? value : undefined;
 }
 
 function resolveRecipient(
@@ -309,25 +322,21 @@ function resolveRecipient(
       // BAL-324: the request creator, a single resolved id from the payload (NOT a
       // fan-out list) — so it stays out of FANOUT_RECIPIENTS and flows the normal
       // single-recipient path. `undefined` when unset ⇒ dispatcher skips.
-      const id = context.payload.creatorUserId;
-      return typeof id === 'string' ? id : undefined;
+      return payloadString(context.payload, 'creatorUserId');
     }
     case 'owner': {
       // BAL-348: the new agency owner (agency.provisioned), a single resolved id from
       // payload.ownerUserId — NOT a fan-out (stays out of FANOUT_RECIPIENTS). Mirrors
       // billing_creator's single-recipient shape. `undefined` when unset ⇒ skip.
-      const id = context.payload.ownerUserId;
-      return typeof id === 'string' ? id : undefined;
+      return payloadString(context.payload, 'ownerUserId');
     }
     case 'requester': {
       // BAL-622: the change-order requester, a single payload id (NOT a fan-out).
-      const id = context.payload.requestedByUserId;
-      return typeof id === 'string' ? id : undefined;
+      return payloadString(context.payload, 'requestedByUserId');
     }
     case 'callee': {
       // BAL-652: the one user a Call now ring is aimed at, a single payload id (NOT a fan-out).
-      const id = context.payload.calleeUserId;
-      return typeof id === 'string' ? id : undefined;
+      return payloadString(context.payload, 'calleeUserId');
     }
     case 'admin':
       // Future: resolve admin user IDs from config or DB

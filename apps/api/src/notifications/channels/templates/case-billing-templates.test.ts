@@ -80,6 +80,93 @@ describe('getEmailTemplate — payout-recorded (expert earnings)', () => {
   });
 });
 
+// BAL-688 (ADR-1034) — payouts belong to the agency. A solo payee keeps today's copy byte-for-byte;
+// an agency of more than one names the agency and the delivering person. Own-side figure only.
+const PAYOUT_BASE = {
+  recipientName: 'Priya',
+  amountAudMinor: 11_250,
+  durationMinutes: 45,
+  recordedOn: '20 July 2026',
+  expertName: 'Dana Okoro',
+  payeeAgencyName: 'CloudPeak',
+};
+
+describe('getEmailTemplate — payout-recorded, payee agency (BAL-688)', () => {
+  it.each([[true], [undefined]])(
+    "a solo payee (payeeAgencyIsSolo=%s) keeps today's subject and first line",
+    async (payeeAgencyIsSolo) => {
+      const out = getEmailTemplate('payout-recorded', { ...PAYOUT_BASE, payeeAgencyIsSolo });
+      expect(out.subject).toBe('Your session earnings are recorded');
+      const html = clean(await render(out.component));
+      expect(html).toContain(
+        'Your 45-minute session on 20 July 2026 wrapped up, and A$112.50 in earnings is recorded.'
+      );
+      expect(html).toContain('It will be included in your next payout — nothing you need to do.');
+      expect(html).not.toContain('CloudPeak');
+    }
+  );
+
+  it('an agency of more than one names the agency and the delivering person, own figure only', async () => {
+    const out = getEmailTemplate('payout-recorded', { ...PAYOUT_BASE, payeeAgencyIsSolo: false });
+    expect(out.subject).toBe('Earnings recorded for CloudPeak');
+    const html = clean(await render(out.component));
+    expect(html).toContain('Hi Priya,');
+    expect(html).toContain(
+      'A 45-minute session by Dana Okoro @ CloudPeak on 20 July 2026 wrapped up, and A$112.50 in earnings is recorded for CloudPeak.'
+    );
+    expect(html).toContain(
+      "Balo pays CloudPeak for all work its experts deliver. It will be included in CloudPeak's next payout."
+    );
+    expect(html).not.toContain('nothing you need to do');
+    expect(html).toContain('Earnings recorded for CloudPeak');
+    expect(html).not.toContain(CLIENT_CHARGE_SENTINEL);
+    expect(html.toLowerCase()).not.toContain('markup');
+    expect(html.toLowerCase()).not.toContain('client');
+  });
+
+  it('falls back to "your agency" when the agency name is missing', () => {
+    const out = getEmailTemplate('payout-recorded', {
+      ...PAYOUT_BASE,
+      payeeAgencyName: undefined,
+      payeeAgencyIsSolo: false,
+    });
+    expect(out.subject).toBe('Earnings recorded for your agency');
+  });
+});
+
+describe('getInAppTemplate — payout-recorded, payee agency (BAL-688)', () => {
+  it.each([[true], [undefined]])(
+    "a solo payee (payeeAgencyIsSolo=%s) keeps today's in-app copy",
+    (payeeAgencyIsSolo) => {
+      const out = getInAppTemplate('payout-recorded', { ...PAYOUT_BASE, payeeAgencyIsSolo });
+      expect(out.title).toBe('Earnings recorded');
+      expect(out.body).toBe('A$112.50 from your recent session is recorded and on its way.');
+      expect(out.actionUrl).toBe('/settings/earnings');
+    }
+  );
+
+  it('an agency of more than one names the agency and the delivering person', () => {
+    const out = getInAppTemplate('payout-recorded', { ...PAYOUT_BASE, payeeAgencyIsSolo: false });
+    expect(out.title).toBe('Earnings recorded');
+    expect(out.body).toBe(
+      'A$112.50 from a recent session by Dana Okoro @ CloudPeak is recorded for CloudPeak.'
+    );
+    expect(out.body).not.toContain(CLIENT_CHARGE_SENTINEL);
+    expect(out.actionUrl).toBe('/settings/earnings');
+  });
+
+  it('appends the no-show clause on the agency variant', () => {
+    const out = getInAppTemplate('payout-recorded', {
+      ...PAYOUT_BASE,
+      payeeAgencyIsSolo: false,
+      settlementShape: 'no_show_client',
+      billingFloorMinutes: 15,
+    });
+    expect(out.body).toContain('Settled as a no-show');
+    expect(out.body.toLowerCase()).not.toContain('client');
+  });
+});
+
 // BAL-412 (ADR-1044 §7, D8) — the expert never joined. Client register is APOLOGETIC, expert
 // register is FACTUAL / never punitive. Neither carries a money figure (nothing was charged).
 describe('getEmailTemplate — session-missed-call-client (apologetic, no figure)', () => {

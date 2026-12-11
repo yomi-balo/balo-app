@@ -5,9 +5,9 @@ import 'server-only';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { partyJoinRepository } from '@balo/db';
+import { soloAgencyName } from '@balo/shared/parties';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
-import { soloAgencyName } from '@/lib/expert-agency/solo-agency-name';
 import { emitDomainJoinOptedOut } from '@/lib/analytics/party-join';
 import type { ActionResult } from './join-request-shared';
 

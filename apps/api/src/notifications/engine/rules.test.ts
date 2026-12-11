@@ -1197,6 +1197,70 @@ describe('notificationRules', () => {
     });
   });
 
+  describe('BAL-688 payout.recorded payee routing', () => {
+    function firing(
+      payload: Record<string, unknown>,
+      data: Record<string, unknown> = {}
+    ): NotificationRule[] {
+      const rules = notificationRules['payout.recorded'];
+      if (rules === undefined) throw new Error('payout.recorded has no rules');
+      const context: RuleContext = { event: 'payout.recorded', payload, data };
+      return rules.filter((r) => r.condition === undefined || r.condition(context));
+    }
+
+    it('with a payee agency that has billing holders, only the agency_billing_admins pair fires', () => {
+      const fired = firing(
+        { agencyId: 'agency-1', expertProfileId: 'profile-1' },
+        { agencyBillingUserIds: ['owner-1'] }
+      );
+      expect(fired.map((r) => [r.channel, r.recipient, r.template])).toEqual([
+        ['email', 'agency_billing_admins', 'payout-recorded'],
+        ['in-app', 'agency_billing_admins', 'payout-recorded'],
+      ]);
+    });
+
+    it.each([
+      ['an empty holder list', { agencyBillingUserIds: [] }],
+      ['no hydrated holder list', {}],
+    ])('with a payee agency but %s, the delivering expert is told instead', (_label, data) => {
+      const fired = firing({ agencyId: 'agency-1', expertProfileId: 'profile-1' }, data);
+      expect(fired.map((r) => [r.channel, r.recipient, r.template])).toEqual([
+        ['email', 'expert', 'payout-recorded'],
+        ['in-app', 'expert', 'payout-recorded'],
+      ]);
+    });
+
+    it.each([[{ agencyId: null }], [{}]])(
+      'with no payee agency (%j), only the expert pair fires, as before',
+      (extra) => {
+        const fired = firing({ expertProfileId: 'profile-1', ...extra });
+        expect(fired.map((r) => [r.channel, r.recipient, r.template])).toEqual([
+          ['email', 'expert', 'payout-recorded'],
+          ['in-app', 'expert', 'payout-recorded'],
+        ]);
+      }
+    );
+  });
+
+  describe('BAL-688 agency.payout_details_needed', () => {
+    it('is an email + in-app pair to the agency billing holders, with no SMS and no condition', () => {
+      const rules = notificationRules['agency.payout_details_needed'];
+      expect(rules).toHaveLength(2);
+      expect(rules?.map((r) => [r.channel, r.recipient, r.template])).toEqual([
+        ['email', 'agency_billing_admins', 'agency-payout-details-needed'],
+        ['in-app', 'agency_billing_admins', 'agency-payout-details-needed'],
+      ]);
+      expect(rules?.every((r) => r.condition === undefined)).toBe(true);
+    });
+
+    it('has an email and an in-app template registered', () => {
+      expect(getEmailTemplate('agency-payout-details-needed', {}).subject).toContain('approved');
+      expect(getInAppTemplate('agency-payout-details-needed', {}).actionUrl).toBe(
+        '/expert/settings?tab=payouts'
+      );
+    });
+  });
+
   describe('BAL-374 onboarding.reminder', () => {
     it('is a single email/self rule with the onboarding-reminder template (no in-app)', () => {
       const rules = notificationRules['onboarding.reminder'];

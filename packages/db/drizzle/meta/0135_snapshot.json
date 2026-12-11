@@ -1,5 +1,5 @@
 {
-  "id": "f5c1c009-edf1-4700-81e4-4055c894d99a",
+  "id": "bb691763-072e-4c09-bdb0-d1d604649dfb",
   "prevId": "5094a6b3-b00c-40c5-94ac-747b35521504",
   "version": "7",
   "dialect": "postgresql",
@@ -3367,7 +3367,13 @@
           "name": "expert_profile_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "country_code": {
           "name": "country_code",
@@ -3476,7 +3482,24 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "expert_payout_details_agency_live_uq": {
+          "name": "expert_payout_details_agency_live_uq",
+          "columns": [
+            {
+              "expression": "agency_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"expert_payout_details\".\"deleted_at\" IS NULL AND \"expert_payout_details\".\"agency_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "expert_payout_details_expert_profile_id_expert_profiles_id_fk": {
           "name": "expert_payout_details_expert_profile_id_expert_profiles_id_fk",
@@ -3484,7 +3507,16 @@
           "tableTo": "expert_profiles",
           "columnsFrom": ["expert_profile_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "expert_payout_details_agency_id_agencies_id_fk": {
+          "name": "expert_payout_details_agency_id_agencies_id_fk",
+          "tableFrom": "expert_payout_details",
+          "tableTo": "agencies",
+          "columnsFrom": ["agency_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -3522,6 +3554,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "company_id": {
           "name": "company_id",
@@ -3645,6 +3683,21 @@
           "method": "btree",
           "with": {}
         },
+        "expert_payout_records_agency_idx": {
+          "name": "expert_payout_records_agency_idx",
+          "columns": [
+            {
+              "expression": "agency_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "expert_payout_records_status_idx": {
           "name": "expert_payout_records_status_idx",
           "columns": [
@@ -3677,6 +3730,15 @@
           "tableFrom": "expert_payout_records",
           "tableTo": "expert_profiles",
           "columnsFrom": ["expert_profile_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "expert_payout_records_agency_id_agencies_id_fk": {
+          "name": "expert_payout_records_agency_id_agencies_id_fk",
+          "tableFrom": "expert_payout_records",
+          "tableTo": "agencies",
+          "columnsFrom": ["agency_id"],
           "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
@@ -14232,31 +14294,6 @@
         "accepted_by_user_id": {
           "name": "accepted_by_user_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "first_name": {
-          "name": "first_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_name": {
-          "name": "last_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "job_title": {
-          "name": "job_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "grants_role": {
-          "name": "grants_role",
-          "type": "company_role",
-          "typeSchema": "public",
           "primaryKey": false,
           "notNull": false
         },

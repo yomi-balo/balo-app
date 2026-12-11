@@ -13,6 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import { expertProfiles } from './experts';
+import { agencies } from './agencies';
 import { companies } from './companies';
 import { creditSessions } from './credit-sessions';
 import { creditFinalizationPathEnum, expertPayoutRecordStatusEnum } from './enums';
@@ -25,14 +26,24 @@ export type EntityType = (typeof ENTITY_TYPES)[number];
 export const BENEFICIARY_STATUSES = ['verified', 'pending_verification', 'invalid'] as const;
 export type BeneficiaryStatus = (typeof BENEFICIARY_STATUSES)[number];
 
+/**
+ * expert_payout_details — the bank details an agency is paid into (ADR-1034). One live row per
+ * agency (partial unique below); a solo expert's details sit on their agency of one.
+ *
+ * `expertProfileId` is the pre-BAL-688 key, kept only so the build this one replaces can still
+ * read and upsert. New writes key by `agencyId` and leave it NULL. Its plain UNIQUE stays because
+ * the old build upserts `ON CONFLICT (expert_profile_id)`; Postgres allows many NULLs under it.
+ * Deleting a profile sets it NULL, so an agency never loses its bank details with a profile.
+ */
 export const expertPayoutDetails = pgTable(
   'expert_payout_details',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     expertProfileId: uuid('expert_profile_id')
-      .references(() => expertProfiles.id, { onDelete: 'cascade' })
-      .notNull()
+      .references(() => expertProfiles.id, { onDelete: 'set null' })
       .unique(),
+    // The payee. RESTRICT: an agency with bank details is never deleted out from under them.
+    agencyId: uuid('agency_id').references(() => agencies.id, { onDelete: 'restrict' }),
 
     countryCode: char('country_code', { length: 2 }).notNull(),
     currency: varchar('currency', { length: 3 }).notNull(),
@@ -60,9 +71,14 @@ export const expertPayoutDetails = pgTable(
       .$onUpdateFn(() => new Date()),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
-  () => ({
-    // unique constraint is on the column via .unique() — no additional indexes needed
-  })
+  (t) => [
+    // One live set of details per agency. Partial on `deleted_at IS NULL` so a soft-deleted row
+    // never blocks a fresh insert; `agency_id IS NOT NULL` keeps legacy profile-keyed rows out.
+    // The `upsertPayoutDetails` arbiter matches this predicate exactly.
+    uniqueIndex('expert_payout_details_agency_live_uq')
+      .on(t.agencyId)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.agencyId} IS NOT NULL`),
+  ]
 );
 
 // Relations
@@ -70,6 +86,10 @@ export const expertPayoutDetailsRelations = relations(expertPayoutDetails, ({ on
   expertProfile: one(expertProfiles, {
     fields: [expertPayoutDetails.expertProfileId],
     references: [expertProfiles.id],
+  }),
+  agency: one(agencies, {
+    fields: [expertPayoutDetails.agencyId],
+    references: [agencies.id],
   }),
 }));
 
@@ -102,10 +122,13 @@ export const expertPayoutRecords = pgTable(
     sessionId: uuid('session_id')
       .notNull()
       .references(() => creditSessions.id, { onDelete: 'restrict' }),
-    // The expert paid — accrual subject + payout-run target.
+    // The expert who delivered — the accrual subject.
     expertProfileId: uuid('expert_profile_id')
       .notNull()
       .references(() => expertProfiles.id, { onDelete: 'restrict' }),
+    // The payee (ADR-1034): the engagement's pinned delivering agency, else the delivering
+    // profile's agency at booking. NULL when neither names one; never invented. RESTRICT.
+    agencyId: uuid('agency_id').references(() => agencies.id, { onDelete: 'restrict' }),
     // Context / fan-out subject. `companies` has NO `deleted_at` → RESTRICT.
     companyId: uuid('company_id')
       .notNull()
@@ -138,6 +161,7 @@ export const expertPayoutRecords = pgTable(
       .on(t.idempotencyKey)
       .where(sql`${t.deletedAt} IS NULL`),
     index('expert_payout_records_expert_idx').on(t.expertProfileId),
+    index('expert_payout_records_agency_idx').on(t.agencyId),
     // Future payout-run finder (BAL-202): status='recorded' AND deleted_at IS NULL. Partial on
     // the enum literal + deleted_at is SAFE (standalone CREATE TYPE, per the credit precedents).
     index('expert_payout_records_status_idx')
@@ -157,6 +181,10 @@ export const expertPayoutRecordsRelations = relations(expertPayoutRecords, ({ on
   expertProfile: one(expertProfiles, {
     fields: [expertPayoutRecords.expertProfileId],
     references: [expertProfiles.id],
+  }),
+  agency: one(agencies, {
+    fields: [expertPayoutRecords.agencyId],
+    references: [agencies.id],
   }),
   company: one(companies, {
     fields: [expertPayoutRecords.companyId],

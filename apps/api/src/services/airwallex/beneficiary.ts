@@ -1,6 +1,6 @@
 import lodash from 'lodash';
 const { set } = lodash;
-import type { ExpertPayoutDetails, EntityType } from '@balo/db';
+import { expertsRepository, type ExpertPayoutDetails, type EntityType } from '@balo/db';
 import { decryptValue } from '../../lib/encryption.js';
 import { airwallexRequest } from './client.js';
 import { AirwallexApiError } from './errors.js';
@@ -32,6 +32,50 @@ export type RegisterResult =
       error: string;
     };
 
+// ── resolveBeneficiaryAgencyId ──────────────────────────────────
+
+/**
+ * What identifies the payee in a registration request: the agency and the name it is paid under
+ * (ADR-1034), or the legacy per-expert shape the web build before BAL-688 sends, and jobs queued
+ * by it carry, during deploy skew.
+ */
+export type BeneficiaryRegistrationTarget =
+  | { agencyId: string; payeeName: string }
+  | { expertProfileId: string; expertName: string };
+
+/**
+ * A registration target resolved to the agency that owns the payout details.
+ * `legacyExpertProfileId` is set only for the legacy shape: the agency's live details row must
+ * still belong to that profile, or the caller is acting on details that are not that expert's.
+ */
+export interface ResolvedBeneficiaryTarget {
+  agencyId: string;
+  payeeName: string;
+  legacyExpertProfileId?: string;
+}
+
+/**
+ * Resolves either request shape to the payee agency. The legacy shape resolves through the
+ * profile's agency; `null` means the profile has no agency (or no longer exists), so there are
+ * no agency details to register and the caller answers not-found. The legacy shape also carries
+ * the profile id so the caller can confirm the agency's details row is that profile's.
+ */
+export async function resolveBeneficiaryAgencyId(
+  target: BeneficiaryRegistrationTarget
+): Promise<ResolvedBeneficiaryTarget | null> {
+  if ('agencyId' in target) {
+    return { agencyId: target.agencyId, payeeName: target.payeeName };
+  }
+
+  const profile = await expertsRepository.findProfileById(target.expertProfileId);
+  if (!profile?.agencyId) return null;
+  return {
+    agencyId: profile.agencyId,
+    payeeName: target.expertName,
+    legacyExpertProfileId: target.expertProfileId,
+  };
+}
+
 // ── buildBeneficiaryPayload ─────────────────────────────────────
 
 /** Only paths under these prefixes are allowed through to the Airwallex payload. */
@@ -44,13 +88,13 @@ const ALLOWED_PATH_PREFIXES = ['beneficiary.'] as const;
  */
 export function buildBeneficiaryPayload(
   formValues: Record<string, string>,
-  expertName: string,
+  payeeName: string,
   entityType: EntityType = 'COMPANY'
 ): CreateBeneficiaryRequest {
   const transferMethod = formValues['transfer_method'] ?? 'LOCAL';
 
   const payload: Record<string, unknown> = {
-    nickname: expertName,
+    nickname: payeeName,
     payer_entity_type: entityType,
     transfer_methods: [transferMethod],
   };
@@ -125,19 +169,38 @@ export function reconstructFormValues(details: ExpertPayoutDetails): Record<stri
 
 // ── registerBeneficiary ─────────────────────────────────────────
 
+/** Field-level validation errors from an Airwallex error body, `{}` when it is not JSON. */
+function parseFieldErrors(detail: string): Record<string, string> {
+  let details: AirwallexErrorDetail[] = [];
+  try {
+    const body = JSON.parse(detail) as { details?: AirwallexErrorDetail[] };
+    details = Array.isArray(body.details) ? body.details : [];
+  } catch {
+    // detail is not JSON — no field-level errors to report
+  }
+
+  const fieldErrors: Record<string, string> = {};
+  for (const d of details) {
+    if (d.field && d.message) {
+      fieldErrors[d.field] = d.message;
+    }
+  }
+  return fieldErrors;
+}
+
 /**
  * Calls Airwallex POST /beneficiaries/create with idempotency key.
  * Returns a discriminated union — success or failure with parsed field errors.
  */
 export async function registerBeneficiary(
   formValues: Record<string, string>,
-  expertName: string,
-  expertProfileId: string,
+  payeeName: string,
+  agencyId: string,
   updatedAtMs: number,
   entityType: EntityType = 'COMPANY'
 ): Promise<RegisterResult> {
-  const payload = buildBeneficiaryPayload(formValues, expertName, entityType);
-  const idempotencyKey = `balo-beneficiary-${expertProfileId}-${updatedAtMs}`;
+  const payload = buildBeneficiaryPayload(formValues, payeeName, entityType);
+  const idempotencyKey = `balo-beneficiary-${agencyId}-${updatedAtMs}`;
 
   try {
     const result = await airwallexRequest<AirwallexBeneficiaryResponse>(
@@ -148,43 +211,17 @@ export async function registerBeneficiary(
     );
 
     return { success: true, beneficiaryId: result.id };
-  } catch (err: unknown) {
-    if (err instanceof AirwallexApiError) {
-      const is4xx = err.status >= 400 && err.status < 500;
-
-      // Parse field-level validation errors from Airwallex response
-      const fieldErrors: Record<string, string> = {};
-      let parsedDetails: AirwallexErrorDetail[] = [];
-
-      try {
-        const body = JSON.parse(err.detail) as {
-          details?: AirwallexErrorDetail[];
-          message?: string;
-        };
-        parsedDetails = Array.isArray(body.details) ? body.details : [];
-      } catch {
-        // detail is not JSON — use the raw string as the error message
-      }
-
-      for (const d of parsedDetails) {
-        if (d.field && d.message) {
-          fieldErrors[d.field] = d.message;
-        }
-      }
-
-      if (is4xx) {
-        return {
-          success: false,
-          isValidationError: true,
-          fieldErrors,
-          error: err.message,
-        };
-      }
-
-      // 5xx — re-throw so caller can decide (retry / enqueue)
-      throw err;
+  } catch (error: unknown) {
+    // 5xx and non-Airwallex failures re-throw so the caller can decide (retry / enqueue)
+    if (!(error instanceof AirwallexApiError) || error.status < 400 || error.status >= 500) {
+      throw error;
     }
 
-    throw err;
+    return {
+      success: false,
+      isValidationError: true,
+      fieldErrors: parseFieldErrors(error.detail),
+      error: error.message,
+    };
   }
 }
