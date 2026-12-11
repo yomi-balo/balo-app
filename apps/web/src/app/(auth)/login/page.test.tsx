@@ -27,6 +27,36 @@ beforeEach(() => {
   vi.clearAllMocks();
   modal.isOpen = false;
   modal.closeReason = null;
+  searchParams.delete('returnTo');
+});
+
+describe('LoginPage — returnTo (BAL-689)', () => {
+  it('passes a valid returnTo to the modal', () => {
+    searchParams.set('returnTo', '/onboarding/invite/abc');
+    render(<LoginPage />);
+    expect(mockOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ returnTo: '/onboarding/invite/abc' })
+    );
+  });
+
+  it('opens with no returnTo when the param is absent', () => {
+    render(<LoginPage />);
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ returnTo: undefined }));
+  });
+
+  it.each([
+    ['a protocol-relative URL', '//evil.example'],
+    ['an absolute URL', 'https://evil.example'],
+    ['a backslash path', '/\\evil.example'],
+    ['the login page itself', '/login?returnTo=/dashboard'],
+    ['an auth API route', '/api/auth/callback'],
+    ['a relative path', 'dashboard'],
+    ['an empty value', ''],
+  ])('drops %s', (_label, value) => {
+    searchParams.set('returnTo', value);
+    render(<LoginPage />);
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ returnTo: undefined }));
+  });
 });
 
 describe('LoginPage — deterministic dismiss/success (BAL-361)', () => {

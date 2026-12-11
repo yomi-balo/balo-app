@@ -127,18 +127,21 @@ function toStoredPayload(payload: object): ScheduledNotificationPayload {
  * > deliberate PII-in-payload exception must be re-justified per consumer before it is
  * > scheduled."
  *
- * Nothing enforced that. `expert.referral_invited` is the ONLY payload in `EventPayloadMap`
- * carrying a `recipientEmail` — a raw EXTERNAL address, for someone who is not a Balo user
- * and has no row to erase — and scheduling it compiled today, which would have parked that
- * address in `scheduled_notifications.payload` for up to 30 days with terminal-row purge
- * deferred (ADR OQ1).
+ * Nothing enforced that. `expert.referral_invited` and `party.member_invited` are the ONLY
+ * payloads in `EventPayloadMap` carrying a `recipientEmail` — a raw EXTERNAL address, for
+ * someone who may not be a Balo user and has no row to erase — and scheduling either compiled,
+ * which would have parked that address in `scheduled_notifications.payload` for up to 30 days
+ * with terminal-row purge deferred (ADR OQ1).
  *
  * A future consumer that genuinely needs to defer an external-recipient email removes it
  * from this `Exclude` DELIBERATELY, having re-justified the exception and answered retention
  * — which is exactly what Decision 4 asks for, and exactly what a one-line type change makes
  * unavoidable rather than forgettable.
  */
-export type SchedulableNotificationEvent = Exclude<NotificationEvent, 'expert.referral_invited'>;
+export type SchedulableNotificationEvent = Exclude<
+  NotificationEvent,
+  'expert.referral_invited' | 'party.member_invited'
+>;
 
 /**
  * DEFER A PUBLISH: "when this fires, publish `event` with `payload` — once, unless the

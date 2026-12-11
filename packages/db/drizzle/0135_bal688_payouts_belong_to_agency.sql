@@ -41,7 +41,7 @@ ALTER TABLE "expert_payout_details" DROP CONSTRAINT "expert_payout_details_exper
 ALTER TABLE "expert_payout_details" ALTER COLUMN "expert_profile_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "expert_payout_details" ADD COLUMN "agency_id" uuid;--> statement-breakpoint
 ALTER TABLE "expert_payout_records" ADD COLUMN "agency_id" uuid;--> statement-breakpoint
--- [0134 backfill 1: details losers]
+-- [0135 backfill 1: details losers]
 WITH "candidates" AS (
   SELECT
     d."id",
@@ -85,7 +85,7 @@ WHERE r."id" = d."id"
   AND r."rank" > 1
   AND d."agency_id" IS NULL
   AND d."deleted_at" IS NULL;--> statement-breakpoint
--- [0134 backfill 2: details winners]
+-- [0135 backfill 2: details winners]
 UPDATE "expert_payout_details" AS d
 SET "agency_id" = ep."agency_id"
 FROM "expert_profiles" AS ep
@@ -99,7 +99,7 @@ WHERE ep."id" = d."expert_profile_id"
     WHERE stamped."agency_id" = ep."agency_id"
       AND stamped."deleted_at" IS NULL
   );--> statement-breakpoint
--- [0134 backfill 3: records from the engagement pin]
+-- [0135 backfill 3: records from the engagement pin]
 UPDATE "expert_payout_records" AS r
 SET "agency_id" = e."delivering_agency_id"
 FROM "credit_sessions" AS cs
@@ -107,7 +107,7 @@ JOIN "engagements" AS e ON e."id" = cs."engagement_id"
 WHERE cs."id" = r."session_id"
   AND r."agency_id" IS NULL
   AND e."delivering_agency_id" IS NOT NULL;--> statement-breakpoint
--- [0134 backfill 4: records from the delivering profile]
+-- [0135 backfill 4: records from the delivering profile]
 UPDATE "expert_payout_records" AS r
 SET "agency_id" = ep."agency_id"
 FROM "credit_sessions" AS cs, "expert_profiles" AS ep

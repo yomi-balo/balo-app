@@ -16,6 +16,20 @@ import { clearStoredRecentLookups } from '@/lib/admin-lookup/recent-storage';
 import { clearEntryPointDraft } from '@/components/balo/project-request/panel/use-project-draft';
 import { clearAllBookingDrafts } from '@/components/booking/booking-draft';
 
+export interface LogoutOptions {
+  /** A same-origin path to come back to once the visitor signs in again. */
+  returnTo?: string;
+}
+
+/**
+ * The zero-argument overload is what lets `onClick={logout}` keep compiling (the click event
+ * is then passed as `options` and carries no `returnTo`).
+ */
+export interface Logout {
+  (): void;
+  (options: LogoutOptions): void;
+}
+
 /**
  * BAL-501 (D10) — the three-step logout sequence, extracted verbatim from
  * `user-menu.tsx:100-106` so `mobile-more-sheet.tsx` can reuse it rather than re-implementing
@@ -24,8 +38,8 @@ import { clearAllBookingDrafts } from '@/components/booking/booking-draft';
  * BAL-529 §C (`OnboardingSignOut` consolidated onto this hook too) — the ONLY client sign-out
  * sequence in the app, so a future third entry point reuses it by construction.
  */
-export function useLogout(): () => void {
-  return useCallback(() => {
+export function useLogout(): Logout {
+  return useCallback((options?: LogoutOptions) => {
     track(AUTH_EVENTS.LOGOUT_COMPLETED, {});
     /**
      * BAL-529 §C — the tab-scoped SetupIntent binding (`@/lib/stripe/setup-intent-return`) is
@@ -99,6 +113,6 @@ export function useLogout(): () => void {
     // Defer reset so PostHog flushes the event with the user's identity
     setTimeout(() => analytics.reset(), 500);
     // Fire-and-forget: the action ends in `redirect('/')`, which the router performs.
-    void logoutAction();
+    void logoutAction(options?.returnTo);
   }, []);
 }

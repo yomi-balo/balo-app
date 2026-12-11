@@ -2,13 +2,20 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@/test/utils';
 import { EmailStep } from './email-step';
 
-vi.mock('../social-auth-buttons', () => ({ SocialAuthButtons: () => null }));
+const { mockSocialButtons } = vi.hoisted(() => ({ mockSocialButtons: vi.fn() }));
+vi.mock('../social-auth-buttons', () => ({
+  SocialAuthButtons: (props: Record<string, unknown>) => {
+    mockSocialButtons(props);
+    return null;
+  },
+}));
 
-function renderStep(): void {
+function renderStep(returnTo?: string): void {
   render(
     <EmailStep
       email=""
       formError={null}
+      returnTo={returnTo}
       onEmailChange={vi.fn()}
       onContinue={vi.fn()}
       onCreateAccount={vi.fn()}
@@ -27,6 +34,11 @@ describe('EmailStep', () => {
       'href',
       '/privacy'
     );
+  });
+
+  it('hands the returnTo to the social buttons (BAL-689)', () => {
+    renderStep('/onboarding/invite/abc');
+    expect(mockSocialButtons).toHaveBeenCalledWith({ returnTo: '/onboarding/invite/abc' });
   });
 
   it('keeps the create-account prompt', () => {

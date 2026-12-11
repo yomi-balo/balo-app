@@ -10,6 +10,7 @@ import {
 import { getCurrentUser } from '@/lib/auth/session';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { log } from '@/lib/logging';
+import { loadTeamInvites } from '@/lib/team-members/load-team-invites';
 import { loadTeamMembers, resolveTeamViewer } from '@/lib/team-members/load-team-members';
 import { MembersAccessClient, type MembersAdminDto } from './_components/members-access-client';
 
@@ -76,8 +77,8 @@ async function loadAdminData(
  * session company (every live member sees the list) → `notFound()` for a PERSONAL workspace
  * (only a company promoted to a shared organization at the onboarding Intent step reaches this
  * surface). The viewer's `MANAGE_MEMBERS` / `MANAGE_ORG` are read live, in parallel with the
- * member list; only a manager then triggers the domains / join-mode / request-queue reads, and
- * the client DTO carries `admin: null` for everyone else.
+ * member list; only a manager then triggers the domains / join-mode / request-queue / invite
+ * reads, and the client DTO carries `admin: null` and `invites: null` for everyone else.
  */
 export default async function MembersAccessPage(): Promise<React.JSX.Element> {
   const user = await getCurrentUser();
@@ -105,7 +106,12 @@ export default async function MembersAccessPage(): Promise<React.JSX.Element> {
       loadTeamMembers('company', companyId),
     ]);
     const manages = viewer.capabilities.includes(CAPABILITIES.MANAGE_MEMBERS);
-    const admin = manages ? await loadAdminData(companyId, company.domainJoinMode) : null;
+    const [admin, invites] = manages
+      ? await Promise.all([
+          loadAdminData(companyId, company.domainJoinMode),
+          loadTeamInvites('company', companyId, true),
+        ])
+      : [null, null];
 
     return (
       <MembersAccessClient
@@ -120,6 +126,7 @@ export default async function MembersAccessPage(): Promise<React.JSX.Element> {
             joinMode: admin?.mode ?? null,
             members,
             viewer,
+            invites,
           },
           admin,
         }}

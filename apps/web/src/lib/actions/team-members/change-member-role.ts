@@ -3,19 +3,14 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { revalidatePath } from 'next/cache';
-import {
-  agenciesRepository,
-  companiesRepository,
-  partyMembershipsRepository,
-  type PartyType,
-} from '@balo/db';
+import { partyMembershipsRepository, type PartyType } from '@balo/db';
 import { evaluateRoleChange, MEMBERSHIP_ROLES, roleChangeKind } from '@balo/shared/authz';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
-import { CAPABILITIES, hasCapability, type Capability, type CapabilityScope } from '@/lib/authz';
+import { CAPABILITIES, hasCapability, type Capability } from '@/lib/authz';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { emitMemberRoleChanged } from '@/lib/analytics/party-members';
+import { partyNameOf, revalidateTeamSurface, scopeOf } from './party-scope';
 
 export type ChangeMemberRoleResult =
   | { success: true; changed: boolean }
@@ -38,19 +33,8 @@ function fail(error: string): ChangeMemberRoleResult {
   return { success: false, error };
 }
 
-function scopeOf(partyType: PartyType, partyId: string): CapabilityScope {
-  return partyType === 'company' ? { companyId: partyId } : { agencyId: partyId };
-}
-
 function deniedMessage(capability: Capability): string {
   return capability === CAPABILITIES.MANAGE_ORG ? OWNER_ONLY_ERROR : NO_PERMISSION_ERROR;
-}
-
-async function partyNameOf(partyType: PartyType, partyId: string): Promise<string | undefined> {
-  if (partyType === 'company') {
-    return (await companiesRepository.findNameById(partyId))?.name;
-  }
-  return (await agenciesRepository.getSummaryById(partyId))?.name;
 }
 
 interface RoleChangedContext {
@@ -223,7 +207,7 @@ export async function changeMemberRole(input: {
       toRole,
       actorUserId: session.id,
     });
-    revalidatePath(partyType === 'company' ? '/settings/team' : '/expert/settings');
+    revalidateTeamSurface(partyType);
     return { success: true, changed: true };
   } catch (error) {
     log.error('Failed to change member role', {

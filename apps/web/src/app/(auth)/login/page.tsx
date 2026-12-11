@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuthModal } from '@/hooks/use-auth-modal';
 import { resolveErrorMessage } from '@/lib/auth/auth-error-copy';
+import { isValidReturnTo } from '@/lib/auth/route-config';
 
 function LoginContent(): React.JSX.Element {
   const { open, isOpen, closeReason } = useAuthModal();
@@ -13,7 +14,13 @@ function LoginContent(): React.JSX.Element {
 
   useEffect(() => {
     const errorMessage = resolveErrorMessage(searchParams.get('error'));
-    open({ initialError: errorMessage ?? undefined });
+    // Middleware sends a signed-out visitor here with the page they asked for. Only a path the
+    // shared open-redirect guard accepts is carried through.
+    const rawReturnTo = searchParams.get('returnTo');
+    open({
+      initialError: errorMessage ?? undefined,
+      returnTo: rawReturnTo !== null && isValidReturnTo(rawReturnTo) ? rawReturnTo : undefined,
+    });
   }, [open, searchParams]);
 
   // BAL-361: bounce home ONLY on a genuine dismiss, and only after the modal

@@ -92,6 +92,10 @@ function emailAndInApp(
   ];
 }
 
+/** BAL-689: the invited address already belongs to a Balo user (publisher set `userId`). */
+const hasInviteeAccount: NonNullable<NotificationRule['condition']> = (ctx) =>
+  typeof ctx.payload.userId === 'string';
+
 /** BAL-684: the role change promoted the member to admin. */
 const isMadeAdmin: NonNullable<NotificationRule['condition']> = (ctx) =>
   ctx.payload.change === 'made_admin';
@@ -1190,6 +1194,38 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       template: 'party-member-made-admin-owner',
       timing: 'immediate',
       condition: madeAdminWithOwnerToTell,
+    },
+  ],
+  // BAL-689: an owner/admin invited an address on one of the team's own domains. The
+  // invitee may have no account, so the email goes to the address on the payload
+  // ('email_address', the same external-address path as expert.referral_invited); there is
+  // no user row to hydrate. When the address already belongs to a Balo user the publisher
+  // also sets payload.userId, and that person gets an in-app copy (`self`).
+  'party.member_invited': [
+    {
+      channel: 'email',
+      recipient: 'email_address',
+      template: 'party-member-invited',
+      timing: 'immediate',
+      priority: 'normal',
+    },
+    {
+      channel: 'in-app',
+      recipient: 'self',
+      template: 'party-member-invited',
+      timing: 'immediate',
+      condition: hasInviteeAccount,
+    },
+  ],
+  // BAL-689: someone joined by accepting an invite. Owners and admins (`party_admins`,
+  // resolved from data.partyAdminUserIds) get an in-app FYI only: an admin already knows
+  // they sent the invite, so no email, like party.member_joined_via_domain.
+  'party.invite_accepted': [
+    {
+      channel: 'in-app',
+      recipient: 'party_admins',
+      template: 'party-invite-accepted',
+      timing: 'immediate',
     },
   ],
   // BAL-348: a corporate expert provisioned a new agency. The new OWNER

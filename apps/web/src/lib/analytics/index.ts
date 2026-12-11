@@ -35,6 +35,8 @@ export {
   DOMAIN_JOIN_EVENTS,
   /** BAL-684 — the Members card's CLIENT list-viewed event. `PARTY_MEMBERS_SERVER_EVENTS` is server-only. */
   PARTY_MEMBERS_EVENTS,
+  /** BAL-689 — the invite composer's CLIENT inline-refusal event. `PARTY_INVITE_SERVER_EVENTS` is server-only. */
+  PARTY_INVITE_EVENTS,
   EXPERT_AGENCY_EVENTS,
   ONBOARDING_REMINDER_EVENTS,
   CREDIT_EVENTS,

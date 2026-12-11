@@ -1,5 +1,5 @@
 {
-  "id": "d407a193-98e7-4293-9774-1b1dcc8c5d22",
+  "id": "5094a6b3-b00c-40c5-94ac-747b35521504",
   "prevId": "542097be-f3a7-412b-9153-98368c1add16",
   "version": "7",
   "dialect": "postgresql",
@@ -3367,13 +3367,7 @@
           "name": "expert_profile_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "country_code": {
           "name": "country_code",
@@ -3482,24 +3476,7 @@
           "notNull": false
         }
       },
-      "indexes": {
-        "expert_payout_details_agency_live_uq": {
-          "name": "expert_payout_details_agency_live_uq",
-          "columns": [
-            {
-              "expression": "agency_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"expert_payout_details\".\"deleted_at\" IS NULL AND \"expert_payout_details\".\"agency_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "expert_payout_details_expert_profile_id_expert_profiles_id_fk": {
           "name": "expert_payout_details_expert_profile_id_expert_profiles_id_fk",
@@ -3507,16 +3484,7 @@
           "tableTo": "expert_profiles",
           "columnsFrom": ["expert_profile_id"],
           "columnsTo": ["id"],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "expert_payout_details_agency_id_agencies_id_fk": {
-          "name": "expert_payout_details_agency_id_agencies_id_fk",
-          "tableFrom": "expert_payout_details",
-          "tableTo": "agencies",
-          "columnsFrom": ["agency_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -3554,12 +3522,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "company_id": {
           "name": "company_id",
@@ -3683,21 +3645,6 @@
           "method": "btree",
           "with": {}
         },
-        "expert_payout_records_agency_idx": {
-          "name": "expert_payout_records_agency_idx",
-          "columns": [
-            {
-              "expression": "agency_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "expert_payout_records_status_idx": {
           "name": "expert_payout_records_status_idx",
           "columns": [
@@ -3730,15 +3677,6 @@
           "tableFrom": "expert_payout_records",
           "tableTo": "expert_profiles",
           "columnsFrom": ["expert_profile_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "expert_payout_records_agency_id_agencies_id_fk": {
-          "name": "expert_payout_records_agency_id_agencies_id_fk",
-          "tableFrom": "expert_payout_records",
-          "tableTo": "agencies",
-          "columnsFrom": ["agency_id"],
           "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
@@ -14218,6 +14156,217 @@
           "tableFrom": "party_join_requests",
           "tableTo": "users",
           "columnsFrom": ["resolved_by_user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.party_invites": {
+      "name": "party_invites",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "party_type": {
+          "name": "party_type",
+          "type": "party_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "party_id": {
+          "name": "party_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invited_by_user_id": {
+          "name": "invited_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_sent_at": {
+          "name": "last_sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "send_count": {
+          "name": "send_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accepted_at": {
+          "name": "accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "accepted_by_user_id": {
+          "name": "accepted_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "party_invites_live_unique_idx": {
+          "name": "party_invites_live_unique_idx",
+          "columns": [
+            {
+              "expression": "party_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "party_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"party_invites\".\"deleted_at\" IS NULL AND \"party_invites\".\"accepted_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "party_invites_party_idx": {
+          "name": "party_invites_party_idx",
+          "columns": [
+            {
+              "expression": "party_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "party_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "party_invites_email_idx": {
+          "name": "party_invites_email_idx",
+          "columns": [
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "party_invites_invited_by_idx": {
+          "name": "party_invites_invited_by_idx",
+          "columns": [
+            {
+              "expression": "invited_by_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "party_invites_accepted_by_idx": {
+          "name": "party_invites_accepted_by_idx",
+          "columns": [
+            {
+              "expression": "accepted_by_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "party_invites_invited_by_user_id_users_id_fk": {
+          "name": "party_invites_invited_by_user_id_users_id_fk",
+          "tableFrom": "party_invites",
+          "tableTo": "users",
+          "columnsFrom": ["invited_by_user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "party_invites_accepted_by_user_id_users_id_fk": {
+          "name": "party_invites_accepted_by_user_id_users_id_fk",
+          "tableFrom": "party_invites",
+          "tableTo": "users",
+          "columnsFrom": ["accepted_by_user_id"],
           "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"

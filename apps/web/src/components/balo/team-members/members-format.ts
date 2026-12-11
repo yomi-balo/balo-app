@@ -1,5 +1,5 @@
 import { CAPABILITIES, memberRoleRank, roleHasCapability } from '@balo/shared/authz';
-import type { TeamMembersDto, TeamMemberView } from '@/lib/team-members/types';
+import type { PartyInviteView, TeamMembersDto, TeamMemberView } from '@/lib/team-members/types';
 
 type Party = TeamMembersDto['party'];
 type JoinMode = NonNullable<TeamMembersDto['joinMode']>;
@@ -92,17 +92,38 @@ export interface JoinedLine {
   iso: string;
 }
 
-/** One "Joined …" line per member, in the order given — first mentions carry the party. */
-export function joinedLines(members: readonly TeamMemberView[], partyName: string): JoinedLine[] {
-  const seen = new Set<string>();
+/**
+ * One "Joined …" line per member, in the order given — first mentions carry the party. Pass the
+ * same `seen` set to {@link inviteLines} so a name is attributed once across members and invites.
+ */
+export function joinedLines(
+  members: readonly TeamMemberView[],
+  partyName: string,
+  seen: Set<string> = new Set<string>()
+): JoinedLine[] {
   return members.map(({ origin }) => {
     const iso = origin.at.toISOString();
     if (origin.kind === 'founded') return { lead: 'Set up the team,', iso };
     if (origin.kind === 'approved') {
       return { lead: `Approved by ${attribute(origin.byName, partyName, seen)},`, iso };
     }
+    if (origin.kind === 'invited') {
+      return { lead: `Invited by ${attribute(origin.byName, partyName, seen)},`, iso };
+    }
     return { lead: 'Joined', iso };
   });
+}
+
+/** One "Invited by …" line per waiting invite, dated by its latest send. */
+export function inviteLines(
+  invites: readonly PartyInviteView[],
+  partyName: string,
+  seen: Set<string>
+): JoinedLine[] {
+  return invites.map(({ invitedByName, sentAt }) => ({
+    lead: `Invited by ${attribute(invitedByName, partyName, seen)},`,
+    iso: sentAt.toISOString(),
+  }));
 }
 
 /** "Need a change? Ask A or B." — the first two members who can manage the team. */
@@ -136,9 +157,11 @@ export interface LineSegment {
 export function joinLine(
   party: Party,
   mode: JoinMode | null,
-  domain: string | null
+  domain: string | null,
+  invitesOn = false
 ): LineSegment[] {
   if (party === 'company' && (mode === null || mode === 'off')) {
+    if (invitesOn) return [{ text: 'Joining by domain is off. People join by invitation only.' }];
     return [
       {
         text: 'Joining by domain is off, so the team stays as it is until you switch it back on.',
@@ -170,10 +193,40 @@ const JOINING_OFF_BODY =
 const JOIN_MODE_UNKNOWN_BODY = 'Owners and admins choose how colleagues join the team.';
 
 /** The body of the "just you" invitation. */
-export function bringTeamBody(party: Party, domain: string | null, mode: JoinMode | null): string {
+export function bringTeamBody(
+  party: Party,
+  domain: string | null,
+  mode: JoinMode | null,
+  invitesOn = false
+): string {
   if (party === 'company' && mode === null) return JOIN_MODE_UNKNOWN_BODY;
+  if (invitesOn) return inviteTeamBody(party, domain, mode);
   if (!joiningByDomainIsOn(party, mode)) return JOINING_OFF_BODY;
   if (domain === null) return NO_DOMAIN_BODY;
   const who = party === 'company' ? 'Colleagues' : 'Experts';
   return `${who} who sign up with a verified @${domain} email land here with you.`;
+}
+
+/**
+ * The invitation when invites are on. A sign-up link only lands someone here while joining by
+ * domain is on, so with it off the copy names the invite alone.
+ */
+function inviteTeamBody(party: Party, domain: string | null, mode: JoinMode | null): string {
+  if (domain === null) return NO_DOMAIN_BODY;
+  const who = party === 'company' ? 'colleagues' : 'experts';
+  if (!joiningByDomainIsOn(party, mode)) {
+    return `Invite ${who} by their @${domain} email and they land here with you.`;
+  }
+  return `Invite ${who} by their @${domain} email, or share the sign-up link. Either way they land here with you.`;
+}
+
+/** The composer's hint: what the invited person receives. */
+export function inviteHint(party: Party, partyName: string, mode: JoinMode | null): string {
+  if (party === 'agency') {
+    return `They get an email with a link to sign up and apply as an expert with ${partyName}.`;
+  }
+  if (mode === 'request') {
+    return `They get an email with a link to join ${partyName}, and skip the approval wait.`;
+  }
+  return `They get an email with a link to join ${partyName}.`;
 }

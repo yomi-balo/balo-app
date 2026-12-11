@@ -54,6 +54,7 @@ export function MembersAccessClient({
               initialMode={admin.mode}
               lastChangedByName={admin.lastChangedByName}
               lastChangedAt={admin.lastChangedAt}
+              invitesOn={dto.team.invites != null}
             />
           </>
         )}

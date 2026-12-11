@@ -205,6 +205,12 @@ function partyMemberName(data: Record<string, unknown>): string {
   return name.length > 0 ? name : 'A teammate';
 }
 
+/** BAL-689 — where an invite notice opens: the expert application, or the accept screen. */
+function inviteActionUrl(isAgency: boolean, inviteId: unknown): string | undefined {
+  if (isAgency) return '/expert/apply';
+  return typeof inviteId === 'string' ? `/onboarding/invite/${inviteId}` : undefined;
+}
+
 /**
  * BAL-424 — the deep link for a conversation notice, CHOSEN BY THE ANCHOR.
  *
@@ -965,6 +971,31 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     body: `${roleChangeActorName(data)} made ${partyMemberName(data)} an admin of ${roleChangePartyName(data)}`,
     actionUrl: partyMemberRolePath(data.partyType),
   }),
+
+  // BAL-689 — own-domain invites. The invitee copy names the inviter with "@ party" on first
+  // mention (retrospective attribution); the admin FYI names the joiner (`data.user`).
+  'party-member-invited': (data) => {
+    const partyName = typeof data.partyName === 'string' ? data.partyName : 'your team';
+    const inviterName = typeof data.inviterName === 'string' ? data.inviterName : 'A teammate';
+    const isAgency = data.partyType === 'agency';
+    return {
+      title: `You're invited to join ${partyName}`,
+      body: `${inviterName} @ ${partyName} invited you. ${
+        isAgency ? 'Apply as an expert to join the team.' : 'Open the invite to join the team.'
+      }`,
+      actionUrl: inviteActionUrl(isAgency, data.inviteId),
+    };
+  },
+
+  'party-invite-accepted': (data) => {
+    const partyName = typeof data.partyName === 'string' ? data.partyName : 'your team';
+    const inviterName = typeof data.inviterName === 'string' ? data.inviterName : 'A teammate';
+    return {
+      title: `${partyMemberName(data)} joined ${partyName}`,
+      body: `They accepted the invite from ${inviterName}.`,
+      actionUrl: partyMemberRolePath('company'),
+    };
+  },
 
   // BAL-348 agency provisioned — owner in-app milestone. `data.agency` is the
   // resolver-hydrated summary (name only). Deep-links to team/members settings.

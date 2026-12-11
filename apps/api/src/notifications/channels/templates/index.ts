@@ -83,6 +83,7 @@ import {
   partyDomainsPath,
 } from './party-domain-ownership.js';
 import { PartyMemberMadeAdminEmail, partyMemberRolePath } from './party-member-role.js';
+import { PartyMemberInvitedEmail } from './party-member-invited.js';
 import { AgencyProvisionedEmail } from './agency-provisioned.js';
 import { AgencyPayoutDetailsNeededEmail } from './agency-payout-details-needed.js';
 import { agencyPayeeNames } from './in-app-templates.js';
@@ -196,6 +197,14 @@ interface TemplateOutput {
 }
 
 const BASE_URL = process.env.APP_URL ?? 'https://balo.expert';
+
+/** BAL-689 — the invite email's button target: the expert application, or the accept screen. */
+function partyInviteCtaUrl(party: 'company' | 'agency', inviteId: unknown): string {
+  if (party === 'agency') return `${BASE_URL}/expert/apply`;
+  return typeof inviteId === 'string'
+    ? `${BASE_URL}/onboarding/invite/${inviteId}`
+    : `${BASE_URL}/onboarding`;
+}
 
 /** Length of an array-valued payload field; 0 when absent or not an array. */
 function arrayLength(value: unknown): number {
@@ -668,6 +677,32 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(inviterName)} invited you to join Balo as an expert`,
+    };
+  },
+
+  // BAL-689: an own-domain invite to an address that may have no Balo account. The recipient
+  // is the payload address (`email_address`), so the names are payload snapshots; the greeting
+  // name comes from `data.user`, which the resolver hydrates only when the address has an
+  // account (`payload.userId`). Subject carries two user-authored strings, so both are sanitized.
+  'party-member-invited': (data) => {
+    const party = data.partyType === 'agency' ? 'agency' : 'company';
+    const partyName = typeof data.partyName === 'string' ? data.partyName : 'your team';
+    const inviterName = typeof data.inviterName === 'string' ? data.inviterName : 'A teammate';
+    const user = data.user as { firstName?: string | null } | undefined;
+    const firstName = user?.firstName?.trim() || 'there';
+    return {
+      component: React.createElement(PartyMemberInvitedEmail, {
+        party,
+        partyName,
+        inviterName,
+        email: typeof data.recipientEmail === 'string' ? data.recipientEmail : '',
+        firstName,
+        openUntil: formatExpiryDateLong(typeof data.expiresAt === 'string' ? data.expiresAt : ''),
+        hasAccount: user !== undefined,
+        ctaUrl: partyInviteCtaUrl(party, data.inviteId),
+        baseUrl: BASE_URL,
+      }),
+      subject: `${sanitizeSubjectTitle(inviterName)} invited you to join ${sanitizeSubjectTitle(partyName)} on Balo`,
     };
   },
 

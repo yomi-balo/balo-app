@@ -41,11 +41,16 @@ function targetKeyFor(parsed: NonNullable<ReturnType<typeof parseWorkspaceKey>>)
  * persists the choice, patches + saves the session, and fires the ONE analytics dispatch
  * point for a workspace switch. `trigger` is hardcoded at each call site, never read from
  * request input, so it cannot be spoofed.
+ *
+ * `session` is optional: a caller that already holds the session object and has patched it (the
+ * onboarding invite join) passes it so ONE cookie save carries every change; otherwise the
+ * session is opened here.
  */
 export async function switchWorkspace(
   user: SessionUser,
   rawTargetKey: string,
-  trigger: WorkspaceSwitchTrigger
+  trigger: WorkspaceSwitchTrigger,
+  session?: Awaited<ReturnType<typeof getSession>>
 ): Promise<SwitchWorkspaceResult> {
   const parsed = parseWorkspaceKey(rawTargetKey);
   if (parsed === null) {
@@ -130,15 +135,15 @@ export async function switchWorkspace(
     return { ok: false, reason: 'not_eligible' };
   }
 
-  const session = await getSession();
-  if (session.user === undefined) {
+  const activeSession = session ?? (await getSession());
+  if (activeSession.user === undefined) {
     // Unreachable in practice (the caller already authenticated `user`), but the session is
     // re-opened here rather than trusted from the caller — fail safe rather than crash.
     log.warn('Workspace switch: session has no user at patch time', { userId: user.id });
     return { ok: false, reason: 'not_eligible' };
   }
-  applyWorkspaceDerivationToSessionUser(session.user, recomputed);
-  await session.save();
+  applyWorkspaceDerivationToSessionUser(activeSession.user, recomputed);
+  await activeSession.save();
 
   trackServerAndFlush(WORKSPACE_SERVER_EVENTS.SWITCHED, {
     from_type: derived.activeWorkspace.type,

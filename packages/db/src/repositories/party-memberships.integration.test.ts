@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { CAPABILITIES, rolesWithCapability } from '@balo/shared/authz';
 import { db } from '../client';
 import {
@@ -609,6 +609,7 @@ const SETTINGS_KEYS = [
   'email',
   'expert',
   'firstName',
+  'invitedBy',
   'joinedAt',
   'joinMethod',
   'lastName',
@@ -652,7 +653,74 @@ describe('partyMembershipsRepository.listForSettings (BAL-684)', () => {
       role: 'owner',
       joinMethod: 'owner',
       approval: null,
+      invitedBy: null,
       expert: null,
+    });
+  });
+
+  it('sets "invited by" for an invite member only — null for another join method or a gone inviter (BAL-689)', async () => {
+    const company = await companyFactory();
+    const inviter = await userFactory({ firstName: 'Ines', lastName: 'Inviter' });
+    const goneInviter = await userFactory();
+    const invited = await userFactory();
+    const matched = await userFactory();
+    const orphaned = await userFactory();
+    await companyMemberFactory({ companyId: company.id, userId: inviter.id, role: 'admin' });
+    const invitedRow = await companyMemberFactory({
+      companyId: company.id,
+      userId: invited.id,
+      joinMethod: 'invite',
+    });
+    const matchedRow = await companyMemberFactory({
+      companyId: company.id,
+      userId: matched.id,
+      joinMethod: 'domain_match',
+    });
+    const orphanedRow = await companyMemberFactory({
+      companyId: company.id,
+      userId: orphaned.id,
+      joinMethod: 'invite',
+    });
+    await db
+      .update(companyMembers)
+      .set({ invitedById: inviter.id })
+      .where(inArray(companyMembers.id, [invitedRow.id, matchedRow.id]));
+    await db
+      .update(companyMembers)
+      .set({ invitedById: goneInviter.id })
+      .where(eq(companyMembers.id, orphanedRow.id));
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, goneInviter.id));
+
+    const rows = await partyMembershipsRepository.listForSettings('company', company.id);
+    const byUser = new Map(rows.map((r) => [r.userId, r]));
+
+    expect(byUser.get(invited.id)?.invitedBy).toEqual({ firstName: 'Ines', lastName: 'Inviter' });
+    expect(byUser.get(matched.id)?.invitedBy).toBeNull();
+    expect(byUser.get(orphaned.id)?.invitedBy).toBeNull();
+    expect(byUser.get(inviter.id)?.invitedBy).toBeNull();
+    expect(rows.every((r) => !('invitedById' in r))).toBe(true);
+  });
+
+  it('sets "invited by" for an agency invite member (BAL-689)', async () => {
+    const agency = await agencyFactory();
+    const inviter = await userFactory({ firstName: 'Ola', lastName: 'Owner' });
+    const invited = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: inviter.id, role: 'owner' });
+    const invitedRow = await agencyMemberFactory({
+      agencyId: agency.id,
+      userId: invited.id,
+      joinMethod: 'invite',
+    });
+    await db
+      .update(agencyMembers)
+      .set({ invitedById: inviter.id })
+      .where(eq(agencyMembers.id, invitedRow.id));
+
+    const rows = await partyMembershipsRepository.listForSettings('agency', agency.id);
+
+    expect(rows.find((r) => r.userId === invited.id)?.invitedBy).toEqual({
+      firstName: 'Ola',
+      lastName: 'Owner',
     });
   });
 

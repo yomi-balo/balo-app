@@ -29,6 +29,8 @@ import type {
   PartyDomainAddedPayload,
   PartyDomainRemovedPayload,
   PartyMemberRoleChangedPayload,
+  PartyMemberInvitedPayload,
+  PartyInviteAcceptedPayload,
   OnboardingReminderPayload,
   CreditDormancyReminderPayload,
   CreditBalanceExpiredPayload,
@@ -664,6 +666,8 @@ export type NotificationEvent =
   | 'party.domain_added'
   | 'party.domain_removed'
   | 'party.member_role_changed'
+  | 'party.member_invited'
+  | 'party.invite_accepted'
   | 'agency.provisioned'
   // BAL-688 — an approved expert's agency has no payout details yet. Published by the web admin
   // approval action, so it HAS a `publishBodySchema` arm.
@@ -1073,6 +1077,8 @@ export interface EventPayloadMap {
   'party.domain_added': PartyDomainAddedPayload;
   'party.domain_removed': PartyDomainRemovedPayload;
   'party.member_role_changed': PartyMemberRoleChangedPayload;
+  'party.member_invited': PartyMemberInvitedPayload;
+  'party.invite_accepted': PartyInviteAcceptedPayload;
   'agency.provisioned': AgencyProvisionedPayload;
   'agency.payout_details_needed': AgencyPayoutDetailsNeededPayload;
   'company.provisioned': CompanyProvisionedPayload;

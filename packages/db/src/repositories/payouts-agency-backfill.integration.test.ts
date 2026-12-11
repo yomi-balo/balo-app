@@ -24,25 +24,25 @@ import { expertsRepository } from './experts';
 import { usersRepository } from './users';
 
 /**
- * Migration 0134's four backfill statements: details losers, details winners, records from the
+ * Migration 0135's four backfill statements: details losers, details winners, records from the
  * engagement pin, records from the delivering profile. The harness migrates an empty database,
  * so each statement is lifted from the migration file by its tag and run, in migration order,
- * against rows seeded in the pre-0134 shape (`agency_id` NULL). There is no payout-details or
+ * against rows seeded in the pre-0135 shape (`agency_id` NULL). There is no payout-details or
  * payout-record factory, and the old shape is the subject here, so those rows are inserted
  * directly.
  */
 const MIGRATION = readFileSync(
-  new URL('../../drizzle/0134_bal688_payouts_belong_to_agency.sql', import.meta.url),
+  new URL('../../drizzle/0135_bal688_payouts_belong_to_agency.sql', import.meta.url),
   'utf8'
 );
 
 const STATEMENTS = MIGRATION.split('--> statement-breakpoint');
 
 async function runTagged(tag: string): Promise<number> {
-  const matches = STATEMENTS.filter((statement) => statement.includes(`[0134 backfill ${tag}:`));
+  const matches = STATEMENTS.filter((statement) => statement.includes(`[0135 backfill ${tag}:`));
   const [statement] = matches;
   if (statement === undefined || matches.length !== 1) {
-    throw new Error(`0134 must carry exactly one statement tagged "backfill ${tag}"`);
+    throw new Error(`0135 must carry exactly one statement tagged "backfill ${tag}"`);
   }
   const result = await db.execute(sql.raw(statement));
   return result.count;
@@ -59,7 +59,7 @@ async function runBackfill(): Promise<number[]> {
 
 const LONG_AGO = new Date('2025-01-01T00:00:00Z');
 
-/** A pre-0134 details row: keyed by profile, `agency_id` NULL unless `values` says otherwise. */
+/** A pre-0135 details row: keyed by profile, `agency_id` NULL unless `values` says otherwise. */
 async function legacyDetails(
   expertProfileId: string | null,
   values: Partial<NewExpertPayoutDetails> = {}
@@ -118,7 +118,7 @@ function untouchedFields(row: ExpertPayoutDetails) {
   };
 }
 
-describe('migration 0134 — expert_payout_details backfill', () => {
+describe('migration 0135 — expert_payout_details backfill', () => {
   it("stamps the owner's row over a more recently verified member's row, and soft-deletes the member's", async () => {
     const agency = await agencyFactory();
     const owner = await agencyExpert(agency.id, 'owner');
@@ -324,7 +324,7 @@ interface SeededRecordInput {
   deletedAt?: Date | null;
 }
 
-/** A pre-0134 payout record on a fresh credit session, optionally linked to an engagement. */
+/** A pre-0135 payout record on a fresh credit session, optionally linked to an engagement. */
 async function legacyRecord(input: SeededRecordInput): Promise<ExpertPayoutRecord> {
   const { wallet, companyId } = await creditWalletFactory();
   const member = await userFactory();
@@ -419,7 +419,7 @@ async function seedRecords() {
   };
 }
 
-describe('migration 0134 — expert_payout_records backfill', () => {
+describe('migration 0135 — expert_payout_records backfill', () => {
   it('takes the engagement pin, else (no engagement) the profile agency; a NULL pin stays NULL', async () => {
     const { agencies, records } = await seedRecords();
     const ids = Object.values(records).map((record) => record.id);
@@ -454,7 +454,7 @@ describe('migration 0134 — expert_payout_records backfill', () => {
 });
 
 /**
- * The build 0134 replaces, verbatim from `payoutsRepository.upsertPayoutDetails` before BAL-688:
+ * The build 0135 replaces, verbatim from `payoutsRepository.upsertPayoutDetails` before BAL-688:
  * it inserts by profile and arbitrates on the plain `expert_profile_id` UNIQUE.
  */
 async function oldBuildUpsert(
@@ -489,7 +489,7 @@ async function oldBuildUpsert(
   return row;
 }
 
-describe('migration 0134 — the build it replaces still works', () => {
+describe('migration 0135 — the build it replaces still works', () => {
   it("the old build's ON CONFLICT (expert_profile_id) upsert still inserts, and updates a backfilled row in place", async () => {
     const agency = await agencyFactory();
     const owner = await agencyExpert(agency.id, 'owner');

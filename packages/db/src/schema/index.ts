@@ -55,6 +55,8 @@ export * from './meeting-recordings';
 export * from './party-domains';
 export * from './audit-events';
 export * from './party-join-requests';
+// BAL-689 — own-domain invites to a company or agency.
+export * from './party-invites';
 export * from './party-join-optouts';
 export * from './credit-wallets';
 export * from './credit-ledger';

@@ -6,7 +6,7 @@ category:
   client: your-company
 order: 1
 published: false
-updated: 2026-12-09
+updated: 2026-12-11
 related: []
 ---
 
@@ -17,7 +17,8 @@ who can manage it. You'll find it all on **Settings → Team**.
 
 Every member of your company can open **Settings → Team** and see the **Members** list: each
 person's name, email, role and when they joined. If someone was approved to join, the list also
-shows who approved them.
+shows who approved them, and if they joined by invite, it shows "Invited by …" with the name of who
+sent it.
 
 Members see the list as read-only. If you need a change, the page tells you which owner or admin
 to ask.
@@ -27,6 +28,7 @@ to ask.
 Owners and admins manage the team. They can:
 
 - change who is an admin and who is a member,
+- invite colleagues by email, resend an invite that is still waiting, or cancel it,
 - decide how people with your company's email domain join, and approve or decline their requests.
 
 Your company's email domains are shown here but can't be edited in the app. To change them,
@@ -52,3 +54,22 @@ admin's role changed, ask the owner.
 Each company has one owner, and the owner's role can't be changed from the Team page. Your own role
 is changed by the owner, not by you. To hand ownership to someone else, contact Balo support and
 we'll help.
+
+## Inviting someone
+
+Owners and admins can invite a colleague by email, which is the way in when joining by domain is
+off.
+
+1. Go to **Settings → Team** and choose **Invite**. If you're the only person on the team, the
+   field is already open.
+2. Type their work email. You can invite addresses on your team's own domains, up to 20 at a time;
+   separate several with commas.
+3. Choose **Send invite**.
+
+Each person gets an email with a link to join. If they already use Balo, they also get a notice in
+the app. An invite stays open for 30 days. In **Request to join** mode, an invited person skips the
+approval wait. In **Off** mode, invites are the only way in.
+
+Until they join, the invite waits in the Members list. **Resend** sends it again and restarts
+the 30 days. **Cancel invite** closes it, and the link stops working. If an address is on another
+domain, the page tells you which one and how to ask Balo support to add it.

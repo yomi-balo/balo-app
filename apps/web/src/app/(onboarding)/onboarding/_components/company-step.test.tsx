@@ -16,14 +16,23 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush }),
 }));
 
-const { mockResolve, mockComplete, mockJoinMatched, mockRequestJoin, mockCompleteOnboarding } =
-  vi.hoisted(() => ({
-    mockResolve: vi.fn(),
-    mockComplete: vi.fn(),
-    mockJoinMatched: vi.fn(),
-    mockRequestJoin: vi.fn(),
-    mockCompleteOnboarding: vi.fn(),
-  }));
+const {
+  mockResolve,
+  mockComplete,
+  mockJoinMatched,
+  mockRequestJoin,
+  mockCompleteOnboarding,
+  mockJoinInvited,
+} = vi.hoisted(() => ({
+  mockResolve: vi.fn(),
+  mockComplete: vi.fn(),
+  mockJoinMatched: vi.fn(),
+  mockRequestJoin: vi.fn(),
+  mockCompleteOnboarding: vi.fn(),
+  mockJoinInvited: vi.fn(),
+}));
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn() } }));
 
 vi.mock('@/lib/auth/actions', () => ({
   resolveOnboardingCompanyAction: mockResolve,
@@ -31,6 +40,7 @@ vi.mock('@/lib/auth/actions', () => ({
   joinMatchedCompanyAction: mockJoinMatched,
   requestJoinCompanyAction: mockRequestJoin,
   completeOnboardingAction: mockCompleteOnboarding,
+  joinInvitedCompanyAction: mockJoinInvited,
 }));
 
 import { CompanyStep } from './company-step';
@@ -56,6 +66,10 @@ beforeEach(() => {
   mockJoinMatched.mockResolvedValue({ success: true, data: { redirectTo: '/dashboard' } });
   mockRequestJoin.mockResolvedValue({ success: true, data: { status: 'pending' } });
   mockCompleteOnboarding.mockResolvedValue({ success: true, data: { redirectTo: '/dashboard' } });
+  mockJoinInvited.mockResolvedValue({
+    success: true,
+    data: { redirectTo: '/dashboard', companyName: 'Northwind' },
+  });
 });
 
 // ── Tests ───────────────────────────────────────────────────────
@@ -464,6 +478,67 @@ describe('CompanyStep', () => {
         mode: 'auto',
         party_type: 'company',
       });
+    });
+  });
+
+  describe('INVITED branch (driven via an invited resolve)', () => {
+    const invited = {
+      status: 'invited',
+      suggestion: 'Northwind',
+      invite: {
+        inviteId: '0b8f6c52-6f0d-4a8e-9a43-7a2f3f6f0c11',
+        companyName: 'Northwind',
+        inviterName: 'Priya Shah',
+        teammateCount: 4,
+        expiresAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
+      },
+    };
+
+    it('renders the invited card, not the domain-match or create screens', async () => {
+      mockResolve.mockResolvedValue(invited);
+      renderStep();
+
+      expect(await screen.findByRole('heading', { name: 'Join Northwind?' })).toBeInTheDocument();
+      expect(screen.getByText(/with 4 teammates already on Balo/)).toBeInTheDocument();
+      expect(screen.queryByText(/your email domain is managed by/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/company name/i)).not.toBeInTheDocument();
+      expect(track).not.toHaveBeenCalledWith(
+        DOMAIN_JOIN_EVENTS.INTERSTITIAL_VIEWED,
+        expect.anything()
+      );
+    });
+
+    it('joins through the invited action and completes onboarding', async () => {
+      const user = userEvent.setup();
+      mockResolve.mockResolvedValue(invited);
+      renderStep();
+
+      await user.click(await screen.findByRole('button', { name: 'Join Northwind' }));
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
+      expect(mockJoinInvited).toHaveBeenCalledWith(invited.invite.inviteId);
+      expect(track).toHaveBeenCalledWith(AUTH_EVENTS.SIGNUP_COMPANY_JOINED, {
+        party_type: 'company',
+        auth_method: 'email',
+      });
+    });
+
+    it('"Not now" carries on to the create form, prefilled, without an opt-out event', async () => {
+      const user = userEvent.setup();
+      mockResolve.mockResolvedValue(invited);
+      renderStep();
+
+      await user.click(await screen.findByRole('button', { name: 'Not now' }));
+
+      expect(
+        await screen.findByRole('heading', { name: /what is your company name/i })
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/company name/i)).toHaveValue('Northwind');
+      expect(mockJoinInvited).not.toHaveBeenCalled();
+      expect(track).not.toHaveBeenCalledWith(
+        DOMAIN_JOIN_EVENTS.INTERSTITIAL_OPTED_OUT,
+        expect.anything()
+      );
     });
   });
 

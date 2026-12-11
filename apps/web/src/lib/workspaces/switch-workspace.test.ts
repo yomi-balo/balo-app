@@ -184,6 +184,32 @@ describe('switchWorkspace', () => {
     expect(mockSessionObj.save).toHaveBeenCalled();
   });
 
+  it('saves the session it was handed, and never opens another (BAL-689)', async () => {
+    mockLoadWorkspaceDerivationMaterials.mockResolvedValue(materials(twoCompanyOverrides()));
+    const handed = {
+      user: { id: 'user-1', activeMode: 'client', companyId: PERSONAL_ID },
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+    mockGetSession.mockClear();
+
+    const result = await switchWorkspace(
+      user,
+      `company:${ORG_ID}`,
+      'invite_accepted',
+      handed as never
+    );
+
+    expect(result.ok).toBe(true);
+    expect(mockGetSession).not.toHaveBeenCalled();
+    expect(handed.save).toHaveBeenCalledTimes(1);
+    expect(handed.user.companyId).toBe(ORG_ID);
+    expect(mockSessionObj.save).not.toHaveBeenCalled();
+    expect(mockTrackServerAndFlush).toHaveBeenCalledWith(
+      'workspace_switched',
+      expect.objectContaining({ trigger: 'invite_accepted' })
+    );
+  });
+
   it('fires exactly one analytics event with distinct_id and the caller trigger', async () => {
     await switchWorkspace(user, 'expert', 'deep_link_auto');
     expect(mockTrackServerAndFlush).toHaveBeenCalledTimes(1);
