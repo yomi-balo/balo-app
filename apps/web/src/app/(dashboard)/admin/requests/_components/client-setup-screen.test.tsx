@@ -348,6 +348,80 @@ describe('ClientSetupScreen (BAL-693)', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
+  describe('brief draft belongs to one client', () => {
+    const emailField = (): HTMLElement => screen.getByLabelText(/^Contact's work email/);
+
+    async function openBriefFor(
+      user: ReturnType<typeof userEvent.setup>,
+      email: string
+    ): Promise<void> {
+      await user.clear(emailField());
+      await user.type(emailField(), email);
+      await user.tab();
+      await waitFor(() => expect(continueButton()).toBeEnabled());
+      await user.click(continueButton());
+      await screen.findByTestId('panel-stub');
+    }
+
+    it('clears the draft when Continue opens the brief for a different email', async () => {
+      const user = setup();
+      await fillForm(user, 'dana@northwind.com');
+      await user.click(continueButton());
+      await screen.findByTestId('panel-stub');
+      // Only the on-mount clear so far: the first open keeps whatever the mount left.
+      expect(mockClearDraft).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole('button', { name: 'stub close' }));
+      await openBriefFor(user, 'sam@contoso.com');
+
+      expect(mockClearDraft).toHaveBeenCalledTimes(2);
+      expect(mockClearDraft).toHaveBeenLastCalledWith('admin_raise');
+    });
+
+    it('clears the draft when the company changes for the same email', async () => {
+      const user = setup();
+      await fillForm(user, 'dana@northwind.com');
+      await user.click(continueButton());
+      await screen.findByTestId('panel-stub');
+      await user.click(screen.getByRole('button', { name: 'stub close' }));
+
+      await user.type(screen.getByLabelText(/^Company name/), ' Group');
+      await user.click(continueButton());
+
+      expect(mockClearDraft).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the draft when Continue reopens the brief for the same email and company', async () => {
+      const user = setup();
+      await fillForm(user, 'dana@northwind.com');
+      await user.click(continueButton());
+      await screen.findByTestId('panel-stub');
+      await user.click(screen.getByRole('button', { name: 'stub close' }));
+
+      await user.type(screen.getByLabelText(/^Contact's first name/), 'h');
+      await user.click(continueButton());
+
+      expect(screen.getByTestId('panel-stub')).toHaveAttribute('data-open', 'true');
+      expect(mockClearDraft).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats the same email in a different case as the same client', async () => {
+      const user = setup();
+      await fillForm(user, 'dana@northwind.com');
+      await user.click(continueButton());
+      await screen.findByTestId('panel-stub');
+      await user.click(screen.getByRole('button', { name: 'stub close' }));
+
+      await user.clear(emailField());
+      await user.type(emailField(), ' Dana@NORTHWIND.com ');
+      await user.tab();
+      await waitFor(() => expect(continueButton()).toBeEnabled());
+      await user.click(continueButton());
+
+      expect(mockClearDraft).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('opens the new request page once the panel reports a submit', async () => {
     const user = setup();
     await fillForm(user);

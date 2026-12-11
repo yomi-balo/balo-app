@@ -31,6 +31,7 @@ function invite(over: Record<string, unknown> = {}): Record<string, unknown> {
     partyId: PARTY_ID,
     email: 'dana@northwind.com',
     acceptedAt: null,
+    sendCount: 1,
     expiresAt: new Date(NOW.getTime() + 10 * DAY_MS),
     inviterFirstName: 'Riley',
     inviterLastName: 'Chen',
@@ -70,6 +71,13 @@ describe('evaluateInvite — outcomes', () => {
   it('is closed when there is no live invite', async () => {
     mocks.findInvite.mockResolvedValue(undefined);
     expect((await evaluateInvite(USER_ID, INVITE_ID, NOW)).state).toBe('closed');
+  });
+
+  it('is closed for a staged invite that has not been sent (sendCount 0)', async () => {
+    mocks.findInvite.mockResolvedValue(invite({ sendCount: 0 }));
+    const result = await evaluateInvite(USER_ID, INVITE_ID, NOW);
+    expect(result).toEqual({ state: 'closed', user: { email: 'dana@northwind.com' } });
+    expect(mocks.loadEligibility).not.toHaveBeenCalled();
   });
 
   it('is closed for a cancelled invite (the repository reads it as absent)', async () => {

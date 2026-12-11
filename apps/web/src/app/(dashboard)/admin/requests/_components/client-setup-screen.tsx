@@ -224,7 +224,11 @@ export function ClientSetupScreen({
   const [checkState, setCheckState] = useState<CheckState>({ status: 'idle' });
   const [panelMounted, setPanelMounted] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  // Bumped whenever the brief is discarded, so the mounted panel re-reads the (now empty) draft.
+  const [panelGeneration, setPanelGeneration] = useState(0);
   const latestCheckRef = useRef('');
+  // Which client (email + company) the saved `admin_raise` brief was opened for; null before the first open.
+  const draftOwnerRef = useRef<string | null>(null);
 
   // A new setup starts with a blank brief: the previous raise's draft is cleared on arrival.
   useEffect(() => {
@@ -306,10 +310,17 @@ export function ClientSetupScreen({
         return;
       }
       if (!canOpenBrief) return;
+      // One brief belongs to one client: a different email or company starts from a blank draft.
+      const draftOwner = `${normalisedEmail}|${shownCompanyName.trim().toLowerCase()}`;
+      if (draftOwnerRef.current !== null && draftOwnerRef.current !== draftOwner) {
+        clearEntryPointDraft('admin_raise');
+        setPanelGeneration((generation) => generation + 1);
+      }
+      draftOwnerRef.current = draftOwner;
       setPanelMounted(true);
       setPanelOpen(true);
     },
-    [blockedReason, canOpenBrief, current.status, normalisedEmail, runCheck]
+    [blockedReason, canOpenBrief, current.status, normalisedEmail, shownCompanyName, runCheck]
   );
 
   // A refused raise means the address's check may no longer hold: drop it so the same email
@@ -493,6 +504,7 @@ export function ClientSetupScreen({
 
       {panelMounted ? (
         <ProjectRequestPanel
+          key={panelGeneration}
           open={panelOpen}
           onClose={handleClose}
           entryPoint="admin_raise"

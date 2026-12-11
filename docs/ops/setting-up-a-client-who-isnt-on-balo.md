@@ -38,11 +38,13 @@ until you send a proposal.
 Submitting writes the company, its domain, the contact's invite, the request and the Balo
 owner in one step. If anything fails, nothing is kept. No email or notification goes to the
 client. The invite is stored but not sent: it goes out with the first proposal (BAL-694).
-It lapses after 30 days.
+Until then the contact can't join from onboarding, because a stored invite that hasn't gone
+out isn't offered. It lapses after 30 days.
 
 A company set up this way starts with joining by domain set to **request**. Colleagues of the
 contact who sign up with the company's email domain land in the join queue and see nothing of
-the company until its owner accepts their invite and approves them. Changing that default
-belongs to BAL-694.
+the company until its owner accepts their invite and approves them. Colleagues joining and
+the joining-by-domain setting belong to BAL-696 (Proposal before sign-up, part 4 of 4:
+colleagues and outsiders).
 
 Experts can't be named in the brief. Name them on the request page after you submit.
