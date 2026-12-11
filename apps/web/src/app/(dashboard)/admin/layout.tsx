@@ -1,6 +1,8 @@
 import { notFound, redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth/session';
 import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
+import { sessionMayRaiseRequests } from '@/lib/authz/raise-request-for-company';
+import type { AdminSectionKey } from './_lib/admin-sections';
 import { AdminSectionNav } from './_components/admin-section-nav';
 
 /**
@@ -50,9 +52,12 @@ export default async function AdminLayout({
     notFound();
   }
 
+  // BAL-693 — a render hint only: `/admin/requests` re-resolves the capability itself.
+  const hiddenKeys: readonly AdminSectionKey[] = sessionMayRaiseRequests(user) ? [] : ['requests'];
+
   return (
     <div className="flex flex-col gap-6">
-      <AdminSectionNav />
+      <AdminSectionNav hiddenKeys={hiddenKeys} />
       {children}
     </div>
   );

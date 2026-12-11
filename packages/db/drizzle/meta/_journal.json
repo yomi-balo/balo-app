@@ -946,6 +946,13 @@
       "when": 1796968486531,
       "tag": "0134_bal689_party_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1796979023708,
+      "tag": "0135_bal693_party_invites_contact_fields",
+      "breakpoints": true
     }
   ]
 }

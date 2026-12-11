@@ -70,6 +70,35 @@ export interface CreatedPartyInvite {
   auditEventId: string;
 }
 
+/** An invite staged by staff client setup (BAL-693): written, never sent. */
+export interface UnsentCompanyInviteInput {
+  companyId: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  jobTitle: string | null;
+  /** `'owner'` for the company's first contact; `null` means member. */
+  grantsRole: 'owner' | null;
+  invitedByUserId: string;
+}
+
+export interface UnsentCompanyInviteResult {
+  inviteId: string;
+  /** `false` ⇒ the address already had a live, unaccepted invite and that row was reused. */
+  created: boolean;
+  /** The row's own grant — on a reused invite that is the EXISTING row's, not the requested one. */
+  grantsRole: 'owner' | null;
+}
+
+/** The company's oldest waiting owner invite (expiry ignored). */
+export interface PendingOwnerInvite {
+  inviteId: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  createdAt: Date;
+}
+
 export type CreatePartyInvitesResult =
   | { outcome: 'created'; invites: CreatedPartyInvite[] }
   | { outcome: 'already_invited'; email: string };
@@ -240,9 +269,14 @@ function liveUnacceptedInvite(inviteId: string): SQL | undefined {
 
 function recordInviteAudit(
   tx: DbExecutor,
-  action: 'party_invite.sent' | 'party_invite.resent' | 'party_invite.cancelled',
+  action:
+    | 'party_invite.sent'
+    | 'party_invite.resent'
+    | 'party_invite.cancelled'
+    | 'party_invite.created',
   actorUserId: string,
-  invite: Pick<PartyInvite, 'id' | 'partyType' | 'partyId' | 'email'>
+  invite: Pick<PartyInvite, 'id' | 'partyType' | 'partyId' | 'email'>,
+  extraMetadata: Record<string, unknown> = {}
 ): Promise<AuditEvent> {
   return auditEventsRepository.record(
     {
@@ -250,7 +284,12 @@ function recordInviteAudit(
       action,
       entityType: 'party_invite',
       entityId: invite.id,
-      metadata: { partyType: invite.partyType, partyId: invite.partyId, email: invite.email },
+      metadata: {
+        partyType: invite.partyType,
+        partyId: invite.partyId,
+        email: invite.email,
+        ...extraMetadata,
+      },
     },
     tx
   );
@@ -417,6 +456,72 @@ async function joinByInvite(
   };
 }
 
+/**
+ * Stage a COMPANY invite that has not been sent (BAL-693): `send_count = 0`, `last_sent_at` =
+ * `now` (the column is NOT NULL), a fresh `expires_at`. ON CONFLICT on the live-unaccepted
+ * arbiter does nothing; the existing live row's id is then returned with `created: false`. An
+ * expired existing row is left alone — BAL-694's send revives it. Audits `party_invite.created`
+ * (never `party_invite.sent`, which correlates the invite email) only when a row was written.
+ * Runs on the caller's executor so staff setup can compose it into one transaction.
+ */
+export async function insertUnsentCompanyInviteInTx(
+  tx: DbExecutor,
+  input: UnsentCompanyInviteInput,
+  now: Date
+): Promise<UnsentCompanyInviteResult> {
+  const email = input.email.trim().toLowerCase();
+  const [inserted] = await tx
+    .insert(partyInvites)
+    .values({
+      partyType: 'company',
+      partyId: input.companyId,
+      email,
+      invitedByUserId: input.invitedByUserId,
+      lastSentAt: now,
+      sendCount: 0,
+      expiresAt: partyInviteExpiresAt(now),
+      firstName: input.firstName,
+      lastName: input.lastName,
+      jobTitle: input.jobTitle,
+      grantsRole: input.grantsRole,
+    })
+    // ⚠ The arbiter predicate is required — the unique index is partial (42P10 without it).
+    .onConflictDoNothing({
+      target: [partyInvites.partyType, partyInvites.partyId, partyInvites.email],
+      where: LIVE_UNACCEPTED_ARBITER,
+    })
+    .returning();
+
+  if (inserted === undefined) {
+    const [existing] = await tx
+      .select({ id: partyInvites.id, grantsRole: partyInvites.grantsRole })
+      .from(partyInvites)
+      .where(
+        and(
+          eq(partyInvites.partyType, 'company'),
+          eq(partyInvites.partyId, input.companyId),
+          eq(partyInvites.email, email),
+          isNull(partyInvites.deletedAt),
+          isNull(partyInvites.acceptedAt)
+        )
+      )
+      .limit(1);
+    if (existing === undefined) {
+      throw new Error(`Failed to stage party invite for company: ${input.companyId}`);
+    }
+    return {
+      inviteId: existing.id,
+      created: false,
+      grantsRole: existing.grantsRole === 'owner' ? 'owner' : null,
+    };
+  }
+
+  await recordInviteAudit(tx, 'party_invite.created', input.invitedByUserId, inserted, {
+    grantsRole: input.grantsRole,
+  });
+  return { inviteId: inserted.id, created: true, grantsRole: input.grantsRole };
+}
+
 // ── Public repository ─────────────────────────────────────────────────────
 
 export const partyInvitesRepository = {
@@ -459,6 +564,9 @@ export const partyInvitesRepository = {
               lastSentAt: now,
               sendCount: sql`${partyInvites.sendCount} + 1`,
               expiresAt,
+              // ⚠ An owner grant is staff-setup only (`insertUnsentCompanyInviteInTx`): reviving an
+              // expired staged invite through the ordinary path must never re-issue it.
+              grantsRole: null,
               updatedAt: now,
             },
             // Only an EXPIRED live invite is revived; an unexpired one is a conflict.
@@ -665,6 +773,37 @@ export const partyInvitesRepository = {
       await recordInviteAudit(tx, 'party_invite.cancelled', input.actorUserId, invite);
       return { outcome: 'cancelled', invite };
     });
+  },
+
+  /**
+   * The company's oldest live, unaccepted invite that grants `owner`, or `undefined`. Expiry is
+   * ignored, so an expired first contact still counts as the pending owner.
+   */
+  findPendingOwnerInvite: async (
+    companyId: string,
+    exec: DbExecutor = db
+  ): Promise<PendingOwnerInvite | undefined> => {
+    const [row] = await exec
+      .select({
+        inviteId: partyInvites.id,
+        email: partyInvites.email,
+        firstName: partyInvites.firstName,
+        lastName: partyInvites.lastName,
+        createdAt: partyInvites.createdAt,
+      })
+      .from(partyInvites)
+      .where(
+        and(
+          eq(partyInvites.partyType, 'company'),
+          eq(partyInvites.partyId, companyId),
+          eq(partyInvites.grantsRole, 'owner'),
+          isNull(partyInvites.deletedAt),
+          isNull(partyInvites.acceptedAt)
+        )
+      )
+      .orderBy(asc(partyInvites.createdAt))
+      .limit(1);
+    return row;
   },
 
   /**

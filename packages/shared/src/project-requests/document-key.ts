@@ -48,8 +48,9 @@ export interface ProjectDocumentKeyOwner {
  * Callers (pinned by `apps/web/src/invariants/project-brief-boundaries-single-caller.test.ts`):
  *  1. `confirmProjectDocumentUploadAction` — owner ids from the SESSION.
  *  2. `startProjectBriefParseAction` — owner ids from the SESSION.
- *  3. `submitProjectRequestAction` — owner ids from the SESSION; rejects any submitted document
- *     whose key is not owned by that session.
+ *  3. `prepareProjectRequestSubmission` (`apps/web/src/lib/project-request/submit-request-core.ts`),
+ *     shared by the client submit and the staff raised submit — owner ids from the SESSION;
+ *     rejects any submitted document whose key is not owned by that session.
  *  4. `apps/api`'s `runProjectBriefParse` (Gate 3) — owner ids from the PERSISTED ROW, because a
  *     BullMQ processor has no session and the job payload is `{ parseId }` alone.
  *

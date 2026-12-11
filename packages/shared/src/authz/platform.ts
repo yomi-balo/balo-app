@@ -412,6 +412,20 @@ export const PLATFORM_CAPABILITIES = {
    * `VIEW_PLATFORM_ADMIN`; every write action resolves this token itself, live.
    */
   MANAGE_COMPANY_DETAILS: 'manage_company_details',
+  /**
+   * BAL-693 — set up a client company before anyone at it has signed in: the one transaction that
+   * writes the company, its `admin_added` domain, the contact's unsent invite and the first
+   * request (`client-provisioning.ts`).
+   *
+   * ⚠ A NEW TOKEN RATHER THAN A REUSED ONE, DELIBERATELY — the MANAGE_PARTY_DOMAINS argument.
+   * It is NOT `MANAGE_PARTY_DOMAINS` (that token edits the domains of a party that already
+   * exists; this one mints the party) and it is separate from raising a request on a company
+   * (`canRaiseRequestForCompany`, `apps/web/src/lib/authz/raise-request-for-company.ts`, the
+   * one function that resolves it).
+   *
+   * Granted to BOTH staff roles via `PLATFORM_STAFF_BUNDLE`.
+   */
+  PROVISION_CLIENT_COMPANY: 'provision_client_company',
 } as const;
 
 export type PlatformCapability = (typeof PLATFORM_CAPABILITIES)[keyof typeof PLATFORM_CAPABILITIES];
@@ -535,6 +549,10 @@ export const PLATFORM_CAPABILITY_LABELS: Readonly<
     name: 'Edit company details (industry, name on reviews)',
     group: 'platform',
   },
+  [PLATFORM_CAPABILITIES.PROVISION_CLIENT_COMPANY]: {
+    name: 'Set up a client company before anyone signs in',
+    group: 'platform',
+  },
   [PLATFORM_CAPABILITIES.REDRIVE_JOB]: {
     name: 'Re-run a stuck recording or transcript job',
     group: 'platform',
@@ -618,6 +636,7 @@ const PLATFORM_STAFF_BUNDLE: readonly PlatformCapability[] = [
   PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE,
   PLATFORM_CAPABILITIES.MANAGE_PARTY_DOMAINS,
   PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS,
+  PLATFORM_CAPABILITIES.PROVISION_CLIENT_COMPANY,
 ];
 
 /**
@@ -821,6 +840,7 @@ export const PLATFORM_CAPABILITY_SEAL_ORDER: readonly PlatformCapability[] = Obj
   PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE, //             18 (BAL-558)
   PLATFORM_CAPABILITIES.MANAGE_PARTY_DOMAINS, //                19 (BAL-594)
   PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS, //              20 (BAL-630)
+  PLATFORM_CAPABILITIES.PROVISION_CLIENT_COMPANY, //            21 (BAL-693)
 ]);
 
 export type SealedPlatformCapabilityIndexes = number[];

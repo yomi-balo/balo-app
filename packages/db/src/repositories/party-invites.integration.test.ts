@@ -20,7 +20,7 @@ import {
   userFactory,
 } from '../test/factories';
 import { agenciesRepository } from './agencies';
-import { partyInvitesRepository } from './party-invites';
+import { insertUnsentCompanyInviteInTx, partyInvitesRepository } from './party-invites';
 import { partyJoinRequestsRepository } from './party-join-requests';
 
 /**
@@ -226,6 +226,35 @@ describe('partyInvitesRepository.createMany', () => {
       'party_invite.sent',
       'party_invite.sent',
     ]);
+  });
+
+  it('never re-issues a staged owner grant when it revives an expired invite', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const now = new Date();
+    const staged = await insertUnsentCompanyInviteInTx(
+      db,
+      {
+        companyId,
+        email,
+        firstName: 'Dana',
+        lastName: 'Lee',
+        jobTitle: null,
+        grantsRole: 'owner',
+        invitedByUserId: inviterId,
+      },
+      daysFrom(now, -40)
+    );
+
+    const result = await partyInvitesRepository.createMany(
+      { partyType: 'company', partyId: companyId, emails: [email], invitedByUserId: inviterId },
+      now
+    );
+
+    if (result.outcome !== 'created') throw new Error('expected created');
+    expect(result.invites[0]?.id).toBe(staged.inviteId);
+    const [row] = await inviteRowsForParty(companyId);
+    expect(row).toMatchObject({ id: staged.inviteId, grantsRole: null, sendCount: 1 });
   });
 
   it('inserts a fresh row once the earlier invite was cancelled (outside the partial unique index)', async () => {
@@ -999,5 +1028,176 @@ describe('partyInvitesRepository.acceptForCompany', () => {
         await partyInvitesRepository.acceptForCompany({ inviteId: id, userId: joiner.id, email })
       ).toEqual({ outcome: 'not_found' });
     }
+  });
+});
+
+describe('insertUnsentCompanyInviteInTx (BAL-693)', () => {
+  const now = new Date('2030-01-10T00:00:00.000Z');
+
+  function unsent(
+    companyId: string,
+    invitedByUserId: string,
+    email: string,
+    grantsRole: 'owner' | null = 'owner'
+  ): Parameters<typeof insertUnsentCompanyInviteInTx>[1] {
+    return {
+      companyId,
+      email,
+      firstName: 'Dana',
+      lastName: 'Lee',
+      jobTitle: 'Head of Ops',
+      grantsRole,
+      invitedByUserId,
+    };
+  }
+
+  it('stages a never-sent invite and audits party_invite.created, not party_invite.sent', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('Dana');
+
+    const result = await insertUnsentCompanyInviteInTx(
+      db,
+      unsent(companyId, inviterId, email),
+      now
+    );
+
+    expect(result.created).toBe(true);
+    const [row] = await inviteRowsForParty(companyId);
+    expect(row).toMatchObject({
+      id: result.inviteId,
+      email: email.toLowerCase(),
+      sendCount: 0,
+      firstName: 'Dana',
+      lastName: 'Lee',
+      jobTitle: 'Head of Ops',
+      grantsRole: 'owner',
+      invitedByUserId: inviterId,
+    });
+    expect(row?.lastSentAt).toEqual(now);
+    expect(row?.expiresAt).toEqual(partyInviteExpiresAt(now));
+    expect(await auditActionsForEntity(result.inviteId)).toEqual(['party_invite.created']);
+  });
+
+  it('reuses the live row for the same address: created false, no second row, no second audit', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const first = await insertUnsentCompanyInviteInTx(db, unsent(companyId, inviterId, email), now);
+
+    const again = await insertUnsentCompanyInviteInTx(
+      db,
+      unsent(companyId, inviterId, email.toUpperCase(), null),
+      now
+    );
+
+    expect(again).toEqual({ inviteId: first.inviteId, created: false, grantsRole: 'owner' });
+    expect(await inviteRowsForParty(companyId)).toHaveLength(1);
+    expect(await auditActionsForEntity(first.inviteId)).toEqual(['party_invite.created']);
+  });
+
+  it('leaves an expired live row alone rather than reviving it', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const first = await insertUnsentCompanyInviteInTx(db, unsent(companyId, inviterId, email), now);
+    const later = daysFrom(now, 60);
+
+    const again = await insertUnsentCompanyInviteInTx(
+      db,
+      unsent(companyId, inviterId, email),
+      later
+    );
+
+    expect(again).toEqual({ inviteId: first.inviteId, created: false, grantsRole: 'owner' });
+    const [row] = await inviteRowsForParty(companyId);
+    expect(row?.sendCount).toBe(0);
+    expect(row?.expiresAt).toEqual(partyInviteExpiresAt(now));
+  });
+
+  it('inserts a fresh row once the earlier invite was cancelled', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const first = await insertUnsentCompanyInviteInTx(db, unsent(companyId, inviterId, email), now);
+    await partyInvitesRepository.cancel({ inviteId: first.inviteId, actorUserId: inviterId });
+
+    const second = await insertUnsentCompanyInviteInTx(
+      db,
+      unsent(companyId, inviterId, email),
+      now
+    );
+
+    expect(second.created).toBe(true);
+    expect(second.inviteId).not.toBe(first.inviteId);
+  });
+});
+
+describe('findPendingOwnerInvite (BAL-693)', () => {
+  const now = new Date('2030-01-10T00:00:00.000Z');
+
+  async function stage(
+    companyId: string,
+    invitedByUserId: string,
+    email: string,
+    grantsRole: 'owner' | null,
+    at: Date = now
+  ): Promise<string> {
+    const result = await insertUnsentCompanyInviteInTx(
+      db,
+      {
+        companyId,
+        email,
+        firstName: 'Dana',
+        lastName: 'Lee',
+        jobTitle: null,
+        grantsRole,
+        invitedByUserId,
+      },
+      at
+    );
+    return result.inviteId;
+  }
+
+  it('returns undefined when the company has only member invites', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    await stage(companyId, inviterId, address('member'), null);
+
+    expect(await partyInvitesRepository.findPendingOwnerInvite(companyId)).toBeUndefined();
+  });
+
+  it('returns the oldest owner invite, ignoring expiry', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const firstEmail = address('first');
+    const firstId = await stage(companyId, inviterId, firstEmail, 'owner');
+    await db
+      .update(partyInvites)
+      .set({ createdAt: new Date('2020-01-01T00:00:00.000Z'), expiresAt: new Date('2020-01-02') })
+      .where(eq(partyInvites.id, firstId));
+    await stage(companyId, inviterId, address('second'), 'owner');
+
+    const pending = await partyInvitesRepository.findPendingOwnerInvite(companyId);
+
+    expect(pending).toMatchObject({
+      inviteId: firstId,
+      email: firstEmail.toLowerCase(),
+      firstName: 'Dana',
+      lastName: 'Lee',
+    });
+  });
+
+  it('ignores a cancelled owner invite', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const inviteId = await stage(companyId, inviterId, address('owner'), 'owner');
+    await partyInvitesRepository.cancel({ inviteId, actorUserId: inviterId });
+
+    expect(await partyInvitesRepository.findPendingOwnerInvite(companyId)).toBeUndefined();
+  });
+
+  it('ignores an accepted owner invite', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const inviteId = await stage(companyId, inviterId, address('owner'), 'owner');
+    await db
+      .update(partyInvites)
+      .set({ acceptedAt: now, acceptedByUserId: inviterId })
+      .where(eq(partyInvites.id, inviteId));
+
+    expect(await partyInvitesRepository.findPendingOwnerInvite(companyId)).toBeUndefined();
   });
 });

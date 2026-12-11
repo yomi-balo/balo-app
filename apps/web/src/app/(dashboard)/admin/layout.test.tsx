@@ -19,6 +19,12 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/admin',
 }));
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
+// BAL-693 — the chip hint. Mocked because the real module reads the DB; the gate under test here
+// is the layout's own `VIEW_PLATFORM_ADMIN` check.
+const { mockMayRaise } = vi.hoisted(() => ({ mockMayRaise: vi.fn() }));
+vi.mock('@/lib/authz/raise-request-for-company', () => ({
+  sessionMayRaiseRequests: mockMayRaise,
+}));
 // ⚠ Do NOT mock `@/lib/authz/platform` — it is pure and synchronous, and mocking it would make
 // the gate assertion vacuous. Let the real predicate run over the seeded `platformRole`.
 
@@ -43,6 +49,7 @@ function user(overrides: Partial<SessionUser> = {}): SessionUser {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockMayRaise.mockReturnValue(true);
   mockRedirect.mockImplementation(() => {
     throw new Error('REDIRECT');
   });
@@ -84,6 +91,23 @@ describe('AdminLayout (BAL-534)', () => {
       'href',
       '/admin/catalogue'
     );
+  });
+
+  it('BAL-693: shows the Requests chip to a viewer who may raise requests', async () => {
+    mockGetCurrentUser.mockResolvedValue(user({ platformRole: 'admin' }));
+    render(await AdminLayout({ children: <div /> }));
+    expect(screen.getByRole('link', { name: 'Requests' })).toHaveAttribute(
+      'href',
+      '/admin/requests'
+    );
+  });
+
+  it('BAL-693: hides the Requests chip without the capability, keeping the other chips', async () => {
+    mockMayRaise.mockReturnValue(false);
+    mockGetCurrentUser.mockResolvedValue(user({ platformRole: 'admin' }));
+    render(await AdminLayout({ children: <div /> }));
+    expect(screen.queryByRole('link', { name: 'Requests' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Home' })).toBeInTheDocument();
   });
 
   it('renders children for platformRole "super_admin"', async () => {

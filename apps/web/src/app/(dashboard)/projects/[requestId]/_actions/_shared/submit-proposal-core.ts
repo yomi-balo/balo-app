@@ -9,6 +9,7 @@ import {
   proposalClausesRepository,
   projectRequestsRepository,
   proposalDraftGenerationsRepository,
+  clientPartyRecipientsRepository,
   InvalidProposalTransitionError,
   InvalidRelationshipTransitionError,
   ProposalNotDraftError,
@@ -30,6 +31,29 @@ import { trackServerAndFlush, PROJECT_SERVER_EVENTS } from '@/lib/analytics/serv
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { validateProposalReadiness } from '../proposal-readiness';
 import { lockContentionFailure } from './deadlock';
+
+/**
+ * Whether the request creator still holds a live `participate` seat on the company. The proposal
+ * is already committed by the time this runs, so a failed read must not fail the submit: it logs
+ * a warning and answers true (publish). FAIL OPEN on purpose: the worst case is a staff creator
+ * receiving a notice, while failing closed could make a real client miss one.
+ */
+async function creatorStillParticipates(companyId: string, userId: string): Promise<boolean> {
+  try {
+    return await clientPartyRecipientsRepository.bookerStillParticipatesInCompany(
+      companyId,
+      userId
+    );
+  } catch (error) {
+    log.warn('Proposal notice recipient check failed — publishing the notice', {
+      companyId,
+      userId,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+    return true;
+  }
+}
 
 const inputSchema = z.object({
   requestId: z.uuid(),
@@ -411,16 +435,30 @@ async function runSubmit(
   //     `{ role:'client', userId: request.createdByUserId }`.
   const recipientId = access.recipient.role === 'client' ? access.recipient.userId : undefined;
   if (recipientId !== undefined) {
-    publishNotificationEvent('project.proposal_submitted', {
-      correlationId: proposalId,
-      projectRequestId: requestId,
-      relationshipId,
-      recipientId,
-      expertName: displayName(user),
-      title: access.request.title,
-    }).catch(() => {
-      // publishNotificationEvent logs internally.
-    });
+    // BAL-693 — a staff-raised request's creator is Balo staff, not a company member. The
+    // notice is the client's to read, so it is skipped when the creator holds no live
+    // `participate` seat on the company (the same predicate the proposal-review reminder uses).
+    const creatorParticipates = await creatorStillParticipates(
+      access.request.companyId,
+      recipientId
+    );
+    if (creatorParticipates) {
+      publishNotificationEvent('project.proposal_submitted', {
+        correlationId: proposalId,
+        projectRequestId: requestId,
+        relationshipId,
+        recipientId,
+        expertName: displayName(user),
+        title: access.request.title,
+      }).catch(() => {
+        // publishNotificationEvent logs internally.
+      });
+    } else {
+      log.info('Proposal notice skipped — request creator is not a company member', {
+        requestId,
+        recipientUserId: recipientId,
+      });
+    }
   }
 
   // 13. Revalidate the request-detail page.

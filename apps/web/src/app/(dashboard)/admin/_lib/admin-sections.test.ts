@@ -2,9 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { ADMIN_SECTION_ORDER, resolveActiveAdminSection } from './admin-sections';
 
 describe('ADMIN_SECTION_ORDER', () => {
-  it('is the design-reference order: Home, Applications, Lookup, Config & catalogue, Capture health, Staff access', () => {
+  it('is the design-reference order: Home, Requests, Applications, Lookup, Config & catalogue, Capture health, Staff access', () => {
     expect(ADMIN_SECTION_ORDER.map((s) => s.key)).toEqual([
       'home',
+      'requests',
       'applications',
       'lookup',
       'catalogue',
@@ -13,6 +14,7 @@ describe('ADMIN_SECTION_ORDER', () => {
     ]);
     expect(ADMIN_SECTION_ORDER.map((s) => s.label)).toEqual([
       'Home',
+      'Requests',
       'Applications',
       'Lookup',
       'Config & catalogue',
@@ -24,6 +26,7 @@ describe('ADMIN_SECTION_ORDER', () => {
   it('every row has the expected href', () => {
     expect(ADMIN_SECTION_ORDER.map((s) => s.href)).toEqual([
       '/admin',
+      '/admin/requests',
       '/admin/applications',
       '/admin/lookup',
       '/admin/catalogue',
@@ -42,6 +45,8 @@ describe('resolveActiveAdminSection', () => {
     ['/admin', 'home'],
     ['/admin/catalogue', 'catalogue'],
     ['/admin/catalogue/deep', 'catalogue'],
+    ['/admin/requests', 'requests'],
+    ['/admin/requests/new', 'requests'],
     ['/admin/applications', 'applications'],
     ['/admin/applications/0000-1111-2222-3333', 'applications'],
     ['/admin/lookup', 'lookup'],

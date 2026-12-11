@@ -1,5 +1,13 @@
 import type { LucideIcon } from 'lucide-react';
-import { Inbox, Layers, ScanSearch, ShieldCheck, UserPlus, Activity } from 'lucide-react';
+import {
+  Inbox,
+  Layers,
+  ScanSearch,
+  ShieldCheck,
+  UserPlus,
+  Activity,
+  FilePlus2,
+} from 'lucide-react';
 
 /**
  * BAL-548 (folded from the BAL-534 / PR #285 review, item 1) — the `/admin/*` chip sub-nav's
@@ -7,15 +15,24 @@ import { Inbox, Layers, ScanSearch, ShieldCheck, UserPlus, Activity } from 'luci
  * the server `layout.tsx` and the client `admin-section-nav.tsx`. Mirrors
  * `settings/_lib/settings-sections.ts`'s shape verbatim (BAL-503).
  *
- * ⚠ SIX CHIPS, AND THE SET IS "ROUTES NESTED UNDER `(dashboard)/admin`" — NOT "the Balo admin
+ * ⚠ SEVEN CHIPS, AND THE SET IS "ROUTES NESTED UNDER `(dashboard)/admin`" — NOT "the Balo admin
  * nav group". `Engagements` and `Promo codes` ARE `admin`-section NAV_ENTRIES but live at
  * `/engagements` and `/promo-codes`, OUTSIDE `/admin/*`, so they are not chips here.
  * BAL-551 shipped `/admin/lookup` WITHOUT a chip — a one-line gap BAL-549 closed alongside its
  * own `applications` chip — BAL-550 added `health` (`/admin/health/capture`), and BAL-561 added
- * `staff-access` (`/admin/staff-access`), so the rule and the list finally agree.
+ * `staff-access` (`/admin/staff-access`), so the rule and the list finally agree. BAL-693 added
+ * `requests` (`/admin/requests`), the one chip a staff member may not hold: the layout hides it
+ * from anyone without the capability (`AdminSectionNav`'s `hiddenKeys`).
  */
 export interface AdminSectionMeta {
-  readonly key: 'home' | 'applications' | 'lookup' | 'catalogue' | 'health' | 'staff-access';
+  readonly key:
+    | 'home'
+    | 'requests'
+    | 'applications'
+    | 'lookup'
+    | 'catalogue'
+    | 'health'
+    | 'staff-access';
   readonly label: string;
   readonly href: string;
   readonly icon: LucideIcon;
@@ -26,6 +43,7 @@ export type AdminSectionKey = AdminSectionMeta['key'];
 /** Design-reference order (`admin-home.jsx`'s `ADMIN_NAV`). Home first; config last. */
 export const ADMIN_SECTION_ORDER: readonly AdminSectionMeta[] = [
   { key: 'home', label: 'Home', href: '/admin', icon: Inbox },
+  { key: 'requests', label: 'Requests', href: '/admin/requests', icon: FilePlus2 },
   { key: 'applications', label: 'Applications', href: '/admin/applications', icon: UserPlus },
   { key: 'lookup', label: 'Lookup', href: '/admin/lookup', icon: ScanSearch },
   { key: 'catalogue', label: 'Config & catalogue', href: '/admin/catalogue', icon: Layers },

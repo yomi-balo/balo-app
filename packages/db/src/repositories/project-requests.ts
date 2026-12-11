@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 // BAL-541 — the ONE place a platform role string may be interpreted (ADR-1029). `assignOwner`
 // asks it whether a CANDIDATE owner is Balo staff; it never spells the role set itself.
 import { platformRoleIsStaff } from '@balo/shared/authz';
+import { mapWithConcurrency } from '@balo/shared/async';
 import { db } from '../client';
 import {
   expertProfiles,
@@ -34,6 +35,9 @@ import {
 } from './request-expert-relationships';
 
 export type ProjectRequestStatus = ProjectRequest['status'];
+
+/** A transaction handle (not the base client) — `advanceRelationshipStatus` requires one. */
+type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * The EOI a direct request's expert is born with (`createProjectRequest`). Sanitised-HTML like
@@ -282,6 +286,189 @@ async function resolveExpertUserIdsTx(
   return [...new Set(rows.map((row) => row.userId))];
 }
 
+/**
+ * The body of `createProjectRequest`, on the caller's executor, so a composer (staff client
+ * setup, BAL-693) can write the request inside ITS transaction. Same exemption: no request lock,
+ * because the request id is minted by this INSERT.
+ */
+export async function insertProjectRequestInTx(
+  tx: DbTx,
+  input: CreateProjectRequestInput
+): Promise<ProjectRequest> {
+  const { expertProfileId } = input.request;
+  const directExpertProfileId =
+    (input.request.sendTo ?? 'direct') === 'direct' &&
+    (input.request.status ?? 'requested') === 'requested' &&
+    typeof expertProfileId === 'string'
+      ? expertProfileId
+      : null;
+
+  const [row] = await tx
+    .insert(projectRequests)
+    .values(
+      directExpertProfileId === null
+        ? input.request
+        : // Born at the status the automatic EOI below rolls up to, so the returned row is
+          // the committed one (the advance's re-derive is then a no-op).
+          { ...input.request, status: deriveRequestStatus(['eoi_submitted'], 'requested') }
+    )
+    .returning();
+  if (row === undefined) {
+    throw new Error('Failed to create project request');
+  }
+
+  if (directExpertProfileId !== null) {
+    const [relationship] = await tx
+      .insert(requestExpertRelationships)
+      .values({
+        projectRequestId: row.id,
+        expertProfileId: directExpertProfileId,
+        invitedByUserId: row.createdByUserId,
+      })
+      .returning({ id: requestExpertRelationships.id });
+    if (relationship === undefined) {
+      throw new Error('Failed to invite the direct expert');
+    }
+    // Eager, like `requestExpertRelationshipsRepository.invite` — see its BAL-424 note.
+    await conversationsRepository.ensureForContext(
+      { contextType: 'relationship', contextId: relationship.id },
+      tx
+    );
+    // The automatic EOI — the same two writes as `expressionsOfInterestRepository.submit`.
+    await advanceRelationshipStatus(tx, {
+      id: relationship.id,
+      to: 'eoi_submitted',
+      expectedFrom: 'invited',
+      actorUserId: row.createdByUserId,
+    });
+    await tx.insert(expressionsOfInterest).values({
+      relationshipId: relationship.id,
+      projectRequestId: row.id,
+      expertProfileId: directExpertProfileId,
+      message: DIRECT_REQUEST_EOI_MESSAGE,
+    });
+  }
+
+  if (input.tagIds.length > 0) {
+    await tx
+      .insert(projectRequestTags)
+      .values(input.tagIds.map((projectTagId) => ({ projectRequestId: row.id, projectTagId })));
+  }
+
+  if (input.productIds.length > 0) {
+    await tx
+      .insert(projectRequestProducts)
+      .values(input.productIds.map((productId) => ({ projectRequestId: row.id, productId })));
+  }
+
+  if (input.documents.length > 0) {
+    await tx
+      .insert(projectRequestDocuments)
+      .values(input.documents.map((d) => ({ projectRequestId: row.id, ...d })));
+  }
+
+  // ⚠ FIXED METADATA CONTRACT — `audit_events` is append-only, so `{ sourceCaseId }` is
+  // asserted key-by-key in `project-requests.integration.test.ts`.
+  if (row.sourceCaseId !== null) {
+    await auditEventsRepository.record(
+      {
+        actorUserId: row.createdByUserId,
+        action: 'project_request.converted_from_case',
+        entityType: 'project_request',
+        entityId: row.id,
+        metadata: { sourceCaseId: row.sourceCaseId },
+      },
+      tx
+    );
+  }
+
+  return row;
+}
+
+/**
+ * The body of `assignOwner`, on the caller's executor (see `insertProjectRequestInTx`). Throws
+ * when the request is missing; returns `not_staff` / `owner_not_found` without writing.
+ */
+export async function assignOwnerInTx(
+  tx: DbExecutor,
+  input: { requestId: string; ownerUserId: string | null; actorUserId: string }
+): Promise<AssignRequestOwnerResult> {
+  const [current] = await tx
+    .select({
+      baloOwnerUserId: projectRequests.baloOwnerUserId,
+      updatedAt: projectRequests.updatedAt,
+    })
+    .from(projectRequests)
+    .where(and(eq(projectRequests.id, input.requestId), isNull(projectRequests.deletedAt)))
+    .for('update');
+
+  if (current === undefined) {
+    throw new Error(`Project request not found: ${input.requestId}`);
+  }
+
+  // Genuine no-op — covers "re-selected the current owner" AND "cleared an already
+  // unassigned request". Nothing is written, so nothing is audited or announced.
+  if (current.baloOwnerUserId === input.ownerUserId) {
+    return { outcome: 'unchanged', ownerUserId: current.baloOwnerUserId };
+  }
+
+  const candidateUserId = input.ownerUserId;
+  if (candidateUserId !== null) {
+    const [candidate] = await tx
+      .select({ id: users.id, platformRole: users.platformRole })
+      .from(users)
+      .where(and(eq(users.id, candidateUserId), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (candidate === undefined) {
+      return { outcome: 'owner_not_found', candidateUserId };
+    }
+    if (!platformRoleIsStaff(candidate.platformRole)) {
+      return { outcome: 'not_staff', candidateUserId };
+    }
+  }
+
+  // ⚠ `updatedAt` is passed back EXPLICITLY to defeat the `timestamps` helper's
+  // `$onUpdateFn` (Drizzle applies it only when the column is ABSENT from `.set()`).
+  // `updated_at` is the admin stall signal — `requestRecencyAt` folds it and
+  // `adminStallDays` reads the fold — and internal STAFFING is not request ACTIVITY:
+  // without this, assigning an owner to a stalled request (the exact triage act) would
+  // erase the very stall chip that prompted it. (`updateBaloFeeBps` has the same latent
+  // bump; left as-is — fee overrides are rare and not a triage-surface act.)
+  const [updated] = await tx
+    .update(projectRequests)
+    .set({ baloOwnerUserId: input.ownerUserId, updatedAt: current.updatedAt })
+    .where(eq(projectRequests.id, input.requestId))
+    .returning({ id: projectRequests.id });
+
+  if (updated === undefined) {
+    throw new Error(`Failed to update project request: ${input.requestId}`);
+  }
+
+  // ⚠ FIXED METADATA CONTRACT. `audit_events` is APPEND-ONLY — no `updated_at`, no
+  // backfill — so this shape is unrecoverable if wrong; it is asserted key-by-key in
+  // `project-requests.integration.test.ts`. `from`/`to` are USER IDS and `null` means
+  // unset/cleared. NO names and NO roles: both are mutable elsewhere, so storing them
+  // would freeze a stale copy of somebody's identity into an immutable row.
+  const auditRow = await auditEventsRepository.record(
+    {
+      actorUserId: input.actorUserId,
+      action: 'project_request.owner_assigned',
+      entityType: 'project_request',
+      entityId: input.requestId,
+      metadata: { from: current.baloOwnerUserId, to: input.ownerUserId },
+    },
+    tx
+  );
+
+  return {
+    outcome: 'assigned',
+    previousOwnerUserId: current.baloOwnerUserId,
+    ownerUserId: input.ownerUserId,
+    auditId: auditRow.id,
+  };
+}
+
 export const projectRequestsRepository = {
   /**
    * Insert a submitted (or draft) project request together with its tag,
@@ -309,96 +496,7 @@ export const projectRequestsRepository = {
    * id is minted by this transaction's own INSERT, so nothing else can reach it until commit).
    */
   async createProjectRequest(input: CreateProjectRequestInput): Promise<ProjectRequest> {
-    const { expertProfileId } = input.request;
-    const directExpertProfileId =
-      (input.request.sendTo ?? 'direct') === 'direct' &&
-      (input.request.status ?? 'requested') === 'requested' &&
-      typeof expertProfileId === 'string'
-        ? expertProfileId
-        : null;
-
-    return db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(projectRequests)
-        .values(
-          directExpertProfileId === null
-            ? input.request
-            : // Born at the status the automatic EOI below rolls up to, so the returned row is
-              // the committed one (the advance's re-derive is then a no-op).
-              { ...input.request, status: deriveRequestStatus(['eoi_submitted'], 'requested') }
-        )
-        .returning();
-      if (row === undefined) {
-        throw new Error('Failed to create project request');
-      }
-
-      if (directExpertProfileId !== null) {
-        const [relationship] = await tx
-          .insert(requestExpertRelationships)
-          .values({
-            projectRequestId: row.id,
-            expertProfileId: directExpertProfileId,
-            invitedByUserId: row.createdByUserId,
-          })
-          .returning({ id: requestExpertRelationships.id });
-        if (relationship === undefined) {
-          throw new Error('Failed to invite the direct expert');
-        }
-        // Eager, like `requestExpertRelationshipsRepository.invite` — see its BAL-424 note.
-        await conversationsRepository.ensureForContext(
-          { contextType: 'relationship', contextId: relationship.id },
-          tx
-        );
-        // The automatic EOI — the same two writes as `expressionsOfInterestRepository.submit`.
-        await advanceRelationshipStatus(tx, {
-          id: relationship.id,
-          to: 'eoi_submitted',
-          expectedFrom: 'invited',
-          actorUserId: row.createdByUserId,
-        });
-        await tx.insert(expressionsOfInterest).values({
-          relationshipId: relationship.id,
-          projectRequestId: row.id,
-          expertProfileId: directExpertProfileId,
-          message: DIRECT_REQUEST_EOI_MESSAGE,
-        });
-      }
-
-      if (input.tagIds.length > 0) {
-        await tx
-          .insert(projectRequestTags)
-          .values(input.tagIds.map((projectTagId) => ({ projectRequestId: row.id, projectTagId })));
-      }
-
-      if (input.productIds.length > 0) {
-        await tx
-          .insert(projectRequestProducts)
-          .values(input.productIds.map((productId) => ({ projectRequestId: row.id, productId })));
-      }
-
-      if (input.documents.length > 0) {
-        await tx
-          .insert(projectRequestDocuments)
-          .values(input.documents.map((d) => ({ projectRequestId: row.id, ...d })));
-      }
-
-      // ⚠ FIXED METADATA CONTRACT — `audit_events` is append-only, so `{ sourceCaseId }` is
-      // asserted key-by-key in `project-requests.integration.test.ts`.
-      if (row.sourceCaseId !== null) {
-        await auditEventsRepository.record(
-          {
-            actorUserId: row.createdByUserId,
-            action: 'project_request.converted_from_case',
-            entityType: 'project_request',
-            entityId: row.id,
-            metadata: { sourceCaseId: row.sourceCaseId },
-          },
-          tx
-        );
-      }
-
-      return row;
-    });
+    return db.transaction(async (tx) => insertProjectRequestInTx(tx, input));
   },
 
   /** Live (non-soft-deleted) request by id. Field-agnostic — selects the row only. */
@@ -880,82 +978,7 @@ export const projectRequestsRepository = {
     ownerUserId: string | null;
     actorUserId: string;
   }): Promise<AssignRequestOwnerResult> {
-    return db.transaction(async (tx) => {
-      const [current] = await tx
-        .select({
-          baloOwnerUserId: projectRequests.baloOwnerUserId,
-          updatedAt: projectRequests.updatedAt,
-        })
-        .from(projectRequests)
-        .where(and(eq(projectRequests.id, input.requestId), isNull(projectRequests.deletedAt)))
-        .for('update');
-
-      if (current === undefined) {
-        throw new Error(`Project request not found: ${input.requestId}`);
-      }
-
-      // Genuine no-op — covers "re-selected the current owner" AND "cleared an already
-      // unassigned request". Nothing is written, so nothing is audited or announced.
-      if (current.baloOwnerUserId === input.ownerUserId) {
-        return { outcome: 'unchanged', ownerUserId: current.baloOwnerUserId };
-      }
-
-      const candidateUserId = input.ownerUserId;
-      if (candidateUserId !== null) {
-        const [candidate] = await tx
-          .select({ id: users.id, platformRole: users.platformRole })
-          .from(users)
-          .where(and(eq(users.id, candidateUserId), isNull(users.deletedAt)))
-          .limit(1);
-
-        if (candidate === undefined) {
-          return { outcome: 'owner_not_found', candidateUserId };
-        }
-        if (!platformRoleIsStaff(candidate.platformRole)) {
-          return { outcome: 'not_staff', candidateUserId };
-        }
-      }
-
-      // ⚠ `updatedAt` is passed back EXPLICITLY to defeat the `timestamps` helper's
-      // `$onUpdateFn` (Drizzle applies it only when the column is ABSENT from `.set()`).
-      // `updated_at` is the admin stall signal — `requestRecencyAt` folds it and
-      // `adminStallDays` reads the fold — and internal STAFFING is not request ACTIVITY:
-      // without this, assigning an owner to a stalled request (the exact triage act) would
-      // erase the very stall chip that prompted it. (`updateBaloFeeBps` has the same latent
-      // bump; left as-is — fee overrides are rare and not a triage-surface act.)
-      const [updated] = await tx
-        .update(projectRequests)
-        .set({ baloOwnerUserId: input.ownerUserId, updatedAt: current.updatedAt })
-        .where(eq(projectRequests.id, input.requestId))
-        .returning({ id: projectRequests.id });
-
-      if (updated === undefined) {
-        throw new Error(`Failed to update project request: ${input.requestId}`);
-      }
-
-      // ⚠ FIXED METADATA CONTRACT. `audit_events` is APPEND-ONLY — no `updated_at`, no
-      // backfill — so this shape is unrecoverable if wrong; it is asserted key-by-key in
-      // `project-requests.integration.test.ts`. `from`/`to` are USER IDS and `null` means
-      // unset/cleared. NO names and NO roles: both are mutable elsewhere, so storing them
-      // would freeze a stale copy of somebody's identity into an immutable row.
-      const auditRow = await auditEventsRepository.record(
-        {
-          actorUserId: input.actorUserId,
-          action: 'project_request.owner_assigned',
-          entityType: 'project_request',
-          entityId: input.requestId,
-          metadata: { from: current.baloOwnerUserId, to: input.ownerUserId },
-        },
-        tx
-      );
-
-      return {
-        outcome: 'assigned',
-        previousOwnerUserId: current.baloOwnerUserId,
-        ownerUserId: input.ownerUserId,
-        auditId: auditRow.id,
-      };
-    });
+    return db.transaction(async (tx) => assignOwnerInTx(tx, input));
   },
 
   /**
@@ -1207,14 +1230,14 @@ export const projectRequestsRepository = {
         tx
       );
 
+      // Concurrency 1: every cancel runs on this one transaction connection, in list order.
+      const cancelResults = await mapWithConcurrency(liveMeetings, 1, (row) =>
+        cancelMeetingTx(tx, row.meeting.id, { actorUserId: input.actorUserId, actorRole })
+      );
+      // `undefined` ⇒ the CAS missed: the meeting is not `scheduled` (D1's residual — it has
+      // been joined, or was already cancelled/ended). SKIP it; never widen the CAS.
       const cancelledMeetings: CloseRequestResult['cancelledMeetings'] = [];
-      for (const row of liveMeetings) {
-        const cancelled = await cancelMeetingTx(tx, row.meeting.id, {
-          actorUserId: input.actorUserId,
-          actorRole,
-        });
-        // `undefined` ⇒ the CAS missed: the meeting is not `scheduled` (D1's residual — it has
-        // been joined, or was already cancelled/ended). SKIP it; never widen the CAS.
+      for (const cancelled of cancelResults) {
         if (cancelled !== undefined) {
           cancelledMeetings.push({
             meetingId: cancelled.meeting.id,
@@ -1227,25 +1250,29 @@ export const projectRequestsRepository = {
       // 7. Tracks. `accepted` and `declined` have no `declined` edge, so a terminal track is
       //    skipped rather than throwing — and step 4 already made an `accepted` track
       //    unreachable (a track only reaches `accepted` by advancing the request there too).
-      const declinedTracks: CloseRequestResult['declinedTracks'] = [];
-      for (const relationship of relationships) {
-        if (!isAllowedRelationshipTransition(relationship.status, 'declined')) {
-          continue;
+      const declinableRelationships = relationships.filter((relationship) =>
+        isAllowedRelationshipTransition(relationship.status, 'declined')
+      );
+      // Concurrency 1: the declines are written in list order on this one connection.
+      const declinedTracks: CloseRequestResult['declinedTracks'] = await mapWithConcurrency(
+        declinableRelationships,
+        1,
+        async (relationship) => {
+          const advanced = await advanceRelationshipStatus(tx, {
+            id: relationship.id,
+            to: 'declined',
+            actorUserId: input.actorUserId,
+            reason: 'request_closed',
+          });
+          return {
+            relationshipId: relationship.id,
+            expertProfileId: relationship.expertProfileId,
+            previousStatus: advanced.previousStatus,
+            openedAt: advanced.relationship.openedAt,
+            declineAuditId: advanced.auditId,
+          };
         }
-        const advanced = await advanceRelationshipStatus(tx, {
-          id: relationship.id,
-          to: 'declined',
-          actorUserId: input.actorUserId,
-          reason: 'request_closed',
-        });
-        declinedTracks.push({
-          relationshipId: relationship.id,
-          expertProfileId: relationship.expertProfileId,
-          previousStatus: advanced.previousStatus,
-          openedAt: advanced.relationship.openedAt,
-          declineAuditId: advanced.auditId,
-        });
-      }
+      );
 
       // 7b. The expert USER ids behind those tracks — resolved HERE, in-transaction, so the
       //     post-commit fan-out has NO read left that can fail (see `declinedTrackUserIds`).
@@ -1258,11 +1285,11 @@ export const projectRequestsRepository = {
 
       // 8. Proposals → `withdrawn`. Already locked in step 1; `advanceProposalStatus` re-takes
       //    the row lock for free and still runs its transition guard.
-      const withdrawnProposalIds: string[] = [];
-      for (const proposal of openProposals) {
+      // Concurrency 1: the withdrawals are written in list order on this one connection.
+      const withdrawnProposalIds = await mapWithConcurrency(openProposals, 1, async (proposal) => {
         await advanceProposalStatus(tx, { id: proposal.id, to: 'withdrawn' });
-        withdrawnProposalIds.push(proposal.id);
-      }
+        return proposal.id;
+      });
 
       // 9. Request-grain representations. Scoped by company as well as request id (IDOR
       //    containment); sourced from the LOCKED request row, never from the wire.

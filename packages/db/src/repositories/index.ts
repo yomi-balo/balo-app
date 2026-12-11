@@ -568,9 +568,20 @@ export type {
   PendingJoinRequestRow,
   ResolvedJoinRequestRow,
 } from './party-join-requests';
+// BAL-693 — staff client setup: company, domain, unsent invite, request and owner in one tx.
+export { clientProvisioningRepository, CLIENT_PROVISIONING_AUDIT } from './client-provisioning';
+export type {
+  ProvisionTarget,
+  ProvisionClientRequestInput,
+  ProvisionClientRequestRefusal,
+  ProvisionClientRequestResult,
+} from './client-provisioning';
 // BAL-689 — own-domain invites (send, resend, cancel, accept).
 export { partyInvitesRepository } from './party-invites';
 export type {
+  UnsentCompanyInviteInput,
+  UnsentCompanyInviteResult,
+  PendingOwnerInvite,
   CreatePartyInvitesInput,
   CreatedPartyInvite,
   CreatePartyInvitesResult,

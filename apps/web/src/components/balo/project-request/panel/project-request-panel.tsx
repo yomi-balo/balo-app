@@ -41,6 +41,8 @@ import type { ProjectRequestTaxonomies } from '@/lib/project-request/load-projec
 import { MAX_DOCUMENTS, type ProjectDocumentRef } from '@/lib/project-request/actions/schemas';
 import { submitProjectRequestAction } from '@/lib/project-request/actions/submit-project-request';
 import { refetchProjectTaxonomiesAction } from '@/lib/project-request/actions/refetch-project-taxonomies';
+import { submitRaisedProjectRequestAction } from '@/app/(dashboard)/admin/requests/_actions/submit-raised-request';
+import type { ClientSetupInput } from '@/lib/client-setup/schema';
 import type { CaseFileRowView } from '@/lib/cases/case-view-types';
 import { PROJECT_PATHS, PROJECT_STEPS, PROJECT_STEPS_AI, PROJECT_STEPS_CASE } from './constants';
 import { FieldLabel } from './field-label';
@@ -66,6 +68,7 @@ import { CaseFilePicker } from './case-file-picker';
 import { initialStepFor, type ProjectRequestSeed } from './project-seed';
 import { useProjectSeed } from './use-project-seed';
 import { NewRequestNotice } from './new-request-notice';
+import { RaiseForBanner } from './raise-for-banner';
 import { projectFunnelDimensions } from './funnel-dimensions';
 import {
   useProjectDraft,
@@ -181,6 +184,26 @@ export interface ProjectRequestPanelProps {
    * choice of entry path (`useCaseBriefFlow`).
    */
   sourceCase?: ProjectRequestSourceCase;
+  /**
+   * BAL-693 — present means this is the staff raise mode: Balo staff writing a brief for a client
+   * who isn't on Balo yet. Everything is the client panel's (context-free, Match-only) except a
+   * "Raising this for …" banner on every step but `done`, and submit calling
+   * `submitRaisedProjectRequestAction` with `setup` in place of `submitProjectRequestAction`.
+   * Nothing is written before that submit. Absent (every other mount) → unchanged.
+   */
+  raiseFor?: RaiseFor;
+  /**
+   * BAL-693 — raise mode only: fired when the raised submit is refused, with whether the refusal
+   * means the setup form's domain check no longer holds (`recheck`), so the form can re-run it.
+   */
+  onRaiseRefused?: (recheck: boolean) => void;
+}
+
+/** BAL-693 — the staff raise mode's context: the setup form's input plus the banner's two names. */
+export interface RaiseFor {
+  setup: ClientSetupInput;
+  companyName: string;
+  contactName: string;
 }
 
 /** Mutable steps for the stepper (the readonly `as const` tuple isn't assignable). */
@@ -231,6 +254,130 @@ const EMPTY_TAXONOMIES: ProjectRequestTaxonomies = {
  * an expert") reads wrong once the client has picked an expert.
  */
 const SUBMIT_CTA = 'Submit request';
+
+/**
+ * BAL-693 — the one submit seam. A raise mount sends the brief with its setup to the staff action;
+ * every other mount sends it as the signed-in client.
+ */
+function submitBrief(
+  raiseFor: RaiseFor | undefined,
+  payload: Parameters<typeof submitProjectRequestAction>[0]
+): ReturnType<typeof submitProjectRequestAction> {
+  if (raiseFor === undefined) return submitProjectRequestAction(payload);
+  return submitRaisedProjectRequestAction({ setup: raiseFor.setup, request: payload });
+}
+
+/** BAL-693 — the success toast: a raise mount must not claim anything was sent to the client. */
+function announceSubmitted(
+  raiseFor: RaiseFor | undefined,
+  routingCopy: { successDescription: string }
+): void {
+  if (raiseFor === undefined) {
+    toast.success('Request sent', { description: routingCopy.successDescription });
+    return;
+  }
+  toast.success('Request created', {
+    description: `For ${raiseFor.companyName}. Nothing has been sent to them.`,
+  });
+}
+
+/** BAL-693 — true when a refused raised submit says the setup form's domain check is stale. */
+function refusalAsksForRecheck(result: object): boolean {
+  return 'recheck' in result && result.recheck === true;
+}
+
+/** BAL-693 — tells the setup form a raised submit was refused; a no-op for every other mount. */
+function notifyRaiseRefused(
+  raiseFor: RaiseFor | undefined,
+  onRaiseRefused: ((recheck: boolean) => void) | undefined,
+  result: object
+): void {
+  if (raiseFor === undefined) return;
+  onRaiseRefused?.(refusalAsksForRecheck(result));
+}
+
+/** BAL-693 — the done step's copy: the client's routing copy, or the neutral raise copy. */
+function doneCopyFor(
+  raiseFor: RaiseFor | undefined,
+  routing: ProjectRouting,
+  expertFirstName: string | undefined
+): { doneHeading: string; doneBody: string } {
+  if (raiseFor === undefined) return getRoutingCopy(routing, expertFirstName);
+  return raiseDoneCopy(raiseFor);
+}
+
+/** BAL-693 — the done step's header title. */
+function doneTitleFor(raiseFor: RaiseFor | undefined): string {
+  return raiseFor === undefined ? 'Request sent' : 'Request raised';
+}
+
+/**
+ * BAL-693 — the done step in a raise mount. The client copy ("we'll email you") is wrong for staff:
+ * nothing has been sent to the contact, and the page navigates to the request on its own.
+ */
+function raiseDoneCopy(raiseFor: RaiseFor): { doneHeading: string; doneBody: string } {
+  return {
+    doneHeading: `Request raised for ${raiseFor.companyName}`,
+    doneBody: `Nothing has been sent to ${raiseFor.contactName}. Taking you to the request…`,
+  };
+}
+
+/** BAL-693 — the "Raising this for …" banner: a raise mount only, and never on the done step. */
+function raiseForBanner(raiseFor: RaiseFor | undefined, step: string): React.JSX.Element | null {
+  if (raiseFor === undefined || step === 'done') return null;
+  return <RaiseForBanner companyName={raiseFor.companyName} contactName={raiseFor.contactName} />;
+}
+
+/** The panel title and start-step copy: a quote from `quoteExpert`, or a match when there is none. */
+function startCopyFor(quoteExpert: ProjectRequestExpert | undefined): {
+  panelTitle: string;
+  startHeading: string;
+  startBody: string;
+} {
+  if (quoteExpert === undefined) {
+    return {
+      panelTitle: 'Start a project',
+      startHeading: 'Start a project',
+      startBody:
+        "Tell us what you need and we'll match you with the right expert. Pick how you'd like to begin — it only takes a minute or two.",
+    };
+  }
+  return {
+    panelTitle: 'Request a quote',
+    startHeading: `Request a quote from ${quoteExpert.name}`,
+    startBody: `Tell us what you need and ${quoteExpert.firstName} replies with a scoped proposal. Pick how you'd like to begin — it only takes a minute or two.`,
+  };
+}
+
+/** A budget input's text → cents (see `handleBudgetChange`); empty or digit-less → null. */
+function budgetCentsFromInput(raw: string): number | null {
+  const [wholePart = ''] = raw.split('.');
+  const digits = wholePart.replace(/\D/g, '');
+  if (digits === '') return null;
+  const dollars = Number.parseInt(digits, 10);
+  return Number.isFinite(dollars) ? dollarsToCents(dollars) : null;
+}
+
+/**
+ * Refetches both taxonomies. A failed fetch (a throw) leaves the current taxonomies alone and flags
+ * both pickers; an EMPTY result flags the picker it is empty for, as the RSC seed does.
+ */
+async function reloadTaxonomies(): Promise<{
+  taxonomies: ProjectRequestTaxonomies | null;
+  tagsError: boolean;
+  productsError: boolean;
+}> {
+  try {
+    const next = await refetchProjectTaxonomiesAction();
+    return {
+      taxonomies: next,
+      tagsError: next.tags.groups.length === 0,
+      productsError: next.products.groups.length === 0,
+    };
+  } catch {
+    return { taxonomies: null, tagsError: true, productsError: true };
+  }
+}
 
 /** The title field's error, shared by the edit step's inline message and the review blocker. */
 function titleErrorMessage(trimmedTitleLength: number): string {
@@ -529,6 +676,8 @@ export function ProjectRequestPanel({
   onAuthRequired,
   initialRouting,
   sourceCase,
+  raiseFor,
+  onRaiseRefused,
 }: Readonly<ProjectRequestPanelProps>): React.JSX.Element {
   // BAL-589 — true only for a "Convert to project" mount. Read before everything else: the
   // draft key, the opening step and the stepper all branch on it.
@@ -638,7 +787,7 @@ export function ProjectRequestPanel({
   const expertFirstName = expert?.firstName;
   const copy = getRoutingCopy(routing, expertFirstName);
   // Done screen uses the snapshot (draft is cleared on success).
-  const doneCopy = getRoutingCopy(submittedRouting, expertFirstName);
+  const doneCopy = doneCopyFor(raiseFor, submittedRouting, expertFirstName);
 
   const { effectiveExpert, unavailableTrigger, markUnavailable, resetOverride } =
     useExpertUnavailableOverride(expert);
@@ -658,17 +807,11 @@ export function ProjectRequestPanel({
   const handleRetryTaxonomies = useCallback(async () => {
     if (retrying) return;
     setRetrying(true);
-    try {
-      const next = await refetchProjectTaxonomiesAction();
-      setTaxonomies(next);
-      setTagsError(next.tags.groups.length === 0);
-      setProductsError(next.products.groups.length === 0);
-    } catch {
-      setTagsError(true);
-      setProductsError(true);
-    } finally {
-      setRetrying(false);
-    }
+    const reloaded = await reloadTaxonomies();
+    if (reloaded.taxonomies !== null) setTaxonomies(reloaded.taxonomies);
+    setTagsError(reloaded.tagsError);
+    setProductsError(reloaded.productsError);
+    setRetrying(false);
   }, [retrying]);
 
   // Fire `drawer_opened` once per open (guard against the effect re-running).
@@ -879,18 +1022,7 @@ export function ProjectRequestPanel({
   // (stored cents are always a multiple of 100). Empty / no digits → null.
   const handleBudgetChange = useCallback(
     (key: 'budgetMinCents' | 'budgetMaxCents', raw: string) => {
-      const [wholePart = ''] = raw.split('.');
-      const digits = wholePart.replace(/\D/g, '');
-      if (digits === '') {
-        setField(key, null);
-        return;
-      }
-      const dollars = Number.parseInt(digits, 10);
-      if (!Number.isFinite(dollars)) {
-        setField(key, null);
-        return;
-      }
-      setField(key, dollarsToCents(dollars));
+      setField(key, budgetCentsFromInput(raw));
     },
     [setField]
   );
@@ -964,7 +1096,7 @@ export function ProjectRequestPanel({
     // The routing actually submitted (clamped) — drives the done screen + toast.
     const effectiveRouting: ProjectRouting = sendDirect ? 'direct' : 'match';
 
-    const result = await submitProjectRequestAction(payload);
+    const result = await submitBrief(raiseFor, payload);
     setSubmitting(false);
 
     if (!result.success && result.code === 'expert_unavailable') {
@@ -978,6 +1110,7 @@ export function ProjectRequestPanel({
       const message = result.error ?? 'Something went wrong. Please try again.';
       setError(message);
       toast.error(message);
+      notifyRaiseRefused(raiseFor, onRaiseRefused, result);
       return;
     }
 
@@ -1010,8 +1143,7 @@ export function ProjectRequestPanel({
     setSubmittedRouting(effectiveRouting);
     setSubmittedRequestId(result.projectRequestId ?? null);
     clearDraft();
-    const successCopy = getRoutingCopy(effectiveRouting, expertFirstName);
-    toast.success('Request sent', { description: successCopy.successDescription });
+    announceSubmitted(raiseFor, getRoutingCopy(effectiveRouting, expertFirstName));
     setStep('done');
     if (result.projectRequestId !== undefined) onSubmitted?.(result.projectRequestId);
   }, [
@@ -1041,6 +1173,8 @@ export function ProjectRequestPanel({
     clearDraft,
     onSubmitted,
     onAuthRequired,
+    raiseFor,
+    onRaiseRefused,
   ]);
 
   const reviewBlocker = reviewBlockerFor({
@@ -1085,12 +1219,9 @@ export function ProjectRequestPanel({
   // Sent Direct, the request goes to the bound expert (profile, case), who replies with a scoped
   // proposal: a quote. Sent to Match (no expert, or the paused card's "Get matched"), Balo picks
   // the expert, so it is not a quote from anyone yet.
-  const quoteExpert = routing === 'direct' ? expert : undefined;
-  const panelTitle = quoteExpert ? 'Request a quote' : 'Start a project';
-  const startHeading = quoteExpert ? `Request a quote from ${quoteExpert.name}` : 'Start a project';
-  const startBody = quoteExpert
-    ? `Tell us what you need and ${quoteExpert.firstName} replies with a scoped proposal. Pick how you'd like to begin — it only takes a minute or two.`
-    : "Tell us what you need and we'll match you with the right expert. Pick how you'd like to begin — it only takes a minute or two.";
+  const { panelTitle, startHeading, startBody } = startCopyFor(
+    routing === 'direct' ? expert : undefined
+  );
 
   const descriptionRefinePerson =
     expertFirstName === undefined ? 'with your expert' : `with ${expertFirstName}`;
@@ -1197,11 +1328,13 @@ export function ProjectRequestPanel({
       <div className="flex h-full flex-col">
         <DrawerHeader onClose={handleClose}>
           {step === 'done' ? (
-            <h2 className="text-foreground text-base font-semibold">Request sent</h2>
+            <h2 className="text-foreground text-base font-semibold">{doneTitleFor(raiseFor)}</h2>
           ) : (
             <FlowStepper steps={[...stepperSteps]} current={stepperCurrent} onJump={handleJump} />
           )}
         </DrawerHeader>
+
+        {raiseForBanner(raiseFor, step)}
 
         {/* ⚠ KEYED ON `revision`: a new hero search starts a fresh draft and its Undo restores
             the earlier one, each replacing the draft wholesale. `DocumentUploader` NEEDS this: it
@@ -1650,6 +1783,49 @@ interface ProjectRequestDrawerFooterProps {
   caseBriefWorking: boolean;
 }
 
+/** The upload step's primary button content: the idle label, or the in-flight one. */
+function GenerateBriefLabel({
+  isGenerating,
+}: Readonly<{ isGenerating: boolean }>): React.JSX.Element {
+  if (isGenerating) {
+    return (
+      <>
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Generating…
+      </>
+    );
+  }
+  return (
+    <>
+      <Sparkles className="h-4 w-4" aria-hidden="true" /> Generate brief
+    </>
+  );
+}
+
+/** The review step's submit button content: sending, or the routing's icon beside the CTA. */
+function SubmitLabel({
+  submitting,
+  routing,
+  submitCta,
+}: Readonly<{
+  submitting: boolean;
+  routing: ProjectRouting;
+  submitCta: string;
+}>): React.JSX.Element {
+  if (submitting) {
+    return (
+      <>
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Sending…
+      </>
+    );
+  }
+  const Icon = routing === 'match' ? Sparkles : Send;
+  return (
+    <>
+      <Icon className="h-4 w-4" aria-hidden="true" /> {submitCta}
+    </>
+  );
+}
+
 /** The drawer's per-step footer, extracted for the same reason as {@link ProjectRequestDrawerBody}. */
 function ProjectRequestDrawerFooter({
   step,
@@ -1696,15 +1872,7 @@ function ProjectRequestDrawerFooter({
           onClick={onGenerateClick}
           disabled={documentCount === 0 || uploading || isGenerating}
         >
-          {isGenerating ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Generating…
-            </>
-          ) : (
-            <>
-              <Sparkles className="h-4 w-4" aria-hidden="true" /> Generate brief
-            </>
-          )}
+          <GenerateBriefLabel isGenerating={isGenerating} />
         </PrimaryButton>
       </DrawerFooter>
     );
@@ -1715,20 +1883,7 @@ function ProjectRequestDrawerFooter({
       <DrawerFooter>
         <BackButton onClick={onBackFromReview} disabled={submitting} />
         <PrimaryButton onClick={onSubmit} disabled={submitDisabled} buttonRef={submitButtonRef}>
-          {submitting ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Sending…
-            </>
-          ) : (
-            <>
-              {routing === 'match' ? (
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Send className="h-4 w-4" aria-hidden="true" />
-              )}{' '}
-              {submitCta}
-            </>
-          )}
+          <SubmitLabel submitting={submitting} routing={routing} submitCta={submitCta} />
         </PrimaryButton>
       </DrawerFooter>
     );

@@ -3,7 +3,19 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { ADMIN_SECTION_ORDER, resolveActiveAdminSection } from '../_lib/admin-sections';
+import {
+  ADMIN_SECTION_ORDER,
+  resolveActiveAdminSection,
+  type AdminSectionKey,
+} from '../_lib/admin-sections';
+
+interface AdminSectionNavProps {
+  /**
+   * BAL-693 — chips to leave out for this viewer (a render hint only: the page behind a hidden
+   * chip still gates itself). The layout hides `requests` from staff without the capability.
+   */
+  hiddenKeys?: readonly AdminSectionKey[];
+}
 
 /**
  * BAL-548 (folded from the BAL-534 / PR #285 review, item 1) — the `/admin/*` chip sub-nav.
@@ -23,17 +35,20 @@ import { ADMIN_SECTION_ORDER, resolveActiveAdminSection } from '../_lib/admin-se
  * `settings-section-nav.tsx` and `expert/settings/_components/settings-tabs.tsx`.
  *
  * Chips below `md`, static tabs at `md`+ — one control, two presentations: the same DOM with
- * `overflow-x-auto` scrolling and tighter padding below `md`; at `md`+ the row already fits
- * (two items), so it reads as a static pill tab bar.
+ * `overflow-x-auto` scrolling and tighter padding below `md`; at `md`+ it reads as a static pill
+ * tab bar (up to seven chips, so `overflow-x-auto` still scrolls it if they outgrow the width).
  */
-export function AdminSectionNav(): React.JSX.Element {
+export function AdminSectionNav({
+  hiddenKeys = [],
+}: Readonly<AdminSectionNavProps>): React.JSX.Element {
   const pathname = usePathname();
   const active = resolveActiveAdminSection(pathname);
+  const sections = ADMIN_SECTION_ORDER.filter((section) => !hiddenKeys.includes(section.key));
 
   return (
     <nav aria-label="Balo admin sections">
       <div className="bg-muted inline-flex max-w-full gap-1 overflow-x-auto rounded-xl p-1">
-        {ADMIN_SECTION_ORDER.map(({ key, label, href, icon: Icon }) => {
+        {sections.map(({ key, label, href, icon: Icon }) => {
           const isActive = key === active;
           return (
             <Link

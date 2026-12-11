@@ -24,7 +24,10 @@ By default, Admin's bundle covers:
 - **Queues** — close alert-queue items, approve or decline expert applications, correct an
   expert's application.
 - **Platform** — open the Balo admin area, manage company and agency email domains, edit a
-  company's industry and whether its name shows on reviews.
+  company's industry and whether its name shows on reviews, set up a client company before
+  anyone at it signs in. Setting up a client company also records the contact's email domain
+  on the new company, without needing the manage-email-domains permission — deliberately, so
+  one setup is one step.
 
 ## Only super admins
 

@@ -1,6 +1,6 @@
 import { pgTable, uuid, text, integer, timestamp, index, uniqueIndex } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
-import { partyTypeEnum } from './enums';
+import { companyRoleEnum, partyTypeEnum } from './enums';
 import { users } from './users';
 import { timestamps, softDelete } from './helpers';
 
@@ -24,6 +24,10 @@ import { timestamps, softDelete } from './helpers';
  *   · accepted  — `accepted_at` set; outside the unique index, so a later re-invite of the
  *                 same address (say, after the member was removed) inserts a fresh row
  *   · cancelled — soft-deleted (`deleted_at` set); also outside the unique index
+ *
+ * `send_count = 0` means the invite was written but never sent: staff client setup (BAL-693)
+ * stages the contact's invite before any proposal exists, and BAL-694's send is what first
+ * increments it and sends the email.
  *
  * FK onDelete rationale: `invitedByUserId` RESTRICT — the inviter is the row's attribution
  * and the email's "invited by" (the `meeting_guests.invited_by_id` precedent). The acceptor
@@ -65,7 +69,7 @@ export const partyInvites = pgTable(
     /** The latest send or resend — the "sent {date}" the admin list shows. */
     lastSentAt: timestamp('last_sent_at', { withTimezone: true }).defaultNow().notNull(),
 
-    /** How many times the invite went out: 1 on create, +1 per resend or revive. */
+    /** How many times the invite went out: 1 on create, +1 per resend or revive; 0 = staged, never sent. */
     sendCount: integer('send_count').notNull().default(1),
 
     /**
@@ -79,6 +83,17 @@ export const partyInvites = pgTable(
     acceptedByUserId: uuid('accepted_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+
+    /** The invitee's name and title when staff set the contact up (BAL-693); NULL otherwise. */
+    firstName: text('first_name'),
+    lastName: text('last_name'),
+    jobTitle: text('job_title'),
+
+    /**
+     * NULL = member; only staff client setup writes 'owner' (BAL-693); accept honours it in
+     * BAL-694.
+     */
+    grantsRole: companyRoleEnum('grants_role'),
 
     ...timestamps,
     // Cancel soft-deletes; the actor is on the `party_invite.cancelled` audit row.
