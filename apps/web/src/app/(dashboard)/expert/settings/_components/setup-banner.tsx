@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Clock, CheckCircle2, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   CHECKLIST_ITEMS,
@@ -26,6 +26,8 @@ interface SetupStep {
   readonly otherOpenSteps: number;
   /** True when this is the `?setup=` step the expert arrived to do, not simply the next one. */
   readonly chosen: boolean;
+  /** The agency this step waits on, when it is for the agency's owner or an admin to do. */
+  readonly waitingOn: string | null;
 }
 
 /**
@@ -36,7 +38,8 @@ interface SetupStep {
  */
 function findSetupStep(
   items: ChecklistStatus['items'],
-  setupStep: string | null
+  setupStep: string | null,
+  payoutsWaitingOn: string | null
 ): SetupStep | null {
   const open = CHECKLIST_ITEMS.filter((item) => !items[item.key]);
   const chosen = open.find((item) => item.key === setupStep);
@@ -46,10 +49,23 @@ function findSetupStep(
   return {
     key: step.key,
     label: step.label,
+    waitingOn: step.key === 'payouts' ? payoutsWaitingOn : null,
     position: CHECKLIST_ITEMS.findIndex((item) => item.key === step.key) + 1,
     otherOpenSteps: open.length - 1,
     chosen: chosen !== undefined,
   };
+}
+
+function DashboardLink({ className }: Readonly<{ className: string }>): React.JSX.Element {
+  return (
+    <Link
+      href="/dashboard"
+      className={`${className} focus-visible:ring-ring/50 inline-flex h-11 items-center gap-1 self-start rounded-lg px-2 text-[13px] font-medium outline-none hover:underline focus-visible:ring-[3px] sm:h-8 sm:self-auto`}
+    >
+      <ArrowLeft className="size-3.5" aria-hidden="true" />
+      Dashboard
+    </Link>
+  );
 }
 
 function lowerFirst(text: string): string {
@@ -82,15 +98,31 @@ export function SetupBanner({
 
   // `allComplete` false with every item true is an inconsistent snapshot: say nothing rather
   // than name a step that is already done or claim a listing that is not live.
-  const step = findSetupStep(status.items, setupStep);
+  const step = findSetupStep(status.items, setupStep, status.payoutsWaitingOn);
   if (!step) return null;
 
-  const showContinue = expertSettingsTabFor(step.key) !== activeTab;
   const showDashboard = setupStep !== null;
   const stepNoun = step.otherOpenSteps === 1 ? 'step' : 'steps';
   const remainingCopy = step.chosen
     ? `${step.otherOpenSteps} other ${stepNoun} still to do`
     : `${step.otherOpenSteps} more ${stepNoun} after that`;
+
+  if (step.waitingOn !== null) {
+    return (
+      <div className="border-paused-border bg-paused-surface flex flex-col gap-3 rounded-[10px] border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="flex items-start gap-2.5">
+          <Clock className="text-foreground/75 mt-px h-4 w-4 shrink-0" aria-hidden="true" />
+          <p className="text-foreground/75 text-[13px] leading-[18px]">
+            Not visible to clients yet — waiting on{' '}
+            <strong className="font-semibold">{step.waitingOn}</strong> to add payout details
+          </p>
+        </div>
+        {showDashboard && <DashboardLink className="text-foreground/75" />}
+      </div>
+    );
+  }
+
+  const showContinue = expertSettingsTabFor(step.key) !== activeTab;
 
   return (
     <div className="border-warning/40 bg-warning/10 flex flex-col gap-3 rounded-[10px] border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
@@ -105,15 +137,7 @@ export function SetupBanner({
       </div>
       {(showDashboard || showContinue) && (
         <div className="ml-[26px] flex items-center gap-1 self-start sm:ml-0 sm:self-auto">
-          {showDashboard && (
-            <Link
-              href="/dashboard"
-              className="text-warning-strong focus-visible:ring-ring/50 inline-flex h-11 items-center gap-1 rounded-lg px-2 text-[13px] font-medium outline-none hover:underline focus-visible:ring-[3px] sm:h-8"
-            >
-              <ArrowLeft className="size-3.5" aria-hidden="true" />
-              Dashboard
-            </Link>
-          )}
+          {showDashboard && <DashboardLink className="text-warning-strong" />}
           {showContinue && (
             <Button
               asChild

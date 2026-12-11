@@ -2,7 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../client';
 import { creditSessions, expertPayoutRecords } from '../schema';
-import { creditWalletFactory, expertFactory, userFactory } from '../test/factories';
+import {
+  agencyFactory,
+  creditWalletFactory,
+  engagementFactory,
+  expertFactory,
+  userFactory,
+} from '../test/factories';
+import { expertsRepository } from './experts';
 import { expertPayoutRecordsRepository, type RecordPayoutInput } from './expert-payout-records';
 
 /**
@@ -53,6 +60,7 @@ function payoutInput(s: SeededSession, over: Partial<RecordPayoutInput> = {}): R
   return {
     sessionId: s.sessionId,
     expertProfileId: s.expertProfileId,
+    agencyId: null,
     companyId: s.companyId,
     amountMinor: 2000,
     durationMinutes: 10,
@@ -81,6 +89,29 @@ describe('expertPayoutRecordsRepository.record', () => {
     expect(record.idempotencyKey).toBe(`payout:${s.sessionId}`);
     expect(record.recordedAt).toBeInstanceOf(Date);
     expect(record.deletedAt).toBeNull();
+  });
+
+  it('writes the payee agency it is given', async () => {
+    const agency = await agencyFactory();
+    const s = await seedSession();
+    const { record } = await expertPayoutRecordsRepository.record(
+      payoutInput(s, { agencyId: agency.id })
+    );
+
+    expect(record.agencyId).toBe(agency.id);
+    expect((await expertPayoutRecordsRepository.findBySession(s.sessionId))?.agencyId).toBe(
+      agency.id
+    );
+  });
+
+  it('writes a null payee as null, never inventing one', async () => {
+    const s = await seedSession();
+    const { record } = await expertPayoutRecordsRepository.record(
+      payoutInput(s, { agencyId: null })
+    );
+
+    expect(record.agencyId).toBeNull();
+    expect((await expertPayoutRecordsRepository.findBySession(s.sessionId))?.agencyId).toBeNull();
   });
 
   it('honours an explicit currency override', async () => {
@@ -262,5 +293,94 @@ describe('expertPayoutRecordsRepository — CHECK constraints', () => {
     expect(created).toBe(true);
     expect(record.amountMinor).toBe(0);
     expect(record.durationMinutes).toBe(0);
+  });
+});
+
+describe('expertPayoutRecordsRepository.stampPayeeFromProfile', () => {
+  async function bookRecord(
+    s: SeededSession,
+    over: Partial<RecordPayoutInput> = {}
+  ): Promise<string> {
+    const { record } = await expertPayoutRecordsRepository.record(payoutInput(s, over));
+    return record.id;
+  }
+
+  async function agencyOf(recordId: string): Promise<string | null | undefined> {
+    const [row] = await db
+      .select({ agencyId: expertPayoutRecords.agencyId })
+      .from(expertPayoutRecords)
+      .where(eq(expertPayoutRecords.id, recordId));
+    return row?.agencyId;
+  }
+
+  async function attachEngagement(sessionId: string, engagementId: string): Promise<void> {
+    await db.update(creditSessions).set({ engagementId }).where(eq(creditSessions.id, sessionId));
+  }
+
+  it("stamps the profile's unstamped, engagement-less records with its agency", async () => {
+    const agency = await agencyFactory();
+    const expert = await expertFactory();
+    await expertsRepository.linkAgency(expert.id, agency.id);
+    const first = await seedSession({ expertProfileId: expert.id });
+    const second = await seedSession({ expertProfileId: expert.id });
+    const firstId = await bookRecord(first);
+    const secondId = await bookRecord(second);
+
+    const written = await expertPayoutRecordsRepository.stampPayeeFromProfile(expert.id);
+
+    expect(written).toBe(2);
+    expect(await agencyOf(firstId)).toBe(agency.id);
+    expect(await agencyOf(secondId)).toBe(agency.id);
+  });
+
+  it('leaves an engagement-backed record NULL, even when the pin is NULL', async () => {
+    const agency = await agencyFactory();
+    const expert = await expertFactory();
+    await expertsRepository.linkAgency(expert.id, agency.id);
+    const s = await seedSession({ expertProfileId: expert.id });
+    const { engagement } = await engagementFactory({
+      expertProfileId: expert.id,
+      values: { deliveringAgencyId: null },
+    });
+    await attachEngagement(s.sessionId, engagement.id);
+    const recordId = await bookRecord(s);
+
+    const written = await expertPayoutRecordsRepository.stampPayeeFromProfile(expert.id);
+
+    expect(written).toBe(0);
+    expect(await agencyOf(recordId)).toBeNull();
+  });
+
+  it('does not overwrite a stamped record, and ignores another profile’s records', async () => {
+    const agency = await agencyFactory();
+    const stampedAgency = await agencyFactory();
+    const expert = await expertFactory();
+    const other = await expertFactory();
+    await expertsRepository.linkAgency(expert.id, agency.id);
+    await expertsRepository.linkAgency(other.id, agency.id);
+    const stampedId = await bookRecord(await seedSession({ expertProfileId: expert.id }), {
+      agencyId: stampedAgency.id,
+    });
+    const otherId = await bookRecord(await seedSession({ expertProfileId: other.id }));
+
+    const written = await expertPayoutRecordsRepository.stampPayeeFromProfile(expert.id);
+
+    expect(written).toBe(0);
+    expect(await agencyOf(stampedId)).toBe(stampedAgency.id);
+    expect(await agencyOf(otherId)).toBeNull();
+  });
+
+  it('writes nothing for a profile with no agency, and nothing the second time', async () => {
+    const expert = await expertFactory();
+    const recordId = await bookRecord(await seedSession({ expertProfileId: expert.id }));
+
+    expect(await expertPayoutRecordsRepository.stampPayeeFromProfile(expert.id)).toBe(0);
+    expect(await agencyOf(recordId)).toBeNull();
+
+    const agency = await agencyFactory();
+    await expertsRepository.linkAgency(expert.id, agency.id);
+    expect(await expertPayoutRecordsRepository.stampPayeeFromProfile(expert.id)).toBe(1);
+    expect(await expertPayoutRecordsRepository.stampPayeeFromProfile(expert.id)).toBe(0);
+    expect(await agencyOf(recordId)).toBe(agency.id);
   });
 });

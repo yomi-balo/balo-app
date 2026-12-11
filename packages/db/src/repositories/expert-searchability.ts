@@ -120,6 +120,12 @@ export interface ExpertSearchabilitySnapshot {
    * input: it gates the card and the post-live badge visibility.
    */
   readonly liveCelebrationSeenAt: Date | null;
+  /**
+   * BAL-688 — the profile's agency, the payee whose payout details the checklist reads. NOT a
+   * checklist input: `apps/web` uses it to name who a member's payouts step is waiting on. NULL
+   * for a legacy profile with no agency.
+   */
+  readonly agencyId: string | null;
 }
 
 // ── The audit vocabulary ─────────────────────────────────────────
@@ -228,10 +234,15 @@ const hasActiveAvailabilityRulesExpression = sql<boolean>`EXISTS (
     AND ${availabilityRules.deletedAt} IS NULL
 )`;
 
-/** ≥1 non-soft-deleted payout row. Semantics lifted verbatim from `hasPayoutDetails`. */
+/**
+ * The profile's AGENCY has a live payout-details row (ADR-1034): payout details belong to the
+ * agency, so every member's payouts step is done once the agency adds them. Same semantics as
+ * `payoutsRepository.hasPayoutDetails(agencyId)`. A profile with no agency reads false, because
+ * `NULL = NULL` is never true, and a legacy row still keyed only by profile does not count.
+ */
 const hasPayoutDetailsExpression = sql<boolean>`EXISTS (
   SELECT 1 FROM ${expertPayoutDetails}
-  WHERE ${expertPayoutDetails.expertProfileId} = ${expertProfiles.id}
+  WHERE ${expertPayoutDetails.agencyId} = ${expertProfiles.agencyId}
     AND ${expertPayoutDetails.deletedAt} IS NULL
 )`;
 
@@ -291,6 +302,7 @@ export const expertSearchabilityRepository = {
         availableForWork: expertProfiles.availableForWork,
         username: expertProfiles.username,
         liveCelebrationSeenAt: expertProfiles.liveCelebrationSeenAt,
+        agencyId: expertProfiles.agencyId,
         avatarUrl: users.avatarUrl,
         phoneVerifiedAt: users.phoneVerifiedAt,
         userDeletedAt: users.deletedAt,
@@ -331,6 +343,7 @@ export const expertSearchabilityRepository = {
       availableForWork: row.availableForWork,
       username: row.username,
       liveCelebrationSeenAt: row.liveCelebrationSeenAt,
+      agencyId: row.agencyId,
     };
   },
 

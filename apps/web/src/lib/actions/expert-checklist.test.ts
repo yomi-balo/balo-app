@@ -17,6 +17,7 @@ const mockReconcileFromRead = vi.fn();
 const mockFindApprovalById = vi.fn();
 const mockListBusyReadTargets = vi.fn();
 const mockMarkLiveCelebrationSeen = vi.fn();
+const mockResolvePayoutsWaitingOn = vi.fn();
 
 vi.mock('@balo/db', () => ({
   calendarRepository: {
@@ -29,6 +30,10 @@ vi.mock('@balo/db', () => ({
   expertSearchabilityRepository: {
     loadInputs: (...args: unknown[]) => mockLoadInputs(...args),
   },
+}));
+
+vi.mock('@/lib/expert/payouts-waiting-on', () => ({
+  resolvePayoutsWaitingOn: (...args: unknown[]) => mockResolvePayoutsWaitingOn(...args),
 }));
 
 vi.mock('@/lib/expert/searchability', () => ({
@@ -90,6 +95,7 @@ function completeSnapshot(overrides: Record<string, unknown> = {}) {
     availableForWork: true,
     username: 'dana',
     liveCelebrationSeenAt: null,
+    agencyId: 'agency-1',
     ...overrides,
   };
 }
@@ -116,6 +122,7 @@ describe('getChecklistStatus', () => {
     mockReconcileFromRead.mockResolvedValue({ changed: false });
     mockLoadInputs.mockResolvedValue(completeSnapshot());
     mockListBusyReadTargets.mockResolvedValue([target()]);
+    mockResolvePayoutsWaitingOn.mockResolvedValue(null);
   });
 
   describe('authentication & mode guards', () => {
@@ -458,6 +465,30 @@ describe('getChecklistStatus', () => {
     it('never stamps the celebration from the read path', async () => {
       await getChecklistStatus();
       expect(mockMarkLiveCelebrationSeen).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('payoutsWaitingOn', () => {
+    it('asks for the waiting agency with the snapshot agency and the derived payouts item', async () => {
+      mockResolvePayoutsWaitingOn.mockResolvedValue('Lattice');
+      mockLoadInputs.mockResolvedValue(
+        completeSnapshot({ inputs: { ...completeSnapshot().inputs, hasPayoutDetails: false } })
+      );
+
+      const status = await getChecklistStatus();
+
+      expect(mockResolvePayoutsWaitingOn).toHaveBeenCalledWith(EXPERT_USER, 'agency-1', false);
+      expect(status.payoutsWaitingOn).toBe('Lattice');
+      expect(status.items.payouts).toBe(false);
+    });
+
+    it('passes a done payouts item and a null agency through unchanged', async () => {
+      mockLoadInputs.mockResolvedValue(completeSnapshot({ agencyId: null }));
+
+      const status = await getChecklistStatus();
+
+      expect(mockResolvePayoutsWaitingOn).toHaveBeenCalledWith(EXPERT_USER, null, true);
+      expect(status.payoutsWaitingOn).toBeNull();
     });
   });
 });

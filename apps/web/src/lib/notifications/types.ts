@@ -24,6 +24,7 @@ import type {
   ChangeOrderWithdrawnPayload,
   EngagementCaseClosedPayload,
   CompanyProvisionedPayload,
+  AgencyPayoutDetailsNeededPayload,
   PartyDomainAddedPayload,
   PartyDomainRemovedPayload,
   PartyMemberRoleChangedPayload,
@@ -291,6 +292,7 @@ export type NotificationEvent =
   | 'party.member_invited'
   | 'party.invite_accepted'
   | 'agency.provisioned'
+  | 'agency.payout_details_needed'
   | 'company.provisioned'
   // BAL-377 / BAL-381 — a member without MANAGE_BILLING nudged the billing holder(s).
   // Published from nudgeBillingAdminAction (the top-up receipt is API-webhook-published
@@ -397,6 +399,7 @@ export interface EventPayloadMap {
   'party.member_invited': PartyMemberInvitedPayload;
   'party.invite_accepted': PartyInviteAcceptedPayload;
   'agency.provisioned': AgencyProvisionedPayload;
+  'agency.payout_details_needed': AgencyPayoutDetailsNeededPayload;
   'company.provisioned': CompanyProvisionedPayload;
   'credit.topup.requested': CreditTopupRequestedPayload;
   'promo.redeemed': PromoRedeemedPayload;

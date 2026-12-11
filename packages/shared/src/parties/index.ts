@@ -171,4 +171,10 @@ export function engagementActorAttribution(
 }
 
 export { deliveringAgencyIdFor, type DeliveringAgencySource } from './delivering-agency';
+export {
+  SOLO_AGENCY_FALLBACK_NAME,
+  airwallexPayeeName,
+  isSoloAgency,
+  soloAgencyName,
+} from './solo-agency';
 export * from './invites';

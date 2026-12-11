@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { payoutsRepository, type EntityType } from '@balo/db';
 
@@ -7,19 +7,70 @@ import { buildJobId, getQueue } from '../../lib/queue.js';
 import {
   reconstructFormValues,
   registerBeneficiary,
+  resolveBeneficiaryAgencyId,
 } from '../../services/airwallex/beneficiary.js';
 import { AirwallexApiError } from '../../services/airwallex/errors.js';
-import {
-  VERIFY_BENEFICIARY_QUEUE,
-  type VerifyBeneficiaryJobData,
-} from '../../jobs/verify-beneficiary.js';
+import { VERIFY_BENEFICIARY_QUEUE } from '../../jobs/verify-beneficiary.js';
 
 // ── Validation ──────────────────────────────────────────────────
 
-const bodySchema = z.object({
+const agencyBodySchema = z.object({
+  agencyId: z.string().uuid(),
+  payeeName: z.string().min(1),
+});
+
+/** The per-expert body the web build before BAL-688 sends; accepted for deploy skew. */
+const legacyBodySchema = z.object({
   expertProfileId: z.string().uuid(),
   expertName: z.string().min(1),
 });
+
+const bodySchema = z.union([agencyBodySchema, legacyBodySchema]);
+
+// ── Retry ───────────────────────────────────────────────────────
+
+/** Logs a failed registration: a 5xx is expected noise (warn), anything else is an error. */
+function logRegistrationFailure(request: FastifyRequest, error: unknown, agencyId: string): void {
+  if (error instanceof AirwallexApiError) {
+    request.log.warn({ status: error.status, agencyId }, 'Airwallex 5xx — enqueuing for retry');
+    return;
+  }
+  request.log.error(
+    {
+      agencyId,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    },
+    'Beneficiary registration failed — enqueuing for retry'
+  );
+}
+
+/** Enqueues the BullMQ retry with exponential backoff; a queue failure is logged, not thrown. */
+async function enqueueRetry(
+  request: FastifyRequest,
+  data: { agencyId: string; payeeName: string },
+  updatedAtMs: number
+): Promise<void> {
+  try {
+    const queue = getQueue(VERIFY_BENEFICIARY_QUEUE);
+    await queue.add('verify-beneficiary', data, {
+      jobId: buildJobId('verify-beneficiary', data.agencyId, String(updatedAtMs)),
+      attempts: 5,
+      backoff: {
+        type: 'exponential',
+        delay: 30_000, // 30s, 60s, 120s, 240s, 480s
+      },
+    });
+  } catch (error: unknown) {
+    request.log.error(
+      {
+        agencyId: data.agencyId,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      'Failed to enqueue verify-beneficiary job'
+    );
+  }
+}
 
 // ── Route ───────────────────────────────────────────────────────
 
@@ -37,11 +88,23 @@ export async function beneficiaryRoute(fastify: FastifyInstance): Promise<void> 
         });
       }
 
-      const { expertProfileId, expertName } = parsed.data;
+      const target = await resolveBeneficiaryAgencyId(parsed.data);
+      if (!target) {
+        return reply.status(404).send({ error: 'Payout details not found' });
+      }
+      const { agencyId, payeeName, legacyExpertProfileId } = target;
 
       // Fetch payout details from DB
-      const details = await payoutsRepository.findByExpertProfileId(expertProfileId);
+      const details = await payoutsRepository.findByAgencyId(agencyId);
       if (!details) {
+        return reply.status(404).send({ error: 'Payout details not found' });
+      }
+
+      // The legacy per-expert shape may only act on the details row that expert saved
+      if (
+        legacyExpertProfileId !== undefined &&
+        details.expertProfileId !== legacyExpertProfileId
+      ) {
         return reply.status(404).send({ error: 'Payout details not found' });
       }
 
@@ -53,15 +116,15 @@ export async function beneficiaryRoute(fastify: FastifyInstance): Promise<void> 
       try {
         const result = await registerBeneficiary(
           formValues,
-          expertName,
-          expertProfileId,
+          payeeName,
+          agencyId,
           updatedAtMs,
           entityType
         );
 
         if (result.success) {
           // Airwallex accepted — mark verified
-          await payoutsRepository.updateBeneficiaryStatus(expertProfileId, {
+          await payoutsRepository.updateBeneficiaryStatus(agencyId, {
             airwallexBeneficiaryId: result.beneficiaryId,
             beneficiaryStatus: 'verified',
             beneficiaryRegisteredAt: new Date(),
@@ -75,7 +138,7 @@ export async function beneficiaryRoute(fastify: FastifyInstance): Promise<void> 
         }
 
         // 4xx validation error — mark invalid
-        await payoutsRepository.updateBeneficiaryStatus(expertProfileId, {
+        await payoutsRepository.updateBeneficiaryStatus(agencyId, {
           beneficiaryStatus: 'invalid',
         });
 
@@ -84,52 +147,15 @@ export async function beneficiaryRoute(fastify: FastifyInstance): Promise<void> 
           beneficiaryStatus: 'invalid',
           airwallexFieldErrors: result.fieldErrors,
         });
-      } catch (err: unknown) {
+      } catch (error: unknown) {
         // 5xx or network error — enqueue for background retry
-        if (err instanceof AirwallexApiError) {
-          request.log.warn(
-            { status: err.status, expertProfileId },
-            'Airwallex 5xx — enqueuing for retry'
-          );
-        } else {
-          request.log.error(
-            {
-              expertProfileId,
-              error: err instanceof Error ? err.message : String(err),
-              stack: err instanceof Error ? err.stack : undefined,
-            },
-            'Beneficiary registration failed — enqueuing for retry'
-          );
-        }
+        logRegistrationFailure(request, error, agencyId);
 
-        await payoutsRepository.updateBeneficiaryStatus(expertProfileId, {
+        await payoutsRepository.updateBeneficiaryStatus(agencyId, {
           beneficiaryStatus: 'pending_verification',
         });
 
-        // Enqueue BullMQ job with exponential backoff
-        try {
-          const queue = getQueue(VERIFY_BENEFICIARY_QUEUE);
-          await queue.add(
-            'verify-beneficiary',
-            { expertProfileId, expertName } satisfies VerifyBeneficiaryJobData,
-            {
-              jobId: buildJobId('verify-beneficiary', expertProfileId, String(updatedAtMs)),
-              attempts: 5,
-              backoff: {
-                type: 'exponential',
-                delay: 30_000, // 30s, 60s, 120s, 240s, 480s
-              },
-            }
-          );
-        } catch (queueErr: unknown) {
-          request.log.error(
-            {
-              expertProfileId,
-              error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-            },
-            'Failed to enqueue verify-beneficiary job'
-          );
-        }
+        await enqueueRetry(request, { agencyId, payeeName }, updatedAtMs);
 
         return reply.status(202).send({
           success: false,

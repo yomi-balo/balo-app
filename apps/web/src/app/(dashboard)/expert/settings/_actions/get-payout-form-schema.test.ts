@@ -8,10 +8,22 @@ vi.mock('@/lib/logging', () => ({
 }));
 
 const mockFindApprovalById = vi.fn();
+const mockFindProfileById = vi.fn();
+const mockGetSummaryById = vi.fn();
 vi.mock('@balo/db', () => ({
   expertsRepository: {
     findApprovalById: (...args: unknown[]) => mockFindApprovalById(...args),
+    findProfileById: (...args: unknown[]) => mockFindProfileById(...args),
   },
+  agenciesRepository: {
+    getSummaryById: (...args: unknown[]) => mockGetSummaryById(...args),
+  },
+}));
+
+const mockHasCapability = vi.fn();
+vi.mock('@/lib/authz', () => ({
+  hasCapability: (...args: unknown[]) => mockHasCapability(...args),
+  CAPABILITIES: { MANAGE_BILLING: 'manage_billing' },
 }));
 
 let mockSessionObj: Record<string, unknown>;
@@ -51,6 +63,9 @@ describe('getPayoutFormSchemaAction', () => {
     vi.clearAllMocks();
     mockSessionObj = { user: EXPERT_USER, accessToken: 'tok' };
     mockFindApprovalById.mockResolvedValue(APPROVED_PROFILE_ROW);
+    mockFindProfileById.mockResolvedValue({ id: 'profile-1', agencyId: 'agency-1' });
+    mockGetSummaryById.mockResolvedValue({ id: 'agency-1', name: 'Lattice', memberCount: 3 });
+    mockHasCapability.mockResolvedValue(true);
     mockGetBaloApiJson.mockResolvedValue({ ok: true, data: { fields: [], hiddenDefaults: {} } });
   });
 
@@ -95,6 +110,33 @@ describe('getPayoutFormSchemaAction', () => {
       expect.stringContaining('impersonated'),
       expect.objectContaining({ userId: 'user-1', impersonatorUserId: 'admin-1' })
     );
+  });
+
+  it('refuses a member without manage_billing before the API hop', async () => {
+    mockHasCapability.mockResolvedValue(false);
+    expect(await getPayoutFormSchemaAction(INPUT)).toEqual({
+      ok: false,
+      code: 'not_payout_manager',
+      error: "Only your agency's owner and admins can change payout details.",
+    });
+    expect(mockHasCapability).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'user-1' }),
+      'manage_billing',
+      { agencyId: 'agency-1' }
+    );
+    expect(mockGetBaloApiJson).not.toHaveBeenCalled();
+  });
+
+  it('refuses a profile with no agency with the contact-support copy', async () => {
+    mockFindProfileById.mockResolvedValue({ id: 'profile-1', agencyId: null });
+    expect(await getPayoutFormSchemaAction(INPUT)).toEqual({
+      ok: false,
+      code: 'no_agency',
+      error:
+        "Your profile isn't linked to an agency yet, so payout details can't be added. Contact support and we'll sort it out.",
+    });
+    expect(mockHasCapability).not.toHaveBeenCalled();
+    expect(mockGetBaloApiJson).not.toHaveBeenCalled();
   });
 
   it('maps an unmarked 401 to session_expired', async () => {

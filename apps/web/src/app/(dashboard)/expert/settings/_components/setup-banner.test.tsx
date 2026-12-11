@@ -29,6 +29,7 @@ function statusWithOpen(...open: ItemKey[]): ChecklistStatus {
     username: 'dana',
     liveCelebrationSeen: false,
     liveStatus: null,
+    payoutsWaitingOn: null,
   };
 }
 
@@ -267,5 +268,54 @@ describe('SetupBanner — setup complete', () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('SetupBanner — payouts waiting on the agency', () => {
+  function waitingStatus(): ChecklistStatus {
+    return { ...statusWithOpen('payouts'), payoutsWaitingOn: 'Lattice' };
+  }
+
+  it('names the agency the payouts step is waiting on, with no call to action', () => {
+    render(<SetupBanner status={waitingStatus()} activeTab="rate" setupStep={null} />);
+
+    expect(bannerText()).toBe(
+      'Not visible to clients yet — waiting on Lattice to add payout details'
+    );
+    expect(screen.getByText('Lattice').tagName).toBe('STRONG');
+    expect(continueLink()).not.toBeInTheDocument();
+  });
+
+  it('uses a neutral tone, not the amber warning one', () => {
+    const { container } = render(
+      <SetupBanner status={waitingStatus()} activeTab="rate" setupStep={null} />
+    );
+
+    expect(container.firstElementChild).toHaveClass('bg-paused-surface');
+    expect(container.firstElementChild).not.toHaveClass('bg-warning/10');
+  });
+
+  it('words the chosen step the same way, keeping the way back to the dashboard', () => {
+    render(<SetupBanner status={waitingStatus()} activeTab="payouts" setupStep="payouts" />);
+
+    expect(bannerText()).toBe(
+      'Not visible to clients yet — waiting on Lattice to add payout details'
+    );
+    expect(screen.getByRole('link', { name: /dashboard/i })).toHaveAttribute('href', '/dashboard');
+    expect(continueLink()).not.toBeInTheDocument();
+  });
+
+  it('keeps the plain label for any other step, even when payouts is waiting', () => {
+    const status = { ...statusWithOpen('calendar', 'payouts'), payoutsWaitingOn: 'Lattice' };
+    render(<SetupBanner status={status} activeTab="rate" setupStep={null} />);
+
+    expect(screen.getByText('connect calendar').tagName).toBe('STRONG');
+    expect(bannerText()).not.toContain('waiting on');
+  });
+
+  it('keeps the plain payouts label when nobody is being waited on', () => {
+    render(<SetupBanner status={statusWithOpen('payouts')} activeTab="rate" setupStep={null} />);
+
+    expect(screen.getByText('set up payouts').tagName).toBe('STRONG');
   });
 });

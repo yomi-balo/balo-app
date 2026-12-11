@@ -50,6 +50,7 @@ import type {
   SessionTopupNudgePayload,
   PaymentChargedPayload,
   PayoutRecordedPayload,
+  AgencyPayoutDetailsNeededPayload,
   SessionMissedCallPayload,
   RecapReadyPayload,
   ReviewReminderPayload,
@@ -668,6 +669,9 @@ export type NotificationEvent =
   | 'party.member_invited'
   | 'party.invite_accepted'
   | 'agency.provisioned'
+  // BAL-688 — an approved expert's agency has no payout details yet. Published by the web admin
+  // approval action, so it HAS a `publishBodySchema` arm.
+  | 'agency.payout_details_needed'
   | 'company.provisioned'
   | 'onboarding.reminder'
   | 'credit.dormancy_reminder'
@@ -1076,6 +1080,7 @@ export interface EventPayloadMap {
   'party.member_invited': PartyMemberInvitedPayload;
   'party.invite_accepted': PartyInviteAcceptedPayload;
   'agency.provisioned': AgencyProvisionedPayload;
+  'agency.payout_details_needed': AgencyPayoutDetailsNeededPayload;
   'company.provisioned': CompanyProvisionedPayload;
   'onboarding.reminder': OnboardingReminderPayload;
   'credit.dormancy_reminder': CreditDormancyReminderPayload;

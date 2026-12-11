@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ProfileSettingsData } from '@balo/db';
+import type { PayoutsViewer } from '../_types/payouts-viewer';
 
 // Router (SettingsTabs replaces the URL on tab change).
 const { mockReplace } = vi.hoisted(() => ({ mockReplace: vi.fn() }));
@@ -16,7 +17,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: mockReplace }) 
 
 // Stub the heavy child tabs with identifiable testids.
 vi.mock('./rate-tab', () => ({ RateTab: () => <div data-testid="rate-tab" /> }));
-vi.mock('./payouts-tab', () => ({ PayoutsTab: () => <div data-testid="payouts-tab" /> }));
+vi.mock('./payouts-tab', () => ({
+  PayoutsTab: ({ viewer }: { viewer: { kind: string } }) => (
+    <div data-testid="payouts-tab" data-viewer={viewer.kind} />
+  ),
+}));
 vi.mock('./profile-tab', () => ({ ProfileTab: () => <div data-testid="profile-tab" /> }));
 vi.mock('./expertise-tab', () => ({ ExpertiseTab: () => <div data-testid="expertise-tab" /> }));
 vi.mock('./work-history-tab', () => ({
@@ -57,6 +62,7 @@ interface RenderOptions {
   setupStep?: string | null;
   showTeamTab?: boolean;
   agencyTeam?: AgencyTeamTabData | null;
+  payoutsViewer?: PayoutsViewer;
   profileData?: ProfileSettingsData | null;
   referenceData?: { languages: never[]; industries: never[] } | null;
   certCategories?: never[] | null;
@@ -69,6 +75,7 @@ function tabsElement(over: RenderOptions = {}): React.JSX.Element {
       setupStep={over.setupStep ?? null}
       initialRateCents={null}
       initialPayoutDetails={null}
+      payoutsViewer={over.payoutsViewer}
       profileData={over.profileData ?? null}
       referenceData={over.referenceData ?? null}
       certCategories={over.certCategories ?? null}
@@ -98,6 +105,21 @@ const iconClassesOf = (tab: HTMLElement): string[] =>
 
 beforeEach(() => {
   mockReplace.mockClear();
+});
+
+describe('SettingsTabs — payouts viewer', () => {
+  it('hands the Payouts tab the viewer the page resolved', () => {
+    renderTabs({
+      defaultTab: 'payouts',
+      payoutsViewer: { kind: 'manager', agencyName: 'Lattice', agencyRole: 'admin' },
+    });
+    expect(screen.getByTestId('payouts-tab')).toHaveAttribute('data-viewer', 'manager');
+  });
+
+  it('defaults to the solo viewer when none is given', () => {
+    renderTabs({ defaultTab: 'payouts' });
+    expect(screen.getByTestId('payouts-tab')).toHaveAttribute('data-viewer', 'solo');
+  });
 });
 
 describe('SettingsTabs — content routing', () => {
