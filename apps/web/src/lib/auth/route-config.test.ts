@@ -229,6 +229,30 @@ describe('isValidReturnTo', () => {
     expect(isValidReturnTo(String.raw`/\evil.com`)).toBe(false);
   });
 
+  it.each([
+    ['tab', '/\t/evil.com'],
+    ['newline', '/\n/evil.com'],
+    ['carriage return', '/\r/evil.com'],
+    ['space', '/ /evil.com'],
+    ['null byte', '/\u0000/evil.com'],
+    ['delete', '/\u007F/evil.com'],
+    ['non-breaking space', '/ /evil.com'],
+    ['trailing tab', '/dashboard\t'],
+  ])('rejects a path with a %s (URL parsing strips it into //host)', (_label, path) => {
+    expect(isValidReturnTo(path)).toBe(false);
+  });
+
+  it('keeps a percent-encoded tab same-origin', () => {
+    const path = '/%09/evil.com';
+    const resolved = new URL(path, 'https://app.example');
+    expect(resolved.origin).toBe('https://app.example');
+    expect(isValidReturnTo(path)).toBe(true);
+  });
+
+  it('accepts the invite accept route', () => {
+    expect(isValidReturnTo('/onboarding/invite/3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b')).toBe(true);
+  });
+
   it('rejects auth-related paths to prevent redirect loops', () => {
     expect(isValidReturnTo('/login')).toBe(false);
     expect(isValidReturnTo('/login?foo=bar')).toBe(false);

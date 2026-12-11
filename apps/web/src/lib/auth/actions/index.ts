@@ -14,5 +14,6 @@ export {
 } from './resolve-onboarding-company';
 export { nameWorkspaceAndCompleteAction } from './name-workspace-and-complete';
 export { joinMatchedCompanyAction } from './join-matched-company';
+export { joinInvitedCompanyAction } from './join-invited-company';
 export { requestJoinCompanyAction } from './request-join-company';
 export { switchWorkspaceAction } from './switch-workspace';

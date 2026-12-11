@@ -102,6 +102,8 @@ export interface PartyMemberForSettings {
     approverFirstName: string | null;
     approverLastName: string | null;
   } | null;
+  /** Set only for an `invite` member whose inviter (a live `users` row) resolved. */
+  invitedBy: { firstName: string | null; lastName: string | null } | null;
   /** Agency only (always null for a company): the member's expert profile standing, if any. */
   expert: {
     ratingAverage: string | null;
@@ -125,7 +127,10 @@ export type ChangeRoleResult =
   | { outcome: 'stale' }
   | { outcome: 'refused_owner' };
 
-type MemberBaseRow = Omit<PartyMemberForSettings, 'approval' | 'expert'>;
+type MemberBaseRow = Omit<PartyMemberForSettings, 'approval' | 'expert' | 'invitedBy'> & {
+  /** `invited_by_id` — resolved to `invitedBy` for `invite` rows, never returned as-is. */
+  invitedById: string | null;
+};
 
 /**
  * An approval materialises its membership in ONE transaction (`party-join-requests.ts`
@@ -386,6 +391,7 @@ async function selectLiveMemberRows(
         role: companyMembers.role,
         joinMethod: companyMembers.joinMethod,
         joinedAt: companyMembers.joinedAt,
+        invitedById: companyMembers.invitedById,
       })
       .from(companyMembers)
       .innerJoin(users, eq(users.id, companyMembers.userId))
@@ -408,6 +414,7 @@ async function selectLiveMemberRows(
       role: agencyMembers.role,
       joinMethod: agencyMembers.joinMethod,
       joinedAt: agencyMembers.joinedAt,
+      invitedById: agencyMembers.invitedById,
     })
     .from(agencyMembers)
     .innerJoin(users, eq(users.id, agencyMembers.userId))
@@ -481,6 +488,31 @@ function approvalForMember(
     approverFirstName: match.approverFirstName,
     approverLastName: match.approverLastName,
   };
+}
+
+type InviterName = NonNullable<PartyMemberForSettings['invitedBy']>;
+
+/** First and last name of each LIVE user in `userIds` — one read, names only. */
+async function selectInviterNames(userIds: string[]): Promise<Map<string, InviterName>> {
+  const byId = new Map<string, InviterName>();
+  if (userIds.length === 0) return byId;
+  const rows = await db
+    .select({ id: users.id, firstName: users.firstName, lastName: users.lastName })
+    .from(users)
+    .where(and(inArray(users.id, userIds), isNull(users.deletedAt)));
+  for (const row of rows) {
+    byId.set(row.id, { firstName: row.firstName, lastName: row.lastName });
+  }
+  return byId;
+}
+
+/** The inviter of an `invite` member, when it resolved; null for every other join method. */
+function invitedByFor(
+  member: MemberBaseRow,
+  inviters: ReadonlyMap<string, InviterName>
+): PartyMemberForSettings['invitedBy'] {
+  if (member.joinMethod !== 'invite' || member.invitedById === null) return null;
+  return inviters.get(member.invitedById) ?? null;
 }
 
 type ExpertFacts = NonNullable<PartyMemberForSettings['expert']>;
@@ -729,8 +761,9 @@ export const partyMembershipsRepository = {
 
   /**
    * BAL-684 — the Settings → Team list: every LIVE member (live `users` row too) with the
-   * facts the card shows. Three reads: members, the approvals that admitted `domain_match`
-   * members, and (agency only) their expert profiles. Order is unspecified — the caller sorts.
+   * facts the card shows. Four reads: members, the approvals that admitted `domain_match`
+   * members, the inviters of `invite` members (BAL-689), and (agency only) their expert
+   * profiles. Order is unspecified — the caller sorts.
    */
   listForSettings: async (
     partyType: PartyType,
@@ -741,17 +774,30 @@ export const partyMembershipsRepository = {
     const domainMatchIds = members
       .filter((m) => m.joinMethod === 'domain_match')
       .map((m) => m.userId);
-    const [approvals, expertFacts] = await Promise.all([
+    const inviterIds = [
+      ...new Set(
+        members.flatMap((m) =>
+          m.joinMethod === 'invite' && m.invitedById !== null ? [m.invitedById] : []
+        )
+      ),
+    ];
+    const [approvals, inviters, expertFacts] = await Promise.all([
       selectApprovals(partyType, partyId, domainMatchIds),
+      selectInviterNames(inviterIds),
       partyType === 'agency'
         ? selectExpertFactsByUser(partyId, userIds)
         : Promise.resolve(new Map<string, ExpertFacts>()),
     ]);
-    return members.map((member) => ({
-      ...member,
-      approval: approvalForMember(member, approvals),
-      expert: expertFacts.get(member.userId) ?? null,
-    }));
+    return members.map((member) => {
+      // `invitedById` is resolved to a name below and never leaves this repository.
+      const { invitedById: _invitedById, ...base } = member;
+      return {
+        ...base,
+        approval: approvalForMember(member, approvals),
+        invitedBy: invitedByFor(member, inviters),
+        expert: expertFacts.get(member.userId) ?? null,
+      };
+    });
   },
 
   /**

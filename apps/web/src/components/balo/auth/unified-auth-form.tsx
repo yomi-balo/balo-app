@@ -19,6 +19,8 @@ interface UnifiedAuthFormProps {
   defaultEmail?: string;
   /** Error message from query params (e.g., OAuth callback error) */
   initialError?: string | null;
+  /** Where an already-onboarded account goes after sign-in; omitted keeps the current page. */
+  returnTo?: string;
   /** Callback after successful auth (close modal, redirect) */
   onSuccess: () => void;
 }
@@ -27,6 +29,7 @@ export function UnifiedAuthForm({
   defaultStep = 'email',
   defaultEmail = '',
   initialError = null,
+  returnTo,
   onSuccess,
 }: Readonly<UnifiedAuthFormProps>): React.JSX.Element {
   const [step, setStep] = useState<AuthStep>(defaultStep);
@@ -49,6 +52,7 @@ export function UnifiedAuthForm({
           <EmailStep
             email={email}
             formError={formError}
+            returnTo={returnTo}
             onEmailChange={setEmail}
             onContinue={(submittedEmail: string) => {
               setEmail(submittedEmail);
@@ -61,6 +65,7 @@ export function UnifiedAuthForm({
           <PasswordStep
             email={email}
             formError={formError}
+            returnTo={returnTo}
             onSuccess={onSuccess}
             onForgotPassword={() => goToStep('forgot')}
             onCreateAccount={() => goToStep('signup')}
@@ -72,6 +77,7 @@ export function UnifiedAuthForm({
           <SignupStep
             email={email}
             formError={formError}
+            returnTo={returnTo}
             onEmailChange={setEmail}
             onVerificationRequired={(token: string) => {
               setPendingAuthToken(token);
@@ -82,7 +88,7 @@ export function UnifiedAuthForm({
             onError={setFormError}
           />
         )}
-        {step === 'verify' && pendingAuthToken ? (
+        {step === 'verify' && pendingAuthToken && (
           <VerifyStep
             email={email}
             pendingAuthToken={pendingAuthToken}
@@ -91,10 +97,12 @@ export function UnifiedAuthForm({
             onError={setFormError}
             onBack={() => goToStep('signup')}
           />
-        ) : step === 'verify' ? (
+        )}
+        {step === 'verify' && !pendingAuthToken && (
           <EmailStep
             email={email}
             formError="Something went wrong. Please try signing up again."
+            returnTo={returnTo}
             onEmailChange={setEmail}
             onContinue={(submittedEmail: string) => {
               setEmail(submittedEmail);
@@ -102,7 +110,7 @@ export function UnifiedAuthForm({
             }}
             onCreateAccount={() => goToStep('signup')}
           />
-        ) : null}
+        )}
         {step === 'forgot' && <ForgotStep email={email} onBack={() => goToStep('email')} />}
       </BlurFade>
     </AnimatePresence>

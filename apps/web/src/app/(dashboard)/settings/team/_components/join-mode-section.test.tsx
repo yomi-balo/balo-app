@@ -23,6 +23,7 @@ function renderSection(over: Partial<Parameters<typeof JoinModeSection>[0]> = {}
       initialMode={over.initialMode ?? 'auto'}
       lastChangedByName={over.lastChangedByName ?? null}
       lastChangedAt={over.lastChangedAt ?? null}
+      invitesOn={over.invitesOn ?? false}
     />
   );
 }
@@ -89,8 +90,26 @@ describe('JoinModeSection', () => {
         initialMode="auto"
         lastChangedByName="Jordan Ellis"
         lastChangedAt={new Date('2020-07-03T00:00:00Z')}
+        invitesOn={false}
       />
     );
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('describes Off as "switch back on" when invites are not available', () => {
+    renderSection({ invitesOn: false });
+    expect(
+      screen.getByText(
+        'No one joins by domain. The team stays as it is until you switch this back on.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('describes Off as invitation-only when invites are available', () => {
+    renderSection({ invitesOn: true });
+    expect(
+      screen.getByText('No one joins by domain. You add members yourself by invitation.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/switch this back on/)).not.toBeInTheDocument();
   });
 });

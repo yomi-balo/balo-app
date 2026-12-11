@@ -14,6 +14,7 @@ import { emailSchema, type EmailFormData } from '../schemas';
 interface EmailStepProps {
   email: string;
   formError: string | null;
+  returnTo?: string;
   onEmailChange: (email: string) => void;
   onContinue: (email: string) => void;
   onCreateAccount: () => void;
@@ -22,6 +23,7 @@ interface EmailStepProps {
 export function EmailStep({
   email,
   formError,
+  returnTo,
   onEmailChange,
   onContinue,
   onCreateAccount,
@@ -39,7 +41,7 @@ export function EmailStep({
   return (
     <div className="flex flex-col gap-6">
       <AuthHeader title="Welcome to Balo" subtitle="Sign in or create an account to continue" />
-      <SocialAuthButtons />
+      <SocialAuthButtons returnTo={returnTo} />
       <AuthDivider />
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">

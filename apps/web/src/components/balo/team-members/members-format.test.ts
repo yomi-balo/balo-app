@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { TeamMemberView } from '@/lib/team-members/types';
+import type { PartyInviteView, TeamMemberView } from '@/lib/team-members/types';
 import {
   FILTER_FROM,
   askLine,
@@ -7,6 +7,8 @@ import {
   joiningByDomainIsOn,
   cardDescription,
   filterMembers,
+  inviteHint,
+  inviteLines,
   joinLine,
   joinedLines,
   pickVisible,
@@ -114,6 +116,103 @@ describe('joinedLines', () => {
       { lead: 'Approved by Dana Reyes,', iso },
       { lead: 'Joined', iso },
     ]);
+  });
+});
+
+describe('invite lines', () => {
+  const sentAt = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
+  const invite = (id: string, invitedByName: string): PartyInviteView => ({
+    id,
+    email: `${id}@northwind.com`,
+    invitedByName,
+    sentAt,
+  });
+
+  it('words an invited member by who invited them', () => {
+    const [line] = joinedLines(
+      [member({ name: 'A', origin: { kind: 'invited', at: AT, byName: 'Dana Reyes' } })],
+      'Northwind'
+    );
+    expect(line).toEqual({ lead: 'Invited by Dana Reyes @ Northwind,', iso: AT.toISOString() });
+  });
+
+  it('dates a waiting invite by its latest send', () => {
+    const [line] = inviteLines([invite('casey', 'Riley Chen')], 'Northwind', new Set());
+    expect(line).toEqual({ lead: 'Invited by Riley Chen @ Northwind,', iso: sentAt.toISOString() });
+  });
+
+  it('attributes a name once across members and invites sharing a seen set', () => {
+    const seen = new Set<string>();
+    const [approved] = joinedLines(
+      [member({ name: 'A', origin: { kind: 'approved', at: AT, byName: 'Dana Reyes' } })],
+      'Northwind',
+      seen
+    );
+    const lines = inviteLines(
+      [invite('casey', 'Dana Reyes'), invite('lee', 'Riley Chen'), invite('sam', 'Riley Chen')],
+      'Northwind',
+      seen
+    );
+    expect(approved?.lead).toBe('Approved by Dana Reyes @ Northwind,');
+    expect(lines.map((l) => l.lead)).toEqual([
+      'Invited by Dana Reyes,',
+      'Invited by Riley Chen @ Northwind,',
+      'Invited by Riley Chen,',
+    ]);
+  });
+});
+
+describe('invite copy', () => {
+  const text = (segments: ReturnType<typeof joinLine>): string =>
+    segments.map((s) => s.text).join('');
+
+  it('says joining is by invitation only when Off and invites are on', () => {
+    expect(text(joinLine('company', 'off', 'northwind.com', true))).toBe(
+      'Joining by domain is off. People join by invitation only.'
+    );
+    expect(text(joinLine('company', 'off', 'northwind.com', false))).toMatch(/switch it back on/);
+  });
+
+  it('leaves the on-mode join lines unchanged when invites are on', () => {
+    expect(text(joinLine('company', 'auto', 'northwind.com', true))).toBe(
+      text(joinLine('company', 'auto', 'northwind.com'))
+    );
+  });
+
+  it('invites by email or link when joining by domain is on', () => {
+    expect(bringTeamBody('company', 'northwind.com', 'request', true)).toBe(
+      'Invite colleagues by their @northwind.com email, or share the sign-up link. Either way they land here with you.'
+    );
+    expect(bringTeamBody('agency', 'lattice.co', null, true)).toBe(
+      'Invite experts by their @lattice.co email, or share the sign-up link. Either way they land here with you.'
+    );
+  });
+
+  it('drops the sign-up link from the invitation when joining is Off', () => {
+    const body = bringTeamBody('company', 'northwind.com', 'off', true);
+    expect(body).toBe(
+      'Invite colleagues by their @northwind.com email and they land here with you.'
+    );
+    expect(body).not.toMatch(/sign-up link/);
+  });
+
+  it('falls back to the support copy with invites on but no domain', () => {
+    expect(bringTeamBody('company', null, 'auto', true)).toMatch(/through Balo support/);
+  });
+
+  it('words the composer hint per party and join mode', () => {
+    expect(inviteHint('agency', 'Lattice', null)).toBe(
+      'They get an email with a link to sign up and apply as an expert with Lattice.'
+    );
+    expect(inviteHint('company', 'Northwind', 'request')).toBe(
+      'They get an email with a link to join Northwind, and skip the approval wait.'
+    );
+    expect(inviteHint('company', 'Northwind', 'auto')).toBe(
+      'They get an email with a link to join Northwind.'
+    );
+    expect(inviteHint('company', 'Northwind', 'off')).toBe(
+      'They get an email with a link to join Northwind.'
+    );
   });
 });
 

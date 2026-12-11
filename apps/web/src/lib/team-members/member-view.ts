@@ -23,6 +23,12 @@ function originOf(row: PartyMemberForSettings): MemberOrigin {
   if (row.approval && approverName.length > 0) {
     return { kind: 'approved', at: row.approval.approvedAt, byName: approverName };
   }
+  const inviterName = row.invitedBy
+    ? fullName(row.invitedBy.firstName, row.invitedBy.lastName)
+    : '';
+  if (row.joinMethod === 'invite' && inviterName.length > 0) {
+    return { kind: 'invited', at: row.joinedAt, byName: inviterName };
+  }
   if (FOUNDING_JOIN_METHODS.has(row.joinMethod) && roleIsOwner(row.role)) {
     return { kind: 'founded', at: row.joinedAt };
   }

@@ -1047,6 +1047,7 @@ describe('sanitizeSubjectTitle', () => {
       'project-track-declined',
       'project-track-passed-admin',
       'project-track-passed-client',
+      'party-member-invited',
     ];
     for (const name of templateNames) {
       const { subject } = getEmailTemplate(name, {
@@ -1060,6 +1061,8 @@ describe('sanitizeSubjectTitle', () => {
         company: { name: 'Acme Inc' },
         reason: 'unfilled',
         stage: 'proposal_submitted',
+        partyName: hostile,
+        inviterName: hostile,
       });
       expect(subject).not.toMatch(/[\r\n]/);
     }

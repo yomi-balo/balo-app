@@ -684,6 +684,32 @@ const partyMemberRoleChangedPayload = z.strictObject({
   ownerUserId: z.uuid().optional(),
 });
 
+// BAL-689 own-domain invite sent or resent. `correlationId` = the audit_events row id of that
+// send. `recipientEmail` is the external-address recipient; `userId` is present only when the
+// address already has a live account (in-app `self` + data.user hydration).
+const partyMemberInvitedPayload = z.strictObject({
+  correlationId: z.uuid(),
+  inviteId: z.uuid(),
+  partyType: z.enum(['company', 'agency']),
+  partyId: z.uuid(),
+  partyName: z.string().min(1).max(200),
+  recipientEmail: z.email().max(254),
+  inviterName: z.string().min(1).max(200),
+  expiresAt: z.iso.datetime(),
+  userId: z.uuid().optional(),
+});
+
+// BAL-689 invite accepted: company admins are told who joined. `userId` is the joiner,
+// `correlationId` the audit_events row id written in the accept transaction.
+const partyInviteAcceptedPayload = z.strictObject({
+  correlationId: z.uuid(),
+  partyType: z.literal('company'),
+  partyId: z.uuid(),
+  partyName: z.string().min(1).max(200),
+  userId: z.uuid(),
+  inviterName: z.string().min(1).max(200),
+});
+
 // BAL-348 agency provisioned (corporate expert → new agency owner). `correlationId`
 // = agencyId (stable → jobId dedup); `ownerUserId` is the new owner (subject +
 // recipient). All three are uuids. Mirrors apps/web/src/lib/notifications/types.ts.
@@ -1232,6 +1258,14 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('party.member_role_changed'),
     payload: partyMemberRoleChangedPayload,
+  }),
+  z.object({
+    event: z.literal('party.member_invited'),
+    payload: partyMemberInvitedPayload,
+  }),
+  z.object({
+    event: z.literal('party.invite_accepted'),
+    payload: partyInviteAcceptedPayload,
   }),
   z.object({
     event: z.literal('agency.provisioned'),

@@ -979,6 +979,63 @@ describe('resolveContext', () => {
     });
   });
 
+  describe('BAL-689 invite events hydration', () => {
+    it('party.invite_accepted hydrates partyAdminUserIds and the joiner as data.user', async () => {
+      const joiner = { id: 'joiner-1', firstName: 'Avery', lastName: 'Lin' };
+      mockFindById.mockResolvedValue(joiner);
+      mockListAdminUserIds.mockResolvedValue(['admin-1', 'admin-2']);
+
+      const context = await resolveContext('party.invite_accepted', {
+        correlationId: 'audit-1',
+        partyType: 'company',
+        partyId: 'party-1',
+        partyName: 'Northwind Industrial',
+        userId: 'joiner-1',
+        inviterName: 'Dana Okoro',
+      });
+
+      expect(mockListAdminUserIds).toHaveBeenCalledWith('company', 'party-1');
+      expect(context.data.partyAdminUserIds).toEqual(['admin-1', 'admin-2']);
+      expect(context.data.user).toEqual(joiner);
+    });
+
+    it('party.member_invited does not fan out to party admins', async () => {
+      mockFindById.mockResolvedValue({ id: 'invitee-1', firstName: 'Avery' });
+
+      const context = await resolveContext('party.member_invited', {
+        correlationId: 'audit-2',
+        inviteId: 'invite-1',
+        partyType: 'company',
+        partyId: 'party-1',
+        partyName: 'Northwind Industrial',
+        recipientEmail: 'avery@northwind.com',
+        inviterName: 'Dana Okoro',
+        expiresAt: '2030-01-01T00:00:00.000Z',
+        userId: 'invitee-1',
+      });
+
+      expect(mockListAdminUserIds).not.toHaveBeenCalled();
+      expect(context.data.partyAdminUserIds).toBeUndefined();
+      expect(context.data.user).toEqual({ id: 'invitee-1', firstName: 'Avery' });
+    });
+
+    it('party.member_invited hydrates no user when the address has no account', async () => {
+      const context = await resolveContext('party.member_invited', {
+        correlationId: 'audit-3',
+        inviteId: 'invite-2',
+        partyType: 'agency',
+        partyId: 'party-9',
+        partyName: 'CloudPeak',
+        recipientEmail: 'sam@cloudpeak.io',
+        inviterName: 'Dana Okoro',
+        expiresAt: '2030-01-01T00:00:00.000Z',
+      });
+
+      expect(mockFindById).not.toHaveBeenCalled();
+      expect(context.data.user).toBeUndefined();
+    });
+  });
+
   describe('party.member_role_changed hydration (BAL-684)', () => {
     const payload = {
       correlationId: 'audit-1',

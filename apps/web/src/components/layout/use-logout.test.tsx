@@ -15,7 +15,7 @@ const RECENT_LOOKUPS_KEY = 'balo:admin-lookup-recent';
 
 const mockLogoutAction = vi.fn();
 vi.mock('@/lib/auth/actions/logout', () => ({
-  logoutAction: () => mockLogoutAction(),
+  logoutAction: (...args: unknown[]) => mockLogoutAction(...args),
 }));
 
 beforeEach(() => {
@@ -167,6 +167,24 @@ describe('useLogout', () => {
 
     expect(track).toHaveBeenCalledWith(AUTH_EVENTS.LOGOUT_COMPLETED, {});
     expect(mockLogoutAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('BAL-689 — forwards a returnTo to logoutAction', () => {
+    const { result } = renderHook(() => useLogout());
+
+    result.current({ returnTo: '/onboarding/invite/abc' });
+
+    expect(mockLogoutAction).toHaveBeenCalledWith('/onboarding/invite/abc');
+  });
+
+  it('BAL-689 — with no options, passes no returnTo (a click event as the argument carries none)', () => {
+    const { result } = renderHook(() => useLogout());
+
+    result.current();
+    expect(mockLogoutAction).toHaveBeenLastCalledWith(undefined);
+
+    (result.current as (event: unknown) => void)({ type: 'click' });
+    expect(mockLogoutAction).toHaveBeenLastCalledWith(undefined);
   });
 
   it('defers analytics.reset by 500ms', () => {

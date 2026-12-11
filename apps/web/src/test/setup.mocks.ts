@@ -70,6 +70,9 @@ vi.mock('@/lib/analytics', async () => {
     // BAL-684 — the Members card's CLIENT event. ⚠ `PARTY_MEMBERS_SERVER_EVENTS` must NEVER join
     // this list — it is server-only.
     PARTY_MEMBERS_EVENTS: events.PARTY_MEMBERS_EVENTS,
+    // BAL-689 — the invite composer's CLIENT event. ⚠ `PARTY_INVITE_SERVER_EVENTS` must NEVER join
+    // this list — it is server-only.
+    PARTY_INVITE_EVENTS: events.PARTY_INVITE_EVENTS,
     EXPERT_AGENCY_EVENTS: events.EXPERT_AGENCY_EVENTS,
     ONBOARDING_REMINDER_EVENTS: events.ONBOARDING_REMINDER_EVENTS,
     CREDIT_EVENTS: events.CREDIT_EVENTS,

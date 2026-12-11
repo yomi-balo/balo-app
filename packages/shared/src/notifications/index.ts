@@ -2028,5 +2028,41 @@ export interface PartyMemberRoleChangedPayload {
   ownerUserId?: string;
 }
 
+/**
+ * BAL-689 — a party owner/admin invited an address on one of the party's own domains. Fires on
+ * every send and every resend. The email goes to `recipientEmail` (an `email_address` recipient —
+ * a deliberate PII-in-payload, as `expert.referral_invited`); the in-app copy goes to `userId`
+ * (`self`) and only when the address already has a live account.
+ *
+ * `correlationId` is the `audit_events` row id of THIS send or resend (a uuid, COLON-FREE), so each
+ * send is its own job. `partyName` and `inviterName` are snapshotted so the copy is stable if either
+ * is renamed; `inviterName` is the bare "First Last", or 'A teammate' when no name resolves.
+ */
+export interface PartyMemberInvitedPayload {
+  correlationId: string;
+  inviteId: string;
+  partyType: 'company' | 'agency';
+  partyId: string;
+  partyName: string;
+  recipientEmail: string;
+  inviterName: string;
+  expiresAt: string;
+  userId?: string;
+}
+
+/**
+ * BAL-689 — someone joined a company by accepting an invite. Recipient is the company's owners and
+ * admins at fire time (`party_admins`). `correlationId` is the `audit_events` id of the
+ * `party_membership.invite_joined` row. `userId` is the joiner (it hydrates `data.user`).
+ */
+export interface PartyInviteAcceptedPayload {
+  correlationId: string;
+  partyType: 'company';
+  partyId: string;
+  partyName: string;
+  userId: string;
+  inviterName: string;
+}
+
 export * from './reminder-sequences';
 export * from './reminder-waits';

@@ -18,14 +18,14 @@ export function AuthModal({
   defaultStep = 'email',
   initialError = null,
 }: Readonly<AuthModalProps>): React.JSX.Element {
-  const { isOpen, close, handleAuthSuccess } = useAuthModal();
+  const { isOpen, close, handleAuthSuccess, returnTo } = useAuthModal();
   const isMobile = useIsMobile(768);
 
   useEffect(() => {
     if (isOpen) {
       track(AUTH_EVENTS.MODAL_OPENED, {
         view: defaultStep,
-        page: typeof window !== 'undefined' ? window.location.pathname : '',
+        page: globalThis.window === undefined ? '' : globalThis.location.pathname,
       });
     }
   }, [isOpen, defaultStep]);
@@ -34,6 +34,7 @@ export function AuthModal({
     <UnifiedAuthForm
       defaultStep={defaultStep}
       initialError={initialError}
+      returnTo={returnTo ?? undefined}
       onSuccess={handleAuthSuccess}
     />
   );

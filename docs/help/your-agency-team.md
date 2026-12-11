@@ -6,7 +6,7 @@ category:
   expert: getting-started
 order: 6
 published: false
-updated: 2026-12-09
+updated: 2026-12-11
 related: []
 ---
 
@@ -44,3 +44,22 @@ the owner, so an admin can't remove another admin.
 
 Each agency has one owner, and the owner's role can't be changed from the Team page. To hand
 ownership to someone else, contact Balo support.
+
+## Inviting someone
+
+Owners and admins can invite an expert by email.
+
+1. Go to **Expert Settings → Team** and choose **Invite**. If you're the only person on the team,
+   the field is already open.
+2. Type their work email. You can invite addresses on your agency's own domains, up to 20 at a
+   time; separate several with commas.
+3. Choose **Send invite**.
+
+Each person gets an email with a link to sign up. If they already use Balo, they also get a notice
+in the app. An invite stays open for 30 days. They apply as an expert with that address, and Balo
+reviews the application before they join the team.
+
+Until they apply, the invite waits in the Members list. **Resend** sends it again and restarts the
+30 days. **Cancel invite** removes it from the list. Anyone on your agency's domain can still join
+through the expert application. If an address is on another domain, the page tells you which one and
+how to ask Balo support to add it.

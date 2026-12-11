@@ -11,12 +11,16 @@ import { partyDomainsRepository, partyMembershipsRepository, companiesRepository
 import { getSession } from '@/lib/auth/session';
 import { accountRefusalFor } from '@/lib/auth/account-liveness';
 import { isActionableDomainMatch } from '@/lib/domain-join/match-stand-down';
+import { resolveInvitedCompanyForSession } from '@/lib/party-invites/invited-company';
+import type { InvitedCompanyView } from '@/lib/party-invites/types';
 import { log } from '@/lib/logging';
 
 /**
  * The effective workspace identity the onboarding company step needs:
  *  - `new`     → CREATE branch, prefill the field with `suggestion` (may be '')
  *  - `blocked` → CREATE branch, empty prefill (freemail/disposable domain)
+ *  - `invited` → INVITE branch (BAL-689): a waiting own-domain invite for the verified address;
+ *                it wins over `matched`, because an invite is an explicit ask
  *  - `matched` → JOIN branch (reachable: a same-domain company that was promoted
  *                to a shared organization at the onboarding Intent step (BAL-369)
  *                produces an actionable match here)
@@ -24,6 +28,7 @@ import { log } from '@/lib/logging';
 export type ResolveOnboardingCompanyResult =
   | { status: 'new'; suggestion: string }
   | { status: 'blocked'; suggestion: '' }
+  | { status: 'invited'; invite: InvitedCompanyView; suggestion: string }
   | {
       status: 'matched';
       company: { name: string; memberCount: number; joinMode: 'auto' | 'request' };
@@ -99,35 +104,11 @@ export async function resolveOnboardingCompanyAction(): Promise<ResolveOnboardin
     return { status: 'new', suggestion: '' };
 
   try {
-    const domain = extractEmailDomain(email);
-    if (domain === null) return { status: 'new', suggestion: '' };
-    if (isBlockedDomain(domain)) return { status: 'blocked', suggestion: '' };
-
-    // Owner lookup (single live owner platform-wide). Company-type GATE via the
-    // returned row — an agency-owned domain is never a company join target.
-    const owner = await partyDomainsRepository.findActiveByDomain(domain);
-    if (owner === undefined || owner.partyType !== 'company') {
-      return { status: 'new', suggestion: suggestCompanyNameFromEmail(email) };
+    const invited = await resolveInvitedCompanyForSession(userId, email);
+    if (invited !== null) {
+      return { status: 'invited', invite: invited, suggestion: suggestCompanyNameFromEmail(email) };
     }
-
-    const settings = await partyMembershipsRepository.getPartyJoinSettings(
-      owner.partyType,
-      owner.partyId
-    );
-    if (settings === undefined) {
-      return { status: 'new', suggestion: suggestCompanyNameFromEmail(email) };
-    }
-
-    // Only an ACTIONABLE match (non-personal, non-directory, mode on) becomes a
-    // JOIN — a personal workspace stands down to 'new'. This is reachable: once
-    // the owning company is promoted to a shared organization (BAL-369, at the
-    // onboarding Intent step) its `isPersonal` flips false and a same-domain
-    // second signup resolves 'matched' here — the same predicate the detect
-    // engine reads.
-    if (isActionableDomainMatch(owner.partyType, settings)) {
-      return await resolveMatchedCompany(email, owner.partyId, settings.domainJoinMode);
-    }
-    return { status: 'new', suggestion: suggestCompanyNameFromEmail(email) };
+    return await resolveDomainCompany(email);
   } catch (error) {
     log.warn('Onboarding company resolve failed (failing open to create)', {
       error: error instanceof Error ? error.message : String(error),
@@ -136,4 +117,45 @@ export async function resolveOnboardingCompanyAction(): Promise<ResolveOnboardin
     // Fail open: behave as an unmatched corporate domain so onboarding is never blocked.
     return { status: 'new', suggestion: suggestCompanyNameFromEmail(email) };
   }
+}
+
+/**
+ * The domain arm of the resolve: the company that owns the user's email domain, as a `matched`
+ * join target when its settings allow one, else `new` or `blocked`.
+ *
+ * ⚠ EXTRACTED ONLY TO SHED COGNITIVE COMPLEXITY (BAL-689 added the invited arm to the action). The
+ * body moved unchanged (bar one optional chain), and it is called from inside the action's `try`,
+ * so a throw still fails open to `new`. It sits BELOW the action for the docblock-ordering reason
+ * above.
+ */
+async function resolveDomainCompany(email: string): Promise<ResolveOnboardingCompanyResult> {
+  const domain = extractEmailDomain(email);
+  if (domain === null) return { status: 'new', suggestion: '' };
+  if (isBlockedDomain(domain)) return { status: 'blocked', suggestion: '' };
+
+  // Owner lookup (single live owner platform-wide). Company-type GATE via the
+  // returned row — an agency-owned domain is never a company join target.
+  const owner = await partyDomainsRepository.findActiveByDomain(domain);
+  if (owner?.partyType !== 'company') {
+    return { status: 'new', suggestion: suggestCompanyNameFromEmail(email) };
+  }
+
+  const settings = await partyMembershipsRepository.getPartyJoinSettings(
+    owner.partyType,
+    owner.partyId
+  );
+  if (settings === undefined) {
+    return { status: 'new', suggestion: suggestCompanyNameFromEmail(email) };
+  }
+
+  // Only an ACTIONABLE match (non-personal, non-directory, mode on) becomes a
+  // JOIN — a personal workspace stands down to 'new'. This is reachable: once
+  // the owning company is promoted to a shared organization (BAL-369, at the
+  // onboarding Intent step) its `isPersonal` flips false and a same-domain
+  // second signup resolves 'matched' here — the same predicate the detect
+  // engine reads.
+  if (isActionableDomainMatch(owner.partyType, settings)) {
+    return await resolveMatchedCompany(email, owner.partyId, settings.domainJoinMode);
+  }
+  return { status: 'new', suggestion: suggestCompanyNameFromEmail(email) };
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { publishBodySchema } from './schema.js';
 import { EXPERT_CHECKLIST_ITEM_KEYS } from '@balo/shared/experts';
+import { isInviteEmailAddress } from '@balo/shared/parties';
 
 describe('publishBodySchema — BAL-684 party member role change', () => {
   const payload = {
@@ -26,6 +27,74 @@ describe('publishBodySchema — BAL-684 party member role change', () => {
     expect(parse({ ...payload, ownerUserId: 'owner' })).toBe(false);
     expect(parse({ ...payload, role: 'admin' })).toBe(false);
     expect(parse({ ...payload, actorUserId: undefined })).toBe(false);
+  });
+});
+
+describe('publishBodySchema — BAL-689 party invites', () => {
+  const invited = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440000',
+    inviteId: '550e8400-e29b-41d4-a716-446655440005',
+    partyType: 'company',
+    partyId: '550e8400-e29b-41d4-a716-446655440001',
+    partyName: 'Northwind Industrial',
+    recipientEmail: 'avery@northwind.com',
+    inviterName: 'Dana Okoro',
+    expiresAt: '2030-01-01T00:00:00.000Z',
+  };
+  const accepted = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440000',
+    partyType: 'company',
+    partyId: '550e8400-e29b-41d4-a716-446655440001',
+    partyName: 'Northwind Industrial',
+    userId: '550e8400-e29b-41d4-a716-446655440002',
+    inviterName: 'Dana Okoro',
+  };
+  const parseInvited = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'party.member_invited', payload: p }).success;
+  const parseAccepted = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'party.invite_accepted', payload: p }).success;
+
+  it.each([
+    'john..smith@acme.com',
+    'john.@acme.com',
+    '.john@acme.com',
+    'jo!e@acme.com',
+    'a@b.co',
+    'first.last+tag@sub.acme.com',
+    "o'brien@acme.com",
+    'a@b',
+    'plainaddress',
+    `${'a'.repeat(250)}@acme.com`,
+  ])('member_invited recipientEmail agrees with the web invite check for %s', (email) => {
+    expect(parseInvited({ ...invited, recipientEmail: email })).toBe(isInviteEmailAddress(email));
+  });
+
+  it('member_invited accepts both party types, with or without userId', () => {
+    expect(parseInvited(invited)).toBe(true);
+    expect(parseInvited({ ...invited, partyType: 'agency' })).toBe(true);
+    expect(parseInvited({ ...invited, userId: '550e8400-e29b-41d4-a716-446655440002' })).toBe(true);
+  });
+
+  it('member_invited rejects an extra key, a non-uuid, a bad email and a bad expiry', () => {
+    expect(parseInvited({ ...invited, role: 'admin' })).toBe(false);
+    expect(parseInvited({ ...invited, inviteId: 'invite-1' })).toBe(false);
+    expect(parseInvited({ ...invited, correlationId: 'audit' })).toBe(false);
+    expect(parseInvited({ ...invited, userId: 'user' })).toBe(false);
+    expect(parseInvited({ ...invited, recipientEmail: 'not-an-email' })).toBe(false);
+    expect(parseInvited({ ...invited, expiresAt: 'next week' })).toBe(false);
+    expect(parseInvited({ ...invited, partyName: '' })).toBe(false);
+    expect(parseInvited({ ...invited, inviterName: undefined })).toBe(false);
+  });
+
+  it('invite_accepted accepts a company payload', () => {
+    expect(parseAccepted(accepted)).toBe(true);
+  });
+
+  it('invite_accepted rejects an agency, an extra key, a non-uuid and a missing joiner', () => {
+    expect(parseAccepted({ ...accepted, partyType: 'agency' })).toBe(false);
+    expect(parseAccepted({ ...accepted, recipientEmail: 'avery@northwind.com' })).toBe(false);
+    expect(parseAccepted({ ...accepted, userId: 'joiner' })).toBe(false);
+    expect(parseAccepted({ ...accepted, userId: undefined })).toBe(false);
   });
 });
 

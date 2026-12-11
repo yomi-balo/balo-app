@@ -18,6 +18,8 @@ import { signInSchema, type SignInFormData } from '../schemas';
 interface PasswordStepProps {
   email: string;
   formError: string | null;
+  /** An already-onboarded account is sent here after sign-in. Validated by the caller. */
+  returnTo?: string;
   onSuccess: () => void;
   onForgotPassword: () => void;
   onCreateAccount: () => void;
@@ -28,6 +30,7 @@ interface PasswordStepProps {
 export function PasswordStep({
   email,
   formError,
+  returnTo,
   onSuccess,
   onForgotPassword,
   onCreateAccount,
@@ -78,6 +81,8 @@ export function PasswordStep({
         });
         if (result.data?.needsOnboarding) {
           router.push('/onboarding');
+        } else if (returnTo) {
+          router.push(returnTo);
         }
         onSuccess();
       } else {

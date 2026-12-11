@@ -1,14 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import type { ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, Users } from 'lucide-react';
+import { Search, UserPlus, Users } from 'lucide-react';
 import { CAPABILITIES } from '@balo/shared/authz';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { track, PARTY_MEMBERS_EVENTS } from '@/lib/analytics';
-import type { TeamMemberView, TeamMembersDto } from '@/lib/team-members/types';
+import type {
+  PartyInviteView,
+  TeamInvitesDto,
+  TeamMemberView,
+  TeamMembersDto,
+} from '@/lib/team-members/types';
 import {
   SectionCard,
   SectionEmpty,
@@ -16,12 +21,16 @@ import {
   SectionSkeleton,
 } from '../section/section-states';
 import { CopySignupLink } from './copy-signup-link';
+import { InviteComposer } from './invite-composer';
+import { InviteRow } from './invite-row';
 import { MemberRow } from './member-row';
 import {
+  type JoinedLine,
   CARD_TITLE,
   askLine,
   bringTeamBody,
   cardDescription,
+  inviteLines,
   joinLine,
   joinedLines,
   joiningByDomainIsOn,
@@ -30,6 +39,7 @@ import {
 } from './members-format';
 import { memberRowPolicy } from './row-policy';
 import { useMemberRoles } from './use-member-roles';
+import { usePartyInvites } from './use-party-invites';
 
 interface MembersSectionProps {
   dto: TeamMembersDto;
@@ -65,10 +75,90 @@ function HeaderMeta({
   );
 }
 
+/** The members, the team's invite settings and the people already invited, as the composer reads them. */
+interface ComposerContext {
+  dto: ReadyDto;
+  invites: TeamInvitesDto;
+  waiting: readonly PartyInviteView[] | null;
+}
+
+interface MembersComposerProps extends ComposerContext {
+  bare?: boolean;
+  autoFocus?: boolean;
+  onCancel?: () => void;
+  onSent: () => void;
+}
+
+function MembersComposer({
+  dto,
+  invites,
+  waiting,
+  bare,
+  autoFocus,
+  onCancel,
+  onSent,
+}: Readonly<MembersComposerProps>): React.JSX.Element {
+  const people = useMemo(
+    () => dto.members.map(({ email, name }) => ({ email, name })),
+    [dto.members]
+  );
+  const waitingEmails = useMemo(() => (waiting ?? []).map((invite) => invite.email), [waiting]);
+  return (
+    <InviteComposer
+      party={dto.party}
+      partyName={dto.partyName}
+      partyId={dto.partyId}
+      joinMode={dto.joinMode}
+      domains={invites.domains}
+      members={people}
+      waitingEmails={waitingEmails}
+      bare={bare}
+      autoFocus={autoFocus}
+      onCancel={onCancel}
+      onSent={onSent}
+    />
+  );
+}
+
+function HeaderRight({
+  count,
+  pill,
+  onInvite,
+  inviteRef,
+}: Readonly<{
+  count: number;
+  pill: string | undefined;
+  onInvite: (() => void) | undefined;
+  inviteRef: React.Ref<HTMLButtonElement>;
+}>): React.JSX.Element {
+  return (
+    <div className="flex flex-none items-center gap-3">
+      <HeaderMeta count={count} pill={pill} />
+      {onInvite && (
+        <Button
+          ref={inviteRef}
+          type="button"
+          size="sm"
+          onClick={onInvite}
+          className="min-h-11 sm:min-h-8"
+        >
+          <UserPlus aria-hidden="true" />
+          Invite
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function MembersFooter({
   dto,
   sorted,
-}: Readonly<{ dto: ReadyDto; sorted: readonly TeamMemberView[] }>): React.JSX.Element {
+  invitesOn,
+}: Readonly<{
+  dto: ReadyDto;
+  sorted: readonly TeamMemberView[];
+  invitesOn: boolean;
+}>): React.JSX.Element {
   if (!canManage(dto)) {
     return (
       <div className="border-border text-muted-foreground mt-4 border-t pt-4 text-[13px] leading-relaxed">
@@ -80,7 +170,7 @@ function MembersFooter({
   return (
     <div className="border-border mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
       <p className="text-muted-foreground max-w-prose text-[13px] leading-relaxed">
-        {joinLine(dto.party, dto.joinMode, dto.primaryDomain).map((segment) =>
+        {joinLine(dto.party, dto.joinMode, dto.primaryDomain, invitesOn).map((segment) =>
           segment.strong ? (
             <strong key={segment.text} className="text-foreground">
               {segment.text}
@@ -95,17 +185,54 @@ function MembersFooter({
   );
 }
 
-function SoloInvitation({ dto }: Readonly<{ dto: ReadyDto }>): React.JSX.Element {
+/**
+ * The "just you" area under the list. One member is never an empty state: it is an invitation, so a
+ * manager who may invite gets the field already open and the sign-up link stays only while joining
+ * by domain is on. Once an invite is waiting the heading and link give way and the field stays
+ * under the list until someone joins. The field sits in the same position either way, so it keeps
+ * its focus when the first invite goes out.
+ */
+function SoloArea({
+  dto,
+  invites,
+  waiting,
+}: Readonly<{
+  dto: ReadyDto;
+  invites: TeamInvitesDto | null;
+  waiting: readonly PartyInviteView[] | null;
+}>): React.JSX.Element {
+  const noop = useCallback(() => undefined, []);
+  const invitesOn = invites !== null;
+  const hasWaiting = invitesOn && (waiting?.length ?? 0) > 0;
+  const domain = dto.primaryDomain ?? invites?.domains[0] ?? null;
+  const showLink =
+    !hasWaiting && dto.primaryDomain !== null && joiningByDomainIsOn(dto.party, dto.joinMode);
   return (
-    <SectionEmpty
-      icon={Users}
-      title="Bring your team in"
-      body={bringTeamBody(dto.party, dto.primaryDomain, dto.joinMode)}
-    >
-      {dto.primaryDomain !== null && joiningByDomainIsOn(dto.party, dto.joinMode) && (
-        <CopySignupLink variant="outline" />
+    <>
+      {!hasWaiting && (
+        <SectionEmpty
+          icon={Users}
+          title="Bring your team in"
+          body={bringTeamBody(dto.party, domain, dto.joinMode, invitesOn)}
+        />
       )}
-    </SectionEmpty>
+      {invites !== null && (
+        <div className={hasWaiting ? 'mt-2.5' : 'px-4 pt-2'}>
+          <MembersComposer
+            dto={dto}
+            invites={invites}
+            waiting={waiting}
+            bare={!hasWaiting}
+            onSent={noop}
+          />
+        </div>
+      )}
+      {showLink && (
+        <div className={invitesOn ? 'mt-3 flex justify-center px-4' : 'px-4 pt-2 text-center'}>
+          <CopySignupLink variant={invitesOn ? 'ghost' : 'outline'} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -135,15 +262,63 @@ function MemberFilter({
   );
 }
 
+/** What the list needs to draw the waiting invites; `enabled` is false for a viewer who cannot invite. */
+interface InviteControls {
+  enabled: boolean;
+  /** Null when the read failed (or the viewer has no invite controls). */
+  waiting: PartyInviteView[] | null;
+  isBusy: (inviteId: string) => boolean;
+  resend: (invite: PartyInviteView) => void;
+  cancel: (invite: PartyInviteView) => void;
+}
+
+function InviteItems({
+  party,
+  invites,
+  lines,
+  controls,
+}: Readonly<{
+  party: ReadyDto['party'];
+  invites: readonly PartyInviteView[];
+  lines: readonly JoinedLine[];
+  controls: InviteControls;
+}>): React.JSX.Element {
+  return (
+    <>
+      {invites.map((invite, index) => (
+        <li key={invite.id}>
+          <InviteRow
+            party={party}
+            invite={invite}
+            line={lines[index] ?? { lead: 'Invited', iso: invite.sentAt.toISOString() }}
+            busy={controls.isBusy(invite.id)}
+            onResend={controls.resend}
+            onCancel={controls.cancel}
+          />
+        </li>
+      ))}
+    </>
+  );
+}
+
 function MembersList({
   dto,
   sorted,
-}: Readonly<{ dto: ReadyDto; sorted: readonly TeamMemberView[] }>): React.JSX.Element {
+  controls,
+}: Readonly<{
+  dto: ReadyDto;
+  sorted: readonly TeamMemberView[];
+  controls: InviteControls;
+}>): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
   const { roleOf, isBusy, change } = useMemberRoles(dto);
   const { visible, long, searching, noMatch } = pickVisible(sorted, query, showAll);
-  const lines = joinedLines(visible, dto.partyName);
+  const seen = new Set<string>();
+  const lines = joinedLines(visible, dto.partyName, seen);
+  const showInvites = controls.enabled && !searching;
+  const shownInvites = showInvites ? (controls.waiting ?? []) : [];
+  const waitingLines = inviteLines(shownInvites, dto.partyName, seen);
   const toggleShowAll = useCallback(() => setShowAll((value) => !value), []);
 
   return (
@@ -168,7 +343,18 @@ function MembersList({
             />
           </li>
         ))}
+        <InviteItems
+          party={dto.party}
+          invites={shownInvites}
+          lines={waitingLines}
+          controls={controls}
+        />
       </ul>
+      {showInvites && controls.waiting === null && (
+        <p className="text-muted-foreground border-border border-t py-3 text-[13px]">
+          We couldn&rsquo;t load pending invites. Refresh to try again.
+        </p>
+      )}
       {noMatch && (
         <p className="text-muted-foreground py-4 text-sm">
           We couldn&rsquo;t find anyone matching &ldquo;{query.trim()}&rdquo;. Try a name or an
@@ -193,6 +379,42 @@ function MembersList({
   );
 }
 
+/**
+ * The invite controls for this viewer. `invites` is null when the viewer may not invite (or the
+ * team may not); then there is no button, composer or row, whatever else is on the DTO.
+ */
+function useInviteControls(dto: TeamMembersDto): {
+  invites: TeamInvitesDto | null;
+  controls: InviteControls;
+} {
+  const invites = dto.invites ?? null;
+  const { visible, isBusy, resend, cancel } = usePartyInvites(invites?.waiting ?? null);
+  const controls = useMemo<InviteControls>(
+    () => ({ enabled: invites !== null, waiting: visible, isBusy, resend, cancel }),
+    [invites, visible, isBusy, resend, cancel]
+  );
+  return { invites, controls };
+}
+
+/** The panel the header's Invite button opens, above the list. */
+function ComposerPanel({
+  dto,
+  invites,
+  waiting,
+  onClose,
+}: Readonly<ComposerContext & { onClose: () => void }>): React.JSX.Element {
+  return (
+    <MembersComposer
+      dto={dto}
+      invites={invites}
+      waiting={waiting}
+      autoFocus
+      onCancel={onClose}
+      onSent={onClose}
+    />
+  );
+}
+
 function MembersReady({
   dto,
   headerPill,
@@ -203,6 +425,24 @@ function MembersReady({
   const tracked = useRef(false);
   const memberCount = dto.members.length;
   const manages = canManage(dto);
+  const { invites, controls } = useInviteControls(dto);
+  const [composing, setComposing] = useState(false);
+  const openComposer = useCallback(() => setComposing(true), []);
+  const inviteRef = useRef<HTMLButtonElement>(null);
+  const restoreInviteFocus = useRef(false);
+  const closeComposer = useCallback(() => {
+    restoreInviteFocus.current = true;
+    setComposing(false);
+  }, []);
+  const waitingCount = controls.waiting?.length ?? 0;
+  const solo = memberCount === 1;
+  const canCompose = invites !== null && memberCount > 1;
+
+  useEffect(() => {
+    if (composing || !restoreInviteFocus.current) return;
+    restoreInviteFocus.current = false;
+    inviteRef.current?.focus();
+  }, [composing]);
 
   useEffect(() => {
     if (tracked.current) return;
@@ -218,13 +458,30 @@ function MembersReady({
     <SectionCard
       title={CARD_TITLE}
       description={cardDescription(dto.party, dto.partyName)}
-      headerRight={<HeaderMeta count={memberCount} pill={headerPill} />}
+      headerRight={
+        <HeaderRight
+          count={memberCount}
+          pill={headerPill}
+          onInvite={canCompose && !composing ? openComposer : undefined}
+          inviteRef={inviteRef}
+        />
+      }
     >
       {waitingBand}
-      <MembersList dto={dto} sorted={sorted} />
-      {memberCount === 1 && <SoloInvitation dto={dto} />}
+      {composing && invites !== null && memberCount > 1 && (
+        <ComposerPanel
+          dto={dto}
+          invites={invites}
+          waiting={controls.waiting}
+          onClose={closeComposer}
+        />
+      )}
+      <MembersList dto={dto} sorted={sorted} controls={controls} />
+      {solo && <SoloArea dto={dto} invites={invites} waiting={controls.waiting} />}
       {footerDisclosure}
-      {memberCount > 1 && <MembersFooter dto={dto} sorted={sorted} />}
+      {(memberCount > 1 || waitingCount > 0) && (
+        <MembersFooter dto={dto} sorted={sorted} invitesOn={invites !== null} />
+      )}
     </SectionCard>
   );
 }

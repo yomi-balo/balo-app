@@ -9,7 +9,8 @@ import type { Capability } from '@balo/shared/authz';
 /** Where a member's seat came from, as the card words it ("Joined …", "Approved by …"). */
 export type MemberOrigin =
   | { kind: 'founded' | 'joined'; at: Date }
-  | { kind: 'approved'; at: Date; byName: string };
+  | { kind: 'approved'; at: Date; byName: string }
+  | { kind: 'invited'; at: Date; byName: string };
 
 /** An agency member's expert standing, shown as a stat beside their role. */
 export type ExpertStanding =
@@ -35,6 +36,22 @@ export interface TeamViewer {
   capabilities: readonly Capability[];
 }
 
+/** One invite still waiting on the team, as the admin list shows it. */
+export interface PartyInviteView {
+  id: string;
+  email: string;
+  invitedByName: string;
+  /** The latest send or resend. */
+  sentAt: Date;
+}
+
+/** The invite controls' data. `waiting` is null when its own read failed (the list's error state). */
+export interface TeamInvitesDto {
+  /** The team's live domains, as the composer's hint and validation read them. */
+  domains: readonly string[];
+  waiting: PartyInviteView[] | null;
+}
+
 export interface TeamMembersDto {
   party: 'company' | 'agency';
   partyId: string;
@@ -46,4 +63,9 @@ export interface TeamMembersDto {
   /** null = the read failed (the card's own error state). */
   members: TeamMemberView[] | null;
   viewer: TeamViewer;
+  /**
+   * Absent or null = no invite controls: the viewer cannot manage members, the team may not
+   * invite (a personal workspace, directory authority, no live domain), or that read failed.
+   */
+  invites?: TeamInvitesDto | null;
 }

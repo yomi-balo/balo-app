@@ -17,6 +17,7 @@ function row(over: Partial<PartyMemberForSettings> = {}): PartyMemberForSettings
     joinMethod: 'domain_match',
     joinedAt: JOINED,
     approval: null,
+    invitedBy: null,
     expert: null,
     ...over,
   };
@@ -72,6 +73,34 @@ describe('toTeamMemberView — origin', () => {
       })
     );
     expect(view.origin).toEqual({ kind: 'joined', at: JOINED });
+  });
+
+  it('is invited, with the inviter, for an invite member whose inviter resolved', () => {
+    const view = toTeamMemberView(
+      row({ joinMethod: 'invite', invitedBy: { firstName: 'Riley', lastName: 'Chen' } })
+    );
+    expect(view.origin).toEqual({ kind: 'invited', at: JOINED, byName: 'Riley Chen' });
+  });
+
+  it('is joined for an invite member whose inviter has no name or is gone', () => {
+    expect(toTeamMemberView(row({ joinMethod: 'invite', invitedBy: null })).origin.kind).toBe(
+      'joined'
+    );
+    expect(
+      toTeamMemberView(row({ joinMethod: 'invite', invitedBy: { firstName: null, lastName: ' ' } }))
+        .origin.kind
+    ).toBe('joined');
+  });
+
+  it('prefers the approval over an invite when both name someone', () => {
+    const view = toTeamMemberView(
+      row({
+        joinMethod: 'invite',
+        invitedBy: { firstName: 'Riley', lastName: 'Chen' },
+        approval: { approvedAt: APPROVED, approverFirstName: 'Sam', approverLastName: 'Okafor' },
+      })
+    );
+    expect(view.origin.kind).toBe('approved');
   });
 
   it('is founded for an owner who created the party', () => {

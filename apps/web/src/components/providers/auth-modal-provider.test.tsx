@@ -16,11 +16,15 @@ interface ProbeProps {
 
 /** Consumer that surfaces provider state + drives its actions via buttons. */
 function Probe({ onSuccess }: Readonly<ProbeProps>): React.JSX.Element {
-  const { isOpen, closeReason, open, close, handleAuthSuccess } = useAuthModal();
+  const { isOpen, closeReason, returnTo, open, close, handleAuthSuccess } = useAuthModal();
   return (
     <div>
       <span data-testid="isOpen">{String(isOpen)}</span>
       <span data-testid="closeReason">{String(closeReason)}</span>
+      <span data-testid="returnTo">{String(returnTo)}</span>
+      <button type="button" onClick={() => open({ returnTo: '/onboarding/invite/abc' })}>
+        open-with-return
+      </button>
       <button type="button" onClick={() => open()}>
         open
       </button>
@@ -47,6 +51,27 @@ function renderProbe(onSuccess?: () => void): void {
 
 const isOpen = (): string => screen.getByTestId('isOpen').textContent ?? '';
 const closeReason = (): string => screen.getByTestId('closeReason').textContent ?? '';
+
+describe('AuthModalProvider — returnTo (BAL-689)', () => {
+  const returnTo = (): string => screen.getByTestId('returnTo').textContent ?? '';
+
+  it('is null until a caller supplies one', async () => {
+    const user = userEvent.setup();
+    renderProbe();
+    expect(returnTo()).toBe('null');
+    await user.click(screen.getByRole('button', { name: 'open' }));
+    expect(returnTo()).toBe('null');
+  });
+
+  it('exposes the returnTo given to open(), and clears it on the next open()', async () => {
+    const user = userEvent.setup();
+    renderProbe();
+    await user.click(screen.getByRole('button', { name: 'open-with-return' }));
+    expect(returnTo()).toBe('/onboarding/invite/abc');
+    await user.click(screen.getByRole('button', { name: 'open' }));
+    expect(returnTo()).toBe('null');
+  });
+});
 
 describe('AuthModalProvider — close reason', () => {
   it('starts closed with a null close reason', () => {

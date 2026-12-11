@@ -202,7 +202,7 @@ export function parseWorkspaceKey(raw: unknown): ParsedWorkspaceKey | null {
   return { kind: 'company', companyId };
 }
 
-export type WorkspaceSwitchTrigger = 'switcher' | 'deep_link_auto';
+export type WorkspaceSwitchTrigger = 'switcher' | 'deep_link_auto' | 'invite_accepted';
 
 // ── Derivation input ──────────────────────────────────────────────────────────────────────
 
@@ -319,7 +319,7 @@ function resolveActiveWorkspace(
       (w): w is CompanyWorkspace => w.type === 'company' && w.companyId === stored.activeCompanyId
     );
     // R1 guard — see docblock above.
-    if (match !== undefined && match.via === 'membership') return match;
+    if (match?.via === 'membership') return match;
     return defaultCompanyWorkspace;
   }
 

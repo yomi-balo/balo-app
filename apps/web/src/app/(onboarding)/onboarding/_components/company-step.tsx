@@ -29,11 +29,19 @@ import type { AuthMethodSignal } from '@/lib/auth/auth-method';
 import { companyNameSchema, type CompanyNameForm } from '@/lib/auth/company-name-schema';
 import { track, AUTH_EVENTS, ONBOARDING_EVENTS, DOMAIN_JOIN_EVENTS } from '@/lib/analytics';
 import { forgetPendingHomeProject } from '@/lib/marketing/pending-home-project';
+import type { InvitedCompanyView } from '@/lib/party-invites/types';
 import { DomainJoinPending } from './domain-join-pending';
+import { InvitedJoinStep } from './invited-join-step';
 
-type Phase = 'resolving' | 'create' | 'join' | 'pending';
+type Phase = 'resolving' | 'create' | 'join' | 'pending' | 'invited';
 
 type JoinCompany = { name: string; memberCount: number; joinMode: 'auto' | 'request' };
+
+function createHelperCopy(resolvedStatus: 'new' | 'blocked', wasPrefilled: boolean): string {
+  return resolvedStatus === 'new' && wasPrefilled
+    ? 'We suggested this from your email — edit if it’s not right.'
+    : 'Tell us your company or team name.';
+}
 
 interface CompanyStepProps {
   authMethod?: AuthMethodSignal;
@@ -70,6 +78,7 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
   // "we suggested this" helper so it never sits under an empty field.
   const [wasPrefilled, setWasPrefilled] = useState(false);
   const [joinCompany, setJoinCompany] = useState<JoinCompany | null>(null);
+  const [invite, setInvite] = useState<InvitedCompanyView | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -111,13 +120,20 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
       try {
         const result: ResolveOnboardingCompanyResult = await resolveOnboardingCompanyAction();
         if (!live) return;
-        if (result.status === 'matched') {
-          matchedSuggestionRef.current = result.suggestion;
-          setJoinCompany(result.company);
-          setPhase('join');
-          return;
+        switch (result.status) {
+          case 'invited':
+            matchedSuggestionRef.current = result.suggestion;
+            setInvite(result.invite);
+            setPhase('invited');
+            return;
+          case 'matched':
+            matchedSuggestionRef.current = result.suggestion;
+            setJoinCompany(result.company);
+            setPhase('join');
+            return;
+          default:
+            applyCreate(result.status, result.status === 'blocked' ? '' : result.suggestion);
         }
-        applyCreate(result.status, result.status === 'blocked' ? '' : result.suggestion);
       } catch {
         if (!live) return;
         // Fail open: behave as an unmatched corporate domain, empty prefill.
@@ -210,6 +226,20 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
     setPhase('create');
   }, [form, joinCompany]);
 
+  // "Not now" on the invited card. The invite stays open (it is deferred, not declined), so no
+  // opt-out event fires; the person carries on to name their own workspace, prefilled.
+  const handleInviteDeferred = useCallback((): void => {
+    const suggestion = matchedSuggestionRef.current;
+    resolveFailedOpenRef.current = false;
+    initialSuggestionRef.current = suggestion;
+    setWasPrefilled(suggestion !== '');
+    setInvite(null);
+    setResolvedStatus('new');
+    setActionError(null);
+    form.reset({ companyName: suggestion });
+    setPhase('create');
+  }, [form]);
+
   // JOIN interstitial primary action (reachable when `status: 'matched'` — a
   // same-domain company promoted to a shared organization at the Intent step,
   // BAL-369). Branches on join mode: `auto` creates the membership + completes
@@ -296,6 +326,20 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
     );
   }
 
+  if (phase === 'invited' && invite !== null) {
+    return (
+      <InvitedJoinStep
+        ref={ref}
+        invite={invite}
+        authMethod={authMethod}
+        timezone={timezone}
+        stepNumber={stepNumber}
+        resolveReturnTo={resolveReturnTo}
+        onNotNow={handleInviteDeferred}
+      />
+    );
+  }
+
   if (phase === 'join' && joinCompany !== null) {
     const isRequestMode = joinCompany.joinMode === 'request';
     const primaryLabel = isRequestMode
@@ -379,10 +423,7 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
   }
 
   // CREATE branch (status: new | blocked).
-  const helperCopy =
-    resolvedStatus === 'new' && wasPrefilled
-      ? 'We suggested this from your email — edit if it’s not right.'
-      : 'Tell us your company or team name.';
+  const helperCopy = createHelperCopy(resolvedStatus, wasPrefilled);
 
   return (
     <div className="flex w-full flex-col items-center text-center">
