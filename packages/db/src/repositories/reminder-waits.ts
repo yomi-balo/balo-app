@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isLookupUuid } from '@balo/shared/lookup';
-import { reminderSequenceKeyPrefix } from '@balo/shared/notifications';
+import { reminderSequenceKeyPrefix, type ReminderSequenceId } from '@balo/shared/notifications';
 import { db } from '../client';
 import {
   agencies,
@@ -106,9 +106,11 @@ const reviewRequest = alias(projectRequests, 'review_request');
 const invitedRelationship = alias(requestExpertRelationships, 'invited_relationship');
 const invitationRequest = alias(projectRequests, 'invitation_request');
 const invitedExpert = alias(expertProfiles, 'invited_expert');
+const contactRelationship = alias(requestExpertRelationships, 'contact_relationship');
+const contactRequest = alias(projectRequests, 'contact_request');
 
 /** True when the row's dedupe key belongs to `sequenceId`, so a join never reads another's rows. */
-function keyIsSequence(sequenceId: 'proposal_review' | 'delivery_review' | 'invitation'): SQL {
+function keyIsSequence(sequenceId: ReminderSequenceId): SQL {
   return sql`starts_with(${scheduledNotifications.dedupeKey}, ${reminderSequenceKeyPrefix(sequenceId)})`;
 }
 
@@ -173,10 +175,10 @@ export const reminderWaitsRepository = {
         recipientTimezone: users.timezone,
         subjectId: sql<
           string | null
-        >`COALESCE(${proposalRequest.id}, ${reviewEngagement.id}, ${invitedRelationship.id})`,
+        >`COALESCE(${proposalRequest.id}, ${reviewEngagement.id}, ${invitedRelationship.id}, ${contactRelationship.id})`,
         entityTitle: sql<
           string | null
-        >`COALESCE(${proposalRequest.title}, ${reviewRequest.title}, ${invitationRequest.title})`,
+        >`COALESCE(${proposalRequest.title}, ${reviewRequest.title}, ${invitationRequest.title}, ${contactRequest.title})`,
         entityCompanyName: companies.name,
         entityAgencyName: agencies.name,
       })
@@ -227,10 +229,25 @@ export const reminderWaitsRepository = {
       .leftJoin(invitedExpert, eq(invitedExpert.id, invitedRelationship.expertProfileId))
       .leftJoin(agencies, eq(agencies.id, invitedExpert.agencyId))
       .leftJoin(
+        contactRelationship,
+        and(
+          keyIsSequence('proposal_contact_unopened'),
+          sql`${contactRelationship.id} = ${payloadUuid(PAYLOAD_ENTITY)}`,
+          isNull(contactRelationship.deletedAt)
+        )
+      )
+      .leftJoin(
+        contactRequest,
+        and(
+          eq(contactRequest.id, contactRelationship.projectRequestId),
+          isNull(contactRequest.deletedAt)
+        )
+      )
+      .leftJoin(
         companies,
         eq(
           companies.id,
-          sql`COALESCE(${proposalRequest.companyId}, ${reviewEngagement.companyId}, ${invitationRequest.companyId})`
+          sql`COALESCE(${proposalRequest.companyId}, ${reviewEngagement.companyId}, ${invitationRequest.companyId}, ${contactRequest.companyId})`
         )
       )
       .where(

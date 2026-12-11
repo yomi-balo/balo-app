@@ -13,6 +13,12 @@ interface ProposalShareLinkFactoryOverrides {
   relationship?: RequestExpertRelationshipFactoryResult;
   /** Sharer. Defaults to a fresh user. */
   createdByUserId?: string;
+  /**
+   * Seed a staff-sent CONTACT link (BAL-694): `is_contact_link` true, plus the contact-only
+   * columns, defaulting to `recipientFirstName: 'Dana'`, `pdfAttached: true`, `noteHtml: null`.
+   * Omitted ⇒ a colleague link, whose contact-only columns stay NULL.
+   */
+  contact?: { recipientFirstName?: string; pdfAttached?: boolean; noteHtml?: string | null };
   /** Row-level overrides (recipientEmail, tokenHash, revokedAt, expiresAt, …). */
   values?: Partial<NewProposalShareLink>;
 }
@@ -48,6 +54,14 @@ export async function proposalShareLinkFactory(
       tokenHash: randomBytes(32).toString('hex'),
       note: null,
       createdByUserId,
+      ...(overrides.contact === undefined
+        ? {}
+        : {
+            isContactLink: true,
+            recipientFirstName: overrides.contact.recipientFirstName ?? 'Dana',
+            pdfAttached: overrides.contact.pdfAttached ?? true,
+            noteHtml: overrides.contact.noteHtml ?? null,
+          }),
       ...overrides.values,
     })
     .returning();

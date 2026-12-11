@@ -329,6 +329,12 @@ const projectBillingReminderPayload = z.object({
 // target (delivery + dedup identity); `shareToken` is the RAW magic-link token
 // (URL-only). Both are the deliberate PII-in-queue exception for a non-user
 // recipient. Mirrors packages/shared/src/notifications/index.ts.
+const emailAttachmentSpecSchema = z.object({
+  source: z.literal('r2'),
+  key: z.string().min(1).max(300),
+  filename: z.string().min(1).max(200),
+});
+
 const proposalSharedPayload = z.object({
   correlationId: z.uuid(),
   recipientEmail: z.email().max(254),
@@ -338,15 +344,51 @@ const proposalSharedPayload = z.object({
   proposalTitle: z.string().min(1).max(300),
   note: z.string().max(1000).optional(),
   expiresOn: z.string().min(1).max(40),
-  attachments: z
-    .array(
-      z.object({
-        source: z.literal('r2'),
-        key: z.string().min(1).max(300),
-        filename: z.string().min(1).max(200),
-      })
-    )
-    .max(3),
+  attachments: z.array(emailAttachmentSpecSchema).max(3),
+});
+
+// BAL-694 proposal sent to the client's pending owner contact (Balo staff → EXTERNAL contact).
+// `correlationId` is the contact's proposal_share_links row id. `recipientEmail` + `shareToken`
+// are the same deliberate PII-in-queue exception as `proposal.shared`. `senderIdentity` is the
+// From display name + the Balo owner whose address becomes Reply-To (resolved at send time, so
+// no address rides here). `noteHtml` is sanitised by the publisher and again at render. Every summary figure is
+// CLIENT price. Mirrors packages/shared/src/notifications/index.ts.
+const proposalSentToContactPayload = z.object({
+  correlationId: z.uuid(),
+  recipientEmail: z.email().max(254),
+  shareToken: z.string().min(20).max(200),
+  contactFirstName: z.string().min(1).max(80),
+  ownerName: z.string().min(1).max(160),
+  ownerFirstName: z.string().min(1).max(80),
+  senderIdentity: z.object({
+    displayName: z
+      .string()
+      .min(1)
+      .max(120)
+      .regex(/^[^\p{Cc}\p{Cf}]+$/u),
+    replyToUserId: z.uuid(),
+  }),
+  proposalTitle: z.string().min(1).max(300),
+  expertName: z.string().min(1).max(160),
+  expertOrgName: z.string().min(1).max(200).nullable(),
+  summary: z.object({
+    total: z.string().min(1).max(200),
+    timeline: z.string().min(1).max(200),
+    payment: z.string().min(1).max(200),
+  }),
+  noteHtml: z.string().max(20000).optional(),
+  attachments: z.array(emailAttachmentSpecSchema).max(1),
+});
+
+// BAL-694 the contact's first open of their proposal link → the Balo owner, in-app.
+// `correlationId` is the contact link's row id. Mirrors packages/shared/src/notifications/index.ts.
+const proposalContactOpenedPayload = z.object({
+  correlationId: z.uuid(),
+  recipientUserId: z.uuid(),
+  contactFirstName: z.string().min(1).max(80),
+  proposalTitle: z.string().min(1).max(300),
+  projectRequestId: z.uuid(),
+  relationshipId: z.uuid(),
 });
 
 // BAL-323 billing details confirmed (client → admins). `correlationId` = companyId
@@ -1169,6 +1211,14 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('proposal.shared'),
     payload: proposalSharedPayload,
+  }),
+  z.object({
+    event: z.literal('proposal.sent_to_contact'),
+    payload: proposalSentToContactPayload,
+  }),
+  z.object({
+    event: z.literal('proposal.contact_opened'),
+    payload: proposalContactOpenedPayload,
   }),
   z.object({
     event: z.literal('billing.details_confirmed'),

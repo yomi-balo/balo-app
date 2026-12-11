@@ -1,4 +1,4 @@
-import type { EmailAttachmentSpec } from '@balo/shared/notifications';
+import type { EmailAttachmentSpec, ProposalSenderIdentity } from '@balo/shared/notifications';
 import type { CalendarInviteSpec } from '../calendar-invite-spec.js';
 import type { SmsRecipientSide } from '../engine/rules.js';
 
@@ -29,6 +29,12 @@ interface StandardDeliveryPayload extends DeliveryPayloadBase {
    * stays light. Forwarded by the dispatcher from `context.payload.attachments`.
    */
   attachments?: EmailAttachmentSpec[];
+  /**
+   * BAL-694: the From display name and the Balo user whose address becomes Reply-To, carried from
+   * the event payload. Only the standard email adapter reads it; without it the sender is plain
+   * "Balo" and there is no Reply-To. Never on the calendar class.
+   */
+  senderIdentity?: ProposalSenderIdentity;
   calendarInvite?: never;
 }
 
@@ -43,6 +49,7 @@ interface StandardDeliveryPayload extends DeliveryPayloadBase {
 interface CalendarDeliveryPayload extends DeliveryPayloadBase {
   calendarInvite: CalendarInviteSpec;
   attachments?: never;
+  senderIdentity?: never;
 }
 
 export type DeliveryPayload = StandardDeliveryPayload | CalendarDeliveryPayload;

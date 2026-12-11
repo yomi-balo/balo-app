@@ -21,6 +21,7 @@ import { ProposalDoc } from '@/components/balo/project-request/proposal/proposal
 import { checkMemoryLimit } from '@/lib/rate-limit/memory-window';
 import { formatUtcLongDate } from '@/lib/format/local-date';
 import { shareDisplayName } from '@/lib/project-request/proposal/share-view-types';
+import { reportContactLinkOpen } from '@/lib/project-request/proposal/contact-send/report-contact-open';
 import { trackServerAndFlush, PROJECT_SERVER_EVENTS } from '@/lib/analytics/server';
 import { LinkNotActive } from './link-not-active';
 import { SharedProposalHeader } from './_components/shared-proposal-header';
@@ -119,10 +120,12 @@ export default async function SharedProposalPage({
   // LinkNotActive bail-outs above are now behind us, so a data anomaly on an
   // otherwise-renderable proposal can no longer inflate `access_count` / consume
   // `firstOpen` while PROPOSAL_SHARE_OPENED never fires (which would make a later real
-  // open falsely report first_open:false). Compute first-open BEFORE stamping
-  // (access_count === 0 pre-increment); the emit below always pairs with this stamp.
-  const firstOpen = row.accessCount === 0;
-  await proposalShareLinksRepository.recordAccess(row.id);
+  // open falsely report first_open:false). First-open is the NEW count the atomic increment
+  // returns (=== 1), so of two concurrent opens exactly one sees it; the emit below always
+  // pairs with this stamp.
+  const accessCount = await proposalShareLinksRepository.recordAccess(row.id);
+  const firstOpen = accessCount === 1;
+  await reportContactLinkOpen({ link: row, accessCount, request });
 
   const [milestones, installments, documents, clauses, sharer, expertOrgName] = await Promise.all([
     proposalMilestonesRepository.listByProposal(proposal.id),

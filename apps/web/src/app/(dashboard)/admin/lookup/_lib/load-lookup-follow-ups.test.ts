@@ -11,6 +11,7 @@ const {
   mockListRequestRelationshipIds,
   mockListDeliveryReviewStates,
   mockListInvitationCandidates,
+  mockListContactUnopenedCandidates,
   mockRelationshipsWithExpertMessage,
   mockListDeliveryOutcomes,
 } = vi.hoisted(() => ({
@@ -22,6 +23,7 @@ const {
   mockListRequestRelationshipIds: vi.fn(),
   mockListDeliveryReviewStates: vi.fn(),
   mockListInvitationCandidates: vi.fn(),
+  mockListContactUnopenedCandidates: vi.fn(),
   mockRelationshipsWithExpertMessage: vi.fn(),
   mockListDeliveryOutcomes: vi.fn(),
 }));
@@ -42,6 +44,9 @@ vi.mock('@balo/db', () => ({
   expertsRepository: { findUserIdByProfileId: mockFindUserIdByProfileId },
   usersRepository: { findById: mockFindById },
   proposalsRepository: { listReviewCandidates: mockListReviewCandidates },
+  proposalShareLinksRepository: {
+    listContactUnopenedCandidates: mockListContactUnopenedCandidates,
+  },
 }));
 
 import { log } from '@/lib/logging';
@@ -137,6 +142,7 @@ beforeEach(() => {
   mockListRequestRelationshipIds.mockResolvedValue([]);
   mockListDeliveryReviewStates.mockResolvedValue([]);
   mockListInvitationCandidates.mockResolvedValue([]);
+  mockListContactUnopenedCandidates.mockResolvedValue([]);
   mockRelationshipsWithExpertMessage.mockResolvedValue(new Set());
   mockListDeliveryOutcomes.mockResolvedValue([]);
 });
@@ -167,7 +173,12 @@ describe('loadLookupFollowUps — a user (person lens)', () => {
     const result = await loadLookupFollowUps(viewer(), { type: 'user', id: USER_ID }, NOW);
     const input = mockListRows.mock.calls[0]?.[0];
     expect(input).toMatchObject({
-      keyPrefixes: ['seq:proposal_review:', 'seq:delivery_review:', 'seq:invitation:'],
+      keyPrefixes: [
+        'seq:proposal_review:',
+        'seq:delivery_review:',
+        'seq:invitation:',
+        'seq:proposal_contact_unopened:',
+      ],
       recipientUserId: USER_ID,
       limit: LOOKUP_FOLLOW_UPS_ROW_LIMIT,
     });
@@ -341,6 +352,8 @@ describe('loadLookupFollowUps — a project request (entity lens)', () => {
       `seq:proposal_review:${REQUEST_ID}:`,
       'seq:invitation:00000000-0000-4000-8000-0000000000a1:',
       'seq:invitation:00000000-0000-4000-8000-0000000000a2:',
+      'seq:proposal_contact_unopened:00000000-0000-4000-8000-0000000000a1:',
+      'seq:proposal_contact_unopened:00000000-0000-4000-8000-0000000000a2:',
     ]);
     expect(input.keyPrefixes.some((p: string) => p.startsWith('seq:delivery_review:'))).toBe(false);
     expect(input.recipientUserId).toBeUndefined();
@@ -358,6 +371,83 @@ describe('loadLookupFollowUps — a project request (entity lens)', () => {
       relationshipIds: ['00000000-0000-4000-8000-0000000000a1'],
     });
     expect(mockListDeliveryReviewStates).not.toHaveBeenCalled();
+  });
+
+  it('asks the contact-unopened source about the relationships and reads a still-live wait from it', async () => {
+    const relationshipId = '00000000-0000-4000-8000-0000000000a1';
+    mockListRequestRelationshipIds.mockResolvedValue([relationshipId]);
+    mockListContactUnopenedCandidates.mockResolvedValue([
+      {
+        relationshipId,
+        proposalTitle: 'Salesforce CPQ rollout',
+        accessCount: 0,
+        expiresAt: new Date('2026-12-10T00:00:00.000Z'),
+        proposalStatus: 'submitted',
+        ownerInvitePending: true,
+        baloOwnerUserId: 'owner-1',
+        linkCreatedAt: new Date(ANCHOR_ISO),
+      },
+    ]);
+    mockListRows.mockResolvedValue([
+      {
+        ...dbRow('day_3'),
+        id: 'row-contact',
+        dedupeKey: reminderSequenceKey({
+          sequenceId: 'proposal_contact_unopened',
+          entityId: relationshipId,
+          stepKey: 'day_3',
+          userId: USER_ID,
+          anchorIso: ANCHOR_ISO,
+        }),
+      },
+    ]);
+    const result = await loadLookupFollowUps(
+      viewer(),
+      { type: 'project_request', id: REQUEST_ID },
+      NOW
+    );
+    expect(mockListContactUnopenedCandidates).toHaveBeenCalledWith({
+      relationshipIds: [relationshipId],
+    });
+    const all = result.ok ? [...result.view.now, ...result.view.earlier] : [];
+    expect(all.find((w) => w.title === 'Proposals not opened yet')?.state).toBe('finished');
+  });
+
+  it('treats a contact link that has been opened as no longer waiting', async () => {
+    const relationshipId = '00000000-0000-4000-8000-0000000000a1';
+    mockListRequestRelationshipIds.mockResolvedValue([relationshipId]);
+    mockListContactUnopenedCandidates.mockResolvedValue([
+      {
+        relationshipId,
+        proposalTitle: 'Salesforce CPQ rollout',
+        accessCount: 1,
+        expiresAt: new Date('2026-12-10T00:00:00.000Z'),
+        proposalStatus: 'submitted',
+        ownerInvitePending: true,
+        baloOwnerUserId: 'owner-1',
+        linkCreatedAt: new Date(ANCHOR_ISO),
+      },
+    ]);
+    mockListRows.mockResolvedValue([
+      {
+        ...dbRow('day_3'),
+        id: 'row-contact',
+        dedupeKey: reminderSequenceKey({
+          sequenceId: 'proposal_contact_unopened',
+          entityId: relationshipId,
+          stepKey: 'day_3',
+          userId: USER_ID,
+          anchorIso: ANCHOR_ISO,
+        }),
+      },
+    ]);
+    const result = await loadLookupFollowUps(
+      viewer(),
+      { type: 'project_request', id: REQUEST_ID },
+      NOW
+    );
+    const all = result.ok ? [...result.view.now, ...result.view.earlier] : [];
+    expect(all.find((w) => w.title === 'Proposals not opened yet')?.state).toBe('stopped');
   });
 
   it('warns when the relationship id list reaches its limit, and not below it', async () => {
@@ -382,6 +472,7 @@ describe('loadLookupFollowUps — a project request (entity lens)', () => {
       `seq:proposal_review:${REQUEST_ID}:`,
     ]);
     expect(mockListInvitationCandidates).not.toHaveBeenCalled();
+    expect(mockListContactUnopenedCandidates).not.toHaveBeenCalled();
     expect(mockRelationshipsWithExpertMessage).not.toHaveBeenCalled();
   });
 

@@ -17,7 +17,9 @@ can do".
 By default, Admin's bundle covers:
 
 - **Project requests** — close any request, assign a Balo owner, read every file, manage
-  staff notes, find and invite experts.
+  staff notes, find and invite experts, and email a submitted proposal to a client who isn't
+  on Balo yet (and resend it) — "Email a proposal to a client who isn't on Balo". See
+  [Send a proposal to a client who isn't on Balo](sending-a-proposal-to-a-client-who-isnt-on-balo.md).
 - **Delivery and calls** — approve kickoff and start delivery, cancel a live engagement,
   manage action items, cancel a booked call.
 - **Money** — set the Balo fee on a project, create and manage promo codes.

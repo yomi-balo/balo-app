@@ -285,6 +285,11 @@ describe('revokeProposalShareLink', () => {
     });
   });
 
+  it('checks membership against the colleague links only, never the staff contact link', async () => {
+    await revokeProposalShareLink(baseInput);
+    expect(mockListActive).toHaveBeenCalledWith(REL_ID, { includeContactLinks: false });
+  });
+
   it('never revokes a link that is not on the presented relationship (cross-relationship guard)', async () => {
     mockListActive.mockResolvedValue([]); // linkId belongs to a different relationship
     expect(await revokeProposalShareLink(baseInput)).toEqual({ ok: false, error: 'not_found' });

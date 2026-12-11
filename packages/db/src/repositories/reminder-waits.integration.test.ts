@@ -33,7 +33,11 @@ const DAY_MS = 86_400_000;
 const LONG_AGO = new Date('2020-01-01T00:00:00.000Z');
 const ANCHOR = '2026-11-02T01:00:00.000Z';
 
-type SequenceId = 'proposal_review' | 'delivery_review' | 'invitation';
+type SequenceId =
+  | 'proposal_review'
+  | 'delivery_review'
+  | 'invitation'
+  | 'proposal_contact_unopened';
 
 function seqKey(entityId: string, step: string, userId: string, sequence: SequenceId): string {
   return `seq:${sequence}:${entityId}:${step}:${userId}:${ANCHOR}`;
@@ -510,6 +514,46 @@ describe('reminderWaitsRepository.listRows entity per sequence', () => {
     ).toBeNull();
     expect((await rowFor('invitation', request.id, 'day_1'))?.entity).toBeNull();
     expect((await rowFor('invitation', engagement.id, 'day_1'))?.entity).toBeNull();
+    expect((await rowFor('proposal_contact_unopened', request.id, 'day_3'))?.entity).toBeNull();
+    expect((await rowFor('proposal_contact_unopened', engagement.id, 'day_3'))?.entity).toBeNull();
+  });
+
+  it('resolves a proposal_contact_unopened row to its relationship, request and company', async () => {
+    const company = await companyFactory({ name: 'Northwind Industrial' });
+    const request = await projectRequestFactory({
+      companyId: company.id,
+      title: 'Quote-to-cash rollout',
+    });
+    const { relationship } = await requestExpertRelationshipFactory({
+      projectRequestId: request.id,
+      expertProfileId: request.expertProfileId ?? undefined,
+      values: { status: 'proposal_submitted' },
+    });
+
+    const row = await rowFor('proposal_contact_unopened', relationship.id, 'day_3');
+
+    expect(row?.entity).toEqual({
+      title: 'Quote-to-cash rollout',
+      companyName: 'Northwind Industrial',
+      agencyName: null,
+    });
+  });
+
+  it('gives a null proposal_contact_unopened entity once its relationship is soft-deleted, and a null title once its request is', async () => {
+    const { relationship } = await requestExpertRelationshipFactory();
+    await db
+      .update(requestExpertRelationships)
+      .set({ deletedAt: new Date() })
+      .where(eq(requestExpertRelationships.id, relationship.id));
+    expect(
+      (await rowFor('proposal_contact_unopened', relationship.id, 'day_3'))?.entity
+    ).toBeNull();
+
+    const live = await requestExpertRelationshipFactory();
+    await softDeleteRequest(live.projectRequestId);
+    expect(
+      (await rowFor('proposal_contact_unopened', live.relationship.id, 'day_3'))?.entity
+    ).toEqual({ title: null, companyName: null, agencyName: null });
   });
 
   it('gives a null entity once its subject is soft-deleted', async () => {

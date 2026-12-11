@@ -119,27 +119,66 @@ async function resolveAttachments(
   const specs = payload.attachments;
   if (!specs || specs.length === 0) return undefined;
 
-  const resolved: BrevoAttachment[] = [];
-  for (const spec of specs) {
-    try {
-      const bytes = await getR2ObjectBytes(spec.key);
-      resolved.push({
-        content: Buffer.from(bytes).toString('base64'),
-        name: spec.filename,
-      });
-    } catch (error) {
-      log.warn(
-        {
-          key: spec.key,
-          template: payload.template,
-          error: error instanceof Error ? error.message : String(error),
-        },
-        'Proposal PDF attachment read failed'
-      );
-      throw error; // Re-throw so the job fails and BullMQ retries.
-    }
+  // At most a handful of specs (the publish schema caps them), so they are read in parallel.
+  return Promise.all(
+    specs.map(async (spec): Promise<BrevoAttachment> => {
+      try {
+        const bytes = await getR2ObjectBytes(spec.key);
+        return { content: Buffer.from(bytes).toString('base64'), name: spec.filename };
+      } catch (error) {
+        log.warn(
+          {
+            key: spec.key,
+            template: payload.template,
+            error: error instanceof Error ? error.message : String(error),
+          },
+          'Proposal PDF attachment read failed'
+        );
+        throw error; // Re-throw so the job fails and BullMQ retries.
+      }
+    })
+  );
+}
+
+const DEFAULT_SENDER_NAME = 'Balo';
+
+/** Control (`Cc`) and invisible format (`Cf`, e.g. bidi overrides) characters never belong in a header name. */
+const HEADER_NAME_UNSAFE_CHARS = /[\p{Cc}\p{Cf}]/gu;
+
+function toHeaderName(raw: string): string {
+  return raw.replaceAll(HEADER_NAME_UNSAFE_CHARS, '').trim();
+}
+
+interface ResolvedSender {
+  name: string;
+  /** Set only when the payload names a sender identity whose Reply-To user still has an address. */
+  replyTo?: { email: string; name?: string };
+}
+
+/**
+ * BAL-694 — the From display name and Reply-To for one email. Without a `senderIdentity` this is
+ * the plain "Balo" sender and no Reply-To, so every other email is unchanged. With one, the
+ * display name is used (the From ADDRESS never changes) and Reply-To is the identity's user,
+ * looked up at send time so no address rides in the queue. A missing or deleted user sends
+ * without Reply-To rather than failing the email. Never logs the address.
+ */
+async function resolveSender(payload: DeliveryPayload): Promise<ResolvedSender> {
+  const identity = payload.senderIdentity;
+  if (identity === undefined) return { name: DEFAULT_SENDER_NAME };
+
+  const user = await usersRepository.findById(identity.replyToUserId);
+  if (!user?.email) {
+    log.warn(
+      { template: payload.template, recipientId: identity.replyToUserId },
+      'Reply-To user not found — sent without Reply-To'
+    );
+    return { name: toHeaderName(identity.displayName) || DEFAULT_SENDER_NAME };
   }
-  return resolved;
+  const name = toHeaderName([user.firstName, user.lastName].filter(Boolean).join(' '));
+  return {
+    name: toHeaderName(identity.displayName) || DEFAULT_SENDER_NAME,
+    replyTo: name === '' ? { email: user.email } : { email: user.email, name },
+  };
 }
 
 /**
@@ -263,13 +302,15 @@ export async function processEmailJob(job: Job<DeliveryPayload>): Promise<void> 
     // failure throws here → BullMQ retries; the non-attachment path passes undefined
     // and is unchanged.
     const attachment = await resolveAttachments(payload);
+    const sender = await resolveSender(payload);
 
     const result = await client.transactionalEmails.sendTransacEmail({
       htmlContent: html,
       sender: {
         email: process.env.BREVO_SENDER_EMAIL ?? 'notifications@balo.expert',
-        name: 'Balo',
+        name: sender.name,
       },
+      ...(sender.replyTo ? { replyTo: sender.replyTo } : {}),
       subject,
       to: [{ email: toEmail, name: recipientName }],
       ...(attachment ? { attachment } : {}),

@@ -102,6 +102,9 @@ const ALLOWED_REPOSITORY_CALLS: readonly { readonly object: string; readonly mem
   { object: 'expertsRepository', member: 'findUserIdByProfileId' },
   { object: 'usersRepository', member: 'findById' },
   { object: 'proposalsRepository', member: 'listReviewCandidates' },
+  // BAL-694 — the Follow-ups tab's "is the contact's proposal still unopened" read. One SELECT
+  // (`listContactUnopenedCandidates`); the share-links repository's writers are never reached.
+  { object: 'proposalShareLinksRepository', member: 'listContactUnopenedCandidates' },
 ];
 
 function isAllowedCall(call: { readonly object: string; readonly member: string }): boolean {
@@ -123,6 +126,7 @@ const ALLOWED_DB_IMPORTS: Readonly<Record<string, readonly string[]>> = {
     'conversationsRepository',
     'expertsRepository',
     'proposalsRepository',
+    'proposalShareLinksRepository',
     'reminderWaitsRepository',
     'REQUEST_RELATIONSHIP_IDS_LIMIT',
     'requestExpertRelationshipsRepository',
