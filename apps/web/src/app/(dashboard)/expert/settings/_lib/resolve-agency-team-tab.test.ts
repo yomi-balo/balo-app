@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   listForPartySettings: vi.fn(),
   hasCapability: vi.fn(),
   loadTeamMembers: vi.fn(),
+  loadTeamInvites: vi.fn(),
   resolveTeamViewer: vi.fn(),
   logError: vi.fn(),
   logWarn: vi.fn(),
@@ -23,6 +24,9 @@ vi.mock('@/lib/authz', () => ({
 vi.mock('@/lib/team-members/load-team-members', () => ({
   loadTeamMembers: (...args: unknown[]) => mocks.loadTeamMembers(...args),
   resolveTeamViewer: (...args: unknown[]) => mocks.resolveTeamViewer(...args),
+}));
+vi.mock('@/lib/team-members/load-team-invites', () => ({
+  loadTeamInvites: (...args: unknown[]) => mocks.loadTeamInvites(...args),
 }));
 vi.mock('@/lib/logging', () => ({
   log: {
@@ -55,6 +59,7 @@ function member(userId: string): TeamMemberView {
   };
 }
 
+const INVITES = { domains: ['latticeconsulting.com'], waiting: [] };
 const MANAGER = { userId: USER.id, capabilities: ['manage_members'] };
 const PLAIN = { userId: USER.id, capabilities: [] };
 
@@ -65,6 +70,7 @@ beforeEach(() => {
   mocks.listForPartySettings.mockResolvedValue([DOMAIN]);
   mocks.loadTeamMembers.mockResolvedValue([member('a'), member('b')]);
   mocks.resolveTeamViewer.mockResolvedValue(MANAGER);
+  mocks.loadTeamInvites.mockResolvedValue(INVITES);
 });
 
 describe('resolveAgencyTeamTab', () => {
@@ -98,8 +104,10 @@ describe('resolveAgencyTeamTab', () => {
       joinMode: null,
       members: [member('a'), member('b')],
       viewer: MANAGER,
+      invites: INVITES,
       domains: [DOMAIN],
     });
+    expect(mocks.loadTeamInvites).toHaveBeenCalledWith('agency', AGENCY_ID, true);
   });
 
   it('withholds domains from a non-manager and never reads them', async () => {
@@ -113,6 +121,21 @@ describe('resolveAgencyTeamTab', () => {
       viewer: PLAIN,
     });
     expect(mocks.listForPartySettings).not.toHaveBeenCalled();
+    expect(mocks.loadTeamInvites).not.toHaveBeenCalled();
+    expect(result.agencyTeam?.invites).toBeNull();
+  });
+
+  it('degrades a rejected invite read to no invite controls and logs it', async () => {
+    mocks.loadTeamInvites.mockRejectedValue(new Error('db down'));
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.showTeamTab).toBe(true);
+    expect(result.agencyTeam?.invites).toBeNull();
+    expect(mocks.logError).toHaveBeenCalledWith(
+      'Failed to load agency invites for the Team tab',
+      expect.objectContaining({ agencyId: AGENCY_ID, error: 'db down' })
+    );
   });
 
   it('resolves the viewer before reading anything else', async () => {

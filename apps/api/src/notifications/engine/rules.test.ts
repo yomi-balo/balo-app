@@ -863,6 +863,51 @@ describe('notificationRules', () => {
     });
   });
 
+  describe('BAL-689 own-domain invites', () => {
+    const invited = notificationRules['party.member_invited'] ?? [];
+    const ctx = (payload: Record<string, unknown>): RuleContext => ({
+      event: 'party.member_invited',
+      payload,
+      data: {},
+    });
+
+    it('member_invited emails the payload address, with no SMS', () => {
+      const email = invited.filter((r) => r.channel === 'email');
+      expect(email).toHaveLength(1);
+      expect(email[0]).toMatchObject({
+        recipient: 'email_address',
+        template: 'party-member-invited',
+        timing: 'immediate',
+        priority: 'normal',
+      });
+      expect(email[0]?.condition).toBeUndefined();
+      expect(invited.map((r) => r.channel).sort((a, b) => a.localeCompare(b))).toEqual([
+        'email',
+        'in-app',
+      ]);
+    });
+
+    it('member_invited adds an in-app copy to self only when the address has an account', () => {
+      const inApp = invited.find((r) => r.channel === 'in-app');
+      expect(inApp).toMatchObject({ recipient: 'self', template: 'party-member-invited' });
+      expect(inApp?.condition?.(ctx({ userId: 'user-1' }))).toBe(true);
+      expect(inApp?.condition?.(ctx({}))).toBe(false);
+      expect(inApp?.condition?.(ctx({ userId: undefined }))).toBe(false);
+    });
+
+    it('invite_accepted tells party_admins in-app ONLY (admin FYI)', () => {
+      const rules = notificationRules['party.invite_accepted'];
+      expect(rules).toHaveLength(1);
+      expect(rules?.[0]).toMatchObject({
+        channel: 'in-app',
+        recipient: 'party_admins',
+        template: 'party-invite-accepted',
+        timing: 'immediate',
+      });
+      expect(rules?.[0]?.condition).toBeUndefined();
+    });
+  });
+
   describe('BAL-345 domain auto-join', () => {
     it('member_joined_via_domain notifies party_admins in-app ONLY (low-signal FYI)', () => {
       const rules = notificationRules['party.member_joined_via_domain'];

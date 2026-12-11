@@ -22,6 +22,7 @@ import { unifiedSignUpSchema, type UnifiedSignUpFormData } from '../schemas';
 interface SignupStepProps {
   email: string;
   formError: string | null;
+  returnTo?: string;
   onEmailChange: (email: string) => void;
   onVerificationRequired: (pendingAuthToken: string) => void;
   onSuccess: () => void;
@@ -32,6 +33,7 @@ interface SignupStepProps {
 export function SignupStep({
   email,
   formError,
+  returnTo,
   onEmailChange,
   onVerificationRequired,
   onSuccess,
@@ -97,7 +99,7 @@ export function SignupStep({
         subtitle="Join Balo to connect with expert consultants"
       />
 
-      <SocialAuthButtons disabled={isSubmitting} />
+      <SocialAuthButtons disabled={isSubmitting} returnTo={returnTo} />
       <AuthDivider label="or sign up with email" />
 
       <Form {...form}>

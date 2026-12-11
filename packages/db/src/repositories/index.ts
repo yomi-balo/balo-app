@@ -568,6 +568,23 @@ export type {
   PendingJoinRequestRow,
   ResolvedJoinRequestRow,
 } from './party-join-requests';
+// BAL-689 — own-domain invites (send, resend, cancel, accept).
+export { partyInvitesRepository } from './party-invites';
+export type {
+  CreatePartyInvitesInput,
+  CreatedPartyInvite,
+  CreatePartyInvitesResult,
+  WaitingPartyInviteRow,
+  PartyInviteMemberEmail,
+  PartyInviteAccount,
+  PartyInviteWithInviter,
+  PartyInviteActionInput,
+  ResendPartyInviteResult,
+  CancelPartyInviteResult,
+  AcceptPartyInviteInput,
+  AcceptPartyInviteRefusal,
+  AcceptPartyInviteResult,
+} from './party-invites';
 export { partyJoinOptoutsRepository } from './party-join-optouts';
 export type { OptOutInput, OptOutResult } from './party-join-optouts';
 export { partyJoinRepository } from './party-join';
@@ -584,6 +601,8 @@ export type {
   PartyJoinRequestStatus,
   PartyJoinOptout,
   NewPartyJoinOptout,
+  PartyInvite,
+  NewPartyInvite,
 } from '../schema';
 
 // ── Client Credit System (BAL-376 / ADR-1040) ────────────────────────────

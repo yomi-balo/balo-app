@@ -3,8 +3,9 @@ import 'server-only';
 import { agenciesRepository, partyDomainsRepository, type PartyDomainForSettings } from '@balo/db';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { log } from '@/lib/logging';
+import { loadTeamInvites } from '@/lib/team-members/load-team-invites';
 import { loadTeamMembers, resolveTeamViewer } from '@/lib/team-members/load-team-members';
-import type { TeamViewer } from '@/lib/team-members/types';
+import type { TeamInvitesDto, TeamViewer } from '@/lib/team-members/types';
 import type { AgencyTeamTabData } from '../_components/settings-tabs';
 
 export interface AgencyTeamTabResult {
@@ -79,10 +80,11 @@ export async function resolveAgencyTeamTab(
   const viewer = await resolveViewer(user, agencyId);
   const manages = viewer.capabilities.includes(CAPABILITIES.MANAGE_MEMBERS);
 
-  const [summaryResult, membersResult, domainsResult] = await Promise.allSettled([
+  const [summaryResult, membersResult, domainsResult, invitesResult] = await Promise.allSettled([
     agenciesRepository.getSummaryById(agencyId),
     loadTeamMembers('agency', agencyId),
     manages ? partyDomainsRepository.listForPartySettings('agency', agencyId) : undefined,
+    manages ? loadTeamInvites('agency', agencyId, true) : null,
   ]);
 
   const summary = settledOr(
@@ -100,6 +102,13 @@ export async function resolveAgencyTeamTab(
         ctx
       )
     : undefined;
+
+  const invites = settledOr<TeamInvitesDto | null>(
+    invitesResult,
+    null,
+    'Failed to load agency invites for the Team tab',
+    ctx
+  );
 
   const hasEvidence =
     (members?.length ?? 0) >= MIN_MEMBERS_FOR_TEAM_TAB || (domains?.length ?? 0) >= 1;
@@ -120,6 +129,7 @@ export async function resolveAgencyTeamTab(
       joinMode: null,
       members,
       viewer,
+      invites,
       domains,
     },
   };

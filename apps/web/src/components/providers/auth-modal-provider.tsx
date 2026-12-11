@@ -16,12 +16,15 @@ export interface AuthModalContextValue {
   isOpen: boolean;
   defaultStep: AuthStep;
   initialError: string | null;
+  /** Where a successful sign-in of an already-onboarded account goes, or null for the current page. */
+  returnTo: string | null;
   /** Reason the modal last closed, or null while open / before any close. */
   closeReason: CloseReason | null;
   open: (options?: {
     defaultStep?: AuthStep;
     onSuccess?: () => void;
     initialError?: string;
+    returnTo?: string;
   }) => void;
   close: () => void;
   handleAuthSuccess: () => void;
@@ -43,14 +46,21 @@ export function AuthModalProvider({
   const [isOpen, setIsOpen] = useState(false);
   const [defaultStep, setDefaultStep] = useState<AuthStep>('email');
   const [initialError, setInitialError] = useState<string | null>(null);
+  const [returnTo, setReturnTo] = useState<string | null>(null);
   const [closeReason, setCloseReason] = useState<CloseReason | null>(null);
   const onSuccessRef = useRef<(() => void) | undefined>(undefined);
 
   const open = useCallback(
-    (options?: { defaultStep?: AuthStep; onSuccess?: () => void; initialError?: string }) => {
+    (options?: {
+      defaultStep?: AuthStep;
+      onSuccess?: () => void;
+      initialError?: string;
+      returnTo?: string;
+    }) => {
       onSuccessRef.current = options?.onSuccess;
       setDefaultStep(options?.defaultStep ?? 'email');
       setInitialError(options?.initialError ?? null);
+      setReturnTo(options?.returnTo ?? null);
       // Reset so a re-open starts clean — a prior 'dismissed'/'success' must not
       // linger into the newly-opened modal's next close.
       setCloseReason(null);
@@ -95,6 +105,7 @@ export function AuthModalProvider({
       isOpen,
       defaultStep,
       initialError,
+      returnTo,
       closeReason,
       open,
       openLogin,
@@ -106,6 +117,7 @@ export function AuthModalProvider({
       isOpen,
       defaultStep,
       initialError,
+      returnTo,
       closeReason,
       open,
       openLogin,

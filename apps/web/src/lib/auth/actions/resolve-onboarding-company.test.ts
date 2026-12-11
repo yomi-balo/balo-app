@@ -13,6 +13,7 @@ const {
   mockUpdateName,
   mockUsersUpdate,
   mockFindForSessionSync,
+  mockResolveInvited,
 } = vi.hoisted(() => ({
   mockFindActiveByDomain: vi.fn(),
   mockGetPartyJoinSettings: vi.fn(),
@@ -22,6 +23,12 @@ const {
   mockUsersUpdate: vi.fn(),
   // BAL-568 — the account-liveness gate reads the LIVE row through `readLiveUserRow`.
   mockFindForSessionSync: vi.fn(),
+  // BAL-689 — the invited arm; null (no waiting invite) unless a test says otherwise.
+  mockResolveInvited: vi.fn(),
+}));
+
+vi.mock('@/lib/party-invites/invited-company', () => ({
+  resolveInvitedCompanyForSession: mockResolveInvited,
 }));
 
 vi.mock('@balo/db', () => ({
@@ -77,6 +84,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   withEmail('founder@acme.io'); // acme.io is a non-freemail corporate domain
   mockFindForSessionSync.mockResolvedValue(LIVE_ROW);
+  mockResolveInvited.mockResolvedValue(null);
 });
 
 /**
@@ -243,5 +251,64 @@ describe('resolveOnboardingCompanyAction', () => {
     expect(result).toEqual({ status: 'new', suggestion: 'Acme' });
     expect(vi.mocked(log.warn)).toHaveBeenCalled();
     expectNoWrites();
+  });
+});
+
+describe('BAL-689 — invited arm', () => {
+  const invite = {
+    inviteId: 'invite-1',
+    companyName: 'Northwind',
+    inviterName: 'Riley Chen',
+    teammateCount: 4,
+    expiresAt: '2027-01-01T00:00:00.000Z',
+  };
+
+  it('returns invited, with the prefill suggestion, when the address has a waiting invite', async () => {
+    mockResolveInvited.mockResolvedValue(invite);
+
+    const result = await resolveOnboardingCompanyAction();
+
+    expect(result).toEqual({ status: 'invited', invite, suggestion: 'Acme' });
+    expect(mockResolveInvited).toHaveBeenCalledWith('user-1', 'founder@acme.io');
+    expectNoWrites();
+  });
+
+  it('invited wins over matched, and the domain arm is never read', async () => {
+    mockResolveInvited.mockResolvedValue(invite);
+    mockFindActiveByDomain.mockResolvedValue({ partyType: 'company', partyId: 'company-1' });
+    mockGetPartyJoinSettings.mockResolvedValue(actionableSettings());
+    mockFindWithMembers.mockResolvedValue({ name: 'Northwind', members: [{ id: 'm1' }] });
+
+    const result = await resolveOnboardingCompanyAction();
+
+    expect(result.status).toBe('invited');
+    expect(mockFindActiveByDomain).not.toHaveBeenCalled();
+  });
+
+  it('falls through to the domain arm when there is no invite', async () => {
+    mockFindActiveByDomain.mockResolvedValue({ partyType: 'company', partyId: 'company-1' });
+    mockGetPartyJoinSettings.mockResolvedValue(actionableSettings());
+    mockFindWithMembers.mockResolvedValue({ name: 'Northwind', members: [{ id: 'm1' }] });
+
+    const result = await resolveOnboardingCompanyAction();
+
+    expect(result.status).toBe('matched');
+  });
+
+  it('falls open to new, and logs a warning, when the invite read fails', async () => {
+    mockResolveInvited.mockRejectedValue(new Error('db down'));
+
+    const result = await resolveOnboardingCompanyAction();
+
+    expect(result).toEqual({ status: 'new', suggestion: 'Acme' });
+    expect(log.warn).toHaveBeenCalled();
+  });
+
+  it('a refused account never reaches the invite read', async () => {
+    mockFindForSessionSync.mockResolvedValue(SUSPENDED_ROW);
+
+    await resolveOnboardingCompanyAction();
+
+    expect(mockResolveInvited).not.toHaveBeenCalled();
   });
 });

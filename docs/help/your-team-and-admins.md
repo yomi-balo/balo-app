@@ -6,7 +6,7 @@ category:
   client: your-company
 order: 1
 published: false
-updated: 2026-12-09
+updated: 2026-12-11
 related: []
 ---
 
@@ -52,3 +52,22 @@ admin's role changed, ask the owner.
 Each company has one owner, and the owner's role can't be changed from the Team page. Your own role
 is changed by the owner, not by you. To hand ownership to someone else, contact Balo support and
 we'll help.
+
+## Inviting someone
+
+Owners and admins can invite a colleague by email, which is the way in when joining by domain is
+off.
+
+1. Go to **Settings → Team** and choose **Invite**. If you're the only person on the team, the
+   field is already open.
+2. Type their work email. You can invite addresses on your team's own domains, up to 20 at a time;
+   separate several with commas.
+3. Choose **Send invite**.
+
+Each person gets an email with a link to join. If they already use Balo, they also get a notice in
+the app. An invite stays open for 30 days. In **Request to join** mode, an invited person skips the
+approval wait. In **Off** mode, invites are the only way in.
+
+Until they join, the invite waits in the Members list. **Resend** sends it again and restarts
+the 30 days. **Cancel invite** closes it, and the link stops working. If an address is on another
+domain, the page tells you which one and how to ask Balo support to add it.

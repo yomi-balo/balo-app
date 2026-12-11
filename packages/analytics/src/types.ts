@@ -29,6 +29,7 @@ import type { AdminAlertsEventMap } from './events/admin-alerts';
 import type { AdminCaptureHealthEventMap } from './events/admin-capture-health';
 import type { DomainJoinEventMap } from './events/domain-join';
 import type { PartyMembersEventMap, PartyMembersServerEventMap } from './events/party-members';
+import type { PartyInviteEventMap, PartyInviteServerEventMap } from './events/party-invites';
 import type { ExpertAgencyEventMap } from './events/expert-agency';
 import type {
   OnboardingReminderEventMap,
@@ -89,6 +90,7 @@ export type AllEvents = AuthEventMap &
   EngagementEventMap &
   DomainJoinEventMap &
   PartyMembersEventMap &
+  PartyInviteEventMap &
   ExpertAgencyEventMap &
   OnboardingReminderEventMap &
   CreditEventMap &
@@ -182,6 +184,7 @@ export type ServerEvents = ExpertServerEventMap &
   BillingServerEventMap &
   PartyDomainServerEventMap &
   PartyMembersServerEventMap &
+  PartyInviteServerEventMap &
   AdminCompanyServerEventMap &
   PartyJoinServerEventMap &
   SignupDomainServerEventMap &

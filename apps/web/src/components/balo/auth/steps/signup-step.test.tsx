@@ -17,9 +17,10 @@ vi.mock('next/navigation', () => ({
 }));
 
 const mockSignUpAction = vi.fn();
+const mockInitiateGoogle = vi.fn();
 vi.mock('@/lib/auth/actions', () => ({
   signUpAction: (...args: unknown[]) => mockSignUpAction(...args),
-  initiateGoogleOAuth: vi.fn(),
+  initiateGoogleOAuth: (...args: unknown[]) => mockInitiateGoogle(...args),
   initiateMicrosoftOAuth: vi.fn(),
 }));
 
@@ -58,6 +59,14 @@ beforeEach(() => {
 });
 
 describe('SignupStep', () => {
+  it('hands the returnTo to the OAuth buttons (BAL-689)', async () => {
+    render(<SignupStep {...makeProps({ returnTo: '/onboarding/invite/abc' })} />);
+
+    await userEvent.click(screen.getByRole('button', { name: /google/i }));
+
+    expect(mockInitiateGoogle).toHaveBeenCalledWith('/onboarding/invite/abc');
+  });
+
   it('moves to verification when the action asks for an email code', async () => {
     mockSignUpAction.mockResolvedValue({
       success: true,

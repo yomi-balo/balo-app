@@ -57,6 +57,7 @@ const HAND_GATED: readonly string[] = [
   'lib/auth/actions/complete-onboarding.ts',
   'lib/auth/actions/update-timezone.ts',
   'lib/auth/actions/join-matched-company.ts',
+  'lib/auth/actions/join-invited-company.ts',
   'lib/auth/actions/request-join-company.ts',
   'lib/auth/actions/name-workspace-and-complete.ts',
   'lib/auth/actions/resolve-expert-agency.ts',
@@ -65,7 +66,7 @@ const HAND_GATED: readonly string[] = [
 ];
 
 /**
- * ⚠⚠ EVERY MODULE PERMITTED TO PASS `emit: true` — `assertAccountLive`'s home plus the eight
+ * ⚠⚠ EVERY MODULE PERMITTED TO PASS `emit: true` — `assertAccountLive`'s home plus the nine
  * hand-gated actions. Asserted by EXACT SET EQUALITY in both directions (E7), because the
  * one-emitter-per-path property is otherwise only half-enforced: E2 counts modules naming the
  * event CONSTANT, and `accountRefusalFor` names it nowhere at its call sites — so before fix
@@ -198,7 +199,7 @@ describe('invariant: one emitter per path for auth_session_invalidated (BAL-568 
 
   /**
    * ⚠⚠ THE OPT-IN SET, BOTH DIRECTIONS (fix round 3, H3). The old version of this test only
-   * asserted the eight hand-gated actions DO opt in — one direction — so a NEW module could add
+   * asserted the hand-gated actions DO opt in — one direction — so a NEW module could add
    * `{ path: 'page', emit: true }` and double-count a page ejection with every test here green.
    * Exact set equality closes that: the opt-in surface can only change by a deliberate edit to
    * {@link EMIT_OPT_IN_SITES}, which is where the reason lives.
@@ -206,20 +207,20 @@ describe('invariant: one emitter per path for auth_session_invalidated (BAL-568 
   it('E7: ⚠⚠ the set of `emit: true` call sites is EXACTLY the allowed set, both directions', () => {
     const optIn = scanned.filter((f) => f.code.includes(EMIT_OPT_IN)).map((f) => f.rel);
     expect([...optIn].sort(REL_COMPARATOR)).toEqual([...EMIT_OPT_IN_SITES].sort(REL_COMPARATOR));
-    expect(optIn).toHaveLength(9);
-    expect(EMIT_OPT_IN_SITES).toHaveLength(9);
-    expect(HAND_GATED).toHaveLength(8);
+    expect(optIn).toHaveLength(10);
+    expect(EMIT_OPT_IN_SITES).toHaveLength(10);
+    expect(HAND_GATED).toHaveLength(9);
   });
 
   /**
    * ⚠ THE OTHER HALF OF H3: an allowed site could still opt in on the WRONG path. `page` is the
    * sync route's and `api` is `apps/api`'s, so `{ path: 'page', emit: true }` inside one of these
-   * nine files would be a second emitter for a refusal another layer already reports — and E7,
+   * ten files would be a second emitter for a refusal another layer already reports — and E7,
    * which only looks at WHICH files opt in, would stay green. Exact count equality per file is
    * what makes every opt-in prove its path.
    */
   it("E8: ⚠ every `emit: true` is paired with `path: 'action'`", () => {
-    expect(EMIT_OPT_IN_SITES).toHaveLength(9);
+    expect(EMIT_OPT_IN_SITES).toHaveLength(10);
     let total = 0;
     for (const rel of EMIT_OPT_IN_SITES) {
       const file = fileOf(rel);
@@ -234,7 +235,7 @@ describe('invariant: one emitter per path for auth_session_invalidated (BAL-568 
       ).toBe(optIns);
       total += optIns;
     }
-    // Non-vacuity: nine files, at least one opt-in each.
-    expect(total).toBeGreaterThanOrEqual(9);
+    // Non-vacuity: ten files, at least one opt-in each.
+    expect(total).toBeGreaterThanOrEqual(10);
   });
 });

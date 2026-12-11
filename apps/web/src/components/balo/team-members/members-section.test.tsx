@@ -1,18 +1,36 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from '@/test/axe';
 import { track, PARTY_MEMBERS_EVENTS } from '@/lib/analytics';
-import type { TeamMemberView, TeamMembersDto, TeamViewer } from '@/lib/team-members/types';
+import type {
+  PartyInviteView,
+  TeamInvitesDto,
+  TeamMemberView,
+  TeamMembersDto,
+  TeamViewer,
+} from '@/lib/team-members/types';
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   changeMemberRole: vi.fn(),
+  sendPartyInvites: vi.fn(),
+  resendPartyInvite: vi.fn(),
+  cancelPartyInvite: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock('@/lib/actions/team-members/change-member-role', () => ({
   changeMemberRole: (...a: unknown[]) => mocks.changeMemberRole(...a),
+}));
+vi.mock('@/lib/actions/team-members/send-party-invites', () => ({
+  sendPartyInvites: (...a: unknown[]) => mocks.sendPartyInvites(...a),
+}));
+vi.mock('@/lib/actions/team-members/resend-party-invite', () => ({
+  resendPartyInvite: (...a: unknown[]) => mocks.resendPartyInvite(...a),
+}));
+vi.mock('@/lib/actions/team-members/cancel-party-invite', () => ({
+  cancelPartyInvite: (...a: unknown[]) => mocks.cancelPartyInvite(...a),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
@@ -337,5 +355,226 @@ describe('MembersSection — error', () => {
     expect(screen.getByText('Resolved history')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent("We couldn't load your team");
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
+});
+
+const SENT = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+
+function invite(id: string, by: string): PartyInviteView {
+  return { id, email: `${id}@northwind.com`, invitedByName: by, sentAt: SENT };
+}
+
+function invitesDto(waiting: PartyInviteView[] | null = []): TeamInvitesDto {
+  return { domains: ['northwind.com'], waiting };
+}
+
+const SOLO: TeamMemberView[] = [FIVE[1] as TeamMemberView];
+
+describe('MembersSection — invites', () => {
+  it('shows the Invite button to a manager with invites and more than one member, and opens the panel', async () => {
+    const user = userEvent.setup();
+    render(<MembersSection dto={dto({ invites: invitesDto() })} />);
+
+    expect(screen.queryByLabelText('Work email')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Invite' }));
+
+    expect(screen.getByLabelText('Work email')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Invite' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Work email')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Invite' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Invite' })).toHaveFocus();
+  });
+
+  it('closes the panel once an invite is sent', async () => {
+    mocks.sendPartyInvites.mockResolvedValue({ success: true, sent: ['pat@northwind.com'] });
+    const user = userEvent.setup();
+    render(<MembersSection dto={dto({ invites: invitesDto() })} />);
+
+    await user.click(screen.getByRole('button', { name: 'Invite' }));
+    await user.type(screen.getByLabelText('Work email'), 'pat@northwind.com');
+    await user.click(screen.getByRole('button', { name: 'Send invite' }));
+
+    await waitFor(() => expect(screen.queryByLabelText('Work email')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Invite' })).toHaveFocus();
+    expect(mocks.sendPartyInvites).toHaveBeenCalledWith({
+      partyType: 'company',
+      partyId: '11111111-1111-4111-8111-111111111111',
+      emails: ['pat@northwind.com'],
+    });
+  });
+
+  it('shows no invite controls, composer or rows when invites are absent (AC 11)', () => {
+    render(<MembersSection dto={dto()} />);
+    expect(screen.queryByRole('button', { name: 'Invite' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Work email')).not.toBeInTheDocument();
+    expect(screen.queryByText('Waiting for them to sign up')).not.toBeInTheDocument();
+  });
+
+  it('shows no invite controls when invites are null', () => {
+    render(<MembersSection dto={dto({ invites: null })} />);
+    expect(screen.queryByRole('button', { name: 'Invite' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Waiting for them to sign up')).not.toBeInTheDocument();
+  });
+
+  it('lists waiting invites after the members, attributing each name once across both', () => {
+    render(
+      <MembersSection
+        dto={dto({
+          invites: invitesDto([invite('casey', 'Riley Chen'), invite('lee', 'Dana Reyes')]),
+        })}
+      />
+    );
+
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(7);
+    expect(within(items[5] as HTMLElement).getByText('casey@northwind.com')).toBeInTheDocument();
+    expect(within(items[6] as HTMLElement).getByText('lee@northwind.com')).toBeInTheDocument();
+
+    // Cy Ray's "Approved by Riley Chen @ Northwind" is the first mention; the invite is bare.
+    expect(screen.getByText(/^Approved by Riley Chen @ Northwind,/)).toBeInTheDocument();
+    expect(screen.getByText(/^Invited by Riley Chen,/)).toBeInTheDocument();
+    expect(screen.getByText(/^Invited by Dana Reyes @ Northwind,/)).toBeInTheDocument();
+    expect(screen.getAllByText('Waiting for them to sign up')).toHaveLength(2);
+  });
+
+  it('words a member who joined by invitation by who invited them', () => {
+    const members = FIVE.map((m) =>
+      m.userId === 'bo'
+        ? { ...m, origin: { kind: 'invited', at: JOINED, byName: 'Priya Anand' } as const }
+        : m
+    );
+    render(<MembersSection dto={dto({ members, invites: invitesDto() })} />);
+    expect(screen.getByText(/^Invited by Priya Anand @ Northwind,/)).toBeInTheDocument();
+  });
+
+  it('hides the invite rows while filtering', async () => {
+    const user = userEvent.setup();
+    render(
+      <MembersSection
+        dto={dto({
+          members: manyMembers(14),
+          invites: invitesDto([invite('casey', 'Riley Chen')]),
+        })}
+      />
+    );
+    expect(screen.getByText('casey@northwind.com')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('searchbox'), 'person 22');
+    expect(screen.queryByText('casey@northwind.com')).not.toBeInTheDocument();
+  });
+
+  it('resends and cancels from a row', async () => {
+    mocks.resendPartyInvite.mockResolvedValue({ success: true, email: 'casey@northwind.com' });
+    mocks.cancelPartyInvite.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+    render(<MembersSection dto={dto({ invites: invitesDto([invite('casey', 'Riley Chen')]) })} />);
+
+    await user.click(screen.getByRole('button', { name: /^Resend invite to casey/ }));
+    expect(mocks.resendPartyInvite).toHaveBeenCalledWith({ inviteId: 'casey' });
+
+    await user.click(screen.getByRole('button', { name: /^Cancel invite to casey/ }));
+    expect(mocks.cancelPartyInvite).toHaveBeenCalledWith({ inviteId: 'casey' });
+    await waitFor(() => expect(screen.queryByText('casey@northwind.com')).not.toBeInTheDocument());
+  });
+
+  it('says the pending invites could not load when the waiting read failed', () => {
+    render(<MembersSection dto={dto({ invites: invitesDto(null) })} />);
+    expect(
+      screen.getByText('We couldn’t load pending invites. Refresh to try again.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Invite' })).toBeInTheDocument();
+  });
+
+  it('says joining is by invitation only in the footer when joining is Off', () => {
+    render(<MembersSection dto={dto({ joinMode: 'off', invites: invitesDto() })} />);
+    expect(
+      screen.getByText('Joining by domain is off. People join by invitation only.')
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy sign-up link' })).not.toBeInTheDocument();
+  });
+
+  it('agency: the hint tells the person they apply as an expert', async () => {
+    const user = userEvent.setup();
+    render(
+      <MembersSection
+        dto={dto({
+          party: 'agency',
+          partyName: 'Lattice',
+          joinMode: null,
+          invites: { domains: ['lattice.co'], waiting: [] },
+        })}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Invite' }));
+    expect(screen.getByText(/apply as an expert with Lattice/)).toBeInTheDocument();
+  });
+});
+
+describe('MembersSection — invites, one member', () => {
+  it('opens the field inside "Bring your team in" with the link as a ghost button', () => {
+    render(<MembersSection dto={dto({ members: SOLO, invites: invitesDto() })} />);
+
+    expect(screen.getByRole('heading', { name: 'Bring your team in' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Invite colleagues by their @northwind.com email, or share the sign-up link. Either way they land here with you.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Work email')).toBeInTheDocument();
+    expect(screen.getByLabelText('Work email')).not.toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Invite' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy sign-up link' })).toBeInTheDocument();
+  });
+
+  it('drops the sign-up link from the copy and the actions when joining is Off', () => {
+    render(<MembersSection dto={dto({ members: SOLO, joinMode: 'off', invites: invitesDto() })} />);
+    expect(
+      screen.getByText(
+        'Invite colleagues by their @northwind.com email and they land here with you.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Work email')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy sign-up link' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the field open under the invite rows, with the footer, while someone is still waiting', () => {
+    render(
+      <MembersSection
+        dto={dto({ members: SOLO, invites: invitesDto([invite('casey', 'Jordan Ellis')]) })}
+      />
+    );
+
+    expect(screen.queryByRole('heading', { name: 'Bring your team in' })).not.toBeInTheDocument();
+    expect(screen.getByText('casey@northwind.com')).toBeInTheDocument();
+    expect(screen.getByLabelText('Work email')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.getByText(/ask to join, and wait here for approval/)).toBeInTheDocument();
+  });
+
+  it('shows the plain invitation, no field, when invites are absent', () => {
+    render(<MembersSection dto={dto({ members: SOLO })} />);
+    expect(screen.queryByLabelText('Work email')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Colleagues who sign up with a verified @northwind.com email land here with you.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('returns to the invitation when the last waiting invite is cancelled', async () => {
+    mocks.cancelPartyInvite.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+    render(
+      <MembersSection
+        dto={dto({ members: SOLO, invites: invitesDto([invite('casey', 'Jordan Ellis')]) })}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /^Cancel invite to casey/ }));
+    expect(await screen.findByRole('heading', { name: 'Bring your team in' })).toBeInTheDocument();
   });
 });

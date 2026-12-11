@@ -14,7 +14,14 @@ interface JoinModeSectionProps {
   initialMode: JoinMode;
   lastChangedByName: string | null;
   lastChangedAt: Date | null;
+  /** Invites are available to this team, so Off still has a way in. */
+  invitesOn: boolean;
 }
+
+const OFF_DESCRIPTION =
+  'No one joins by domain. The team stays as it is until you switch this back on.';
+const OFF_DESCRIPTION_WITH_INVITES =
+  'No one joins by domain. You add members yourself by invitation.';
 
 const MODE_OPTIONS: ReadonlyArray<{
   value: JoinMode;
@@ -36,12 +43,17 @@ const MODE_OPTIONS: ReadonlyArray<{
   {
     value: 'off',
     title: 'Off',
-    description: 'No one joins by domain. The team stays as it is until you switch this back on.',
+    description: OFF_DESCRIPTION,
   },
 ];
 
+function describe(option: (typeof MODE_OPTIONS)[number], invitesOn: boolean): string {
+  return option.value === 'off' && invitesOn ? OFF_DESCRIPTION_WITH_INVITES : option.description;
+}
+
 interface ModeOptionProps {
   option: (typeof MODE_OPTIONS)[number];
+  description: string;
   selected: boolean;
   disabled: boolean;
   onSelect: () => void;
@@ -49,6 +61,7 @@ interface ModeOptionProps {
 
 function ModeOption({
   option,
+  description,
   selected,
   disabled,
   onSelect,
@@ -87,7 +100,7 @@ function ModeOption({
           )}
         </span>
         <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">
-          {option.description}
+          {description}
         </span>
       </span>
     </button>
@@ -105,6 +118,7 @@ export function JoinModeSection({
   initialMode,
   lastChangedByName,
   lastChangedAt,
+  invitesOn,
 }: Readonly<JoinModeSectionProps>): React.JSX.Element {
   const [mode, setMode] = useState<JoinMode>(initialMode);
   const [isBusy, setIsBusy] = useState(false);
@@ -154,6 +168,7 @@ export function JoinModeSection({
           <ModeOption
             key={option.value}
             option={option}
+            description={describe(option, invitesOn)}
             selected={mode === option.value}
             disabled={isBusy}
             onSelect={() => {

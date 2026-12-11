@@ -1,0 +1,1002 @@
+import { describe, it, expect } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import { partyInviteExpiresAt } from '@balo/shared/parties';
+import { db } from '../client';
+import {
+  agencyMembers,
+  auditEvents,
+  companyMembers,
+  partyInvites,
+  partyJoinRequests,
+  users,
+} from '../schema';
+import {
+  agencyFactory,
+  agencyMemberFactory,
+  companyFactory,
+  companyMemberFactory,
+  expertDraftFactory,
+  userFactory,
+} from '../test/factories';
+import { agenciesRepository } from './agencies';
+import { partyInvitesRepository } from './party-invites';
+import { partyJoinRequestsRepository } from './party-join-requests';
+
+/**
+ * Integration tests for party-invites (BAL-689). Real PG16, per-test transaction rollback;
+ * the repository's own `db.transaction` runs as a SAVEPOINT inside it, so a rolled-back send
+ * leaves the outer test transaction usable. Every date is relative to the test's `now`.
+ */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function daysFrom(base: Date, days: number): Date {
+  return new Date(base.getTime() + days * DAY_MS);
+}
+
+/** A unique address on `domain` (the users table is case-insensitively unique on email). */
+function address(local: string, domain = 'northwind.example'): string {
+  return `${local}-${randomUUID().slice(0, 8)}@${domain}`;
+}
+
+async function seedCompany(
+  overrides: Parameters<typeof companyFactory>[0] = {}
+): Promise<{ companyId: string; inviterId: string }> {
+  const company = await companyFactory(overrides);
+  const inviter = await userFactory({ firstName: 'Ines', lastName: 'Inviter' });
+  await companyMemberFactory({
+    companyId: company.id,
+    userId: inviter.id,
+    role: 'owner',
+    joinMethod: 'owner',
+  });
+  return { companyId: company.id, inviterId: inviter.id };
+}
+
+async function inviteRowsForParty(partyId: string): Promise<(typeof partyInvites.$inferSelect)[]> {
+  return db.select().from(partyInvites).where(eq(partyInvites.partyId, partyId));
+}
+
+async function auditCount(action: string, metadataKey: string, value: string): Promise<number> {
+  const rows = await db
+    .select({ id: auditEvents.id })
+    .from(auditEvents)
+    .where(
+      and(eq(auditEvents.action, action), sql`${auditEvents.metadata}->>${metadataKey} = ${value}`)
+    );
+  return rows.length;
+}
+
+async function auditActionsForEntity(entityId: string): Promise<string[]> {
+  const rows = await db
+    .select({ action: auditEvents.action })
+    .from(auditEvents)
+    .where(eq(auditEvents.entityId, entityId));
+  return rows.map((row) => row.action);
+}
+
+async function liveCompanyMembership(
+  companyId: string,
+  userId: string
+): Promise<(typeof companyMembers.$inferSelect)[]> {
+  return db
+    .select()
+    .from(companyMembers)
+    .where(and(eq(companyMembers.companyId, companyId), eq(companyMembers.userId, userId)));
+}
+
+async function sendOne(input: {
+  partyType?: 'company' | 'agency';
+  partyId: string;
+  email: string;
+  invitedByUserId: string;
+  now?: Date;
+}): Promise<string> {
+  const result = await partyInvitesRepository.createMany(
+    {
+      partyType: input.partyType ?? 'company',
+      partyId: input.partyId,
+      emails: [input.email],
+      invitedByUserId: input.invitedByUserId,
+    },
+    input.now
+  );
+  if (result.outcome !== 'created') throw new Error(`expected created, got ${result.outcome}`);
+  const [invite] = result.invites;
+  if (invite === undefined) throw new Error('expected one invite');
+  return invite.id;
+}
+
+// ── createMany ──────────────────────────────────────────────────────────
+
+describe('partyInvitesRepository.createMany', () => {
+  it('creates one row and one party_invite.sent audit per address, in input order', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const now = new Date();
+    const first = address('dana');
+    const second = address('eli');
+
+    const result = await partyInvitesRepository.createMany(
+      {
+        partyType: 'company',
+        partyId: companyId,
+        emails: [first.toUpperCase(), second, first],
+        invitedByUserId: inviterId,
+      },
+      now
+    );
+
+    if (result.outcome !== 'created') throw new Error('expected created');
+    expect(result.invites.map((invite) => invite.email)).toEqual([first, second]);
+    for (const invite of result.invites) {
+      expect(invite.expiresAt).toEqual(partyInviteExpiresAt(now));
+      expect(await auditActionsForEntity(invite.id)).toEqual(['party_invite.sent']);
+      const [audit] = await db
+        .select()
+        .from(auditEvents)
+        .where(eq(auditEvents.id, invite.auditEventId));
+      expect(audit).toMatchObject({
+        actorUserId: inviterId,
+        entityType: 'party_invite',
+        entityId: invite.id,
+        metadata: { partyType: 'company', partyId: companyId, email: invite.email },
+      });
+    }
+
+    const rows = await inviteRowsForParty(companyId);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        partyType: 'company',
+        invitedByUserId: inviterId,
+        sendCount: 1,
+        lastSentAt: now,
+        acceptedAt: null,
+        deletedAt: null,
+      });
+    }
+  });
+
+  it('writes nothing for an empty address list', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const result = await partyInvitesRepository.createMany({
+      partyType: 'company',
+      partyId: companyId,
+      emails: ['  '],
+      invitedByUserId: inviterId,
+    });
+    expect(result).toEqual({ outcome: 'created', invites: [] });
+    expect(await inviteRowsForParty(companyId)).toHaveLength(0);
+  });
+
+  it('refuses the WHOLE batch as already_invited when one address has a live invite — 0 rows, 0 audits', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const waiting = address('dana');
+    await sendOne({ partyId: companyId, email: waiting, invitedByUserId: inviterId });
+    const fresh = address('eli');
+
+    const result = await partyInvitesRepository.createMany({
+      partyType: 'company',
+      partyId: companyId,
+      emails: [fresh, waiting],
+      invitedByUserId: inviterId,
+    });
+
+    expect(result).toEqual({ outcome: 'already_invited', email: waiting });
+    const rows = await inviteRowsForParty(companyId);
+    expect(rows.map((row) => row.email)).toEqual([waiting]);
+    expect(rows[0]?.sendCount).toBe(1);
+    expect(await auditCount('party_invite.sent', 'partyId', companyId)).toBe(1);
+  });
+
+  it('revives an EXPIRED invite in place: same id, send_count 2, a later expiry, the new inviter', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const secondAdmin = await userFactory();
+    const now = new Date();
+    const email = address('dana');
+    const firstId = await sendOne({
+      partyId: companyId,
+      email,
+      invitedByUserId: inviterId,
+      now: daysFrom(now, -40),
+    });
+
+    const result = await partyInvitesRepository.createMany(
+      {
+        partyType: 'company',
+        partyId: companyId,
+        emails: [email],
+        invitedByUserId: secondAdmin.id,
+      },
+      now
+    );
+
+    if (result.outcome !== 'created') throw new Error('expected created');
+    expect(result.invites[0]?.id).toBe(firstId);
+    const [row] = await inviteRowsForParty(companyId);
+    expect(row).toMatchObject({
+      id: firstId,
+      sendCount: 2,
+      invitedByUserId: secondAdmin.id,
+      lastSentAt: now,
+      expiresAt: partyInviteExpiresAt(now),
+    });
+    expect(await auditActionsForEntity(firstId)).toEqual([
+      'party_invite.sent',
+      'party_invite.sent',
+    ]);
+  });
+
+  it('inserts a fresh row once the earlier invite was cancelled (outside the partial unique index)', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const firstId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+    await partyInvitesRepository.cancel({ inviteId: firstId, actorUserId: inviterId });
+
+    const secondId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+
+    expect(secondId).not.toBe(firstId);
+    expect(await inviteRowsForParty(companyId)).toHaveLength(2);
+  });
+
+  it('keeps the same address on two different parties independent', async () => {
+    const a = await seedCompany();
+    const b = await seedCompany();
+    const email = address('dana');
+    await sendOne({ partyId: a.companyId, email, invitedByUserId: a.inviterId });
+    await sendOne({ partyId: b.companyId, email, invitedByUserId: b.inviterId });
+    expect(await inviteRowsForParty(a.companyId)).toHaveLength(1);
+    expect(await inviteRowsForParty(b.companyId)).toHaveLength(1);
+  });
+});
+
+// ── listWaitingForParty ─────────────────────────────────────────────────
+
+describe('partyInvitesRepository.listWaitingForParty', () => {
+  it('lists live, unaccepted, unexpired invites oldest first, with the inviter name', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const now = new Date();
+    const older = await sendOne({
+      partyId: companyId,
+      email: address('a'),
+      invitedByUserId: inviterId,
+    });
+    const newer = await sendOne({
+      partyId: companyId,
+      email: address('b'),
+      invitedByUserId: inviterId,
+    });
+    await db
+      .update(partyInvites)
+      .set({ createdAt: daysFrom(now, -2) })
+      .where(eq(partyInvites.id, older));
+    await db
+      .update(partyInvites)
+      .set({ createdAt: daysFrom(now, -1) })
+      .where(eq(partyInvites.id, newer));
+
+    const rows = await partyInvitesRepository.listWaitingForParty('company', companyId, now);
+
+    expect(rows.map((row) => row.id)).toEqual([older, newer]);
+    expect(rows[0]).toMatchObject({
+      invitedByUserId: inviterId,
+      inviterFirstName: 'Ines',
+      inviterLastName: 'Inviter',
+    });
+    expect(Object.keys(rows[0] ?? {}).sort((x, y) => x.localeCompare(y))).toEqual([
+      'createdAt',
+      'email',
+      'expiresAt',
+      'id',
+      'invitedByUserId',
+      'inviterFirstName',
+      'inviterLastName',
+      'lastSentAt',
+    ]);
+  });
+
+  it('excludes expired, cancelled and accepted invites, and an address that is already a live member', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const now = new Date();
+    const waiting = await sendOne({
+      partyId: companyId,
+      email: address('waiting'),
+      invitedByUserId: inviterId,
+    });
+    await sendOne({
+      partyId: companyId,
+      email: address('expired'),
+      invitedByUserId: inviterId,
+      now: daysFrom(now, -31),
+    });
+    const cancelled = await sendOne({
+      partyId: companyId,
+      email: address('cancelled'),
+      invitedByUserId: inviterId,
+    });
+    await partyInvitesRepository.cancel({ inviteId: cancelled, actorUserId: inviterId });
+    const acceptedEmail = address('accepted');
+    const acceptedId = await sendOne({
+      partyId: companyId,
+      email: acceptedEmail,
+      invitedByUserId: inviterId,
+    });
+    const acceptor = await userFactory({ email: acceptedEmail });
+    await partyInvitesRepository.acceptForCompany({
+      inviteId: acceptedId,
+      userId: acceptor.id,
+      email: acceptor.email,
+    });
+    // Joined by another route (auto-join), with a case-variant address on the user row.
+    const memberEmail = address('member');
+    await sendOne({ partyId: companyId, email: memberEmail, invitedByUserId: inviterId });
+    const member = await userFactory({ email: memberEmail.toUpperCase() });
+    await companyMemberFactory({ companyId, userId: member.id, joinMethod: 'domain_match' });
+
+    const rows = await partyInvitesRepository.listWaitingForParty('company', companyId, now);
+
+    expect(rows.map((row) => row.id)).toEqual([waiting]);
+  });
+
+  it('keeps an invite waiting when the matching membership is soft-removed or the user is soft-deleted', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const removedEmail = address('removed');
+    const deletedEmail = address('deleted');
+    await sendOne({ partyId: companyId, email: removedEmail, invitedByUserId: inviterId });
+    await sendOne({ partyId: companyId, email: deletedEmail, invitedByUserId: inviterId });
+    const removed = await userFactory({ email: removedEmail });
+    await companyMemberFactory({
+      companyId,
+      userId: removed.id,
+      deletedAt: new Date(),
+      deletedByUserId: removed.id,
+    });
+    const deleted = await userFactory({ email: deletedEmail });
+    await companyMemberFactory({ companyId, userId: deleted.id });
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, deleted.id));
+
+    const rows = await partyInvitesRepository.listWaitingForParty('company', companyId);
+
+    expect(rows.map((row) => row.email).sort((x, y) => x.localeCompare(y))).toEqual(
+      [removedEmail, deletedEmail].sort((x, y) => x.localeCompare(y))
+    );
+  });
+
+  it('agency: sending creates no membership, and joining by applying clears the invite by derivation', async () => {
+    const agency = await agencyFactory();
+    const owner = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: owner.id, role: 'owner' });
+    const email = address('applicant', 'cloudpeak.example');
+    await sendOne({ partyType: 'agency', partyId: agency.id, email, invitedByUserId: owner.id });
+    const applicant = await userFactory({ email });
+
+    const membershipsAfterSend = await db
+      .select()
+      .from(agencyMembers)
+      .where(and(eq(agencyMembers.agencyId, agency.id), eq(agencyMembers.userId, applicant.id)));
+    expect(membershipsAfterSend).toHaveLength(0);
+    expect(await partyInvitesRepository.listWaitingForParty('agency', agency.id)).toHaveLength(1);
+
+    const draft = await expertDraftFactory({ userId: applicant.id });
+    await agenciesRepository.joinExisting({
+      agencyId: agency.id,
+      userId: applicant.id,
+      expertProfileId: draft.id,
+      actorUserId: applicant.id,
+    });
+
+    expect(await partyInvitesRepository.listWaitingForParty('agency', agency.id)).toHaveLength(0);
+  });
+
+  it('only lists the requested party', async () => {
+    const a = await seedCompany();
+    const b = await seedCompany();
+    await sendOne({ partyId: a.companyId, email: address('a'), invitedByUserId: a.inviterId });
+    expect(await partyInvitesRepository.listWaitingForParty('company', b.companyId)).toEqual([]);
+    expect(await partyInvitesRepository.listWaitingForParty('agency', a.companyId)).toEqual([]);
+  });
+});
+
+// ── findLiveMemberEmails / findAccountsByEmails ─────────────────────────
+
+describe('partyInvitesRepository.findLiveMemberEmails', () => {
+  it('returns live members whose address matches case-insensitively, lowercased', async () => {
+    const { companyId } = await seedCompany();
+    const otherCompany = await companyFactory();
+    const memberEmail = address('Dana');
+    const member = await userFactory({ email: memberEmail, firstName: 'Dana', lastName: 'Reyes' });
+    await companyMemberFactory({ companyId, userId: member.id });
+    const removed = await userFactory({ email: address('removed') });
+    await companyMemberFactory({
+      companyId,
+      userId: removed.id,
+      deletedAt: new Date(),
+      deletedByUserId: removed.id,
+    });
+    const elsewhere = await userFactory({ email: address('elsewhere') });
+    await companyMemberFactory({ companyId: otherCompany.id, userId: elsewhere.id });
+    const stranger = address('stranger');
+
+    const rows = await partyInvitesRepository.findLiveMemberEmails('company', companyId, [
+      memberEmail.toUpperCase(),
+      removed.email,
+      elsewhere.email,
+      stranger,
+    ]);
+
+    expect(rows).toEqual([
+      { email: memberEmail.toLowerCase(), firstName: 'Dana', lastName: 'Reyes' },
+    ]);
+  });
+
+  it('reads agency members for an agency', async () => {
+    const agency = await agencyFactory();
+    const expert = await userFactory({ email: address('expert', 'cloudpeak.example') });
+    await agencyMemberFactory({ agencyId: agency.id, userId: expert.id });
+    const rows = await partyInvitesRepository.findLiveMemberEmails('agency', agency.id, [
+      expert.email,
+    ]);
+    expect(rows.map((row) => row.email)).toEqual([expert.email.toLowerCase()]);
+  });
+
+  it('returns [] for no addresses', async () => {
+    const { companyId } = await seedCompany();
+    expect(await partyInvitesRepository.findLiveMemberEmails('company', companyId, [])).toEqual([]);
+  });
+});
+
+describe('partyInvitesRepository.findAccountsByEmails', () => {
+  it('returns live verified accounts matched case-insensitively, and skips soft-deleted ones', async () => {
+    const live = await userFactory({ email: address('Live'), emailVerified: true });
+    const gone = await userFactory({ email: address('gone'), emailVerified: true });
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, gone.id));
+
+    const rows = await partyInvitesRepository.findAccountsByEmails([
+      live.email.toLowerCase(),
+      gone.email,
+      address('nobody'),
+    ]);
+
+    expect(rows).toEqual([{ userId: live.id, email: live.email.toLowerCase() }]);
+  });
+
+  it('skips an account whose address is not verified', async () => {
+    const unverified = await userFactory({ email: address('squatter'), emailVerified: false });
+    const verified = await userFactory({ email: address('owner'), emailVerified: true });
+
+    const rows = await partyInvitesRepository.findAccountsByEmails([
+      unverified.email,
+      verified.email,
+    ]);
+
+    expect(rows).toEqual([{ userId: verified.id, email: verified.email.toLowerCase() }]);
+  });
+
+  it('returns [] for no addresses', async () => {
+    expect(await partyInvitesRepository.findAccountsByEmails([])).toEqual([]);
+  });
+});
+
+// ── findById / listWaitingCompanyInvitesForEmail ────────────────────────
+
+describe('partyInvitesRepository.findById', () => {
+  it('returns a live invite with its inviter name, in any accepted state', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const inviteId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+
+    expect(await partyInvitesRepository.findById(inviteId)).toMatchObject({
+      id: inviteId,
+      email,
+      partyType: 'company',
+      partyId: companyId,
+      inviterFirstName: 'Ines',
+      inviterLastName: 'Inviter',
+    });
+
+    const joiner = await userFactory({ email });
+    await partyInvitesRepository.acceptForCompany({ inviteId, userId: joiner.id, email });
+    const accepted = await partyInvitesRepository.findById(inviteId);
+    expect(accepted?.acceptedByUserId).toBe(joiner.id);
+  });
+
+  it('returns null inviter names when the inviter is soft-deleted', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const inviteId = await sendOne({
+      partyId: companyId,
+      email: address('dana'),
+      invitedByUserId: inviterId,
+    });
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, inviterId));
+    expect(await partyInvitesRepository.findById(inviteId)).toMatchObject({
+      id: inviteId,
+      inviterFirstName: null,
+      inviterLastName: null,
+    });
+  });
+
+  it('is undefined for a cancelled invite, an unknown id and a malformed id', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const inviteId = await sendOne({
+      partyId: companyId,
+      email: address('dana'),
+      invitedByUserId: inviterId,
+    });
+    await partyInvitesRepository.cancel({ inviteId, actorUserId: inviterId });
+
+    expect(await partyInvitesRepository.findById(inviteId)).toBeUndefined();
+    expect(await partyInvitesRepository.findById(randomUUID())).toBeUndefined();
+    expect(await partyInvitesRepository.findById('not-a-uuid')).toBeUndefined();
+  });
+});
+
+describe('partyInvitesRepository.listWaitingCompanyInvitesForEmail', () => {
+  it('returns every waiting company invite for the address, newest first', async () => {
+    const a = await seedCompany();
+    const b = await seedCompany();
+    const now = new Date();
+    const email = address('dana');
+    const older = await sendOne({
+      partyId: a.companyId,
+      email,
+      invitedByUserId: a.inviterId,
+      now: daysFrom(now, -2),
+    });
+    const newest = await sendOne({
+      partyId: b.companyId,
+      email,
+      invitedByUserId: b.inviterId,
+      now: daysFrom(now, -1),
+    });
+
+    const found = await partyInvitesRepository.listWaitingCompanyInvitesForEmail(
+      email.toUpperCase(),
+      now
+    );
+
+    expect(found.map((invite) => invite.id)).toEqual([newest, older]);
+    expect(found[0]).toMatchObject({ partyId: b.companyId, inviterFirstName: 'Ines' });
+  });
+
+  it('ignores agency, expired, accepted and cancelled invites', async () => {
+    const now = new Date();
+    const email = address('dana');
+    const agency = await agencyFactory();
+    const agencyOwner = await userFactory();
+    await sendOne({
+      partyType: 'agency',
+      partyId: agency.id,
+      email,
+      invitedByUserId: agencyOwner.id,
+    });
+    const expired = await seedCompany();
+    await sendOne({
+      partyId: expired.companyId,
+      email,
+      invitedByUserId: expired.inviterId,
+      now: daysFrom(now, -31),
+    });
+    const cancelled = await seedCompany();
+    const cancelledId = await sendOne({
+      partyId: cancelled.companyId,
+      email,
+      invitedByUserId: cancelled.inviterId,
+    });
+    await partyInvitesRepository.cancel({
+      inviteId: cancelledId,
+      actorUserId: cancelled.inviterId,
+    });
+    const accepted = await seedCompany();
+    const acceptedId = await sendOne({
+      partyId: accepted.companyId,
+      email,
+      invitedByUserId: accepted.inviterId,
+    });
+    const joiner = await userFactory({ email });
+    await partyInvitesRepository.acceptForCompany({
+      inviteId: acceptedId,
+      userId: joiner.id,
+      email,
+    });
+
+    expect(await partyInvitesRepository.listWaitingCompanyInvitesForEmail(email, now)).toEqual([]);
+  });
+});
+
+// ── resend / cancel ─────────────────────────────────────────────────────
+
+describe('partyInvitesRepository.resend', () => {
+  it('restarts the clock, bumps send_count, keeps the inviter and audits party_invite.resent', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const otherAdmin = await userFactory();
+    const now = new Date();
+    const sentAt = daysFrom(now, -10);
+    const inviteId = await sendOne({
+      partyId: companyId,
+      email: address('dana'),
+      invitedByUserId: inviterId,
+      now: sentAt,
+    });
+
+    const result = await partyInvitesRepository.resend(
+      { inviteId, actorUserId: otherAdmin.id },
+      now
+    );
+
+    if (result.outcome !== 'resent') throw new Error('expected resent');
+    expect(result.previousSentAt).toEqual(sentAt);
+    expect(result.invite).toMatchObject({
+      id: inviteId,
+      lastSentAt: now,
+      sendCount: 2,
+      expiresAt: partyInviteExpiresAt(now),
+      invitedByUserId: inviterId,
+    });
+    const [audit] = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.id, result.auditEventId));
+    expect(audit).toMatchObject({
+      action: 'party_invite.resent',
+      actorUserId: otherAdmin.id,
+      entityType: 'party_invite',
+      entityId: inviteId,
+    });
+  });
+
+  it('is not_found for a cancelled, an accepted, an unknown and a malformed invite', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const cancelledId = await sendOne({
+      partyId: companyId,
+      email: address('cancelled'),
+      invitedByUserId: inviterId,
+    });
+    await partyInvitesRepository.cancel({ inviteId: cancelledId, actorUserId: inviterId });
+    const acceptedEmail = address('accepted');
+    const acceptedId = await sendOne({
+      partyId: companyId,
+      email: acceptedEmail,
+      invitedByUserId: inviterId,
+    });
+    const joiner = await userFactory({ email: acceptedEmail });
+    await partyInvitesRepository.acceptForCompany({
+      inviteId: acceptedId,
+      userId: joiner.id,
+      email: acceptedEmail,
+    });
+
+    for (const inviteId of [cancelledId, acceptedId, randomUUID(), 'nope']) {
+      expect(await partyInvitesRepository.resend({ inviteId, actorUserId: inviterId })).toEqual({
+        outcome: 'not_found',
+      });
+    }
+    expect(await auditCount('party_invite.resent', 'partyId', companyId)).toBe(0);
+  });
+});
+
+describe('partyInvitesRepository.cancel', () => {
+  it('soft-deletes the invite, audits party_invite.cancelled and returns the row as it was', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const now = new Date();
+    const inviteId = await sendOne({
+      partyId: companyId,
+      email: address('dana'),
+      invitedByUserId: inviterId,
+    });
+
+    const result = await partyInvitesRepository.cancel({ inviteId, actorUserId: inviterId }, now);
+
+    if (result.outcome !== 'cancelled') throw new Error('expected cancelled');
+    expect(result.invite).toMatchObject({ id: inviteId, deletedAt: null });
+    const [row] = await inviteRowsForParty(companyId);
+    expect(row?.deletedAt).toEqual(now);
+    expect(await auditActionsForEntity(inviteId)).toEqual([
+      'party_invite.sent',
+      'party_invite.cancelled',
+    ]);
+  });
+
+  it('is not_found for an already-cancelled, an accepted and a malformed invite', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const inviteId = await sendOne({
+      partyId: companyId,
+      email: address('dana'),
+      invitedByUserId: inviterId,
+    });
+    await partyInvitesRepository.cancel({ inviteId, actorUserId: inviterId });
+    const acceptedEmail = address('accepted');
+    const acceptedId = await sendOne({
+      partyId: companyId,
+      email: acceptedEmail,
+      invitedByUserId: inviterId,
+    });
+    const joiner = await userFactory({ email: acceptedEmail });
+    await partyInvitesRepository.acceptForCompany({
+      inviteId: acceptedId,
+      userId: joiner.id,
+      email: acceptedEmail,
+    });
+
+    for (const id of [inviteId, acceptedId, 'nope']) {
+      expect(await partyInvitesRepository.cancel({ inviteId: id, actorUserId: inviterId })).toEqual(
+        { outcome: 'not_found' }
+      );
+    }
+    expect(await auditCount('party_invite.cancelled', 'partyId', companyId)).toBe(1);
+  });
+});
+
+// ── acceptForCompany ────────────────────────────────────────────────────
+
+describe('partyInvitesRepository.acceptForCompany', () => {
+  it.each(['auto', 'request', 'off'] as const)(
+    'joins by invite when the join mode is %s',
+    async (domainJoinMode) => {
+      const { companyId, inviterId } = await seedCompany({ domainJoinMode });
+      const now = new Date();
+      const email = address('dana');
+      const inviteId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+      const joiner = await userFactory({ email });
+
+      const result = await partyInvitesRepository.acceptForCompany(
+        { inviteId, userId: joiner.id, email },
+        now
+      );
+
+      if (result.outcome !== 'joined') throw new Error(`expected joined, got ${result.outcome}`);
+      expect(result.resolvedJoinRequestId).toBeNull();
+      expect(result.invite).toMatchObject({
+        id: inviteId,
+        acceptedAt: now,
+        acceptedByUserId: joiner.id,
+      });
+      const memberships = await liveCompanyMembership(companyId, joiner.id);
+      expect(memberships).toHaveLength(1);
+      expect(memberships[0]).toMatchObject({
+        id: result.membershipId,
+        role: 'member',
+        joinMethod: 'invite',
+        invitedById: inviterId,
+        deletedAt: null,
+      });
+      const [audit] = await db
+        .select()
+        .from(auditEvents)
+        .where(eq(auditEvents.id, result.auditEventId));
+      expect(audit).toMatchObject({
+        action: 'party_membership.invite_joined',
+        actorUserId: joiner.id,
+        entityType: 'company_member',
+        entityId: result.membershipId,
+        metadata: {
+          partyType: 'company',
+          partyId: companyId,
+          userId: joiner.id,
+          inviteId,
+          invitedByUserId: inviterId,
+          joinMethod: 'invite',
+        },
+      });
+      expect(await partyInvitesRepository.listWaitingForParty('company', companyId)).toEqual([]);
+    }
+  );
+
+  it('resolves a pending join request as approved by the inviter — never via domain_match', async () => {
+    const { companyId, inviterId } = await seedCompany({ domainJoinMode: 'request' });
+    const now = new Date();
+    const email = address('dana');
+    const joiner = await userFactory({ email });
+    const pending = await partyJoinRequestsRepository.findOrCreatePending({
+      partyType: 'company',
+      partyId: companyId,
+      userId: joiner.id,
+    });
+    const inviteId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+
+    const result = await partyInvitesRepository.acceptForCompany(
+      { inviteId, userId: joiner.id, email },
+      now
+    );
+
+    if (result.outcome !== 'joined') throw new Error('expected joined');
+    expect(result.resolvedJoinRequestId).toBe(pending.request.id);
+    const [request] = await db
+      .select()
+      .from(partyJoinRequests)
+      .where(eq(partyJoinRequests.id, pending.request.id));
+    expect(request).toMatchObject({
+      status: 'approved',
+      resolvedByUserId: inviterId,
+      resolvedAt: now,
+    });
+    expect(await partyJoinRequestsRepository.listPendingByParty('company', companyId)).toEqual([]);
+
+    const memberships = await liveCompanyMembership(companyId, joiner.id);
+    expect(memberships.map((m) => m.joinMethod)).toEqual(['invite']);
+    expect(await auditCount('party_membership.domain_joined', 'userId', joiner.id)).toBe(0);
+
+    const [approvalAudit] = await db
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.entityId, pending.request.id),
+          eq(auditEvents.action, 'party_join_request.approved')
+        )
+      );
+    expect(approvalAudit).toMatchObject({
+      actorUserId: inviterId,
+      metadata: {
+        partyType: 'company',
+        partyId: companyId,
+        userId: joiner.id,
+        from: 'pending',
+        to: 'approved',
+        via: 'invite',
+        inviteId,
+        membershipId: result.membershipId,
+      },
+    });
+  });
+
+  it('a second accept is already_member and writes no new audit', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const inviteId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+    const joiner = await userFactory({ email });
+    const first = await partyInvitesRepository.acceptForCompany({
+      inviteId,
+      userId: joiner.id,
+      email,
+    });
+    if (first.outcome !== 'joined') throw new Error('expected joined');
+
+    const second = await partyInvitesRepository.acceptForCompany({
+      inviteId,
+      userId: joiner.id,
+      email,
+    });
+
+    expect(second).toEqual({ outcome: 'already_member' });
+    expect(await auditActionsForEntity(first.membershipId)).toEqual([
+      'party_membership.invite_joined',
+    ]);
+    expect(await liveCompanyMembership(companyId, joiner.id)).toHaveLength(1);
+  });
+
+  it('is already_member for someone who joined by another route, and leaves the invite open', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const inviteId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+    const joiner = await userFactory({ email });
+    await companyMemberFactory({ companyId, userId: joiner.id, joinMethod: 'domain_match' });
+
+    const result = await partyInvitesRepository.acceptForCompany({
+      inviteId,
+      userId: joiner.id,
+      email,
+    });
+
+    expect(result).toEqual({ outcome: 'already_member' });
+    expect((await partyInvitesRepository.findById(inviteId))?.acceptedAt).toBeNull();
+  });
+
+  it('matches the address case-insensitively', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const inviteId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+    const joiner = await userFactory({ email: email.toUpperCase() });
+
+    const result = await partyInvitesRepository.acceptForCompany({
+      inviteId,
+      userId: joiner.id,
+      email: joiner.email,
+    });
+
+    expect(result.outcome).toBe('joined');
+  });
+
+  it('refuses a different address as email_mismatch and writes nothing', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const inviteId = await sendOne({
+      partyId: companyId,
+      email: address('dana'),
+      invitedByUserId: inviterId,
+    });
+    const other = await userFactory({ email: address('someone-else') });
+
+    const result = await partyInvitesRepository.acceptForCompany({
+      inviteId,
+      userId: other.id,
+      email: other.email,
+    });
+
+    expect(result).toEqual({ outcome: 'email_mismatch' });
+    expect(await liveCompanyMembership(companyId, other.id)).toHaveLength(0);
+    expect((await partyInvitesRepository.findById(inviteId))?.acceptedAt).toBeNull();
+  });
+
+  it('refuses an expired invite as expired and writes nothing', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const now = new Date();
+    const email = address('dana');
+    const inviteId = await sendOne({
+      partyId: companyId,
+      email,
+      invitedByUserId: inviterId,
+      now: daysFrom(now, -31),
+    });
+    const joiner = await userFactory({ email });
+
+    const result = await partyInvitesRepository.acceptForCompany(
+      { inviteId, userId: joiner.id, email },
+      now
+    );
+
+    expect(result).toEqual({ outcome: 'expired' });
+    expect(await liveCompanyMembership(companyId, joiner.id)).toHaveLength(0);
+  });
+
+  it('is not_found for an agency invite, and creates no agency membership', async () => {
+    const agency = await agencyFactory();
+    const owner = await userFactory();
+    const email = address('applicant', 'cloudpeak.example');
+    const inviteId = await sendOne({
+      partyType: 'agency',
+      partyId: agency.id,
+      email,
+      invitedByUserId: owner.id,
+    });
+    const joiner = await userFactory({ email });
+
+    const result = await partyInvitesRepository.acceptForCompany({
+      inviteId,
+      userId: joiner.id,
+      email,
+    });
+
+    expect(result).toEqual({ outcome: 'not_found' });
+    const rows = await db.select().from(agencyMembers).where(eq(agencyMembers.userId, joiner.id));
+    expect(rows).toHaveLength(0);
+  });
+
+  it('is not_found once accepted and the member was later removed', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const inviteId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+    const joiner = await userFactory({ email });
+    const joined = await partyInvitesRepository.acceptForCompany({
+      inviteId,
+      userId: joiner.id,
+      email,
+    });
+    if (joined.outcome !== 'joined') throw new Error('expected joined');
+    await db
+      .update(companyMembers)
+      .set({ deletedAt: new Date(), deletedByUserId: inviterId })
+      .where(eq(companyMembers.id, joined.membershipId));
+
+    const again = await partyInvitesRepository.acceptForCompany({
+      inviteId,
+      userId: joiner.id,
+      email,
+    });
+
+    expect(again).toEqual({ outcome: 'not_found' });
+  });
+
+  it('is not_found for a cancelled, an unknown and a malformed invite', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const inviteId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+    await partyInvitesRepository.cancel({ inviteId, actorUserId: inviterId });
+    const joiner = await userFactory({ email });
+
+    for (const id of [inviteId, randomUUID(), 'nope']) {
+      expect(
+        await partyInvitesRepository.acceptForCompany({ inviteId: id, userId: joiner.id, email })
+      ).toEqual({ outcome: 'not_found' });
+    }
+  });
+});

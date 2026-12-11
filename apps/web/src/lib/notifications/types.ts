@@ -27,6 +27,8 @@ import type {
   PartyDomainAddedPayload,
   PartyDomainRemovedPayload,
   PartyMemberRoleChangedPayload,
+  PartyMemberInvitedPayload,
+  PartyInviteAcceptedPayload,
   CreditTopupRequestedPayload,
   PromoRedeemedPayload,
   ProposalSharedPayload,
@@ -286,6 +288,8 @@ export type NotificationEvent =
   | 'party.domain_added'
   | 'party.domain_removed'
   | 'party.member_role_changed'
+  | 'party.member_invited'
+  | 'party.invite_accepted'
   | 'agency.provisioned'
   | 'company.provisioned'
   // BAL-377 / BAL-381 — a member without MANAGE_BILLING nudged the billing holder(s).
@@ -390,6 +394,8 @@ export interface EventPayloadMap {
   'party.domain_added': PartyDomainAddedPayload;
   'party.domain_removed': PartyDomainRemovedPayload;
   'party.member_role_changed': PartyMemberRoleChangedPayload;
+  'party.member_invited': PartyMemberInvitedPayload;
+  'party.invite_accepted': PartyInviteAcceptedPayload;
   'agency.provisioned': AgencyProvisionedPayload;
   'company.provisioned': CompanyProvisionedPayload;
   'credit.topup.requested': CreditTopupRequestedPayload;

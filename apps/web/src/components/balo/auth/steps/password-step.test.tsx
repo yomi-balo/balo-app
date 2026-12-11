@@ -61,6 +61,55 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe('PasswordStep — returnTo (BAL-689)', () => {
+  const SIGNED_IN = {
+    success: true,
+    data: { userId: 'u1', needsOnboarding: false, email: EMAIL, activeMode: 'client' },
+  };
+
+  it('sends an onboarded account to the returnTo after sign-in', async () => {
+    const props = makeProps({ returnTo: '/onboarding/invite/abc' });
+    mockSignInAction.mockResolvedValue(SIGNED_IN);
+
+    render(<PasswordStep {...props} />);
+    await submit();
+
+    expect(mockPush).toHaveBeenCalledWith('/onboarding/invite/abc');
+    expect(props.onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not navigate when there is no returnTo', async () => {
+    mockSignInAction.mockResolvedValue(SIGNED_IN);
+
+    render(<PasswordStep {...makeProps()} />);
+    await submit();
+
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('still sends an account that needs onboarding to /onboarding, ignoring the returnTo', async () => {
+    mockSignInAction.mockResolvedValue({
+      success: true,
+      data: { userId: 'u1', needsOnboarding: true, email: EMAIL, activeMode: 'client' },
+    });
+
+    render(<PasswordStep {...makeProps({ returnTo: '/onboarding/invite/abc' })} />);
+    await submit();
+
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith('/onboarding');
+  });
+
+  it('does not navigate after a failed sign-in', async () => {
+    mockSignInAction.mockResolvedValue({ success: false, error: 'Invalid credentials' });
+
+    render(<PasswordStep {...makeProps({ returnTo: '/onboarding/invite/abc' })} />);
+    await submit();
+
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
 describe('PasswordStep — BAL-529 fix-round-1 F5', () => {
   it('calls forgetSetupIntent() on a successful sign-in, before onSuccess', async () => {
     const calls: string[] = [];

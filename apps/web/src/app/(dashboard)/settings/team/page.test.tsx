@@ -15,6 +15,7 @@ const {
   mockLogError,
   mockResolveViewer,
   mockLoadMembers,
+  mockLoadInvites,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockHasCapability: vi.fn(),
@@ -33,6 +34,7 @@ const {
   mockLogError: vi.fn(),
   mockResolveViewer: vi.fn(),
   mockLoadMembers: vi.fn(),
+  mockLoadInvites: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({ redirect: mockRedirect, notFound: mockNotFound }));
@@ -49,6 +51,9 @@ vi.mock('@/lib/authz', () => ({
 vi.mock('@/lib/team-members/load-team-members', () => ({
   resolveTeamViewer: mockResolveViewer,
   loadTeamMembers: mockLoadMembers,
+}));
+vi.mock('@/lib/team-members/load-team-invites', () => ({
+  loadTeamInvites: mockLoadInvites,
 }));
 vi.mock('@balo/db', () => ({
   companiesRepository: { findById: mockFindById },
@@ -104,6 +109,7 @@ function asManager(): void {
   mockLoadMembers.mockResolvedValue([]);
   mockListPending.mockResolvedValue([]);
   mockListResolved.mockResolvedValue([]);
+  mockLoadInvites.mockResolvedValue(null);
 }
 
 beforeEach(() => {
@@ -185,8 +191,10 @@ describe('MembersAccessPage as a plain member', () => {
       joinMode: null,
       members: [{ userId: 'member-1' }],
       viewer: MEMBER_VIEWER,
+      invites: null,
     });
     expect(mockLoadMembers).toHaveBeenCalledWith('company', COMPANY_ID);
+    expect(mockLoadInvites).not.toHaveBeenCalled();
   });
 });
 
@@ -222,6 +230,20 @@ describe('MembersAccessPage as a manager', () => {
     const team = propsOf(ui).dto.team as { primaryDomain: string | null; joinMode: string | null };
     expect(team.primaryDomain).toBe('northwind.com');
     expect(team.joinMode).toBe('request');
+  });
+
+  it('loads the invite controls for a manager and puts them on the team DTO', async () => {
+    asManager();
+    mockFindById.mockResolvedValue(company());
+    mockListDomains.mockResolvedValue([]);
+    mockFindLatest.mockResolvedValue(undefined);
+    const invites = { domains: ['northwind.com'], waiting: [] };
+    mockLoadInvites.mockResolvedValue(invites);
+
+    const ui = await MembersAccessPage();
+
+    expect(mockLoadInvites).toHaveBeenCalledWith('company', COMPANY_ID, true);
+    expect((propsOf(ui).dto.team as { invites: unknown }).invites).toBe(invites);
   });
 
   it('hands the client the projected domains only, with no staff identity', async () => {

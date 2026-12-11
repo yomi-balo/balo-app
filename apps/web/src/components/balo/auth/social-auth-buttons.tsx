@@ -54,11 +54,14 @@ function MicrosoftIcon({ className }: Readonly<{ className?: string }>): React.J
 interface SocialAuthButtonsProps {
   className?: string;
   disabled?: boolean;
+  /** Where an already-onboarded account lands after OAuth; defaults to the current page. */
+  returnTo?: string;
 }
 
 export function SocialAuthButtons({
   className,
   disabled = false,
+  returnTo: returnToProp,
 }: Readonly<SocialAuthButtonsProps>): React.JSX.Element {
   const [loadingProvider, setLoadingProvider] = useState<'google' | 'microsoft' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,8 +74,7 @@ export function SocialAuthButtons({
     track(AUTH_EVENTS.OAUTH_REDIRECT_STARTED, { provider });
 
     try {
-      // Get current page path for return-to after OAuth
-      const returnTo = globalThis.location.pathname + globalThis.location.search;
+      const returnTo = returnToProp ?? globalThis.location.pathname + globalThis.location.search;
 
       if (provider === 'google') {
         await initiateGoogleOAuth(returnTo);
@@ -81,10 +83,10 @@ export function SocialAuthButtons({
       }
       // Note: redirect() in the Server Action will navigate away.
       // The loading state clears automatically because the page unloads.
-    } catch (err) {
+    } catch (error_) {
       // Next.js redirect() throws a NEXT_REDIRECT error — let it propagate.
-      if (err instanceof Error && err.message?.includes('NEXT_REDIRECT')) {
-        throw err;
+      if (error_ instanceof Error && error_.message?.includes('NEXT_REDIRECT')) {
+        throw error_;
       }
       setError(
         `Could not connect to ${provider === 'google' ? 'Google' : 'Microsoft'}. Please try again.`

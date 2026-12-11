@@ -175,6 +175,33 @@ export function isApiRoute(pathname: string): boolean {
   return pathname.startsWith('/api/');
 }
 
+const WHITESPACE = /\s/;
+
+/** ASCII control characters and any whitespace: URL parsing strips tab, CR and LF from a path. */
+function hasControlOrWhitespace(path: string): boolean {
+  for (const char of path) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f || WHITESPACE.test(char)) return true;
+  }
+  return false;
+}
+
+const PARSE_BASE = 'https://x.invalid';
+
+/** True when a browser resolves the path against its own origin and keeps it a plain path. */
+function staysOnOrigin(path: string): boolean {
+  try {
+    const resolved = new URL(path, PARSE_BASE);
+    return (
+      resolved.origin === PARSE_BASE &&
+      resolved.pathname.startsWith('/') &&
+      !resolved.pathname.startsWith('//')
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Validate returnTo path to prevent open redirect attacks.
  * Single source of truth — validation.ts re-exports this for server-side code.
@@ -187,5 +214,6 @@ export function isValidReturnTo(path: string): boolean {
   if (path.startsWith('/api/auth') || path.startsWith('/login') || path.startsWith('/signup')) {
     return false;
   }
-  return true;
+  if (hasControlOrWhitespace(path)) return false;
+  return staysOnOrigin(path);
 }
