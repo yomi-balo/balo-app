@@ -57,7 +57,9 @@ function verifiedRecency(candidate: PayoutDetailsTieCandidate): number | null {
 /**
  * Negative when `a` ranks before `b`: the later verification (or beneficiary registration)
  * first, a row with neither last, then the later `created_at`, then the lower id. Migration
- * 0135's backfill orders by the same keys.
+ * 0135's backfill uses these recency keys too, after two keys this rule does not have: a row
+ * already stamped with the agency ranks first (so re-running the migration changes nothing),
+ * and a row whose user is soft-deleted ranks last.
  */
 function compareByRecency(a: PayoutDetailsTieCandidate, b: PayoutDetailsTieCandidate): number {
   const aVerified = verifiedRecency(a);

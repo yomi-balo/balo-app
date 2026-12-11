@@ -44,7 +44,10 @@ You'll get an email letting you know you're in. The next step is finishing your 
 - **Set up payouts**
 
 Until all six are done, **Expert Settings** tells you that you're not visible to clients yet and
-shows which step is next, with a **Continue setup** button that takes you straight to it. Once
+shows which step is next, with a **Continue setup** button that takes you straight to it. If you're
+an expert on an agency and the next step is payouts, it names your agency instead, for example
+"Not visible to clients yet — waiting on CloudPeak Consulting to add payout details", and has no
+button, because the agency's owner or an admin adds them. Once
 everything is done, it changes to "You're appearing in search." It only takes a few minutes. The
 guides below walk through the longer steps.
 

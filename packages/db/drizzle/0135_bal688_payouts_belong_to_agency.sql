@@ -19,8 +19,10 @@
 --     the agency's live owner, then the latest coalesce(verified_at, beneficiary_registered_at)
 --     with rows that have neither last (so an unverified recent row never beats a verified old
 --     one), then the latest created_at, then id. Every unstamped row ranked below first is
---     soft-deleted (never hard-deleted) and keeps `agency_id` NULL. The same order is
---     `pickPayoutDetailsWinner` in the payouts repository.
+--     soft-deleted (never hard-deleted) and keeps `agency_id` NULL. `pickPayoutDetailsWinner` in
+--     the payouts repository shares the owner and recency keys but not the first two: the
+--     backfill script only adopts rows of live users, and there the agency's stamped row is the
+--     one being challenged, so it cannot rank first by being stamped.
 --  2. Winners. Each remaining live unstamped row takes its profile's agency, unless that agency
 --     already has a live stamped row.
 --  3. Records from the pin. A payout record whose session has an engagement takes that
