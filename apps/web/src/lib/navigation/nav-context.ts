@@ -7,6 +7,8 @@ import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platfo
 import type { SessionUser } from '@/lib/auth/session';
 import type { NavCapability, NavContext, NavWorkspaceType } from '@/components/layout/nav-registry';
 import { log } from '@/lib/logging';
+import { loadOversightAgencies } from '@/lib/projects-inbox/agency-oversight';
+import { resolveAgencySide } from '@/lib/workspaces/agency-side';
 
 /**
  * ADR-1053 expand/contract, read in the INVERSE direction. `SessionUser.activeWorkspace` is
@@ -98,9 +100,32 @@ async function resolveNavCapabilities(user: SessionUser | null): Promise<readonl
   ];
 }
 
+/**
+ * BAL-699 — whether BAL-631's agency-oversight gate holds, for the agency side's Projects entry.
+ * A failed read hides the entry rather than failing the shell.
+ */
+async function resolveAgencyOversight(user: SessionUser): Promise<boolean> {
+  try {
+    return (await loadOversightAgencies(user)).length > 0;
+  } catch (error) {
+    log.warn('Failed to resolve agency oversight for nav', {
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
 export async function buildNavContext(user: SessionUser | null): Promise<NavContext> {
-  return {
-    workspaceType: navWorkspaceTypeOf(user),
-    capabilities: await resolveNavCapabilities(user),
-  };
+  const workspaceType = navWorkspaceTypeOf(user);
+  // The agency side is the expert workspace held without an approved expert profile (BAL-699): no
+  // profile, or one still in review. It is read from the workspace derivation, the one place that
+  // decides it. UX scoping only, like `workspaceType`; it never reaches an authorization decision.
+  const agencySide =
+    user !== null && workspaceType === 'expert' ? await resolveAgencySide(user.id) : false;
+  const [capabilities, agencyOversight] = await Promise.all([
+    resolveNavCapabilities(user),
+    user !== null && agencySide ? resolveAgencyOversight(user) : false,
+  ]);
+  return { workspaceType, capabilities, agencySide, agencyOversight };
 }

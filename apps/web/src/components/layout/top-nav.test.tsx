@@ -8,14 +8,15 @@ import { render, screen, within } from '@testing-library/react';
 // either any more. The `useSidebar` mock survives for a DIFFERENT reason: BAL-500's ⌘K palette is
 // a sibling in this row and reads the shell context ITSELF, because `top-nav.tsx` may never name
 // `navContext` / `workspaceType` / `activeMode` (credits-chip-server-gated.test.ts).
-vi.mock('./sidebar-context', () => ({
-  useSidebar: () => ({
+vi.mock('./sidebar-context', () => {
+  const shell = {
     navContext: { workspaceType: 'company', capabilities: [] },
     workspaces: [],
     activeWorkspaceKey: null,
     userName: 'Jane Doe',
-  }),
-}));
+  };
+  return { useSidebar: () => shell, useSidebarOptional: () => shell };
+});
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/dashboard',

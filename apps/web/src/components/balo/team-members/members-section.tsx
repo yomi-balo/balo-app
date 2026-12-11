@@ -31,6 +31,7 @@ import {
   bringTeamBody,
   cardDescription,
   inviteLines,
+  isSoloTeam,
   joinLine,
   joinedLines,
   joiningByDomainIsOn,
@@ -435,8 +436,8 @@ function MembersReady({
     setComposing(false);
   }, []);
   const waitingCount = controls.waiting?.length ?? 0;
-  const solo = memberCount === 1;
-  const canCompose = invites !== null && memberCount > 1;
+  const solo = isSoloTeam(dto.party, dto.members, dto.soloAgency);
+  const canCompose = invites !== null && !solo;
 
   useEffect(() => {
     if (composing || !restoreInviteFocus.current) return;
@@ -468,7 +469,7 @@ function MembersReady({
       }
     >
       {waitingBand}
-      {composing && invites !== null && memberCount > 1 && (
+      {composing && invites !== null && !solo && (
         <ComposerPanel
           dto={dto}
           invites={invites}
@@ -479,7 +480,7 @@ function MembersReady({
       <MembersList dto={dto} sorted={sorted} controls={controls} />
       {solo && <SoloArea dto={dto} invites={invites} waiting={controls.waiting} />}
       {footerDisclosure}
-      {(memberCount > 1 || waitingCount > 0) && (
+      {(!solo || waitingCount > 0) && (
         <MembersFooter dto={dto} sorted={sorted} invitesOn={invites !== null} />
       )}
     </SectionCard>

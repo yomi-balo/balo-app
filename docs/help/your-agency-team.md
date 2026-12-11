@@ -6,12 +6,13 @@ category:
   expert: getting-started
 order: 6
 published: false
-updated: 2026-12-11
+updated: 2026-12-12
 related: []
 ---
 
 If you work with an agency on Balo, you can see who else is on its team. Owners and admins manage
-the roles. Find it under **Expert Settings → Team**.
+the roles. Find it under **Expert Settings → Team** (**Agency settings → Team** if you don't
+consult).
 
 ## Who can see the team
 
@@ -37,7 +38,7 @@ be edited in the app; to change them, contact Balo support.
 3. Choose **Admin**.
 
 They're told straight away. To move an admin back to expert, use the same menu and choose
-**Expert**.
+**Expert**. For someone who doesn't consult, the base role reads **Member** rather than **Expert**.
 
 Owners and admins can make an expert an admin. Changing an existing admin's role is reserved for
 the owner, so an admin can't remove another admin.
@@ -65,3 +66,18 @@ Until they apply, the invite waits in the Members list. **Resend** sends it agai
 30 days. **Cancel invite** removes it from the list. Anyone on your agency's domain can still join
 through the expert application. If an address is on another domain, the page tells you which one and
 how to ask Balo support to add it.
+
+## If you don't consult
+
+You can run an agency on Balo without taking consulting work yourself. When you sign up, choose
+**Become an Expert**, then **No, I'll manage my team**. Use your work email: you either set up the
+agency for your domain or join the one it already belongs to. Set-up stops, and tells you why, in
+three cases: a personal email address, an email on a domain that's already set up as a client
+company on Balo, or an email you haven't confirmed yet (sign in again to confirm it).
+
+You'll see the **Dashboard** and **Agency settings** with the **Team** and **Payouts** tabs. If
+you're an owner or admin, you'll also see **Projects** once your experts are delivering work. You
+won't see the consulting pages (profile, rate, schedule) or appear in search. The Members list shows you as **Doesn't consult**.
+
+To start consulting later, choose **Start consulting** on your dashboard and apply. You keep the
+same role on your agency.

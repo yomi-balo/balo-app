@@ -68,7 +68,7 @@ describe('ProjectsInboxShell', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Agency', { selector: 'strong' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /agency/i })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText("Cloudline Partners's projects will gather here")).toBeInTheDocument();
+    expect(screen.getByText("Cloudline Partners' projects will gather here")).toBeInTheDocument();
   });
 
   it('renders the per-lens "Viewing as" line and subtitle', () => {

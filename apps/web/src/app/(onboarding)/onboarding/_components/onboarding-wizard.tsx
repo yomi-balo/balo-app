@@ -8,6 +8,8 @@ import { WelcomeStep } from './welcome-step';
 import { TimezoneStep } from './timezone-step';
 import { IntentStep } from './intent-step';
 import { CompanyStep } from './company-step';
+import { ConsultingStep } from './consulting-step';
+import { AgencySetupStep } from './agency-setup-step';
 import { OnboardingFrame } from './onboarding-frame';
 import { OnboardingProgress, onboardingStepLabel } from './onboarding-progress';
 import { cn } from '@/lib/utils';
@@ -15,6 +17,11 @@ import { track, ONBOARDING_EVENTS } from '@/lib/analytics';
 import type { AuthMethodSignal } from '@/lib/auth/auth-method';
 import { hasPendingApplyIntent, PENDING_APPLY_PATH } from '@/lib/auth/onboarding-return-to';
 import { hasPendingHomeProject } from '@/lib/marketing/pending-home-project';
+import {
+  buildOnboardingSteps,
+  parseOnboardingBranch,
+  type OnboardingBranch,
+} from '../_lib/onboarding-steps';
 
 interface OnboardingWizardProps {
   firstName: string | null;
@@ -46,9 +53,12 @@ export function OnboardingWizard({
   // an open-redirect surface. `null` here means "no pending intent", and every
   // existing terminal redirect (`result.data?.redirectTo ?? '/dashboard'`) is
   // untouched for that population.
-  const pendingApplyReturnTo = hasPendingApplyIntent(searchParams.get('returnTo'))
-    ? PENDING_APPLY_PATH
-    : null;
+  //
+  // Held in state, read once: each step change `router.replace`s a fresh `?step=` URL that
+  // drops `returnTo`, and a render-time read would forget the intent one step in.
+  const [pendingApplyReturnTo] = useState<string | null>(() =>
+    hasPendingApplyIntent(searchParams.get('returnTo')) ? PENDING_APPLY_PATH : null
+  );
 
   // BAL-582 D1/D6 — resolved at PUSH TIME by the Company step, not read once here: the marker
   // carries a TTL, and a wizard session can outlast it. The marker itself is consumed later,
@@ -62,9 +72,14 @@ export function OnboardingWizard({
   );
 
   const needsNameStep = firstName === null;
-  // BAL-350: base + 1 for the new client-only company step (the client terminal).
-  // Experts redirect away at Intent so they never reach the final dot.
-  const totalSteps = needsNameStep ? 5 : 4;
+  // BAL-699: the step list is data, so the count the progress bar shows can never fall behind
+  // a branch that adds a step. The client branch ends at the company step; the expert branch
+  // continues with the consulting question and, on "No", the agency set-up.
+  const [branch, setBranch] = useState<OnboardingBranch>(() =>
+    parseOnboardingBranch(searchParams.get('branch'))
+  );
+  const steps = buildOnboardingSteps({ needsNameStep, branch });
+  const totalSteps = steps.length;
 
   function clampStep(step: number): number {
     return Math.max(1, Math.min(totalSteps, step));
@@ -101,25 +116,35 @@ export function OnboardingWizard({
   }, []);
 
   const goToStep = useCallback(
-    (step: number, dir: number) => {
+    (step: number, dir: number, nextBranch: OnboardingBranch) => {
       setDirection(dir);
       setCurrentStep(step);
-      router.replace(`/onboarding?step=${step}`, { scroll: false });
+      setBranch(nextBranch);
+      // The branch rides the URL so a reload on a branch-only step lands on the same step.
+      const branchParam = nextBranch === 'expert' ? '&branch=expert' : '';
+      router.replace(`/onboarding?step=${step}${branchParam}`, { scroll: false });
     },
     [router]
   );
 
   const goForward = useCallback(() => {
     if (currentStep < totalSteps) {
-      goToStep(currentStep + 1, 1);
+      goToStep(currentStep + 1, 1, branch);
     }
-  }, [currentStep, totalSteps, goToStep]);
+  }, [currentStep, totalSteps, branch, goToStep]);
+
+  // Picking "Become an Expert" switches branch and moves on in one update, so the new step
+  // list and the step number change together.
+  const goForwardAsExpert = useCallback(() => {
+    goToStep(currentStep + 1, 1, 'expert');
+  }, [currentStep, goToStep]);
 
   const goBack = useCallback(() => {
-    if (currentStep > 1) {
-      goToStep(currentStep - 1, -1);
-    }
-  }, [currentStep, goToStep]);
+    if (currentStep <= 1) return;
+    // Backing out to Intent drops the expert branch, so the count reads as it did before the pick.
+    const nextBranch = steps[currentStep - 2] === 'intent' ? 'client' : branch;
+    goToStep(currentStep - 1, -1, nextBranch);
+  }, [currentStep, steps, branch, goToStep]);
 
   const handleNameComplete = useCallback(
     (data: { firstName: string; lastName: string }) => {
@@ -130,98 +155,80 @@ export function OnboardingWizard({
   );
 
   function renderStep(): React.JSX.Element {
-    if (needsNameStep) {
-      switch (currentStep) {
-        case 1:
-          return <NameStep ref={headingRef} onContinue={handleNameComplete} />;
-        case 2:
-          return (
-            <WelcomeStep
-              ref={headingRef}
-              firstName={collectedName}
-              onContinue={goForward}
-              stepNumber={2}
-            />
-          );
-        case 3:
-          return (
-            <TimezoneStep
-              ref={headingRef}
-              onContinue={goForward}
-              onBack={goBack}
-              onTimezoneSelected={setSelectedTimezone}
-              stepNumber={3}
-            />
-          );
-        case 4:
-          return (
-            <IntentStep
-              ref={headingRef}
-              onBack={goBack}
-              onClientContinue={goForward}
-              timezone={selectedTimezone}
-              stepNumber={4}
-              pendingApplyReturnTo={pendingApplyReturnTo}
-            />
-          );
-        case 5:
-          return (
-            <CompanyStep
-              ref={headingRef}
-              authMethod={authMethod}
-              timezone={selectedTimezone}
-              onBack={goBack}
-              stepNumber={5}
-              resolveReturnTo={resolveReturnTo}
-            />
-          );
-        default:
-          return <NameStep ref={headingRef} onContinue={handleNameComplete} />;
-      }
-    }
-
-    // Standard flow (no name step): Welcome → Timezone → Intent → Company
-    switch (currentStep) {
-      case 1:
-        return <WelcomeStep ref={headingRef} firstName={firstName} onContinue={goForward} />;
-      case 2:
+    const stepNumber = currentStep;
+    switch (steps[currentStep - 1]) {
+      case 'name':
+        return <NameStep ref={headingRef} onContinue={handleNameComplete} />;
+      case 'timezone':
         return (
           <TimezoneStep
             ref={headingRef}
             onContinue={goForward}
             onBack={goBack}
             onTimezoneSelected={setSelectedTimezone}
+            stepNumber={stepNumber}
           />
         );
-      case 3:
+      case 'intent':
         return (
           <IntentStep
             ref={headingRef}
             onBack={goBack}
             onClientContinue={goForward}
+            onExpertContinue={goForwardAsExpert}
             timezone={selectedTimezone}
+            stepNumber={stepNumber}
             pendingApplyReturnTo={pendingApplyReturnTo}
           />
         );
-      case 4:
+      case 'company':
         return (
           <CompanyStep
             ref={headingRef}
             authMethod={authMethod}
             timezone={selectedTimezone}
             onBack={goBack}
-            stepNumber={4}
+            stepNumber={stepNumber}
             resolveReturnTo={resolveReturnTo}
           />
         );
+      case 'consulting':
+        return (
+          <ConsultingStep
+            ref={headingRef}
+            stepNumber={stepNumber}
+            timezone={selectedTimezone}
+            onManage={goForward}
+            onBack={goBack}
+            pendingApplyReturnTo={pendingApplyReturnTo}
+          />
+        );
+      case 'agency_setup':
+        return (
+          <AgencySetupStep
+            ref={headingRef}
+            stepNumber={stepNumber}
+            timezone={selectedTimezone}
+            onBack={goBack}
+            pendingApplyReturnTo={pendingApplyReturnTo}
+          />
+        );
+      case 'welcome':
       default:
-        return <WelcomeStep ref={headingRef} firstName={firstName} onContinue={goForward} />;
+        return (
+          <WelcomeStep
+            ref={headingRef}
+            firstName={collectedName}
+            onContinue={goForward}
+            stepNumber={stepNumber}
+          />
+        );
     }
   }
 
   // The intent step is the wide one (its two-card grid) and the only one that left-aligns
   // its copy on mobile, so the lines above the step follow its alignment.
-  const isIntentStep = needsNameStep ? currentStep === 4 : currentStep === 3;
+  const isIntentStep = steps[currentStep - 1] === 'intent';
   const leadAlign = isIntentStep ? 'text-left md:text-center' : 'text-center';
 
   return (

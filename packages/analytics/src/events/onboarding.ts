@@ -11,7 +11,16 @@ export const ONBOARDING_EVENTS = {
   FORCED_ON_LOGIN: 'onboarding_forced_on_login',
 } as const;
 
-export type OnboardingStepName = 'name' | 'welcome' | 'timezone' | 'intent' | 'company';
+// BAL-699: `consulting` is the "do you consult?" question and `agency_setup` the profile-less
+// agency step that follows a "No".
+export type OnboardingStepName =
+  | 'name'
+  | 'welcome'
+  | 'timezone'
+  | 'intent'
+  | 'company'
+  | 'consulting'
+  | 'agency_setup';
 
 export interface OnboardingEventMap {
   [ONBOARDING_EVENTS.STEP_VIEWED]: {
@@ -33,7 +42,7 @@ export interface OnboardingEventMap {
     resolve_failed_open?: boolean;
   };
   [ONBOARDING_EVENTS.COMPLETED]: {
-    intent: 'client' | 'expert';
+    intent: 'client' | 'expert' | 'agency_admin';
     timezone: string;
   };
   // BAL-361: emitted once on wizard mount. `from` is the origin pathname the gate

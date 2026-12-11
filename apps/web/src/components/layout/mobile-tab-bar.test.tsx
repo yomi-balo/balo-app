@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from '@/test/axe';
 import { CAPABILITIES } from '@balo/shared/authz';
@@ -40,10 +40,15 @@ vi.mock('@/lib/auth/actions/logout', () => ({
 
 import { MobileTabBar } from './mobile-tab-bar';
 
-function navContextFor(workspaceType: 'company' | 'expert', canManage: boolean): NavContext {
+function navContextFor(
+  workspaceType: 'company' | 'expert',
+  canManage: boolean,
+  agencySide = false
+): NavContext {
   return {
     workspaceType,
     capabilities: canManage ? [CAPABILITIES.MANAGE_MEMBERS] : [],
+    agencySide,
   };
 }
 
@@ -52,9 +57,16 @@ function renderTabBar(opts: {
   canManage?: boolean;
   checklistCompletedCount?: number;
   checklistAllComplete?: boolean;
+  agencySide?: boolean;
+  agencyPayoutDetailsNeeded?: boolean;
 }): ReturnType<typeof render> {
   sidebarValue = {
-    navContext: navContextFor(opts.workspaceType ?? 'company', opts.canManage ?? false),
+    navContext: navContextFor(
+      opts.workspaceType ?? 'company',
+      opts.canManage ?? false,
+      opts.agencySide ?? false
+    ),
+    agencyPayoutDetailsNeeded: opts.agencyPayoutDetailsNeeded ?? false,
     checklistCompletedCount: opts.checklistCompletedCount ?? 0,
     checklistAllComplete: opts.checklistAllComplete ?? false,
     workspaces: [SINGLE_COMPANY_WORKSPACE],
@@ -257,6 +269,31 @@ describe('MobileTabBar (BAL-501)', () => {
     });
     expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument();
     expect(complete.container.querySelector('.bg-destructive')).toBeNull();
+  });
+
+  it('agency side: the payout-details nudge lights the More dot, and its absence leaves plain "More"', () => {
+    const needed = renderTabBar({
+      workspaceType: 'expert',
+      agencySide: true,
+      agencyPayoutDetailsNeeded: true,
+    });
+    expect(
+      screen.getByRole('button', { name: 'More, 1 item needs attention' })
+    ).toBeInTheDocument();
+    needed.unmount();
+
+    renderTabBar({ workspaceType: 'expert', agencySide: true });
+    expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument();
+  });
+
+  it('agency side: the bar holds only Dashboard — no consulting tab', () => {
+    renderTabBar({ workspaceType: 'expert', agencySide: true });
+    const nav = screen.getByLabelText('Primary');
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((l) => l.textContent?.trim())
+    ).toEqual(['Home']);
   });
 
   it('<nav> carries aria-label "Primary" and the sticky/z-40/lg:hidden classes', () => {

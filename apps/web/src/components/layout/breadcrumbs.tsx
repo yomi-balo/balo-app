@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { resolveBreadcrumbTrail, type NavCrumb } from './nav-registry';
 import { useEntityCrumbLabel } from './breadcrumb-context';
+import { useSidebarOptional } from './sidebar-context';
 
 const EARLIER_CRUMB_LINK_CLASSNAME =
   'text-muted-foreground hover:text-foreground focus-visible:ring-ring truncate rounded-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none';
@@ -65,7 +66,8 @@ function crumbContent(crumb: NavCrumb, variant: 'last' | 'earlier'): React.JSX.E
  */
 export function Breadcrumbs(): React.JSX.Element | null {
   const pathname = usePathname();
-  const routeTrail = resolveBreadcrumbTrail(pathname);
+  const navContext = useSidebarOptional()?.navContext;
+  const routeTrail = resolveBreadcrumbTrail(pathname, navContext);
   const entityLabel = useEntityCrumbLabel(pathname);
   const crumbs: readonly NavCrumb[] =
     entityLabel === null ? routeTrail : [...routeTrail, { label: entityLabel, href: null }];
@@ -74,7 +76,7 @@ export function Breadcrumbs(): React.JSX.Element | null {
 
   const lastIndex = crumbs.length - 1;
   const parent = crumbs[lastIndex - 1]; // NavCrumb | undefined (noUncheckedIndexedAccess)
-  const backHref = parent === undefined || parent.href === null ? null : parent.href;
+  const backHref = parent?.href ?? null;
 
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">

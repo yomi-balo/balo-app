@@ -256,7 +256,7 @@ describe('AgencyDash', () => {
         dto={makeDto({ rows: [], finishedRows: [], isEmpty: true, tiles: zeroTiles() })}
       />
     );
-    expect(screen.getByText("Cloudline Partners's projects will gather here")).toBeInTheDocument();
+    expect(screen.getByText("Cloudline Partners' projects will gather here")).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: /delivered by/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/no live projects yet/i)).not.toBeInTheDocument();
   });

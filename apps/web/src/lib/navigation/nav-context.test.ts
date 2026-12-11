@@ -11,13 +11,25 @@ vi.mock('@balo/db', () => ({
   companiesRepository: { findById: vi.fn() },
 }));
 
+vi.mock('@/lib/projects-inbox/agency-oversight', () => ({
+  loadOversightAgencies: vi.fn(),
+}));
+
+vi.mock('@/lib/workspaces/agency-side', () => ({
+  resolveAgencySide: vi.fn(),
+}));
+
 // `@/lib/logging` is globally mocked in `src/test/setup.ts`; `server-only` is aliased to a stub
 // by `vitest.config.ts`.
 import { companiesRepository } from '@balo/db';
 import { log } from '@/lib/logging';
+import { loadOversightAgencies } from '@/lib/projects-inbox/agency-oversight';
+import { resolveAgencySide } from '@/lib/workspaces/agency-side';
 import { buildNavContext, readCompanyForRequest } from './nav-context';
 
 const findById = vi.mocked(companiesRepository.findById);
+const loadOversight = vi.mocked(loadOversightAgencies);
+const agencySideOf = vi.mocked(resolveAgencySide);
 
 function makeUser(overrides: Partial<SessionUser> = {}): SessionUser {
   return {
@@ -39,11 +51,17 @@ function makeUser(overrides: Partial<SessionUser> = {}): SessionUser {
 describe('buildNavContext (BAL-347 → BAL-495 equivalence)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    agencySideOf.mockResolvedValue(false);
   });
 
   it('user === null → company workspace, no capabilities', async () => {
     const context = await buildNavContext(null);
-    expect(context).toEqual({ workspaceType: 'company', capabilities: [] });
+    expect(context).toEqual({
+      workspaceType: 'company',
+      capabilities: [],
+      agencySide: false,
+      agencyOversight: false,
+    });
     expect(findById).not.toHaveBeenCalled();
   });
 
@@ -184,6 +202,68 @@ describe('buildNavContext (BAL-347 → BAL-495 equivalence)', () => {
       'company'
     );
     expect((await buildNavContext(null)).workspaceType).toBe('company');
+  });
+});
+
+describe('buildNavContext — the agency side (BAL-699)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    agencySideOf.mockResolvedValue(true);
+  });
+
+  it('the agency side of the expert workspace gets oversight when the gate holds', async () => {
+    loadOversight.mockResolvedValueOnce([{ id: 'agency_1', name: 'Cloudline' }] as never);
+    const user = makeUser({ activeMode: 'expert' });
+    const context = await buildNavContext(user);
+    expect(agencySideOf).toHaveBeenCalledWith(user.id);
+    expect(context).toMatchObject({
+      workspaceType: 'expert',
+      agencySide: true,
+      agencyOversight: true,
+    });
+  });
+
+  it('an owner whose own application is in review (a profile id, still agency side) gets the agency nav', async () => {
+    loadOversight.mockResolvedValueOnce([]);
+    const context = await buildNavContext(
+      makeUser({ activeMode: 'expert', expertProfileId: 'expert_1' })
+    );
+    expect(context).toMatchObject({ workspaceType: 'expert', agencySide: true });
+    expect(loadOversight).toHaveBeenCalledTimes(1);
+  });
+
+  it('is the agency side without oversight when no agency qualifies', async () => {
+    loadOversight.mockResolvedValueOnce([]);
+    const context = await buildNavContext(makeUser({ activeMode: 'expert' }));
+    expect(context).toMatchObject({ agencySide: true, agencyOversight: false });
+  });
+
+  it('an approved expert is the consulting side and never reads oversight', async () => {
+    agencySideOf.mockResolvedValue(false);
+    const context = await buildNavContext(
+      makeUser({ activeMode: 'expert', expertProfileId: 'expert_1' })
+    );
+    expect(context).toMatchObject({ workspaceType: 'expert', agencySide: false });
+    expect(context.agencyOversight).toBe(false);
+    expect(loadOversight).not.toHaveBeenCalled();
+  });
+
+  it('a client-workspace viewer never reads the workspace derivation or oversight', async () => {
+    const context = await buildNavContext(makeUser({ activeMode: 'client' }));
+    expect(context).toMatchObject({ agencySide: false, agencyOversight: false });
+    expect(agencySideOf).not.toHaveBeenCalled();
+    expect(loadOversight).not.toHaveBeenCalled();
+  });
+
+  it('a failed oversight read hides Projects and warns, instead of failing the shell', async () => {
+    loadOversight.mockRejectedValueOnce(new Error('db unreachable'));
+    const user = makeUser({ activeMode: 'expert' });
+    const context = await buildNavContext(user);
+    expect(context).toMatchObject({ agencySide: true, agencyOversight: false });
+    expect(log.warn).toHaveBeenCalledWith('Failed to resolve agency oversight for nav', {
+      userId: user.id,
+      error: 'db unreachable',
+    });
   });
 });
 

@@ -12,11 +12,15 @@ export type MemberOrigin =
   | { kind: 'approved'; at: Date; byName: string }
   | { kind: 'invited'; at: Date; byName: string };
 
-/** An agency member's expert standing, shown as a stat beside their role. */
+/**
+ * An agency member's expert standing, shown as a stat beside their role. `not_consulting` is a
+ * member with no expert profile at all (BAL-699), never a draft or declined one.
+ */
 export type ExpertStanding =
   | { kind: 'rated'; rating: number; reviewCount: number }
   | { kind: 'new' }
-  | { kind: 'applying' };
+  | { kind: 'applying' }
+  | { kind: 'not_consulting' };
 
 /** One member as the card renders them — an explicit projection, never a `users` row. */
 export interface TeamMemberView {
@@ -26,7 +30,7 @@ export interface TeamMemberView {
   avatarUrl: string | null;
   role: string;
   origin: MemberOrigin;
-  /** Agency only; null for a company member, or an agency member with no profile to show (none, draft or declined). */
+  /** Agency only; null for a company member, or an agency member whose profile is a draft or declined. */
   expert: ExpertStanding | null;
 }
 
@@ -62,6 +66,12 @@ export interface TeamMembersDto {
   joinMode: Company['domainJoinMode'] | null;
   /** null = the read failed (the card's own error state). */
   members: TeamMemberView[] | null;
+  /**
+   * Agency only: the agency is an agency of one whose member consults (`isSoloAgency` over the
+   * agency's expert standing), computed on the server. Absent or false reads as not solo, which is
+   * the safe side: the list and invite controls show.
+   */
+  soloAgency?: boolean;
   viewer: TeamViewer;
   /**
    * Absent or null = no invite controls: the viewer cannot manage members, the team may not

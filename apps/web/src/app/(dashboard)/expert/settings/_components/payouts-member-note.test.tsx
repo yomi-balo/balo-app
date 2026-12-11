@@ -10,6 +10,8 @@ const BASE: Viewer = {
   ownerName: 'Sam Okafor',
   soleManager: false,
   agencyHasDetails: true,
+  hasApprovedExpert: true,
+  consults: true,
 };
 
 describe('PayoutsMemberNote', () => {
@@ -44,6 +46,33 @@ describe('PayoutsMemberNote', () => {
     ).toBeInTheDocument();
   });
 
+  it('puts the possessive on a name ending in "s" with a bare apostrophe', () => {
+    render(
+      <PayoutsMemberNote viewer={{ ...BASE, agencyName: 'Cloudline Partners', ownerName: null }} />
+    );
+    expect(
+      screen.getByText(
+        "Balo pays Cloudline Partners for your work. Cloudline Partners' owner and admins manage the payout details."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("speaks of the agency's experts for a member who does not consult", () => {
+    render(<PayoutsMemberNote viewer={{ ...BASE, consults: false, agencyHasDetails: false }} />);
+    expect(
+      screen.getByText(
+        "Balo pays Lattice for its experts' work. Sam Okafor and the other admins manage the payout details."
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Who Balo pays for its experts' work/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Lattice hasn't added payout details yet, so its experts can't appear in search. Ask Sam Okafor to add them."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/your work/)).not.toBeInTheDocument();
+  });
+
   it('says the member cannot appear in search until the agency adds details, and who to ask', () => {
     render(<PayoutsMemberNote viewer={{ ...BASE, agencyHasDetails: false }} />);
     expect(
@@ -60,6 +89,40 @@ describe('PayoutsMemberNote', () => {
         "Lattice hasn't added payout details yet, so you can't appear in search. Ask your agency's owner or an admin to add them."
       )
     ).toBeInTheDocument();
+  });
+
+  it('says details open once an expert is approved, and asks no one to add them, before then', () => {
+    render(
+      <PayoutsMemberNote
+        viewer={{ ...BASE, agencyHasDetails: false, hasApprovedExpert: false, consults: false }}
+      />
+    );
+    expect(
+      screen.getByText("Payout details open once one of Lattice's experts is approved.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Ask /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/appear in search/)).not.toBeInTheDocument();
+  });
+
+  it('puts the possessive on a name ending in "s" in the awaiting-approval note', () => {
+    render(
+      <PayoutsMemberNote
+        viewer={{
+          ...BASE,
+          agencyName: 'Cloudline Partners',
+          agencyHasDetails: false,
+          hasApprovedExpert: false,
+        }}
+      />
+    );
+    expect(
+      screen.getByText("Payout details open once one of Cloudline Partners' experts is approved.")
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing about approval when the agency already has details', () => {
+    render(<PayoutsMemberNote viewer={{ ...BASE, hasApprovedExpert: false }} />);
+    expect(screen.queryByText(/open once/)).not.toBeInTheDocument();
   });
 
   it('adds no search line when the agency has details', () => {

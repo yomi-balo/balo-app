@@ -14,6 +14,14 @@ const ROLE_LABEL: Readonly<Record<string, string>> = {
   expert: 'Expert',
 };
 
+/**
+ * The base agency role reads "Member", not "Expert", for someone with no expert profile (BAL-699).
+ * A display map only: no role is compared, and the stored role is unchanged.
+ */
+const NON_CONSULTING_ROLE_LABEL: Readonly<Record<string, string>> = {
+  expert: 'Member',
+};
+
 /** What each assignable role can do, per party — display copy only. */
 export const ROLE_HELP: Readonly<Record<Party, Readonly<Record<string, string>>>> = {
   company: {
@@ -26,14 +34,34 @@ export const ROLE_HELP: Readonly<Record<Party, Readonly<Record<string, string>>>
   },
 };
 
-export function roleLabel(role: string): string {
+/** The role's label. Pass `consults: false` for a member with no expert profile. */
+export function roleLabel(role: string, consults = true): string {
+  if (!consults) {
+    const label = NON_CONSULTING_ROLE_LABEL[role];
+    if (label !== undefined) return label;
+  }
   return ROLE_LABEL[role] ?? role;
 }
 
 /** "an admin" / "a member" — the article follows the label's first letter. */
-export function withArticle(role: string): string {
-  const label = roleLabel(role).toLowerCase();
+export function withArticle(role: string, consults = true): string {
+  const label = roleLabel(role, consults).toLowerCase();
   return `${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label}`;
+}
+
+/**
+ * Whether the team is "just you": a company of one, or an agency the server found solo (one live
+ * member who consults, `TeamMembersDto.soloAgency`). A lone agency owner with no expert profile
+ * is NOT solo (BAL-699): they run an agency with no consultant in it, so they get the list and
+ * the invite controls instead of the solo invitation.
+ */
+export function isSoloTeam(
+  party: Party,
+  members: readonly TeamMemberView[],
+  soloAgency: boolean | undefined
+): boolean {
+  if (party === 'company') return members.length === 1;
+  return soloAgency === true;
 }
 
 /** Owner first, then admins, then everyone else; ties by name. Returns a new array. */

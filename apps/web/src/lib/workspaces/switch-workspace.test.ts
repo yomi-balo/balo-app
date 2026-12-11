@@ -14,6 +14,10 @@ vi.mock('./derive-workspaces', () => ({
     mockLoadWorkspaceDerivationMaterials(...args),
 }));
 
+// The chained `buildNavContext` below reads the agency side from the workspace derivation, which
+// this file mocks wholesale; the credits-chip scope it asserts does not depend on it.
+vi.mock('./agency-side', () => ({ resolveAgencySide: vi.fn().mockResolvedValue(false) }));
+
 const mockUpdate = vi.fn();
 // BAL-499 (D7) — additive: `companiesRepository.findById` is what `buildNavContext` (via
 // `resolveNavCapabilities`) reaches when the actor's session `companyRole` grants
@@ -50,10 +54,26 @@ import type { SessionUser } from '@/lib/auth/session';
 
 // ── Helpers ─────────────────────────────────────────────────────
 
+const APPROVED_EXPERT = {
+  expertProfile: 'approved',
+  hasLiveAgencyMembership: false,
+  managesNonSoloAgency: false,
+} as const;
+const NO_EXPERT_WORKSPACE = {
+  expertProfile: 'unapproved',
+  hasLiveAgencyMembership: false,
+  managesNonSoloAgency: false,
+} as const;
+const AGENCY_MEMBER_NO_PROFILE = {
+  expertProfile: 'none',
+  hasLiveAgencyMembership: true,
+  managesNonSoloAgency: false,
+} as const;
+
 function materials(overrides: Record<string, unknown> = {}) {
   return {
     input: {
-      hasApprovedExpertProfile: true,
+      expertWorkspace: APPROVED_EXPERT,
       memberships: [
         { companyId: PERSONAL_ID, name: "Dana's Workspace", isPersonal: true, role: 'owner' },
       ],
@@ -69,7 +89,7 @@ function materials(overrides: Record<string, unknown> = {}) {
 function twoCompanyOverrides(): Record<string, unknown> {
   return {
     input: {
-      hasApprovedExpertProfile: false,
+      expertWorkspace: NO_EXPERT_WORKSPACE,
       memberships: [
         { companyId: PERSONAL_ID, name: "Dana's", isPersonal: true, role: 'owner' },
         { companyId: ORG_ID, name: 'Northwind', isPersonal: false, role: 'admin' },
@@ -127,7 +147,7 @@ describe('switchWorkspace', () => {
     mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
       materials({
         input: {
-          hasApprovedExpertProfile: false,
+          expertWorkspace: NO_EXPERT_WORKSPACE,
           memberships: [],
           eligibleCompanyIds: [],
           representedCompanies: [],
@@ -175,7 +195,32 @@ describe('switchWorkspace', () => {
     expect(mockUpdate).toHaveBeenCalledWith('user-1', { activeMode: 'expert' });
     expect(mockUpdate.mock.calls[0]?.[1]).not.toHaveProperty('activeCompanyId');
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.workspace).toEqual({ type: 'expert', key: 'expert' });
+    if (result.ok) {
+      expect(result.workspace).toEqual({ type: 'expert', key: 'expert', agencySide: false });
+    }
+  });
+
+  it('a member without an expert profile but with an agency membership can switch to the agency side', async () => {
+    mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
+      materials({
+        input: {
+          expertWorkspace: AGENCY_MEMBER_NO_PROFILE,
+          memberships: [
+            { companyId: PERSONAL_ID, name: "Dana's Workspace", isPersonal: true, role: 'owner' },
+          ],
+          eligibleCompanyIds: [PERSONAL_ID],
+          representedCompanies: [],
+        },
+      })
+    );
+
+    const result = await switchWorkspace(user, 'expert', 'switcher');
+
+    expect(mockUpdate).toHaveBeenCalledWith('user-1', { activeMode: 'expert' });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.workspace).toEqual({ type: 'expert', key: 'expert', agencySide: true });
+    }
   });
 
   it('patches AND saves the session on a real switch', async () => {

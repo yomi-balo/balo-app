@@ -2,12 +2,20 @@ import { describe, it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../client';
-import { agencies, agencyMembers, partyDomains, auditEvents } from '../schema';
+import {
+  agencies,
+  agencyMembers,
+  expertProfiles,
+  partyDomains,
+  auditEvents,
+  users,
+} from '../schema';
 import {
   userFactory,
   agencyFactory,
   agencyMemberFactory,
   expertDraftFactory,
+  expertFactory,
 } from '../test/factories';
 import { agenciesRepository, AgencyDomainCaptureConflictError } from './agencies';
 import { ExpertAgencyAlreadyLinkedError, expertsRepository } from './experts';
@@ -465,5 +473,215 @@ describe('agenciesRepository.transferOwnership', () => {
         actorUserId: fromUser.id,
       })
     ).rejects.toThrow(/no live membership/i);
+  });
+});
+
+// ── Without an expert profile (BAL-699) ─────────────────────────────
+
+async function expertProfileCount(): Promise<number> {
+  return (await db.select({ id: expertProfiles.id }).from(expertProfiles)).length;
+}
+
+describe('agenciesRepository without an expert profile', () => {
+  it('provision creates the agency, an owner membership and the domain capture, and no profile', async () => {
+    const user = await userFactory();
+    const profilesBefore = await expertProfileCount();
+
+    const result = await agenciesRepository.provision({
+      name: 'Profileless Corp',
+      domain: 'profileless-corp.com',
+      userId: user.id,
+      actorUserId: user.id,
+    });
+
+    const owners = await liveOwnerRows(result.agencyId);
+    expect(owners).toHaveLength(1);
+    expect(owners[0]?.userId).toBe(user.id);
+    expect(owners[0]?.joinMethod).toBe('owner');
+    const captured = await partyDomainsRepository.findActiveByDomain('profileless-corp.com');
+    expect(captured?.partyId).toBe(result.agencyId);
+    expect(await expertProfileCount()).toBe(profilesBefore);
+  });
+
+  it('provision still rolls back on a capture conflict without a profile', async () => {
+    const user = await userFactory();
+    const winner = await agencyFactory();
+    const actor = await userFactory();
+    await partyDomainsRepository.capture(
+      {
+        partyType: 'agency',
+        partyId: winner.id,
+        domain: 'profileless-taken.com',
+        actorUserId: actor.id,
+      },
+      db
+    );
+    const agenciesBefore = (await db.select({ id: agencies.id }).from(agencies)).length;
+
+    await expect(
+      agenciesRepository.provision({
+        name: 'Loser Corp',
+        domain: 'profileless-taken.com',
+        userId: user.id,
+        actorUserId: user.id,
+      })
+    ).rejects.toBeInstanceOf(AgencyDomainCaptureConflictError);
+
+    expect((await db.select({ id: agencies.id }).from(agencies)).length).toBe(agenciesBefore);
+  });
+
+  it('joinExisting creates the base-role membership via domain_match and no profile', async () => {
+    const user = await userFactory();
+    const agency = await agencyFactory();
+    const profilesBefore = await expertProfileCount();
+
+    const result = await agenciesRepository.joinExisting({
+      agencyId: agency.id,
+      userId: user.id,
+      actorUserId: user.id,
+    });
+
+    expect(result.outcome).toBe('joined');
+    const [membership] = await db
+      .select()
+      .from(agencyMembers)
+      .where(and(eq(agencyMembers.agencyId, agency.id), eq(agencyMembers.userId, user.id)));
+    expect(membership?.role).toBe('expert');
+    expect(membership?.joinMethod).toBe('domain_match');
+    expect(await expertProfileCount()).toBe(profilesBefore);
+  });
+
+  it('joinExisting called twice returns already_member with the same single membership', async () => {
+    const user = await userFactory();
+    const agency = await agencyFactory();
+    const input = { agencyId: agency.id, userId: user.id, actorUserId: user.id };
+
+    const first = await agenciesRepository.joinExisting(input);
+    const second = await agenciesRepository.joinExisting(input);
+
+    expect(second.outcome).toBe('already_member');
+    expect(second.membershipId).toBe(first.membershipId);
+    const rows = await db
+      .select()
+      .from(agencyMembers)
+      .where(and(eq(agencyMembers.agencyId, agency.id), eq(agencyMembers.userId, user.id)));
+    expect(rows).toHaveLength(1);
+  });
+});
+
+// ── getExpertStanding ───────────────────────────────────────────────
+
+/** A member of `agencyId` whose profile links that agency, optionally in a given state. */
+async function consultingMember(
+  agencyId: string,
+  state: { approvedAt?: Date; status?: 'draft' | 'submitted' | 'under_review' | 'rejected' } = {}
+): Promise<{ userId: string; profileId: string }> {
+  const user = await userFactory();
+  await agencyMemberFactory({ agencyId, userId: user.id, role: 'expert' });
+  const profile = await expertDraftFactory({ userId: user.id });
+  await expertsRepository.linkAgency(profile.id, agencyId);
+  const applicationStatus = state.approvedAt === undefined ? state.status : 'approved';
+  if (applicationStatus !== undefined) {
+    await db
+      .update(expertProfiles)
+      .set({ applicationStatus, approvedAt: state.approvedAt ?? null })
+      .where(eq(expertProfiles.id, profile.id));
+  }
+  return { userId: user.id, profileId: profile.id };
+}
+
+describe('agenciesRepository.getExpertStanding', () => {
+  it('returns zeros and no first approved for an agency with no live members', async () => {
+    const agency = await agencyFactory();
+
+    expect(await agenciesRepository.getExpertStanding(agency.id)).toEqual({
+      liveMemberCount: 0,
+      consultingMemberCount: 0,
+      approvedCount: 0,
+      inReviewCount: 0,
+      firstApproved: null,
+    });
+  });
+
+  it('counts a lone owner without a profile as a member who does not consult', async () => {
+    const agency = await agencyFactory();
+    const owner = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: owner.id, role: 'owner' });
+
+    expect(await agenciesRepository.getExpertStanding(agency.id)).toEqual({
+      liveMemberCount: 1,
+      consultingMemberCount: 0,
+      approvedCount: 0,
+      inReviewCount: 0,
+      firstApproved: null,
+    });
+  });
+
+  it('splits approved and in-review consultants, and names the earliest approved', async () => {
+    const agency = await agencyFactory();
+    const owner = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: owner.id, role: 'owner' });
+    const later = await consultingMember(agency.id, {
+      approvedAt: new Date('2026-03-01T00:00:00Z'),
+    });
+    const earliest = await consultingMember(agency.id, {
+      approvedAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    await consultingMember(agency.id, { status: 'submitted' });
+    await consultingMember(agency.id, { status: 'under_review' });
+    await consultingMember(agency.id, { status: 'rejected' });
+    await consultingMember(agency.id);
+    await db
+      .update(users)
+      .set({ firstName: 'Ada', lastName: 'Earliest' })
+      .where(eq(users.id, earliest.userId));
+    await db
+      .update(users)
+      .set({ firstName: 'Lena', lastName: 'Later' })
+      .where(eq(users.id, later.userId));
+
+    expect(await agenciesRepository.getExpertStanding(agency.id)).toEqual({
+      liveMemberCount: 7,
+      consultingMemberCount: 6,
+      approvedCount: 2,
+      inReviewCount: 2,
+      firstApproved: { firstName: 'Ada', lastName: 'Earliest' },
+    });
+  });
+
+  it('excludes a soft-removed member and their linked profile', async () => {
+    const agency = await agencyFactory();
+    const owner = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: owner.id, role: 'owner' });
+    const removed = await consultingMember(agency.id, { approvedAt: new Date() });
+    await db
+      .update(agencyMembers)
+      .set({ deletedAt: new Date(), deletedByUserId: owner.id })
+      .where(and(eq(agencyMembers.agencyId, agency.id), eq(agencyMembers.userId, removed.userId)));
+
+    expect(await agenciesRepository.getExpertStanding(agency.id)).toEqual({
+      liveMemberCount: 1,
+      consultingMemberCount: 0,
+      approvedCount: 0,
+      inReviewCount: 0,
+      firstApproved: null,
+    });
+  });
+
+  it('does not count a member whose profile links another agency', async () => {
+    const agency = await agencyFactory();
+    const elsewhere = await agencyFactory();
+    const member = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: member.id, role: 'expert' });
+    const profile = await expertFactory({ userId: member.id });
+    await expertsRepository.linkAgency(profile.id, elsewhere.id);
+
+    expect(await agenciesRepository.getExpertStanding(agency.id)).toEqual({
+      liveMemberCount: 1,
+      consultingMemberCount: 0,
+      approvedCount: 0,
+      inReviewCount: 0,
+      firstApproved: null,
+    });
   });
 });

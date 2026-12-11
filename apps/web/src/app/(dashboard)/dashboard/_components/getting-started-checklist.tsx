@@ -1,5 +1,6 @@
 'use client';
 
+import { possessive } from '@balo/shared/parties';
 import { cn } from '@/lib/utils';
 import { baloCardClassName } from '@/components/balo/card/balo-card';
 import { useRouter } from 'next/navigation';
@@ -86,7 +87,7 @@ const PAUSED_AVAILABILITY_UI: Pick<ChecklistItemUI, 'icon' | 'label' | 'descript
 function waitingPayoutsUI(agencyName: string): Pick<ChecklistItemUI, 'label' | 'description'> {
   return {
     label: payoutsWaitingLabel(agencyName),
-    description: `${agencyName}'s owner or an admin adds these`,
+    description: `${possessive(agencyName)} owner or an admin adds these`,
   };
 }
 

@@ -6,7 +6,7 @@ category:
   expert: getting-paid
 order: 1
 published: true
-updated: 2026-12-11
+updated: 2026-12-12
 related: [what-happens-after-you-apply, connecting-your-calendar]
 ---
 
@@ -29,7 +29,8 @@ You can change your rate any time.
 
 ## Add your payout details
 
-What you see on **Expert Settings → Payouts** depends on how you work on Balo.
+What you see on **Expert Settings → Payouts** (**Agency settings → Payouts** if you don't consult)
+depends on how you work on Balo.
 
 **If you work on your own,** pick the country your bank account is in — popular countries are
 listed first, then **All countries** — and the form asks for the bank details that country uses.
@@ -40,7 +41,8 @@ for payout disbursements." To change them later, choose **Edit payout details**.
 manage them. The form is the same, with one line above it that names your agency. For CloudPeak
 Consulting it reads: "These are CloudPeak Consulting's payout details. Balo pays CloudPeak
 Consulting for all work its experts deliver." Details you add or change here apply to every expert
-on the agency, so you only need to add them once.
+on the agency, so you only need to add them once. Payout details open once one of your agency's
+experts is approved. You don't need to be an approved expert yourself.
 
 **If you're an expert on an agency,** there's no form. You'll see who Balo pays and who manages the
 payout details. For an expert at CloudPeak Consulting, whose owner is Priya Raman, it reads: "Balo

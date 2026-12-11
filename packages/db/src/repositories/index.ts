@@ -21,6 +21,7 @@ export type {
 export { agenciesRepository, AgencyDomainCaptureConflictError } from './agencies';
 export type {
   AgencySummary,
+  AgencyExpertStanding,
   JoinExistingInput,
   JoinExistingResult,
   ProvisionInput,
@@ -610,6 +611,9 @@ export { expertAgencyLinkRepository } from './expert-agency-link';
 export type {
   ExpertAgencyResolvedSummary,
   ExpertAgencyResolution,
+  ExpertAgencySoloReason,
+  AgencySetUpInput,
+  AgencySetUpResult,
   ExpertAgencyLinkOutcome,
   ExpertAgencyLinkInput,
   ExpertAgencyLinkResult,

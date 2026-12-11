@@ -366,7 +366,11 @@ describe('BAL-553 AC 3 — the impersonation guard end-to-end', () => {
     });
     mockLoadWorkspaceDerivationMaterials.mockResolvedValue({
       input: {
-        hasApprovedExpertProfile: false,
+        expertWorkspace: {
+          expertProfile: 'none',
+          hasLiveAgencyMembership: false,
+          managesNonSoloAgency: false,
+        },
         memberships: [
           {
             companyId: TARGET_COMPANY_ID,
@@ -430,7 +434,11 @@ describe('BAL-553 AC 3 — the impersonation guard end-to-end', () => {
     // re-seal assertion itself is what fails.
     mockLoadWorkspaceDerivationMaterials.mockResolvedValue({
       input: {
-        hasApprovedExpertProfile: false,
+        expertWorkspace: {
+          expertProfile: 'none',
+          hasLiveAgencyMembership: false,
+          managesNonSoloAgency: false,
+        },
         memberships: [
           {
             companyId: TARGET_COMPANY_ID,

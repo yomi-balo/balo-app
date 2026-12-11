@@ -609,6 +609,7 @@ const SETTINGS_KEYS = [
   'email',
   'expert',
   'firstName',
+  'hasExpertProfile',
   'invitedBy',
   'joinedAt',
   'joinMethod',
@@ -655,6 +656,7 @@ describe('partyMembershipsRepository.listForSettings (BAL-684)', () => {
       approval: null,
       invitedBy: null,
       expert: null,
+      hasExpertProfile: null,
     });
   });
 
@@ -923,6 +925,95 @@ describe('partyMembershipsRepository.listForSettings (BAL-684)', () => {
     const rows = await partyMembershipsRepository.listForSettings('agency', agency.id);
 
     expect(rows.find((r) => r.userId === member.id)?.expert).toBeNull();
+    // The profile exists, so the member does consult somewhere: only `expert` hides it.
+    expect(rows.find((r) => r.userId === member.id)?.hasExpertProfile).toBe(true);
+  });
+
+  it('flags whether an agency member has ANY expert profile, and is null for a company (BAL-699)', async () => {
+    const agency = await agencyFactory();
+    const other = await agencyFactory();
+    const owner = await userFactory();
+    const consults = await userFactory();
+    const elsewhere = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: owner.id, role: 'owner' });
+    await agencyMemberFactory({ agencyId: agency.id, userId: consults.id, role: 'expert' });
+    await agencyMemberFactory({ agencyId: agency.id, userId: elsewhere.id, role: 'expert' });
+    const mine = await expertFactory({ userId: consults.id });
+    const theirs = await expertFactory({ userId: elsewhere.id });
+    await db
+      .update(expertProfiles)
+      .set({ agencyId: agency.id })
+      .where(eq(expertProfiles.id, mine.id));
+    await db
+      .update(expertProfiles)
+      .set({ agencyId: other.id, applicationStatus: 'rejected', approvedAt: null })
+      .where(eq(expertProfiles.id, theirs.id));
+
+    const rows = await partyMembershipsRepository.listForSettings('agency', agency.id);
+    const flags = new Map(rows.map((r) => [r.userId, r.hasExpertProfile]));
+
+    expect(flags.get(owner.id)).toBe(false);
+    expect(flags.get(consults.id)).toBe(true);
+    expect(flags.get(elsewhere.id)).toBe(true);
+
+    const company = await companyFactory();
+    await companyMemberFactory({ companyId: company.id, userId: consults.id, role: 'owner' });
+    const companyRows = await partyMembershipsRepository.listForSettings('company', company.id);
+    expect(companyRows.map((r) => r.hasExpertProfile)).toEqual([null]);
+  });
+});
+
+describe('partyMembershipsRepository.listLiveAgencyIds (BAL-699)', () => {
+  it('returns the live agency ids oldest membership first, ties broken by id', async () => {
+    const user = await userFactory();
+    const [older, middle, newest, removed] = await Promise.all([
+      agencyFactory(),
+      agencyFactory(),
+      agencyFactory(),
+      agencyFactory(),
+    ]);
+    const rows = [];
+    for (const agency of [newest, older, middle, removed]) {
+      rows.push(await agencyMemberFactory({ agencyId: agency.id, userId: user.id, role: 'admin' }));
+    }
+    const joinedAtByAgency = new Map([
+      [older.id, new Date('2026-01-01T00:00:00Z')],
+      [middle.id, new Date('2026-02-01T00:00:00Z')],
+      [newest.id, new Date('2026-03-01T00:00:00Z')],
+      [removed.id, new Date('2025-12-01T00:00:00Z')],
+    ]);
+    for (const row of rows) {
+      await db
+        .update(agencyMembers)
+        .set({
+          joinedAt: joinedAtByAgency.get(row.agencyId),
+          ...(row.agencyId === removed.id
+            ? { deletedAt: new Date(), deletedByUserId: user.id }
+            : {}),
+        })
+        .where(eq(agencyMembers.id, row.id));
+    }
+
+    expect(await partyMembershipsRepository.listLiveAgencyIds(user.id)).toEqual([
+      older.id,
+      middle.id,
+      newest.id,
+    ]);
+  });
+
+  it('returns an empty list for a user who belongs to no agency', async () => {
+    const user = await userFactory();
+
+    expect(await partyMembershipsRepository.listLiveAgencyIds(user.id)).toEqual([]);
+  });
+
+  it("does not return another user's agencies", async () => {
+    const agency = await agencyFactory();
+    const member = await userFactory();
+    const stranger = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: member.id, role: 'owner' });
+
+    expect(await partyMembershipsRepository.listLiveAgencyIds(stranger.id)).toEqual([]);
   });
 });
 

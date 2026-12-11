@@ -61,7 +61,8 @@ function TabCell({ entry, isActive, onClick }: Readonly<TabCellProps>): React.JS
  * (§2.1 — CSS gate, never `useIsMobile`, to avoid a first-paint flash).
  */
 export function MobileTabBar(): React.JSX.Element | null {
-  const { navContext, checklistCompletedCount, checklistAllComplete } = useSidebar();
+  const { navContext, checklistCompletedCount, checklistAllComplete, agencyPayoutDetailsNeeded } =
+    useSidebar();
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -85,6 +86,7 @@ export function MobileTabBar(): React.JSX.Element | null {
   const needsAttention = hasMoreAttention(moreItems, {
     checklistCompletedCount,
     checklistAllComplete,
+    agencyPayoutDetailsNeeded,
   });
   /*
    * ⚠ A POSITIVE rule, deliberately NOT `!tabs.some(...)`. `isNavItemActive` is a pure href-prefix

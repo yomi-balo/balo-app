@@ -1,14 +1,10 @@
 'use client';
 
-import { useState, useTransition, forwardRef, useEffect, useId, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, forwardRef, useEffect, useId, useRef, useCallback } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, ChevronRight, Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { completeOnboardingAction } from '@/lib/auth/actions/complete-onboarding';
 import { track, ONBOARDING_EVENTS } from '@/lib/analytics';
-import { forgetPendingHomeProject } from '@/lib/marketing/pending-home-project';
 import { cn } from '@/lib/utils';
 import {
   FindExpertIllustration,
@@ -16,19 +12,22 @@ import {
   FindExpertIcon,
   BecomeExpertIcon,
 } from './illustrations';
+import { useCompleteAsExpert } from './use-complete-as-expert';
 
 interface IntentStepProps {
   onBack: () => void;
   timezone?: string | null;
   stepNumber?: number;
   // BAL-350: the CLIENT branch ADVANCES to the company step (client terminal)
-  // instead of completing here. The EXPERT branch still completes at Intent.
+  // instead of completing here.
   onClientContinue: () => void;
+  // BAL-699: the EXPERT branch ADVANCES to the consulting question. Only a signup that started
+  // at the anonymous /expert/apply wizard still completes here (see `pendingApplyReturnTo`).
+  onExpertContinue: () => void;
   /** HIGH 3 (BAL-502 FIX round) — non-null only for a signup that started at the
-   * anonymous /expert/apply wizard. Overrides the computed terminal redirect so
-   * that population always lands back there, regardless of which intent they
-   * pick here — losing the filled application because they clicked "Find an
-   * Expert" first is a worse outcome than a redirect override. */
+   * anonymous /expert/apply wizard. It completes onboarding at Intent and lands back there,
+   * regardless of which intent they pick — losing the filled application because they
+   * clicked "Find an Expert" first is a worse outcome than a redirect override. */
   pendingApplyReturnTo?: string | null;
 }
 
@@ -214,25 +213,44 @@ function IntentChoice({
 }
 
 export const IntentStep = forwardRef<HTMLHeadingElement, IntentStepProps>(function IntentStep(
-  { onBack, timezone, stepNumber = 3, onClientContinue, pendingApplyReturnTo = null },
+  {
+    onBack,
+    timezone,
+    stepNumber = 3,
+    onClientContinue,
+    onExpertContinue,
+    pendingApplyReturnTo = null,
+  },
   ref
 ) {
-  const router = useRouter();
   const [selectedIntent, setSelectedIntent] = useState<Intent | null>(null);
-  const [isPending, startTransition] = useTransition();
-  // Synchronous re-entry latch: the client branch advances (and unmounts) without
-  // ever entering `startTransition`, so `isPending` stays false and `selectedIntent`
-  // only guards re-entry AFTER the next render. A ref updates immediately, closing
-  // the same-tick double-fire window (double-click / Enter+click) so STEP_COMPLETED
-  // and `onClientContinue` can't fire twice.
+  // Synchronous re-entry latch: the client and expert branches advance (and unmount) without
+  // ever entering the completion transition, so `selectedIntent` only guards re-entry AFTER the
+  // next render. A ref updates immediately, closing the same-tick
+  // double-fire window (double-click / Enter+click) so STEP_COMPLETED and the continue
+  // callback can't fire twice.
   const submittingRef = useRef(false);
+
+  const releaseSelection = useCallback((): void => {
+    submittingRef.current = false;
+    setSelectedIntent(null);
+  }, []);
+
+  const completeAsExpert = useCompleteAsExpert({
+    step: 'intent',
+    stepNumber,
+    value: 'expert',
+    timezone,
+    pendingApplyReturnTo,
+    onFailure: releaseSelection,
+  });
 
   useEffect(() => {
     track(ONBOARDING_EVENTS.STEP_VIEWED, { step: 'intent', step_number: stepNumber });
   }, [stepNumber]);
 
   function handleSelect(intent: Intent): void {
-    if (submittingRef.current || isPending || selectedIntent !== null) return;
+    if (submittingRef.current || completeAsExpert.isPending || selectedIntent !== null) return;
     submittingRef.current = true;
 
     setSelectedIntent(intent);
@@ -249,38 +267,22 @@ export const IntentStep = forwardRef<HTMLHeadingElement, IntentStepProps>(functi
       return;
     }
 
-    // Expert branch — the expert TERMINAL (unchanged): complete + redirect.
-    startTransition(async () => {
-      const result = await completeOnboardingAction('expert');
-      if (result.success) {
-        track(ONBOARDING_EVENTS.STEP_COMPLETED, {
-          step: 'intent',
-          step_number: stepNumber,
-          value: 'expert',
-        });
-        track(ONBOARDING_EVENTS.COMPLETED, {
-          intent: 'expert',
-          timezone: timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-        });
-        // BAL-582 D1 — a signed-in visit to `/` within the marker's 30-minute window would
-        // otherwise auto-reopen the home project panel. The expert path never returns to `/`,
-        // so the marker (if any) is stale from here on; drop it before navigating away.
-        forgetPendingHomeProject();
-        // HIGH 3 — `pendingApplyReturnTo` wins when present; otherwise unchanged
-        // (the expert intent's computed `redirectTo` is already `/expert/apply`
-        // today, so this is a no-op for that branch and only matters as a
-        // defensive floor / for future redirectTo changes).
-        router.push(pendingApplyReturnTo ?? result.data?.redirectTo ?? '/dashboard');
-      } else {
-        // Allow a retry after a failed expert completion.
-        submittingRef.current = false;
-        toast.error(result.error);
-        setSelectedIntent(null);
-      }
-    });
+    if (pendingApplyReturnTo === null) {
+      // Expert branch ADVANCES to the consulting question, which owns the completion.
+      track(ONBOARDING_EVENTS.STEP_COMPLETED, {
+        step: 'intent',
+        step_number: stepNumber,
+        value: 'expert',
+      });
+      onExpertContinue();
+      return;
+    }
+
+    // A signup that started at the anonymous apply wizard goes straight back to it.
+    completeAsExpert.start();
   }
 
-  const isDisabled = isPending || selectedIntent !== null;
+  const isDisabled = completeAsExpert.isPending || selectedIntent !== null;
 
   return (
     <div className="flex w-full flex-1 flex-col gap-7 md:flex-none md:items-center md:gap-10">

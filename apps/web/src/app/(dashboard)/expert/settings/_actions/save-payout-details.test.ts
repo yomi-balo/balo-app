@@ -15,19 +15,16 @@ vi.mock('@/lib/logging/fetch-wrapper', () => ({
   loggedFetch: (...args: unknown[]) => mockLoggedFetch(...args),
 }));
 
-const mockFindApprovalById = vi.fn();
-const mockFindProfileById = vi.fn();
+const mockResolveViewerAgencyId = vi.fn();
+const mockGetExpertStanding = vi.fn();
 const mockGetSummaryById = vi.fn();
 const mockFindByAgencyId = vi.fn();
 const mockUpsertPayoutDetails = vi.fn();
 const mockUpdateBeneficiaryStatus = vi.fn();
 
 vi.mock('@balo/db', () => ({
-  expertsRepository: {
-    findApprovalById: (...args: unknown[]) => mockFindApprovalById(...args),
-    findProfileById: (...args: unknown[]) => mockFindProfileById(...args),
-  },
   agenciesRepository: {
+    getExpertStanding: (...args: unknown[]) => mockGetExpertStanding(...args),
     getSummaryById: (...args: unknown[]) => mockGetSummaryById(...args),
   },
   payoutsRepository: {
@@ -35,6 +32,10 @@ vi.mock('@balo/db', () => ({
     upsertPayoutDetails: (...args: unknown[]) => mockUpsertPayoutDetails(...args),
     updateBeneficiaryStatus: (...args: unknown[]) => mockUpdateBeneficiaryStatus(...args),
   },
+}));
+
+vi.mock('@/lib/agency/viewer-agency', () => ({
+  resolveViewerAgencyId: (...args: unknown[]) => mockResolveViewerAgencyId(...args),
 }));
 
 const mockHasCapability = vi.fn();
@@ -52,10 +53,6 @@ vi.mock('@/lib/auth/session', () => ({
 
 import { log } from '@/lib/logging';
 import { savePayoutDetailsAction } from './save-payout-details';
-import {
-  APPROVED_PROFILE_ROW,
-  itEnforcesApprovedExpertGate,
-} from '@/test/fixtures/approved-expert-gate-cases';
 
 const EXPERT_SESSION = {
   user: {
@@ -85,8 +82,8 @@ describe('savePayoutDetailsAction', () => {
     vi.clearAllMocks();
     vi.stubEnv('INTERNAL_API_SECRET', '');
     mockSessionObj = { ...EXPERT_SESSION };
-    mockFindApprovalById.mockResolvedValue(APPROVED_PROFILE_ROW);
-    mockFindProfileById.mockResolvedValue({ id: 'profile-1', agencyId: AGENCY_ID });
+    mockResolveViewerAgencyId.mockResolvedValue(AGENCY_ID);
+    mockGetExpertStanding.mockResolvedValue({ approvedCount: 1 });
     mockGetSummaryById.mockResolvedValue({ id: AGENCY_ID, name: 'Lattice', memberCount: 3 });
     mockHasCapability.mockResolvedValue(true);
     mockFindByAgencyId.mockResolvedValue(undefined);
@@ -100,24 +97,41 @@ describe('savePayoutDetailsAction', () => {
   });
 
   describe('approved expert guard', () => {
-    itEnforcesApprovedExpertGate({
-      setSessionUser: (u) => {
-        mockSessionObj = {
-          ...EXPERT_SESSION,
-          user: { ...EXPERT_SESSION.user, ...u, expertProfileId: u.expertProfileId ?? undefined },
-        };
-      },
-      setProfileRow: (row) => mockFindApprovalById.mockResolvedValue(row),
-      findApprovalById: mockFindApprovalById,
-      run: () => savePayoutDetailsAction(INPUT),
-      expectAllowed: (result) => expect(result).toEqual(expect.objectContaining({ success: true })),
-      expectRefused: (result) =>
-        expect(result).toEqual({ success: false, error: 'Expert profile required' }),
-      expectNoSideEffect: () => expect(mockUpsertPayoutDetails).not.toHaveBeenCalled(),
+    it('refuses an agency with no approved expert and writes nothing', async () => {
+      mockGetExpertStanding.mockResolvedValue({ approvedCount: 0 });
+
+      const result = await savePayoutDetailsAction(INPUT);
+
+      expect(result).toEqual({
+        success: false,
+        error: "Payout details open once one of your agency's experts is approved.",
+      });
+      expect(mockFindByAgencyId).not.toHaveBeenCalled();
+      expect(mockUpsertPayoutDetails).not.toHaveBeenCalled();
+      expect(mockLoggedFetch).not.toHaveBeenCalled();
+      expect(log.warn).toHaveBeenCalledWith(
+        expect.stringContaining('no approved expert'),
+        expect.objectContaining({ agencyId: AGENCY_ID })
+      );
     });
 
-    it('returns the generic failure, without throwing, when the guard read fails', async () => {
-      mockFindApprovalById.mockRejectedValue(new Error('DB down'));
+    it('saves for an owner with no expert profile once an expert of the agency is approved', async () => {
+      mockSessionObj = {
+        ...EXPERT_SESSION,
+        user: { ...EXPERT_SESSION.user, expertProfileId: undefined },
+      };
+
+      const result = await savePayoutDetailsAction(INPUT);
+
+      expect(result).toEqual(expect.objectContaining({ success: true }));
+      expect(mockUpsertPayoutDetails).toHaveBeenCalledWith(
+        AGENCY_ID,
+        expect.objectContaining({ countryCode: 'AU' })
+      );
+    });
+
+    it('returns the generic failure, without throwing, when the standing read fails', async () => {
+      mockGetExpertStanding.mockRejectedValue(new Error('DB down'));
       const result = await savePayoutDetailsAction(INPUT);
       expect(result).toEqual({
         success: false,
@@ -171,8 +185,8 @@ describe('savePayoutDetailsAction', () => {
       );
     });
 
-    it('refuses a profile with no agency with the contact-support message and writes nothing', async () => {
-      mockFindProfileById.mockResolvedValue({ id: 'profile-1', agencyId: null });
+    it('refuses a viewer with no agency with the contact-support message and writes nothing', async () => {
+      mockResolveViewerAgencyId.mockResolvedValue(null);
 
       const result = await savePayoutDetailsAction(INPUT);
 
@@ -185,7 +199,7 @@ describe('savePayoutDetailsAction', () => {
       expect(mockUpsertPayoutDetails).not.toHaveBeenCalled();
       expect(log.warn).toHaveBeenCalledWith(
         expect.stringContaining('no agency'),
-        expect.objectContaining({ expertProfileId: 'profile-1' })
+        expect.objectContaining({ userId: 'user-1' })
       );
     });
   });
@@ -354,7 +368,7 @@ describe('savePayoutDetailsAction', () => {
     it('rejects invalid input before reading the profile', async () => {
       const result = await savePayoutDetailsAction({ ...INPUT, countryCode: 'AUS' });
       expect(result).toEqual({ success: false, error: 'Country code must be 2 characters' });
-      expect(mockFindApprovalById).not.toHaveBeenCalled();
+      expect(mockResolveViewerAgencyId).not.toHaveBeenCalled();
     });
   });
 });

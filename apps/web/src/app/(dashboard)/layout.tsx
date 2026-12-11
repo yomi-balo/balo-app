@@ -1,10 +1,12 @@
 import { Suspense } from 'react';
-import { getCurrentUser } from '@/lib/auth/session';
+import { getCurrentUser, type SessionUser } from '@/lib/auth/session';
 import { checkSessionDrift } from '@/lib/auth/session-sync';
 import { getChecklistStatus } from '@/lib/actions/expert-checklist';
 import { buildNavContext } from '@/lib/navigation/nav-context';
+import { resolveAgencyPayoutDetailsNeeded } from '@/lib/agency/payout-details-needed';
 import { getWorkspacesForCurrentUser } from '@/lib/workspaces/get-workspaces';
 import { activeWorkspaceKeyOf } from '@/lib/workspaces/session-workspace';
+import type { NavContext } from '@/components/layout/nav-registry';
 import { SidebarProvider } from '@/components/layout/sidebar-context';
 import { BreadcrumbProvider } from '@/components/layout/breadcrumb-context';
 import { SessionSyncRedirect } from '@/components/layout/session-sync-redirect';
@@ -24,6 +26,57 @@ import { ViewerTimezoneProvider } from '@/components/balo/date/viewer-timezone-c
 import { LiveJoinRegistryProvider } from '@/components/balo/meetings/live-join-registry';
 import { TimezoneMismatchGate } from '@/components/balo/timezone-mismatch/timezone-mismatch-gate';
 import { loadViewerTimezoneContext } from '@/lib/timezone/load-viewer-timezone-context';
+
+interface LayoutChecklist {
+  checklistCompletedCount: number;
+  checklistAllComplete: boolean;
+  liveStatus: LiveStatusView | null;
+}
+
+/**
+ * Checklist status for the nav badge and live pill: expert-mode users with a profile on the
+ * consulting side only. The agency side has no checklist, including a holder whose own application
+ * is still in review.
+ */
+async function loadLayoutChecklist(
+  user: SessionUser | null,
+  navContext: NavContext
+): Promise<LayoutChecklist> {
+  const empty: LayoutChecklist = {
+    checklistCompletedCount: 0,
+    checklistAllComplete: false,
+    liveStatus: null,
+  };
+  if (user?.activeMode !== 'expert' || !user.expertProfileId || navContext.agencySide === true) {
+    return empty;
+  }
+  try {
+    const status = await getChecklistStatus();
+    return {
+      checklistCompletedCount: status.completedCount,
+      checklistAllComplete: status.allComplete,
+      liveStatus: buildLiveStatusView(status),
+    };
+  } catch (error) {
+    log.warn('Failed to fetch checklist status for layout', {
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return empty;
+  }
+}
+
+/**
+ * BAL-699 — the Agency settings badge. Only the agency side asks: everyone else never pays for
+ * the read. It never throws; a failed read hides the badge.
+ */
+async function agencyPayoutDetailsNeededFor(
+  user: SessionUser | null,
+  navContext: NavContext
+): Promise<boolean> {
+  if (user === null || navContext.agencySide !== true) return false;
+  return resolveAgencyPayoutDetailsNeeded(user);
+}
 
 export default async function DashboardLayout({
   children,
@@ -47,28 +100,17 @@ export default async function DashboardLayout({
   // here so it runs alongside the nav and checklist reads.
   const timezoneContextPromise = user ? loadViewerTimezoneContext(user) : null;
 
-  // Fetch checklist status only for expert mode users with a profile
-  let checklistCompletedCount = 0;
-  let checklistAllComplete = false;
-  let liveStatus: LiveStatusView | null = null;
-  if (user?.activeMode === 'expert' && user.expertProfileId) {
-    try {
-      const status = await getChecklistStatus();
-      checklistCompletedCount = status.completedCount;
-      checklistAllComplete = status.allComplete;
-      liveStatus = buildLiveStatusView(status);
-    } catch (error) {
-      log.warn('Failed to fetch checklist status for layout', {
-        userId: user.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
   const [navContext, timezoneContext] = await Promise.all([
     buildNavContext(user),
     timezoneContextPromise,
   ]);
+
+  const { checklistCompletedCount, checklistAllComplete, liveStatus } = await loadLayoutChecklist(
+    user,
+    navContext
+  );
+
+  const agencyPayoutDetailsNeeded = await agencyPayoutDetailsNeededFor(user, navContext);
 
   // BAL-496 (D13) — the switcher's list. Mirrors the `navContext` precedent BAL-495 added one
   // commit ago: this layout is an async Server Component and the SOLE renderer of
@@ -117,6 +159,7 @@ export default async function DashboardLayout({
       userAvatarUrl={getAvatarUrl(user?.avatarUrl ?? null, 'thumbnail')}
       checklistCompletedCount={checklistCompletedCount}
       checklistAllComplete={checklistAllComplete}
+      agencyPayoutDetailsNeeded={agencyPayoutDetailsNeeded}
       navContext={navContext}
       workspaces={workspaces}
       activeWorkspaceKey={activeWorkspaceKey}

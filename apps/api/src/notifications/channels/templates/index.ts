@@ -1,6 +1,6 @@
 import React from 'react';
 import { EXPERT_CALENDAR_SETTINGS_PATH } from '@balo/shared/calendar';
-import { personWithOrgLabel } from '@balo/shared/parties';
+import { personWithOrgLabel, possessive } from '@balo/shared/parties';
 import { WelcomeEmail } from './welcome.js';
 import { ApplicationSubmittedEmail } from './application-submitted.js';
 import { ExpertApprovedEmail } from './expert-approved.js';
@@ -352,7 +352,7 @@ function agencyPayoutRecordedEmail(data: Record<string, unknown>): TemplateOutpu
       bodyLines: [
         `A ${durationMinutes}-minute session by ${person} on ${recordedOn} wrapped up, and ${amount} in earnings is recorded for ${agency}.`,
         ...(noShowLine === null ? [] : [noShowLine]),
-        `Balo pays ${agency} for all work its experts deliver. It will be included in ${agency}'s next payout.`,
+        `Balo pays ${agency} for all work its experts deliver. It will be included in ${possessive(agency)} next payout.`,
       ],
       ctaLabel: 'View earnings',
       ctaUrl: `${BASE_URL}/settings/earnings`,
@@ -1772,7 +1772,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         payoutsUrl: `${BASE_URL}/expert/settings?tab=payouts`,
         baseUrl: BASE_URL,
       }),
-      subject: `${sanitizeSubjectTitle(memberName)} is approved — add ${sanitizeSubjectTitle(agencyName)}'s payout details`,
+      subject: `${sanitizeSubjectTitle(memberName)} is approved — add ${possessive(sanitizeSubjectTitle(agencyName))} payout details`,
     };
   },
 

@@ -6,6 +6,7 @@ import { db } from '../client';
 import {
   agencies,
   agencyMembers,
+  partyDomains,
   creditSessions,
   expertPayoutDetails,
   expertPayoutRecords,
@@ -22,10 +23,15 @@ import {
   expertFactory,
   userFactory,
 } from '../test/factories';
+import { AgencyDomainCaptureConflictError } from './agencies';
 import { expertsRepository } from './experts';
 import { partyDomainsRepository } from './party-domains';
 import { usersRepository } from './users';
-import { expertAgencyLinkRepository, type ExpertAgencyLinkInput } from './expert-agency-link';
+import {
+  expertAgencyLinkRepository,
+  type AgencySetUpInput,
+  type ExpertAgencyLinkInput,
+} from './expert-agency-link';
 
 /**
  * Integration tests for `expertAgencyLinkRepository` (BAL-688): the agency step's decision tree
@@ -95,18 +101,21 @@ describe('expertAgencyLinkRepository.resolve', () => {
 
     expect(await expertAgencyLinkRepository.resolve('dana@unverified-agency.com', false)).toEqual({
       kind: 'solo',
+      reason: 'unverified',
     });
   });
 
   it('resolves a freemail address to solo', async () => {
     expect(await expertAgencyLinkRepository.resolve('dana@gmail.com', true)).toEqual({
       kind: 'solo',
+      reason: 'personal_domain',
     });
   });
 
   it('resolves an address with no usable domain to solo', async () => {
     expect(await expertAgencyLinkRepository.resolve('not-an-email', true)).toEqual({
       kind: 'solo',
+      reason: 'personal_domain',
     });
   });
 
@@ -135,7 +144,7 @@ describe('expertAgencyLinkRepository.resolve', () => {
     await ownDomain('company', company.id, 'northwind-industrial.com');
 
     expect(await expertAgencyLinkRepository.resolve('dana@northwind-industrial.com', true)).toEqual(
-      { kind: 'solo' }
+      { kind: 'solo', reason: 'company_domain' }
     );
   });
 
@@ -243,6 +252,200 @@ describe('expertAgencyLinkRepository.link', () => {
     expect(result).toEqual({ outcome: 'already_linked', agencyId: winner.id, fresh: false });
     expect(await profileAgencyId(input.expertProfileId)).toBe(winner.id);
     expect(await liveMembershipsOf(input.userId)).toEqual([]);
+  });
+});
+
+describe('expertAgencyLinkRepository.link, membership first (BAL-699)', () => {
+  it('links a new profile to the agency the user already belongs to, keeping the role and adding no membership', async () => {
+    const agency = await agencyFactory();
+    const input = await applicant('dana@membership-first.com');
+    const membership = await agencyMemberFactory({
+      agencyId: agency.id,
+      userId: input.userId,
+      role: 'owner',
+      joinMethod: 'owner',
+    });
+
+    const result = await expertAgencyLinkRepository.link(input);
+
+    expect(result).toEqual({ outcome: 'join', agencyId: agency.id, fresh: false });
+    expect(await profileAgencyId(input.expertProfileId)).toBe(agency.id);
+    const memberships = await liveMembershipsOf(input.userId);
+    expect(memberships.map((m) => [m.id, m.role])).toEqual([[membership.id, 'owner']]);
+    expect(await partyDomainsRepository.findActiveByDomain('membership-first.com')).toBeUndefined();
+  });
+
+  it("prefers the membership over the agency that owns the email's domain", async () => {
+    const own = await agencyFactory();
+    const other = await agencyFactory();
+    await ownDomain('agency', other.id, 'other-agency.com');
+    const input = await applicant('dana@other-agency.com');
+    await agencyMemberFactory({ agencyId: own.id, userId: input.userId, role: 'admin' });
+
+    const result = await expertAgencyLinkRepository.link(input);
+
+    expect(result.agencyId).toBe(own.id);
+    expect(result.fresh).toBe(false);
+    expect(await profileAgencyId(input.expertProfileId)).toBe(own.id);
+    const memberships = await liveMembershipsOf(input.userId);
+    expect(memberships.map((m) => [m.agencyId, m.role])).toEqual([[own.id, 'admin']]);
+  });
+
+  it('ignores a soft-removed membership and resolves by email as before', async () => {
+    const stale = await agencyFactory();
+    const input = await applicant('dana@gmail.com');
+    await agencyMemberFactory({
+      agencyId: stale.id,
+      userId: input.userId,
+      role: 'expert',
+      deletedAt: new Date(),
+      deletedByUserId: input.userId,
+    });
+
+    const result = await expertAgencyLinkRepository.link(input);
+
+    expect(result.outcome).toBe('solo');
+    expect(result.agencyId).not.toBe(stale.id);
+  });
+});
+
+describe('expertAgencyLinkRepository.setUpMembership (BAL-699)', () => {
+  async function profileCount(): Promise<number> {
+    return (await db.select({ id: expertProfiles.id }).from(expertProfiles)).length;
+  }
+
+  async function rowCounts(): Promise<{ agencies: number; members: number; domains: number }> {
+    const [agencyRows, memberRows, domainRows] = await Promise.all([
+      db.select({ id: agencies.id }).from(agencies),
+      db.select({ id: agencyMembers.id }).from(agencyMembers),
+      db.select({ id: partyDomains.id }).from(partyDomains),
+    ]);
+    return { agencies: agencyRows.length, members: memberRows.length, domains: domainRows.length };
+  }
+
+  async function setUpInput(
+    email: string,
+    opts: { emailVerified?: boolean } = {}
+  ): Promise<AgencySetUpInput> {
+    const user = await userFactory({ email });
+    return {
+      userId: user.id,
+      email,
+      emailVerified: opts.emailVerified ?? true,
+      firstName: 'Dana',
+      lastName: 'Okoro',
+    };
+  }
+
+  it('provisions an agency for an unowned domain: the user is owner, the domain is captured, no profile', async () => {
+    const email = 'dana@setup-provision.com';
+    const input = await setUpInput(email);
+    const profilesBefore = await profileCount();
+
+    const result = await expertAgencyLinkRepository.setUpMembership(input);
+
+    if (result.outcome !== 'provision')
+      throw new Error(`expected provision, got ${result.outcome}`);
+    expect(result.fresh).toBe(true);
+    expect(await agencyName(result.agencyId)).toBe(suggestCompanyNameFromEmail(email));
+    const memberships = await liveMembershipsOf(input.userId);
+    expect(memberships.map((m) => [m.id, m.agencyId, m.role, m.joinMethod])).toEqual([
+      [result.membershipId, result.agencyId, 'owner', 'owner'],
+    ]);
+    const owner = await partyDomainsRepository.findActiveByDomain('setup-provision.com');
+    expect(owner?.partyType).toBe('agency');
+    expect(owner?.partyId).toBe(result.agencyId);
+    expect(await profileCount()).toBe(profilesBefore);
+  });
+
+  it('joins the agency that owns the domain with the base role, no profile', async () => {
+    const agency = await agencyFactory();
+    await ownDomain('agency', agency.id, 'setup-join.com');
+    const input = await setUpInput('dana@setup-join.com');
+    const profilesBefore = await profileCount();
+
+    const result = await expertAgencyLinkRepository.setUpMembership(input);
+
+    expect(result).toMatchObject({ outcome: 'join', agencyId: agency.id, fresh: true });
+    const memberships = await liveMembershipsOf(input.userId);
+    expect(memberships.map((m) => [m.agencyId, m.role, m.joinMethod])).toEqual([
+      [agency.id, 'expert', 'domain_match'],
+    ]);
+    expect(await profileCount()).toBe(profilesBefore);
+  });
+
+  it('is idempotent: a re-call returns already_member and writes nothing', async () => {
+    const input = await setUpInput('dana@setup-twice.com');
+    const first = await expertAgencyLinkRepository.setUpMembership(input);
+    const before = await rowCounts();
+
+    const second = await expertAgencyLinkRepository.setUpMembership(input);
+
+    expect(second).toEqual({ outcome: 'already_member', agencyId: first.agencyId, fresh: false });
+    expect(await rowCounts()).toEqual(before);
+  });
+
+  it('returns already_member for a user whose membership has no domain at all', async () => {
+    const agency = await agencyFactory();
+    const input = await setUpInput('dana@gmail.com');
+    await agencyMemberFactory({ agencyId: agency.id, userId: input.userId, role: 'admin' });
+
+    expect(await expertAgencyLinkRepository.setUpMembership(input)).toEqual({
+      outcome: 'already_member',
+      agencyId: agency.id,
+      fresh: false,
+    });
+  });
+
+  it('joins the owning agency when the domain is already owned at resolve time', async () => {
+    const owningAgency = await agencyFactory();
+    await ownDomain('agency', owningAgency.id, 'setup-owned.com');
+    const input = await setUpInput('dana@setup-owned.com');
+
+    const result = await expertAgencyLinkRepository.setUpMembership(input);
+
+    expect(result.outcome).toBe('join');
+    expect(result.agencyId).toBe(owningAgency.id);
+  });
+
+  it('rolls the provision back when another agency captures the domain between resolve and write, and the retry joins', async () => {
+    const owningAgency = await agencyFactory();
+    await ownDomain('agency', owningAgency.id, 'setup-raced.com');
+    const input = await setUpInput('dana@setup-raced.com');
+    const before = await rowCounts();
+    // `resolve` read the domain as unowned; the capture below happened after that read.
+    vi.spyOn(expertAgencyLinkRepository, 'resolve').mockResolvedValueOnce({
+      kind: 'provision',
+      name: 'Raced Agency',
+    });
+
+    await expect(expertAgencyLinkRepository.setUpMembership(input)).rejects.toBeInstanceOf(
+      AgencyDomainCaptureConflictError
+    );
+
+    expect(await rowCounts()).toEqual(before);
+    expect(await liveMembershipsOf(input.userId)).toEqual([]);
+
+    const retry = await expertAgencyLinkRepository.setUpMembership(input);
+    expect(retry).toMatchObject({ outcome: 'join', agencyId: owningAgency.id, fresh: true });
+  });
+
+  it.each([
+    { reason: 'unverified', email: 'dana@refused-unverified.com', verified: false },
+    { reason: 'personal_domain', email: 'dana@gmail.com', verified: true },
+    { reason: 'company_domain', email: 'dana@refused-company.com', verified: true },
+  ] as const)('refuses a $reason email and writes nothing', async ({ reason, email, verified }) => {
+    if (reason === 'company_domain') {
+      const company = await companyFactory();
+      await ownDomain('company', company.id, 'refused-company.com');
+    }
+    const input = await setUpInput(email, { emailVerified: verified });
+    const before = await rowCounts();
+
+    const result = await expertAgencyLinkRepository.setUpMembership(input);
+
+    expect(result).toEqual({ outcome: 'refused', reason });
+    expect(await rowCounts()).toEqual(before);
   });
 });
 

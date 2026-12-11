@@ -31,6 +31,12 @@ export interface ExpertWorkspace {
   readonly type: 'expert';
   /** Stable identity for set-membership, the switch wire format, and analytics. Always `'expert'`. */
   readonly key: 'expert';
+  /**
+   * BAL-699 — true for an agency member who holds the workspace without an approved expert
+   * profile (none, or one still in review): the same `'expert'` workspace, showing the agency side
+   * only (Dashboard, Projects, Agency settings, Account, Help).
+   */
+  readonly agencySide: boolean;
 }
 
 /**
@@ -167,7 +173,18 @@ export function toActiveWorkspacePointer(workspace: Workspace): ActiveWorkspaceP
 }
 
 /** The frozen singleton — there is only ever one expert workspace per actor. */
-export const EXPERT_WORKSPACE: ExpertWorkspace = Object.freeze({ type: 'expert', key: 'expert' });
+export const EXPERT_WORKSPACE: ExpertWorkspace = Object.freeze({
+  type: 'expert',
+  key: 'expert',
+  agencySide: false,
+});
+
+/** The expert workspace as an agency member without an expert profile holds it (BAL-699). */
+export const AGENCY_SIDE_EXPERT_WORKSPACE: ExpertWorkspace = Object.freeze({
+  type: 'expert',
+  key: 'expert',
+  agencySide: true,
+});
 
 /** `company:${companyId}` — the ONE place this format is written. */
 export function companyWorkspaceKey(companyId: string): string {
@@ -219,9 +236,46 @@ export interface RepresentedCompanyInput {
   readonly isPersonal: boolean;
 }
 
+/**
+ * The facts that decide whether the actor holds the expert workspace (BAL-699, D3). The async
+ * wrappers gather them; {@link holdsExpertWorkspace} is the only thing that reads them.
+ */
+export interface ExpertWorkspaceFacts {
+  /** `none`: no `expert_profiles` row. `approved`: a row with `approvedAt !== null`. Else `unapproved`. */
+  readonly expertProfile: 'none' | 'unapproved' | 'approved';
+  /** The actor holds a LIVE agency membership (any role). */
+  readonly hasLiveAgencyMembership: boolean;
+  /**
+   * `MANAGE_BILLING` (via `hasCapability`) on the oldest live agency, AND that agency is not solo.
+   * Only consulted for an unapproved profile.
+   */
+  readonly managesNonSoloAgency: boolean;
+}
+
+/**
+ * THE ONE definition of who holds the expert workspace (BAL-699, D3). It holds when ANY of:
+ *  a. the actor has an approved expert profile (today's rule, unchanged);
+ *  b. the actor has no expert profile at all AND a live agency membership;
+ *  c. the actor has an unapproved profile AND manages a non-solo agency (the owner or admin whose
+ *     own application is in review).
+ * A pending solo applicant and a pending base member of an agency fail all three, exactly as
+ * before. `deriveWorkspaces`, the session sync, `switchWorkspace` and the expert layout all call
+ * this; none writes a second version.
+ */
+export function holdsExpertWorkspace(facts: ExpertWorkspaceFacts): boolean {
+  switch (facts.expertProfile) {
+    case 'approved':
+      return true;
+    case 'none':
+      return facts.hasLiveAgencyMembership;
+    case 'unapproved':
+      return facts.managesNonSoloAgency;
+  }
+}
+
 export interface WorkspaceDerivationInput {
-  /** `expert_profiles` row exists AND `approvedAt !== null` (orchestrator decision; CLAUDE.md auth model). */
-  readonly hasApprovedExpertProfile: boolean;
+  /** Whether and how the actor holds the expert workspace; see {@link holdsExpertWorkspace}. */
+  readonly expertWorkspace: ExpertWorkspaceFacts;
   /** LIVE company memberships in the CANONICAL session-hydration order `[role, joinedAt, id]`. */
   readonly memberships: readonly MembershipCompanyInput[];
   /** Company ids from `listCapabilityEligibleCompanies(userId, PARTICIPATE)` — the ELIGIBILITY GATE. */
@@ -299,7 +353,7 @@ function resolveActiveWorkspace(
   workspaces: readonly Workspace[],
   membershipWorkspaces: readonly CompanyWorkspace[],
   stored: StoredWorkspaceChoice,
-  hasExpertWorkspace: boolean
+  expertWorkspace: ExpertWorkspace | null
 ): Workspace {
   const [defaultCompanyWorkspace] = membershipWorkspaces;
   if (defaultCompanyWorkspace === undefined) {
@@ -309,9 +363,9 @@ function resolveActiveWorkspace(
   }
 
   if (stored.activeMode === 'expert') {
-    // Fail-safe demotion: activeMode='expert' with no (approved) expert profile falls back
+    // Fail-safe demotion: activeMode='expert' without the expert workspace falls back
     // to the default company workspace rather than resolving to a mode with nothing behind it.
-    return hasExpertWorkspace ? EXPERT_WORKSPACE : defaultCompanyWorkspace;
+    return expertWorkspace ?? defaultCompanyWorkspace;
   }
 
   if (stored.activeCompanyId !== null) {
@@ -393,6 +447,17 @@ function projectActiveWorkspace(
 }
 
 /**
+ * The expert workspace the facts earn: none, the agency-side variant, or the full one. Anyone who
+ * holds the workspace without an APPROVED profile is on the agency side: no profile (rule b) or a
+ * profile still in review (rule c). Neither has a consultant's checklist, Profile, Rate or Schedule
+ * to use yet.
+ */
+function expertWorkspaceFor(facts: ExpertWorkspaceFacts): ExpertWorkspace | null {
+  if (!holdsExpertWorkspace(facts)) return null;
+  return facts.expertProfile === 'approved' ? EXPERT_WORKSPACE : AGENCY_SIDE_EXPERT_WORKSPACE;
+}
+
+/**
  * Derive every workspace this actor may hold, and resolve which one is active.
  *
  * `null` ONLY when the actor has no MEMBERSHIP company workspace at all —
@@ -405,7 +470,8 @@ function projectActiveWorkspace(
  *     canonical `[role asc, joinedAt asc, id asc]` order `usersRepository.findWithCompany`
  *     already produces. No role string is compared here — the order is inherited from SQL.
  *  2. Company workspaces held ONLY by representation, ordered `name asc, companyId asc`.
- *  3. `EXPERT_WORKSPACE` last.
+ *  3. The expert workspace last (`EXPERT_WORKSPACE`, or `AGENCY_SIDE_EXPERT_WORKSPACE` for a
+ *     member without an expert profile).
  *
  * Membership beats representation on `via` when both hold for the same company (union by
  * `companyId`, first writer wins) — a membership entry is built first and "claims" the id,
@@ -455,17 +521,18 @@ export function deriveWorkspaces(
     representationWorkspaces.push(toRepresentationCompanyWorkspace(represented));
   }
 
+  const expertWorkspace = expertWorkspaceFor(input.expertWorkspace);
   const workspaces: Workspace[] = [
     ...membershipWorkspaces,
     ...representationWorkspaces,
-    ...(input.hasApprovedExpertProfile ? [EXPERT_WORKSPACE] : []),
+    ...(expertWorkspace === null ? [] : [expertWorkspace]),
   ];
 
   const activeWorkspace = resolveActiveWorkspace(
     workspaces,
     membershipWorkspaces,
     stored,
-    input.hasApprovedExpertProfile
+    expertWorkspace
   );
 
   const session = projectActiveWorkspace(

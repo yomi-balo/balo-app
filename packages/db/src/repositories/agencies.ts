@@ -1,11 +1,11 @@
-import { and, count, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, isNotNull, isNull, inArray, sql } from 'drizzle-orm';
 import { db } from '../client';
-import { agencies, agencyMembers } from '../schema';
+import { agencies, agencyMembers, expertProfiles, users } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
 import { partyDomainsRepository } from './party-domains';
 import { partyMembershipsRepository } from './party-memberships';
-import { expertsRepository } from './experts';
+import { expertsRepository, PENDING_APPLICATION_STATUSES } from './experts';
 
 /**
  * agencies (BAL-356 / ADR-1034) — the expert→agency resolution write layer. Every
@@ -48,7 +48,11 @@ export interface AgencySummary {
 export interface JoinExistingInput {
   agencyId: string;
   userId: string;
-  expertProfileId: string;
+  /**
+   * The profile to link to the agency. Absent for a member who does not consult (BAL-699): only
+   * the membership is written.
+   */
+  expertProfileId?: string;
   /** The actor recorded on the audit rows (the joining user in v1). */
   actorUserId: string;
 }
@@ -63,7 +67,8 @@ export interface ProvisionInput {
   name: string;
   domain: string;
   userId: string;
-  expertProfileId: string;
+  /** The profile to link to the new agency. Absent for an owner who does not consult (BAL-699). */
+  expertProfileId?: string;
   actorUserId: string;
 }
 
@@ -82,6 +87,19 @@ export interface ProvisionSoloInput {
 export interface ProvisionResult {
   agencyId: string;
   ownerMembershipId: string;
+}
+
+/**
+ * Who consults at an agency (BAL-699), counted over its LIVE members. A member consults when
+ * their expert profile links THIS agency; a profile linked elsewhere does not count.
+ */
+export interface AgencyExpertStanding {
+  liveMemberCount: number;
+  consultingMemberCount: number;
+  approvedCount: number;
+  inReviewCount: number;
+  /** The earliest approved consultant's name, or null when none is approved. */
+  firstApproved: { firstName: string | null; lastName: string | null } | null;
 }
 
 export interface TransferOwnershipInput {
@@ -167,6 +185,9 @@ export const agenciesRepository = {
    * NOTHING) + `linkAgency`. No `party_domains` capture — the agency already owns
    * the domain. `outcome` is `joined` on a fresh membership, `already_member` on a
    * resume / double-click (still (re)links `agencyId`, which is idempotent).
+   *
+   * Without an `expertProfileId` (a member who does not consult, BAL-699) only the membership
+   * is written; no profile is read or linked.
    */
   joinExisting: async (input: JoinExistingInput): Promise<JoinExistingResult> => {
     return db.transaction(async (tx) => {
@@ -179,7 +200,9 @@ export const agenciesRepository = {
         },
         tx
       );
-      await expertsRepository.linkAgency(input.expertProfileId, input.agencyId, tx);
+      if (input.expertProfileId !== undefined) {
+        await expertsRepository.linkAgency(input.expertProfileId, input.agencyId, tx);
+      }
       return {
         outcome: membership.outcome,
         membershipId: membership.membershipId,
@@ -195,6 +218,9 @@ export const agenciesRepository = {
    * if `capture.outcome !== 'captured'` THROW `AgencyDomainCaptureConflictError`
    * (rolls back — a concurrent provision won the domain; retry re-resolves to JOIN)
    * → `linkAgency`. Capture is therefore mandatory (self-healing race).
+   *
+   * Without an `expertProfileId` (an owner who does not consult, BAL-699) the agency, the owner
+   * membership and the domain capture are written and no profile is linked.
    */
   provision: async (input: ProvisionInput): Promise<ProvisionResult> => {
     return db.transaction(async (tx) => {
@@ -217,9 +243,82 @@ export const agenciesRepository = {
         throw new AgencyDomainCaptureConflictError(input.domain, capture.outcome);
       }
 
-      await expertsRepository.linkAgency(input.expertProfileId, created.agencyId, tx);
+      if (input.expertProfileId !== undefined) {
+        await expertsRepository.linkAgency(input.expertProfileId, created.agencyId, tx);
+      }
       return created;
     });
+  },
+
+  /**
+   * Who consults at the agency, over its LIVE members (BAL-699): `agency_members` LEFT JOIN the
+   * member's expert profile that links THIS agency. One aggregate read, plus one more for the
+   * earliest approved consultant's name when any is approved. A member whose profile links a
+   * different agency counts as a member, not a consultant. An agency with no live members
+   * returns zeros and `firstApproved: null`.
+   */
+  getExpertStanding: async (agencyId: string): Promise<AgencyExpertStanding> => {
+    const [row] = await db
+      .select({
+        liveMemberCount: count(),
+        consultingMemberCount: count(expertProfiles.id),
+        approvedCount:
+          sql<number>`count(*) filter (where ${expertProfiles.approvedAt} is not null)`.mapWith(
+            Number
+          ),
+        inReviewCount: sql<number>`count(*) filter (where ${inArray(
+          expertProfiles.applicationStatus,
+          [...PENDING_APPLICATION_STATUSES]
+        )})`.mapWith(Number),
+      })
+      .from(agencyMembers)
+      .leftJoin(
+        expertProfiles,
+        and(
+          eq(expertProfiles.userId, agencyMembers.userId),
+          eq(expertProfiles.agencyId, agencyMembers.agencyId)
+        )
+      )
+      .where(and(eq(agencyMembers.agencyId, agencyId), isNull(agencyMembers.deletedAt)));
+
+    const liveMemberCount = row?.liveMemberCount ?? 0;
+    const consultingMemberCount = row?.consultingMemberCount ?? 0;
+    const approvedCount = row?.approvedCount ?? 0;
+    const inReviewCount = row?.inReviewCount ?? 0;
+    if (approvedCount === 0) {
+      return {
+        liveMemberCount,
+        consultingMemberCount,
+        approvedCount,
+        inReviewCount,
+        firstApproved: null,
+      };
+    }
+
+    const [first] = await db
+      .select({ firstName: users.firstName, lastName: users.lastName })
+      .from(agencyMembers)
+      .innerJoin(
+        expertProfiles,
+        and(
+          eq(expertProfiles.userId, agencyMembers.userId),
+          eq(expertProfiles.agencyId, agencyMembers.agencyId),
+          isNotNull(expertProfiles.approvedAt)
+        )
+      )
+      .innerJoin(users, eq(users.id, agencyMembers.userId))
+      .where(and(eq(agencyMembers.agencyId, agencyId), isNull(agencyMembers.deletedAt)))
+      .orderBy(asc(expertProfiles.approvedAt), asc(expertProfiles.id))
+      .limit(1);
+
+    return {
+      liveMemberCount,
+      consultingMemberCount,
+      approvedCount,
+      inReviewCount,
+      firstApproved:
+        first === undefined ? null : { firstName: first.firstName, lastName: first.lastName },
+    };
   },
 
   /**

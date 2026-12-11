@@ -106,6 +106,17 @@ describe('getEmailTemplate — payout-recorded, payee agency (BAL-688)', () => {
     }
   );
 
+  it('the next-payout line uses a bare apostrophe for an agency name ending in "s"', async () => {
+    const out = getEmailTemplate('payout-recorded', {
+      ...PAYOUT_BASE,
+      payeeAgencyName: 'Cloudline Partners',
+      payeeAgencyIsSolo: false,
+    });
+    const html = clean(await render(out.component));
+    expect(html).toContain("It will be included in Cloudline Partners' next payout.");
+    expect(html).not.toContain("Partners's");
+  });
+
   it('an agency of more than one names the agency and the delivering person, own figure only', async () => {
     const out = getEmailTemplate('payout-recorded', { ...PAYOUT_BASE, payeeAgencyIsSolo: false });
     expect(out.subject).toBe('Earnings recorded for CloudPeak');

@@ -59,6 +59,40 @@ describe('resolvePortfolioLens', () => {
       expect(resolvePortfolioLens(makeUser({ activeMode: 'expert' })).lens).toBe('client');
     });
 
+    it('defaults an expert-mode member with no profile to the agency lens when they can oversee', () => {
+      expect(
+        resolvePortfolioLens(makeUser({ activeMode: 'expert' }), undefined, {
+          canOverseeAgency: true,
+        }).lens
+      ).toBe('agency');
+    });
+
+    it('keeps the client default for a no-profile expert-mode member without oversight', () => {
+      expect(
+        resolvePortfolioLens(makeUser({ activeMode: 'expert' }), undefined, {
+          canOverseeAgency: false,
+        }).lens
+      ).toBe('client');
+    });
+
+    it('keeps the client default for a client-mode viewer who can oversee', () => {
+      expect(
+        resolvePortfolioLens(makeUser({ activeMode: 'client' }), undefined, {
+          canOverseeAgency: true,
+        }).lens
+      ).toBe('client');
+    });
+
+    it('prefers the expert lens over agency for an expert with a profile', () => {
+      expect(
+        resolvePortfolioLens(
+          makeUser({ activeMode: 'expert', expertProfileId: 'expert-1' }),
+          undefined,
+          { canOverseeAgency: true }
+        ).lens
+      ).toBe('expert');
+    });
+
     it('defaults a platform admin to the admin lens regardless of mode', () => {
       expect(
         resolvePortfolioLens(

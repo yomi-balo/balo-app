@@ -7,7 +7,9 @@ import {
 } from '@/lib/auth/session';
 import { getChecklistStatus, type ChecklistStatus } from '@/lib/actions/expert-checklist';
 import { buildNavContext, navWorkspaceTypeOf } from '@/lib/navigation/nav-context';
+import { resolveViewerAgencyId } from '@/lib/agency/viewer-agency';
 import { ExpertDashboard } from './_components/expert-dashboard';
+import { AgencyDashboardSkeleton, AgencyDashboardSlot } from './_components/agency-dashboard';
 import { WalletWidget } from '@/components/balo/credit/wallet-widget';
 import { DashboardWalletSlot } from './_components/dashboard-wallet-slot';
 import { CompanyUpNextSlot } from './_components/company-up-next-slot';
@@ -128,6 +130,20 @@ export default async function DashboardPage(): Promise<React.JSX.Element> {
   const user = await getCurrentUser();
   const navContext = await buildNavContext(user);
 
+  // BAL-699 — the agency side of the expert workspace: an agency member with no approved expert
+  // profile, whether they have none or one still in review. They get the agency dashboard; a viewer
+  // whose membership has gone falls through to the company branch below. Read from the workspace
+  // derivation (`navContext.agencySide`), never from `expertProfileId`.
+  if (user !== null && navContext.agencySide === true) {
+    const agencyId = await resolveViewerAgencyId(user);
+    if (agencyId !== null) {
+      return (
+        <Suspense fallback={<AgencyDashboardSkeleton />}>
+          <AgencyDashboardSlot user={user} agencyId={agencyId} />
+        </Suspense>
+      );
+    }
+  }
   // F6 — footer links are resolved with the WORKSPACE THIS FUNCTION IS ABOUT TO RENDER, never
   // `navContext.workspaceType` blindly: an expert-mode session with no `expertProfileId` falls
   // through to the company branch below, and `navContext.workspaceType` still reads 'expert' in

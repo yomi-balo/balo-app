@@ -28,13 +28,20 @@ const SAVED: PayoutDetailsSummary = {
 };
 
 const SOLO: PayoutsViewer = { kind: 'solo', agencyRole: 'owner' };
-const MANAGER: PayoutsViewer = { kind: 'manager', agencyName: 'Lattice', agencyRole: 'admin' };
+const MANAGER: PayoutsViewer = {
+  kind: 'manager',
+  agencyName: 'Lattice',
+  agencyRole: 'admin',
+  locked: null,
+};
 const MEMBER: PayoutsViewer = {
   kind: 'member',
   agencyName: 'Lattice',
   ownerName: 'Sam Okafor',
   soleManager: false,
   agencyHasDetails: true,
+  hasApprovedExpert: true,
+  consults: true,
 };
 
 /** The header row: the shared settings header that holds the h1. */
@@ -263,6 +270,89 @@ describe('PayoutsTab — manager viewer', () => {
       )
     ).toBeInTheDocument();
     expect(screen.queryByText(/Where you want to receive/)).not.toBeInTheDocument();
+  });
+});
+
+describe('PayoutsTab — manager viewer, locked', () => {
+  const lockedViewer = (inReviewCount: number): PayoutsViewer => ({
+    ...MANAGER,
+    agencyName: 'Cloudline Partners',
+    locked: { inReviewCount },
+  });
+
+  it('shows the lock note in place of the form, under the same header', () => {
+    render(<PayoutsTab initialPayoutDetails={null} viewer={lockedViewer(0)} />);
+
+    const header = headerFor(screen.getByRole('heading', { level: 1, name: 'Payout Details' }));
+    expect(header).toContainElement(
+      screen.getByText(
+        "Where Balo pays Cloudline Partners' earnings. Balo admin disburses payouts manually after each payout cycle."
+      )
+    );
+    expect(
+      screen.getByText('You can add these once one of your experts is approved')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Balo reviews every expert before it pays an agency\./)
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Country')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
+  });
+
+  it('names how many applications are in review and links to the team', () => {
+    render(<PayoutsTab initialPayoutDetails={null} viewer={lockedViewer(3)} />);
+
+    expect(
+      screen.getByText(/3 applications from Cloudline Partners are in review now\./)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'See your team' })).toHaveAttribute(
+      'href',
+      '/expert/settings?tab=team'
+    );
+  });
+
+  it('gives the team link a 44px touch target', () => {
+    render(<PayoutsTab initialPayoutDetails={null} viewer={lockedViewer(3)} />);
+    expect(screen.getByRole('link', { name: 'See your team' })).toHaveClass('min-h-11');
+  });
+
+  it('says "is" for a single application', () => {
+    render(<PayoutsTab initialPayoutDetails={null} viewer={lockedViewer(1)} />);
+    expect(
+      screen.getByText(/1 application from Cloudline Partners is in review now\./)
+    ).toBeInTheDocument();
+  });
+
+  it('invites them to bring consultants in when nobody has applied', () => {
+    render(<PayoutsTab initialPayoutDetails={null} viewer={lockedViewer(0)} />);
+
+    expect(
+      screen.getByText(/Nobody from Cloudline Partners has applied yet\./)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Invite your consultants' })).toHaveAttribute(
+      'href',
+      '/expert/settings?tab=team'
+    );
+    expect(screen.queryByRole('link', { name: 'See your team' })).not.toBeInTheDocument();
+  });
+
+  it('still reports the tab as viewed by a manager', () => {
+    vi.mocked(track).mockClear();
+    render(<PayoutsTab initialPayoutDetails={null} viewer={lockedViewer(0)} />);
+    expect(track).toHaveBeenCalledWith(EXPERT_PAYOUT_EVENTS.PAYOUTS_TAB_VIEWED, {
+      viewer: 'manager',
+      agency_has_details: false,
+    });
+  });
+
+  it('puts the possessive on a name ending in "s" with a bare apostrophe in the agency line', () => {
+    render(<PayoutsTab initialPayoutDetails={null} viewer={lockedViewer(0)} />);
+    expect(
+      screen.getByText(
+        "These are Cloudline Partners' payout details. Balo pays Cloudline Partners for all work its experts deliver."
+      )
+    ).toBeInTheDocument();
   });
 });
 

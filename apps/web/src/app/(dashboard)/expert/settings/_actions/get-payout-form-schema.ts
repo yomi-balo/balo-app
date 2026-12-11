@@ -4,11 +4,14 @@ import 'server-only';
 import { z } from 'zod';
 import { isAccountRefusalCode } from '@balo/shared/authz';
 import { withAuth } from '@/lib/auth/with-auth';
-import { APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
 import { SESSION_EXPIRED_MESSAGE } from '@/lib/auth/auth-error-copy';
 import { getBaloApiJson, isExpiredCredentialFailure } from '@/lib/api/balo-api-client';
 import { log } from '@/lib/logging';
-import { NO_AGENCY_PAYOUT_ERROR, resolvePayoutManagerAgency } from '../_lib/resolve-payout-manager';
+import {
+  NO_AGENCY_PAYOUT_ERROR,
+  NO_APPROVED_EXPERT_PAYOUT_ERROR,
+  resolvePayoutManagerAgency,
+} from '../_lib/resolve-payout-manager';
 import type { NormalizedField } from '../_types/payout-schema';
 
 /** Mirrors `apps/api`'s payout schema `querySchema` (routes/payouts/schema.ts). */
@@ -27,7 +30,7 @@ export interface GetPayoutFormSchemaInput {
 }
 
 export type PayoutFormSchemaFailureCode =
-  | 'not_approved_expert'
+  | 'no_approved_expert'
   | 'impersonation_refused'
   | 'no_agency'
   | 'not_payout_manager'
@@ -43,7 +46,7 @@ export type GetPayoutFormSchemaResult =
 const GENERIC_ERROR = "We couldn't load the bank details form. Please try again.";
 
 const ERROR_COPY: Record<PayoutFormSchemaFailureCode, string> = {
-  not_approved_expert: APPROVED_EXPERT_REQUIRED_ERROR,
+  no_approved_expert: NO_APPROVED_EXPERT_PAYOUT_ERROR,
   impersonation_refused: "Bank details can't be loaded while you're viewing as this expert.",
   no_agency: NO_AGENCY_PAYOUT_ERROR,
   not_payout_manager: "Only your agency's owner and admins can change payout details.",

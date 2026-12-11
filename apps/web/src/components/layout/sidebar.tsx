@@ -17,6 +17,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { liveStatusForActiveWorkspace } from '@balo/shared/workspaces';
 import { PanelLeftClose, PanelLeft, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { modeLabel } from './workspace-presentation';
 
 function SidebarContent({ isCollapsed }: { isCollapsed: boolean }): React.JSX.Element {
   const {
@@ -26,6 +27,7 @@ function SidebarContent({ isCollapsed }: { isCollapsed: boolean }): React.JSX.El
     userAvatarUrl,
     checklistCompletedCount,
     checklistAllComplete,
+    agencyPayoutDetailsNeeded,
     navContext,
     workspaces,
     activeWorkspaceKey,
@@ -42,7 +44,11 @@ function SidebarContent({ isCollapsed }: { isCollapsed: boolean }): React.JSX.El
   const secondaryItems = resolveNavItems(navContext, 'secondary');
   const adminItems = resolveNavItems(navContext, 'admin');
   const trackNavItem = useNavItemTracking('sidebar', navContext.workspaceType);
-  const badgeCounts: NavBadgeCounts = { checklistCompletedCount, checklistAllComplete };
+  const badgeCounts: NavBadgeCounts = {
+    checklistCompletedCount,
+    checklistAllComplete,
+    agencyPayoutDetailsNeeded,
+  };
   // D10 + D11: the Logo yields the collapsed rail TO the switcher — but only when there IS one.
   const showLogo = !isCollapsed || workspaces.length === 0;
 
@@ -221,7 +227,7 @@ function SidebarContent({ isCollapsed }: { isCollapsed: boolean }): React.JSX.El
               <div className="min-w-0 flex-1">
                 <p className="text-sidebar-foreground truncate text-sm font-medium">{userName}</p>
                 <p className="text-muted-foreground text-xs">
-                  {activeMode === 'expert' ? 'Expert' : 'Client'}
+                  {modeLabel(activeMode, navContext.agencySide === true)}
                 </p>
               </div>
             )}

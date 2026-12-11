@@ -315,11 +315,10 @@ const ADOPTERS: readonly string[] = [
     'check-username',
     'set-work-availability',
   ].map((name) => `${DASH}expert/settings/_actions/${name}.ts`),
-  `${DASH}expert/settings/_lib/resolve-payout-manager.ts`,
   'lib/actions/expert-checklist.ts',
 ];
 
-/** The payout actions reach `resolveApprovedExpert` through the shared payout-manager gate. */
+/** The payout actions share one payout-manager gate. */
 const PAYOUT_GATE_ADOPTERS: readonly string[] = [
   'save-payout-details',
   'get-payout-form-schema',

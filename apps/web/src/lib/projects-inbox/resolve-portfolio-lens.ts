@@ -53,12 +53,15 @@ function allowedLensesFor(user: SessionUser, opts: PortfolioLensOptions): Portfo
  * precedence — admins monitor first):
  *  1. platform admin → `admin`,
  *  2. else `activeMode === 'expert'` with an expert profile → `expert`,
- *  3. else → `client`.
- * `agency` is never the default, for any viewer.
+ *  3. else `activeMode === 'expert'` with no expert profile and an agency to
+ *     oversee → `agency` (an agency member who does not consult has no expert
+ *     view of their own; the agency view is their Projects),
+ *  4. else → `client`.
  */
-function defaultLensFor(user: SessionUser): PortfolioLens {
+function defaultLensFor(user: SessionUser, opts: PortfolioLensOptions): PortfolioLens {
   if (isPlatformAdmin(user)) return 'admin';
   if (user.activeMode === 'expert' && isExpert(user)) return 'expert';
+  if (user.activeMode === 'expert' && opts.canOverseeAgency) return 'agency';
   return 'client';
 }
 
@@ -73,7 +76,7 @@ export function resolvePortfolioLens(
   opts: PortfolioLensOptions = { canOverseeAgency: false }
 ): ResolvedPortfolioLens {
   const allowedLenses = allowedLensesFor(user, opts);
-  const fallback = defaultLensFor(user);
+  const fallback = defaultLensFor(user, opts);
 
   if (requestedLens !== undefined && (allowedLenses as string[]).includes(requestedLens)) {
     return { lens: requestedLens as PortfolioLens, allowedLenses };

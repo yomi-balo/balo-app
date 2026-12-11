@@ -116,7 +116,8 @@ import { Sidebar } from './sidebar';
 function navContextFor(
   mode: 'client' | 'expert',
   canManageCompany: boolean,
-  isStaff = false
+  isStaff = false,
+  agencySide = false
 ): NavContext {
   return {
     workspaceType: mode === 'expert' ? 'expert' : 'company',
@@ -124,6 +125,7 @@ function navContextFor(
       ...(canManageCompany ? [CAPABILITIES.MANAGE_MEMBERS] : []),
       ...(isStaff ? [PLATFORM_CAPABILITIES.VIEW_PLATFORM_ADMIN] : []),
     ],
+    agencySide,
   };
 }
 
@@ -136,6 +138,8 @@ function renderSidebar(opts: {
   activeWorkspaceKey?: string;
   isCollapsed?: boolean;
   isStaff?: boolean;
+  agencySide?: boolean;
+  agencyPayoutDetailsNeeded?: boolean;
   liveStatus?: LiveStatusView | null;
 }): ReturnType<typeof render> {
   sidebarValue = {
@@ -145,7 +149,13 @@ function renderSidebar(opts: {
     userAvatarUrl: null,
     checklistCompletedCount: opts.checklistCompletedCount ?? 0,
     checklistAllComplete: opts.checklistAllComplete ?? false,
-    navContext: navContextFor(opts.mode, opts.canManageCompany, opts.isStaff ?? false),
+    agencyPayoutDetailsNeeded: opts.agencyPayoutDetailsNeeded ?? false,
+    navContext: navContextFor(
+      opts.mode,
+      opts.canManageCompany,
+      opts.isStaff ?? false,
+      opts.agencySide ?? false
+    ),
     workspaces: opts.workspaces ?? [SINGLE_COMPANY_WORKSPACE],
     activeWorkspaceKey: opts.activeWorkspaceKey ?? SINGLE_COMPANY_WORKSPACE.key,
     isCollapsed: opts.isCollapsed ?? false,
@@ -519,5 +529,43 @@ describe('Sidebar (BAL-495 pinning test — pre/post refactor identical)', () =>
       expect(document.querySelector('[data-live-dot="live"]')).not.toBeNull();
       expect(screen.getByRole('button', { name: 'Live' })).toBeInTheDocument();
     });
+  });
+});
+
+describe('Sidebar — the agency side (BAL-699)', () => {
+  it('lists Dashboard on top and Agency settings, Account and Help below — no consulting entries', () => {
+    renderSidebar({ mode: 'expert', canManageCompany: false, agencySide: true });
+    const labels = screen
+      .getAllByRole('link')
+      .map((l) => l.textContent?.trim())
+      .filter((label) => label !== '');
+    expect(labels).toEqual(['Dashboard', 'Agency settings', 'Account', 'Help']);
+  });
+
+  it('labels the user pill "Agency" on the agency side and "Expert" otherwise', () => {
+    const { unmount } = renderSidebar({
+      mode: 'expert',
+      canManageCompany: false,
+      agencySide: true,
+    });
+    expect(screen.getByText('Agency')).toBeInTheDocument();
+    unmount();
+
+    renderSidebar({ mode: 'expert', canManageCompany: false });
+    expect(screen.queryByText('Agency')).not.toBeInTheDocument();
+  });
+
+  it('shows the payout-details dot on Agency settings only when it is needed', () => {
+    const { unmount } = renderSidebar({
+      mode: 'expert',
+      canManageCompany: false,
+      agencySide: true,
+      agencyPayoutDetailsNeeded: true,
+    });
+    expect(screen.getByRole('img', { name: 'Payout details needed' })).toBeInTheDocument();
+    unmount();
+
+    renderSidebar({ mode: 'expert', canManageCompany: false, agencySide: true });
+    expect(screen.queryByRole('img', { name: 'Payout details needed' })).not.toBeInTheDocument();
   });
 });

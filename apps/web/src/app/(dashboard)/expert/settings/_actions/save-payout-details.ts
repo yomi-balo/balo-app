@@ -5,11 +5,11 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { withAuth } from '@/lib/auth/with-auth';
-import { APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
 import { payoutsRepository, type BeneficiaryStatus } from '@balo/db';
 import { airwallexPayeeName } from '@balo/shared/parties';
 import {
   NO_AGENCY_PAYOUT_ERROR,
+  NO_APPROVED_EXPERT_PAYOUT_ERROR,
   resolvePayoutManagerAgency,
   type PayoutManagerRefusalCode,
 } from '../_lib/resolve-payout-manager';
@@ -88,7 +88,7 @@ export interface SavePayoutDetailsResult {
 // ── Refusals ────────────────────────────────────────────────────
 
 const REFUSAL_COPY: Record<PayoutManagerRefusalCode, string> = {
-  not_approved_expert: APPROVED_EXPERT_REQUIRED_ERROR,
+  no_approved_expert: NO_APPROVED_EXPERT_PAYOUT_ERROR,
   impersonation_refused: "Bank details can't be changed while you're viewing as this expert.",
   no_agency: NO_AGENCY_PAYOUT_ERROR,
   not_payout_manager: "Only your agency's owner and admins can change payout details.",
@@ -229,7 +229,7 @@ export const savePayoutDetailsAction = withAuth(
       // 1. Validate input
       const validated = savePayoutDetailsSchema.parse(input);
 
-      // 2. Gate: approved expert, not impersonated, on an agency they manage billing for
+      // 2. Gate: not impersonated, on an agency they manage billing for, with an approved expert
       const gate = await resolvePayoutManagerAgency(session.user);
       if (!gate.ok) {
         return { success: false, error: REFUSAL_COPY[gate.code] };

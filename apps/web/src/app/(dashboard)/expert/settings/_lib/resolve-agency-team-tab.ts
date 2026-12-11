@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { agenciesRepository, partyDomainsRepository, type PartyDomainForSettings } from '@balo/db';
+import { isSoloAgency } from '@balo/shared/parties';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { log } from '@/lib/logging';
 import { loadTeamInvites } from '@/lib/team-members/load-team-invites';
@@ -57,6 +58,9 @@ async function resolveViewer(user: { id: string }, agencyId: string): Promise<Te
  * card's own error state (`members: null` / `domains: null`) instead of rejecting up to the
  * page-level catch, which would blank the ENTIRE expert-settings surface.
  *
+ * Whether the agency is solo comes from its expert standing (`isSoloAgency`), computed here so the
+ * Members card never counts profiles itself; a failed standing read reads as not solo.
+ *
  * Showing the tab needs POSITIVE evidence that the agency is not solo (ADR-1034): at least
  * `MIN_MEMBERS_FOR_TEAM_TAB` live members, or at least one live domain. When the reads that
  * would supply that evidence fail, the tab is hidden (with a warning) rather than shown as an
@@ -80,17 +84,25 @@ export async function resolveAgencyTeamTab(
   const viewer = await resolveViewer(user, agencyId);
   const manages = viewer.capabilities.includes(CAPABILITIES.MANAGE_MEMBERS);
 
-  const [summaryResult, membersResult, domainsResult, invitesResult] = await Promise.allSettled([
-    agenciesRepository.getSummaryById(agencyId),
-    loadTeamMembers('agency', agencyId),
-    manages ? partyDomainsRepository.listForPartySettings('agency', agencyId) : undefined,
-    manages ? loadTeamInvites('agency', agencyId, true) : null,
-  ]);
+  const [summaryResult, standingResult, membersResult, domainsResult, invitesResult] =
+    await Promise.allSettled([
+      agenciesRepository.getSummaryById(agencyId),
+      agenciesRepository.getExpertStanding(agencyId),
+      loadTeamMembers('agency', agencyId),
+      manages ? partyDomainsRepository.listForPartySettings('agency', agencyId) : undefined,
+      manages ? loadTeamInvites('agency', agencyId, true) : null,
+    ]);
 
   const summary = settledOr(
     summaryResult,
     null,
     'Failed to load agency summary for the Team tab',
+    ctx
+  );
+  const standing = settledOr(
+    standingResult,
+    null,
+    'Failed to load agency expert standing for the Team tab',
     ctx
   );
   const members = settledOr(membersResult, null, 'Failed to load agency team members', ctx);
@@ -128,6 +140,7 @@ export async function resolveAgencyTeamTab(
       primaryDomain: domains?.[0]?.domain ?? null,
       joinMode: null,
       members,
+      soloAgency: standing !== null && isSoloAgency(standing),
       viewer,
       invites,
       domains,

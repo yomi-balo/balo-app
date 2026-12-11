@@ -24,12 +24,23 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 function renderStep(overrides: Partial<React.ComponentProps<typeof IntentStep>> = {}): {
   onBack: ReturnType<typeof vi.fn>;
   onClientContinue: ReturnType<typeof vi.fn>;
+  onExpertContinue: ReturnType<typeof vi.fn>;
 } {
   const onBack = vi.fn();
   const onClientContinue = vi.fn();
-  render(<IntentStep onBack={onBack} onClientContinue={onClientContinue} {...overrides} />);
-  return { onBack, onClientContinue };
+  const onExpertContinue = vi.fn();
+  render(
+    <IntentStep
+      onBack={onBack}
+      onClientContinue={onClientContinue}
+      onExpertContinue={onExpertContinue}
+      {...overrides}
+    />
+  );
+  return { onBack, onClientContinue, onExpertContinue };
 }
+
+const PENDING_APPLY = { pendingApplyReturnTo: '/expert/apply' } as const;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -81,11 +92,30 @@ describe('IntentStep', () => {
     });
   });
 
-  it('expert choice shows its pending state and locks every control while completing', async () => {
+  // A consultant's signup now continues to the consulting question; the completion happens there.
+  it('expert choice advances exactly once, even on a double click, without completing', async () => {
+    const user = userEvent.setup();
+    const { onExpertContinue, onClientContinue } = renderStep();
+
+    await user.dblClick(screen.getByRole('button', { name: /become an expert/i }));
+
+    expect(onExpertContinue).toHaveBeenCalledTimes(1);
+    expect(onClientContinue).not.toHaveBeenCalled();
+    expect(mockCompleteOnboarding).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(track).toHaveBeenCalledWith(ONBOARDING_EVENTS.STEP_COMPLETED, {
+      step: 'intent',
+      step_number: 3,
+      value: 'expert',
+    });
+    expect(track).not.toHaveBeenCalledWith(ONBOARDING_EVENTS.COMPLETED, expect.anything());
+  });
+
+  it('a pending apply-intent expert pick shows its pending state and locks every control while completing', async () => {
     let resolve: (value: unknown) => void = () => undefined;
     mockCompleteOnboarding.mockReturnValue(new Promise((r) => (resolve = r)));
     const user = userEvent.setup();
-    renderStep();
+    const { onExpertContinue } = renderStep(PENDING_APPLY);
 
     await user.click(screen.getByRole('button', { name: /become an expert/i }));
 
@@ -95,24 +125,25 @@ describe('IntentStep', () => {
     expect(screen.getByRole('button', { name: /find an expert/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /back/i })).toBeDisabled();
 
-    resolve({ success: true, data: { redirectTo: '/expert/apply' } });
+    resolve({ success: true, data: { redirectTo: '/dashboard' } });
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/expert/apply'));
+    expect(mockCompleteOnboarding).toHaveBeenCalledWith('expert');
+    expect(onExpertContinue).not.toHaveBeenCalled();
+    expect(track).toHaveBeenCalledWith(ONBOARDING_EVENTS.STEP_COMPLETED, {
+      step: 'intent',
+      step_number: 3,
+      value: 'expert',
+    });
+    expect(track).toHaveBeenCalledWith(ONBOARDING_EVENTS.COMPLETED, {
+      intent: 'expert',
+      timezone: expect.any(String),
+    });
   });
 
-  it('a pending apply-intent overrides the computed expert redirect', async () => {
-    mockCompleteOnboarding.mockResolvedValue({ success: true, data: { redirectTo: '/dashboard' } });
-    const user = userEvent.setup();
-    renderStep({ pendingApplyReturnTo: '/expert/apply' });
-
-    await user.click(screen.getByRole('button', { name: /become an expert/i }));
-
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/expert/apply'));
-  });
-
-  it('a failed expert completion toasts and re-enables both choices for a retry', async () => {
+  it('a failed pending-apply completion toasts and re-enables both choices for a retry', async () => {
     mockCompleteOnboarding.mockResolvedValue({ success: false, error: 'Could not save' });
     const user = userEvent.setup();
-    renderStep();
+    renderStep(PENDING_APPLY);
 
     await user.click(screen.getByRole('button', { name: /become an expert/i }));
 
@@ -140,10 +171,10 @@ describe('IntentStep', () => {
 
   // BAL-582 D1 — the expert terminal drops a pending home-project marker so a signed-in visit
   // to `/` afterwards does not auto-reopen the home hero's project panel.
-  it('a successful expert completion removes a pending home-project marker', async () => {
+  it('a successful pending-apply completion removes a pending home-project marker', async () => {
     rememberPendingHomeProject();
     const user = userEvent.setup();
-    renderStep();
+    renderStep(PENDING_APPLY);
 
     await user.click(screen.getByRole('button', { name: /become an expert/i }));
 
@@ -151,11 +182,11 @@ describe('IntentStep', () => {
     expect(hasPendingHomeProject()).toBe(false);
   });
 
-  it('a failed expert completion keeps a pending home-project marker', async () => {
+  it('a failed pending-apply completion keeps a pending home-project marker', async () => {
     mockCompleteOnboarding.mockResolvedValue({ success: false, error: 'Could not save' });
     rememberPendingHomeProject();
     const user = userEvent.setup();
-    renderStep();
+    renderStep(PENDING_APPLY);
 
     await user.click(screen.getByRole('button', { name: /become an expert/i }));
 

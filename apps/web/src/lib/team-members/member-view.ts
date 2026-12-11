@@ -36,10 +36,13 @@ function originOf(row: PartyMemberForSettings): MemberOrigin {
 }
 
 /**
- * `approved` shows the rating (or "New to Balo"); `submitted`/`under_review` show an application
- * in progress; `draft` and `rejected` show nothing, so a decline is never revealed to teammates.
+ * A member with no expert profile at all shows "Doesn't consult". Otherwise `approved` shows the
+ * rating (or "New to Balo"); `submitted`/`under_review` show an application in progress; `draft`
+ * and `rejected` show nothing, so a decline is never revealed to teammates.
  */
-function standingOf(expert: PartyMemberForSettings['expert']): ExpertStanding | null {
+function standingOf(row: PartyMemberForSettings): ExpertStanding | null {
+  if (row.hasExpertProfile === false) return { kind: 'not_consulting' };
+  const { expert } = row;
   if (expert === null) return null;
   switch (expert.applicationStatus) {
     case 'approved': {
@@ -67,6 +70,6 @@ export function toTeamMemberView(row: PartyMemberForSettings): TeamMemberView {
     avatarUrl: row.avatarUrl,
     role: row.role,
     origin: originOf(row),
-    expert: standingOf(row.expert),
+    expert: standingOf(row),
   };
 }

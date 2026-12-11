@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ONBOARDING_EVENTS } from './onboarding';
+import { ONBOARDING_EVENTS, type OnboardingEventMap } from './onboarding';
 
 describe('ONBOARDING_EVENTS', () => {
   it('has exactly the expected keys', () => {
@@ -25,5 +25,29 @@ describe('ONBOARDING_EVENTS', () => {
     for (const value of Object.values(ONBOARDING_EVENTS)) {
       expect(value).toMatch(/^[a-z]+(_[a-z]+)*$/);
     }
+  });
+});
+
+describe('BAL-699 onboarding event shapes', () => {
+  it('accepts the consulting and agency set-up steps', () => {
+    const consulting: OnboardingEventMap['onboarding_step_completed'] = {
+      step: 'consulting',
+      step_number: 4,
+      value: 'no',
+    };
+    const setUp: OnboardingEventMap['onboarding_step_completed'] = {
+      step: 'agency_setup',
+      step_number: 5,
+      value: 'provision',
+    };
+    expect([consulting.step, setUp.step]).toEqual(['consulting', 'agency_setup']);
+  });
+
+  it('accepts the agency_admin completion intent', () => {
+    const completed: OnboardingEventMap['onboarding_completed'] = {
+      intent: 'agency_admin',
+      timezone: 'Australia/Sydney',
+    };
+    expect(completed.intent).toBe('agency_admin');
   });
 });

@@ -27,6 +27,18 @@ vi.mock('@/lib/auth/actions/complete-onboarding', () => ({
   completeOnboardingAction: mockCompleteOnboarding,
 }));
 
+// The agency set-up step imports its two actions from their own modules.
+const { mockResolveAgencySetup, mockSetUpAgency } = vi.hoisted(() => ({
+  mockResolveAgencySetup: vi.fn(),
+  mockSetUpAgency: vi.fn(),
+}));
+vi.mock('@/lib/auth/actions/resolve-agency-setup', () => ({
+  resolveAgencySetupAction: mockResolveAgencySetup,
+}));
+vi.mock('@/lib/auth/actions/set-up-agency-and-complete', () => ({
+  setUpAgencyAndCompleteAction: mockSetUpAgency,
+}));
+
 // Name step + company step import their actions from the barrel.
 const { mockUpdateName, mockResolveCompany, mockNameWorkspace } = vi.hoisted(() => ({
   mockUpdateName: vi.fn().mockResolvedValue({ success: true }),
@@ -92,11 +104,34 @@ async function advanceToIntent(user: ReturnType<typeof userEvent.setup>): Promis
   await screen.findByRole('heading', { name: /what brings you to balo/i });
 }
 
+// Picks "Become an Expert" and answers the consulting question "Yes", which completes as an expert.
+async function consultAsExpert(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.click(screen.getByRole('button', { name: /become an expert/i }));
+  await user.click(await screen.findByRole('button', { name: /yes, i'll consult/i }));
+}
+
+// Picks "Become an Expert" and answers "No, I'll manage my team", which opens the agency set-up.
+async function manageATeam(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.click(screen.getByRole('button', { name: /become an expert/i }));
+  await user.click(await screen.findByRole('button', { name: /no, i'll manage my team/i }));
+}
+
 // ── Tests ───────────────────────────────────────────────────────
 
 describe('OnboardingWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockResolveAgencySetup.mockResolvedValue({
+      kind: 'provision',
+      agencyName: 'Cloudline Partners',
+      domain: 'cloudlinepartners.com',
+    });
+    mockSetUpAgency.mockResolvedValue({
+      success: true,
+      outcome: 'provision',
+      agencyName: 'Cloudline Partners',
+      redirectTo: '/dashboard',
+    });
     mockSearchParams = new URLSearchParams();
     sessionStorage.clear();
     localStorage.clear();
@@ -165,19 +200,188 @@ describe('OnboardingWizard', () => {
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
   });
 
-  it('expert path completes at Intent and never reaches the Company step', async () => {
+  it('expert path asks the consulting question after Intent; "Yes" completes and never reaches the Company step', async () => {
     const user = userEvent.setup();
     render(<OnboardingWizard firstName="Sarah" authMethod="oauth_google" />);
 
     await advanceToIntent(user);
 
     await user.click(screen.getByRole('button', { name: /become an expert/i }));
+    expect(
+      await screen.findByRole('heading', { name: /will you take on client work yourself/i })
+    ).toBeInTheDocument();
+    // Picking the expert intent advances; it does not complete onboarding by itself.
+    expect(mockCompleteOnboarding).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: /yes, i'll consult/i }));
     await waitFor(() => expect(mockCompleteOnboarding).toHaveBeenCalledWith('expert'));
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/expert/apply'));
     expect(mockNameWorkspace).not.toHaveBeenCalled();
     expect(
       screen.queryByRole('heading', { name: /what is your company name/i })
     ).not.toBeInTheDocument();
+  });
+
+  describe('BAL-699 — the consulting question and agency set-up', () => {
+    it('"No" opens the agency set-up and completes there as an agency admin, never via the expert action', async () => {
+      const user = userEvent.setup();
+      render(<OnboardingWizard firstName="Sarah" authMethod="email" />);
+
+      await advanceToIntent(user);
+      await manageATeam(user);
+
+      expect(
+        await screen.findByRole('heading', { name: 'Set up Cloudline Partners on Balo' })
+      ).toBeInTheDocument();
+      expect(mockCompleteOnboarding).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Set up Cloudline Partners' }));
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
+      expect(mockSetUpAgency).toHaveBeenCalledTimes(1);
+      expect(track).toHaveBeenCalledWith(ONBOARDING_EVENTS.COMPLETED, {
+        intent: 'agency_admin',
+        timezone: expect.any(String),
+      });
+      expect(mockCompleteOnboarding).not.toHaveBeenCalled();
+    });
+
+    it('derives the step count from the branch: 4 (client) becomes 5 once the expert branch is picked', async () => {
+      const user = userEvent.setup();
+      render(<OnboardingWizard firstName="Sarah" />);
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '4');
+
+      await advanceToIntent(user);
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '4');
+
+      await user.click(screen.getByRole('button', { name: /become an expert/i }));
+      await screen.findByRole('heading', { name: /will you take on client work yourself/i });
+
+      const progressbar = screen.getByRole('progressbar');
+      expect(progressbar).toHaveAttribute('aria-valuemax', '5');
+      expect(progressbar).toHaveAttribute('aria-valuenow', '4');
+    });
+
+    it('with a name step the expert branch is 6 steps and the set-up is step 6', async () => {
+      const user = userEvent.setup();
+      render(<OnboardingWizard firstName={null} />);
+
+      await user.type(screen.getByLabelText(/first name/i), 'Elena');
+      await user.type(screen.getByLabelText(/last name/i), 'Morris');
+      await user.click(screen.getByRole('button', { name: /continue/i }));
+      await user.click(await screen.findByRole('button', { name: /get started/i }));
+      await user.click(await screen.findByRole('button', { name: /^continue$/i }));
+      await screen.findByRole('heading', { name: /what brings you to balo/i });
+      await manageATeam(user);
+      await screen.findByRole('heading', { name: 'Set up Cloudline Partners on Balo' });
+
+      const progressbar = screen.getByRole('progressbar');
+      expect(progressbar).toHaveAttribute('aria-valuemax', '6');
+      expect(progressbar).toHaveAttribute('aria-valuenow', '6');
+    });
+
+    it('writes the step and the branch to the URL when it moves on, so a reload lands there', async () => {
+      const user = userEvent.setup();
+      render(<OnboardingWizard firstName="Sarah" />);
+
+      await advanceToIntent(user);
+      await user.click(screen.getByRole('button', { name: /become an expert/i }));
+
+      await waitFor(() =>
+        expect(mockReplace).toHaveBeenLastCalledWith('/onboarding?step=4&branch=expert', {
+          scroll: false,
+        })
+      );
+    });
+
+    it('a reload at ?step=5&branch=expert renders the agency set-up', async () => {
+      mockSearchParams = new URLSearchParams('step=5&branch=expert');
+      render(<OnboardingWizard firstName="Sarah" />);
+
+      expect(
+        await screen.findByRole('heading', { name: 'Set up Cloudline Partners on Balo' })
+      ).toBeInTheDocument();
+    });
+
+    it('a reload at ?step=4&branch=expert renders the consulting question', () => {
+      mockSearchParams = new URLSearchParams('step=4&branch=expert');
+      render(<OnboardingWizard firstName="Sarah" />);
+
+      expect(
+        screen.getByRole('heading', { name: /will you take on client work yourself/i })
+      ).toBeInTheDocument();
+    });
+
+    it('?step=5 without the expert branch is clamped to the last client step', async () => {
+      mockSearchParams = new URLSearchParams('step=5');
+      render(<OnboardingWizard firstName="Sarah" authMethod="email" />);
+
+      expect(
+        await screen.findByRole('heading', { name: /what is your company name/i })
+      ).toBeInTheDocument();
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '4');
+    });
+
+    it('Back from the consulting question returns to Intent on the client count', async () => {
+      const user = userEvent.setup();
+      render(<OnboardingWizard firstName="Sarah" />);
+
+      await advanceToIntent(user);
+      await user.click(screen.getByRole('button', { name: /become an expert/i }));
+      await screen.findByRole('heading', { name: /will you take on client work yourself/i });
+      await user.click(screen.getByRole('button', { name: /back/i }));
+
+      expect(
+        await screen.findByRole('heading', { name: /what brings you to balo/i })
+      ).toBeInTheDocument();
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '4');
+      expect(mockReplace).toHaveBeenLastCalledWith('/onboarding?step=3', { scroll: false });
+    });
+
+    it('Back from the agency set-up returns to the consulting question on the expert branch', async () => {
+      const user = userEvent.setup();
+      render(<OnboardingWizard firstName="Sarah" />);
+
+      await advanceToIntent(user);
+      await manageATeam(user);
+      await screen.findByRole('heading', { name: 'Set up Cloudline Partners on Balo' });
+      await user.click(screen.getByRole('button', { name: /back/i }));
+
+      expect(
+        await screen.findByRole('heading', { name: /will you take on client work yourself/i })
+      ).toBeInTheDocument();
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '5');
+    });
+
+    it('a pending apply-intent signup skips the consulting question and lands on /expert/apply', async () => {
+      mockSearchParams = new URLSearchParams('returnTo=%2Fexpert%2Fapply');
+      const user = userEvent.setup();
+      render(<OnboardingWizard firstName="Sarah" authMethod="oauth_google" />);
+
+      await advanceToIntent(user);
+      await user.click(screen.getByRole('button', { name: /become an expert/i }));
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/expert/apply'));
+      expect(
+        screen.queryByRole('heading', { name: /will you take on client work yourself/i })
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps the pending apply-intent after a step change drops returnTo from the URL', async () => {
+      mockSearchParams = new URLSearchParams('returnTo=%2Fexpert%2Fapply');
+      const user = userEvent.setup();
+      const { rerender } = render(<OnboardingWizard firstName="Sarah" authMethod="email" />);
+
+      await user.click(screen.getByRole('button', { name: /get started/i }));
+      // The router replaced the URL with `?step=2`, which no longer carries returnTo.
+      mockSearchParams = new URLSearchParams('step=2');
+      rerender(<OnboardingWizard firstName="Sarah" authMethod="email" />);
+      await user.click(await screen.findByRole('button', { name: /^continue$/i }));
+      await screen.findByRole('heading', { name: /what brings you to balo/i });
+      await user.click(screen.getByRole('button', { name: /become an expert/i }));
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/expert/apply'));
+    });
   });
 
   // BAL-361: landing analytics on wizard mount.
@@ -296,7 +500,7 @@ describe('OnboardingWizard', () => {
       render(<OnboardingWizard firstName="Sarah" authMethod="oauth_google" />);
 
       await advanceToIntent(user);
-      await user.click(screen.getByRole('button', { name: /become an expert/i }));
+      await consultAsExpert(user);
 
       await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/expert/apply'));
     });

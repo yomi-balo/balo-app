@@ -22,17 +22,30 @@ import type {
 } from '@balo/db';
 
 // ── Main tabs (pill strip) ──────────────────────────────────────
+const PAYOUTS_TAB = { key: 'payouts', label: 'Payouts', icon: CreditCard } as const;
+
 const MAIN_TABS = [
   { key: 'profile', label: 'Profile', icon: User },
   { key: 'rate', label: 'Rate', icon: DollarSign },
   { key: 'schedule', label: 'Schedule', icon: Calendar },
-  { key: 'payouts', label: 'Payouts', icon: CreditCard },
+  PAYOUTS_TAB,
 ] as const;
 
 // BAL-684: the agency Team tab (replacing the BAL-347 Domains tab) is appended for any live agency
 // member whose agency has a second member or a domain. The tab needs that positive evidence: a
 // failed read hides it rather than risk showing a solo expert an agency tab (ADR-1034).
 const TEAM_TAB = { key: 'team', label: 'Team', icon: Users } as const;
+
+/**
+ * True while an agency manager's Payouts tab is waiting on them: the form is open (an expert is
+ * approved) and no details are saved yet.
+ */
+function payoutsNeedAttention(
+  viewer: PayoutsViewer,
+  initialPayoutDetails: PayoutDetailsSummary | null
+): boolean {
+  return viewer.kind === 'manager' && viewer.locked === null && initialPayoutDetails === null;
+}
 
 /**
  * Agency Team payload threaded through only when the Team tab is shown. `domains` is `undefined`
@@ -93,6 +106,28 @@ function getSubTab(tab: string): string {
   return PROFILE_SUB_TAB_KEYS.has(tab) ? tab : 'profile';
 }
 
+type MainTab = (typeof MAIN_TABS)[number] | typeof TEAM_TAB;
+
+/**
+ * An agency member with no expert profile has no consulting pages: only Team and Payouts, and
+ * Payouts alone when the Team tab has nothing to show.
+ */
+function resolveMainTabs(agencyOnly: boolean, showTeamTab: boolean): readonly MainTab[] {
+  if (agencyOnly) return showTeamTab ? [TEAM_TAB, PAYOUTS_TAB] : [PAYOUTS_TAB];
+  return showTeamTab ? [...MAIN_TABS, TEAM_TAB] : MAIN_TABS;
+}
+
+/**
+ * The tab to show for a requested one. A hidden Team tab can't be reached by a stale `?tab=team`:
+ * it lands on Profile, or on Payouts for an agency-only viewer, who has no Profile.
+ */
+function resolveActiveTab(requested: string, showTeamTab: boolean, agencyOnly: boolean): string {
+  if (agencyOnly) {
+    return showTeamTab && requested !== 'payouts' ? 'team' : 'payouts';
+  }
+  return requested === 'team' && !showTeamTab ? 'profile' : requested;
+}
+
 interface SettingsTabsProps {
   defaultTab: string;
   setupStep: string | null;
@@ -108,6 +143,11 @@ interface SettingsTabsProps {
   certCategories: CertificationsByCategory[] | null;
   initialPhone: string | null;
   phoneVerifiedAt: string | null;
+  /**
+   * An agency member with no expert profile: the tabs are Team and Payouts only, with no Profile
+   * sub-tabs (BAL-699).
+   */
+  agencyOnly?: boolean;
   /** True only when the Team tab should appear (an agency with a second member or a domain; never on a failed read alone). */
   showTeamTab: boolean;
   agencyTeam: AgencyTeamTabData | null;
@@ -126,13 +166,14 @@ export function SettingsTabs({
   phoneVerifiedAt,
   showTeamTab,
   agencyTeam,
+  agencyOnly = false,
 }: Readonly<SettingsTabsProps>): React.JSX.Element {
   const [requestedTab, setRequestedTab] = useState(defaultTab);
-  // A hidden Team tab can't be reached by a stale `?tab=team` — it lands on Profile.
-  const tab = requestedTab === 'team' && !showTeamTab ? 'profile' : requestedTab;
+  const tab = resolveActiveTab(requestedTab, showTeamTab, agencyOnly);
   const router = useRouter();
   const idBase = useId();
-  const mainTabs = showTeamTab ? [...MAIN_TABS, TEAM_TAB] : MAIN_TABS;
+  const mainTabs = resolveMainTabs(agencyOnly, showTeamTab);
+  const payoutsDot = payoutsNeedAttention(payoutsViewer, initialPayoutDetails);
 
   // Sync tab state when URL changes externally (browser back/forward, checklist click)
   useEffect(() => {
@@ -189,6 +230,13 @@ export function SettingsTabs({
                   aria-hidden="true"
                 />
                 <span>{t.label}</span>
+                {t.key === 'payouts' && payoutsDot && (
+                  <span
+                    role="img"
+                    aria-label="Payout details needed"
+                    className="bg-warning h-2 w-2 rounded-full"
+                  />
+                )}
               </button>
             );
           })}

@@ -2,16 +2,20 @@ import 'server-only';
 
 import { cache } from 'react';
 import {
+  agenciesRepository,
   usersRepository,
   companiesRepository,
   partyMembershipsRepository,
   representationsRepository,
 } from '@balo/db';
-import { CAPABILITIES } from '@balo/shared/authz';
+import { isSoloAgency } from '@balo/shared/parties';
+import { CAPABILITIES, hasCapability } from '@/lib/authz';
 import { readLiveUserRow } from '@/lib/auth/live-user';
+import { resolveViewerAgencyId } from '@/lib/agency/viewer-agency';
 import {
   deriveWorkspaces,
   type DerivedWorkspaces,
+  type ExpertWorkspaceFacts,
   type MembershipCompanyInput,
   type RepresentedCompanyInput,
   type StoredWorkspaceChoice,
@@ -21,13 +25,50 @@ import {
 type SessionSyncUser = Awaited<ReturnType<typeof usersRepository.findForSessionSync>>;
 
 /**
- * Approved expert profile = the row exists AND `approvedAt` is set (CLAUDE.md auth model —
- * expert status is derived, never a stored flag). Both columns come from the SAME
- * left-joined `expert_profiles` row, so this can never disagree with `expertProfileId`.
+ * How the actor holds an expert profile (CLAUDE.md auth model: expert status is derived, never a
+ * stored flag). `approved` is the row existing AND `approvedAt` set; both columns come from the
+ * SAME left-joined `expert_profiles` row, so this can never disagree with `expertProfileId`.
  */
-function hasApprovedExpertProfile(user: SessionSyncUser): boolean {
-  if (user === null) return false;
-  return user.expertProfileId !== null && user.expertApprovedAt !== null;
+function expertProfileState(user: SessionSyncUser): ExpertWorkspaceFacts['expertProfile'] {
+  const profileId = user?.expertProfileId ?? null;
+  if (profileId === null) return 'none';
+  return user?.expertApprovedAt == null ? 'unapproved' : 'approved';
+}
+
+/**
+ * BAL-699 — whether the actor runs a non-solo agency while their own application is in review:
+ * `MANAGE_BILLING` on THE VIEWER'S agency (through `hasCapability`, never a role string) AND that
+ * agency is not solo. A solo applicant, and a base member of an agency, are both false. Only read
+ * for an unapproved profile, so the common cases pay nothing for it.
+ */
+async function managesNonSoloAgency(userId: string, agencyId: string): Promise<boolean> {
+  const manages = await hasCapability({ id: userId }, CAPABILITIES.MANAGE_BILLING, { agencyId });
+  if (!manages) return false;
+  return !isSoloAgency(await agenciesRepository.getExpertStanding(agencyId));
+}
+
+/**
+ * BAL-699 — gather the facts `holdsExpertWorkspace` decides from. `agencyIds` is the actor's live
+ * agency memberships; the agency the facts use is the viewer's agency, resolved by the one helper
+ * Expert Settings, payouts, the Team list and the dashboard read, so they cannot disagree about
+ * which agency that is. Errors propagate and fail closed.
+ */
+async function resolveExpertWorkspaceFacts(
+  user: SessionSyncUser,
+  userId: string,
+  agencyIds: readonly string[]
+): Promise<ExpertWorkspaceFacts> {
+  const expertProfile = expertProfileState(user);
+  const hasLiveAgencyMembership = user !== null && agencyIds.length > 0;
+  let managesNonSolo = false;
+  if (expertProfile === 'unapproved' && hasLiveAgencyMembership) {
+    const agencyId = await resolveViewerAgencyId({
+      id: userId,
+      expertProfileId: user?.expertProfileId ?? undefined,
+    });
+    managesNonSolo = agencyId !== null && (await managesNonSoloAgency(userId, agencyId));
+  }
+  return { expertProfile, hasLiveAgencyMembership, managesNonSoloAgency: managesNonSolo };
 }
 
 export interface WorkspaceDerivationMaterials {
@@ -36,8 +77,8 @@ export interface WorkspaceDerivationMaterials {
 }
 
 /**
- * BAL-494 — the async fetch-and-call wrapper's READ half. Issues the five reads (four in
- * parallel, the fifth conditional) and shapes them into the pure core's input types, WITHOUT
+ * BAL-494 — the async fetch-and-call wrapper's READ half. Issues the reads (five in
+ * parallel, then one conditional) and shapes them into the pure core's input types, WITHOUT
  * calling `deriveWorkspaces` itself. Exported (not just an internal helper) so
  * `switch-workspace.ts` can recompute the derivation against a NEW stored choice — after
  * persisting the switch — from the SAME already-fetched materials, costing no second round
@@ -60,21 +101,25 @@ export const loadWorkspaceDerivationMaterials = cache(
   async (userId: string): Promise<WorkspaceDerivationMaterials> => {
     const now = new Date();
 
-    const [sessionSyncUser, eligibleCompanies, userWithCompany, activeRepresentations] =
-      await Promise.all([
-        // BAL-568 — THE ONE CACHED LIVE-ROW READER, not the raw repository call. Every dashboard
-        // render reaches both this loader and `checkSessionDrift`; before this ticket each held
-        // its own `cache()` entry over the SAME query, so a render paid two round trips for one
-        // row. Sharing `readLiveUserRow` collapses them to one. Pinned by
-        // `invariants/live-row-single-reader.test.ts`.
-        readLiveUserRow(userId),
-        partyMembershipsRepository.listCapabilityEligibleCompanies(
-          userId,
-          CAPABILITIES.PARTICIPATE
-        ),
-        usersRepository.findWithCompany(userId),
-        representationsRepository.findActiveForActor(userId, now),
-      ]);
+    const [
+      sessionSyncUser,
+      eligibleCompanies,
+      userWithCompany,
+      activeRepresentations,
+      liveAgencyIds,
+    ] = await Promise.all([
+      // BAL-568 — THE ONE CACHED LIVE-ROW READER, not the raw repository call. Every dashboard
+      // render reaches both this loader and `checkSessionDrift`; before this ticket each held
+      // its own `cache()` entry over the SAME query, so a render paid two round trips for one
+      // row. Sharing `readLiveUserRow` collapses them to one. Pinned by
+      // `invariants/live-row-single-reader.test.ts`.
+      readLiveUserRow(userId),
+      partyMembershipsRepository.listCapabilityEligibleCompanies(userId, CAPABILITIES.PARTICIPATE),
+      usersRepository.findWithCompany(userId),
+      representationsRepository.findActiveForActor(userId, now),
+      // BAL-699 — the agency memberships behind the agency side of the expert workspace, oldest first.
+      partyMembershipsRepository.listLiveAgencyIds(userId),
+    ]);
 
     // ⚠ EXPLICIT PROJECTION ONLY — `findWithCompany` is a relational `with:` hydration that
     // materialises whole `companies` rows (billingEmail, domain, and the join-mode governance
@@ -129,7 +174,7 @@ export const loadWorkspaceDerivationMaterials = cache(
       .filter((r): r is RepresentedCompanyInput => r !== undefined);
 
     const input: WorkspaceDerivationInput = {
-      hasApprovedExpertProfile: hasApprovedExpertProfile(sessionSyncUser),
+      expertWorkspace: await resolveExpertWorkspaceFacts(sessionSyncUser, userId, liveAgencyIds),
       memberships,
       eligibleCompanyIds: eligibleCompanies.map((c) => c.id),
       representedCompanies,

@@ -18,6 +18,7 @@ import {
   UserPlus,
   Activity,
   ShieldCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { Workspace } from '@balo/shared/workspaces';
 import { CAPABILITIES, PLATFORM_CAPABILITIES } from '@balo/shared/authz';
@@ -52,7 +53,7 @@ export type NavSection = 'primary' | 'secondary' | 'admin';
 export type NavMobilePriority = 'tab' | 'more';
 
 /** The ONLY badge source that exists (orchestrator decision 1). No unread-messages badge. */
-export type NavBadgeSource = 'expertChecklist';
+export type NavBadgeSource = 'expertChecklist' | 'agencyPayoutDetails';
 
 /**
  * The ONLY tokens the nav grant set ever carries. Widen deliberately, one ticket at a time.
@@ -96,6 +97,21 @@ export interface NavContext {
    * future ticket (e.g. BAL-503) must NOT gate an ACTION on this set without its own live check.
    */
   readonly capabilities: readonly NavCapability[];
+  /**
+   * BAL-699 — the expert workspace as an agency member who has no expert profile: they run the
+   * agency (team, payouts) but do not consult, so the consulting entries (Cases, Calendar,
+   * Messages, Expert Settings) have nothing for them. Absent means `false`.
+   *
+   * ⚠ UX SCOPING, NEVER AUTHORIZATION. It decides which entries are worth showing; every
+   * destination still hard-gates server-side. Resolved by `buildNavContext`.
+   */
+  readonly agencySide?: boolean;
+  /**
+   * BAL-699 — the agency-side viewer also passes BAL-631's agency-oversight gate, so Projects
+   * (the agency view) has something to show them. Same UX-scoping caveat as `agencySide`.
+   * Absent means `false`.
+   */
+  readonly agencyOversight?: boolean;
 }
 
 /** A synchronous, PURE predicate over the already-resolved context. Never async, never DB-backed. */
@@ -108,6 +124,19 @@ export const NO_CAPABILITY_REQUIRED: NavRequirement = () => true;
 export function requiresCapability(...required: readonly NavCapability[]): NavRequirement {
   return (context) => required.every((capability) => context.capabilities.includes(capability));
 }
+
+/** The consulting side of the expert workspace (and every company workspace): not agency-only. */
+const CONSULTING_SIDE: NavRequirement = (context) => context.agencySide !== true;
+
+/** An agency member with no expert profile, in the expert workspace. */
+const AGENCY_SIDE: NavRequirement = (context) => context.agencySide === true;
+
+/**
+ * Projects: every consulting-side and company viewer, plus an agency-side viewer only when the
+ * agency-oversight gate holds. An agency-side member without oversight has no projects to see.
+ */
+const PROJECTS_VISIBLE: NavRequirement = (context) =>
+  context.agencySide !== true || context.agencyOversight === true;
 
 interface NavEntryBase {
   readonly key: NavItemKey;
@@ -205,7 +234,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     href: '/cases',
     section: 'primary',
     workspaceTypes: ['company', 'expert'],
-    requires: NO_CAPABILITY_REQUIRED,
+    requires: CONSULTING_SIDE,
     mobilePriority: 'tab',
     enabled: true,
   },
@@ -218,7 +247,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     href: '/projects',
     section: 'primary',
     workspaceTypes: ['company', 'expert'],
-    requires: NO_CAPABILITY_REQUIRED,
+    requires: PROJECTS_VISIBLE,
     mobilePriority: 'more',
     enabled: true,
   },
@@ -232,7 +261,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     href: '/expert/calendar',
     section: 'primary',
     workspaceTypes: ['expert'],
-    requires: NO_CAPABILITY_REQUIRED,
+    requires: CONSULTING_SIDE,
     mobilePriority: 'tab',
     enabled: true,
   },
@@ -244,7 +273,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     href: '/messages',
     section: 'primary',
     workspaceTypes: ['company', 'expert'],
-    requires: NO_CAPABILITY_REQUIRED,
+    requires: CONSULTING_SIDE,
     mobilePriority: 'tab',
     enabled: true,
   },
@@ -257,9 +286,25 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     href: '/expert/settings',
     section: 'secondary',
     workspaceTypes: ['expert'],
-    requires: NO_CAPABILITY_REQUIRED,
+    requires: CONSULTING_SIDE,
     mobilePriority: 'more',
     badgeSource: 'expertChecklist',
+    enabled: true,
+  },
+
+  // BAL-699 — the agency-side counterpart to `expert_settings`: same destination, but a member
+  // who does not consult sees only Team and Payouts there, so it is named for what it holds. The
+  // badge is the payout-details nudge for the people who can add them.
+  {
+    key: 'agency_settings',
+    label: 'Agency settings',
+    icon: SlidersHorizontal,
+    href: '/expert/settings',
+    section: 'secondary',
+    workspaceTypes: ['expert'],
+    requires: AGENCY_SIDE,
+    mobilePriority: 'more',
+    badgeSource: 'agencyPayoutDetails',
     enabled: true,
   },
 
@@ -644,8 +689,20 @@ const ENTITY_PARENTS: Readonly<Record<string, NavCrumb>> = {
  * because every key here starts with `/`. This repo already treats the bare-index class as a
  * defect — see the `Object.hasOwn` docblock at `meetings/[meetingId]/page.tsx:56-62`.
  */
-function exactCrumbLabelFor(pathname: string): string | undefined {
-  const entry = NAV_ENTRIES.filter(isEnabled).find((candidate) => candidate.href === pathname);
+function exactCrumbLabelFor(pathname: string, context?: NavContext): string | undefined {
+  const enabled = NAV_ENTRIES.filter(isEnabled);
+  // Two entries can share an href (BAL-699: Expert Settings / Agency settings). With a context, the
+  // one this viewer's nav actually shows wins; without one, the first declared does.
+  const scoped =
+    context === undefined
+      ? undefined
+      : enabled.find(
+          (candidate) =>
+            candidate.href === pathname &&
+            candidate.workspaceTypes.includes(context.workspaceType) &&
+            candidate.requires(context)
+        );
+  const entry = scoped ?? enabled.find((candidate) => candidate.href === pathname);
   if (entry !== undefined) return entry.label;
   if (!Object.hasOwn(SUPPLEMENTAL_ROUTE_LABELS, pathname)) return undefined;
   return SUPPLEMENTAL_ROUTE_LABELS[pathname];
@@ -656,11 +713,11 @@ function exactCrumbLabelFor(pathname: string): string | undefined {
  * reason given on {@link exactCrumbLabelFor}. A parent href with no label yields `undefined`
  * rather than a hand-typed or empty crumb (D11: no crumb beats a wrong crumb).
  */
-function supplementalParentFor(pathname: string): NavCrumb | undefined {
+function supplementalParentFor(pathname: string, context?: NavContext): NavCrumb | undefined {
   if (!Object.hasOwn(SUPPLEMENTAL_ROUTE_PARENTS, pathname)) return undefined;
   const parentHref = SUPPLEMENTAL_ROUTE_PARENTS[pathname];
   if (parentHref === undefined) return undefined;
-  const label = exactCrumbLabelFor(parentHref);
+  const label = exactCrumbLabelFor(parentHref, context);
   return label === undefined ? undefined : { label, href: parentHref };
 }
 
@@ -684,10 +741,13 @@ function firstSegmentOf(pathname: string): string {
  * reachable today (no such route), but this repo treats the class as a defect regardless of
  * reachability (see the docblock above).
  */
-export function resolveBreadcrumbTrail(pathname: string): readonly NavCrumb[] {
-  const exact = exactCrumbLabelFor(pathname);
+export function resolveBreadcrumbTrail(
+  pathname: string,
+  context?: NavContext
+): readonly NavCrumb[] {
+  const exact = exactCrumbLabelFor(pathname, context);
   if (exact !== undefined) {
-    const parent = supplementalParentFor(pathname);
+    const parent = supplementalParentFor(pathname, context);
     const current: NavCrumb = { label: exact, href: null };
     return parent === undefined ? [current] : [parent, current];
   }

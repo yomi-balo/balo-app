@@ -12,6 +12,7 @@ const {
   mockListBillingUserIds,
   mockListUserIdsWithCapability,
   mockGetAgencySummaryById,
+  mockGetExpertStanding,
   mockFindDisplayProfileById,
   mockFindEngagementById,
   mockFindNamesByIds,
@@ -29,6 +30,7 @@ const {
   mockListBillingUserIds: vi.fn(),
   mockListUserIdsWithCapability: vi.fn(),
   mockGetAgencySummaryById: vi.fn(),
+  mockGetExpertStanding: vi.fn(),
   mockFindDisplayProfileById: vi.fn(),
   mockFindEngagementById: vi.fn(),
   mockFindNamesByIds: vi.fn(),
@@ -56,7 +58,10 @@ vi.mock('@balo/db', () => ({
     listBillingUserIds: mockListBillingUserIds,
     listUserIdsWithCapability: mockListUserIdsWithCapability,
   },
-  agenciesRepository: { getSummaryById: mockGetAgencySummaryById },
+  agenciesRepository: {
+    getSummaryById: mockGetAgencySummaryById,
+    getExpertStanding: mockGetExpertStanding,
+  },
   engagementsRepository: { findById: mockFindEngagementById },
 }));
 
@@ -660,6 +665,13 @@ describe('resolveContext', () => {
         name: 'CloudPeak',
         memberCount: 3,
       });
+      mockGetExpertStanding.mockResolvedValue({
+        liveMemberCount: 3,
+        consultingMemberCount: 2,
+        approvedCount: 1,
+        inReviewCount: 0,
+        firstApproved: { firstName: 'Dana', lastName: 'Okoro' },
+      });
       mockFindById.mockResolvedValue({ id: MEMBER_ID, firstName: 'Dana', lastName: 'Okoro' });
     });
 
@@ -698,6 +710,13 @@ describe('resolveContext', () => {
         name: 'Dana Okoro',
         memberCount: 1,
       });
+      mockGetExpertStanding.mockResolvedValue({
+        liveMemberCount: 1,
+        consultingMemberCount: 1,
+        approvedCount: 1,
+        inReviewCount: 0,
+        firstApproved: { firstName: 'Dana', lastName: 'Okoro' },
+      });
 
       const needed = await resolveContext('agency.payout_details_needed', neededPayload);
       expect(needed.data.agencyBillingUserIds).toEqual([]);
@@ -705,6 +724,26 @@ describe('resolveContext', () => {
       const recorded = await resolveContext('payout.recorded', recordedPayload);
       expect(recorded.data.payeeAgencyIsSolo).toBe(true);
       expect(recorded.data.agencyBillingUserIds).toEqual([MEMBER_ID]);
+    });
+
+    it('does not mark a lone owner without an expert profile as solo', async () => {
+      mockListUserIdsWithCapability.mockResolvedValue(['owner-1']);
+      mockGetAgencySummaryById.mockResolvedValue({
+        id: AGENCY_ID,
+        name: 'Cloudline Partners',
+        memberCount: 1,
+      });
+      mockGetExpertStanding.mockResolvedValue({
+        liveMemberCount: 1,
+        consultingMemberCount: 0,
+        approvedCount: 0,
+        inReviewCount: 0,
+        firstApproved: null,
+      });
+
+      const recorded = await resolveContext('payout.recorded', recordedPayload);
+      expect(mockGetExpertStanding).toHaveBeenCalledWith(AGENCY_ID);
+      expect(recorded.data.payeeAgencyIsSolo).toBe(false);
     });
 
     it('leaves the agency name and solo flag unset when the agency cannot be read', async () => {

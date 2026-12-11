@@ -156,6 +156,7 @@ export function MobileMoreSheet({
     navContext,
     checklistCompletedCount,
     checklistAllComplete,
+    agencyPayoutDetailsNeeded,
     workspaces,
     activeWorkspaceKey,
     userName,
@@ -168,7 +169,11 @@ export function MobileMoreSheet({
   const { switchTo } = useWorkspaceSwitch(activeWorkspaceKey);
   const logout = useLogout();
 
-  const badgeCounts: NavBadgeCounts = { checklistCompletedCount, checklistAllComplete };
+  const badgeCounts: NavBadgeCounts = {
+    checklistCompletedCount,
+    checklistAllComplete,
+    agencyPayoutDetailsNeeded,
+  };
 
   // BAL-548 — a stable split of the already-resolved, already-ordered `items` list: everything
   // that isn't the staff-only admin block, and the admin block itself. `resolveMoreItems`

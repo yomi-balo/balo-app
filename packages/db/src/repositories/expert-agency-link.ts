@@ -7,6 +7,7 @@ import {
 import { soloAgencyName } from '@balo/shared/parties';
 import { db } from '../client';
 import {
+  agencyMembers,
   creditSessions,
   expertPayoutDetails,
   expertPayoutRecords,
@@ -17,6 +18,7 @@ import {
 import { agenciesRepository } from './agencies';
 import { expertsRepository, ExpertAgencyAlreadyLinkedError } from './experts';
 import { partyDomainsRepository } from './party-domains';
+import { partyMembershipsRepository } from './party-memberships';
 
 /**
  * expert-agency-link (BAL-356 / ADR-1034, extracted by BAL-688) — the DB-only core of the expert
@@ -25,6 +27,10 @@ import { partyDomainsRepository } from './party-domains';
  * `runLinkExpertAgency`) and the one-off API backfill script resolve an agency the same way.
  * It publishes nothing; a caller that wants the join or provision notices sends them after
  * `link` returns.
+ *
+ * BAL-699 adds the profile-less entry point, `setUpMembership`: an agency owner or admin who
+ * does not consult joins or provisions their agency with no expert profile, resolved by the
+ * same `resolve` so the two entry points never disagree about which agency an email belongs to.
  *
  * Its result types are structurally equal to the client-safe `apps/web/src/lib/expert-agency/
  * types.ts`, which stays type-only so client components never pull in `@balo/db`.
@@ -37,11 +43,14 @@ export interface ExpertAgencyResolvedSummary {
   memberCount: number;
 }
 
+/** Why an email cannot join or provision an agency, so a caller can say which fix applies. */
+export type ExpertAgencySoloReason = 'unverified' | 'personal_domain' | 'company_domain';
+
 /** The read-only resolution: join an agency, provision one for the email's domain, or go solo. */
 export type ExpertAgencyResolution =
   | { kind: 'join'; agency: ExpertAgencyResolvedSummary }
   | { kind: 'provision'; name: string }
-  | { kind: 'solo' };
+  | { kind: 'solo'; reason: ExpertAgencySoloReason };
 
 /** What `link` did: a resolution kind, or the no-op when the profile already has an agency. */
 export type ExpertAgencyLinkOutcome = 'join' | 'provision' | 'solo' | 'already_linked';
@@ -67,6 +76,25 @@ export interface ExpertAgencyLinkResult {
   fresh: boolean;
   membershipId?: string;
 }
+
+/** What `setUpMembership` needs: the DB-sourced email and verified flag, and a name for a new agency. */
+export interface AgencySetUpInput {
+  userId: string;
+  email: string;
+  /** DB-sourced verification state of `email`; an unverified email is refused. */
+  emailVerified: boolean;
+  firstName: string | null;
+  lastName: string | null;
+}
+
+/**
+ * What `setUpMembership` did. `fresh` is true only when this call wrote a membership, which gates
+ * the caller's post-commit notifications. `refused` writes nothing.
+ */
+export type AgencySetUpResult =
+  | { outcome: 'provision' | 'join'; agencyId: string; fresh: boolean; membershipId?: string }
+  | { outcome: 'already_member'; agencyId: string; fresh: false }
+  | { outcome: 'refused'; reason: ExpertAgencySoloReason };
 
 /** A profile with no agency, with what `resolve` and `link` need about its user. */
 export interface ProfileMissingAgency {
@@ -145,6 +173,40 @@ function unstampedRecordsExist(): SQL {
   );
 }
 
+/**
+ * Links the profile to the agency the user already belongs to, when they have a live membership
+ * (BAL-699). The membership and its role are untouched, and nothing is published (`fresh` is
+ * false). The oldest membership wins when there is more than one. `undefined` when the user has
+ * no membership, so the caller resolves by email as before. The membership read and the link
+ * share one transaction, so the profile is never linked to an agency the user has just left.
+ */
+async function linkToExistingMembership(
+  input: ExpertAgencyLinkInput
+): Promise<ExpertAgencyLinkResult | undefined> {
+  return db.transaction(async (tx) => {
+    const [membership] = await tx
+      .select({ agencyId: agencyMembers.agencyId })
+      .from(agencyMembers)
+      .where(and(eq(agencyMembers.userId, input.userId), isNull(agencyMembers.deletedAt)))
+      .orderBy(asc(agencyMembers.joinedAt), asc(agencyMembers.id))
+      .limit(1);
+    if (membership === undefined) return undefined;
+    await expertsRepository.linkAgency(input.expertProfileId, membership.agencyId, tx);
+    return { outcome: 'join', agencyId: membership.agencyId, fresh: false };
+  });
+}
+
+/** The corporate domain of `email`; throws when it has none, which `resolve` rules out upstream. */
+function provisionDomain(email: string): string {
+  const domain = extractEmailDomain(email);
+  if (domain === null) {
+    // The provision branch is only reached for a real corporate domain; guard rather than
+    // assert non-null.
+    throw new Error('expertAgencyLink.link: provision resolved without a usable domain');
+  }
+  return domain;
+}
+
 async function resolveAndLink(input: ExpertAgencyLinkInput): Promise<ExpertAgencyLinkResult> {
   // Idempotency: a profile that already has an agency ran this step already (resume, double
   // click, or a backfill re-run), so it is a no-op: no second agency, no notification.
@@ -152,6 +214,11 @@ async function resolveAndLink(input: ExpertAgencyLinkInput): Promise<ExpertAgenc
   if (existing?.agencyId) {
     return { outcome: 'already_linked', agencyId: existing.agencyId, fresh: false };
   }
+
+  // A user who already belongs to an agency (an owner or admin who set it up without a profile)
+  // links the new profile to THAT agency, whatever their email's domain resolves to.
+  const joined = await linkToExistingMembership(input);
+  if (joined !== undefined) return joined;
 
   // Re-resolve from the DB-sourced email and verified flag; a caller's earlier resolution is
   // never trusted. An unverified email short-circuits to solo.
@@ -174,15 +241,9 @@ async function resolveAndLink(input: ExpertAgencyLinkInput): Promise<ExpertAgenc
       };
     }
     case 'provision': {
-      const domain = extractEmailDomain(input.email);
-      if (domain === null) {
-        // The provision branch is only reached for a real corporate domain; guard rather than
-        // assert non-null.
-        throw new Error('expertAgencyLink.link: provision resolved without a usable domain');
-      }
       const result = await agenciesRepository.provision({
         name: resolved.name || soloAgencyName(input.firstName, input.lastName),
-        domain,
+        domain: provisionDomain(input.email),
         userId: input.userId,
         expertProfileId: input.expertProfileId,
         actorUserId,
@@ -205,11 +266,11 @@ export const expertAgencyLinkRepository = {
   /**
    * The read-only expert→agency resolution. Performs no writes.
    *
-   * - email NOT verified                    → SOLO (ADR-1034: membership follows the VERIFIED
+   * - email NOT verified                    → SOLO `unverified` (ADR-1034: membership follows the VERIFIED
    *                                            email; an unproven one never provisions or joins)
-   * - blocked / no usable domain            → SOLO (freemail or disposable: independent)
+   * - blocked / no usable domain            → SOLO `personal_domain` (freemail or disposable: independent)
    * - domain unowned                        → PROVISION (the signer becomes owner)
-   * - domain owned by a COMPANY             → SOLO (an agency can't claim a company domain)
+   * - domain owned by a COMPANY             → SOLO `company_domain` (an agency can't claim a company domain)
    * - domain owned by an AGENCY (row found) → JOIN that agency, unconditionally (no mode or
    *                                            authority gating; that is the company-only path)
    * - domain owned by an AGENCY (row gone)  → PROVISION (defensive: a dangling owner)
@@ -219,12 +280,12 @@ export const expertAgencyLinkRepository = {
    */
   async resolve(email: string, emailVerified: boolean): Promise<ExpertAgencyResolution> {
     if (emailVerified !== true) {
-      return { kind: 'solo' };
+      return { kind: 'solo', reason: 'unverified' };
     }
 
     const domain = extractEmailDomain(email);
     if (domain === null || isBlockedDomain(domain)) {
-      return { kind: 'solo' };
+      return { kind: 'solo', reason: 'personal_domain' };
     }
 
     const owner = await partyDomainsRepository.findActiveByDomain(domain);
@@ -233,7 +294,7 @@ export const expertAgencyLinkRepository = {
     }
 
     if (owner.partyType !== 'agency') {
-      return { kind: 'solo' };
+      return { kind: 'solo', reason: 'company_domain' };
     }
 
     const summary = await agenciesRepository.getSummaryById(owner.partyId);
@@ -258,6 +319,58 @@ export const expertAgencyLinkRepository = {
         return { outcome: 'already_linked', agencyId: error.existingAgencyId, fresh: false };
       }
       throw error;
+    }
+  },
+
+  /**
+   * The profile-less entry point (BAL-699): an owner or admin who does not consult gets their
+   * agency without an expert profile. Idempotent and write-once per user:
+   *  - the user already holds a live membership → `already_member` with that agency, nothing
+   *    written (a resume or double submit);
+   *  - `resolve` says solo → `refused` with its reason, nothing written (no agency of one is
+   *    made: an agency needs a verified corporate domain);
+   *  - `join` → the base role through `joinExisting`, no profile;
+   *  - `provision` → the user founds the agency as owner and the domain is captured, no profile.
+   * `AgencyDomainCaptureConflictError` propagates when a concurrent provision won the domain; the
+   * retry resolves to `join`. Publishes nothing; `fresh` tells the caller whether to.
+   */
+  async setUpMembership(input: AgencySetUpInput): Promise<AgencySetUpResult> {
+    const [existingAgencyId] = await partyMembershipsRepository.listLiveAgencyIds(input.userId);
+    if (existingAgencyId !== undefined) {
+      return { outcome: 'already_member', agencyId: existingAgencyId, fresh: false };
+    }
+
+    const resolved = await expertAgencyLinkRepository.resolve(input.email, input.emailVerified);
+    switch (resolved.kind) {
+      case 'solo':
+        return { outcome: 'refused', reason: resolved.reason };
+      case 'join': {
+        const result = await agenciesRepository.joinExisting({
+          agencyId: resolved.agency.id,
+          userId: input.userId,
+          actorUserId: input.userId,
+        });
+        return {
+          outcome: 'join',
+          agencyId: resolved.agency.id,
+          fresh: result.outcome === 'joined',
+          membershipId: result.membershipId,
+        };
+      }
+      case 'provision': {
+        const result = await agenciesRepository.provision({
+          name: resolved.name || soloAgencyName(input.firstName, input.lastName),
+          domain: provisionDomain(input.email),
+          userId: input.userId,
+          actorUserId: input.userId,
+        });
+        return {
+          outcome: 'provision',
+          agencyId: result.agencyId,
+          fresh: true,
+          membershipId: result.ownerMembershipId,
+        };
+      }
     }
   },
 

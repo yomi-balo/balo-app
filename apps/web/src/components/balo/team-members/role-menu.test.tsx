@@ -50,6 +50,20 @@ describe('RoleMenu', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('reads the base agency role as "Member" for a member who does not consult', async () => {
+    const user = userEvent.setup();
+    setup({
+      party: 'agency',
+      role: 'expert',
+      consults: false,
+      policy: { mode: 'edit', choices: ['admin', 'expert'] },
+    });
+    const trigger = screen.getByRole('button', { name: 'Member. Access for Sam Okafor' });
+    await user.click(trigger);
+    expect(screen.getByRole('menuitemradio', { name: /^Member/ })).toBeChecked();
+    expect(screen.queryByText('Expert')).not.toBeInTheDocument();
+  });
+
   it('uses the agency role copy', async () => {
     const user = userEvent.setup();
     setup({

@@ -156,7 +156,7 @@ describe('workspaceSwitchRedirectPath', () => {
   it('works for the expert workspace', async () => {
     const path = await workspaceSwitchRedirectPath(
       'user-1',
-      { type: 'expert', key: 'expert' },
+      { type: 'expert', key: 'expert', agencySide: false },
       '/dashboard'
     );
     const url = new URL(path, 'http://localhost:3000');

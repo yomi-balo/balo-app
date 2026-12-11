@@ -62,11 +62,14 @@ const HAND_GATED: readonly string[] = [
   'lib/auth/actions/name-workspace-and-complete.ts',
   'lib/auth/actions/resolve-expert-agency.ts',
   'lib/auth/actions/resolve-onboarding-company.ts',
+  // BAL-699: the profile-less agency set-up pair, hand-gated like their expert-agency siblings.
+  'lib/auth/actions/resolve-agency-setup.ts',
+  'lib/auth/actions/set-up-agency-and-complete.ts',
   'app/review/_actions/submit-token-review.ts',
 ];
 
 /**
- * ⚠⚠ EVERY MODULE PERMITTED TO PASS `emit: true` — `assertAccountLive`'s home plus the nine
+ * ⚠⚠ EVERY MODULE PERMITTED TO PASS `emit: true` — `assertAccountLive`'s home plus the eleven
  * hand-gated actions. Asserted by EXACT SET EQUALITY in both directions (E7), because the
  * one-emitter-per-path property is otherwise only half-enforced: E2 counts modules naming the
  * event CONSTANT, and `accountRefusalFor` names it nowhere at its call sites — so before fix
@@ -207,9 +210,9 @@ describe('invariant: one emitter per path for auth_session_invalidated (BAL-568 
   it('E7: ⚠⚠ the set of `emit: true` call sites is EXACTLY the allowed set, both directions', () => {
     const optIn = scanned.filter((f) => f.code.includes(EMIT_OPT_IN)).map((f) => f.rel);
     expect([...optIn].sort(REL_COMPARATOR)).toEqual([...EMIT_OPT_IN_SITES].sort(REL_COMPARATOR));
-    expect(optIn).toHaveLength(10);
-    expect(EMIT_OPT_IN_SITES).toHaveLength(10);
-    expect(HAND_GATED).toHaveLength(9);
+    expect(optIn).toHaveLength(12);
+    expect(EMIT_OPT_IN_SITES).toHaveLength(12);
+    expect(HAND_GATED).toHaveLength(11);
   });
 
   /**
@@ -220,7 +223,7 @@ describe('invariant: one emitter per path for auth_session_invalidated (BAL-568 
    * what makes every opt-in prove its path.
    */
   it("E8: ⚠ every `emit: true` is paired with `path: 'action'`", () => {
-    expect(EMIT_OPT_IN_SITES).toHaveLength(10);
+    expect(EMIT_OPT_IN_SITES).toHaveLength(12);
     let total = 0;
     for (const rel of EMIT_OPT_IN_SITES) {
       const file = fileOf(rel);
@@ -235,7 +238,7 @@ describe('invariant: one emitter per path for auth_session_invalidated (BAL-568 
       ).toBe(optIns);
       total += optIns;
     }
-    // Non-vacuity: ten files, at least one opt-in each.
-    expect(total).toBeGreaterThanOrEqual(10);
+    // Non-vacuity: twelve files, at least one opt-in each.
+    expect(total).toBeGreaterThanOrEqual(12);
   });
 });

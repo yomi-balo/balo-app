@@ -7,6 +7,8 @@ import type { EnabledNavEntry, NavBadgeSource } from './nav-registry';
 export interface NavBadgeCounts {
   readonly checklistCompletedCount: number;
   readonly checklistAllComplete: boolean;
+  /** BAL-699 — an agency payout manager still has to add the agency's payout details. */
+  readonly agencyPayoutDetailsNeeded: boolean;
 }
 
 /**
@@ -26,7 +28,21 @@ export const NAV_BADGE_RENDERERS: Record<
   expertChecklist: ({ checklistCompletedCount, checklistAllComplete }) => (
     <ChecklistBadge completedCount={checklistCompletedCount} allComplete={checklistAllComplete} />
   ),
+  agencyPayoutDetails: ({ agencyPayoutDetailsNeeded }) =>
+    agencyPayoutDetailsNeeded ? <PayoutDetailsDot /> : <></>,
 };
+
+/** A small amber dot: the agency's payout details are still to be added. Decorative colour, so
+ *  the accessible name carries the meaning. */
+function PayoutDetailsDot(): React.JSX.Element {
+  return (
+    <span
+      role="img"
+      aria-label="Payout details needed"
+      className="bg-warning size-2 shrink-0 rounded-full"
+    />
+  );
+}
 
 /**
  * The denominator is `CHECKLIST_ITEMS.length`, never a literal — it was hard-coded to 5 when
@@ -72,6 +88,7 @@ export const NAV_BADGE_NEEDS_ATTENTION: Record<
   // All-complete renders a green check, which reads as RESOLVED, not pending — so it must
   // NOT keep the rollup dot lit (design-spec.md:200-204).
   expertChecklist: ({ checklistAllComplete }) => !checklistAllComplete,
+  agencyPayoutDetails: ({ agencyPayoutDetailsNeeded }) => agencyPayoutDetailsNeeded,
 };
 
 /** BAL-501 — does ANY of `items` have a badge that currently needs attention? Drives the More

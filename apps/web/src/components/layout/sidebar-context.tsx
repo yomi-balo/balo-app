@@ -26,6 +26,12 @@ interface SidebarContextValue {
   checklistCompletedCount: number;
   checklistAllComplete: boolean;
   /**
+   * BAL-699 — an agency payout manager's agency has an approved expert but no payout details yet.
+   * Drives the Agency settings badge. Resolved server-side in the layout; `false` for everyone
+   * else.
+   */
+  agencyPayoutDetailsNeeded: boolean;
+  /**
    * BAL-495 — the SERVER-RESOLVED nav context every surface's registry lookup reads. Replaces
    * the BAL-347 `canManageCompany` boolean: the Team gate is now the `manage_members` token
    * inside `capabilities`, withheld server-side on a personal company.
@@ -64,6 +70,7 @@ interface SidebarProviderProps {
   userAvatarUrl: string | null;
   checklistCompletedCount: number;
   checklistAllComplete: boolean;
+  agencyPayoutDetailsNeeded?: boolean;
   navContext: NavContext;
   workspaces: readonly Workspace[];
   activeWorkspaceKey: string | null;
@@ -78,6 +85,7 @@ export function SidebarProvider({
   userAvatarUrl,
   checklistCompletedCount,
   checklistAllComplete,
+  agencyPayoutDetailsNeeded = false,
   navContext,
   workspaces,
   activeWorkspaceKey,
@@ -109,6 +117,7 @@ export function SidebarProvider({
       userAvatarUrl,
       checklistCompletedCount,
       checklistAllComplete,
+      agencyPayoutDetailsNeeded,
       navContext,
       workspaces,
       activeWorkspaceKey,
@@ -123,6 +132,7 @@ export function SidebarProvider({
       userAvatarUrl,
       checklistCompletedCount,
       checklistAllComplete,
+      agencyPayoutDetailsNeeded,
       navContext,
       workspaces,
       activeWorkspaceKey,

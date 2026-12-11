@@ -23,7 +23,7 @@ import {
 import { EXPERT_CALENDAR_SETTINGS_PATH } from '@balo/shared/calendar';
 import { CASE_INACTIVITY_DAYS, joinTitles } from '@balo/shared/engagements';
 import { readMilestoneTitles } from './engagement-review-decision-emails.js';
-import { personWithOrgLabel } from '@balo/shared/parties';
+import { personWithOrgLabel, possessive } from '@balo/shared/parties';
 import { proposalChangeSectionPhrase } from '@balo/shared/project-requests';
 import { REASON_LABEL, readCloseReason } from './close-reason-label.js';
 import { timeEntryChangedSentence } from './engagement-time-entry-changed.js';
@@ -1011,8 +1011,6 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
 
   // BAL-688 (ADR-1034) agency payout details needed — an expert was approved while their agency
   // has no payout details. In-app to the agency's billing holders; deep-links to the Payouts tab.
-  // A holder whose own application is still under review cannot reach that tab yet, hence the
-  // closing sentence (same as the email's).
   'agency-payout-details-needed': (data) => {
     const memberName = (data.memberName as string) ?? 'A new expert';
     const agencyName =
@@ -1021,7 +1019,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
         : 'your agency';
     return {
       title: 'Payout details needed',
-      body: `${memberName} was approved. Add ${agencyName}'s payout details so they can appear in search. If your own expert application is still being reviewed, you can add them as soon as it's approved.`,
+      body: `${memberName} was approved. Add ${possessive(agencyName)} payout details so they can appear in search.`,
       actionUrl: '/expert/settings?tab=payouts',
     };
   },

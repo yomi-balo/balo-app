@@ -3,19 +3,21 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('server-only', () => ({}));
 
 const mocks = vi.hoisted(() => ({
-  findApprovalById: vi.fn(),
-  findProfileById: vi.fn(),
+  resolveViewerAgencyId: vi.fn(),
+  getExpertStanding: vi.fn(),
   getSummaryById: vi.fn(),
   hasCapability: vi.fn(),
   logWarn: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
-  expertsRepository: {
-    findApprovalById: (...a: unknown[]) => mocks.findApprovalById(...a),
-    findProfileById: (...a: unknown[]) => mocks.findProfileById(...a),
+  agenciesRepository: {
+    getExpertStanding: (...a: unknown[]) => mocks.getExpertStanding(...a),
+    getSummaryById: (...a: unknown[]) => mocks.getSummaryById(...a),
   },
-  agenciesRepository: { getSummaryById: (...a: unknown[]) => mocks.getSummaryById(...a) },
+}));
+vi.mock('@/lib/agency/viewer-agency', () => ({
+  resolveViewerAgencyId: (...a: unknown[]) => mocks.resolveViewerAgencyId(...a),
 }));
 vi.mock('@/lib/authz', () => ({
   hasCapability: (...a: unknown[]) => mocks.hasCapability(...a),
@@ -28,31 +30,47 @@ vi.mock('@/lib/logging', () => ({
 import { resolvePayoutManagerAgency } from './resolve-payout-manager';
 
 const USER = { id: 'user-1', expertProfileId: 'profile-1' };
+const NO_PROFILE_USER = { id: 'user-1' };
 const AGENCY_ID = 'agency-1';
+
+function standing(approvedCount: number): Record<string, unknown> {
+  return {
+    liveMemberCount: 3,
+    consultingMemberCount: 2,
+    approvedCount,
+    inReviewCount: 0,
+    firstApproved: null,
+  };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.findApprovalById.mockResolvedValue({
-    id: 'profile-1',
-    userId: 'user-1',
-    approvedAt: new Date('2026-01-01T00:00:00Z'),
-  });
-  mocks.findProfileById.mockResolvedValue({ id: 'profile-1', agencyId: AGENCY_ID });
+  mocks.resolveViewerAgencyId.mockResolvedValue(AGENCY_ID);
   mocks.hasCapability.mockResolvedValue(true);
+  mocks.getExpertStanding.mockResolvedValue(standing(1));
   mocks.getSummaryById.mockResolvedValue({ id: AGENCY_ID, name: 'Lattice', memberCount: 3 });
 });
 
 describe('resolvePayoutManagerAgency', () => {
-  it('resolves the agency and its name for a manage_billing holder', async () => {
+  it('resolves the agency and its name for a manage_billing holder with an approved expert', async () => {
     expect(await resolvePayoutManagerAgency(USER)).toEqual({
       ok: true,
-      expertProfileId: 'profile-1',
       agencyId: AGENCY_ID,
       agencyName: 'Lattice',
     });
     expect(mocks.hasCapability).toHaveBeenCalledWith(USER, 'manage_billing', {
       agencyId: AGENCY_ID,
     });
+    expect(mocks.getExpertStanding).toHaveBeenCalledWith(AGENCY_ID);
+  });
+
+  it('admits an owner with no expert profile once an expert of the agency is approved', async () => {
+    expect(await resolvePayoutManagerAgency(NO_PROFILE_USER)).toEqual({
+      ok: true,
+      agencyId: AGENCY_ID,
+      agencyName: 'Lattice',
+    });
+    expect(mocks.resolveViewerAgencyId).toHaveBeenCalledWith(NO_PROFILE_USER);
   });
 
   it('falls back to a generic name when the agency summary is missing', async () => {
@@ -63,55 +81,52 @@ describe('resolvePayoutManagerAgency', () => {
     });
   });
 
-  it('refuses a user who is not an approved expert, reading nothing further', async () => {
-    mocks.findApprovalById.mockResolvedValue({
-      id: 'profile-1',
-      userId: 'user-1',
-      approvedAt: null,
-    });
-    expect(await resolvePayoutManagerAgency(USER)).toEqual({
+  it('refuses an agency with no approved expert and warns, before reading the summary', async () => {
+    mocks.getExpertStanding.mockResolvedValue(standing(0));
+    expect(await resolvePayoutManagerAgency(NO_PROFILE_USER)).toEqual({
       ok: false,
-      code: 'not_approved_expert',
+      code: 'no_approved_expert',
     });
-    expect(mocks.findProfileById).not.toHaveBeenCalled();
-    expect(mocks.hasCapability).not.toHaveBeenCalled();
+    expect(mocks.getSummaryById).not.toHaveBeenCalled();
+    expect(mocks.logWarn).toHaveBeenCalledWith(
+      expect.stringContaining('no approved expert'),
+      expect.objectContaining({ userId: 'user-1', agencyId: AGENCY_ID })
+    );
   });
 
-  it('refuses an impersonated session and logs it', async () => {
+  it('refuses an impersonated session before any read, and logs it', async () => {
     const result = await resolvePayoutManagerAgency({
       ...USER,
       isImpersonating: true,
       impersonatorUserId: 'admin-1',
     });
     expect(result).toEqual({ ok: false, code: 'impersonation_refused' });
-    expect(mocks.findProfileById).not.toHaveBeenCalled();
+    expect(mocks.resolveViewerAgencyId).not.toHaveBeenCalled();
+    expect(mocks.hasCapability).not.toHaveBeenCalled();
+    expect(mocks.getExpertStanding).not.toHaveBeenCalled();
     expect(mocks.logWarn).toHaveBeenCalledWith(
       expect.stringContaining('impersonated'),
       expect.objectContaining({ userId: 'user-1', impersonatorUserId: 'admin-1' })
     );
   });
 
-  it('refuses a profile with no agency and warns', async () => {
-    mocks.findProfileById.mockResolvedValue({ id: 'profile-1', agencyId: null });
+  it('refuses a viewer with no agency and warns', async () => {
+    mocks.resolveViewerAgencyId.mockResolvedValue(null);
     expect(await resolvePayoutManagerAgency(USER)).toEqual({ ok: false, code: 'no_agency' });
     expect(mocks.hasCapability).not.toHaveBeenCalled();
     expect(mocks.logWarn).toHaveBeenCalledWith(
       expect.stringContaining('no agency'),
-      expect.objectContaining({ expertProfileId: 'profile-1' })
+      expect.objectContaining({ userId: 'user-1' })
     );
   });
 
-  it('refuses a profile that cannot be read as having no agency', async () => {
-    mocks.findProfileById.mockResolvedValue(undefined);
-    expect(await resolvePayoutManagerAgency(USER)).toEqual({ ok: false, code: 'no_agency' });
-  });
-
-  it('refuses a member without manage_billing and warns, without reading the agency', async () => {
+  it('refuses a base member without manage_billing and warns, before reading the standing', async () => {
     mocks.hasCapability.mockResolvedValue(false);
-    expect(await resolvePayoutManagerAgency(USER)).toEqual({
+    expect(await resolvePayoutManagerAgency(NO_PROFILE_USER)).toEqual({
       ok: false,
       code: 'not_payout_manager',
     });
+    expect(mocks.getExpertStanding).not.toHaveBeenCalled();
     expect(mocks.getSummaryById).not.toHaveBeenCalled();
     expect(mocks.logWarn).toHaveBeenCalledWith(
       expect.stringContaining('not a payout manager'),
