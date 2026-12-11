@@ -6,7 +6,7 @@ category:
   expert: projects
 order: 7
 published: true
-updated: 2026-11-03
+updated: 2026-12-12
 related: [rate-and-payouts, weekly-schedule]
 ---
 
@@ -75,8 +75,10 @@ under **Completed and cancelled**.
 ## When a teammate has moved on
 
 If an expert is no longer a member of your agency, their projects stay on the list so nothing
-goes missing, and you can still open and run them. Projects an expert delivered with your agency
-stay here even if they later move to another agency. A short line under their name reads **No
+goes missing, and you can still open and run them. The expert who moved on can no longer open
+them. Most of the project's notices that used to reach them now go to your agency's owners and
+admins; calendar invites, text-message alerts and unread-message digests stop instead. Projects
+an expert delivered with your agency stay here even if they later move to another agency. A short line under their name reads **No
 longer at** followed by your agency's name, so you know who the project originally came from.
 
 ![A project on the Agency view delivered by Tom Becker, a former teammate, with their name and the No longer at CloudPeak line highlighted.](04)

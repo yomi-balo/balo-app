@@ -10,6 +10,7 @@ const {
   mockListThreadSummaries,
   mockConversationIdsForContexts,
   mockFindNamesByIds,
+  mockFindByProjectRequestId,
 } = vi.hoisted(() => ({
   mockListByCompany: vi.fn(),
   mockListAll: vi.fn(),
@@ -20,6 +21,11 @@ const {
   // BAL-541 — the admin loader's Balo-owner name hydration. Every existing admin test throws
   // without this: `loadAdminPortfolio` now calls `usersRepository.findNamesByIds` unconditionally.
   mockFindNamesByIds: vi.fn(),
+  mockFindByProjectRequestId: vi.fn(),
+}));
+
+vi.mock('@/lib/project-request/request-delivery', () => ({
+  loadRequestDelivery: (...args: unknown[]) => mockFindByProjectRequestId(...args),
 }));
 
 vi.mock('@balo/db', () => ({
@@ -155,6 +161,8 @@ beforeEach(() => {
   mockConversationIdsForContexts.mockReset();
   mockFindNamesByIds.mockReset();
   mockListPortfolioEngagements.mockResolvedValue([]);
+  mockFindByProjectRequestId.mockReset();
+  mockFindByProjectRequestId.mockResolvedValue(undefined);
   mockListThreadSummaries.mockResolvedValue([]);
   // BAL-541 — `loadAdminPortfolio` calls `usersRepository.findNamesByIds` unconditionally (even
   // with an empty owner-id list, matching the real repository's empty-input short-circuit).
@@ -531,6 +539,88 @@ describe('loadExpertPortfolio', () => {
     expect(dto.rows).toHaveLength(1);
     expect(dto.rows[0]?.kind).toBe('engagement');
     expect(dto.rows.some((r) => r.kind === 'request')).toBe(false);
+  });
+
+  it("hides a departed winner's kicked-off invitation: the engagement exists, is theirs, and the portfolio dropped it", async () => {
+    mockListInvitationsByExpert.mockResolvedValue([
+      invitationRow({
+        relationshipStatus: 'accepted',
+        requestStatus: 'kickoff_approved',
+        projectRequestId: 'req-K',
+      }),
+    ]);
+    mockListPortfolioEngagements.mockResolvedValue([]);
+    mockFindByProjectRequestId.mockResolvedValue({
+      id: 'eng-K',
+      status: 'active',
+      expertProfileId: expertUser.expertProfileId,
+      deliveringAgencyId: 'agency-a',
+    });
+
+    const dto = await loadExpertPortfolio(expertUser, ['expert'], NOW);
+
+    expect(dto.rows).toHaveLength(0);
+    expect(dto.isEmpty).toBe(true);
+    expect(mockFindByProjectRequestId).toHaveBeenCalledWith('req-K');
+  });
+
+  it("keeps a losing candidate's kicked-off invitation: the engagement belongs to another expert", async () => {
+    mockListInvitationsByExpert.mockResolvedValue([
+      invitationRow({
+        relationshipStatus: 'declined',
+        requestStatus: 'kickoff_approved',
+        projectRequestId: 'req-K',
+      }),
+    ]);
+    mockListPortfolioEngagements.mockResolvedValue([]);
+    mockFindByProjectRequestId.mockResolvedValue({
+      id: 'eng-K',
+      status: 'active',
+      expertProfileId: 'expert-winner',
+      deliveringAgencyId: null,
+    });
+
+    const dto = await loadExpertPortfolio(expertUser, ['expert'], NOW);
+
+    expect(dto.rows.length + dto.closedRows.length).toBe(1);
+  });
+
+  it('reads no delivery for a kicked-off invitation the expert lost', async () => {
+    mockListInvitationsByExpert.mockResolvedValue([
+      invitationRow({
+        relationshipStatus: 'declined',
+        requestStatus: 'kickoff_approved',
+        projectRequestId: 'req-lost',
+      }),
+      invitationRow({
+        relationshipStatus: 'eoi_submitted',
+        requestStatus: 'kickoff_approved',
+        projectRequestId: 'req-lost-2',
+      }),
+    ]);
+    mockListPortfolioEngagements.mockResolvedValue([]);
+
+    await loadExpertPortfolio(expertUser, ['expert'], NOW);
+
+    expect(mockFindByProjectRequestId).not.toHaveBeenCalled();
+  });
+
+  it('does not read per-request engagements for invitations the portfolio already covers or that are not kicked off', async () => {
+    mockListInvitationsByExpert.mockResolvedValue([
+      invitationRow({
+        relationshipStatus: 'accepted',
+        requestStatus: 'kickoff_approved',
+        projectRequestId: 'req-K',
+      }),
+      invitationRow({ relationshipStatus: 'invited', requestStatus: 'requested' }),
+    ]);
+    mockListPortfolioEngagements.mockResolvedValue([
+      engagementView({ id: 'eng-K', projectRequestId: 'req-K' }),
+    ]);
+
+    await loadExpertPortfolio(expertUser, ['expert'], NOW);
+
+    expect(mockFindByProjectRequestId).not.toHaveBeenCalled();
   });
 
   it('keeps a kicked-off invitation with no matching engagement', async () => {

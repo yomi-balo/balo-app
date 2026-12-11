@@ -75,7 +75,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock('@/lib/logging', () => ({ log: { warn: mockLogWarn, error: mockLogError } }));
-vi.mock('@/lib/project-request/resolve-request-lens', () => ({
+vi.mock('@/lib/project-request/resolve-request-lens-server', () => ({
   resolveRequestLens: (...args: unknown[]) => mockResolveRequestLens(...args),
 }));
 

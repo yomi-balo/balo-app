@@ -30,7 +30,7 @@ const mockGetCurrentUser = vi.fn();
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: () => mockGetCurrentUser() }));
 
 const mockResolveLens = vi.fn();
-vi.mock('@/lib/project-request/resolve-request-lens', () => ({
+vi.mock('@/lib/project-request/resolve-request-lens-server', () => ({
   resolveRequestLens: (...a: unknown[]) => mockResolveLens(...a),
 }));
 

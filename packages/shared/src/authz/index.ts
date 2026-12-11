@@ -228,6 +228,9 @@ export {
   // `apps/web` seam opening (the case surface's expert resolution request) is what made a
   // single definition mandatory rather than merely tidy.
   buildHostContextForExpertProfile,
+  // BAL-687 — the host-context mapping onto the delivering-expert standing, for the wrappers
+  // that log a refusal.
+  hostContextDeliveringExpertStanding,
 } from './engagement';
 export type {
   EngagementCapability,
@@ -239,6 +242,15 @@ export type {
   HostContextReads,
   HostContextResolution,
 } from './engagement';
+
+// BAL-687 — the SINGLE definition of "the delivering expert still holds": identity AND, when
+// the engagement pins a delivering agency, a live membership of it. Pure and bundle-safe. The
+// SQL twin for lists lives in `@balo/db` (`_shared/delivering-expert-standing.ts`).
+export {
+  deliveringExpertStanding,
+  DELIVERING_EXPERT_REFUSED_LOG,
+} from './delivering-expert-standing';
+export type { DeliveringExpertStanding, DeliveringExpertFacts } from './delivering-expert-standing';
 
 // The FILE-PLANE audience core (BAL-431 / ADR-1048) — NOT a fourth axis: no token, no
 // role→capability map. It answers "is this track live FOR FILES" and "can this track see this
@@ -267,7 +279,10 @@ export type {
 // The expert-side VISIBILITY rule (BAL-419 / ADR-1046 §7) — the counterpart to `./engagement`'s
 // ACT rule, deliberately WIDER (it includes agency role `expert`). NOT a fourth axis: no token,
 // no role→capability map. See `./expert-side-visibility.ts`.
-export { actorHasExpertSideVisibility } from './expert-side-visibility';
+export {
+  actorHasExpertSideVisibility,
+  expertSideVisibilityVerdict,
+} from './expert-side-visibility';
 // ⚠ KEPT DESPITE HAVING NO IMPORTER TODAY — and NOT the same call as dropping
 // `apps/api/src/services/credit-session/index.ts`'s re-export. That is an app-INTERNAL barrel
 // whose modules stay directly importable, so dropping it removed a second reachable name for
@@ -275,7 +290,11 @@ export { actorHasExpertSideVisibility } from './expert-side-visibility';
 // export and `./expert-side-visibility` is unreachable from outside the package, so without
 // these two lines the exported function's own parameter types could not be NAMED by any
 // consumer (`const lookup: AgencyRoleLookup = …` would not compile).
-export type { ExpertSideVisibilityProfile, AgencyRoleLookup } from './expert-side-visibility';
+export type {
+  ExpertSideVisibilityProfile,
+  AgencyRoleLookup,
+  ExpertSideVisibilityVerdict,
+} from './expert-side-visibility';
 
 // BAL-684 — the pure role-change rule module (single-owner invariant, who may change whom,
 // display rank). Every role literal it needs lives in `MEMBERSHIP_ROLES`; it asks the

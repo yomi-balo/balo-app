@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ENGAGEMENT_CAPABILITIES } from '@balo/shared/authz';
+import { DELIVERING_EXPERT_REFUSED_LOG, ENGAGEMENT_CAPABILITIES } from '@balo/shared/authz';
 
 /**
  * BAL-421 — unit tests for the ENGAGEMENT-capability web seam (ADR-1046), mirroring the shape
@@ -37,6 +37,7 @@ vi.mock('@balo/db', () => ({
 
 import {
   administersDeliveringAgency,
+  deliveringExpertStandingFor,
   hasEngagementCapability,
   hasExpertDeliveryCapability,
 } from './engagement';
@@ -78,8 +79,8 @@ beforeEach(() => {
 });
 
 describe('hasEngagementCapability — who holds it', () => {
-  it('GRANTS the delivering expert', async () => {
-    seedAgencyBacked(undefined);
+  it('GRANTS the delivering expert while they hold a live membership of the pinned agency', async () => {
+    seedAgencyBacked('expert');
     expect(await hasEngagementCapability({ id: EXPERT_USER_ID }, MANAGE_ENGAGEMENT, SUBJECT)).toBe(
       true
     );
@@ -324,7 +325,7 @@ describe('hasExpertDeliveryCapability — the identical holder set, one hop earl
   const LOG_CONTEXT = { contextType: 'request_interaction', contextId: 'rel-1' };
 
   it.each([
-    ['the delivering expert', EXPERT_USER_ID, undefined, true],
+    ['the delivering expert (a live member)', EXPERT_USER_ID, 'expert', true],
     ['an agency OWNER', COLLEAGUE_ID, 'owner', true],
     ['an agency ADMIN', COLLEAGUE_ID, 'admin', true],
     // ⚠ Agency role `expert` is REFUSED on the ACT axis and ADMITTED on the VISIBILITY axis
@@ -433,6 +434,164 @@ describe('administersDeliveringAgency', () => {
     expect(log.warn).toHaveBeenCalledWith(expect.any(String), {
       actorId: EXPERT_USER_ID,
       expertProfileId: PROFILE_ID,
+    });
+  });
+});
+
+/**
+ * BAL-687 — the delivering expert holds only while they are a live member of the pinned
+ * agency. The rule lives in `deliveringExpertStanding`; these tests pin the web seam's
+ * refusal and its one warning.
+ */
+describe('hasEngagementCapability — a delivering expert whose membership ended', () => {
+  it.each([
+    ['manage_engagement', MANAGE_ENGAGEMENT],
+    ['host_meetings', HOST_MEETINGS],
+    ['log_time', LOG_TIME],
+  ])(
+    'REFUSES %s and warns once with exactly { userId, engagementId, surface }',
+    async (_l, cap) => {
+      seedAgencyBacked(undefined);
+
+      expect(await hasEngagementCapability({ id: EXPERT_USER_ID }, cap, SUBJECT)).toBe(false);
+
+      expect(log.warn).toHaveBeenCalledTimes(1);
+      expect(log.warn).toHaveBeenCalledWith(DELIVERING_EXPERT_REFUSED_LOG, {
+        userId: EXPERT_USER_ID,
+        engagementId: ENGAGEMENT_ID,
+        surface: 'act:case',
+      });
+    }
+  );
+
+  it("asks for the delivering expert's own role in the pinned agency", async () => {
+    seedAgencyBacked(undefined);
+    await hasEngagementCapability({ id: EXPERT_USER_ID }, MANAGE_ENGAGEMENT, SUBJECT);
+    expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
+  });
+
+  it('keeps the agency owner holding manage_engagement and host_meetings after the expert left', async () => {
+    seedAgencyBacked('owner');
+    expect(await hasEngagementCapability({ id: COLLEAGUE_ID }, MANAGE_ENGAGEMENT, SUBJECT)).toBe(
+      true
+    );
+    expect(await hasEngagementCapability({ id: COLLEAGUE_ID }, HOST_MEETINGS, SUBJECT)).toBe(true);
+    expect(await hasEngagementCapability({ id: COLLEAGUE_ID }, LOG_TIME, SUBJECT)).toBe(false);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('does not refuse an INDEPENDENT delivering expert (no pin) and logs nothing', async () => {
+    mockFindEngagement.mockResolvedValue({
+      id: ENGAGEMENT_ID,
+      expertProfileId: PROFILE_ID,
+      deliveringAgencyId: null,
+    });
+    mockFindProfile.mockResolvedValue({ userId: EXPERT_USER_ID, agencyId: null });
+    expect(await hasEngagementCapability({ id: EXPERT_USER_ID }, LOG_TIME, SUBJECT)).toBe(true);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('labels the surface by the context type for an expert-delivery call', async () => {
+    mockFindProfile.mockResolvedValue({ userId: EXPERT_USER_ID, agencyId: AGENCY_ID });
+    mockGetMemberRole.mockResolvedValue(undefined);
+
+    expect(
+      await hasExpertDeliveryCapability(
+        { id: EXPERT_USER_ID },
+        MANAGE_ENGAGEMENT,
+        PINNED_DELIVERY,
+        {
+          contextType: 'project',
+          contextId: ENGAGEMENT_ID,
+        }
+      )
+    ).toBe(false);
+    expect(log.warn).toHaveBeenCalledWith(DELIVERING_EXPERT_REFUSED_LOG, {
+      userId: EXPERT_USER_ID,
+      engagementId: ENGAGEMENT_ID,
+      surface: 'act:project',
+    });
+  });
+});
+
+describe('hasExpertDeliveryCapability — the refusal log on a request-grain delivery', () => {
+  it('warns with a null engagement id, not the relationship id', async () => {
+    mockFindProfile.mockResolvedValue({ userId: EXPERT_USER_ID, agencyId: AGENCY_ID });
+    mockGetMemberRole.mockResolvedValue(undefined);
+
+    expect(
+      await hasExpertDeliveryCapability(
+        { id: EXPERT_USER_ID },
+        MANAGE_ENGAGEMENT,
+        PROFILE_DELIVERY,
+        { contextType: 'request_interaction', contextId: 'rel-1' }
+      )
+    ).toBe(false);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith(DELIVERING_EXPERT_REFUSED_LOG, {
+      userId: EXPERT_USER_ID,
+      engagementId: null,
+      surface: 'act:request_interaction',
+    });
+  });
+});
+
+describe('deliveringExpertStandingFor', () => {
+  const LOG_FIELDS = { engagementId: ENGAGEMENT_ID, surface: 'engagement_lens' };
+
+  beforeEach(() => {
+    mockFindProfile.mockResolvedValue({ userId: EXPERT_USER_ID, agencyId: AGENCY_ID });
+  });
+
+  it.each([
+    ['a live member', 'expert', 'holds'],
+    ['a live owner', 'owner', 'holds'],
+  ])('is holds for the delivering expert as %s, with no warning', async (_l, role, expected) => {
+    mockGetMemberRole.mockResolvedValue(role);
+    expect(
+      await deliveringExpertStandingFor({ id: EXPERT_USER_ID }, PINNED_DELIVERY, LOG_FIELDS)
+    ).toBe(expected);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('is membership_ended with no live row, and warns once with the caller surface', async () => {
+    mockGetMemberRole.mockResolvedValue(undefined);
+    expect(
+      await deliveringExpertStandingFor({ id: EXPERT_USER_ID }, PINNED_DELIVERY, LOG_FIELDS)
+    ).toBe('membership_ended');
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith(DELIVERING_EXPERT_REFUSED_LOG, {
+      userId: EXPERT_USER_ID,
+      engagementId: ENGAGEMENT_ID,
+      surface: 'engagement_lens',
+    });
+  });
+
+  it('is holds for an independent delivering expert with no agency lookup', async () => {
+    mockFindProfile.mockResolvedValue({ userId: EXPERT_USER_ID, agencyId: null });
+    expect(
+      await deliveringExpertStandingFor({ id: EXPERT_USER_ID }, UNPINNED_DELIVERY, LOG_FIELDS)
+    ).toBe('holds');
+    expect(mockGetMemberRole).not.toHaveBeenCalled();
+  });
+
+  it('is not_delivering_expert for anyone else, with no warning', async () => {
+    mockGetMemberRole.mockResolvedValue(undefined);
+    expect(
+      await deliveringExpertStandingFor({ id: COLLEAGUE_ID }, PINNED_DELIVERY, LOG_FIELDS)
+    ).toBe('not_delivering_expert');
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('fails closed to not_delivering_expert when the profile is missing, and warns about it', async () => {
+    mockFindProfile.mockResolvedValue(undefined);
+    expect(
+      await deliveringExpertStandingFor({ id: EXPERT_USER_ID }, PINNED_DELIVERY, LOG_FIELDS)
+    ).toBe('not_delivering_expert');
+    expect(log.warn).toHaveBeenCalledWith(expect.any(String), {
+      actorId: EXPERT_USER_ID,
+      expertProfileId: PROFILE_ID,
+      surface: 'engagement_lens',
     });
   });
 });

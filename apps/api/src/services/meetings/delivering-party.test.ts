@@ -6,6 +6,8 @@ const {
   mockFindUser,
   mockListContexts,
   mockResolveOwner,
+  mockFindEngagement,
+  mockGetMemberRole,
   mockWarn,
 } = vi.hoisted(() => ({
   mockFindDisplayProfile: vi.fn(),
@@ -13,6 +15,8 @@ const {
   mockFindUser: vi.fn(),
   mockListContexts: vi.fn(),
   mockResolveOwner: vi.fn(),
+  mockFindEngagement: vi.fn(),
+  mockGetMemberRole: vi.fn(),
   mockWarn: vi.fn(),
 }));
 
@@ -25,6 +29,8 @@ vi.mock('@balo/db', () => ({
   usersRepository: { findById: mockFindUser },
   meetingContextsRepository: { listByMeeting: mockListContexts },
   resolveMeetingContextOwner: mockResolveOwner,
+  engagementsRepository: { findById: mockFindEngagement },
+  partyMembershipsRepository: { getMemberRole: mockGetMemberRole },
 }));
 // ⚠ `@balo/shared/meetings` is NOT mocked — `selectPrimaryMeetingContext` is the SAME precedence
 // rule the participation gate applies, and mocking it would let this module resolve a different
@@ -34,8 +40,10 @@ import {
   deliveringAgencyIdForOwner,
   deliveringContextOwnerForMeeting,
   deliveringExpertProfileIdForMeeting,
+  deliveringExpertStandingIn,
   deliveringExpertUserId,
   deliveringPartyName,
+  readDeliveringExpertStanding,
 } from './delivering-party.js';
 
 const MEETING_ID = '22222222-2222-4222-8222-222222222222';
@@ -314,5 +322,120 @@ describe('deliveringContextOwnerForMeeting', () => {
     await expect(deliveringContextOwnerForMeeting(MEETING_ID)).resolves.toBeNull();
     mockListContexts.mockResolvedValue([]);
     await expect(deliveringContextOwnerForMeeting(MEETING_ID)).resolves.toBeNull();
+  });
+});
+
+describe('deliveringExpertStandingIn', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('holds with NO membership read when there is no pin', async () => {
+    await expect(deliveringExpertStandingIn(null, EXPERT_USER_ID)).resolves.toBe('holds');
+    expect(mockGetMemberRole).not.toHaveBeenCalled();
+  });
+
+  it.each(['expert', 'admin', 'owner'])(
+    'holds for a live %s of the pinned agency, after exactly one membership read',
+    async (role) => {
+      mockGetMemberRole.mockResolvedValue(role);
+
+      await expect(deliveringExpertStandingIn(AGENCY_ID, EXPERT_USER_ID)).resolves.toBe('holds');
+      expect(mockGetMemberRole).toHaveBeenCalledTimes(1);
+      expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
+    }
+  );
+
+  it('is membership_ended when the pinned agency has no live row for the expert', async () => {
+    mockGetMemberRole.mockResolvedValue(undefined);
+
+    await expect(deliveringExpertStandingIn(AGENCY_ID, EXPERT_USER_ID)).resolves.toBe(
+      'membership_ended'
+    );
+  });
+});
+
+describe('readDeliveringExpertStanding', () => {
+  const ENGAGEMENT_ID = '55555555-5555-4555-8555-555555555555';
+  const OTHER_USER_ID = '44444444-4444-4444-8444-444444444444';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFindEngagement.mockResolvedValue({
+      id: ENGAGEMENT_ID,
+      expertProfileId: EXPERT_PROFILE_ID,
+      deliveringAgencyId: AGENCY_ID,
+    });
+    mockFindDisplayProfile.mockResolvedValue({
+      id: EXPERT_PROFILE_ID,
+      userId: EXPERT_USER_ID,
+      agencyId: OTHER_AGENCY_ID,
+    });
+    mockGetMemberRole.mockResolvedValue('expert');
+  });
+
+  it('is undefined for a missing engagement, reading no profile', async () => {
+    mockFindEngagement.mockResolvedValue(undefined);
+
+    await expect(
+      readDeliveringExpertStanding(ENGAGEMENT_ID, EXPERT_USER_ID)
+    ).resolves.toBeUndefined();
+    expect(mockFindDisplayProfile).not.toHaveBeenCalled();
+    expect(mockGetMemberRole).not.toHaveBeenCalled();
+  });
+
+  it('holds for the delivering expert who is a live member of the PIN, not the profile agency', async () => {
+    await expect(readDeliveringExpertStanding(ENGAGEMENT_ID, EXPERT_USER_ID)).resolves.toEqual({
+      deliveringAgencyId: AGENCY_ID,
+      deliveringExpertUserId: EXPERT_USER_ID,
+      standing: 'holds',
+    });
+    expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
+  });
+
+  it('is membership_ended for the delivering expert who left the pinned agency', async () => {
+    mockGetMemberRole.mockResolvedValue(undefined);
+
+    await expect(readDeliveringExpertStanding(ENGAGEMENT_ID, EXPERT_USER_ID)).resolves.toEqual({
+      deliveringAgencyId: AGENCY_ID,
+      deliveringExpertUserId: EXPERT_USER_ID,
+      standing: 'membership_ended',
+    });
+  });
+
+  it('holds with no membership read when the engagement has no pin', async () => {
+    mockFindEngagement.mockResolvedValue({
+      id: ENGAGEMENT_ID,
+      expertProfileId: EXPERT_PROFILE_ID,
+      deliveringAgencyId: null,
+    });
+
+    await expect(readDeliveringExpertStanding(ENGAGEMENT_ID, EXPERT_USER_ID)).resolves.toEqual({
+      deliveringAgencyId: null,
+      deliveringExpertUserId: EXPERT_USER_ID,
+      standing: 'holds',
+    });
+    expect(mockGetMemberRole).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another user', OTHER_USER_ID],
+    ['a null recipient', null],
+  ])('is not_delivering_expert for %s, with no membership read', async (_label, recipient) => {
+    await expect(readDeliveringExpertStanding(ENGAGEMENT_ID, recipient)).resolves.toEqual({
+      deliveringAgencyId: AGENCY_ID,
+      deliveringExpertUserId: EXPERT_USER_ID,
+      standing: 'not_delivering_expert',
+    });
+    expect(mockGetMemberRole).not.toHaveBeenCalled();
+  });
+
+  it('names no delivering user when the profile row is gone, and is not_delivering_expert', async () => {
+    mockFindDisplayProfile.mockResolvedValue(undefined);
+
+    await expect(readDeliveringExpertStanding(ENGAGEMENT_ID, EXPERT_USER_ID)).resolves.toEqual({
+      deliveringAgencyId: AGENCY_ID,
+      deliveringExpertUserId: null,
+      standing: 'not_delivering_expert',
+    });
+    expect(mockGetMemberRole).not.toHaveBeenCalled();
   });
 });

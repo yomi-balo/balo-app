@@ -33,6 +33,7 @@ vi.mock('@balo/db', () => ({
 
 import { authorizeEngagementConversation } from './authorize-conversation-context';
 import { log } from '@/lib/logging';
+import { DELIVERING_EXPERT_REFUSED_LOG } from '@balo/shared/authz';
 
 const ENGAGEMENT_ID = 'a0000000-0000-4000-8000-000000000001';
 const COMPANY_ID = 'b0000000-0000-4000-8000-000000000002';
@@ -165,34 +166,65 @@ describe('authorizeEngagementConversation', () => {
     });
 
     /**
-     * ⚠ THE SHORT-CIRCUIT CASE A LAZY→EAGER REFACTOR ACTUALLY BREAKS. The independent-expert
-     * test above cannot catch one: with `agencyId === null` no lookup is POSSIBLE either way.
-     * Here `profile.agencyId` is a real id, so a predicate that resolved the agency role
-     * eagerly would issue a DB round-trip that today never happens — while still answering
-     * `true`, and so passing every other assertion in this file. The COUNT is therefore the
-     * assertion, not the verdict: exactly ONE membership read, the company arm that ran before
-     * the expert arm was reached. (Mutation-verified in the BAL-419 review, where this suite
-     * was one of the two that let the eager mutant through.)
+     * ⚠ THE LOOKUP COUNT IS THE ASSERTION, NOT THE VERDICT. With an agency pinned there is
+     * EXACTLY ONE agency lookup for the delivering expert — their own live membership is what
+     * keeps them (BAL-687) — on top of the company arm that ran first. The independent-expert
+     * test above pins the other half: no pin, no lookup.
      */
-    it('grants the delivering expert of an agency-based profile, with NO agency lookup', async () => {
+    it('grants the delivering expert of a pinned agency with EXACTLY ONE agency lookup', async () => {
+      mockGetMemberRole.mockImplementation((partyType: string) =>
+        Promise.resolve(partyType === 'agency' ? 'expert' : undefined)
+      );
       const result = await authorizeEngagementConversation({
         engagementId: ENGAGEMENT_ID,
         userId: EXPERT_USER_ID,
       });
       expect(result).toMatchObject({ ok: true, side: 'expert' });
-      expect(mockGetMemberRole).toHaveBeenCalledTimes(1);
+      expect(mockGetMemberRole).toHaveBeenCalledTimes(2);
       expect(mockGetMemberRole).toHaveBeenCalledWith('company', COMPANY_ID, EXPERT_USER_ID);
+      expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
+      expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    it('denies the delivering expert whose membership ended, and warns once with the engagement id', async () => {
+      const result = await authorizeEngagementConversation({
+        engagementId: ENGAGEMENT_ID,
+        userId: EXPERT_USER_ID,
+      });
+      expect(result).toEqual(NOT_FOUND);
+      expect(log.warn).toHaveBeenCalledWith('Engagement conversation access denied', {
+        reason: 'cross_tenant',
+        expertProfileId: EXPERT_PROFILE_ID,
+        userId: EXPERT_USER_ID,
+      });
+      const refusals = vi
+        .mocked(log.warn)
+        .mock.calls.filter(([message]) => message === DELIVERING_EXPERT_REFUSED_LOG);
+      expect(refusals).toEqual([
+        [
+          DELIVERING_EXPERT_REFUSED_LOG,
+          { userId: EXPERT_USER_ID, engagementId: ENGAGEMENT_ID, surface: 'conversation' },
+        ],
+      ]);
+    });
+
+    it('does not log a refusal for a stranger who was never the delivering expert', async () => {
+      await authorizeEngagementConversation({
+        engagementId: ENGAGEMENT_ID,
+        userId: STRANGER_USER_ID,
+      });
+      expect(log.warn).not.toHaveBeenCalledWith(DELIVERING_EXPERT_REFUSED_LOG, expect.anything());
     });
 
     /**
      * ⚠⚠ THIS TEST IS THE 2026-08-11 RULING, PINNED. The expert arm consumes the SHIPPED
-     * VISIBILITY rule (`actorHasExpertSideVisibility`, `@balo/shared/authz`): the delivering
-     * expert ∪ ANY live agency member, INCLUDING agency role `expert`. That set is WIDER than the
+     * VISIBILITY rule (`expertSideVisibilityVerdict`, `@balo/shared/authz`): with an agency, ANY
+     * live agency member (the delivering expert included), INCLUDING agency role `expert`. That set is WIDER than the
      * ADR-1046 engagement-axis holder set (which excludes role `expert`), because visibility
      * and act rights are different rules by design — ADR-1046 §7, "Do not narrow it".
      *
      * BAL-419 SETTLED IT — confirmed, not narrowed. The single `agencyRole !== undefined`
-     * branch now lives in `@balo/shared/authz`'s `actorHasExpertSideVisibility`, which this
+     * branch now lives in `@balo/shared/authz`'s `expertSideVisibilityVerdict`, which this
      * module CONSUMES (pinned by the delegation scan in `axis discipline` below).
      */
     it.each(['owner', 'admin', 'expert'])(
@@ -360,19 +392,19 @@ describe('axis discipline', () => {
 
   /**
    * ⚠ ONE DEFINITION OF EXPERT-SIDE VISIBILITY, PINNED MECHANICALLY (BAL-419 / ADR-1046 §7).
-   * The expert arm must CONSUME `actorHasExpertSideVisibility` from `@balo/shared/authz` —
+   * The expert arm must CONSUME `expertSideVisibilityVerdict` from `@balo/shared/authz` —
    * the single definition on this platform — rather than re-deriving `agencyRole !== undefined`
    * locally, which could silently diverge from the answer the other two gates give about the
    * SAME agency colleague. A drift alarm, not the guarantee: the guarantee is the
    * visibility-vs-act table in `packages/shared/src/authz/expert-side-visibility.test.ts`.
    *
-   * ⚠ THE CALL, NOT MERELY THE SYMBOL. `toContain('actorHasExpertSideVisibility')` alone stays
+   * ⚠ THE CALL, NOT MERELY THE SYMBOL. `toContain('expertSideVisibilityVerdict')` alone stays
    * green if the CALL is deleted and the IMPORT left behind. Matching on the open paren, and
    * counting it, means one call site exactly: zero would be a re-inlined local rule, two an
    * ungoverned second consumer.
    */
   it('delegates the agency arm to the shared predicate — exactly one CALL site', () => {
-    expect([...code.matchAll(/actorHasExpertSideVisibility\(/g)]).toHaveLength(1);
+    expect([...code.matchAll(/expertSideVisibilityVerdict\(/g)]).toHaveLength(1);
     // The `agencyRole !== undefined` line lives in `@balo/shared/authz` and ONLY there.
     expect(code).not.toContain('agencyRole');
   });

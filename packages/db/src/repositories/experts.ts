@@ -18,6 +18,7 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { userRowIsLive } from '@balo/shared/authz';
+import { mapWithConcurrency } from '@balo/shared/async';
 import {
   STAFF_EDITABLE_APPLICATION_STATUSES,
   classifyApplicantDraftWrite,
@@ -41,6 +42,10 @@ import {
   type StaffEditSnapshot,
 } from './_shared/expert-application-edit';
 import { consultationCountExpression } from './_shared/consultation-count';
+import {
+  deliveringExpertStandsInPinnedAgency,
+  meetingHasNoDepartedEngagement,
+} from './_shared/delivering-expert-standing';
 import { expertProfileIsPublic, publicProfileUsernameSql } from './_shared/expert-profile-public';
 import { recordScheduleAudit } from './_shared/schedule-audit';
 import {
@@ -262,7 +267,8 @@ async function updateCompetencyProficiencyTx(
   expertProfileId: string,
   ratings: CompetencyRatingInput[]
 ): Promise<void> {
-  for (const rating of ratings) {
+  // Sequential: the upserts share one executor, and a transaction runs its queries in order.
+  await mapWithConcurrency(ratings, 1, async (rating) => {
     await exec
       .insert(expertCompetency)
       .values({
@@ -284,7 +290,7 @@ async function updateCompetencyProficiencyTx(
           updatedAt: new Date(),
         },
       });
-  }
+  });
 }
 
 async function syncWorkHistoryTx(
@@ -1670,7 +1676,8 @@ export const expertsRepository = {
           eq(consultations.expertProfileId, expertProfileId),
           eq(consultations.status, 'confirmed'),
           isNull(consultations.deletedAt),
-          gte(consultations.startAt, now)
+          gte(consultations.startAt, now),
+          meetingHasNoDepartedEngagement(consultations.meetingId)
         )
       );
     const activeProjects = db
@@ -1681,7 +1688,8 @@ export const expertsRepository = {
           eq(engagements.expertProfileId, expertProfileId),
           eq(engagements.engagementType, 'project'),
           eq(engagements.status, 'active'),
-          isNull(engagements.deletedAt)
+          isNull(engagements.deletedAt),
+          deliveringExpertStandsInPinnedAgency(engagements)
         )
       );
 
@@ -1943,14 +1951,18 @@ export const expertsRepository = {
 
     // 3. Generate a username and insert idempotently on (user_id, vertical_id).
     const base = generateBaseUsername(data.firstName, data.lastName);
-    let username =
+    const initialUsername =
       base === null ? null : pickNextAvailable(base, await this.findUsernamesWithPrefix(base));
 
     // Up to MAX_RETRIES username re-picks; if all collide, one final attempt with a
     // null username (graceful degradation, mirrors the prior createDraft behaviour).
+    // Recursive rather than a loop: each attempt must see the previous attempt's collision,
+    // so the attempts are strictly sequential.
     const MAX_RETRIES = 3;
-    let usernameRetries = 0;
-    for (;;) {
+    const attempt = async (
+      username: string | null,
+      usernameRetries: number
+    ): Promise<ExpertProfile> => {
       try {
         return await insertDraftOrAdopt(exec, data, username, timezone);
       } catch (error: unknown) {
@@ -1966,13 +1978,13 @@ export const expertsRepository = {
             { userId: data.userId, attemptedBase: base, attempts: usernameRetries },
             'Username generation exhausted retries, inserting without username'
           );
-          username = null;
-          continue;
+          return attempt(null, usernameRetries);
         }
-        usernameRetries++;
-        username = pickNextAvailable(base, await this.findUsernamesWithPrefix(base));
+        const nextUsername = pickNextAvailable(base, await this.findUsernamesWithPrefix(base));
+        return attempt(nextUsername, usernameRetries + 1);
       }
-    }
+    };
+    return attempt(initialUsername, 0);
   },
 
   /**
@@ -2731,7 +2743,8 @@ export const expertsRepository = {
             set: { proficiency: sql`excluded.proficiency`, updatedAt: now },
           });
       }
-      for (const rating of plan.ratingUpdates) {
+      // Sequential: the updates run on the transaction's single connection, in plan order.
+      await mapWithConcurrency(plan.ratingUpdates, 1, async (rating) => {
         await tx
           .update(expertCompetency)
           .set({ proficiency: rating.proficiency, updatedAt: now })
@@ -2742,7 +2755,7 @@ export const expertsRepository = {
               eq(expertCompetency.supportTypeId, rating.supportTypeId)
             )
           );
-      }
+      });
       if (plan.certificationIdsToRemove.length > 0) {
         await tx
           .delete(expertCertifications)

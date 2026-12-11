@@ -40,10 +40,10 @@ import { authorizeEngagementConversation } from '@/lib/conversations/authorize-c
  * ⚠ THE EXPERT ARM **IS** `actorHasExpertSideVisibility`, CONSUMED THROUGH THE GATE. The case
  * surface deliberately does NOT call that predicate itself: a direct second call site is a
  * second consumption point that can drift. `access.lens === 'expert'` IS that rule's answer.
- * The set is deliberately WIDER than the act axis (delivering expert ∪ ANY live agency member,
- * INCLUDING role `expert`) — ADR-1046 §7: **do not narrow it.** An agency colleague reads the
- * whole surface; they just cannot ask the client to resolve it (that is the act axis, in
- * `lib/authz/engagement.ts`).
+ * The set is deliberately WIDER than the act axis (with an agency: ANY live member, the
+ * delivering expert included, INCLUDING role `expert`; without one: the delivering expert) —
+ * ADR-1046 §7: **do not narrow it.** An agency colleague reads the whole surface; they just
+ * cannot ask the client to resolve it (that is the act axis, in `lib/authz/engagement.ts`).
  *
  * ⚠ ONE `null` FOR EVERY DENIAL. Missing, soft-deleted, cross-tenant, no-capability,
  * no-expert-profile and no-thread all collapse into it, exactly as the underlying gate

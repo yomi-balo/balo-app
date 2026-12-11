@@ -11,7 +11,7 @@ import {
 } from '@balo/db';
 import { getCurrentUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
-import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens';
+import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import {
   ensureClientProposalPdf,
   freezeAcceptedProposalPdf,
@@ -81,7 +81,7 @@ async function authorizeShare(
   if (!request) {
     return { error: 'not_found' };
   }
-  const ctx = resolveRequestLens(user, request);
+  const ctx = await resolveRequestLens(user, request);
   if (ctx === null) {
     return { error: 'not_found' };
   }

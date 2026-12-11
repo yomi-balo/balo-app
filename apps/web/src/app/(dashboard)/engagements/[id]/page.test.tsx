@@ -38,6 +38,7 @@ const {
   mockLoadProjectSettlement,
   mockHasCapability,
   mockHasDeliveryCapability,
+  mockDeliveringStanding,
   mockFindPublicUsernames,
 } = vi.hoisted(() => ({
   mockFindWithMilestones: vi.fn(),
@@ -61,6 +62,7 @@ const {
   mockLoadProjectSettlement: vi.fn(),
   mockHasCapability: vi.fn(),
   mockHasDeliveryCapability: vi.fn(),
+  mockDeliveringStanding: vi.fn(),
   mockFindPublicUsernames: vi.fn(),
 }));
 
@@ -90,6 +92,7 @@ vi.mock('@/lib/authz', async (importOriginal) => ({
 }));
 vi.mock('@/lib/authz/engagement', () => ({
   hasExpertDeliveryCapability: mockHasDeliveryCapability,
+  deliveringExpertStandingFor: mockDeliveringStanding,
 }));
 vi.mock('next/navigation', () => ({
   notFound: mockNotFound,
@@ -205,6 +208,7 @@ async function renderPage(from?: string, id = ENGAGEMENT_ID) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockDeliveringStanding.mockResolvedValue('holds');
   mockListActionItems.mockResolvedValue([]);
   mockReadRatingCard.mockResolvedValue(null);
   mockListChangeOrders.mockResolvedValue([]);
@@ -259,6 +263,18 @@ describe('EngagementWorkspacePage (RSC) — auth + lens gating', () => {
         companyId: OTHER_COMPANY_ID,
       })
     );
+    expect(mockTrackServerAndFlush).not.toHaveBeenCalled();
+  });
+
+  it('notFound()s a delivering expert whose membership of the delivering agency ended', async () => {
+    mockGetCurrentUser.mockResolvedValue(
+      user({ companyId: OTHER_COMPANY_ID, expertProfileId: EXPERT_PROFILE_ID })
+    );
+    mockFindWithMilestones.mockResolvedValue(engagement());
+    mockDeliveringStanding.mockResolvedValue('membership_ended');
+    mockHasDeliveryCapability.mockResolvedValue(false);
+
+    await expect(renderPage()).rejects.toThrow('NEXT_NOT_FOUND');
     expect(mockTrackServerAndFlush).not.toHaveBeenCalled();
   });
 

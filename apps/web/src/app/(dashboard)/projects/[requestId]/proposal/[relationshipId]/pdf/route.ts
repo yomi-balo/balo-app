@@ -8,7 +8,7 @@ import {
 import { getCurrentUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import { checkSharedRateLimit } from '@/lib/rate-limit/shared-counter';
-import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens';
+import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import {
   getProposalPdfFromR2,
   putProposalPdfToR2,
@@ -67,7 +67,7 @@ async function loadAuthorizedProposal(
   if (!request) {
     return { status: 404 };
   }
-  const ctx = resolveRequestLens(user, request);
+  const ctx = await resolveRequestLens(user, request);
   if (ctx === null) {
     return { status: 404 };
   }

@@ -169,7 +169,7 @@ beforeEach(() => {
     expertProfileId: EXPERT_PROFILE_ID,
   });
   mockFindEngagement.mockResolvedValue(engagement());
-  mockResolveLens.mockReturnValue({
+  mockResolveLens.mockResolvedValue({
     lens: 'expert',
     archetype: 'participant',
     isClientOwner: false,
@@ -210,8 +210,8 @@ describe('createActionItemAction — gate + validation', () => {
     expect(mockCreateManual).not.toHaveBeenCalled();
   });
 
-  it('returns NOT_FOUND for a stranger (lens null) without leaking existence', async () => {
-    mockResolveLens.mockReturnValue(null);
+  it('returns NOT_FOUND for a stranger or a departed delivering expert (lens null) without leaking existence', async () => {
+    mockResolveLens.mockResolvedValue(null);
     mockHasExpertDelivery.mockResolvedValue(false);
     expect(await createActionItemAction(INPUT)).toEqual({
       success: false,
@@ -221,7 +221,7 @@ describe('createActionItemAction — gate + validation', () => {
   });
 
   it('returns NOT_FOUND for a lens-null viewer who does not hold manage_engagement', async () => {
-    mockResolveLens.mockReturnValue(null);
+    mockResolveLens.mockResolvedValue(null);
     mockHasExpertDelivery.mockResolvedValue(false);
     expect(await createActionItemAction(INPUT)).toEqual({
       success: false,
@@ -255,7 +255,7 @@ describe('createActionItemAction — gate + validation', () => {
       lastName: 'Obi',
       platformRole: 'user',
     });
-    mockResolveLens.mockReturnValue(null);
+    mockResolveLens.mockResolvedValue(null);
     mockFindEngagement.mockResolvedValue(
       engagement({
         deliveringAgency: { name: 'CloudPeak' },
@@ -291,7 +291,7 @@ describe('createActionItemAction — gate + validation', () => {
   });
 
   it('blocks a client with no live PARTICIPATE capability (stale membership)', async () => {
-    mockResolveLens.mockReturnValue({ lens: 'client' });
+    mockResolveLens.mockResolvedValue({ lens: 'client' });
     mockHasCapability.mockResolvedValue(false);
     expect(await createActionItemAction(INPUT)).toEqual({
       success: false,
@@ -301,7 +301,7 @@ describe('createActionItemAction — gate + validation', () => {
   });
 
   it('re-checks LIVE capability for the client lens against the engagement company', async () => {
-    mockResolveLens.mockReturnValue({ lens: 'client' });
+    mockResolveLens.mockResolvedValue({ lens: 'client' });
     await createActionItemAction(INPUT);
     expect(mockHasCapability).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'user-1' }),
@@ -326,7 +326,7 @@ describe('createActionItemAction — gate + validation', () => {
       lastName: 'Okafor',
       platformRole: 'admin',
     });
-    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ lens: 'admin' });
     const result = await createActionItemAction(INPUT);
     expect(result).toEqual({ success: true, actionItemId: ACTION_ITEM_ID });
     expect(mockHasCapability).not.toHaveBeenCalled();
@@ -342,7 +342,7 @@ describe('createActionItemAction — gate + validation', () => {
       lastName: 'Okafor',
       platformRole: 'admin',
     });
-    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ lens: 'admin' });
     mockHasExpertDelivery.mockResolvedValue(false);
     mockActorHoldsLive.mockResolvedValueOnce(false);
 
@@ -353,7 +353,7 @@ describe('createActionItemAction — gate + validation', () => {
   });
 
   it('denies a lens-admin caller who does not hold MANAGE_ANY_ENGAGEMENT_ACTION_ITEM — the fail-closed arm', async () => {
-    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ lens: 'admin' });
     mockHasExpertDelivery.mockResolvedValue(false);
     expect(await createActionItemAction(INPUT)).toEqual({
       success: false,
@@ -365,7 +365,7 @@ describe('createActionItemAction — gate + validation', () => {
 
 describe('createActionItemAction — create + analytics + notify', () => {
   it('leaves acting_as off the event when the client side creates', async () => {
-    mockResolveLens.mockReturnValue({ lens: 'client' });
+    mockResolveLens.mockResolvedValue({ lens: 'client' });
     await createActionItemAction({ engagementId: ENGAGEMENT_ID, body: 'Send the migration plan' });
     const [, props] = mockTrack.mock.calls[0]!;
     expect(mockTrack).toHaveBeenCalledWith('action_item_created', expect.any(Object));
@@ -437,7 +437,7 @@ describe('createActionItemAction — create + analytics + notify', () => {
       lastName: 'Okafor',
       platformRole: 'admin',
     });
-    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ lens: 'admin' });
     mockCreateManual.mockResolvedValue(actionItem({ assigneeParty: 'expert' }));
     await createActionItemAction({
       engagementId: ENGAGEMENT_ID,
@@ -455,7 +455,7 @@ describe('createActionItemAction — create + analytics + notify', () => {
   });
 
   it('names the client actor "Person @ Company" when the client lens assigns', async () => {
-    mockResolveLens.mockReturnValue({ lens: 'client' });
+    mockResolveLens.mockResolvedValue({ lens: 'client' });
     mockCreateManual.mockResolvedValue(actionItem({ assigneeParty: 'expert' }));
     await createActionItemAction({
       engagementId: ENGAGEMENT_ID,
@@ -539,7 +539,7 @@ describe('setActionItemStatusAction', () => {
 
   it('completes (done): calls complete, fires COMPLETED with the actor lens + ai flag', async () => {
     mockFindById.mockResolvedValue(actionItem({ source: 'ai_extracted' }));
-    mockResolveLens.mockReturnValue({ lens: 'expert' });
+    mockResolveLens.mockResolvedValue({ lens: 'expert' });
     const result = await setActionItemStatusAction({ ...base, status: 'done' });
     expect(result).toEqual({ success: true, actionItemId: ACTION_ITEM_ID });
     expect(mockComplete).toHaveBeenCalledWith({ actionItemId: ACTION_ITEM_ID, userId: 'user-1' });

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { ProjectRequestWithRelations } from '@balo/db';
 import type { SessionUser } from '@/lib/auth/session';
 import {
-  resolveRequestLens,
+  classifyRequestLens,
   resolveRequestDenialReason,
   requestPhase,
   BEFORE_INVITE_STATUSES,
@@ -81,9 +81,9 @@ function user(overrides: Partial<SessionUser> = {}): SessionUser {
   };
 }
 
-describe('resolveRequestLens', () => {
+describe('classifyRequestLens', () => {
   it('resolves the owner company to the client participant lens', () => {
-    const ctx = resolveRequestLens(user({ companyId: COMPANY_ID }), request());
+    const ctx = classifyRequestLens(user({ companyId: COMPANY_ID }), request());
     expect(ctx).not.toBeNull();
     expect(ctx?.lens).toBe('client');
     expect(ctx?.archetype).toBe('participant');
@@ -93,7 +93,7 @@ describe('resolveRequestLens', () => {
   });
 
   it('resolves an invited expert (live relationship) to the expert lens with relationshipId', () => {
-    const ctx = resolveRequestLens(
+    const ctx = classifyRequestLens(
       user({ companyId: OTHER_COMPANY_ID, expertProfileId: EXPERT_PROFILE_ID }),
       request({ relationships: [relationship()] })
     );
@@ -105,7 +105,7 @@ describe('resolveRequestLens', () => {
   });
 
   it('resolves a platform admin to the observer lens', () => {
-    const ctx = resolveRequestLens(user({ platformRole: 'admin' }), request());
+    const ctx = classifyRequestLens(user({ platformRole: 'admin' }), request());
     expect(ctx?.lens).toBe('admin');
     expect(ctx?.archetype).toBe('observer');
     expect(ctx?.relationshipId).toBeNull();
@@ -113,18 +113,18 @@ describe('resolveRequestLens', () => {
   });
 
   it('resolves a super_admin to the observer lens', () => {
-    const ctx = resolveRequestLens(user({ platformRole: 'super_admin' }), request());
+    const ctx = classifyRequestLens(user({ platformRole: 'super_admin' }), request());
     expect(ctx?.lens).toBe('admin');
   });
 
   it('BAL-540 / D11: canSeeStaffOnly is true only for a platform admin/super_admin, never client or expert', () => {
-    const clientCtx = resolveRequestLens(user({ companyId: COMPANY_ID }), request());
-    const expertCtx = resolveRequestLens(
+    const clientCtx = classifyRequestLens(user({ companyId: COMPANY_ID }), request());
+    const expertCtx = classifyRequestLens(
       user({ companyId: OTHER_COMPANY_ID, expertProfileId: EXPERT_PROFILE_ID }),
       request({ relationships: [relationship()] })
     );
-    const adminCtx = resolveRequestLens(user({ platformRole: 'admin' }), request());
-    const superAdminCtx = resolveRequestLens(user({ platformRole: 'super_admin' }), request());
+    const adminCtx = classifyRequestLens(user({ platformRole: 'admin' }), request());
+    const superAdminCtx = classifyRequestLens(user({ platformRole: 'super_admin' }), request());
     expect(clientCtx?.canSeeStaffOnly).toBe(false);
     expect(expertCtx?.canSeeStaffOnly).toBe(false);
     expect(adminCtx?.canSeeStaffOnly).toBe(true);
@@ -132,13 +132,13 @@ describe('resolveRequestLens', () => {
   });
 
   it('BAL-541 / D13: canSeeBaloPanel is true only for a platform admin/super_admin, never client or expert', () => {
-    const clientCtx = resolveRequestLens(user({ companyId: COMPANY_ID }), request());
-    const expertCtx = resolveRequestLens(
+    const clientCtx = classifyRequestLens(user({ companyId: COMPANY_ID }), request());
+    const expertCtx = classifyRequestLens(
       user({ companyId: OTHER_COMPANY_ID, expertProfileId: EXPERT_PROFILE_ID }),
       request({ relationships: [relationship()] })
     );
-    const adminCtx = resolveRequestLens(user({ platformRole: 'admin' }), request());
-    const superAdminCtx = resolveRequestLens(user({ platformRole: 'super_admin' }), request());
+    const adminCtx = classifyRequestLens(user({ platformRole: 'admin' }), request());
+    const superAdminCtx = classifyRequestLens(user({ platformRole: 'super_admin' }), request());
     expect(clientCtx?.canSeeBaloPanel).toBe(false);
     expect(expertCtx?.canSeeBaloPanel).toBe(false);
     expect(adminCtx?.canSeeBaloPanel).toBe(true);
@@ -146,7 +146,7 @@ describe('resolveRequestLens', () => {
   });
 
   it('gives admin precedence over ownership (admin who also owns → observer)', () => {
-    const ctx = resolveRequestLens(
+    const ctx = classifyRequestLens(
       user({ platformRole: 'admin', companyId: COMPANY_ID }),
       request()
     );
@@ -157,12 +157,12 @@ describe('resolveRequestLens', () => {
   });
 
   it('returns null for a stranger (no company, no invite, not admin)', () => {
-    const ctx = resolveRequestLens(user(), request());
+    const ctx = classifyRequestLens(user(), request());
     expect(ctx).toBeNull();
   });
 
   it('does not treat an expert with no matching relationship as invited', () => {
-    const ctx = resolveRequestLens(
+    const ctx = classifyRequestLens(
       user({ expertProfileId: 'some-other-expert' }),
       request({ relationships: [relationship()] })
     );
@@ -170,7 +170,7 @@ describe('resolveRequestLens', () => {
   });
 
   it('does not treat an expert as invited when they have no expertProfileId', () => {
-    const ctx = resolveRequestLens(
+    const ctx = classifyRequestLens(
       user({ expertProfileId: undefined }),
       request({ relationships: [relationship()] })
     );
@@ -180,7 +180,7 @@ describe('resolveRequestLens', () => {
   it('only considers live relationships (soft-deleted excluded by the repo query)', () => {
     // The repo filters deletedAt IS NULL, so a removed expert is simply absent
     // from `relationships` — modelled here as an empty list.
-    const ctx = resolveRequestLens(
+    const ctx = classifyRequestLens(
       user({ expertProfileId: EXPERT_PROFILE_ID }),
       request({ relationships: [] })
     );
@@ -190,7 +190,7 @@ describe('resolveRequestLens', () => {
   it('gates a declined expert fully — a declined relationship grants no access', () => {
     // `declined` stays live (deletedAt IS NULL, declinedAt stamped) but the
     // dropped expert is no longer a participant → notFound() at the page.
-    const ctx = resolveRequestLens(
+    const ctx = classifyRequestLens(
       user({ companyId: OTHER_COMPANY_ID, expertProfileId: EXPERT_PROFILE_ID }),
       request({
         status: 'proposal_submitted',
@@ -201,7 +201,7 @@ describe('resolveRequestLens', () => {
   });
 
   it('still resolves an expert with an active (non-declined) relationship at a late status', () => {
-    const ctx = resolveRequestLens(
+    const ctx = classifyRequestLens(
       user({ companyId: OTHER_COMPANY_ID, expertProfileId: EXPERT_PROFILE_ID }),
       request({
         status: 'proposal_submitted',
@@ -215,13 +215,13 @@ describe('resolveRequestLens', () => {
 
   it('at acceptance: the accepted expert keeps access, a losing finalist (declined) is gated', () => {
     // When the client accepts one expert, losing finalists move to `declined`.
-    const acceptedCtx = resolveRequestLens(
+    const acceptedCtx = classifyRequestLens(
       user({ companyId: OTHER_COMPANY_ID, expertProfileId: EXPERT_PROFILE_ID }),
       request({ status: 'accepted', relationships: [relationship({ status: 'accepted' })] })
     );
     expect(acceptedCtx?.lens).toBe('expert');
 
-    const declinedCtx = resolveRequestLens(
+    const declinedCtx = classifyRequestLens(
       user({ companyId: OTHER_COMPANY_ID, expertProfileId: EXPERT_PROFILE_ID }),
       request({ status: 'accepted', relationships: [relationship({ status: 'declined' })] })
     );
@@ -230,7 +230,7 @@ describe('resolveRequestLens', () => {
 
   it('is activeMode-agnostic: an invited expert in client mode still resolves to the expert lens', () => {
     // Authorization derives from the live relationship, not the viewer's UI mode.
-    const ctx = resolveRequestLens(
+    const ctx = classifyRequestLens(
       user({
         companyId: OTHER_COMPANY_ID,
         expertProfileId: EXPERT_PROFILE_ID,
@@ -247,7 +247,7 @@ describe('resolveRequestLens', () => {
   it('gives owner precedence: a user who both owns the company AND is an invited expert resolves to client', () => {
     // Owner company match (step 2) is checked before the expert relationship
     // (step 3), regardless of activeMode — the owning company always wins.
-    const ctx = resolveRequestLens(
+    const ctx = classifyRequestLens(
       user({
         companyId: COMPANY_ID,
         expertProfileId: EXPERT_PROFILE_ID,
@@ -263,12 +263,12 @@ describe('resolveRequestLens', () => {
   });
 
   it('gates contact visibility per lens (client hidden, expert + admin shown)', () => {
-    const clientCtx = resolveRequestLens(user({ companyId: COMPANY_ID }), request());
-    const expertCtx = resolveRequestLens(
+    const clientCtx = classifyRequestLens(user({ companyId: COMPANY_ID }), request());
+    const expertCtx = classifyRequestLens(
       user({ companyId: OTHER_COMPANY_ID, expertProfileId: EXPERT_PROFILE_ID }),
       request({ relationships: [relationship()] })
     );
-    const adminCtx = resolveRequestLens(user({ platformRole: 'admin' }), request());
+    const adminCtx = classifyRequestLens(user({ platformRole: 'admin' }), request());
     expect(clientCtx?.canSeeContact).toBe(false);
     expect(expertCtx?.canSeeContact).toBe(true);
     expect(adminCtx?.canSeeContact).toBe(true);
@@ -314,7 +314,7 @@ describe('resolveRequestDenialReason', () => {
 
   it('returns null for an owner who is ALSO a declined expert (owner-precedence wins)', () => {
     // The companyId match short-circuits before the expert-relationship filter,
-    // mirroring resolveRequestLens's owner precedence — so the owner resolves to
+    // mirroring classifyRequestLens's owner precedence — so the owner resolves to
     // the client lens, never the declined wall. Locks that ordering against a
     // future reorder that would wrongly emit a declined_relationship event.
     expect(
@@ -401,8 +401,8 @@ describe('BAL-494 / ADR-1053 — expand/contract pin (site 1)', () => {
     });
     const withoutWorkspace = user({ companyId: COMPANY_ID });
 
-    expect(resolveRequestLens(withWorkspace, request())).toEqual(
-      resolveRequestLens(withoutWorkspace, request())
+    expect(classifyRequestLens(withWorkspace, request())).toEqual(
+      classifyRequestLens(withoutWorkspace, request())
     );
   });
 });

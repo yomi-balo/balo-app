@@ -36,6 +36,7 @@ import { UNTITLED_ENGAGEMENT_LABEL, type RatingNudgeCandidate } from './reviews'
 import type { PricingMethod, ProposalCadence } from './proposal-types';
 import { isAllowedTransition, InvalidStatusTransitionError } from './project-requests';
 import { acquireRequestLock } from './_shared/request-lock';
+import { deliveringExpertStandsInPinnedAgency } from './_shared/delivering-expert-standing';
 // BAL-431 (Ruling 2) — award closure fires from THIS hook, in THIS transaction, alongside the
 // §5 lineage it is paired with. One hook, both effects.
 import { markNotSelectedByAward } from './request-expert-relationships';
@@ -783,7 +784,11 @@ function queryPortfolioProjectEngagements(
   if ('companyId' in scope) {
     scopeCondition = eq(engagements.companyId, scope.companyId);
   } else if ('expertProfileId' in scope) {
-    scopeCondition = eq(engagements.expertProfileId, scope.expertProfileId);
+    // A delivering expert who has left the pinned agency no longer lists the project.
+    scopeCondition = and(
+      eq(engagements.expertProfileId, scope.expertProfileId),
+      deliveringExpertStandsInPinnedAgency(engagements)
+    );
   } else if ('agencyId' in scope) {
     // The agency lens reads the engagement's pin, so a project stays with the agency it was
     // delivered under after the expert moves to another agency.

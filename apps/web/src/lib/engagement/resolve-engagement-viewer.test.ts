@@ -5,13 +5,16 @@ import { capabilityOverTokenMap } from '@/test/engagement-capability-fake';
 
 vi.mock('server-only', () => ({}));
 
-const { hasExpertDeliveryCapability, administersDeliveringAgency } = vi.hoisted(() => ({
-  hasExpertDeliveryCapability: vi.fn(),
-  administersDeliveringAgency: vi.fn(),
-}));
+const { hasExpertDeliveryCapability, administersDeliveringAgency, deliveringExpertStandingFor } =
+  vi.hoisted(() => ({
+    hasExpertDeliveryCapability: vi.fn(),
+    administersDeliveringAgency: vi.fn(),
+    deliveringExpertStandingFor: vi.fn(),
+  }));
 vi.mock('@/lib/authz/engagement', () => ({
   hasExpertDeliveryCapability,
   administersDeliveringAgency,
+  deliveringExpertStandingFor,
 }));
 
 import {
@@ -58,6 +61,8 @@ beforeEach(() => {
   hasExpertDeliveryCapability.mockReset();
   administersDeliveringAgency.mockReset();
   administersDeliveringAgency.mockResolvedValue(false);
+  deliveringExpertStandingFor.mockReset();
+  deliveringExpertStandingFor.mockResolvedValue('holds');
 });
 
 describe('resolveExpertSideActor', () => {
@@ -143,6 +148,19 @@ describe('resolveEngagementViewer', () => {
     hasExpertDeliveryCapability.mockResolvedValue(false);
 
     expect(await resolveEngagementViewer(makeUser(), engagement)).toBeNull();
+  });
+
+  it('returns null for a delivering expert whose membership ended: no lens, and no capability', async () => {
+    deliveringExpertStandingFor.mockResolvedValue('membership_ended');
+    hasExpertDeliveryCapability.mockResolvedValue(false);
+
+    const ctx = await resolveEngagementViewer(
+      makeUser({ expertProfileId: EXPERT_PROFILE }),
+      engagement
+    );
+
+    expect(ctx).toBeNull();
+    expect(deliveringExpertStandingFor).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -238,6 +256,15 @@ describe('resolveWorkspaceAccess', () => {
       actingAs: 'delivering_expert',
     });
     expect(hasExpertDeliveryCapability).not.toHaveBeenCalled();
+  });
+
+  it('returns null for a delivering expert whose membership ended', async () => {
+    deliveringExpertStandingFor.mockResolvedValue('membership_ended');
+    hasExpertDeliveryCapability.mockResolvedValue(false);
+
+    expect(
+      await resolveWorkspaceAccess(makeUser({ expertProfileId: EXPERT_PROFILE }), tmActive)
+    ).toBeNull();
   });
 
   it('reports no acting capacity for an observer', async () => {

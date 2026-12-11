@@ -21,10 +21,10 @@ import type { CaseActionResult } from './_types/case-action-types';
  *
  * ⚠ AGENCY ROLE `expert` DOES **NOT** HOLD IT, AND THAT IS CORRECT RATHER THAN AN OVERSIGHT.
  * It is deliberately NARROWER than the VISIBILITY rule that let that colleague read this page
- * in the first place (`actorHasExpertSideVisibility` — delivering expert ∪ ANY live agency
- * member, including role `expert`). ADR-1046 §7 records the two widths as deliberate and
- * permanent: an agency colleague reads the whole case surface and simply cannot ask the client
- * to close it. DO NOT "align" the two rules in either direction.
+ * in the first place (`actorHasExpertSideVisibility` — with an agency, ANY live member, the
+ * delivering expert included, including role `expert`). ADR-1046 §7 records the two widths as
+ * deliberate and permanent: an agency colleague reads the whole case surface and simply cannot
+ * ask the client to close it. DO NOT "align" the two rules in either direction.
  *
  * ── THE TWO GATES, IN ORDER ───────────────────────────────────────────────────────────────
  *   1. `authorizeCaseMutation` — onboarded session, strict Zod, the FULL tenancy gate re-run,

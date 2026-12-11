@@ -11,6 +11,7 @@ import {
   ENGAGEMENT_CAPABILITIES,
   ENGAGEMENT_ROLE_CAPABILITIES,
   HOST_ROLES,
+  hostContextDeliveringExpertStanding,
   hostContextGrants,
   hostRoleHasCapability,
   relationshipDeniesHosting,
@@ -95,6 +96,10 @@ describe('resolveHostRole', () => {
     expect(resolveHostRole(agencyContext('expert', EXPERT_USER), { id: EXPERT_USER })).toBe(
       HOST_ROLES.DELIVERING_EXPERT
     );
+  });
+
+  it('resolves NULL for the delivering expert whose agency membership ended (BAL-687)', () => {
+    expect(resolveHostRole(agencyContext(null, EXPERT_USER), { id: EXPERT_USER })).toBeNull();
   });
 
   it('resolves AGENCY_ADMIN for an agency owner (AC #3)', () => {
@@ -218,6 +223,77 @@ describe('resolveHostRole — cross-actor reuse is denied (BAL-413 security fix)
 });
 
 // ── hostRoleHasCapability ────────────────────────────────────────────────────
+
+describe('hostContextDeliveringExpertStanding (BAL-687)', () => {
+  it('is `holds` for the delivering expert, independent or a live member', () => {
+    expect(
+      hostContextDeliveringExpertStanding(independentContext(EXPERT_USER), { id: EXPERT_USER })
+    ).toBe('holds');
+    expect(
+      hostContextDeliveringExpertStanding(agencyContext('expert', EXPERT_USER), { id: EXPERT_USER })
+    ).toBe('holds');
+  });
+
+  it('is `membership_ended` for the delivering expert with no live role in the pin', () => {
+    expect(
+      hostContextDeliveringExpertStanding(agencyContext(null, EXPERT_USER), { id: EXPERT_USER })
+    ).toBe('membership_ended');
+  });
+
+  it('is `not_delivering_expert` for everyone else, a null context, and a context resolved for another actor', () => {
+    expect(
+      hostContextDeliveringExpertStanding(agencyContext('owner', OTHER_USER), { id: OTHER_USER })
+    ).toBe('not_delivering_expert');
+    expect(hostContextDeliveringExpertStanding(null, { id: EXPERT_USER })).toBe(
+      'not_delivering_expert'
+    );
+    expect(
+      hostContextDeliveringExpertStanding(agencyContext(null, EXPERT_USER), { id: OTHER_USER })
+    ).toBe('not_delivering_expert');
+  });
+});
+
+describe('after the delivering expert departs (BAL-687, ADR-1046 §2)', () => {
+  it('refuses EVERY token to the departed delivering expert', () => {
+    for (const token of ALL_TOKENS) {
+      expect(hostContextGrants(agencyContext(null, EXPERT_USER), { id: EXPERT_USER }, token)).toBe(
+        false
+      );
+    }
+  });
+
+  it('keeps host_meetings and manage_engagement with agency owner/admin, and nobody holds log_time', () => {
+    for (const role of ['owner', 'admin']) {
+      for (const token of SHARED_TOKENS) {
+        expect(hostContextGrants(agencyContext(role, OTHER_USER), { id: OTHER_USER }, token)).toBe(
+          true
+        );
+      }
+      expect(
+        hostContextGrants(
+          agencyContext(role, OTHER_USER),
+          { id: OTHER_USER },
+          ENGAGEMENT_CAPABILITIES.LOG_TIME
+        )
+      ).toBe(false);
+    }
+    expect(
+      hostContextGrants(
+        agencyContext(null, EXPERT_USER),
+        { id: EXPERT_USER },
+        ENGAGEMENT_CAPABILITIES.LOG_TIME
+      )
+    ).toBe(false);
+  });
+
+  it('is unchanged for an independent delivering expert (no pin, no membership read)', () => {
+    for (const token of ALL_TOKENS) {
+      expect(hostContextGrants(independentContext(EXPERT_USER), { id: EXPERT_USER }, token)).toBe(
+        true
+      );
+    }
+  });
+});
 
 describe('hostRoleHasCapability', () => {
   it('grants host_meetings to the delivering expert (AC #3)', () => {

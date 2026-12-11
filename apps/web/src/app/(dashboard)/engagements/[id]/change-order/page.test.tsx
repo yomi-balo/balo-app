@@ -13,6 +13,7 @@ const {
   mockSums,
   mockGetCurrentUser,
   mockHasDeliveryCapability,
+  mockDeliveringStanding,
   mockNotFound,
   mockRedirect,
   mockLogWarn,
@@ -22,6 +23,7 @@ const {
   mockSums: vi.fn(),
   mockGetCurrentUser: vi.fn(),
   mockHasDeliveryCapability: vi.fn(),
+  mockDeliveringStanding: vi.fn(),
   mockNotFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
@@ -39,6 +41,7 @@ vi.mock('@balo/db', () => ({
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 vi.mock('@/lib/authz/engagement', () => ({
   hasExpertDeliveryCapability: mockHasDeliveryCapability,
+  deliveringExpertStandingFor: mockDeliveringStanding,
 }));
 vi.mock('@/lib/logging', () => ({ log: { warn: mockLogWarn, error: vi.fn() } }));
 vi.mock('next/navigation', () => ({
@@ -153,6 +156,7 @@ function composerProps(): Record<string, unknown> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockDeliveringStanding.mockResolvedValue('holds');
   mockSums.mockResolvedValue({ totalMinutes: 0, periodMinutes: null, byMilestone: {} });
   mockGetCurrentUser.mockResolvedValue(expertUser());
   mockFindWithMilestones.mockResolvedValue(engagement());
@@ -175,6 +179,13 @@ describe('change-order composer page · access', () => {
     mockGetCurrentUser.mockResolvedValue(
       expertUser({ companyId: 'company-other', expertProfileId: undefined })
     );
+    mockHasDeliveryCapability.mockResolvedValue(false);
+    await expect(renderPage()).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(mockListChangeOrders).not.toHaveBeenCalled();
+  });
+
+  it('404s a delivering expert whose membership of the delivering agency ended', async () => {
+    mockDeliveringStanding.mockResolvedValue('membership_ended');
     mockHasDeliveryCapability.mockResolvedValue(false);
     await expect(renderPage()).rejects.toThrow('NEXT_NOT_FOUND');
     expect(mockListChangeOrders).not.toHaveBeenCalled();

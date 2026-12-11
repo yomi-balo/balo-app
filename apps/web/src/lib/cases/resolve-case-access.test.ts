@@ -6,13 +6,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * ⚠⚠ THE MOCK BOUNDARY IS `@balo/db`, NOT `authorize-conversation-context`, AND THAT IS THE
  * WHOLE VALUE OF THIS FILE. `resolveCaseAccess` is a thin adapter; mocking the gate beneath it
  * would leave nothing but a rename under test. Mocking only the four repositories means the
- * REAL resolution chain runs — `actorHasExpertSideVisibility`, `roleHasCapability` and the
+ * REAL resolution chain runs — `expertSideVisibilityVerdict`, `roleHasCapability` and the
  * membership-before-state ordering all included — so the width assertions below are assertions
  * about the SHIPPED RULE rather than about a fixture someone wrote.
  *
  * ⚠⚠ THE EXPERT-SIDE WIDTH IS PINNED ON PURPOSE, INCLUDING AGENCY ROLE `expert`.
  * CLAUDE.md and ADR-1046 §7 (resolved 2026-08-03) record it as DELIBERATE AND PERMANENT:
- * "visibility (delivering expert ∪ any live agency member) and act rights (delivering expert ∪
+ * "visibility (with an agency: any live member, the delivering expert included; without one: the delivering expert) and act rights (delivering expert ∪
  * agency owner/admin) are different rules by design. Do not narrow it." The narrower ACT axis
  * is pinned in `lib/authz/engagement.test.ts`, which refuses role `expert`. The two files
  * disagreeing is CORRECT; a change that made them agree is the regression.
@@ -103,12 +103,19 @@ describe('resolveCaseAccess — the CLIENT arm (membership axis, company scope)'
 });
 
 describe('resolveCaseAccess — the EXPERT arm is the shipped VISIBILITY rule, deliberately WIDE', () => {
-  it('admits the DELIVERING expert, with no agency lookup at all', async () => {
+  it('admits the DELIVERING expert of a pinned agency, with exactly one agency lookup', async () => {
+    membership('agency', AGENCY_ID, EXPERT_USER_ID, 'expert');
     const access = await resolveCaseAccess(ENGAGEMENT_ID, EXPERT_USER_ID);
     expect(access?.lens).toBe('expert');
-    // Arm 1 short-circuits on `profile.userId === userId`. Only the company lookup ran.
-    expect(mockGetMemberRole).toHaveBeenCalledTimes(1);
+    // The company arm, then the delivering expert's own membership of the pinned agency.
+    expect(mockGetMemberRole).toHaveBeenCalledTimes(2);
     expect(mockGetMemberRole).toHaveBeenCalledWith('company', COMPANY_ID, EXPERT_USER_ID);
+    expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
+  });
+
+  it('refuses the DELIVERING expert once their membership of the pinned agency ended', async () => {
+    expect(await resolveCaseAccess(ENGAGEMENT_ID, EXPERT_USER_ID)).toBeNull();
+    expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
   });
 
   it('admits an INDEPENDENT delivering expert (agencyId null) with no agency lookup', async () => {
@@ -148,7 +155,7 @@ describe('resolveCaseAccess — the EXPERT arm is the shipped VISIBILITY rule, d
   });
 
   it('admits an UNKNOWN agency role too — the question is "inside the agency", not "which token"', async () => {
-    // `actorHasExpertSideVisibility` tests `agencyRole !== undefined`, deliberately NOT
+    // `expertSideVisibilityVerdict` tests `agencyRole !== undefined`, deliberately NOT
     // `roleHasCapability`. A future agency role must not silently lose read access.
     membership('agency', AGENCY_ID, COLLEAGUE_ID, 'finance');
     expect((await resolveCaseAccess(ENGAGEMENT_ID, COLLEAGUE_ID))?.lens).toBe('expert');
@@ -257,7 +264,7 @@ describe('resolveCaseAccess — the lens is resolved server-side, never from a t
     membership('company', COMPANY_ID, EXPERT_USER_ID, 'member');
     expect((await resolveCaseAccess(ENGAGEMENT_ID, EXPERT_USER_ID))?.lens).toBe('client');
 
-    mockGetMemberRole.mockResolvedValue(undefined);
+    membership('agency', AGENCY_ID, EXPERT_USER_ID, 'expert');
     expect((await resolveCaseAccess(ENGAGEMENT_ID, EXPERT_USER_ID))?.lens).toBe('expert');
   });
 });

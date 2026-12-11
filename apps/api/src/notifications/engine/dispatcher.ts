@@ -3,7 +3,12 @@ import type { EmailAttachmentSpec } from '@balo/shared/notifications';
 import { buildJobId, getQueue } from '../../lib/queue.js';
 import { calendarInviteRecipientId, readCalendarInviteSpec } from '../calendar-invite-spec.js';
 import type { DeliveryPayload } from '../channels/types.js';
-import type { NotificationChannel, NotificationRule, RuleContext } from './rules.js';
+import {
+  notificationRules,
+  type NotificationChannel,
+  type NotificationRule,
+  type RuleContext,
+} from './rules.js';
 
 const log = createLogger('notification-dispatcher');
 
@@ -159,10 +164,70 @@ async function dispatchExternalEmail(rule: NotificationRule, context: RuleContex
   await enqueueDelivery(rule, context, correlationId, email);
 }
 
+/**
+ * BAL-687 — where a rule addressed to the delivering expert goes once that expert no longer holds
+ * a live membership of the engagement's pinned agency (`data.deliveringExpertDeparted`, set by the
+ * resolver from the shared standing rule). The notice goes to the pinned agency's owners and
+ * admins instead, with the same rule, template and channel. Copy is unchanged.
+ *
+ * `null` means the reroute does not apply and the rule runs as written: not an `expert` rule, or
+ * the expert is not departed (still a member, no pin, or no engagement on the event).
+ * `[]` means the event already sends the same channel to the agency admins through its own
+ * `delivering_agency_admins` rule, so rerouting would double-notify them; nothing is enqueued.
+ */
+export function departedExpertRerouteTargets(
+  rule: NotificationRule,
+  context: RuleContext
+): string[] | null {
+  if (rule.recipient !== 'expert' || context.data.deliveringExpertDeparted !== true) {
+    return null;
+  }
+  const coveredByAgencyRule = (notificationRules[context.event] ?? []).some(
+    (candidate) =>
+      candidate.recipient === 'delivering_agency_admins' &&
+      candidate.channel === rule.channel &&
+      (candidate.condition?.(context) ?? true)
+  );
+  if (coveredByAgencyRule) {
+    return [];
+  }
+  return resolveRecipientIds('delivering_agency_admins', context);
+}
+
+/**
+ * BAL-687 — enqueue a departed delivering expert's rule to the pinned agency's owners/admins.
+ * Returns `true` when the rule was handled here (rerouted, or deliberately dropped because the
+ * agency already gets the same channel), `false` when the normal path should run.
+ */
+async function dispatchDepartedExpertReroute(
+  rule: NotificationRule,
+  context: RuleContext
+): Promise<boolean> {
+  const targets = departedExpertRerouteTargets(rule, context);
+  if (targets === null) {
+    return false;
+  }
+  if (targets.length === 0) {
+    log.debug(
+      { template: rule.template, event: context.event, channel: rule.channel },
+      'Departed expert notice not rerouted: covered by the agency rule, or no agency admins to notify'
+    );
+    return true;
+  }
+  await Promise.all(targets.map((recipientId) => enqueueDelivery(rule, context, recipientId)));
+  return true;
+}
+
 export async function dispatch(rule: NotificationRule, context: RuleContext): Promise<void> {
   // 1. Evaluate condition
   if (rule.condition && !rule.condition(context)) {
     log.debug({ template: rule.template }, 'Rule condition not met, skipping');
+    return;
+  }
+
+  // 1a. A departed delivering expert's notice goes to the pinned agency's owners/admins
+  //     (BAL-687), deduped against the event's own agency rule. Runs before the fan-out branch.
+  if (await dispatchDepartedExpertReroute(rule, context)) {
     return;
   }
 
@@ -270,7 +335,7 @@ function resolveRecipientIds(
       break;
     case 'delivering_agency_admins':
       // BAL-631: owners/admins of the delivering expert's agency, hydrated by the resolver
-      // (`hydrateDeliveringAgencyAdmins`) with the delivering expert and the actor excluded.
+      // (`hydrateDeliveringAgency`) with the delivering expert and the actor excluded.
       source = context.data.deliveringAgencyAdminUserIds;
       break;
     case 'agency_billing_admins':

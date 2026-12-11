@@ -11,6 +11,7 @@ const {
   mockListEntries,
   mockSums,
   mockHasDeliveryCapability,
+  mockDeliveringStanding,
   mockAdministers,
   mockHasPlatformCapability,
   mockListChangeOrders,
@@ -20,6 +21,7 @@ const {
   mockListEntries: vi.fn(),
   mockSums: vi.fn(),
   mockHasDeliveryCapability: vi.fn(),
+  mockDeliveringStanding: vi.fn(),
   mockAdministers: vi.fn(),
   mockHasPlatformCapability: vi.fn(),
   mockListChangeOrders: vi.fn(),
@@ -51,6 +53,7 @@ vi.mock('@/lib/authz', async (importOriginal) => ({
 }));
 vi.mock('@/lib/authz/engagement', () => ({
   hasExpertDeliveryCapability: mockHasDeliveryCapability,
+  deliveringExpertStandingFor: mockDeliveringStanding,
   administersDeliveringAgency: mockAdministers,
 }));
 vi.mock('@/lib/authz/platform', async (importOriginal) => ({
@@ -144,6 +147,7 @@ async function renderPage(): Promise<Record<string, unknown>> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockDeliveringStanding.mockResolvedValue('holds');
   mockGetCurrentUser.mockResolvedValue(expert);
   mockListEntries.mockResolvedValue([]);
   mockSums.mockResolvedValue({ totalMinutes: 0, periodMinutes: 0, byMilestone: {} });

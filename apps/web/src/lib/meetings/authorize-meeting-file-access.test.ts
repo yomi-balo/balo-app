@@ -40,6 +40,7 @@ vi.mock('@balo/db', () => ({
 
 import { authorizeMeetingFileAccess } from './authorize-meeting-file-access';
 import { log } from '@/lib/logging';
+import { DELIVERING_EXPERT_REFUSED_LOG } from '@balo/shared/authz';
 
 const MEETING_ID = 'a0000000-0000-4000-8000-000000000001';
 const COMPANY_ID = 'b0000000-0000-4000-8000-000000000002';
@@ -104,6 +105,13 @@ function profile(overrides: Record<string, unknown> = {}): Record<string, unknow
     agencyId: AGENCY_ID,
     ...overrides,
   };
+}
+
+/** The actor holds a live membership of EVERY agency, with the given role. */
+function seedLiveAgencyMembership(role = 'expert'): void {
+  mockGetMemberRole.mockImplementation((scope: unknown) =>
+    Promise.resolve(scope === 'agency' ? role : undefined)
+  );
 }
 
 /** The `reason` field of the most recent denial `log.warn`. */
@@ -235,14 +243,75 @@ describe('authorizeMeetingFileAccess', () => {
       );
     });
 
-    it('resolves the DELIVERING expert of an agency profile without an agency lookup', async () => {
+    it('resolves the DELIVERING expert of an agency profile with EXACTLY ONE agency lookup', async () => {
       mockFindProfileById.mockResolvedValue(profile());
+      seedLiveAgencyMembership();
       const result = await authorizeMeetingFileAccess({
         meetingId: MEETING_ID,
         actor: member(EXPERT_USER_ID),
       });
       expect(result).toMatchObject({ ok: true, viewer: 'member', side: 'expert' });
-      expect(mockGetMemberRole).toHaveBeenCalledTimes(1);
+      // The company arm, then the delivering expert's own membership of the agency.
+      expect(mockGetMemberRole).toHaveBeenCalledTimes(2);
+      expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
+      expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    describe('a delivering expert whose membership of the delivering agency ended', () => {
+      it('is refused on an engagement-grain meeting, and warns once with the engagement id', async () => {
+        mockResolveOwner.mockResolvedValue({
+          companyId: COMPANY_ID,
+          expertProfileId: EXPERT_PROFILE_ID,
+          deliveringAgency: { from: 'engagement', deliveringAgencyId: AGENCY_ID },
+        });
+        mockFindProfileById.mockResolvedValue(profile());
+
+        const result = await authorizeMeetingFileAccess({
+          meetingId: MEETING_ID,
+          actor: member(EXPERT_USER_ID),
+        });
+
+        expect(result).toEqual(NOT_FOUND);
+        expect(lastDenialReason()).toBe('cross_tenant');
+        expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
+        const refusals = vi
+          .mocked(log.warn)
+          .mock.calls.filter(([message]) => message === DELIVERING_EXPERT_REFUSED_LOG);
+        expect(refusals).toEqual([
+          [
+            DELIVERING_EXPERT_REFUSED_LOG,
+            { userId: EXPERT_USER_ID, engagementId: ENGAGEMENT_ID, surface: 'meeting_file' },
+          ],
+        ]);
+      });
+
+      it('warns with a null engagement id on a request-grain meeting', async () => {
+        mockListContexts.mockResolvedValue([
+          { contextType: 'request_interaction', contextId: RELATIONSHIP_ID },
+        ]);
+        mockFindProfileById.mockResolvedValue(profile());
+
+        const result = await authorizeMeetingFileAccess({
+          meetingId: MEETING_ID,
+          actor: member(EXPERT_USER_ID),
+        });
+
+        expect(result).toEqual(NOT_FOUND);
+        expect(log.warn).toHaveBeenCalledWith(DELIVERING_EXPERT_REFUSED_LOG, {
+          userId: EXPERT_USER_ID,
+          engagementId: null,
+          surface: 'meeting_file',
+        });
+      });
+
+      it('does not warn for a stranger, who was never the delivering expert', async () => {
+        mockFindProfileById.mockResolvedValue(profile());
+        await authorizeMeetingFileAccess({
+          meetingId: MEETING_ID,
+          actor: member(STRANGER_USER_ID),
+        });
+        expect(log.warn).not.toHaveBeenCalledWith(DELIVERING_EXPERT_REFUSED_LOG, expect.anything());
+      });
     });
 
     /**
@@ -368,6 +437,7 @@ describe('authorizeMeetingFileAccess', () => {
       const contextId = contextType === 'project_discovery' ? REQUEST_ID : RELATIONSHIP_ID;
       mockListContexts.mockResolvedValue([{ contextType, contextId }]);
       mockFindProfileById.mockResolvedValue(profile());
+      seedLiveAgencyMembership();
     }
 
     describe.each([
@@ -531,6 +601,7 @@ describe('authorizeMeetingFileAccess', () => {
           { contextType: engagementContextType, contextId: ENGAGEMENT_ID },
         ]);
         mockFindProfileById.mockResolvedValue(profile());
+        seedLiveAgencyMembership();
 
         const result = await authorizeMeetingFileAccess({
           meetingId: MEETING_ID,
@@ -1056,20 +1127,20 @@ describe('axis discipline', () => {
 
   /**
    * ⚠ ONE DEFINITION OF EXPERT-SIDE VISIBILITY, PINNED THE SAME WAY (BAL-419 / ADR-1046 §7).
-   * `actorIsOnExpertSide` must CONSUME `actorHasExpertSideVisibility` from `@balo/shared/authz`
+   * `actorIsOnExpertSide` must CONSUME `expertSideVisibilityVerdict` from `@balo/shared/authz`
    * — the single definition — rather than re-deriving `agencyRole !== undefined` locally, which
    * could silently diverge from the answer `authorizeSessionExpertVisibility` and
    * `authorizeEngagementConversation` give about the SAME agency colleague. A drift alarm, not
    * the guarantee: the guarantee is the visibility-vs-act table in
    * `packages/shared/src/authz/expert-side-visibility.test.ts`.
    *
-   * ⚠ THE CALL, NOT MERELY THE SYMBOL. `toContain('actorHasExpertSideVisibility')` alone stays
+   * ⚠ THE CALL, NOT MERELY THE SYMBOL. `toContain('expertSideVisibilityVerdict')` alone stays
    * green if the CALL is deleted and the IMPORT left behind. Matching on the open paren, and
    * counting it, means one call site exactly: zero would be a re-inlined local rule, two an
    * ungoverned second consumer.
    */
   it('delegates the agency arm to the shared predicate — exactly one CALL site', () => {
-    expect([...code.matchAll(/actorHasExpertSideVisibility\(/g)]).toHaveLength(1);
+    expect([...code.matchAll(/expertSideVisibilityVerdict\(/g)]).toHaveLength(1);
     // The `agencyRole !== undefined` line lives in `@balo/shared/authz` and ONLY there.
     expect(code).not.toContain('agencyRole');
   });

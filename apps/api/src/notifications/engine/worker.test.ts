@@ -192,6 +192,98 @@ describe('processNotificationEvent', () => {
       );
     });
 
+    describe('a delivering expert who has left the pinned agency (BAL-687)', () => {
+      const departedPayload = {
+        ...clientPayload,
+        contextType: 'engagement',
+        recipientRole: 'expert',
+        recipientId: undefined,
+        expertProfileId: 'exp-1',
+        engagementId: 'eng-1',
+      };
+
+      it.each(['conversation.message_posted', 'conversation.file_shared'])(
+        'does not schedule the unread digest for %s, and still dispatches',
+        async (event) => {
+          mockResolveContext.mockResolvedValue({
+            event,
+            payload: departedPayload,
+            data: { expert: { user: { id: 'user-expert' } }, deliveringExpertDeparted: true },
+          });
+
+          await processNotificationEvent(conversationJob(event, departedPayload));
+
+          expect(mockDispatch).toHaveBeenCalled();
+          expect(mockScheduleDigest).not.toHaveBeenCalled();
+        }
+      );
+
+      it('does not schedule the digest on a kicked-off relationship thread (engagementId present)', async () => {
+        const relationshipPayload = { ...departedPayload, contextType: 'relationship' };
+        mockResolveContext.mockResolvedValue({
+          event: 'conversation.message_posted',
+          payload: relationshipPayload,
+          data: { expert: { user: { id: 'user-expert' } }, deliveringExpertDeparted: true },
+        });
+
+        await processNotificationEvent(
+          conversationJob('conversation.message_posted', relationshipPayload)
+        );
+
+        expect(mockScheduleDigest).not.toHaveBeenCalled();
+      });
+
+      it('still schedules the digest on a relationship thread before kickoff (no engagementId)', async () => {
+        const { engagementId: _omit, ...preKickoff } = {
+          ...departedPayload,
+          contextType: 'relationship',
+        };
+        mockResolveContext.mockResolvedValue({
+          event: 'conversation.message_posted',
+          payload: preKickoff,
+          data: { expert: { user: { id: 'user-expert' } } },
+        });
+
+        await processNotificationEvent(conversationJob('conversation.message_posted', preKickoff));
+
+        expect(mockScheduleDigest).toHaveBeenCalledWith(
+          expect.objectContaining({ recipientUserId: 'user-expert', contextType: 'relationship' })
+        );
+      });
+
+      it('still schedules the digest for a still-member expert', async () => {
+        mockResolveContext.mockResolvedValue({
+          event: 'conversation.message_posted',
+          payload: departedPayload,
+          data: { expert: { user: { id: 'user-expert' } } },
+        });
+
+        await processNotificationEvent(
+          conversationJob('conversation.message_posted', departedPayload)
+        );
+
+        expect(mockScheduleDigest).toHaveBeenCalledWith(
+          expect.objectContaining({ recipientUserId: 'user-expert', recipientRole: 'expert' })
+        );
+      });
+
+      it('leaves a client recipient unaffected by the departed flag', async () => {
+        mockResolveContext.mockResolvedValue({
+          event: 'conversation.message_posted',
+          payload: clientPayload,
+          data: { deliveringExpertDeparted: true },
+        });
+
+        await processNotificationEvent(
+          conversationJob('conversation.message_posted', clientPayload)
+        );
+
+        expect(mockScheduleDigest).toHaveBeenCalledWith(
+          expect.objectContaining({ recipientUserId: 'user-client', recipientRole: 'client' })
+        );
+      });
+    });
+
     /**
      * ⚠⚠ BOTH EVENTS DISPATCH TO THE SAME HELPER — which uses the same dedupe key. That is
      * what makes a message plus a file inside one 10-minute window ONE email.

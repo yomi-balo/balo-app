@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
+import { mapWithConcurrency } from '@balo/shared/async';
 import { db } from '../client';
 import {
   actionItems,
@@ -16,6 +17,7 @@ import {
   users,
 } from '../schema';
 import { lockActiveEngagement, type DbTx } from './_shared/engagement-lock';
+import { deliveringExpertStandsInPinnedAgency } from './_shared/delivering-expert-standing';
 import {
   recordActionItemAudit,
   type ActionItemAuditAction,
@@ -251,7 +253,8 @@ export const actionItemsRepository = {
         throw new Error(`Failed to bulk-create action items for engagement: ${input.engagementId}`);
       }
 
-      for (const row of inserted) {
+      // Sequential: the audit rows are written on the transaction's single connection, in insert order.
+      await mapWithConcurrency(inserted, 1, async (row) => {
         await recordActionItemAudit(tx, {
           actorUserId,
           action: 'action_item.created',
@@ -263,7 +266,7 @@ export const actionItemsRepository = {
             has_due: row.dueAt !== null,
           },
         });
-      }
+      });
       return inserted;
     });
   },
@@ -540,7 +543,9 @@ export const actionItemsRepository = {
           eq(engagements.expertProfileId, expertProfileId),
           eq(engagements.status, 'active'),
           inArray(engagements.engagementType, ['case', 'project']),
-          isNull(engagements.deletedAt)
+          isNull(engagements.deletedAt),
+          // A delivering expert who has left the pinned agency no longer lists the item.
+          deliveringExpertStandsInPinnedAgency(engagements)
         )
       )
       .innerJoin(companies, eq(companies.id, engagements.companyId))

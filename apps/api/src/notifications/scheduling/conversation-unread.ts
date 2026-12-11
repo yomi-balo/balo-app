@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { conversationsRepository, usersRepository, type ConversationUnreadSummary } from '@balo/db';
 import { previewOfHtmlBody } from '@balo/shared/notifications';
 import { createLogger } from '@balo/shared/logging';
+import { readDeliveringExpertStanding } from '../../services/meetings/delivering-party.js';
 import { scheduleNotification } from './schedule.js';
 import type { ScheduledRecheck } from './rechecks.js';
 
@@ -74,6 +75,12 @@ export const conversationUnreadRecheck: ScheduledRecheck = async (row) => {
     return { publish: false, reason: 'malformed_payload' };
   }
 
+  if (await expertRecipientHasDeparted(row.payload, recipientUserId)) {
+    // The delivering expert left the pinned agency inside the debounce window; the admins get
+    // no digest in their place.
+    return { publish: false, reason: 'recipient_departed' };
+  }
+
   const summary = await conversationsRepository.unreadSummaryFor({
     conversationId,
     viewerUserId: recipientUserId,
@@ -126,6 +133,25 @@ export const conversationUnreadRecheck: ScheduledRecheck = async (row) => {
     },
   };
 };
+
+/**
+ * Whether the digest's recipient is the engagement's delivering expert and no longer holds a live
+ * membership of the pinned agency. Keyed on the payload carrying an `engagementId`, so a
+ * relationship thread whose request has been kicked off is checked like an engagement thread.
+ * Only an expert-side digest with an `engagementId` can be affected; every other payload shape
+ * (including a relationship thread before kickoff) answers `false` with no reads.
+ */
+async function expertRecipientHasDeparted(
+  payload: Record<string, unknown>,
+  recipientUserId: string
+): Promise<boolean> {
+  const { recipientRole, engagementId } = payload;
+  if (recipientRole !== 'expert' || typeof engagementId !== 'string') {
+    return false;
+  }
+  const facts = await readDeliveringExpertStanding(engagementId, recipientUserId);
+  return facts?.standing === 'membership_ended';
+}
 
 /**
  * Who the digest should name, from the state the guard just read.

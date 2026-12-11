@@ -67,6 +67,14 @@ async function scheduleConversationUnreadDigestFromContext(ctx: RuleContext): Pr
   const recipientUserId = digestRecipientUserId(ctx);
   const recipientRole = ctx.payload.recipientRole;
 
+  if (recipientRole === 'expert' && ctx.data.deliveringExpertDeparted === true) {
+    log.info(
+      { event: ctx.event, conversationId },
+      'Conversation unread digest not scheduled — the delivering expert has left the agency'
+    );
+    return;
+  }
+
   if (
     conversationId === undefined ||
     contextId === undefined ||

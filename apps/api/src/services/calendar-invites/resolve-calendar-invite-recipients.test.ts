@@ -7,6 +7,9 @@ const {
   mockListLiveByMeetingGuests,
   mockResolveMeetingContextOwner,
   mockDeliveringExpertUserId,
+  mockContextOwner,
+  mockAgencyIdForOwner,
+  mockStandingIn,
 } = vi.hoisted(() => ({
   mockFindBooker: vi.fn(),
   mockBookerStillParticipates: vi.fn(),
@@ -14,6 +17,9 @@ const {
   mockListLiveByMeetingGuests: vi.fn(),
   mockResolveMeetingContextOwner: vi.fn(),
   mockDeliveringExpertUserId: vi.fn(),
+  mockContextOwner: vi.fn(),
+  mockAgencyIdForOwner: vi.fn(),
+  mockStandingIn: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
@@ -27,6 +33,9 @@ vi.mock('@balo/db', () => ({
 }));
 vi.mock('../meetings/delivering-party.js', () => ({
   deliveringExpertUserId: mockDeliveringExpertUserId,
+  deliveringContextOwnerForMeeting: mockContextOwner,
+  deliveringAgencyIdForOwner: mockAgencyIdForOwner,
+  deliveringExpertStandingIn: mockStandingIn,
 }));
 
 const {
@@ -36,6 +45,7 @@ const {
 } = await import('./resolve-calendar-invite-recipients.js');
 
 const MEETING_ID = 'meeting-1';
+const PINNED_TO_AGENCY = { from: 'engagement', deliveringAgencyId: 'agency-1' } as const;
 const CASE_CONTEXT = [{ contextType: 'case', contextId: 'ctx-1' }];
 
 beforeEach(() => {
@@ -46,6 +56,13 @@ beforeEach(() => {
     expertProfileId: 'expert-profile-1',
   });
   mockBookerStillParticipates.mockResolvedValue(true);
+  mockContextOwner.mockResolvedValue({
+    companyId: 'company-1',
+    expertProfileId: 'expert-profile-1',
+    deliveringAgency: PINNED_TO_AGENCY,
+  });
+  mockAgencyIdForOwner.mockResolvedValue('agency-1');
+  mockStandingIn.mockResolvedValue('holds');
 });
 
 describe('resolveCalendarPartyMemberUserIds — client', () => {
@@ -110,6 +127,53 @@ describe('resolveCalendarPartyMemberUserIds — expert', () => {
 
     expect(ids).toEqual(['expert-user-1']);
     expect(mockDeliveringExpertUserId).toHaveBeenCalledWith('expert-profile-1');
+    expect(mockContextOwner).toHaveBeenCalledWith(MEETING_ID);
+    expect(mockAgencyIdForOwner).toHaveBeenCalledWith({
+      expertProfileId: 'expert-profile-1',
+      deliveringAgency: PINNED_TO_AGENCY,
+    });
+    expect(mockStandingIn).toHaveBeenCalledWith('agency-1', 'expert-user-1');
+  });
+
+  it('a delivering expert whose membership of the delivering agency ended ⇒ [] (decision 16)', async () => {
+    mockDeliveringExpertUserId.mockResolvedValue('expert-user-1');
+    mockStandingIn.mockResolvedValue('membership_ended');
+
+    await expect(
+      resolveCalendarPartyMemberUserIds({
+        meetingId: MEETING_ID,
+        party: 'expert',
+        expertProfileId: 'expert-profile-1',
+      })
+    ).resolves.toEqual([]);
+  });
+
+  it('a meeting whose context owner cannot be resolved fails closed ⇒ [] with no standing read', async () => {
+    mockDeliveringExpertUserId.mockResolvedValue('expert-user-1');
+    mockContextOwner.mockResolvedValue(null);
+
+    await expect(
+      resolveCalendarPartyMemberUserIds({
+        meetingId: MEETING_ID,
+        party: 'expert',
+        expertProfileId: 'expert-profile-1',
+      })
+    ).resolves.toEqual([]);
+    expect(mockStandingIn).not.toHaveBeenCalled();
+  });
+
+  it('an independent expert (no agency) still receives the invite', async () => {
+    mockDeliveringExpertUserId.mockResolvedValue('expert-user-1');
+    mockAgencyIdForOwner.mockResolvedValue(null);
+
+    await expect(
+      resolveCalendarPartyMemberUserIds({
+        meetingId: MEETING_ID,
+        party: 'expert',
+        expertProfileId: 'expert-profile-1',
+      })
+    ).resolves.toEqual(['expert-user-1']);
+    expect(mockStandingIn).toHaveBeenCalledWith(null, 'expert-user-1');
   });
 
   it('a null delivering expert ⇒ []', async () => {
@@ -190,6 +254,20 @@ describe('resolveCalendarInviteRecipients', () => {
       { kind: 'user', userId: 'expert-user-1' },
       { kind: 'guest', guestId: 'guest-1' },
     ]);
+  });
+
+  it('expert party, row ics, departed delivering expert: only the guests are addressed', async () => {
+    mockDeliveringExpertUserId.mockResolvedValue('expert-user-1');
+    mockStandingIn.mockResolvedValue('membership_ended');
+
+    const recipients = await resolveCalendarInviteRecipients({
+      meetingId: MEETING_ID,
+      party: 'expert',
+      deliveryMode: 'ics',
+      expertProfileId: 'expert-profile-1',
+    });
+
+    expect(recipients).toEqual([{ kind: 'guest', guestId: 'guest-1' }]);
   });
 
   it('expert party, row provider_event: the expert MEMBER is omitted (Ruling 1) but guests are kept', async () => {

@@ -112,7 +112,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockHasExpertCapability.mockResolvedValue(true);
   mockFindEngagement.mockResolvedValue(engagement('active'));
-  mockResolveLens.mockReturnValue({ lens: 'expert' });
+  mockResolveLens.mockResolvedValue({ lens: 'expert' });
 });
 
 describe('gateExpertEngagement', () => {
@@ -122,22 +122,22 @@ describe('gateExpertEngagement', () => {
     expect(res).toEqual({ ok: false, error: 'This engagement could not be found.' });
   });
 
-  it('returns NOT_FOUND for a stranger (null lens) — no existence leak', async () => {
+  it('returns NOT_FOUND for a stranger or a departed delivering expert (null lens) — no existence leak', async () => {
     mockHasExpertCapability.mockResolvedValue(false);
-    mockResolveLens.mockReturnValue(null);
+    mockResolveLens.mockResolvedValue(null);
     const res = await gateExpertEngagement(USER, ENGAGEMENT_ID, 'active');
     expect(res).toEqual({ ok: false, error: 'This engagement could not be found.' });
   });
 
   it('returns ONLY_EXPERT for a non-expert lens', async () => {
     mockHasExpertCapability.mockResolvedValue(false);
-    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ lens: 'admin' });
     const res = await gateExpertEngagement(USER, ENGAGEMENT_ID, 'active');
     expect(res).toEqual({ ok: false, error: 'Only the delivering expert can do that.' });
   });
 
   it('returns the agency_admin actor for a holder who is not the delivering expert', async () => {
-    mockResolveLens.mockReturnValue(null);
+    mockResolveLens.mockResolvedValue(null);
     const res = await gateExpertEngagement(
       { id: 'admin-1', expertProfileId: 'ep-other' } as never,
       ENGAGEMENT_ID,
@@ -165,13 +165,13 @@ describe('gateExpertEngagement', () => {
 
 describe('gateAdminEngagement', () => {
   it('returns ONLY_BALO for a caller without CANCEL_ANY_ENGAGEMENT', async () => {
-    mockResolveLens.mockReturnValue({ lens: 'client' });
+    mockResolveLens.mockResolvedValue({ lens: 'client' });
     const res = await gateAdminEngagement(USER, ENGAGEMENT_ID);
     expect(res).toEqual({ ok: false, error: 'Only Balo can cancel an engagement.' });
   });
 
   it('returns ENGAGEMENT_CLOSED for a terminal engagement', async () => {
-    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ lens: 'admin' });
     mockFindEngagement.mockResolvedValue(engagement('cancelled'));
     const res = await gateAdminEngagement(BALO_USER, ENGAGEMENT_ID);
     expect(res).toEqual({ ok: false, error: 'This engagement is already closed.' });
@@ -180,7 +180,7 @@ describe('gateAdminEngagement', () => {
   it.each(['active', 'pending_acceptance'] as const)(
     'passes for the admin lens on a cancellable %s engagement',
     async (status) => {
-      mockResolveLens.mockReturnValue({ lens: 'admin' });
+      mockResolveLens.mockResolvedValue({ lens: 'admin' });
       mockFindEngagement.mockResolvedValue(engagement(status));
       const res = await gateAdminEngagement(BALO_USER, ENGAGEMENT_ID);
       expect(res.ok).toBe(true);
@@ -188,7 +188,7 @@ describe('gateAdminEngagement', () => {
   );
 
   it('denies a lens-admin caller who does not hold the capability — the gate reads the TOKEN, not the lens', async () => {
-    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ lens: 'admin' });
     const res = await gateAdminEngagement(USER, ENGAGEMENT_ID);
     expect(res).toEqual({ ok: false, error: 'Only Balo can cancel an engagement.' });
   });
@@ -196,7 +196,7 @@ describe('gateAdminEngagement', () => {
   // ⚠ BAL-560/F2 — the cookie still grants; the LIVE row does not. A Server Action never runs
   // `checkSessionDrift`, so this is the only thing enforcing a revoked override on this path.
   it('BAL-560/F2: denies a super_admin whose LIVE row has revoked the override', async () => {
-    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ lens: 'admin' });
     mockActorHoldsLive.mockResolvedValueOnce(false);
 
     const res = await gateAdminEngagement(SUPER_USER, ENGAGEMENT_ID);
@@ -205,7 +205,7 @@ describe('gateAdminEngagement', () => {
   });
 
   it('passes for super_admin', async () => {
-    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ lens: 'admin' });
     const res = await gateAdminEngagement(SUPER_USER, ENGAGEMENT_ID);
     expect(res.ok).toBe(true);
   });

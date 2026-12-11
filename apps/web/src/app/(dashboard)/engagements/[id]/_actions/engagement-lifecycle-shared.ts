@@ -168,7 +168,7 @@ export async function loadEngagementLens(
     });
     return { ok: false, error: NOT_FOUND };
   }
-  const ctx = resolveEngagementLens(user, engagement);
+  const ctx = await resolveEngagementLens(user, engagement);
   if (ctx === null) {
     // Stranger — same 404 as a missing row (no existence leak).
     log.warn(logMessage, {

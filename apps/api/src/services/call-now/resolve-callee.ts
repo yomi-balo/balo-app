@@ -2,7 +2,8 @@
  * BAL-649 (decisions 7 & 10) — WHO GETS RUNG.
  *
  * · A CLIENT caller rings the delivering expert: `expertSettings.userId`, in the expert's own
- *   time zone.
+ *   time zone. A delivering expert who no longer holds a live membership of the case's pinned
+ *   agency (BAL-687) is `departed`: NO callee, with no fallback to the agency's admins.
  * · An EXPERT caller rings the client-side booker. A case has no "booker" column, so that person
  *   is the actor of the case's `engagement.created` audit row (written by the booking itself).
  *   A `NULL` actor (a seeded case) or a booker who no longer holds `participate` on the company
@@ -17,9 +18,11 @@ import {
   usersRepository,
   type CaseEngagementRow,
 } from '@balo/db';
-import { CAPABILITIES, roleHasCapability } from '@balo/shared/authz';
+import { CAPABILITIES, DELIVERING_EXPERT_REFUSED_LOG, roleHasCapability } from '@balo/shared/authz';
 import { createLogger } from '@balo/shared/logging';
 import type { CallSide } from '@balo/shared/meetings';
+
+import { deliveringExpertStandingIn } from '../meetings/delivering-party.js';
 
 const log = createLogger('call-now-callee');
 
@@ -83,11 +86,29 @@ async function resolveBooker(input: ResolveCalleeInput): Promise<ResolveCalleeRe
   return { ok: true, userId: bookerUserId, timeZone: context?.savedTimezone ?? 'UTC' };
 }
 
+/**
+ * The delivering expert, unless their membership of the case's pinned agency ended. The
+ * standing is `deliveringExpertStandingIn`, the single definition read as a recipient fact;
+ * a departed expert logs the shared refused warning (once, instead of the generic one).
+ */
+async function resolveDeliveringExpert(
+  input: Extract<ResolveCalleeInput, { side: 'client' }>
+): Promise<ResolveCalleeResult> {
+  const { userId, timezone } = input.expertSettings;
+  const standing = await deliveringExpertStandingIn(input.caseRow.deliveringAgencyId, userId);
+  if (standing === 'membership_ended') {
+    log.warn(
+      { userId, engagementId: input.caseRow.id, surface: 'call_now' },
+      DELIVERING_EXPERT_REFUSED_LOG
+    );
+    return { ok: false, reason: 'departed' };
+  }
+  return { ok: true, userId, timeZone: timezone };
+}
+
 export async function resolveCallee(input: ResolveCalleeInput): Promise<ResolveCalleeResult> {
   const resolved: ResolveCalleeResult =
-    input.side === 'client'
-      ? { ok: true, userId: input.expertSettings.userId, timeZone: input.expertSettings.timezone }
-      : await resolveBooker(input);
+    input.side === 'client' ? await resolveDeliveringExpert(input) : await resolveBooker(input);
 
   if (resolved.ok && resolved.userId === input.callerUserId) {
     return unresolved(input, 'self');

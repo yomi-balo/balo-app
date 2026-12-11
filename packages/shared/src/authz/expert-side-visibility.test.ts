@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 
-import { actorHasExpertSideVisibility } from './expert-side-visibility';
+import {
+  actorHasExpertSideVisibility,
+  expertSideVisibilityVerdict,
+} from './expert-side-visibility';
 import { ROLE_CAPABILITIES } from './index';
 import { resolveHostRole } from './engagement';
 
@@ -9,16 +12,34 @@ const INDEPENDENT_PROFILE = { userId: 'expert_user', agencyId: null } as const;
 
 describe('actorHasExpertSideVisibility', () => {
   /**
-   * ⚠ THE SHORT-CIRCUIT IS PART OF THE SHIPPED CONTRACT, asserted by CALL-COUNT rather than
-   * by inspection — at all three call sites too. A refactor that resolves the agency role
-   * eagerly would force a DB round-trip that today never happens, and would fail here.
+   * ⚠ THE CALL COUNT IS PART OF THE SHIPPED CONTRACT, asserted by CALL-COUNT rather than by
+   * inspection — at all three call sites too. An INDEPENDENT expert (no agency) is resolved
+   * with NO agency lookup; with an agency set there is EXACTLY ONE lookup for every actor,
+   * the delivering expert included (BAL-687).
    */
-  it('grants the delivering expert with NO agency lookup', async () => {
+  it('grants an INDEPENDENT delivering expert with NO agency lookup', async () => {
     const lookup = vi.fn();
+    await expect(
+      actorHasExpertSideVisibility(INDEPENDENT_PROFILE, 'expert_user', lookup)
+    ).resolves.toBe(true);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('grants the delivering expert of an agency through exactly ONE lookup, for their own membership', async () => {
+    const lookup = vi.fn().mockResolvedValue('expert');
     await expect(actorHasExpertSideVisibility(AGENCY_PROFILE, 'expert_user', lookup)).resolves.toBe(
       true
     );
-    expect(lookup).not.toHaveBeenCalled();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(lookup).toHaveBeenCalledWith('agency_1', 'expert_user');
+  });
+
+  it('denies the delivering expert of an agency once they hold no live membership', async () => {
+    const lookup = vi.fn().mockResolvedValue(undefined);
+    await expect(actorHasExpertSideVisibility(AGENCY_PROFILE, 'expert_user', lookup)).resolves.toBe(
+      false
+    );
+    expect(lookup).toHaveBeenCalledTimes(1);
   });
 
   it('denies a stranger against an INDEPENDENT expert with NO agency lookup', async () => {
@@ -118,6 +139,83 @@ describe('visibility vs act — the deliberate divergence', () => {
             agency: { agencyId: 'agency_1', actorRole: agencyRole },
           },
           { id: 'colleague' }
+        ) !== null
+      ).toBe(act);
+    }
+  );
+});
+
+describe('expertSideVisibilityVerdict', () => {
+  it('reports `holds` for the delivering expert of an agency while a live member', async () => {
+    await expect(
+      expertSideVisibilityVerdict(AGENCY_PROFILE, 'expert_user', async () => 'expert')
+    ).resolves.toEqual({ visible: true, deliveringExpert: 'holds' });
+  });
+
+  it('reports `membership_ended` and not visible for the delivering expert with no live membership', async () => {
+    await expect(
+      expertSideVisibilityVerdict(AGENCY_PROFILE, 'expert_user', async () => undefined)
+    ).resolves.toEqual({ visible: false, deliveringExpert: 'membership_ended' });
+  });
+
+  it('reports `holds` for an independent delivering expert with no lookup', async () => {
+    const lookup = vi.fn();
+    await expect(
+      expertSideVisibilityVerdict(INDEPENDENT_PROFILE, 'expert_user', lookup)
+    ).resolves.toEqual({ visible: true, deliveringExpert: 'holds' });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('reports a stranger of an independent expert as not visible and not the delivering expert', async () => {
+    const lookup = vi.fn();
+    await expect(
+      expertSideVisibilityVerdict(INDEPENDENT_PROFILE, 'stranger', lookup)
+    ).resolves.toEqual({ visible: false, deliveringExpert: 'not_delivering_expert' });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it.each(['owner', 'admin', 'expert'])(
+    'a live colleague with role %s is visible and not the delivering expert',
+    async (role) => {
+      await expect(
+        expertSideVisibilityVerdict(AGENCY_PROFILE, 'colleague', async () => role)
+      ).resolves.toEqual({ visible: true, deliveringExpert: 'not_delivering_expert' });
+    }
+  );
+
+  it('a non-member of the agency is not visible and not the delivering expert', async () => {
+    await expect(
+      expertSideVisibilityVerdict(AGENCY_PROFILE, 'stranger', async () => undefined)
+    ).resolves.toEqual({ visible: false, deliveringExpert: 'not_delivering_expert' });
+  });
+});
+
+/**
+ * BAL-687: the delivering expert is judged by the SAME live-membership fact on BOTH axes. With
+ * a pinned agency, no live membership means no visibility and no act right; a live membership
+ * of any role keeps visibility, and keeps the act right too (identity plus standing).
+ */
+describe('visibility vs act — the delivering expert of an agency', () => {
+  it.each([
+    { agencyRole: undefined, visibility: false, act: false },
+    { agencyRole: 'expert', visibility: true, act: true },
+    { agencyRole: 'admin', visibility: true, act: true },
+    { agencyRole: 'owner', visibility: true, act: true },
+  ])(
+    'live role $agencyRole — visibility $visibility, act $act',
+    async ({ agencyRole, visibility, act }) => {
+      await expect(
+        actorHasExpertSideVisibility(AGENCY_PROFILE, 'expert_user', async () => agencyRole)
+      ).resolves.toBe(visibility);
+
+      expect(
+        resolveHostRole(
+          {
+            resolvedForActorId: 'expert_user',
+            expertUserId: 'expert_user',
+            agency: { agencyId: 'agency_1', actorRole: agencyRole ?? null },
+          },
+          { id: 'expert_user' }
         ) !== null
       ).toBe(act);
     }
