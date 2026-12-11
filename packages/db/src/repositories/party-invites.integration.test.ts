@@ -826,7 +826,7 @@ describe('partyInvitesRepository.acceptForCompany', () => {
         )
       );
     expect(approvalAudit).toMatchObject({
-      actorUserId: inviterId,
+      actorUserId: joiner.id,
       metadata: {
         partyType: 'company',
         partyId: companyId,
@@ -836,6 +836,7 @@ describe('partyInvitesRepository.acceptForCompany', () => {
         via: 'invite',
         inviteId,
         membershipId: result.membershipId,
+        invitedByUserId: inviterId,
       },
     });
   });

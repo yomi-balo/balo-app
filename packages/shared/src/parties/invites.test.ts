@@ -4,6 +4,7 @@ import {
   PARTY_INVITE_TTL_DAYS,
   checkInviteAddresses,
   inviteRefusalMessage,
+  isInviteEmailAddress,
   maskInviteEmail,
   parseInviteAddresses,
   partyInviteExpiresAt,
@@ -80,15 +81,22 @@ describe('checkInviteAddresses', () => {
     expect(checkInviteAddresses(input({ emails: make(21) }))?.reason).toBe('too_many');
   });
 
-  it.each(['plainaddress', 'a@b', 'a@@northwind.com', '@northwind.com', 'a b@northwind.com'])(
-    'refuses %s as malformed',
-    (bad) => {
-      expect(checkInviteAddresses(input({ emails: [bad] }))).toEqual({
-        reason: 'malformed',
-        addresses: [bad],
-      });
-    }
-  );
+  it.each([
+    'plainaddress',
+    'a@b',
+    'a@@northwind.com',
+    '@northwind.com',
+    'a b@northwind.com',
+    'john..smith@northwind.com',
+    'john.@northwind.com',
+    '.john@northwind.com',
+    'jo!e@northwind.com',
+  ])('refuses %s as malformed', (bad) => {
+    expect(checkInviteAddresses(input({ emails: [bad] }))).toEqual({
+      reason: 'malformed',
+      addresses: [bad],
+    });
+  });
 
   it('refuses a domain that is not one of the team domains', () => {
     expect(
@@ -162,6 +170,19 @@ describe('inviteRefusalMessage', () => {
     );
   });
 
+  it.each([
+    'john..smith@northwind.com',
+    'john.@northwind.com',
+    '.john@northwind.com',
+    'jo!e@northwind.com',
+  ])('refuses %s as malformed and names it in the message', (bad) => {
+    const refusal = checkInviteAddresses(input({ emails: [bad] }));
+    expect(refusal).toEqual({ reason: 'malformed', addresses: [bad] });
+    expect(inviteRefusalMessage(refusal ?? { reason: 'empty', addresses: [] }, DOMAINS)).toBe(
+      `${bad} is not a full email address.`
+    );
+  });
+
   it('names the malformed address', () => {
     expect(inviteRefusalMessage({ reason: 'malformed', addresses: ['nope'] }, DOMAINS)).toBe(
       'nope is not a full email address.'
@@ -223,5 +244,12 @@ describe('wholeDaysBetween', () => {
     const now = new Date();
     expect(wholeDaysBetween(new Date(now.getTime() - 3_600_000), now)).toBe(0);
     expect(wholeDaysBetween(new Date(now.getTime() + 5 * DAY_MS), now)).toBe(0);
+  });
+});
+
+describe('isInviteEmailAddress', () => {
+  it('accepts ordinary addresses and refuses one over 254 characters', () => {
+    expect(isInviteEmailAddress('first.last+tag@sub.northwind.com')).toBe(true);
+    expect(isInviteEmailAddress(`${'a'.repeat(250)}@b.co`)).toBe(false);
   });
 });

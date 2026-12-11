@@ -316,8 +316,7 @@ async function insertInvitedCompanyMember(
 }
 
 /**
- * Resolve the joiner's pending join request for this company as approved by the inviter, with
- * the bare transition writer — never `partyJoinRequestsRepository.approve`, which would also
+ * Resolve the joiner's pending join request for this company with the bare transition writer — never `partyJoinRequestsRepository.approve`, which would also
  * write a `domain_match` membership and its `domain_joined` audit. Returns the request id, or
  * null when nothing was pending.
  */
@@ -343,7 +342,7 @@ async function approvePendingJoinRequest(
   });
   await auditEventsRepository.record(
     {
-      actorUserId: invite.invitedByUserId,
+      actorUserId: userId,
       action: 'party_join_request.approved',
       entityType: 'party_join_request',
       entityId: pending.id,
@@ -356,6 +355,7 @@ async function approvePendingJoinRequest(
         via: 'invite',
         inviteId: invite.id,
         membershipId,
+        invitedByUserId: invite.invitedByUserId,
       },
     },
     tx

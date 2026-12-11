@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { publishBodySchema } from './schema.js';
 import { EXPERT_CHECKLIST_ITEM_KEYS } from '@balo/shared/experts';
+import { isInviteEmailAddress } from '@balo/shared/parties';
 
 describe('publishBodySchema — BAL-684 party member role change', () => {
   const payload = {
@@ -52,6 +53,21 @@ describe('publishBodySchema — BAL-689 party invites', () => {
     publishBodySchema.safeParse({ event: 'party.member_invited', payload: p }).success;
   const parseAccepted = (p: Record<string, unknown>): boolean =>
     publishBodySchema.safeParse({ event: 'party.invite_accepted', payload: p }).success;
+
+  it.each([
+    'john..smith@acme.com',
+    'john.@acme.com',
+    '.john@acme.com',
+    'jo!e@acme.com',
+    'a@b.co',
+    'first.last+tag@sub.acme.com',
+    "o'brien@acme.com",
+    'a@b',
+    'plainaddress',
+    `${'a'.repeat(250)}@acme.com`,
+  ])('member_invited recipientEmail agrees with the web invite check for %s', (email) => {
+    expect(parseInvited({ ...invited, recipientEmail: email })).toBe(isInviteEmailAddress(email));
+  });
 
   it('member_invited accepts both party types, with or without userId', () => {
     expect(parseInvited(invited)).toBe(true);

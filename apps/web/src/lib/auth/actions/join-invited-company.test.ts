@@ -93,7 +93,7 @@ describe('joinInvitedCompanyAction — gates', () => {
 
     expect(await joinInvitedCompanyAction(INVITE_ID)).toEqual({
       success: false,
-      error: "You've already finished setting up. Open the invite from your dashboard to join.",
+      error: "You've already finished setting up. Open the invite link from your email to join.",
     });
     expect(mocks.accept).not.toHaveBeenCalled();
     expect(mocks.usersUpdate).not.toHaveBeenCalled();

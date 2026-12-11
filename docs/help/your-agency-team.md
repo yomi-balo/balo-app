@@ -60,6 +60,6 @@ in the app. An invite stays open for 30 days. They apply as an expert with that 
 reviews the application before they join the team.
 
 Until they apply, the invite waits in the Members list. **Resend** sends it again and restarts the
-30 days. **Cancel invite** removes it from the list, and that person won't be reminded. Anyone on
-your agency's domain can still join through the expert application. If an address is on another
-domain, the page tells you which one and how to ask Balo support to add it.
+30 days. **Cancel invite** removes it from the list. Anyone on your agency's domain can still join
+through the expert application. If an address is on another domain, the page tells you which one and
+how to ask Balo support to add it.

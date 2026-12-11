@@ -21,7 +21,7 @@ const inviteIdSchema = z.uuid();
 
 const SESSION_ENDED_ERROR = 'Your session ended. Sign in again to join.';
 const ALREADY_ONBOARDED_ERROR =
-  "You've already finished setting up. Open the invite from your dashboard to join.";
+  "You've already finished setting up. Open the invite link from your email to join.";
 const INVALID_INVITE_ERROR = "That invite link isn't valid. Open it again from your email.";
 
 /**

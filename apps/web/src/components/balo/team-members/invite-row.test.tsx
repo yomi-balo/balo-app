@@ -11,11 +11,12 @@ const INVITE: PartyInviteView = {
   sentAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
 };
 
-function setup(busy = false) {
+function setup(busy = false, party: 'company' | 'agency' = 'company') {
   const onResend = vi.fn();
   const onCancel = vi.fn();
   render(
     <InviteRow
+      party={party}
       invite={INVITE}
       line={{ lead: 'Invited by Riley Chen @ Northwind,', iso: INVITE.sentAt.toISOString() }}
       busy={busy}
@@ -27,11 +28,17 @@ function setup(busy = false) {
 }
 
 describe('InviteRow', () => {
-  it('shows the address, who invited them and that they have not signed up', () => {
+  it('shows the address, who invited them and that they have not joined', () => {
     setup();
     expect(screen.getByText('casey.nguyen@northwind.com')).toBeInTheDocument();
     expect(screen.getByText(/^Invited by Riley Chen @ Northwind,/)).toBeInTheDocument();
-    expect(screen.getByText('Waiting for them to sign up')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for them to join')).toBeInTheDocument();
+  });
+
+  it('says an agency invitee has yet to apply', () => {
+    setup(false, 'agency');
+    expect(screen.getByText('Waiting for them to apply')).toBeInTheDocument();
+    expect(screen.queryByText('Waiting for them to join')).not.toBeInTheDocument();
   });
 
   it('calls back with the invite on Resend and on Cancel invite', async () => {

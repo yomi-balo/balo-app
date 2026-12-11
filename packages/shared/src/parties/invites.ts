@@ -3,6 +3,7 @@
  * the composer's inline validation and the accept screen. No `db` import, no I/O, so the web
  * client bundle can import it through `@balo/shared/parties` without pulling in the postgres driver.
  */
+import { z } from 'zod';
 import { extractEmailDomain } from '../domains';
 
 export const PARTY_INVITE_TTL_DAYS = 30;
@@ -47,19 +48,16 @@ export interface CheckInviteAddressesInput {
   waitingEmails: readonly string[];
 }
 
+const MAX_EMAIL_LENGTH = 254;
+const inviteEmailSchema = z.email().max(MAX_EMAIL_LENGTH);
+
 /**
- * A full address: one `@`, a non-empty local part, and a domain with a dot that has at least one
- * character on each side. Scanned linearly (no backtracking regex), so crafted input cannot stall it.
+ * Whether `email` is an address the notification publisher also accepts. The publisher validates
+ * `party.member_invited` with the same schema, so an address that passes here is one whose invite
+ * email will be delivered.
  */
-function isFullEmailAddress(email: string): boolean {
-  if (/\s/.test(email)) return false;
-  const parts = email.split('@');
-  if (parts.length !== 2) return false;
-  const [local, domain] = parts;
-  if (local === undefined || domain === undefined || local === '') return false;
-  const firstDot = domain.indexOf('.');
-  const lastDot = domain.lastIndexOf('.');
-  return firstDot >= 1 && lastDot <= domain.length - 2;
+export function isInviteEmailAddress(email: string): boolean {
+  return inviteEmailSchema.safeParse(email).success;
 }
 
 function refusalFor(reason: InviteRefusalReason, addresses: string[]): InviteRefusal | null {
@@ -69,7 +67,7 @@ function refusalFor(reason: InviteRefusalReason, addresses: string[]): InviteRef
 function checkMalformed(emails: readonly string[]): InviteRefusal | null {
   return refusalFor(
     'malformed',
-    emails.filter((email) => !isFullEmailAddress(email))
+    emails.filter((email) => !isInviteEmailAddress(email))
   );
 }
 

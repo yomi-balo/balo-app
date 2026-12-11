@@ -8,6 +8,7 @@ import type { PartyInviteView } from '@/lib/team-members/types';
 import type { JoinedLine } from './members-format';
 
 interface InviteRowProps {
+  party: 'company' | 'agency';
   invite: PartyInviteView;
   line: JoinedLine;
   busy: boolean;
@@ -17,6 +18,7 @@ interface InviteRowProps {
 
 /** One invite still waiting: a dashed mail avatar, the address, who sent it and when, Resend and Cancel invite. */
 export function InviteRow({
+  party,
   invite,
   line,
   busy,
@@ -41,7 +43,9 @@ export function InviteRow({
             {line.lead} <LocalDate iso={line.iso} />
           </span>
           <span aria-hidden="true">·</span>
-          <span>Waiting for them to sign up</span>
+          <span>
+            {party === 'agency' ? 'Waiting for them to apply' : 'Waiting for them to join'}
+          </span>
         </div>
       </div>
       <div className="flex flex-none items-center gap-1.5">

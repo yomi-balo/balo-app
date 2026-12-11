@@ -186,52 +186,53 @@ function MembersFooter({
 }
 
 /**
- * One member is never an empty state: it is an invitation. A manager who may invite gets the
- * field already open; the sign-up link stays only while joining by domain is on.
+ * The "just you" area under the list. One member is never an empty state: it is an invitation, so a
+ * manager who may invite gets the field already open and the sign-up link stays only while joining
+ * by domain is on. Once an invite is waiting the heading and link give way and the field stays
+ * under the list until someone joins. The field sits in the same position either way, so it keeps
+ * its focus when the first invite goes out.
  */
-function SoloInvitation({
+function SoloArea({
   dto,
   invites,
   waiting,
-  onSent,
 }: Readonly<{
   dto: ReadyDto;
   invites: TeamInvitesDto | null;
   waiting: readonly PartyInviteView[] | null;
-  onSent: () => void;
 }>): React.JSX.Element {
+  const noop = useCallback(() => undefined, []);
   const invitesOn = invites !== null;
+  const hasWaiting = invitesOn && (waiting?.length ?? 0) > 0;
   const domain = dto.primaryDomain ?? invites?.domains[0] ?? null;
-  const showLink = dto.primaryDomain !== null && joiningByDomainIsOn(dto.party, dto.joinMode);
+  const showLink =
+    !hasWaiting && dto.primaryDomain !== null && joiningByDomainIsOn(dto.party, dto.joinMode);
   return (
-    <SectionEmpty
-      icon={Users}
-      title="Bring your team in"
-      body={bringTeamBody(dto.party, domain, dto.joinMode, invitesOn)}
-    >
+    <>
+      {!hasWaiting && (
+        <SectionEmpty
+          icon={Users}
+          title="Bring your team in"
+          body={bringTeamBody(dto.party, domain, dto.joinMode, invitesOn)}
+        />
+      )}
       {invites !== null && (
-        <MembersComposer dto={dto} invites={invites} waiting={waiting} bare onSent={onSent} />
+        <div className={hasWaiting ? 'mt-2.5' : 'px-4 pt-2'}>
+          <MembersComposer
+            dto={dto}
+            invites={invites}
+            waiting={waiting}
+            bare={!hasWaiting}
+            onSent={noop}
+          />
+        </div>
       )}
       {showLink && (
-        <div className={invitesOn ? 'mt-3 flex justify-center' : undefined}>
+        <div className={invitesOn ? 'mt-3 flex justify-center px-4' : 'px-4 pt-2 text-center'}>
           <CopySignupLink variant={invitesOn ? 'ghost' : 'outline'} />
         </div>
       )}
-    </SectionEmpty>
-  );
-}
-
-/** Still alone with invites out: the field stays open under the list until someone joins. */
-function SoloWithInvites({
-  dto,
-  invites,
-  waiting,
-  onSent,
-}: Readonly<ComposerContext & { onSent: () => void }>): React.JSX.Element {
-  return (
-    <div className="mt-2.5">
-      <MembersComposer dto={dto} invites={invites} waiting={waiting} onSent={onSent} />
-    </div>
+    </>
   );
 }
 
@@ -272,10 +273,12 @@ interface InviteControls {
 }
 
 function InviteItems({
+  party,
   invites,
   lines,
   controls,
 }: Readonly<{
+  party: ReadyDto['party'];
   invites: readonly PartyInviteView[];
   lines: readonly JoinedLine[];
   controls: InviteControls;
@@ -285,6 +288,7 @@ function InviteItems({
       {invites.map((invite, index) => (
         <li key={invite.id}>
           <InviteRow
+            party={party}
             invite={invite}
             line={lines[index] ?? { lead: 'Invited', iso: invite.sentAt.toISOString() }}
             busy={controls.isBusy(invite.id)}
@@ -339,7 +343,12 @@ function MembersList({
             />
           </li>
         ))}
-        <InviteItems invites={shownInvites} lines={waitingLines} controls={controls} />
+        <InviteItems
+          party={dto.party}
+          invites={shownInvites}
+          lines={waitingLines}
+          controls={controls}
+        />
       </ul>
       {showInvites && controls.waiting === null && (
         <p className="text-muted-foreground border-border border-t py-3 text-[13px]">
@@ -404,23 +413,6 @@ function ComposerPanel({
       onSent={onClose}
     />
   );
-}
-
-/** The "just you" area under the list: the open invitation, or the composer when invites are out. */
-function SoloArea({
-  dto,
-  invites,
-  waiting,
-}: Readonly<{
-  dto: ReadyDto;
-  invites: TeamInvitesDto | null;
-  waiting: readonly PartyInviteView[] | null;
-}>): React.JSX.Element {
-  const noop = useCallback(() => undefined, []);
-  if (invites !== null && (waiting?.length ?? 0) > 0) {
-    return <SoloWithInvites dto={dto} invites={invites} waiting={waiting} onSent={noop} />;
-  }
-  return <SoloInvitation dto={dto} invites={invites} waiting={waiting} onSent={noop} />;
 }
 
 function MembersReady({

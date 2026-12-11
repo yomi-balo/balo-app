@@ -693,7 +693,7 @@ const partyMemberInvitedPayload = z.strictObject({
   partyType: z.enum(['company', 'agency']),
   partyId: z.uuid(),
   partyName: z.string().min(1).max(200),
-  recipientEmail: z.email(),
+  recipientEmail: z.email().max(254),
   inviterName: z.string().min(1).max(200),
   expiresAt: z.iso.datetime(),
   userId: z.uuid().optional(),

@@ -17,7 +17,8 @@ who can manage it. You'll find it all on **Settings → Team**.
 
 Every member of your company can open **Settings → Team** and see the **Members** list: each
 person's name, email, role and when they joined. If someone was approved to join, the list also
-shows who approved them.
+shows who approved them, and if they joined by invite, it shows "Invited by …" with the name of who
+sent it.
 
 Members see the list as read-only. If you need a change, the page tells you which owner or admin
 to ask.
@@ -27,6 +28,7 @@ to ask.
 Owners and admins manage the team. They can:
 
 - change who is an admin and who is a member,
+- invite colleagues by email, resend an invite that is still waiting, or cancel it,
 - decide how people with your company's email domain join, and approve or decline their requests.
 
 Your company's email domains are shown here but can't be edited in the app. To change them,
