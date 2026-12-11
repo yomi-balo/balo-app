@@ -496,10 +496,12 @@ describe('notify helpers', () => {
       connectedMinutes: 45,
       expertAccruedMinor: 3600,
     } as unknown as Parameters<typeof publishPayoutRecorded>[0];
-    await publishPayoutRecorded(session, NOW);
+    await publishPayoutRecorded(session, NOW, 'agency_1');
     expect(mockPublish).toHaveBeenCalledWith('payout.recorded', {
       correlationId: 'session_1:payout_recorded',
       expertProfileId: 'expert_1',
+      agencyId: 'agency_1',
+      expertName: 'Jordan Ellis',
       sessionId: 'session_1',
       amountAudMinor: 3600,
       durationMinutes: 45,
@@ -540,6 +542,17 @@ describe('notify helpers', () => {
     expect(payload).not.toHaveProperty('baloFeeBps');
   });
 
+  it('publishPayoutRecorded carries a NULL payee agency as null, so the notice falls back to the expert', async () => {
+    const session = { ...SESSION, expertAccruedMinor: 3600 } as unknown as Parameters<
+      typeof publishPayoutRecorded
+    >[0];
+    await publishPayoutRecorded(session, NOW, null);
+    expect(mockPublish).toHaveBeenCalledWith(
+      'payout.recorded',
+      expect.objectContaining({ agencyId: null, expertName: 'Jordan Ellis' })
+    );
+  });
+
   it('publishPayoutRecorded carries the same context to the expert (the AC accrual confirmation)', async () => {
     const session = {
       ...SESSION,
@@ -549,7 +562,7 @@ describe('notify helpers', () => {
       actualMinutes: 18,
       billingFloorMinutes: 15,
     } as unknown as Parameters<typeof publishPayoutRecorded>[0];
-    await publishPayoutRecorded(session, NOW);
+    await publishPayoutRecorded(session, NOW, 'agency_1');
     const payload = mockPublish.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(payload).toMatchObject({
       settlementShape: 'no_show_client',

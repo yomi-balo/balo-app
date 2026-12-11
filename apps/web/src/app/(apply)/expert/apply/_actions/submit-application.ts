@@ -6,6 +6,7 @@ import { buildExpertApplicationSubmittedPayload } from '@balo/shared/notificatio
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { DECLINED_APPLICATION_ERROR } from './declined-application-copy';
+import { findSubmitBlocker } from './submit-blockers';
 import { syncSessionExpertProfileId } from './sync-session-expert-profile';
 
 interface SubmitResult {
@@ -67,71 +68,16 @@ export const submitApplicationAction = withAuth(
         return { success: false, error: statusRefusal };
       }
 
-      // 4. Server-side validation of all required data
-      if (application.languages.length === 0) {
+      // 4. Server-side validation of all required data, in wizard order (see `findSubmitBlocker`).
+      const blocker = findSubmitBlocker(application);
+      if (blocker !== null) {
         log.warn('Expert application submission validation failed', {
           userId: session.user.id,
           expertProfileId,
-          failingStep: 'profile',
-          error: 'No languages',
+          failingStep: blocker.failingStep,
+          error: blocker.reason,
         });
-        return {
-          success: false,
-          error: 'At least one language is required',
-          failingStep: 'profile',
-        };
-      }
-      if (application.industries.length === 0) {
-        log.warn('Expert application submission validation failed', {
-          userId: session.user.id,
-          expertProfileId,
-          failingStep: 'profile',
-          error: 'No industries',
-        });
-        return {
-          success: false,
-          error: 'At least one industry is required',
-          failingStep: 'profile',
-        };
-      }
-
-      // Get unique product IDs from the competencies array
-      const uniqueProductIds = new Set(application.competencies.map((c) => c.productId));
-      if (uniqueProductIds.size === 0) {
-        log.warn('Expert application submission validation failed', {
-          userId: session.user.id,
-          expertProfileId,
-          failingStep: 'products',
-          error: 'No products selected',
-        });
-        return {
-          success: false,
-          error: 'At least one product is required',
-          failingStep: 'products',
-        };
-      }
-
-      // Check each product has at least 1 non-zero dimension
-      const productProficiencies = new Map<string, number[]>();
-      for (const c of application.competencies) {
-        const arr = productProficiencies.get(c.productId) ?? [];
-        arr.push(c.proficiency);
-        productProficiencies.set(c.productId, arr);
-      }
-      for (const [, proficiencies] of productProficiencies) {
-        if (!proficiencies.some((p) => p > 0)) {
-          log.warn('Expert application submission validation failed', {
-            userId: session.user.id,
-            expertProfileId,
-            failingStep: 'assessment',
-            error: 'Product with all zero proficiencies',
-          });
-          return {
-            success: false,
-            error: 'All products must have at least one rated dimension',
-            failingStep: 'assessment',
-          };
-        }
+        return { success: false, error: blocker.error, failingStep: blocker.failingStep };
       }
 
       // 5. Submit — ONE locked transaction, re-checks `draft` and appends the per-write audit
@@ -163,7 +109,7 @@ export const submitApplicationAction = withAuth(
         userId: session.user.id,
         expertProfileId,
         auditEventId: submitResult.auditEventId,
-        productsCount: uniqueProductIds.size,
+        productsCount: new Set(application.competencies.map((c) => c.productId)).size,
         certsCount: application.certifications.length,
         workHistoryCount: application.workHistory.length,
       });

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../client';
 import {
   expertPayoutRecords,
@@ -12,10 +12,15 @@ import type { DbExecutor } from './_shared/db-executor';
  * `credit_sessions.expertAccruedMinor` at finalization — never re-derived from minutes.
  * `idempotencyKey` is the deterministic `payout:${sessionId}` (the belt to the partial-unique
  * suspenders); `currency` falls to the column default ('AUD') when omitted.
+ *
+ * `agencyId` is the payee (ADR-1034): the engagement's pinned delivering agency, else the
+ * delivering profile's agency at booking. Required so no caller can forget it; `null` only when
+ * neither names an agency, and it is written as given, never invented.
  */
 export interface RecordPayoutInput {
   sessionId: string;
   expertProfileId: string;
+  agencyId: string | null;
   companyId: string;
   amountMinor: number;
   durationMinutes: number;
@@ -70,6 +75,7 @@ export const expertPayoutRecordsRepository = {
       .values({
         sessionId: input.sessionId,
         expertProfileId: input.expertProfileId,
+        agencyId: input.agencyId,
         companyId: input.companyId,
         amountMinor: input.amountMinor,
         durationMinutes: input.durationMinutes,
@@ -120,5 +126,28 @@ export const expertPayoutRecordsRepository = {
         )
       )
       .orderBy(desc(expertPayoutRecords.recordedAt));
+  },
+
+  /**
+   * Stamps the profile's unstamped payout records with the profile's current agency, only where
+   * the session has no engagement: those rows have no pin to read the payee from, so the
+   * delivering profile's agency is the payee (ADR-1034). A record whose session has an
+   * engagement is never written here (a NULL pin stays NULL), nor is a stamped record, nor any
+   * record when the profile has no agency. Soft-deleted records are stamped too, so payee history
+   * is kept. Idempotent: a second call finds nothing unstamped. Returns the rows written.
+   */
+  async stampPayeeFromProfile(expertProfileId: string, exec: DbExecutor = db): Promise<number> {
+    const result = await exec.execute(sql`
+      UPDATE ${expertPayoutRecords} AS r
+      SET agency_id = ep.agency_id
+      FROM credit_sessions AS cs, expert_profiles AS ep
+      WHERE ep.id = ${expertProfileId}
+        AND r.expert_profile_id = ep.id
+        AND cs.id = r.session_id
+        AND cs.engagement_id IS NULL
+        AND r.agency_id IS NULL
+        AND ep.agency_id IS NOT NULL
+    `);
+    return result.count;
   },
 };

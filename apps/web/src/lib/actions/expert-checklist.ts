@@ -16,6 +16,7 @@ import {
 } from '@balo/shared/experts';
 import { log } from '@/lib/logging';
 import { reconcileFromRead } from '@/lib/expert/searchability';
+import { resolvePayoutsWaitingOn } from '@/lib/expert/payouts-waiting-on';
 
 export interface ChecklistStatus {
   items: {
@@ -53,6 +54,13 @@ export interface ChecklistStatus {
    * busy-read lookup failed (hide the badge rather than show a false "Live").
    */
   liveStatus: ExpertLiveStatus | null;
+  /**
+   * BAL-688 — the agency whose owner or an admin must add the payout details, when this member's
+   * payouts step is open and they cannot add them themselves. `null` when payouts are done, there
+   * is no agency, or the viewer manages billing (always the case for a solo expert). The item
+   * itself stays not done: this only labels it.
+   */
+  payoutsWaitingOn: string | null;
 }
 
 /**
@@ -149,6 +157,12 @@ export const getChecklistStatus = cache(async (): Promise<ChecklistStatus> => {
     availableForWork: snapshot.availableForWork,
   });
 
+  const payoutsWaitingOn = await resolvePayoutsWaitingOn(
+    user,
+    snapshot.agencyId,
+    derivation.items.payouts
+  );
+
   return {
     items: derivation.items,
     completedCount: derivation.completedCount,
@@ -160,6 +174,7 @@ export const getChecklistStatus = cache(async (): Promise<ChecklistStatus> => {
     username: snapshot.username,
     liveCelebrationSeen,
     liveStatus,
+    payoutsWaitingOn,
   };
 });
 

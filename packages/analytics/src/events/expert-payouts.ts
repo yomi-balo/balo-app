@@ -4,6 +4,7 @@ export const EXPERT_PAYOUT_EVENTS = {
   PAYOUT_DETAILS_UPDATED: 'expert_payout_details_updated',
   PAYOUT_COUNTRY_SELECTED: 'expert_payout_country_selected',
   PAYOUT_FORM_STARTED: 'expert_payout_form_started',
+  PAYOUTS_TAB_VIEWED: 'expert_payouts_tab_viewed',
 } as const;
 
 export interface ExpertPayoutEventMap {
@@ -11,16 +12,25 @@ export interface ExpertPayoutEventMap {
     country_code: string;
     transfer_method: string;
     is_initial_setup: boolean;
+    /** The details belong to an agency of one (an independent expert). */
+    is_solo: boolean;
+    agency_role: string | null;
   };
   [EXPERT_PAYOUT_EVENTS.PAYOUT_DETAILS_UPDATED]: {
     country_code: string;
     transfer_method: string;
+    is_solo: boolean;
+    agency_role: string | null;
   };
   [EXPERT_PAYOUT_EVENTS.PAYOUT_COUNTRY_SELECTED]: {
     country_code: string;
   };
   [EXPERT_PAYOUT_EVENTS.PAYOUT_FORM_STARTED]: {
     country_code: string;
+  };
+  [EXPERT_PAYOUT_EVENTS.PAYOUTS_TAB_VIEWED]: {
+    viewer: 'solo' | 'manager' | 'member';
+    agency_has_details: boolean;
   };
 }
 

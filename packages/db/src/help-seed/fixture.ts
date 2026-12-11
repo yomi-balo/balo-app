@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, or } from 'drizzle-orm';
 import {
+  agencies,
+  agencyMembers,
   availabilityRules,
   calendarConnections,
   calendarSubCalendars,
@@ -108,10 +110,29 @@ async function deleteWalletChildren(db: HelpExecutor): Promise<void> {
   await db.delete(creditHolds).where(eq(creditHolds.walletId, IDS.wallet));
 }
 
+/**
+ * Deletes every payout row on Priya's agency of one, so the agency (RESTRICT on both payout
+ * tables) can go: the fixed details row, any details the running app saved for the agency, any
+ * legacy row keyed by her profile, and any payout record a live API booked to the agency.
+ */
+async function deleteSoloAgencyPayouts(db: HelpExecutor): Promise<void> {
+  await db
+    .delete(expertPayoutDetails)
+    .where(
+      or(
+        eq(expertPayoutDetails.id, IDS.payoutDetails),
+        eq(expertPayoutDetails.agencyId, IDS.soloAgency),
+        eq(expertPayoutDetails.expertProfileId, IDS.expertProfile)
+      )
+    );
+  await db.delete(expertPayoutRecords).where(eq(expertPayoutRecords.agencyId, IDS.soloAgency));
+}
+
 export async function resetHelpFixture(db: HelpExecutor): Promise<void> {
   // FK-safe order; every delete is by fixture id or by a fixture-owned parent key (the wallet,
-  // the company). Meetings cascade to contexts + consultations;
-  // engagements to case rows; the expert profile to connection, sub-calendars and payout details.
+  // the company, the solo agency). Meetings cascade to contexts + consultations; engagements to
+  // case rows; the expert profile to connection and sub-calendars. Payout details belong to the
+  // solo agency, not the profile, so they are deleted explicitly before the profile and agency.
   await deleteHelpWorld(db);
   await db
     .delete(rescheduleProposalOptions)
@@ -132,7 +153,10 @@ export async function resetHelpFixture(db: HelpExecutor): Promise<void> {
   await db
     .delete(availabilityRules)
     .where(eq(availabilityRules.expertProfileId, IDS.expertProfile));
+  await deleteSoloAgencyPayouts(db);
   await db.delete(expertProfiles).where(eq(expertProfiles.id, IDS.expertProfile));
+  await db.delete(agencyMembers).where(eq(agencyMembers.agencyId, IDS.soloAgency));
+  await db.delete(agencies).where(eq(agencies.id, IDS.soloAgency));
   // Dana stays (test-login owns the row); release her active workspace before the company goes.
   await handBackTestLoginUser(db, HELP_CLIENT_EMAIL);
   await db.delete(companyMembers).where(eq(companyMembers.companyId, IDS.company));
@@ -359,9 +383,11 @@ async function seedBookedConsultation(
   });
 }
 
+/** Priya's payout details, on her agency of one (payout details belong to the agency). */
 const PAYOUT_DETAILS = {
   id: IDS.payoutDetails,
-  expertProfileId: IDS.expertProfile,
+  agencyId: IDS.soloAgency,
+  expertProfileId: null,
   countryCode: 'AU',
   currency: 'AUD',
   entityType: 'PERSONAL',
@@ -402,10 +428,21 @@ export async function seedHelpFixture(db: HelpExecutor, anchor: Date): Promise<v
     })
     .where(eq(users.id, expertUserId));
 
+  // Every expert has an agency: an independent expert owns an agency of one, named after them.
+  await db.insert(agencies).values({ id: IDS.soloAgency, name: 'Priya Raman' });
+  await db.insert(agencyMembers).values({
+    id: IDS.soloAgencyOwnerMember,
+    agencyId: IDS.soloAgency,
+    userId: expertUserId,
+    role: 'owner',
+    joinMethod: 'owner',
+  });
+
   await db.insert(expertProfiles).values({
     id: IDS.expertProfile,
     userId: expertUserId,
     verticalId: salesforce.id,
+    agencyId: IDS.soloAgency,
     type: 'freelancer',
     username: 'priya-raman',
     headline: 'Salesforce architect for flows, data models and integrations',
@@ -477,12 +514,20 @@ async function worldContext(
   return { anchor, nowMs: Date.now(), danaId: dana.id, priyaId, salesforceId: salesforce.id };
 }
 
+/**
+ * Priya's user id. Throws unless the fixture is seeded, including her agency of one: a database
+ * seeded before the fixture had one needs a fresh `pnpm help:seed`.
+ */
 async function requireSeeded(db: HelpExecutor): Promise<string> {
   const [profile] = await db
     .select({ userId: expertProfiles.userId })
     .from(expertProfiles)
     .where(eq(expertProfiles.id, IDS.expertProfile));
-  if (profile === undefined) {
+  const [soloAgency] = await db
+    .select({ id: agencies.id })
+    .from(agencies)
+    .where(eq(agencies.id, IDS.soloAgency));
+  if (profile === undefined || soloAgency === undefined) {
     throw new Error('Help fixture is not seeded - run `pnpm help:seed` first');
   }
   return profile.userId;
@@ -512,7 +557,8 @@ async function restoreBase(db: HelpExecutor, anchor: Date): Promise<void> {
   // /expert/* redirects away from expert pages until it is set back. The agency states move
   // the notification seen cursor forward to the anchor; every other state starts from null.
   // The go-live celebration flag goes back to null as well: `dashboards` stamps it, and so
-  // does any visit to Priya's /dashboard.
+  // does any visit to Priya's /dashboard. `deleteHelpWorld` unlinks her profile from the agency
+  // world's agency; it goes back to her agency of one here.
   await db
     .update(users)
     .set({ activeMode: 'expert', notificationsLastSeenAt: null, updatedAt: now })
@@ -520,6 +566,7 @@ async function restoreBase(db: HelpExecutor, anchor: Date): Promise<void> {
   await db
     .update(expertProfiles)
     .set({
+      agencyId: IDS.soloAgency,
       availableForWork: true,
       applicationStatus: 'approved',
       submittedAt: FIXED_DECISION_TIME,
@@ -690,7 +737,7 @@ export async function applyHelpState(
         .where(eq(availabilityRules.id, fridayRuleId()));
       return;
     case 'setup-incomplete':
-      await db.delete(expertPayoutDetails).where(eq(expertPayoutDetails.id, IDS.payoutDetails));
+      await db.delete(expertPayoutDetails).where(eq(expertPayoutDetails.agencyId, IDS.soloAgency));
       return;
     case 'rejected':
       // Seven days ago sits inside the 60-day cooldown, so the page shows the dated copy.

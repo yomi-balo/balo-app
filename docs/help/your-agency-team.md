@@ -6,7 +6,7 @@ category:
   expert: getting-started
 order: 6
 published: false
-updated: 2026-12-09
+updated: 2026-12-11
 related: []
 ---
 
@@ -25,7 +25,9 @@ to ask.
 ## What an admin can do
 
 Owners and admins manage the team. They can change who is an admin and who is an expert. Admins
-can also open all of the agency's engagements. The agency's email domains are shown here but can't
+can also open all of the agency's engagements. Owners and admins also manage the agency's payout
+details, which are the bank details Balo pays the agency into. Experts on the agency can see who is
+paid and who manages them, but can't change them. The agency's email domains are shown here but can't
 be edited in the app; to change them, contact Balo support.
 
 ## Making someone an admin

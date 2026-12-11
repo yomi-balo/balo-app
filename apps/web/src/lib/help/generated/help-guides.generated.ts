@@ -1863,7 +1863,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "getting-paid"
     },
     "order": 1,
-    "updated": "2026-10-31",
+    "updated": "2026-12-11",
     "related": [
       "what-happens-after-you-apply",
       "connecting-your-calendar"
@@ -1900,7 +1900,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Go to <strong>Expert Settings → Payouts</strong>. Pick the country your bank account is in — popular countries\nare listed first, then <strong>All countries</strong> — and the form asks for the bank details that country uses.\nFill them in and save.</p>\n<p>Once they're saved you'll see \"Your bank details are saved and will be used for payout\ndisbursements.\" To change them later, choose <strong>Edit payout details</strong>.</p>",
+            "html": "<p>What you see on <strong>Expert Settings → Payouts</strong> depends on how you work on Balo.</p>\n<p><strong>If you work on your own,</strong> pick the country your bank account is in — popular countries are\nlisted first, then <strong>All countries</strong> — and the form asks for the bank details that country uses.\nFill them in and save. Once they're saved you'll see \"Your bank details are saved and will be used\nfor payout disbursements.\" To change them later, choose <strong>Edit payout details</strong>.</p>\n<p><strong>If you're an owner or admin of an agency,</strong> the payout details belong to the agency, and you\nmanage them. The form is the same, with one line above it: \"These are {agency}'s payout details.\nBalo pays {agency} for all work its experts deliver.\" Details you add or change here apply to\nevery expert on the agency, so you only need to add them once.</p>\n<p><strong>If you're an expert on an agency,</strong> there's no form. You'll see who Balo pays and who manages the\npayout details: \"Balo pays {agency} for your work. {Owner} and the other admins manage the payout\ndetails.\" When the owner is the only person who manages them, it reads \"{Owner} manages the payout\ndetails.\" If the agency hasn't added them yet, the page tells you so, and that you can't appear in\nsearch until it does, then names who to ask: \"Ask {Owner} to add them.\" Your <strong>Set up payouts</strong> step on the setup list shows \"Payouts: waiting on\n{agency}\" until then.</p>",
             "id": "s2-b0"
           }
         ],
@@ -1918,7 +1918,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p><strong>Set your rate</strong> and <strong>Set up payouts</strong> are two of the six steps on your setup list, alongside your\nprofile, phone, calendar and availability. Until all six are done, Expert Settings shows that you're\nnot visible to clients yet. When they are, it says \"You're appearing in search.\"</p>",
+            "html": "<p><strong>Set your rate</strong> and <strong>Set up payouts</strong> are two of the six steps on your setup list, alongside your\nprofile, phone, calendar and availability. Until all six are done, Expert Settings shows that you're\nnot visible to clients yet. When they are, it says \"You're appearing in search.\"</p>\n<p>If you're an expert on an agency, your payouts step is done once the agency has added its payout\ndetails, so you don't need to add any yourself.</p>",
             "id": "s3-b0"
           }
         ],

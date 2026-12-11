@@ -126,7 +126,7 @@ export {
   type ApplySearchableInput,
 } from './expert-searchability';
 export { referenceDataRepository } from './reference-data';
-export { payoutsRepository } from './payouts';
+export { payoutsRepository, type AdoptLegacyPayoutDetailsOutcome } from './payouts';
 export { companyBillingRepository, ensureClientBillingGateConfirmed } from './company-billing';
 export type { CompanyBillingDetails, NewCompanyBillingDetails } from '../schema';
 export type {
@@ -572,6 +572,15 @@ export { partyJoinOptoutsRepository } from './party-join-optouts';
 export type { OptOutInput, OptOutResult } from './party-join-optouts';
 export { partyJoinRepository } from './party-join';
 export type { LeaveDomainPartyInput, LeaveDomainPartyResult } from './party-join';
+export { expertAgencyLinkRepository } from './expert-agency-link';
+export type {
+  ExpertAgencyResolvedSummary,
+  ExpertAgencyResolution,
+  ExpertAgencyLinkOutcome,
+  ExpertAgencyLinkInput,
+  ExpertAgencyLinkResult,
+  ProfileMissingAgency,
+} from './expert-agency-link';
 export type {
   PartyDomain,
   NewPartyDomain,

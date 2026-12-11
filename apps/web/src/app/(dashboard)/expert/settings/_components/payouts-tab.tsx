@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { motion } from 'motion/react';
 import { CreditCard, AlertCircle, RefreshCw, Lock, ShieldCheck, Zap, Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -15,9 +15,11 @@ import { PayoutCountrySelector } from './payout-country-selector';
 import { PayoutDynamicForm } from './payout-dynamic-form';
 import { PayoutSavedState } from './payout-saved-state';
 import { SettingsPageHeader } from './settings-page-header';
+import { PayoutsMemberNote } from './payouts-member-note';
 import { SettingsEyebrow } from './settings-card';
 import { applyPayoutFieldCopy } from '../_constants/payout-labels';
 import type { NormalizedField } from '../_types/payout-schema';
+import type { PayoutsViewer } from '../_types/payouts-viewer';
 import type { BeneficiaryStatus } from '@balo/db';
 import { savePayoutDetailsAction } from '../_actions/save-payout-details';
 import {
@@ -38,8 +40,18 @@ export interface PayoutDetailsSummary {
   beneficiaryStatus: BeneficiaryStatus | null;
 }
 
+type FormViewer = Exclude<PayoutsViewer, { kind: 'member' }>;
+
 interface PayoutsTabProps {
   initialPayoutDetails: PayoutDetailsSummary | null;
+  viewer: PayoutsViewer;
+}
+
+interface PayoutsFormProps {
+  initialPayoutDetails: PayoutDetailsSummary | null;
+  /** Names whose details these are. Set only for an agency manager; a solo expert never sees it. */
+  agencyLine: string | null;
+  viewer: FormViewer;
 }
 
 type TabState = 'empty' | 'form' | 'saved';
@@ -51,6 +63,7 @@ const SCHEMA_LOAD_ERROR = "We couldn't load the bank details form. Please try ag
 /** Failures a retry can fix; the rest (unsupported country, refused actor) repeat identically. */
 const RETRYABLE_SCHEMA_FAILURES: ReadonlySet<PayoutFormSchemaFailureCode> = new Set([
   'request_failed',
+  'no_agency',
   'session_expired',
 ]);
 
@@ -75,6 +88,16 @@ const HIDDEN_FIELD_KEYS = new Set([
 
 const PAYOUTS_ACCENT = '#4F6EF7';
 
+const DEFAULT_SAVED_TOAST = 'Payout details saved successfully';
+const SAVED_TOAST_BY_STATUS = new Map<BeneficiaryStatus | null, string>([
+  ['verified', 'Payout details saved and verified'],
+  ['pending_verification', 'Payout details saved — verification in progress'],
+]);
+
+function AgencyLine({ text }: Readonly<{ text: string }>): React.JSX.Element {
+  return <p className="text-foreground/80 max-w-[540px] text-sm leading-relaxed">{text}</p>;
+}
+
 // ── Animation variants ──────────────────────────────────────────
 
 const containerVariants = {
@@ -90,9 +113,82 @@ const itemVariants = {
   show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: 'easeOut' as const } },
 };
 
-// ── Component ───────────────────────────────────────────────────
+// ── Components ──────────────────────────────────────────────────
 
-export function PayoutsTab({ initialPayoutDetails }: PayoutsTabProps): React.JSX.Element {
+const MAX_PATTERN_LENGTH = 200;
+
+/** The client-side validation message for one field, or `null` when the value is acceptable. */
+function fieldError(field: NormalizedField, value: string): string | null {
+  if (field.required && !value.trim()) return `${field.label} is required`;
+
+  const pattern = field.validation?.pattern;
+  if (!value || !pattern || pattern.length > MAX_PATTERN_LENGTH) return null;
+
+  try {
+    return new RegExp(pattern).test(value) ? null : `Invalid format for ${field.label}`;
+  } catch {
+    // Skip invalid regex patterns
+    return null;
+  }
+}
+
+const SOLO_SAVED_DESCRIPTION =
+  'Your bank details are saved and will be used for payout disbursements.';
+const SOLO_FORM_DESCRIPTION =
+  'Where you want to receive your earnings. Balo admin disburses payouts manually after each payout cycle.';
+
+/** The header description: the agency's name for a manager, today's copy for a solo expert. */
+function headerDescription(viewer: FormViewer, saved: boolean): string {
+  if (viewer.kind !== 'manager') return saved ? SOLO_SAVED_DESCRIPTION : SOLO_FORM_DESCRIPTION;
+  return saved
+    ? `${viewer.agencyName}'s bank details are saved and will be used for payout disbursements.`
+    : `Where Balo pays ${viewer.agencyName}'s earnings. Balo admin disburses payouts manually after each payout cycle.`;
+}
+
+function managerLine(agencyName: string): string {
+  return `These are ${agencyName}'s payout details. Balo pays ${agencyName} for all work its experts deliver.`;
+}
+
+/**
+ * The Payouts tab (ADR-1034). Payout details belong to the agency: whoever manages its billing
+ * gets the form (a solo expert sees today's tab unchanged), and every other member gets a
+ * read-only note naming who is paid and who manages it.
+ */
+export function PayoutsTab({
+  initialPayoutDetails,
+  viewer,
+}: Readonly<PayoutsTabProps>): React.JSX.Element {
+  const viewedRef = useRef(false);
+  const agencyHasDetails =
+    viewer.kind === 'member' ? viewer.agencyHasDetails : initialPayoutDetails !== null;
+
+  useEffect(() => {
+    if (viewedRef.current) return;
+    viewedRef.current = true;
+    track(EXPERT_PAYOUT_EVENTS.PAYOUTS_TAB_VIEWED, {
+      viewer: viewer.kind,
+      agency_has_details: agencyHasDetails,
+    });
+  }, [viewer.kind, agencyHasDetails]);
+
+  if (viewer.kind === 'member') {
+    return <PayoutsMemberNote viewer={viewer} />;
+  }
+
+  return (
+    <PayoutsForm
+      initialPayoutDetails={initialPayoutDetails}
+      agencyLine={viewer.kind === 'manager' ? managerLine(viewer.agencyName) : null}
+      viewer={viewer}
+    />
+  );
+}
+
+function PayoutsForm({
+  initialPayoutDetails,
+  agencyLine,
+  viewer,
+}: Readonly<PayoutsFormProps>): React.JSX.Element {
   const [state, setState] = useState<TabState>(initialPayoutDetails ? 'saved' : 'empty');
   const [countryCode, setCountryCode] = useState(initialPayoutDetails?.countryCode ?? '');
   const [currency, setCurrency] = useState(initialPayoutDetails?.currency ?? '');
@@ -273,24 +369,8 @@ export function PayoutsTab({ initialPayoutDetails }: PayoutsTabProps): React.JSX
     const errors: Record<string, string> = {};
 
     for (const field of schemaFields) {
-      const value = formValues[field.path] ?? '';
-
-      if (field.required && !value.trim()) {
-        errors[field.path] = `${field.label} is required`;
-        continue;
-      }
-
-      if (value && field.validation?.pattern) {
-        try {
-          if (field.validation.pattern.length > 200) continue;
-          const regex = new RegExp(field.validation.pattern);
-          if (!regex.test(value)) {
-            errors[field.path] = `Invalid format for ${field.label}`;
-          }
-        } catch {
-          // Skip invalid regex patterns
-        }
-      }
+      const message = fieldError(field, formValues[field.path] ?? '');
+      if (message !== null) errors[field.path] = message;
     }
 
     setValidationErrors(errors);
@@ -341,13 +421,7 @@ export function PayoutsTab({ initialPayoutDetails }: PayoutsTabProps): React.JSX
       if (result.success) {
         const beneficiaryStatus = result.beneficiaryStatus ?? null;
 
-        if (beneficiaryStatus === 'verified') {
-          toast.success('Payout details saved and verified');
-        } else if (beneficiaryStatus === 'pending_verification') {
-          toast.success('Payout details saved — verification in progress');
-        } else {
-          toast.success('Payout details saved successfully');
-        }
+        toast.success(SAVED_TOAST_BY_STATUS.get(beneficiaryStatus) ?? DEFAULT_SAVED_TOAST);
 
         const summary: PayoutDetailsSummary = {
           countryCode,
@@ -366,12 +440,16 @@ export function PayoutsTab({ initialPayoutDetails }: PayoutsTabProps): React.JSX
           track(EXPERT_PAYOUT_EVENTS.PAYOUT_DETAILS_UPDATED, {
             country_code: countryCode,
             transfer_method: transferMethod,
+            is_solo: viewer.kind === 'solo',
+            agency_role: viewer.agencyRole,
           });
         } else {
           track(EXPERT_PAYOUT_EVENTS.PAYOUT_DETAILS_SAVED, {
             country_code: countryCode,
             transfer_method: transferMethod,
             is_initial_setup: true,
+            is_solo: viewer.kind === 'solo',
+            agency_role: viewer.agencyRole,
           });
         }
       } else {
@@ -395,8 +473,10 @@ export function PayoutsTab({ initialPayoutDetails }: PayoutsTabProps): React.JSX
               icon={CreditCard}
               color={PAYOUTS_ACCENT}
               title="Payout Details"
-              description="Your bank details are saved and will be used for payout disbursements."
-            />
+              description={headerDescription(viewer, true)}
+            >
+              {agencyLine && <AgencyLine text={agencyLine} />}
+            </SettingsPageHeader>
           </motion.div>
         </motion.div>
 
@@ -414,8 +494,10 @@ export function PayoutsTab({ initialPayoutDetails }: PayoutsTabProps): React.JSX
           icon={CreditCard}
           color={PAYOUTS_ACCENT}
           title="Payout Details"
-          description="Where you want to receive your earnings. Balo admin disburses payouts manually after each payout cycle."
-        />
+          description={headerDescription(viewer, false)}
+        >
+          {agencyLine && <AgencyLine text={agencyLine} />}
+        </SettingsPageHeader>
       </motion.div>
 
       {/* Card with country + bank details sections */}

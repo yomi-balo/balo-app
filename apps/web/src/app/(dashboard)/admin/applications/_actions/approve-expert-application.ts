@@ -3,7 +3,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
-import { expertsRepository } from '@balo/db';
+import { expertsRepository, payoutsRepository } from '@balo/db';
 import { applicationWaitingDays } from '@balo/shared/experts';
 import { personWithOrgLabel } from '@balo/shared/parties';
 import { log } from '@/lib/logging';
@@ -17,6 +17,41 @@ import {
 } from './_shared/decision-outcome';
 
 const inputSchema = z.object({ expertProfileId: z.uuid() }).strict();
+
+/**
+ * BAL-688 / ADR-1034 — payouts belong to the agency, so an approved expert whose agency has no
+ * payout details yet is a prompt for that agency's billing admins (minus the approved expert, who
+ * sees their own checklist). Nothing is published when the profile has no agency (the apply gate
+ * and the backfill script own that) or the agency is already set up.
+ *
+ * Best-effort and post-commit: it swallows and logs its own failures, so a lookup or publish
+ * hiccup can never turn a committed approval into a user-facing error. `correlationId` is the
+ * approval's audit row id, the same per-write key `expert.approved` uses.
+ */
+async function publishPayoutDetailsNeededIfMissing(
+  expertProfileId: string,
+  decided: { applicantUserId: string; auditEventId: string }
+): Promise<void> {
+  try {
+    const profile = await expertsRepository.findProfileById(expertProfileId);
+    const agencyId = profile?.agencyId;
+    if (!agencyId) return;
+    if (await payoutsRepository.hasPayoutDetails(agencyId)) return;
+
+    await publishNotificationEvent('agency.payout_details_needed', {
+      correlationId: decided.auditEventId,
+      agencyId,
+      expertProfileId,
+      memberUserId: decided.applicantUserId,
+    });
+  } catch (error) {
+    log.error('Failed to publish payout-details-needed after approval', {
+      expertProfileId,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+  }
+}
 
 /**
  * BAL-549 / ADR-1030 — approve an expert application. Gated on `REVIEW_EXPERT_APPLICATIONS`
@@ -78,6 +113,8 @@ export async function approveExpertApplicationAction(
     }).catch(() => {
       // publishNotificationEvent logs internally
     });
+
+    await publishPayoutDetailsNeededIfMissing(expertProfileId, result);
 
     revalidatePath('/admin/applications');
     revalidatePath(`/admin/applications/${expertProfileId}`);

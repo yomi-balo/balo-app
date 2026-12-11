@@ -21,6 +21,7 @@ import {
   publishPayoutRecorded,
   publishSessionMissedCall,
 } from './notify.js';
+import { resolvePayeeAgencyId } from './resolve-payee-agency.js';
 
 const log = createLogger('credit-session');
 
@@ -63,6 +64,18 @@ function presenceAnalyticsProps(session: CreditSession): {
 }
 
 /**
+ * The agency this payout is booked for (ADR-1034). A `null` payee is booked as `null`, never
+ * invented, and warned so it can be found and fixed.
+ */
+async function resolvePayeeForBooking(session: CreditSession): Promise<string | null> {
+  const payeeAgencyId = await resolvePayeeAgencyId(session);
+  if (payeeAgencyId === null) {
+    log.warn({ sessionId: session.id }, 'Payout booked with no payee agency');
+  }
+  return payeeAgencyId;
+}
+
+/**
  * Finalize a session's billing side-effects EXACTLY ONCE: book the expert payout obligation, then
  * (only on the first booking) publish the member receipt + the expert payout notice and fire the
  * server analytics. A no-op when the obligation already existed (`created=false`).
@@ -75,10 +88,14 @@ export async function finalizeBilling(
   // 1. Book the payout obligation idempotently — READ the finalized accrual (never re-derive).
   let created: boolean;
   let payoutRecordId: string;
+  let payeeAgencyId: string | null;
   try {
+    // Resolved inside the try: a failed read aborts and retries, like a failed write.
+    payeeAgencyId = await resolvePayeeForBooking(session);
     const result = await expertPayoutRecordsRepository.record({
       sessionId: session.id,
       expertProfileId: session.expertProfileId,
+      agencyId: payeeAgencyId,
       companyId: session.companyId,
       amountMinor: session.expertAccruedMinor,
       durationMinutes: session.connectedMinutes,
@@ -138,7 +155,7 @@ export async function finalizeBilling(
       await publishSessionMissedCall(session, now);
     } else if (!isAbandonedWait) {
       await publishPaymentCharged(session, now);
-      await publishPayoutRecorded(session, now);
+      await publishPayoutRecorded(session, now, payeeAgencyId);
     }
     // else: abandoned_wait — publish nothing (D2, commented above).
 

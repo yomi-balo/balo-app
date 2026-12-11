@@ -1,22 +1,19 @@
 import 'server-only';
 
-import { expertsRepository, agenciesRepository, ExpertAgencyAlreadyLinkedError } from '@balo/db';
-import { extractEmailDomain } from '@balo/shared/domains';
+import { expertAgencyLinkRepository } from '@balo/db';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
-import { resolveExpertAgency } from './resolve-expert-agency';
-import { soloAgencyName } from './solo-agency-name';
 import type { LinkExpertAgencyOutcome } from './types';
 
 /**
- * BAL-356 / ADR-1034 — the authoritative expert→agency WRITE orchestrator. Mirrors
- * `run-domain-join.ts`: a pure orchestrator that composes the already-built
- * `agenciesRepository` transactions and returns a structured result; the caller
- * (`linkExpertAgencyAction`) maps that result to analytics + notifications AFTER the
- * tx commits (never inside it — `@balo/db` emits neither).
+ * BAL-356 / ADR-1034 — the authoritative expert→agency WRITE orchestrator. It delegates to
+ * `expertAgencyLinkRepository.link` (BAL-688 moved the resolution and the agency transactions
+ * into `@balo/db`, so the one-off API backfill script links a profile the same way) and returns
+ * a structured result; the caller (`linkExpertAgencyAction`) maps that result to analytics and
+ * notifications AFTER the transaction commits (`@balo/db` emits neither).
  *
- * The outcome is RE-RESOLVED server-side from the session email — the client-supplied
- * `kind` is never trusted. An idempotency guard makes resume / double-click a no-op.
+ * The outcome is RE-RESOLVED server-side from the session email: the client-supplied `kind` is
+ * never trusted. An idempotency guard makes resume / double-click a no-op.
  */
 
 export interface LinkExpertAgencyInput {
@@ -42,72 +39,7 @@ export interface LinkResult {
 }
 
 export async function runLinkExpertAgency(input: LinkExpertAgencyInput): Promise<LinkResult> {
-  try {
-    return await resolveAndLinkExpertAgency(input);
-  } catch (error) {
-    // The link is write-once: a concurrent request linked this profile first, which rolled this
-    // one's transaction back, so the outcome is the same no-op as a resume.
-    if (error instanceof ExpertAgencyAlreadyLinkedError) {
-      return { outcome: 'already_linked', agencyId: error.existingAgencyId, fresh: false };
-    }
-    throw error;
-  }
-}
-
-async function resolveAndLinkExpertAgency(input: LinkExpertAgencyInput): Promise<LinkResult> {
-  // 0. Idempotency: if the draft already has an agencyId, this step already ran
-  //    (resume / double-click) → no-op. No second agency, no notification.
-  const existing = await expertsRepository.findProfileById(input.expertProfileId);
-  if (existing?.agencyId) {
-    return { outcome: 'already_linked', agencyId: existing.agencyId, fresh: false };
-  }
-
-  // 1. Authoritative re-resolve from the DB-sourced email + verified flag — never trust
-  //    the client. An unverified email short-circuits to solo (ADR-1034 gate).
-  const resolved = await resolveExpertAgency(input.email, input.emailVerified);
-  const actorUserId = input.userId;
-
-  switch (resolved.kind) {
-    case 'join': {
-      const result = await agenciesRepository.joinExisting({
-        agencyId: resolved.agency.id,
-        userId: input.userId,
-        expertProfileId: input.expertProfileId,
-        actorUserId,
-      });
-      return {
-        outcome: 'join',
-        agencyId: resolved.agency.id,
-        fresh: result.outcome === 'joined',
-        membershipId: result.membershipId,
-      };
-    }
-    case 'provision': {
-      const domain = extractEmailDomain(input.email);
-      if (domain === null) {
-        // Defensive: the provision branch is only reached for a real corporate
-        // domain, so this cannot happen — but guard rather than assert non-null.
-        throw new Error('runLinkExpertAgency: provision resolved without a usable domain');
-      }
-      const result = await agenciesRepository.provision({
-        name: resolved.name || soloAgencyName(input.firstName, input.lastName),
-        domain,
-        userId: input.userId,
-        expertProfileId: input.expertProfileId,
-        actorUserId,
-      });
-      return { outcome: 'provision', agencyId: result.agencyId, fresh: true };
-    }
-    case 'solo': {
-      const result = await agenciesRepository.provisionSolo({
-        name: soloAgencyName(input.firstName, input.lastName),
-        userId: input.userId,
-        expertProfileId: input.expertProfileId,
-        actorUserId,
-      });
-      return { outcome: 'solo', agencyId: result.agencyId, fresh: true };
-    }
-  }
+  return expertAgencyLinkRepository.link(input);
 }
 
 /**

@@ -4,11 +4,11 @@ import 'server-only';
 import { z } from 'zod';
 import { isAccountRefusalCode } from '@balo/shared/authz';
 import { withAuth } from '@/lib/auth/with-auth';
-import { resolveApprovedExpert, APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
-import { isImpersonatedSession } from '@/lib/auth/impersonation';
+import { APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
 import { SESSION_EXPIRED_MESSAGE } from '@/lib/auth/auth-error-copy';
 import { getBaloApiJson, isExpiredCredentialFailure } from '@/lib/api/balo-api-client';
 import { log } from '@/lib/logging';
+import { resolvePayoutManagerAgency } from '../_lib/resolve-payout-manager';
 import type { NormalizedField } from '../_types/payout-schema';
 
 /** Mirrors `apps/api`'s payout schema `querySchema` (routes/payouts/schema.ts). */
@@ -29,6 +29,8 @@ export interface GetPayoutFormSchemaInput {
 export type PayoutFormSchemaFailureCode =
   | 'not_approved_expert'
   | 'impersonation_refused'
+  | 'no_agency'
+  | 'not_payout_manager'
   | 'invalid_request'
   | 'unsupported'
   | 'session_expired'
@@ -43,6 +45,8 @@ const GENERIC_ERROR = "We couldn't load the bank details form. Please try again.
 const ERROR_COPY: Record<PayoutFormSchemaFailureCode, string> = {
   not_approved_expert: APPROVED_EXPERT_REQUIRED_ERROR,
   impersonation_refused: "Bank details can't be loaded while you're viewing as this expert.",
+  no_agency: GENERIC_ERROR,
+  not_payout_manager: "Only your agency's owner and admins can change payout details.",
   invalid_request: GENERIC_ERROR,
   unsupported: "Payouts aren't available for this country and currency yet.",
   session_expired: SESSION_EXPIRED_MESSAGE,
@@ -84,16 +88,8 @@ export const getPayoutFormSchemaAction = withAuth(
     const { country, currency, method, entityType } = parsed.data;
 
     try {
-      const gate = await resolveApprovedExpert(session.user);
-      if (!gate.ok) return failure('not_approved_expert');
-
-      if (isImpersonatedSession(session.user)) {
-        log.warn('Payout form schema refused — impersonated session', {
-          userId: session.user.id,
-          impersonatorUserId: session.user.impersonatorUserId,
-        });
-        return failure('impersonation_refused');
-      }
+      const gate = await resolvePayoutManagerAgency(session.user);
+      if (!gate.ok) return failure(gate.code);
 
       const params = new URLSearchParams({ country });
       if (currency !== undefined) params.set('currency', currency);

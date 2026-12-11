@@ -50,3 +50,8 @@ export function expertSettingsTabFor(key: ChecklistItemKey): ExpertSettingsTabKe
 export function expertSettingsHrefFor(key: ChecklistItemKey): string {
   return `/expert/settings?tab=${expertSettingsTabFor(key)}&setup=${key}`;
 }
+
+/** The payouts row's label while it waits on the agency's owner or an admin (BAL-688). */
+export function payoutsWaitingLabel(agencyName: string): string {
+  return `Payouts: waiting on ${agencyName}`;
+}

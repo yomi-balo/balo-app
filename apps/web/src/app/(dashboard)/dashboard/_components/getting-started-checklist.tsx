@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { IconBadge } from '@/components/balo/icon-badge';
 import type { ChecklistStatus } from '@/lib/actions/expert-checklist';
-import { expertSettingsHrefFor } from '@/lib/constants/expert-checklist';
+import { expertSettingsHrefFor, payoutsWaitingLabel } from '@/lib/constants/expert-checklist';
 import type { LucideIcon } from 'lucide-react';
 
 interface ChecklistItemUI {
@@ -79,6 +79,40 @@ const PAUSED_AVAILABILITY_UI: Pick<ChecklistItemUI, 'icon' | 'label' | 'descript
   description: 'Turn availability back on in Schedule',
 };
 
+/**
+ * Shown in place of the payouts row while it waits on the agency's owner or an admin. Like the
+ * paused row it is neither done nor to do for this member, so it takes no number.
+ */
+function waitingPayoutsUI(agencyName: string): Pick<ChecklistItemUI, 'label' | 'description'> {
+  return {
+    label: payoutsWaitingLabel(agencyName),
+    description: `${agencyName}'s owner or an admin adds these`,
+  };
+}
+
+type RowState = 'complete' | 'todo' | 'paused' | 'waiting';
+
+interface ChecklistRow {
+  item: ChecklistItemUI;
+  state: RowState;
+  href: string;
+}
+
+function resolveRow(baseItem: ChecklistItemUI, status: ChecklistStatus): ChecklistRow {
+  const href = expertSettingsHrefFor(baseItem.key);
+  if (baseItem.key === 'availability' && !status.availableForWork) {
+    return { item: { ...baseItem, ...PAUSED_AVAILABILITY_UI }, state: 'paused', href };
+  }
+  if (baseItem.key === 'payouts' && !status.items.payouts && status.payoutsWaitingOn !== null) {
+    return {
+      item: { ...baseItem, ...waitingPayoutsUI(status.payoutsWaitingOn) },
+      state: 'waiting',
+      href,
+    };
+  }
+  return { item: baseItem, state: status.items[baseItem.key] ? 'complete' : 'todo', href };
+}
+
 const containerVariants = {
   hidden: {},
   visible: {
@@ -102,8 +136,9 @@ export function GettingStartedChecklist({
   const { completedCount } = status;
   const progressPercent = (completedCount / 5) * 100;
 
-  // Numbering counts only the rows still to do. The paused availability row is its own state,
-  // neither done nor to do, so it takes no number and does not advance this count.
+  // Numbering counts only the rows still to do. The paused availability row and the payouts row
+  // waiting on the agency are their own states, neither done nor to do, so they take no number
+  // and do not advance this count.
   // `completedCount` comes from the server derivation, unchanged by a pause.
   let incompleteIndex = 0;
 
@@ -151,25 +186,24 @@ export function GettingStartedChecklist({
         animate="visible"
       >
         {CHECKLIST_ITEMS_UI.map((baseItem) => {
-          // A paused expert is set up, not behind: the row stops nagging and says where to resume.
-          const isPaused = baseItem.key === 'availability' && !status.availableForWork;
-          const item = isPaused ? { ...baseItem, ...PAUSED_AVAILABILITY_UI } : baseItem;
-          const isComplete = !isPaused && status.items[item.key];
+          const { item, state, href } = resolveRow(baseItem, status);
+          const isComplete = state === 'complete';
+          const isNeutral = state === 'paused' || state === 'waiting';
 
-          if (!isComplete && !isPaused) {
+          if (state === 'todo') {
             incompleteIndex++;
           }
-          const displayNumber = isComplete || isPaused ? null : incompleteIndex;
+          const displayNumber = state === 'todo' ? incompleteIndex : null;
 
           return (
             <motion.button
               key={item.key}
               variants={itemVariants}
-              onClick={() => router.push(expertSettingsHrefFor(item.key))}
+              onClick={() => router.push(href)}
               className="group hover:bg-muted/50 flex w-full items-center gap-4 px-6 py-4 text-left transition-colors"
             >
               {/* Completion circle or number */}
-              {isPaused && <div aria-hidden="true" className="h-8 w-8 shrink-0" />}
+              {isNeutral && <div aria-hidden="true" className="h-8 w-8 shrink-0" />}
               {isComplete && (
                 <div
                   className="from-primary flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-r to-purple-500"
@@ -178,7 +212,7 @@ export function GettingStartedChecklist({
                   <Check className="h-4 w-4 text-white" />
                 </div>
               )}
-              {!isComplete && !isPaused && (
+              {state === 'todo' && (
                 <div className="border-border text-muted-foreground flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-sm font-medium">
                   {displayNumber}
                 </div>
@@ -207,14 +241,14 @@ export function GettingStartedChecklist({
                 <p className="text-muted-foreground text-xs">{item.description}</p>
               </div>
 
-              {/* Done badge, neutral Paused badge, or arrow */}
+              {/* Done badge, neutral Paused / Waiting badge, or arrow */}
               {isComplete && <span className="text-success text-xs font-medium">Done</span>}
-              {isPaused && (
+              {isNeutral && (
                 <span className="bg-paused-surface border-paused-border text-foreground/75 rounded-full border px-2 py-0.5 text-[11px] font-semibold">
-                  Paused
+                  {state === 'paused' ? 'Paused' : 'Waiting'}
                 </span>
               )}
-              {!isComplete && !isPaused && (
+              {(state === 'todo' || state === 'waiting') && (
                 <ArrowRight className="text-muted-foreground h-4 w-4 opacity-0 transition-opacity group-hover:opacity-100" />
               )}
             </motion.button>

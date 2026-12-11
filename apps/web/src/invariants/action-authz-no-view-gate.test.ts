@@ -305,8 +305,6 @@ const CANCEL_CONSULTATION = `${CASE_ACTIONS}cancel-consultation.ts`;
 const ADOPTERS: readonly string[] = [
   ...[
     'save-rate',
-    'save-payout-details',
-    'get-payout-form-schema',
     'save-profile',
     'save-work-history',
     'save-certifications',
@@ -317,6 +315,7 @@ const ADOPTERS: readonly string[] = [
     'check-username',
     'set-work-availability',
   ].map((name) => `${DASH}expert/settings/_actions/${name}.ts`),
+  `${DASH}expert/settings/_lib/resolve-payout-manager.ts`,
   'lib/actions/expert-checklist.ts',
 ];
 

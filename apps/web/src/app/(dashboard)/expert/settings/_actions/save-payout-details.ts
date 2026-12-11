@@ -5,20 +5,27 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { withAuth } from '@/lib/auth/with-auth';
-import { resolveApprovedExpert, APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
+import { APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
 import { payoutsRepository, type BeneficiaryStatus } from '@balo/db';
-import { isImpersonatedSession } from '@/lib/auth/impersonation';
+import { airwallexPayeeName } from '@balo/shared/parties';
+import {
+  resolvePayoutManagerAgency,
+  type PayoutManagerRefusalCode,
+} from '../_lib/resolve-payout-manager';
 import { log } from '@/lib/logging';
 import { loggedFetch } from '@/lib/logging/fetch-wrapper';
 
 // ── Sensitive field paths ───────────────────────────────────────
 
-const SENSITIVE_PATHS = new Set([
-  'beneficiary.bank_details.account_number',
-  'beneficiary.bank_details.iban',
-  'beneficiary.bank_details.routing_number',
-  'beneficiary.bank_details.sort_code',
-  'beneficiary.bank_details.bsb_number',
+type EncryptedColumn = 'encryptedAccountNumber' | 'encryptedIban' | 'encryptedRoutingNumber';
+
+/** Each sensitive form path, and the dedicated column its encrypted original is stored in. */
+const ENCRYPTED_COLUMN_BY_PATH = new Map<string, EncryptedColumn>([
+  ['beneficiary.bank_details.account_number', 'encryptedAccountNumber'],
+  ['beneficiary.bank_details.iban', 'encryptedIban'],
+  ['beneficiary.bank_details.routing_number', 'encryptedRoutingNumber'],
+  ['beneficiary.bank_details.sort_code', 'encryptedRoutingNumber'],
+  ['beneficiary.bank_details.bsb_number', 'encryptedRoutingNumber'],
 ]);
 
 function maskValue(value: string): string {
@@ -77,6 +84,145 @@ export interface SavePayoutDetailsResult {
   airwallexFieldErrors?: Record<string, string>;
 }
 
+// ── Refusals ────────────────────────────────────────────────────
+
+const SAVE_FAILED_RETRY =
+  "We couldn't save your payout details just now. Please try again shortly.";
+
+const REFUSAL_COPY: Record<PayoutManagerRefusalCode, string> = {
+  not_approved_expert: APPROVED_EXPERT_REQUIRED_ERROR,
+  impersonation_refused: "Bank details can't be changed while you're viewing as this expert.",
+  no_agency: SAVE_FAILED_RETRY,
+  not_payout_manager: "Only your agency's owner and admins can change payout details.",
+};
+
+// ── Form values ─────────────────────────────────────────────────
+
+interface ProtectedFormValues {
+  maskedFormValues: Record<string, string>;
+  encryptedAccountNumber: string | null;
+  encryptedIban: string | null;
+  encryptedRoutingNumber: string | null;
+}
+
+/** Mask the sensitive fields for storage in `formValues`, and encrypt their originals. */
+function protectFormValues(formValues: Record<string, string>): ProtectedFormValues {
+  const result: ProtectedFormValues = {
+    maskedFormValues: {},
+    encryptedAccountNumber: null,
+    encryptedIban: null,
+    encryptedRoutingNumber: null,
+  };
+
+  for (const [path, value] of Object.entries(formValues)) {
+    if (!value) continue;
+
+    const column = ENCRYPTED_COLUMN_BY_PATH.get(path);
+    if (column === undefined) {
+      result.maskedFormValues[path] = value;
+      continue;
+    }
+    result.maskedFormValues[path] = maskValue(value);
+    result[column] = encryptValue(value);
+  }
+
+  return result;
+}
+
+// ── Beneficiary registration ────────────────────────────────────
+
+const UNPROCESSABLE_STATUS = 422;
+
+type BeneficiaryOutcome =
+  | { kind: 'rejected'; airwallexFieldErrors: Record<string, string> | undefined }
+  | { kind: 'registered'; beneficiaryStatus: BeneficiaryStatus };
+
+interface BeneficiaryResponseBody {
+  success?: boolean;
+  beneficiaryStatus?: BeneficiaryStatus;
+  airwallexFieldErrors?: Record<string, string>;
+}
+
+function interpretBeneficiaryResponse(
+  response: { ok: boolean; status: number },
+  body: BeneficiaryResponseBody
+): BeneficiaryOutcome {
+  if (response.ok && body.success) {
+    return { kind: 'registered', beneficiaryStatus: 'verified' };
+  }
+  if (response.status === UNPROCESSABLE_STATUS) {
+    return { kind: 'rejected', airwallexFieldErrors: body.airwallexFieldErrors };
+  }
+  // 202 (pending_verification) and any other status keep what the API reported.
+  return {
+    kind: 'registered',
+    beneficiaryStatus: body.beneficiaryStatus ?? 'pending_verification',
+  };
+}
+
+/** The API was unreachable: leave the agency's details pending, and never fail the save. */
+async function markPendingAfterApiFailure(agencyId: string, fetchError: unknown): Promise<void> {
+  log.warn('Fastify beneficiary endpoint unreachable — marking pending_verification', {
+    agencyId,
+    error: fetchError instanceof Error ? fetchError.message : String(fetchError),
+  });
+
+  try {
+    await payoutsRepository.updateBeneficiaryStatus(agencyId, {
+      beneficiaryStatus: 'pending_verification',
+    });
+  } catch (error) {
+    log.error('Failed to update beneficiary status after Fastify failure', {
+      agencyId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** Ask the Fastify API to register the agency's beneficiary with Airwallex. */
+async function registerBeneficiary(
+  agencyId: string,
+  payeeName: string
+): Promise<BeneficiaryOutcome> {
+  const internalSecret = process.env.INTERNAL_API_SECRET;
+
+  if (!internalSecret) {
+    log.error('INTERNAL_API_SECRET is not configured — cannot register beneficiary', { agencyId });
+    await payoutsRepository.updateBeneficiaryStatus(agencyId, {
+      beneficiaryStatus: 'pending_verification',
+    });
+    return { kind: 'registered', beneficiaryStatus: 'pending_verification' };
+  }
+
+  const apiUrl = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3002';
+
+  try {
+    const response = await loggedFetch(`${apiUrl}/api/payouts/beneficiary`, {
+      service: 'balo-api',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-api-key': internalSecret,
+      },
+      body: JSON.stringify({ agencyId, payeeName }),
+    });
+    if (!response.ok && response.status !== UNPROCESSABLE_STATUS) {
+      // A build that predates the agency-keyed body answers 400; any non-2xx other than a field
+      // rejection means registration did not happen, so the details stay pending for a retry.
+      await markPendingAfterApiFailure(
+        agencyId,
+        new Error(`Beneficiary endpoint responded ${response.status}`)
+      );
+      return { kind: 'registered', beneficiaryStatus: 'pending_verification' };
+    }
+    const body = (await response.json()) as BeneficiaryResponseBody;
+    return interpretBeneficiaryResponse(response, body);
+  } catch (fetchError) {
+    await markPendingAfterApiFailure(agencyId, fetchError);
+    return { kind: 'registered', beneficiaryStatus: 'pending_verification' };
+  }
+}
+
 // ── Action ──────────────────────────────────────────────────────
 
 export const savePayoutDetailsAction = withAuth(
@@ -85,185 +231,59 @@ export const savePayoutDetailsAction = withAuth(
       // 1. Validate input
       const validated = savePayoutDetailsSchema.parse(input);
 
-      // 2. Verify approved expert profile
-      const gate = await resolveApprovedExpert(session.user);
+      // 2. Gate: approved expert, not impersonated, on an agency they manage billing for
+      const gate = await resolvePayoutManagerAgency(session.user);
       if (!gate.ok) {
-        return { success: false, error: APPROVED_EXPERT_REQUIRED_ERROR };
+        return { success: false, error: REFUSAL_COPY[gate.code] };
       }
-
-      if (isImpersonatedSession(session.user)) {
-        log.warn('Payout details save refused — impersonated session', {
-          userId: session.user.id,
-          impersonatorUserId: session.user.impersonatorUserId,
-        });
-        return {
-          success: false,
-          error: "Bank details can't be changed while you're viewing as this expert.",
-        };
-      }
-
-      const { expertProfileId } = gate;
+      const { agencyId, agencyName } = gate;
 
       // 3. Check if this is an update (details already exist)
-      const existing = await payoutsRepository.findByExpertProfileId(expertProfileId);
-      const isUpdate = !!existing;
+      const existing = await payoutsRepository.findByAgencyId(agencyId);
 
-      // 4. Process form values — mask sensitive fields, encrypt originals
-      const maskedFormValues: Record<string, string> = {};
-      let encryptedAccountNumber: string | null = null;
-      let encryptedIban: string | null = null;
-      let encryptedRoutingNumber: string | null = null;
-
-      for (const [path, value] of Object.entries(validated.formValues)) {
-        if (!value) continue;
-
-        if (SENSITIVE_PATHS.has(path)) {
-          // Store masked value in formValues
-          maskedFormValues[path] = maskValue(value);
-
-          // Encrypt and store in dedicated columns
-          if (path === 'beneficiary.bank_details.account_number') {
-            encryptedAccountNumber = encryptValue(value);
-          } else if (path === 'beneficiary.bank_details.iban') {
-            encryptedIban = encryptValue(value);
-          } else if (
-            path === 'beneficiary.bank_details.routing_number' ||
-            path === 'beneficiary.bank_details.sort_code' ||
-            path === 'beneficiary.bank_details.bsb_number'
-          ) {
-            encryptedRoutingNumber = encryptValue(value);
-          }
-        } else {
-          maskedFormValues[path] = value;
-        }
-      }
-
-      // 5. Persist to database
-      await payoutsRepository.upsertPayoutDetails(expertProfileId, {
+      // 4. Mask sensitive fields, encrypt originals, and persist
+      const { maskedFormValues, ...encrypted } = protectFormValues(validated.formValues);
+      await payoutsRepository.upsertPayoutDetails(agencyId, {
         countryCode: validated.countryCode,
         currency: validated.currency,
         transferMethod: validated.transferMethod,
         entityType: validated.entityType,
         tradingName: validated.tradingName || null,
         formValues: maskedFormValues,
-        encryptedAccountNumber,
-        encryptedIban,
-        encryptedRoutingNumber,
+        ...encrypted,
       });
 
-      if (isUpdate) {
-        log.info('Expert payout details updated', {
-          expertProfileId,
-          userId: session.user.id,
-          countryCode: validated.countryCode,
-          transferMethod: validated.transferMethod,
-        });
-      } else {
-        log.info('Expert payout details saved', {
-          expertProfileId,
-          userId: session.user.id,
-          countryCode: validated.countryCode,
-          transferMethod: validated.transferMethod,
-        });
-      }
+      log.info(existing ? 'Expert payout details updated' : 'Expert payout details saved', {
+        agencyId,
+        userId: session.user.id,
+        countryCode: validated.countryCode,
+        transferMethod: validated.transferMethod,
+      });
 
-      // 6. Call Fastify API for Airwallex beneficiary registration
-      const apiUrl =
-        process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3002';
-      const internalSecret = process.env.INTERNAL_API_SECRET;
+      // 5. Register the beneficiary with Airwallex, paying the agency
+      const payeeName = airwallexPayeeName(
+        agencyName,
+        session.user.firstName ?? null,
+        session.user.lastName ?? null
+      );
+      const outcome = await registerBeneficiary(agencyId, payeeName);
 
-      let beneficiaryStatus: BeneficiaryStatus = 'pending_verification';
-      let airwallexFieldErrors: Record<string, string> | undefined;
-
-      if (!internalSecret) {
-        log.error('INTERNAL_API_SECRET is not configured — cannot register beneficiary', {
-          expertProfileId,
-        });
-
-        await payoutsRepository.updateBeneficiaryStatus(expertProfileId, {
-          beneficiaryStatus: 'pending_verification',
-        });
-
-        revalidatePath('/expert/settings');
-        return {
-          success: true,
-          maskedFormValues,
-          tradingName: validated.tradingName || null,
-          beneficiaryStatus: 'pending_verification',
-        };
-      }
-
-      try {
-        const beneficiaryRes = await loggedFetch(`${apiUrl}/api/payouts/beneficiary`, {
-          service: 'balo-api',
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-internal-api-key': internalSecret ?? '',
-          },
-          body: JSON.stringify({
-            expertProfileId,
-            expertName:
-              [session.user.firstName, session.user.lastName].filter(Boolean).join(' ') || 'Expert',
-          }),
-        });
-
-        const beneficiaryData = (await beneficiaryRes.json()) as {
-          success?: boolean;
-          beneficiaryStatus?: BeneficiaryStatus;
-          airwallexFieldErrors?: Record<string, string>;
-        };
-
-        beneficiaryStatus = beneficiaryData.beneficiaryStatus ?? 'pending_verification';
-
-        // 7. Handle response — three cases
-        if (beneficiaryRes.ok && beneficiaryData.success) {
-          // Airwallex verified
-          beneficiaryStatus = 'verified';
-        } else if (beneficiaryRes.status === 422) {
-          // Airwallex 4xx validation error
-          airwallexFieldErrors = beneficiaryData.airwallexFieldErrors;
-          beneficiaryStatus = 'invalid';
-
-          // Revalidate so page picks up the new payout details (even though invalid)
-          revalidatePath('/expert/settings');
-
-          return {
-            success: false,
-            airwallexFieldErrors,
-            beneficiaryStatus: 'invalid',
-          };
-        }
-        // 202 (pending_verification) falls through to success path
-      } catch (fetchError) {
-        // Fastify unreachable — update DB directly to pending_verification
-        log.warn('Fastify beneficiary endpoint unreachable — marking pending_verification', {
-          expertProfileId,
-          error: fetchError instanceof Error ? fetchError.message : String(fetchError),
-        });
-
-        try {
-          await payoutsRepository.updateBeneficiaryStatus(expertProfileId, {
-            beneficiaryStatus: 'pending_verification',
-          });
-        } catch (dbErr) {
-          log.error('Failed to update beneficiary status after Fastify failure', {
-            expertProfileId,
-            error: dbErr instanceof Error ? dbErr.message : String(dbErr),
-          });
-        }
-
-        beneficiaryStatus = 'pending_verification';
-      }
-
-      // 8. Revalidate the settings page so checklist picks up the new payout details
+      // 6. Revalidate so the page and checklist pick up the new details (even if invalid)
       revalidatePath('/expert/settings');
+
+      if (outcome.kind === 'rejected') {
+        return {
+          success: false,
+          airwallexFieldErrors: outcome.airwallexFieldErrors,
+          beneficiaryStatus: 'invalid',
+        };
+      }
 
       return {
         success: true,
         maskedFormValues,
         tradingName: validated.tradingName || null,
-        beneficiaryStatus,
+        beneficiaryStatus: outcome.beneficiaryStatus,
       };
     } catch (error) {
       log.error('Failed to save payout details', {

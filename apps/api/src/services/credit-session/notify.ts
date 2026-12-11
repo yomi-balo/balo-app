@@ -562,17 +562,29 @@ export async function publishPaymentCharged(session: CreditSession, now: Date): 
 }
 
 /**
- * BAL-399 — the delivering expert's own-earnings notice (recipient 'expert', email + in-app).
- * Published once from `finalizeBilling`. Carries the expert's OWN earnings (= expertAccruedMinor)
- * — NO client charge/markup/margin (fee concealment).
+ * BAL-399 — the expert earnings notice (email + in-app). Published once from `finalizeBilling`.
+ * Carries the expert's OWN earnings (= expertAccruedMinor) — NO client charge/markup/margin
+ * (fee concealment).
+ *
+ * BAL-688 (ADR-1034): payouts belong to the agency, so `payeeAgencyId` (the agency the payout was
+ * booked for) is on the payload and the engine sends the notice to that agency's billing holders;
+ * `null` falls back to the delivering expert. `expertName` is the delivering expert's display
+ * name, for the agency copy.
  *
  * BAL-412 (F16): also carries the presence-settlement context — the AC's "no-show settled →
  * expert → in-app (accrual confirmation)". See {@link presenceContext}.
  */
-export async function publishPayoutRecorded(session: CreditSession, now: Date): Promise<void> {
+export async function publishPayoutRecorded(
+  session: CreditSession,
+  now: Date,
+  payeeAgencyId: string | null
+): Promise<void> {
+  const expertName = await resolveExpertName(session.expertProfileId);
   await notificationEvents.publish('payout.recorded', {
     correlationId: `${session.id}:payout_recorded`,
     expertProfileId: session.expertProfileId,
+    agencyId: payeeAgencyId,
+    expertName,
     sessionId: session.id,
     amountAudMinor: session.expertAccruedMinor,
     durationMinutes: session.connectedMinutes,

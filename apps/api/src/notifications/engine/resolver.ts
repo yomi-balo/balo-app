@@ -8,7 +8,8 @@ import {
   engagementsRepository,
   caseEngagementsRepository,
 } from '@balo/db';
-import { personWithOrgLabel } from '@balo/shared/parties';
+import { CAPABILITIES } from '@balo/shared/authz';
+import { isSoloAgency, personWithOrgLabel } from '@balo/shared/parties';
 import type { RuleContext } from './rules.js';
 
 /** Events whose recipients are the party's owners and admins (`data.partyAdminUserIds`). */
@@ -338,6 +339,59 @@ async function hydrateDeliveringAgencyAdmins(
   if (agency !== undefined) data.deliveringAgencyName = agency.name;
 }
 
+/** BAL-688: events whose recipients are the payee agency's MANAGE_BILLING holders. */
+const AGENCY_BILLING_EVENTS: ReadonlySet<string> = new Set([
+  'payout.recorded',
+  'agency.payout_details_needed',
+]);
+
+/**
+ * BAL-688 (ADR-1034): hydrate the payee agency's billing holders and the facts the copy needs.
+ * Runs only when `payload.agencyId` is a string (a `payout.recorded` with no payee agency
+ * hydrates nothing here). A payee agency whose holder list comes back empty makes the rules fall
+ * back to the delivering expert, so the notice still reaches someone.
+ *
+ * - `data.agencyBillingUserIds`: `listUserIdsWithCapability('agency', agencyId, MANAGE_BILLING)`,
+ *   never a role list written here. On `agency.payout_details_needed` the approved expert
+ *   (`payload.memberUserId`) is excluded; on `payout.recorded` the delivering expert is KEPT when
+ *   they hold the capability, so a solo expert (the owner of their agency of one) still gets it.
+ * - `data.payeeAgencyName` and `data.payeeAgencyIsSolo` (`isSoloAgency(memberCount)`): the copy
+ *   keeps today's solo wording when `payeeAgencyIsSolo` is not `false`.
+ * - `data.memberName` (the new event only): the approved expert's name.
+ *
+ * A solo agency on the new event resolves to `[]` (the only holder is the approved expert).
+ */
+async function hydrateAgencyBilling(
+  event: string,
+  payload: Record<string, unknown>,
+  data: Record<string, unknown>
+): Promise<void> {
+  if (!AGENCY_BILLING_EVENTS.has(event)) return;
+  const agencyId = payload.agencyId;
+  if (typeof agencyId !== 'string') return;
+
+  const memberUserId = event === 'agency.payout_details_needed' ? payload.memberUserId : undefined;
+  const [holderIds, summary, member] = await Promise.all([
+    partyMembershipsRepository.listUserIdsWithCapability(
+      'agency',
+      agencyId,
+      CAPABILITIES.MANAGE_BILLING
+    ),
+    agenciesRepository.getSummaryById(agencyId),
+    typeof memberUserId === 'string' ? usersRepository.findById(memberUserId) : undefined,
+  ]);
+
+  data.agencyBillingUserIds = holderIds.filter((id) => id !== memberUserId);
+  if (summary !== undefined) {
+    data.payeeAgencyName = summary.name;
+    data.payeeAgencyIsSolo = isSoloAgency(summary.memberCount);
+  }
+  if (typeof memberUserId === 'string') {
+    const name = [member?.firstName, member?.lastName].filter(Boolean).join(' ').trim();
+    data.memberName = name.length > 0 ? name : 'A new expert';
+  }
+}
+
 /** BAL-652: the Call now events whose templates name the caller, the case and the callee's clock. */
 const CALL_EVENTS: ReadonlySet<string> = new Set([
   'call.ringing',
@@ -489,6 +543,9 @@ export async function resolveContext(
 
   // BAL-631: delivering-agency admin recipients (extracted — see hydrateDeliveringAgencyAdmins).
   await hydrateDeliveringAgencyAdmins(event, payload, data);
+
+  // BAL-688: payee-agency billing recipients (extracted — see hydrateAgencyBilling).
+  await hydrateAgencyBilling(event, payload, data);
 
   // BAL-652: Call now display strings (extracted — see hydrateCallContext).
   await hydrateCallContext(event, payload, data);

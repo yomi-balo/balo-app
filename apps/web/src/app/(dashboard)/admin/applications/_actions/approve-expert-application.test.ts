@@ -28,9 +28,17 @@ vi.mock('@/lib/auth/session', () => ({
   getCurrentUser: () => mockGetCurrentUser(),
 }));
 
-const { mockDecideApplication } = vi.hoisted(() => ({ mockDecideApplication: vi.fn() }));
+const { mockDecideApplication, mockFindProfileById, mockHasPayoutDetails } = vi.hoisted(() => ({
+  mockDecideApplication: vi.fn(),
+  mockFindProfileById: vi.fn(),
+  mockHasPayoutDetails: vi.fn(),
+}));
 vi.mock('@balo/db', () => ({
-  expertsRepository: { decideApplication: (...a: unknown[]) => mockDecideApplication(...a) },
+  expertsRepository: {
+    decideApplication: (...a: unknown[]) => mockDecideApplication(...a),
+    findProfileById: (...a: unknown[]) => mockFindProfileById(...a),
+  },
+  payoutsRepository: { hasPayoutDetails: (...a: unknown[]) => mockHasPayoutDetails(...a) },
 }));
 
 const mockPublish = vi.fn();
@@ -48,11 +56,14 @@ import { log } from '@/lib/logging';
 const ADMIN = { id: 'admin-1', firstName: 'Dana', lastName: null, platformRole: 'admin' };
 const PLAIN_USER = { id: 'user-1', platformRole: 'user' };
 
+const AGENCY_ID = 'b0000000-0000-4000-8000-000000000004';
 const SUBMITTED_AT = new Date('2026-01-01T00:00:00.000Z');
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetCurrentUser.mockResolvedValue(ADMIN);
+  mockFindProfileById.mockResolvedValue({ id: PROFILE_ID, agencyId: AGENCY_ID });
+  mockHasPayoutDetails.mockResolvedValue(true);
   mockDecideApplication.mockResolvedValue({
     outcome: 'decided',
     profile: {},
@@ -176,5 +187,71 @@ describe('approveExpertApplicationAction', () => {
         error: 'DB down',
       })
     );
+  });
+
+  describe('payout-details-needed prompt (BAL-688)', () => {
+    const NEEDED = 'agency.payout_details_needed';
+
+    it('publishes to the agency when the profile has an agency with no payout details', async () => {
+      mockHasPayoutDetails.mockResolvedValue(false);
+
+      const result = await approveExpertApplicationAction({ expertProfileId: PROFILE_ID });
+
+      expect(result.success).toBe(true);
+      expect(mockHasPayoutDetails).toHaveBeenCalledWith(AGENCY_ID);
+      expect(mockPublish).toHaveBeenCalledWith(NEEDED, {
+        correlationId: AUDIT_ID,
+        agencyId: AGENCY_ID,
+        expertProfileId: PROFILE_ID,
+        memberUserId: APPLICANT_ID,
+      });
+    });
+
+    it('publishes nothing when the agency already has payout details', async () => {
+      await approveExpertApplicationAction({ expertProfileId: PROFILE_ID });
+
+      expect(mockPublish).not.toHaveBeenCalledWith(NEEDED, expect.anything());
+    });
+
+    it('publishes nothing, and never reads details, when the profile has no agency', async () => {
+      mockFindProfileById.mockResolvedValue({ id: PROFILE_ID, agencyId: null });
+
+      await approveExpertApplicationAction({ expertProfileId: PROFILE_ID });
+
+      expect(mockHasPayoutDetails).not.toHaveBeenCalled();
+      expect(mockPublish).not.toHaveBeenCalledWith(NEEDED, expect.anything());
+    });
+
+    it('publishes nothing when the profile row is gone', async () => {
+      mockFindProfileById.mockResolvedValue(undefined);
+
+      await approveExpertApplicationAction({ expertProfileId: PROFILE_ID });
+
+      expect(mockPublish).not.toHaveBeenCalledWith(NEEDED, expect.anything());
+    });
+
+    it('swallows a lookup failure: the approval still succeeds and the error is logged', async () => {
+      mockFindProfileById.mockRejectedValue(new Error('lookup down'));
+
+      const result = await approveExpertApplicationAction({ expertProfileId: PROFILE_ID });
+
+      expect(result.success).toBe(true);
+      expect(revalidatePath).toHaveBeenCalledWith('/admin/applications');
+      expect(log.error).toHaveBeenCalledWith(
+        'Failed to publish payout-details-needed after approval',
+        expect.objectContaining({ expertProfileId: PROFILE_ID, error: 'lookup down' })
+      );
+    });
+
+    it('does not look up payout details when the approval did not commit', async () => {
+      mockDecideApplication.mockResolvedValue({
+        outcome: 'not_pending',
+        currentStatus: 'approved',
+      });
+
+      await approveExpertApplicationAction({ expertProfileId: PROFILE_ID });
+
+      expect(mockFindProfileById).not.toHaveBeenCalled();
+    });
   });
 });

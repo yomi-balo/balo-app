@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { AlertCircle, Calendar, CreditCard, DollarSign, User, Users } from 'lucide-react';
 import { RateTab } from './rate-tab';
 import { PayoutsTab, type PayoutDetailsSummary } from './payouts-tab';
+import { DEFAULT_PAYOUTS_VIEWER, type PayoutsViewer } from '../_types/payouts-viewer';
 import { ProfileTab } from './profile-tab';
 import { ExpertiseTab } from './expertise-tab';
 import { WorkHistoryTab } from './work-history-tab';
@@ -97,6 +98,8 @@ interface SettingsTabsProps {
   setupStep: string | null;
   initialRateCents: number | null;
   initialPayoutDetails: PayoutDetailsSummary | null;
+  /** Which face of the Payouts tab this viewer gets (ADR-1034). Defaults to the solo look. */
+  payoutsViewer?: PayoutsViewer;
   profileData: ProfileSettingsData | null;
   referenceData: {
     languages: Array<{ id: string; name: string; code: string; flagEmoji: string | null }>;
@@ -115,6 +118,7 @@ export function SettingsTabs({
   setupStep,
   initialRateCents,
   initialPayoutDetails,
+  payoutsViewer = DEFAULT_PAYOUTS_VIEWER,
   profileData,
   referenceData,
   certCategories,
@@ -245,6 +249,7 @@ export function SettingsTabs({
           phoneVerifiedAt={phoneVerifiedAt}
           initialRateCents={initialRateCents}
           initialPayoutDetails={initialPayoutDetails}
+          payoutsViewer={payoutsViewer}
           agencyTeam={agencyTeam}
         />
       </div>
@@ -268,6 +273,7 @@ interface TabPanelContentProps {
   phoneVerifiedAt: string | null;
   initialRateCents: number | null;
   initialPayoutDetails: PayoutDetailsSummary | null;
+  payoutsViewer: PayoutsViewer;
   agencyTeam: AgencyTeamTabData | null;
 }
 
@@ -333,7 +339,7 @@ function ProfileSubTabContent({
 
 /** Resolves the active tab to its content — flat early returns (no nested ternaries). */
 function TabPanelContent(props: Readonly<TabPanelContentProps>): React.JSX.Element | null {
-  const { tab, agencyTeam, initialRateCents, initialPayoutDetails } = props;
+  const { tab, agencyTeam, initialRateCents, initialPayoutDetails, payoutsViewer } = props;
 
   if (tab === 'team') {
     if (!agencyTeam) return null;
@@ -358,7 +364,7 @@ function TabPanelContent(props: Readonly<TabPanelContentProps>): React.JSX.Eleme
   if (tab === 'payouts') {
     return (
       <div className={FORM_PANEL_CLASSES}>
-        <PayoutsTab initialPayoutDetails={initialPayoutDetails} />
+        <PayoutsTab initialPayoutDetails={initialPayoutDetails} viewer={payoutsViewer} />
       </div>
     );
   }
