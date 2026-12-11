@@ -29,24 +29,30 @@
  *     already handed to someone else stays there.
  *   - Both tools default to super_admin, need a reason, and are audited.
  *
- * PROPOSED HERE (confirm before building)
- *   - Two routes and two Lookup labels: "Ownership" and "Dormant profile".
- *   - The confirmation is the staff domains pattern: an inline panel under the chosen row, with
- *     the reason inside it. No modal. The panel is primary-tinted, not red: nothing is deleted.
- *   - Each teammate row has a quiet "Make owner" button. It only opens the confirmation; the
- *     write is the panel's "Transfer ownership".
- *   - The panel says what the new owner gains AND what the previous owner keeps. An admin still
- *     manages billing (or payout details), so a transfer alone does not lock a founder out.
+ * DECIDED IN THE DESIGN REVIEW (Yomi, 2026-12-11)
+ *   - The ownership confirmation says what the new owner gains AND what the previous owner
+ *     keeps. An admin still manages billing (or payout details), so a transfer alone does not
+ *     lock a founder out.
  *   - The dormant-profile link shows for any expert profile with no agency whose account cannot
  *     sign in, AND for an approved profile with no agency. The second half matters: when the
  *     agency step of a carry-over fails, the profile already belongs to a live account, so
  *     "dormant" no longer describes it and the retry would be unreachable.
  *   - Carry over is offered for an approved profile only. Someone who was still applying has no
  *     approval or reviews to carry; they apply again. Put back still works for them.
+ *   - Carry over waits while a live proposal or expression of interest still names the profile.
+ *     Those rows carry no agency of their own, so a carried profile would otherwise let the new
+ *     account act on the old agency's proposal. Engagements do not block it (BAL-687).
  *   - A different name on the target account is a warning, not a stop. The reason field asks how
  *     staff confirmed it is the same person.
  *   - Lookup copy for a dormant profile: the sub line says "Dormant expert" where it would say
  *     "Independent expert", and the no-page line says the profile is dormant.
+ *
+ * HOW IT IS DRAWN (build as drawn; BAL-691 and BAL-692 carry these in their scope)
+ *   - Two routes and two Lookup labels: "Ownership" and "Dormant profile".
+ *   - The confirmation is the staff domains pattern: an inline panel under the chosen row, with
+ *     the reason inside it. No modal. The panel is primary-tinted, not red: nothing is deleted.
+ *   - Each teammate row has a quiet "Make owner" button. It only opens the confirmation; the
+ *     write is the panel's "Transfer ownership".
  *
  * BUILD NOTES (checked against main at 5e1a2cf)
  *   - Copy the page shell from admin/domains/[partyType]/[partyId]/page.tsx and
@@ -639,6 +645,7 @@ const EXPERT = {
   rating: '5.0',
   reviews: 6,
   work: '1 case and 1 project',
+  workWithProposal: '1 case, 1 project and 1 open proposal',
 };
 
 /**
@@ -1625,7 +1632,7 @@ function CarryOver({ found, save, onClose, onCarried, onToast }) {
   );
 }
 
-function PutBack({ approved, save, onClose, onRestored, onToast }) {
+function PutBack({ approved, work, save, onClose, onRestored, onToast }) {
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState(null);
   const [formError, setFormError] = useState(null);
@@ -1662,7 +1669,7 @@ function PutBack({ approved, save, onClose, onRestored, onToast }) {
     rows.push(
       [
         'Work',
-        `The ${EXPERT.work} still in ${EXPERT.first}’s name are ${EXPERT.first}’s again. Anything already handed to another expert stays with them.`,
+        `The ${work} still in ${EXPERT.first}’s name are ${EXPERT.first}’s again. Anything already handed to another expert stays with them.`,
       ],
       [
         'Before search',
@@ -1732,6 +1739,9 @@ function ProfilePage({
   const statusRef = useRef(null);
   const attentionRef = useRef(null);
   const approved = profile !== 'applying';
+  // A live proposal or expression of interest still names the profile at the old agency.
+  const openProposal = profile === 'proposal';
+  const work = openProposal ? EXPERT.workWithProposal : EXPERT.work;
   const { first, name, agency } = EXPERT;
 
   // The pressed button unmounts; land on whatever now explains the page.
@@ -1814,10 +1824,7 @@ function ProfilePage({
   } else {
     facts.push(['Retired login', EXPERT.oldEmail]);
     if (approved) {
-      facts.push([
-        `Still in ${first}’s name`,
-        `${EXPERT.work} at ${agency}, waiting for another expert.`,
-      ]);
+      facts.push([`Still in ${first}’s name`, `${work} at ${agency}, waiting for another expert.`]);
     }
   }
 
@@ -1882,6 +1889,7 @@ function ProfilePage({
             right={
               canAct &&
               approved &&
+              !openProposal &&
               open !== 'carry' && (
                 <Button
                   kind="outline"
@@ -1898,6 +1906,11 @@ function ProfilePage({
             {!approved && (
               <InfoNote>
                 {`${first}’s application wasn’t approved before they left, so there is no approval or reviews to carry. ${first} can apply from their own account.`}
+              </InfoNote>
+            )}
+            {openProposal && (
+              <InfoNote>
+                {`${first} still has an open proposal at ${agency}. Carry over is available once ${agency} has handed it to another expert or withdrawn it.`}
               </InfoNote>
             )}
             {open === 'carry' && (
@@ -1935,6 +1948,7 @@ function ProfilePage({
             {open === 'back' && (
               <PutBack
                 approved={approved}
+                work={work}
                 save={save}
                 onClose={() => setOpen(null)}
                 onRestored={restored}
@@ -1968,6 +1982,12 @@ function ProfilePage({
               typed address is ignored here. Try each one.
             </Note>
           </>
+        )}
+        {dormant && openProposal && (
+          <Note>
+            An open proposal holds carry over back. The case and the project do not, because
+            engagements already follow the agency (BAL-687). Put back is unaffected.
+          </Note>
         )}
         {phase === 'unlinked' && (
           <Note>
@@ -2109,6 +2129,7 @@ export default function StaffTeamTools() {
               options={[
                 ['approved', 'Approved'],
                 ['applying', 'Still applying'],
+                ['proposal', 'Open proposal'],
                 ['unlinked', 'Carried, not finished'],
               ]}
             />
