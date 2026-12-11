@@ -74,7 +74,8 @@
  *   - Sender display name and Reply-To are new optional fields on the email channel's payload
  *     (Brevo sender.name and replyTo). The address stays Balo's sending address.
  *   - The proposal page is BAL-386's shared view with the contact's actions added. Sign-in is
- *     WorkOS AuthKit with a validated returnTo back to the proposal and the chosen action.
+ *     Balo's own sign-in UI over WorkOS (not hosted AuthKit), with a validated returnTo back to
+ *     the proposal and the chosen action.
  *   - Join card layout (5b, 5c and the lapsed link) is the shipped join branch in
  *     (onboarding)/onboarding/_components/company-step.tsx: 56px tile, h1, muted paragraph,
  *     h-11 buttons. Reuse it; do not restyle.
