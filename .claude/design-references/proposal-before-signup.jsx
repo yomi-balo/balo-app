@@ -39,6 +39,9 @@
  *     The note is rich text: bold, italic, bulleted list and link.
  *   - The email has no link-expiry line, and the send dialog shows no expiry date.
  *   - The PDF is attached; the button reads "Review proposal on Balo".
+ *   - "Opened" means the contact opened the proposal on Balo, not the email: Balo gets no email
+ *     open events, and the attached PDF can be read without clicking. The Balo owner is told in
+ *     the app the first time the link is opened, and reminded if it stays unopened for 3 days.
  *   - Reading needs no account. Every action needs one sign-in: Google, Microsoft or an emailed
  *     code, no password. The project terms come up only at Accept.
  *   - Anyone signed in with a verified address on the company's domain can act, accepting
@@ -1030,8 +1033,8 @@ function SendDialog({ replies, note, onNote, pdf, onPdf, onCancel, onSend, onPre
         <div className="st-status">
           <IconClock size={14} />
           <span>
-            You&apos;ll see here when {CLIENT.first} opens it. If it sits unopened for 3 days, Balo
-            reminds you.
+            Balo tells you when {CLIENT.first} opens it on Balo, and reminds you if it sits unopened
+            for 3 days.
           </span>
         </div>
         <div className="dlg-foot">
@@ -1086,8 +1089,8 @@ function SendScreen({
         <span>
           Sent to <b>{CLIENT.email}</b> on {PROPOSAL.sentShort}.{' '}
           {sent === 'opened'
-            ? `${CLIENT.first} opened it today at 2:14 pm.`
-            : 'Not opened yet. If it sits unopened for 3 days, Balo reminds you.'}
+            ? `${CLIENT.first} opened it on Balo today at 2:14 pm.`
+            : `Not opened on Balo yet.${pdf ? ` ${CLIENT.first} may have read the attached PDF.` : ''} If it stays unopened for 3 days, Balo reminds you.`}
         </span>
       </div>
     );
@@ -1104,7 +1107,8 @@ function SendScreen({
         ) : (
           <Note>
             Proposed: the card&apos;s status after sending. Resend opens the same dialog; the new
-            link replaces the old one.
+            link replaces the old one. The first time the link is opened, Balo also tells the owner
+            in the app: &ldquo;{CLIENT.first} opened the proposal on Balo&rdquo;.
           </Note>
         )}
       </Notes>
