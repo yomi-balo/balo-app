@@ -149,7 +149,7 @@ describe('migration 0134 — expert_payout_details backfill', () => {
     expect(loser.airwallexBeneficiaryId).toBe('bene_member');
   });
 
-  it('without an owner row, the latest of verified, registered and created wins; an admin gets no priority', async () => {
+  it('without an owner row, the latest of verified or registered wins over a never-verified row; an admin gets no priority', async () => {
     const agency = await agencyFactory();
     await agencyExpert(agency.id, 'owner');
     const admin = await agencyExpert(agency.id, 'admin');
@@ -181,6 +181,44 @@ describe('migration 0134 — expert_payout_details backfill', () => {
       expect(loser.agencyId).toBeNull();
       expect(loser.deletedAt).toBeInstanceOf(Date);
     }
+  });
+
+  it('a verified old row beats an unverified recent one', async () => {
+    const agency = await agencyFactory();
+    await agencyExpert(agency.id, 'owner');
+    const verifiedOld = await agencyExpert(agency.id, 'expert');
+    const unverifiedNew = await agencyExpert(agency.id, 'expert');
+    const verifiedRow = await legacyDetails(verifiedOld.id, {
+      verifiedAt: new Date('2025-02-01T00:00:00Z'),
+    });
+    const unverifiedRow = await legacyDetails(unverifiedNew.id, {
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+      updatedAt: new Date('2026-11-01T00:00:00Z'),
+    });
+
+    await runBackfill();
+    const after = await detailsById([verifiedRow.id, unverifiedRow.id]);
+
+    expect(rowOf(after, verifiedRow.id).agencyId).toBe(agency.id);
+    expect(rowOf(after, verifiedRow.id).deletedAt).toBeNull();
+    expect(rowOf(after, unverifiedRow.id).agencyId).toBeNull();
+    expect(rowOf(after, unverifiedRow.id).deletedAt).toBeInstanceOf(Date);
+  });
+
+  it('breaks a tie between two never-verified rows by the later created_at', async () => {
+    const agency = await agencyFactory();
+    const older = await agencyExpert(agency.id, 'expert');
+    const newer = await agencyExpert(agency.id, 'expert');
+    const olderRow = await legacyDetails(older.id);
+    const newerRow = await legacyDetails(newer.id, {
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+    });
+
+    await runBackfill();
+    const after = await detailsById([olderRow.id, newerRow.id]);
+
+    expect(rowOf(after, newerRow.id).agencyId).toBe(agency.id);
+    expect(rowOf(after, olderRow.id).deletedAt).toBeInstanceOf(Date);
   });
 
   it("ranks a soft-deleted user's row below a live user's, even the owner's and a more recent one", async () => {

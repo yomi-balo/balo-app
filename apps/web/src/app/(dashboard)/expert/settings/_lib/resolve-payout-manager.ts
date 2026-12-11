@@ -19,6 +19,13 @@ export type PayoutManagerResolution =
 
 const AGENCY_NAME_FALLBACK = 'Your agency';
 
+/**
+ * The refusal copy for `no_agency`, shared by both payout actions. A retry cannot fix it: the
+ * profile stays unlinked until the expert-agency backfill runs, so it points the expert to support.
+ */
+export const NO_AGENCY_PAYOUT_ERROR =
+  "Your profile isn't linked to an agency yet, so payout details can't be added. Contact support and we'll sort it out.";
+
 /** The session fields the gate reads. The impersonation flag is read through its one predicate. */
 type PayoutManagerActor = Pick<SessionUser, 'id' | 'expertProfileId' | 'impersonatorUserId'> &
   Parameters<typeof isImpersonatedSession>[0];

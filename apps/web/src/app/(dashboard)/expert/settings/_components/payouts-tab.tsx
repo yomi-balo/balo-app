@@ -63,7 +63,6 @@ const SCHEMA_LOAD_ERROR = "We couldn't load the bank details form. Please try ag
 /** Failures a retry can fix; the rest (unsupported country, refused actor) repeat identically. */
 const RETRYABLE_SCHEMA_FAILURES: ReadonlySet<PayoutFormSchemaFailureCode> = new Set([
   'request_failed',
-  'no_agency',
   'session_expired',
 ]);
 

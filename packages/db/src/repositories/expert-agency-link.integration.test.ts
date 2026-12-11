@@ -3,11 +3,21 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { suggestCompanyNameFromEmail } from '@balo/shared/domains';
 import { db } from '../client';
-import { agencies, agencyMembers, expertProfiles } from '../schema';
+import {
+  agencies,
+  agencyMembers,
+  creditSessions,
+  expertPayoutDetails,
+  expertPayoutRecords,
+  expertProfiles,
+  type ApplicationStatus,
+} from '../schema';
 import {
   agencyFactory,
   agencyMemberFactory,
   companyFactory,
+  creditWalletFactory,
+  engagementFactory,
   expertDraftFactory,
   expertFactory,
   userFactory,
@@ -237,7 +247,7 @@ describe('expertAgencyLinkRepository.link', () => {
 });
 
 describe('expertAgencyLinkRepository.listProfilesMissingAgency', () => {
-  it('lists unlinked profiles in the given statuses with their user, oldest first', async () => {
+  it('lists unlinked profiles in the given statuses with their user, approved first', async () => {
     const approvedUser = await userFactory({
       email: 'approved@missing-agency.com',
       firstName: 'Ada',
@@ -261,8 +271,8 @@ describe('expertAgencyLinkRepository.listProfilesMissingAgency', () => {
       await expertAgencyLinkRepository.listProfilesMissingAgency(['submitted', 'approved'])
     ).filter((row) => seeded.has(row.expertProfileId));
 
-    expect(rows.map((row) => row.expertProfileId)).toEqual([submitted.id, approved.id]);
-    expect(rows[1]).toEqual({
+    expect(rows.map((row) => row.expertProfileId)).toEqual([approved.id, submitted.id]);
+    expect(rows[0]).toEqual({
       expertProfileId: approved.id,
       applicationStatus: 'approved',
       userId: approvedUser.id,
@@ -273,8 +283,148 @@ describe('expertAgencyLinkRepository.listProfilesMissingAgency', () => {
     });
   });
 
+  it('orders approved, then under review, then submitted, then oldest first within a status', async () => {
+    async function profileWith(status: ApplicationStatus, createdAt: string): Promise<string> {
+      const draft = await expertDraftFactory();
+      await db
+        .update(expertProfiles)
+        .set({ applicationStatus: status, createdAt: new Date(createdAt) })
+        .where(eq(expertProfiles.id, draft.id));
+      return draft.id;
+    }
+    const submittedOldest = await profileWith('submitted', '2019-01-01T00:00:00Z');
+    const reviewOld = await profileWith('under_review', '2020-01-01T00:00:00Z');
+    const approvedNew = await profileWith('approved', '2024-01-01T00:00:00Z');
+    const approvedOld = await profileWith('approved', '2021-01-01T00:00:00Z');
+    const reviewNew = await profileWith('under_review', '2023-01-01T00:00:00Z');
+
+    const seeded = new Set([submittedOldest, reviewOld, approvedNew, approvedOld, reviewNew]);
+    const rows = (
+      await expertAgencyLinkRepository.listProfilesMissingAgency([
+        'submitted',
+        'under_review',
+        'approved',
+      ])
+    ).filter((row) => seeded.has(row.expertProfileId));
+
+    expect(rows.map((row) => row.expertProfileId)).toEqual([
+      approvedOld,
+      approvedNew,
+      reviewOld,
+      reviewNew,
+      submittedOldest,
+    ]);
+  });
+
   it('returns nothing for an empty status list', async () => {
     await expertFactory();
     expect(await expertAgencyLinkRepository.listProfilesMissingAgency([])).toEqual([]);
+  });
+});
+
+/** A payout record with no payee on a fresh credit session, optionally backed by an engagement. */
+async function unstampedRecord(expertProfileId: string, engagementId: string | null = null) {
+  const { wallet, companyId } = await creditWalletFactory();
+  const member = await userFactory();
+  const [session] = await db
+    .insert(creditSessions)
+    .values({
+      walletId: wallet.id,
+      companyId,
+      expertProfileId,
+      initiatingMemberId: member.id,
+      estimatedMinutes: 10,
+      expertRateMinorPerHour: 12_000,
+      clientRateMinorPerMinute: 250,
+      expertRateMinorPerMinute: 200,
+      effectiveCeilingMinor: 15_000,
+      engagementId,
+    })
+    .returning();
+  if (session === undefined) throw new Error('credit session seed failed');
+  await db.insert(expertPayoutRecords).values({
+    sessionId: session.id,
+    expertProfileId,
+    companyId,
+    amountMinor: 2000,
+    durationMinutes: 10,
+    finalizationPath: 'live_capture',
+    idempotencyKey: `payout:${session.id}`,
+  });
+}
+
+/** A pre-BAL-688 details row keyed by the profile, `agency_id` NULL unless `agencyId` is given. */
+async function profileDetailsRow(
+  expertProfileId: string,
+  values: { agencyId?: string; deletedAt?: Date } = {}
+): Promise<void> {
+  await db.insert(expertPayoutDetails).values({
+    expertProfileId,
+    countryCode: 'AU',
+    currency: 'AUD',
+    formValues: { account_name: 'Legacy' },
+    ...values,
+  });
+}
+
+async function linkedExpert(createdAt: string) {
+  const agency = await agencyFactory();
+  const expert = await expertFactory();
+  await expertsRepository.linkAgency(expert.id, agency.id);
+  await db
+    .update(expertProfiles)
+    .set({ createdAt: new Date(createdAt) })
+    .where(eq(expertProfiles.id, expert.id));
+  return { expert, agency };
+}
+
+describe('expertAgencyLinkRepository.listLinkedProfilesWithUnadoptedPayouts', () => {
+  it('lists linked profiles with unadopted details or engagement-less unstamped records, oldest first', async () => {
+    const withDetails = await linkedExpert('2021-01-01T00:00:00Z');
+    await profileDetailsRow(withDetails.expert.id);
+
+    const withRecord = await linkedExpert('2020-01-01T00:00:00Z');
+    await unstampedRecord(withRecord.expert.id);
+
+    const done = await linkedExpert('2019-01-01T00:00:00Z');
+    await profileDetailsRow(done.expert.id, { agencyId: done.agency.id });
+
+    const deadDetails = await linkedExpert('2019-02-01T00:00:00Z');
+    await profileDetailsRow(deadDetails.expert.id, { deletedAt: new Date() });
+
+    const pinnedOnly = await linkedExpert('2019-03-01T00:00:00Z');
+    const { engagement } = await engagementFactory({ expertProfileId: pinnedOnly.expert.id });
+    await unstampedRecord(pinnedOnly.expert.id, engagement.id);
+
+    const unlinked = await expertDraftFactory();
+    await profileDetailsRow(unlinked.id);
+
+    const seeded = new Set(
+      [withDetails, withRecord, done, deadDetails, pinnedOnly]
+        .map((seed) => seed.expert.id)
+        .concat(unlinked.id)
+    );
+    const rows = (await expertAgencyLinkRepository.listLinkedProfilesWithUnadoptedPayouts()).filter(
+      (row) => seeded.has(row.expertProfileId)
+    );
+
+    expect(rows).toEqual([
+      {
+        expertProfileId: withRecord.expert.id,
+        applicationStatus: 'approved',
+        userId: withRecord.expert.userId,
+        agencyId: withRecord.agency.id,
+        hasUnadoptedPayoutDetails: false,
+        hasUnstampedPayoutRecords: true,
+      },
+      {
+        expertProfileId: withDetails.expert.id,
+        applicationStatus: 'approved',
+        userId: withDetails.expert.userId,
+        agencyId: withDetails.agency.id,
+        hasUnadoptedPayoutDetails: true,
+        hasUnstampedPayoutRecords: false,
+      },
+    ]);
   });
 });

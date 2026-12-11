@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   extractEmailDomain,
   isBlockedDomain,
@@ -6,7 +6,14 @@ import {
 } from '@balo/shared/domains';
 import { soloAgencyName } from '@balo/shared/parties';
 import { db } from '../client';
-import { expertProfiles, users, type ApplicationStatus } from '../schema';
+import {
+  creditSessions,
+  expertPayoutDetails,
+  expertPayoutRecords,
+  expertProfiles,
+  users,
+  type ApplicationStatus,
+} from '../schema';
 import { agenciesRepository } from './agencies';
 import { expertsRepository, ExpertAgencyAlreadyLinkedError } from './experts';
 import { partyDomainsRepository } from './party-domains';
@@ -70,6 +77,72 @@ export interface ProfileMissingAgency {
   emailVerified: boolean;
   firstName: string | null;
   lastName: string | null;
+}
+
+/**
+ * A linked profile the backfill left half done: it has an agency, but still has a live
+ * pre-BAL-688 payout details row, or an engagement-less payout record, with no agency.
+ */
+export interface LinkedProfileWithUnadoptedPayouts {
+  expertProfileId: string;
+  applicationStatus: ApplicationStatus;
+  userId: string;
+  agencyId: string;
+  hasUnadoptedPayoutDetails: boolean;
+  hasUnstampedPayoutRecords: boolean;
+}
+
+/**
+ * The order the backfill links profiles in: approved first, so an approved expert becomes the
+ * owner of a domain agency the run provisions when one exists, then under review, then submitted.
+ */
+const LINK_PRIORITY: readonly ApplicationStatus[] = ['approved', 'under_review', 'submitted'];
+
+/** 0 for the first status in {@link LINK_PRIORITY}, 1 for the next, and so on; the rest last. */
+function linkPriority(): SQL {
+  const branches = LINK_PRIORITY.map(
+    (status, index) =>
+      sql`when ${expertProfiles.applicationStatus} = ${status} then ${sql.raw(String(index))}`
+  );
+  const separator = sql.raw(' ');
+  return sql`case ${sql.join(branches, separator)} else ${sql.raw(String(LINK_PRIORITY.length))} end`;
+}
+
+/** The profile has a live payout details row keyed by it and not yet stamped with an agency. */
+function unadoptedDetailsExist(): SQL {
+  return exists(
+    db
+      .select({ id: expertPayoutDetails.id })
+      .from(expertPayoutDetails)
+      .where(
+        and(
+          eq(expertPayoutDetails.expertProfileId, expertProfiles.id),
+          isNull(expertPayoutDetails.agencyId),
+          isNull(expertPayoutDetails.deletedAt)
+        )
+      )
+  );
+}
+
+/**
+ * The profile has a payout record with no payee whose session has no engagement: the records
+ * `expertPayoutRecordsRepository.stampPayeeFromProfile` stamps. A record backed by an engagement
+ * keeps its pin, NULL or not, so it never counts.
+ */
+function unstampedRecordsExist(): SQL {
+  return exists(
+    db
+      .select({ id: expertPayoutRecords.id })
+      .from(expertPayoutRecords)
+      .innerJoin(creditSessions, eq(creditSessions.id, expertPayoutRecords.sessionId))
+      .where(
+        and(
+          eq(expertPayoutRecords.expertProfileId, expertProfiles.id),
+          isNull(expertPayoutRecords.agencyId),
+          isNull(creditSessions.engagementId)
+        )
+      )
+  );
 }
 
 async function resolveAndLink(input: ExpertAgencyLinkInput): Promise<ExpertAgencyLinkResult> {
@@ -189,8 +262,10 @@ export const expertAgencyLinkRepository = {
   },
 
   /**
-   * Profiles in `statuses` that have no agency, whose user is live, oldest first. For the one-off
-   * expert-agency backfill script.
+   * Profiles in `statuses` that have no agency, whose user is live. For the one-off expert-agency
+   * backfill script, in the order it links them: approved first, then under review, then
+   * submitted, so an approved expert becomes the owner of a domain agency the run provisions; then
+   * oldest first, then by id.
    */
   async listProfilesMissingAgency(
     statuses: readonly ApplicationStatus[]
@@ -216,6 +291,33 @@ export const expertAgencyLinkRepository = {
           isNull(users.deletedAt)
         )
       )
+      .orderBy(asc(linkPriority()), asc(expertProfiles.createdAt), asc(expertProfiles.id));
+  },
+
+  /**
+   * Linked profiles the backfill left half done (`link` committed, then adopting the payout
+   * details or stamping the payout records failed), oldest first. Also catches rows the build
+   * this one replaces wrote with no agency. For the one-off expert-agency backfill script, which
+   * adopts and stamps each one again; both steps are idempotent.
+   */
+  async listLinkedProfilesWithUnadoptedPayouts(): Promise<LinkedProfileWithUnadoptedPayouts[]> {
+    const details = unadoptedDetailsExist();
+    const records = unstampedRecordsExist();
+    const rows = await db
+      .select({
+        expertProfileId: expertProfiles.id,
+        applicationStatus: expertProfiles.applicationStatus,
+        userId: expertProfiles.userId,
+        agencyId: expertProfiles.agencyId,
+        hasUnadoptedPayoutDetails: sql<boolean>`${details}`,
+        hasUnstampedPayoutRecords: sql<boolean>`${records}`,
+      })
+      .from(expertProfiles)
+      .where(and(isNotNull(expertProfiles.agencyId), or(details, records)))
       .orderBy(asc(expertProfiles.createdAt), asc(expertProfiles.id));
+
+    return rows.flatMap(({ agencyId, ...row }) =>
+      agencyId === null ? [] : [{ ...row, agencyId }]
+    );
   },
 };

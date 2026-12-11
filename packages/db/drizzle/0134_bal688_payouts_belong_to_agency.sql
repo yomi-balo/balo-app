@@ -16,9 +16,11 @@
 --  1. Losers. Per agency, the candidates are its live stamped details row (if any) and every
 --     live unstamped row whose profile links that agency. They rank: a stamped row first, then
 --     a row whose profile's user is not soft-deleted, then the row of the profile whose user is
---     the agency's live owner, then the latest
---     coalesce(verified_at, beneficiary_registered_at, created_at), then id. Every unstamped row
---     ranked below first is soft-deleted (never hard-deleted) and keeps `agency_id` NULL.
+--     the agency's live owner, then the latest coalesce(verified_at, beneficiary_registered_at)
+--     with rows that have neither last (so an unverified recent row never beats a verified old
+--     one), then the latest created_at, then id. Every unstamped row ranked below first is
+--     soft-deleted (never hard-deleted) and keeps `agency_id` NULL. The same order is
+--     `pickPayoutDetailsWinner` in the payouts repository.
 --  2. Winners. Each remaining live unstamped row takes its profile's agency, unless that agency
 --     already has a live stamped row.
 --  3. Records from the pin. A payout record whose session has an engagement takes that
@@ -59,7 +61,8 @@ WITH "candidates" AS (
         AND am."role" = 'owner'
         AND am."deleted_at" IS NULL
     ) AS "owner_row",
-    coalesce(d."verified_at", d."beneficiary_registered_at", d."created_at") AS "recency"
+    coalesce(d."verified_at", d."beneficiary_registered_at") AS "verified_recency",
+    d."created_at"
   FROM "expert_payout_details" AS d
   LEFT JOIN "expert_profiles" AS ep ON ep."id" = d."expert_profile_id"
   WHERE d."deleted_at" IS NULL
@@ -70,7 +73,8 @@ WITH "candidates" AS (
     "id",
     row_number() OVER (
       PARTITION BY "payee_agency_id"
-      ORDER BY "stamped" DESC, "live_user" DESC, "owner_row" DESC, "recency" DESC, "id"
+      ORDER BY "stamped" DESC, "live_user" DESC, "owner_row" DESC,
+        "verified_recency" DESC NULLS LAST, "created_at" DESC, "id"
     ) AS "rank"
   FROM "candidates"
 )

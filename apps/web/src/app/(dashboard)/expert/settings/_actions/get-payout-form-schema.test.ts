@@ -127,12 +127,13 @@ describe('getPayoutFormSchemaAction', () => {
     expect(mockGetBaloApiJson).not.toHaveBeenCalled();
   });
 
-  it('refuses a profile with no agency with the generic copy', async () => {
+  it('refuses a profile with no agency with the contact-support copy', async () => {
     mockFindProfileById.mockResolvedValue({ id: 'profile-1', agencyId: null });
     expect(await getPayoutFormSchemaAction(INPUT)).toEqual({
       ok: false,
       code: 'no_agency',
-      error: GENERIC,
+      error:
+        "Your profile isn't linked to an agency yet, so payout details can't be added. Contact support and we'll sort it out.",
     });
     expect(mockHasCapability).not.toHaveBeenCalled();
     expect(mockGetBaloApiJson).not.toHaveBeenCalled();

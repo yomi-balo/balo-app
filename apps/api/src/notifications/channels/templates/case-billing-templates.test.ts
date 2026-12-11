@@ -115,8 +115,9 @@ describe('getEmailTemplate — payout-recorded, payee agency (BAL-688)', () => {
       'A 45-minute session by Dana Okoro @ CloudPeak on 20 July 2026 wrapped up, and A$112.50 in earnings is recorded for CloudPeak.'
     );
     expect(html).toContain(
-      'Balo pays CloudPeak for all work its experts deliver. It will be included in the next payout — nothing you need to do.'
+      "Balo pays CloudPeak for all work its experts deliver. It will be included in CloudPeak's next payout."
     );
+    expect(html).not.toContain('nothing you need to do');
     expect(html).toContain('Earnings recorded for CloudPeak');
     expect(html).not.toContain(CLIENT_CHARGE_SENTINEL);
     expect(html.toLowerCase()).not.toContain('markup');

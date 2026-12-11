@@ -8,7 +8,8 @@ import { EmailShell, Greeting, Paragraph, PrimaryButton, Title } from './email-k
  *
  * Warm and factual: it names the approved expert with their agency, says why the agency is the one
  * to act (Balo pays the agency for all work its experts deliver), and links to the Payouts tab.
- * Carries no figure.
+ * A recipient whose own expert application is still under review cannot reach the Payouts tab yet,
+ * so a closing line says they can add the details once they are approved. Carries no figure.
  *
  * `firstName` is the recipient admin's own name (the email adapter's `recipientName`).
  * `memberLabel` is the approved expert as "Name @ Agency" (`personWithOrgLabel`); `memberName` and
@@ -43,6 +44,11 @@ export function AgencyPayoutDetailsNeededEmail({
       <Paragraph>{`Good news: ${memberLabel} was approved as an expert on Balo.`}</Paragraph>
       <Paragraph>
         {`Balo pays ${agencyName} for all work its experts deliver, so ${memberName} can appear in search once ${agencyName}'s payout details are added. It only takes a few minutes.`}
+      </Paragraph>
+      <Paragraph>
+        {
+          "If your own expert application is still being reviewed, you can add them as soon as it's approved."
+        }
       </Paragraph>
       <PrimaryButton href={payoutsUrl}>Add payout details</PrimaryButton>
     </EmailShell>

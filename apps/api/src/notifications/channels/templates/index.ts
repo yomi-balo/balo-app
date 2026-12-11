@@ -343,7 +343,7 @@ function agencyPayoutRecordedEmail(data: Record<string, unknown>): TemplateOutpu
       bodyLines: [
         `A ${durationMinutes}-minute session by ${person} on ${recordedOn} wrapped up, and ${amount} in earnings is recorded for ${agency}.`,
         ...(noShowLine === null ? [] : [noShowLine]),
-        `Balo pays ${agency} for all work its experts deliver. It will be included in the next payout — nothing you need to do.`,
+        `Balo pays ${agency} for all work its experts deliver. It will be included in ${agency}'s next payout.`,
       ],
       ctaLabel: 'View earnings',
       ctaUrl: `${BASE_URL}/settings/earnings`,

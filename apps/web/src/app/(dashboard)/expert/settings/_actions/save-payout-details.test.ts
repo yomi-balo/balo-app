@@ -171,14 +171,15 @@ describe('savePayoutDetailsAction', () => {
       );
     });
 
-    it('refuses a profile with no agency with a retryable message and writes nothing', async () => {
+    it('refuses a profile with no agency with the contact-support message and writes nothing', async () => {
       mockFindProfileById.mockResolvedValue({ id: 'profile-1', agencyId: null });
 
       const result = await savePayoutDetailsAction(INPUT);
 
       expect(result).toEqual({
         success: false,
-        error: "We couldn't save your payout details just now. Please try again shortly.",
+        error:
+          "Your profile isn't linked to an agency yet, so payout details can't be added. Contact support and we'll sort it out.",
       });
       expect(mockHasCapability).not.toHaveBeenCalled();
       expect(mockUpsertPayoutDetails).not.toHaveBeenCalled();

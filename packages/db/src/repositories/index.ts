@@ -126,7 +126,13 @@ export {
   type ApplySearchableInput,
 } from './expert-searchability';
 export { referenceDataRepository } from './reference-data';
-export { payoutsRepository, type AdoptLegacyPayoutDetailsOutcome } from './payouts';
+export {
+  payoutsRepository,
+  pickPayoutDetailsWinner,
+  type AdoptLegacyPayoutDetailsOutcome,
+  type PayoutDetailsTieCandidate,
+  type PayoutDetailsWinner,
+} from './payouts';
 export { companyBillingRepository, ensureClientBillingGateConfirmed } from './company-billing';
 export type { CompanyBillingDetails, NewCompanyBillingDetails } from '../schema';
 export type {
@@ -580,6 +586,7 @@ export type {
   ExpertAgencyLinkInput,
   ExpertAgencyLinkResult,
   ProfileMissingAgency,
+  LinkedProfileWithUnadoptedPayouts,
 } from './expert-agency-link';
 export type {
   PartyDomain,

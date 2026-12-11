@@ -8,7 +8,7 @@ import { APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
 import { SESSION_EXPIRED_MESSAGE } from '@/lib/auth/auth-error-copy';
 import { getBaloApiJson, isExpiredCredentialFailure } from '@/lib/api/balo-api-client';
 import { log } from '@/lib/logging';
-import { resolvePayoutManagerAgency } from '../_lib/resolve-payout-manager';
+import { NO_AGENCY_PAYOUT_ERROR, resolvePayoutManagerAgency } from '../_lib/resolve-payout-manager';
 import type { NormalizedField } from '../_types/payout-schema';
 
 /** Mirrors `apps/api`'s payout schema `querySchema` (routes/payouts/schema.ts). */
@@ -45,7 +45,7 @@ const GENERIC_ERROR = "We couldn't load the bank details form. Please try again.
 const ERROR_COPY: Record<PayoutFormSchemaFailureCode, string> = {
   not_approved_expert: APPROVED_EXPERT_REQUIRED_ERROR,
   impersonation_refused: "Bank details can't be loaded while you're viewing as this expert.",
-  no_agency: GENERIC_ERROR,
+  no_agency: NO_AGENCY_PAYOUT_ERROR,
   not_payout_manager: "Only your agency's owner and admins can change payout details.",
   invalid_request: GENERIC_ERROR,
   unsupported: "Payouts aren't available for this country and currency yet.",

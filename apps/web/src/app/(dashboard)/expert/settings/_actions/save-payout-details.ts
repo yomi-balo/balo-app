@@ -9,6 +9,7 @@ import { APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
 import { payoutsRepository, type BeneficiaryStatus } from '@balo/db';
 import { airwallexPayeeName } from '@balo/shared/parties';
 import {
+  NO_AGENCY_PAYOUT_ERROR,
   resolvePayoutManagerAgency,
   type PayoutManagerRefusalCode,
 } from '../_lib/resolve-payout-manager';
@@ -86,13 +87,10 @@ export interface SavePayoutDetailsResult {
 
 // ── Refusals ────────────────────────────────────────────────────
 
-const SAVE_FAILED_RETRY =
-  "We couldn't save your payout details just now. Please try again shortly.";
-
 const REFUSAL_COPY: Record<PayoutManagerRefusalCode, string> = {
   not_approved_expert: APPROVED_EXPERT_REQUIRED_ERROR,
   impersonation_refused: "Bank details can't be changed while you're viewing as this expert.",
-  no_agency: SAVE_FAILED_RETRY,
+  no_agency: NO_AGENCY_PAYOUT_ERROR,
   not_payout_manager: "Only your agency's owner and admins can change payout details.",
 };
 

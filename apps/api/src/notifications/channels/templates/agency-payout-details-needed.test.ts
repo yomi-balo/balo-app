@@ -34,6 +34,9 @@ describe('AgencyPayoutDetailsNeededEmail component (BAL-688)', () => {
     expect(html).toContain(
       "Balo pays CloudPeak for all work its experts deliver, so Dana Okoro can appear in search once CloudPeak's payout details are added. It only takes a few minutes."
     );
+    expect(html).toContain(
+      "If your own expert application is still being reviewed, you can add them as soon as it's approved."
+    );
     expect(html).toContain('Add payout details');
     expect(html).toContain('/expert/settings?tab=payouts');
   });
@@ -70,7 +73,7 @@ describe('getInAppTemplate — agency-payout-details-needed (BAL-688)', () => {
     });
     expect(out.title).toBe('Payout details needed');
     expect(out.body).toBe(
-      "Dana Okoro was approved. Add CloudPeak's payout details so they can appear in search."
+      "Dana Okoro was approved. Add CloudPeak's payout details so they can appear in search. If your own expert application is still being reviewed, you can add them as soon as it's approved."
     );
     expect(out.actionUrl).toBe('/expert/settings?tab=payouts');
   });
@@ -78,7 +81,7 @@ describe('getInAppTemplate — agency-payout-details-needed (BAL-688)', () => {
   it('falls back to "A new expert" and "your agency" when the names are missing', () => {
     const out = getInAppTemplate('agency-payout-details-needed', {});
     expect(out.body).toBe(
-      "A new expert was approved. Add your agency's payout details so they can appear in search."
+      "A new expert was approved. Add your agency's payout details so they can appear in search. If your own expert application is still being reviewed, you can add them as soon as it's approved."
     );
   });
 });
