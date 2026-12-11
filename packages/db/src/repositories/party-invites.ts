@@ -70,6 +70,35 @@ export interface CreatedPartyInvite {
   auditEventId: string;
 }
 
+/** An invite staged by staff client setup (BAL-693): written, never sent. */
+export interface UnsentCompanyInviteInput {
+  companyId: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  jobTitle: string | null;
+  /** `'owner'` for the company's first contact; `null` means member. */
+  grantsRole: 'owner' | null;
+  invitedByUserId: string;
+}
+
+export interface UnsentCompanyInviteResult {
+  inviteId: string;
+  /** `false` ⇒ the address already had a live, unaccepted invite and that row was reused. */
+  created: boolean;
+  /** The row's own grant — on a reused invite that is the EXISTING row's, not the requested one. */
+  grantsRole: 'owner' | null;
+}
+
+/** The company's oldest waiting owner invite (expiry ignored). */
+export interface PendingOwnerInvite {
+  inviteId: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  createdAt: Date;
+}
+
 export type CreatePartyInvitesResult =
   | { outcome: 'created'; invites: CreatedPartyInvite[] }
   | { outcome: 'already_invited'; email: string };
@@ -238,11 +267,27 @@ function liveUnacceptedInvite(inviteId: string): SQL | undefined {
   return and(liveInvite(inviteId), isNull(partyInvites.acceptedAt));
 }
 
+/**
+ * An invite that has been SENT: `send_count > 0`. A staged invite (`send_count = 0`, written by
+ * staff client setup via {@link insertUnsentCompanyInviteInTx}) is not yet issued — nobody has
+ * been told about it, so it must not be offered, listed, resent or accepted until BAL-694's send
+ * bumps the count. The one SQL definition of "issued"; web's `evaluateInvite` treats
+ * `sendCount === 0` as closed.
+ */
+export function issuedInvite(): SQL {
+  return gt(partyInvites.sendCount, 0);
+}
+
 function recordInviteAudit(
   tx: DbExecutor,
-  action: 'party_invite.sent' | 'party_invite.resent' | 'party_invite.cancelled',
+  action:
+    | 'party_invite.sent'
+    | 'party_invite.resent'
+    | 'party_invite.cancelled'
+    | 'party_invite.created',
   actorUserId: string,
-  invite: Pick<PartyInvite, 'id' | 'partyType' | 'partyId' | 'email'>
+  invite: Pick<PartyInvite, 'id' | 'partyType' | 'partyId' | 'email'>,
+  extraMetadata: Record<string, unknown> = {}
 ): Promise<AuditEvent> {
   return auditEventsRepository.record(
     {
@@ -250,15 +295,21 @@ function recordInviteAudit(
       action,
       entityType: 'party_invite',
       entityId: invite.id,
-      metadata: { partyType: invite.partyType, partyId: invite.partyId, email: invite.email },
+      metadata: {
+        partyType: invite.partyType,
+        partyId: invite.partyId,
+        email: invite.email,
+        ...extraMetadata,
+      },
     },
     tx
   );
 }
 
 /**
- * The accept verdict for a locked row, in the decided order. `already_member` precedes the
- * accepted-row check, so a second accept by the person who joined reads as `already_member`.
+ * The accept verdict for a locked row, in the decided order. A staged (never-sent) invite is
+ * `not_found`. `already_member` precedes the accepted-row check, so a second accept by the person
+ * who joined reads as `already_member`.
  */
 function classifyForAccept(
   row: PartyInvite | undefined,
@@ -267,6 +318,8 @@ function classifyForAccept(
   now: Date
 ): { outcome: AcceptPartyInviteRefusal } | { outcome: 'ready'; invite: PartyInvite } {
   if (row?.partyType !== 'company') return { outcome: 'not_found' };
+  // A staged invite (never sent) is closed — same outcome as no row, and it leaks nothing.
+  if (row.sendCount === 0) return { outcome: 'not_found' };
   if (row.email !== email.toLowerCase()) return { outcome: 'email_mismatch' };
   if (isMember) return { outcome: 'already_member' };
   if (row.acceptedAt !== null) return { outcome: 'not_found' };
@@ -417,6 +470,90 @@ async function joinByInvite(
   };
 }
 
+/**
+ * Stage a COMPANY invite that has not been sent (BAL-693): `send_count = 0`, `last_sent_at` =
+ * `now` (the column is NOT NULL), a fresh `expires_at`. ON CONFLICT on the live-unaccepted
+ * arbiter does nothing; the existing live row's id is then returned with `created: false`. An
+ * expired existing row is left alone — BAL-694's send revives it. A reused row that is still
+ * staged (`send_count = 0`) has its first/last name and job title refreshed from this setup. Audits `party_invite.created`
+ * (never `party_invite.sent`, which correlates the invite email) only when a row was written.
+ * Runs on the caller's executor so staff setup can compose it into one transaction.
+ */
+export async function insertUnsentCompanyInviteInTx(
+  tx: DbExecutor,
+  input: UnsentCompanyInviteInput,
+  now: Date
+): Promise<UnsentCompanyInviteResult> {
+  const email = input.email.trim().toLowerCase();
+  const [inserted] = await tx
+    .insert(partyInvites)
+    .values({
+      partyType: 'company',
+      partyId: input.companyId,
+      email,
+      invitedByUserId: input.invitedByUserId,
+      lastSentAt: now,
+      sendCount: 0,
+      expiresAt: partyInviteExpiresAt(now),
+      firstName: input.firstName,
+      lastName: input.lastName,
+      jobTitle: input.jobTitle,
+      grantsRole: input.grantsRole,
+    })
+    // ⚠ The arbiter predicate is required — the unique index is partial (42P10 without it).
+    .onConflictDoNothing({
+      target: [partyInvites.partyType, partyInvites.partyId, partyInvites.email],
+      where: LIVE_UNACCEPTED_ARBITER,
+    })
+    .returning();
+
+  if (inserted === undefined) {
+    const [existing] = await tx
+      .select({
+        id: partyInvites.id,
+        grantsRole: partyInvites.grantsRole,
+        sendCount: partyInvites.sendCount,
+      })
+      .from(partyInvites)
+      .where(
+        and(
+          eq(partyInvites.partyType, 'company'),
+          eq(partyInvites.partyId, input.companyId),
+          eq(partyInvites.email, email),
+          isNull(partyInvites.deletedAt),
+          isNull(partyInvites.acceptedAt)
+        )
+      )
+      .limit(1);
+    if (existing === undefined) {
+      throw new Error(`Failed to stage party invite for company: ${input.companyId}`);
+    }
+    // Still staged: the contact details on it come from the latest setup. A sent invite is left
+    // alone — the recipient has already been told who it is for.
+    if (existing.sendCount === 0) {
+      await tx
+        .update(partyInvites)
+        .set({
+          firstName: input.firstName,
+          lastName: input.lastName,
+          jobTitle: input.jobTitle,
+          updatedAt: now,
+        })
+        .where(and(eq(partyInvites.id, existing.id), eq(partyInvites.sendCount, 0)));
+    }
+    return {
+      inviteId: existing.id,
+      created: false,
+      grantsRole: existing.grantsRole === 'owner' ? 'owner' : null,
+    };
+  }
+
+  await recordInviteAudit(tx, 'party_invite.created', input.invitedByUserId, inserted, {
+    grantsRole: input.grantsRole,
+  });
+  return { inviteId: inserted.id, created: true, grantsRole: input.grantsRole };
+}
+
 // ── Public repository ─────────────────────────────────────────────────────
 
 export const partyInvitesRepository = {
@@ -459,6 +596,9 @@ export const partyInvitesRepository = {
               lastSentAt: now,
               sendCount: sql`${partyInvites.sendCount} + 1`,
               expiresAt,
+              // ⚠ An owner grant is staff-setup only (`insertUnsentCompanyInviteInTx`): reviving an
+              // expired staged invite through the ordinary path must never re-issue it.
+              grantsRole: null,
               updatedAt: now,
             },
             // Only an EXPIRED live invite is revived; an unexpired one is a conflict.
@@ -494,7 +634,8 @@ export const partyInvitesRepository = {
   },
 
   /**
-   * Invites still waiting on the party: live, unaccepted, unexpired, and NOT held by an address
+   * Invites still waiting on the party: live, sent (`send_count > 0` — a staged invite is not yet
+   * issued), unaccepted, unexpired, and NOT held by an address
    * that is already a live member of the party (any route — auto-join, approval, the agency
    * application's `joinExisting`) — so a joined invitee drops out by derivation, with no write.
    * Oldest first.
@@ -526,6 +667,7 @@ export const partyInvitesRepository = {
           eq(partyInvites.partyId, partyId),
           isNull(partyInvites.deletedAt),
           isNull(partyInvites.acceptedAt),
+          issuedInvite(),
           gt(partyInvites.expiresAt, now),
           notExists(
             db
@@ -592,8 +734,9 @@ export const partyInvitesRepository = {
   },
 
   /**
-   * Every live, unaccepted, unexpired COMPANY invite for `email`, newest send first (the
-   * onboarding lookup, which takes the first one that is still acceptable).
+   * Every live, sent (`send_count > 0`), unaccepted, unexpired COMPANY invite for `email`, newest
+   * send first (the onboarding lookup, which takes the first one that is still acceptable). A
+   * staged invite is not offered before BAL-694 sends it.
    */
   listWaitingCompanyInvitesForEmail: async (
     email: string,
@@ -605,15 +748,16 @@ export const partyInvitesRepository = {
         eq(partyInvites.partyType, 'company'),
         isNull(partyInvites.deletedAt),
         isNull(partyInvites.acceptedAt),
+        issuedInvite(),
         gt(partyInvites.expiresAt, now)
       )
     );
   },
 
   /**
-   * Send a live, unaccepted invite again: lock it, restart its clock (`last_sent_at`, a fresh
+   * Send a live, unaccepted, already-sent invite again: lock it, restart its clock (`last_sent_at`, a fresh
    * `expires_at`), bump `send_count`, audit `party_invite.resent`. The inviter of record is
-   * unchanged. `not_found` for a cancelled, accepted or unknown invite.
+   * unchanged. `not_found` for a cancelled, accepted, unknown or still-staged (never sent) invite.
    */
   resend: async (
     input: PartyInviteActionInput,
@@ -621,7 +765,10 @@ export const partyInvitesRepository = {
   ): Promise<ResendPartyInviteResult> => {
     if (!isLookupUuid(input.inviteId)) return { outcome: 'not_found' };
     return db.transaction(async (tx): Promise<ResendPartyInviteResult> => {
-      const current = await lockInvite(tx, liveUnacceptedInvite(input.inviteId));
+      const current = await lockInvite(
+        tx,
+        and(liveUnacceptedInvite(input.inviteId), issuedInvite())
+      );
       if (current === undefined) return { outcome: 'not_found' };
       const [invite] = await tx
         .update(partyInvites)
@@ -668,8 +815,40 @@ export const partyInvitesRepository = {
   },
 
   /**
+   * The company's oldest live, unaccepted invite that grants `owner`, or `undefined`. Expiry is
+   * ignored, so an expired first contact still counts as the pending owner.
+   */
+  findPendingOwnerInvite: async (
+    companyId: string,
+    exec: DbExecutor = db
+  ): Promise<PendingOwnerInvite | undefined> => {
+    const [row] = await exec
+      .select({
+        inviteId: partyInvites.id,
+        email: partyInvites.email,
+        firstName: partyInvites.firstName,
+        lastName: partyInvites.lastName,
+        createdAt: partyInvites.createdAt,
+      })
+      .from(partyInvites)
+      .where(
+        and(
+          eq(partyInvites.partyType, 'company'),
+          eq(partyInvites.partyId, companyId),
+          eq(partyInvites.grantsRole, 'owner'),
+          isNull(partyInvites.deletedAt),
+          isNull(partyInvites.acceptedAt)
+        )
+      )
+      .orderBy(asc(partyInvites.createdAt))
+      .limit(1);
+    return row;
+  },
+
+  /**
    * Accept a COMPANY invite in ONE transaction. Locks the live row, then classifies it:
-   * `not_found` (no row, an agency invite, or already accepted by someone no longer a member),
+   * `not_found` (no row, an agency invite, a staged never-sent invite, or already accepted by
+   * someone no longer a member),
    * `email_mismatch`, `already_member`, `expired` — each writes nothing. A `ready` invite inserts
    * a `company_members` row (`role 'member'`, `join_method 'invite'`, `invited_by_id` = the
    * inviter), stamps the invite accepted, resolves any pending join request as approved by the

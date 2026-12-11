@@ -20,6 +20,7 @@ import type { ProjectsInboxEventMap } from './events/projects-inbox';
 import type { BillingEventMap, BillingServerEventMap } from './events/billing';
 import type { PartyDomainServerEventMap } from './events/party-domains';
 import type { AdminCompanyServerEventMap } from './events/admin-company';
+import type { ClientSetupServerEventMap } from './events/client-setup';
 import type { SignupDomainServerEventMap } from './events/signup-domain';
 import type { OrgIntentServerEventMap } from './events/org-intent';
 import type { PartyJoinServerEventMap } from './events/party-join';
@@ -186,6 +187,7 @@ export type ServerEvents = ExpertServerEventMap &
   PartyMembersServerEventMap &
   PartyInviteServerEventMap &
   AdminCompanyServerEventMap &
+  ClientSetupServerEventMap &
   PartyJoinServerEventMap &
   SignupDomainServerEventMap &
   OrgIntentServerEventMap &

@@ -19,6 +19,11 @@ const { mockSubmit, mockRefetch } = vi.hoisted(() => ({
 vi.mock('@/lib/project-request/actions/submit-project-request', () => ({
   submitProjectRequestAction: mockSubmit,
 }));
+// BAL-693 — the staff raise mode's submit action.
+const { mockSubmitRaised } = vi.hoisted(() => ({ mockSubmitRaised: vi.fn() }));
+vi.mock('@/app/(dashboard)/admin/requests/_actions/submit-raised-request', () => ({
+  submitRaisedProjectRequestAction: mockSubmitRaised,
+}));
 vi.mock('@/lib/project-request/actions/refetch-project-taxonomies', () => ({
   refetchProjectTaxonomiesAction: mockRefetch,
 }));
@@ -2672,6 +2677,145 @@ describe('ProjectRequestPanel', () => {
         })
       );
     }, 8000);
+  });
+
+  describe('staff raise mode (BAL-693)', () => {
+    const RAISE_FOR = {
+      setup: {
+        companyName: 'Northwind',
+        contactFirstName: 'Dana',
+        contactLastName: 'Reyes',
+        contactJobTitle: '',
+        contactEmail: 'dana@northwind.com',
+        baloOwnerUserId: null,
+      },
+      companyName: 'Northwind',
+      contactName: 'Dana Reyes',
+    };
+
+    async function raiseToReview(
+      overrides: Partial<React.ComponentProps<typeof ProjectRequestPanel>> = {}
+    ): Promise<ReturnType<typeof userEvent.setup>> {
+      const user = userEvent.setup();
+      renderPanel({
+        expertProfileId: undefined,
+        expert: undefined,
+        entryPoint: 'admin_raise',
+        raiseFor: RAISE_FOR,
+        ...overrides,
+      });
+      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
+      await user.type(
+        screen.getByLabelText(/project description/i),
+        'Rebuild our lead routing in Flow.'
+      );
+      await user.click(screen.getByRole('button', { name: /^review/i }));
+      return user;
+    }
+
+    beforeEach(() => {
+      mockSubmitRaised.mockResolvedValue({ success: true, projectRequestId: 'pr-raised' });
+    });
+
+    it('shows the "Raising this for" banner on every step before done', async () => {
+      const user = userEvent.setup();
+      renderPanel({ expertProfileId: undefined, expert: undefined, raiseFor: RAISE_FOR });
+      expect(screen.getByText(/Raising this for/)).toHaveTextContent('Northwind');
+      expect(screen.getByText(/Raising this for/)).toHaveTextContent('Dana Reyes');
+
+      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      expect(screen.getByText(/Raising this for/)).toBeInTheDocument();
+    });
+
+    it('renders no banner for a normal client mount', () => {
+      renderPanel();
+      expect(screen.queryByText(/Raising this for/)).not.toBeInTheDocument();
+    });
+
+    it('submits through the raised action with { setup, request }, never the client action', async () => {
+      const user = await raiseToReview();
+      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+      await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+      expect(mockSubmitRaised).toHaveBeenCalledWith({
+        setup: RAISE_FOR.setup,
+        request: expect.objectContaining({ sendTo: 'match', title: 'Lead routing rebuild' }),
+      });
+      expect(mockSubmit).not.toHaveBeenCalled();
+    });
+
+    it('toasts "Request created" without claiming anything was sent, then hands back the id', async () => {
+      const onSubmitted = vi.fn();
+      const user = await raiseToReview({ onSubmitted });
+      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+      await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith('pr-raised'));
+      expect(mockToast.success).toHaveBeenCalledWith('Request created', {
+        description: 'For Northwind. Nothing has been sent to them.',
+      });
+      expect(mockToast.success).not.toHaveBeenCalledWith('Request sent', expect.anything());
+      expect(screen.queryByText(/Raising this for/)).not.toBeInTheDocument();
+    });
+
+    it('shows a refusal from the raised action inline and stays on review', async () => {
+      mockSubmitRaised.mockResolvedValue({
+        success: false,
+        error: "That email's domain is already on Balo. Go back and check it again.",
+      });
+      const user = await raiseToReview();
+      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/already on Balo/);
+      expect(mockToast.error).toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Submit request' })).toBeInTheDocument();
+    });
+
+    it('shows neutral done copy that never promises an email to the client', async () => {
+      const user = await raiseToReview();
+      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+      expect(
+        await screen.findByRole('heading', { name: 'Request raised for Northwind' })
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Nothing has been sent to Dana Reyes/)).toBeInTheDocument();
+      expect(screen.getByText(/Taking you to the request/)).toBeInTheDocument();
+      expect(screen.queryByText(/we'll email you/i)).not.toBeInTheDocument();
+      expect(screen.queryByText('Request sent')).not.toBeInTheDocument();
+    });
+
+    it('tells the form when a refusal asks for a re-check', async () => {
+      mockSubmitRaised.mockResolvedValue({
+        success: false,
+        error: "That email's domain is already on Balo. Go back and check it again.",
+        recheck: true,
+      });
+      const onRaiseRefused = vi.fn();
+      const user = await raiseToReview({ onRaiseRefused });
+      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+      await waitFor(() => expect(onRaiseRefused).toHaveBeenCalledWith(true));
+    });
+
+    it('reports a refusal without a re-check flag as recheck=false', async () => {
+      mockSubmitRaised.mockResolvedValue({ success: false, error: 'Check the details.' });
+      const onRaiseRefused = vi.fn();
+      const user = await raiseToReview({ onRaiseRefused });
+      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+      await waitFor(() => expect(onRaiseRefused).toHaveBeenCalledWith(false));
+    });
+
+    it('closing the panel calls neither submit action', async () => {
+      const onClose = vi.fn();
+      const user = userEvent.setup();
+      renderPanel({ expertProfileId: undefined, expert: undefined, raiseFor: RAISE_FOR, onClose });
+      await user.click(screen.getByRole('button', { name: /close/i }));
+
+      expect(onClose).toHaveBeenCalled();
+      expect(mockSubmitRaised).not.toHaveBeenCalled();
+      expect(mockSubmit).not.toHaveBeenCalled();
+    });
   });
 
   describe('onClose contract', () => {

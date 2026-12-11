@@ -953,6 +953,13 @@
       "when": 1796991923919,
       "tag": "0135_bal688_payouts_belong_to_agency",
       "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1796998764008,
+      "tag": "0136_bal693_party_invites_contact_fields",
+      "breakpoints": true
     }
   ]
 }

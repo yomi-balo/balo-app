@@ -14,11 +14,12 @@ beforeEach(() => {
 });
 
 describe('AdminSectionNav', () => {
-  it('renders all six chips with the expected hrefs and labels', () => {
+  it('renders all seven chips with the expected hrefs and labels', () => {
     render(<AdminSectionNav />);
     const links = screen.getAllByRole('link');
     expect(links.map((l) => l.textContent?.trim())).toEqual([
       'Home',
+      'Requests',
       'Applications',
       'Lookup',
       'Config & catalogue',
@@ -27,12 +28,19 @@ describe('AdminSectionNav', () => {
     ]);
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
       '/admin',
+      '/admin/requests',
       '/admin/applications',
       '/admin/lookup',
       '/admin/catalogue',
       '/admin/health/capture',
       '/admin/staff-access',
     ]);
+  });
+
+  it('leaves out the chips named in hiddenKeys', () => {
+    render(<AdminSectionNav hiddenKeys={['requests']} />);
+    expect(screen.queryByRole('link', { name: 'Requests' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link')).toHaveLength(6);
   });
 
   it('marks exactly the active chip with aria-current="page"', () => {

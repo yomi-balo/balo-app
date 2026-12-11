@@ -29,12 +29,13 @@ interface InviteContext {
 
 /**
  * The invite plus its company, or null when it cannot be acted on at all: no live row, an agency
- * invite (agencies join by applying), a party that may no longer invite, or an address whose
- * domain the party no longer holds. Every one of those reads as `closed`.
+ * invite (agencies join by applying), a staged invite that has not been sent yet (`sendCount` 0),
+ * a party that may no longer invite, or an address whose domain the party no longer holds. Every one of those reads as `closed`.
  */
 async function loadInviteContext(inviteId: string): Promise<InviteContext | null> {
   const invite = await partyInvitesRepository.findById(inviteId);
   if (invite?.partyType !== 'company') return null;
+  if (invite.sendCount === 0) return null;
 
   const [eligibility, company] = await Promise.all([
     loadInviteEligibility('company', invite.partyId),

@@ -51,6 +51,7 @@ const SEAL_ORDER_AS_SHIPPED: readonly string[] = [
 const APPENDED_SINCE_BAL_558: readonly string[] = [
   'manage_party_domains',
   'manage_company_details',
+  'provision_client_company',
 ];
 
 const CAPABILITY_COMPARATOR = (a: string, b: string): number => a.localeCompare(b);
@@ -69,8 +70,8 @@ describe('PLATFORM_CAPABILITY_SEAL_ORDER — the frozen wire format', () => {
     ]);
   });
 
-  it('has exactly 21 entries (deliberate literal pin — adding a token is a conscious act)', () => {
-    expect(PLATFORM_CAPABILITY_SEAL_ORDER).toHaveLength(21);
+  it('has exactly 22 entries (deliberate literal pin — adding a token is a conscious act)', () => {
+    expect(PLATFORM_CAPABILITY_SEAL_ORDER).toHaveLength(22);
   });
 
   it('is exhaustive and unique over PLATFORM_CAPABILITIES', () => {
@@ -109,16 +110,17 @@ describe('encodeSealedPlatformCapabilities / decodeSealedPlatformCapabilities �
     expect(encodeSealedPlatformCapabilities(['manage_any_kickoff_gate'])).toEqual([18]);
     expect(encodeSealedPlatformCapabilities(['manage_party_domains'])).toEqual([19]);
     expect(encodeSealedPlatformCapabilities(['manage_company_details'])).toEqual([20]);
+    expect(encodeSealedPlatformCapabilities(['provision_client_company'])).toEqual([21]);
     expect(decodeSealedPlatformCapabilities([17, 18])).toEqual([
       'manage_any_request_sourcing',
       'manage_any_kickoff_gate',
     ]);
   });
 
-  it('decodes the full encoded axis back to 21 tokens', () => {
+  it('decodes the full encoded axis back to 22 tokens', () => {
     const all = Object.values(PLATFORM_CAPABILITIES);
     expect(decodeSealedPlatformCapabilities(encodeSealedPlatformCapabilities(all))).toHaveLength(
-      21
+      22
     );
   });
 
@@ -140,7 +142,7 @@ describe('decodeSealedPlatformCapabilities — tri-state and fail-closed', () =>
   it('drops every malformed element and keeps only the valid index', () => {
     const result = decodeSealedPlatformCapabilities([
       0,
-      21,
+      22,
       -1,
       1.5,
       NaN,

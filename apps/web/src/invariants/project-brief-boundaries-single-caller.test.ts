@@ -108,7 +108,7 @@ const RULES: readonly SingleCallerRule[] = [
     allowedCallers: [
       'apps/web/src/lib/project-request/actions/confirm-project-document-upload.ts',
       'apps/web/src/lib/project-request/actions/start-project-brief-parse.ts',
-      'apps/web/src/lib/project-request/actions/submit-project-request.ts',
+      'apps/web/src/lib/project-request/submit-request-core.ts',
       'apps/api/src/services/project-brief/parse.ts',
     ],
     why:

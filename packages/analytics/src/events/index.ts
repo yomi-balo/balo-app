@@ -139,6 +139,7 @@ export {
 } from './billing';
 export { PARTY_DOMAIN_SERVER_EVENTS, type PartyDomainServerEventMap } from './party-domains';
 export { ADMIN_COMPANY_SERVER_EVENTS, type AdminCompanyServerEventMap } from './admin-company';
+export { CLIENT_SETUP_SERVER_EVENTS, type ClientSetupServerEventMap } from './client-setup';
 export {
   SIGNUP_DOMAIN_SERVER_EVENTS,
   type SignupDomainServerEventMap,

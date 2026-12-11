@@ -5,6 +5,7 @@ const REL_ID = 'b0000000-0000-4000-8000-000000000002';
 const PROPOSAL_ID = 'c0000000-0000-4000-8000-000000000003';
 const EXPERT_PROFILE_ID = 'd0000000-0000-4000-8000-000000000004';
 const CLIENT_USER_ID = 'e0000000-0000-4000-8000-000000000005';
+const COMPANY_ID = 'f0000000-0000-4000-8000-000000000006';
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -53,6 +54,7 @@ const {
   mockFindRequestById,
   mockHasSucceededDraft,
   mockInstallmentsSumTo100,
+  mockBookerParticipates,
   InvalidProposalTransitionError,
   InvalidRelationshipTransitionError,
   ProposalNotDraftError,
@@ -86,6 +88,7 @@ const {
     mockFindRequestById: vi.fn(),
     mockHasSucceededDraft: vi.fn(),
     mockInstallmentsSumTo100: vi.fn(),
+    mockBookerParticipates: vi.fn(),
     InvalidProposalTransitionError,
     InvalidRelationshipTransitionError,
     ProposalNotDraftError,
@@ -117,6 +120,9 @@ vi.mock('@balo/db', () => ({
   },
   proposalDraftGenerationsRepository: {
     hasSucceededForRelationship: (...a: unknown[]) => mockHasSucceededDraft(...a),
+  },
+  clientPartyRecipientsRepository: {
+    bookerStillParticipatesInCompany: (...a: unknown[]) => mockBookerParticipates(...a),
   },
   installmentsSumTo100: (...a: unknown[]) => mockInstallmentsSumTo100(...a),
   InvalidProposalTransitionError,
@@ -164,7 +170,7 @@ function accessOk(overrides: Record<string, unknown> = {}) {
     ok: true,
     ctx: { lens: 'expert' },
     relationship: { expertProfileId: EXPERT_PROFILE_ID, status: 'proposal_requested' },
-    request: { status: 'proposal_requested', title: 'CPQ implementation' },
+    request: { status: 'proposal_requested', title: 'CPQ implementation', companyId: COMPANY_ID },
     recipient: { role: 'client', userId: CLIENT_USER_ID },
     ...overrides,
   };
@@ -190,6 +196,7 @@ describe('submitProposalAction', () => {
     // (the access pre-op floor is `proposal_requested`), so `transitioned` is true.
     mockFindRequestById.mockResolvedValue({ id: REQUEST_ID, status: 'proposal_submitted' });
     mockPublish.mockResolvedValue(undefined);
+    mockBookerParticipates.mockResolvedValue(true);
     mockHasSucceededDraft.mockResolvedValue(false);
   });
 
@@ -573,6 +580,36 @@ describe('submitProposalAction', () => {
       expertName: 'Ada Lovelace',
       title: 'CPQ implementation',
     });
+  });
+
+  it('skips the client notification when the request creator is not a company member (BAL-693)', async () => {
+    mockBookerParticipates.mockResolvedValue(false);
+    const result = await submitProposalAction(VALID_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockBookerParticipates).toHaveBeenCalledWith(COMPANY_ID, CLIENT_USER_ID);
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(log.info).toHaveBeenCalledWith(
+      'Proposal notice skipped — request creator is not a company member',
+      { requestId: REQUEST_ID, recipientUserId: CLIENT_USER_ID }
+    );
+  });
+
+  it('fails open and still publishes when the membership read fails', async () => {
+    mockBookerParticipates.mockRejectedValue(new Error('db down'));
+    const result = await submitProposalAction(VALID_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.proposal_submitted',
+      expect.objectContaining({ recipientId: CLIENT_USER_ID })
+    );
+    expect(log.warn).toHaveBeenCalledWith(
+      'Proposal notice recipient check failed — publishing the notice',
+      expect.objectContaining({ companyId: COMPANY_ID, userId: CLIENT_USER_ID })
+    );
+    expect(log.error).not.toHaveBeenCalledWith(
+      expect.stringContaining('recipient check failed'),
+      expect.anything()
+    );
   });
 
   it('rejects when the overview is emptied by the sanitiser', async () => {

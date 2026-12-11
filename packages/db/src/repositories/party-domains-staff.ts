@@ -246,6 +246,55 @@ async function countMembers(ref: PartyRef): Promise<number> {
   return row?.total ?? 0;
 }
 
+/**
+ * The body of `addDomain`, on the caller's executor, so staff client setup (BAL-693) can add a
+ * company's first domain inside its own transaction. The party row must already exist in `tx`.
+ */
+export async function addStaffDomainInTx(
+  tx: DbExecutor,
+  input: StaffAddDomainInput
+): Promise<StaffAddDomainResult> {
+  const domain = normalizeDomain(input.domain);
+  if (domain === '') return { outcome: 'not_applicable' };
+  if (isBlockedDomain(domain)) return { outcome: 'blocked_domain' };
+
+  const target = await assertTargetParty(tx, input);
+  if (target !== 'ok') return { outcome: target };
+
+  const domainId = await insertLive(tx, {
+    partyType: input.partyType,
+    partyId: input.partyId,
+    domain,
+    actorUserId: input.actorUserId,
+  });
+
+  if (domainId === undefined) {
+    const owner = await selectLiveOwner(tx, domain);
+    if (owner === undefined) return { outcome: 'conflict_retry' };
+    if (owner.partyType === input.partyType && owner.partyId === input.partyId) {
+      return { outcome: 'already_on_party' };
+    }
+    return {
+      outcome: 'owned_by_other',
+      ownerDomainId: owner.id,
+      ownerPartyType: owner.partyType,
+      ownerPartyId: owner.partyId,
+    };
+  }
+
+  await auditEventsRepository.record(
+    {
+      actorUserId: input.actorUserId,
+      action: PARTY_DOMAIN_STAFF_AUDIT.ADDED,
+      entityType: 'party_domain',
+      entityId: domainId,
+      metadata: auditMetadata(input, { domain, reason: input.reason }),
+    },
+    tx
+  );
+  return { outcome: 'added', domainId, domain };
+}
+
 // ── Repository ────────────────────────────────────────────────────────────────────────
 
 /**
@@ -257,47 +306,7 @@ async function countMembers(ref: PartyRef): Promise<number> {
  */
 export const partyDomainsStaffRepository = {
   addDomain: async (input: StaffAddDomainInput): Promise<StaffAddDomainResult> => {
-    return db.transaction(async (tx): Promise<StaffAddDomainResult> => {
-      const domain = normalizeDomain(input.domain);
-      if (domain === '') return { outcome: 'not_applicable' };
-      if (isBlockedDomain(domain)) return { outcome: 'blocked_domain' };
-
-      const target = await assertTargetParty(tx, input);
-      if (target !== 'ok') return { outcome: target };
-
-      const domainId = await insertLive(tx, {
-        partyType: input.partyType,
-        partyId: input.partyId,
-        domain,
-        actorUserId: input.actorUserId,
-      });
-
-      if (domainId === undefined) {
-        const owner = await selectLiveOwner(tx, domain);
-        if (owner === undefined) return { outcome: 'conflict_retry' };
-        if (owner.partyType === input.partyType && owner.partyId === input.partyId) {
-          return { outcome: 'already_on_party' };
-        }
-        return {
-          outcome: 'owned_by_other',
-          ownerDomainId: owner.id,
-          ownerPartyType: owner.partyType,
-          ownerPartyId: owner.partyId,
-        };
-      }
-
-      await auditEventsRepository.record(
-        {
-          actorUserId: input.actorUserId,
-          action: PARTY_DOMAIN_STAFF_AUDIT.ADDED,
-          entityType: 'party_domain',
-          entityId: domainId,
-          metadata: auditMetadata(input, { domain, reason: input.reason }),
-        },
-        tx
-      );
-      return { outcome: 'added', domainId, domain };
-    });
+    return db.transaction(async (tx) => addStaffDomainInTx(tx, input));
   },
 
   removeDomain: async (input: StaffRemoveDomainInput): Promise<StaffRemoveDomainResult> => {

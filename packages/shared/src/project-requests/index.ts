@@ -226,6 +226,10 @@ export function narrowToProjectRequestCloseReason(
  *
  * `'engagement'` is the context-free Match-mode mount opened from a completed engagement's
  * "Start your next project"; its draft key is `balo:project-draft:entry:engagement`.
+ *
+ * `'admin_raise'` is the staff raise mode (BAL-693): the same context-free Match mount, opened from
+ * Admin › Requests to raise a request for a client who isn't on Balo yet; its draft key is
+ * `balo:project-draft:entry:admin_raise`.
  */
 export type ProjectRequestEntryPoint =
   | 'profile'
@@ -235,7 +239,8 @@ export type ProjectRequestEntryPoint =
   | 'home'
   | 'case'
   | 'projects'
-  | 'engagement';
+  | 'engagement'
+  | 'admin_raise';
 
 export * from './proposal-review';
 export * from './expert-invitation';

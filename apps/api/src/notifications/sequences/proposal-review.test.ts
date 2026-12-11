@@ -108,6 +108,14 @@ describe('proposalReviewSequence', () => {
     expect(await proposalReviewSequence.resolveRecipients(entity)).toEqual([]);
   });
 
+  it('resolves nobody for a staff request creator who is not a company member (BAL-693)', async () => {
+    mockParticipates.mockResolvedValue(false);
+    const [entity] = proposalReviewEntities([candidate({ createdByUserId: 'staff-1' })]);
+    if (entity === undefined) throw new Error('expected an entity');
+    expect(await proposalReviewSequence.resolveRecipients(entity)).toEqual([]);
+    expect(mockParticipates).toHaveBeenCalledWith('co-1', 'staff-1');
+  });
+
   it('matches a stored payload only when its projectRequestId is the entity', () => {
     expect(
       proposalReviewSequence.payloadMatchesEntity({ projectRequestId: 'req-1' }, 'req-1')
