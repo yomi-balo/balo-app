@@ -1,4 +1,12 @@
-import { pgTable, uuid, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  uuid,
+  text,
+  timestamp,
+  index,
+  uniqueIndex,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import {
   agencyRoleEnum,
@@ -7,6 +15,7 @@ import {
   joinMethodEnum,
 } from './enums';
 import { users } from './users';
+import { expertProfiles } from './experts';
 import { timestamps, softDelete } from './helpers';
 
 export const agencies = pgTable('agencies', {
@@ -55,6 +64,19 @@ export const agencyMembers = pgTable(
     deletedByUserId: uuid('deleted_by_user_id').references(() => users.id, {
       onDelete: 'restrict',
     }),
+
+    // The member's expert profile when the membership ENDED while that profile was linked to
+    // this agency (ADR-1062). Written once, by `agencyDeparturesRepository.endAgencyMembership`;
+    // null on live rows, on rows ended before this column existed, and when the person's profile
+    // linked another agency (or none) at departure. The "Needs an expert" band reads it to admit
+    // only the departed person's proposals made for this agency during this membership.
+    // ON DELETE SET NULL: a profile hard-delete drops the band attribution, never the membership.
+    // The `: AnyPgColumn` annotation breaks the agencies ⇄ experts type cycle
+    // (`expert_profiles.agency_id` references `agencies.id`).
+    departedExpertProfileId: uuid('departed_expert_profile_id').references(
+      (): AnyPgColumn => expertProfiles.id,
+      { onDelete: 'set null' }
+    ),
   },
   (table) => ({
     // PARTIAL on `deleted_at IS NULL` (BAL-345), symmetric with company_user_idx.
@@ -71,6 +93,10 @@ export const agencyMembers = pgTable(
     agencyOwnerIdx: uniqueIndex('agency_owner_unique_idx')
       .on(table.agencyId)
       .where(sql`${table.role} = 'owner' AND ${table.deletedAt} IS NULL`),
+    // Serves the band's departed-proposal lookup and the ON DELETE SET NULL scan.
+    departedExpertProfileIdx: index('agency_members_departed_expert_profile_idx')
+      .on(table.departedExpertProfileId)
+      .where(sql`${table.departedExpertProfileId} IS NOT NULL`),
   })
 );
 
