@@ -4,6 +4,7 @@ const REQUEST_ID = 'a0000000-0000-4000-8000-000000000001';
 const REL_ID = 'b0000000-0000-4000-8000-000000000002';
 const PROPOSAL_ID = 'c0000000-0000-4000-8000-000000000003';
 const EXPERT_PROFILE_ID = 'd0000000-0000-4000-8000-000000000004';
+const COMPANY_ID = 'company-1';
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -14,10 +15,13 @@ vi.mock('@/lib/auth/session', () => ({
 }));
 
 const mockResolveAccess = vi.fn();
+const mockEnsureThreadAccess = vi.fn();
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
-  resolveConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
+  readConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
+  resolveConversationAccess: (...args: unknown[]) => mockEnsureThreadAccess(...args),
 }));
 
+const mockGetMemberRole = vi.fn();
 const mockPublish = vi.fn();
 vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...args: unknown[]) => mockPublish(...args),
@@ -43,6 +47,7 @@ vi.mock('@balo/db', () => ({
     findById: (...a: unknown[]) => mockFindById(...a),
     requestChanges: (...a: unknown[]) => mockRequestChanges(...a),
   },
+  partyMembershipsRepository: { getMemberRole: (...a: unknown[]) => mockGetMemberRole(...a) },
   proposalChangeRequestsRepository: {
     create: (...a: unknown[]) => mockCreateChangeRequest(...a),
   },
@@ -75,7 +80,7 @@ function accessOk(overrides: Record<string, unknown> = {}) {
     ok: true,
     ctx: { lens: 'client' },
     relationship: { expertProfileId: EXPERT_PROFILE_ID, status: 'proposal_submitted' },
-    request: { status: 'proposal_submitted', title: 'CPQ implementation' },
+    request: { companyId: COMPANY_ID, status: 'proposal_submitted', title: 'CPQ implementation' },
     recipient: { role: 'expert', expertProfileId: EXPERT_PROFILE_ID },
     ...overrides,
   };
@@ -86,6 +91,7 @@ describe('requestProposalChangesAction', () => {
     vi.clearAllMocks();
     mockRequireUser.mockResolvedValue(USER);
     mockResolveAccess.mockResolvedValue(accessOk());
+    mockGetMemberRole.mockResolvedValue('member');
     mockFindById.mockResolvedValue({ ...PROPOSAL });
     mockRequestChanges.mockResolvedValue({ id: 'change-req-1' });
     mockPublish.mockResolvedValue(undefined);
@@ -126,8 +132,9 @@ describe('requestProposalChangesAction', () => {
     expect(mockRequestChanges).not.toHaveBeenCalled();
   });
 
-  it('blocks a non-client (expert) lens', async () => {
+  it('blocks an expert-lens participant who is not a member of the request company', async () => {
     mockResolveAccess.mockResolvedValue(accessOk({ ctx: { lens: 'expert' } }));
+    mockGetMemberRole.mockResolvedValue(undefined);
     expect(await requestProposalChangesAction(VALID_INPUT)).toEqual({
       success: false,
       error: 'Only the client can request changes on a proposal.',
@@ -135,14 +142,36 @@ describe('requestProposalChangesAction', () => {
     expect(mockRequestChanges).not.toHaveBeenCalled();
   });
 
-  it('blocks an admin lens', async () => {
+  it('blocks a non-member admin-lens observer', async () => {
     mockResolveAccess.mockResolvedValue(accessOk({ ctx: { lens: 'admin' } }));
+    mockGetMemberRole.mockResolvedValue(undefined);
     expect(await requestProposalChangesAction(VALID_INPUT)).toEqual({
       success: false,
       error: 'Only the client can request changes on a proposal.',
     });
     expect(mockRequestChanges).not.toHaveBeenCalled();
   });
+
+  it('blocks a removed member whose session still resolves the client lens (live membership)', async () => {
+    mockGetMemberRole.mockResolvedValue(undefined);
+    expect(await requestProposalChangesAction(VALID_INPUT)).toEqual({
+      success: false,
+      error: 'Only the client can request changes on a proposal.',
+    });
+    expect(mockRequestChanges).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(mockEnsureThreadAccess).not.toHaveBeenCalled();
+  });
+
+  it.each(['member', 'admin', 'owner'])(
+    'allows a live %s, checked against the REQUEST company',
+    async (role) => {
+      mockGetMemberRole.mockResolvedValue(role);
+      const result = await requestProposalChangesAction(VALID_INPUT);
+      expect(result.success).toBe(true);
+      expect(mockGetMemberRole).toHaveBeenCalledWith('company', COMPANY_ID, USER.id);
+    }
+  );
 
   it('rejects when the proposal is not found (stale)', async () => {
     mockFindById.mockResolvedValue(undefined);

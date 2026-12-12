@@ -174,9 +174,10 @@ export async function authorizeRequestFileScope(
   }
 
   // ── Expert arm ─────────────────────────────────────────────────────────────────────
-  // `ctx.relationshipId` is the viewer's OWN track, resolved by the lens from
-  // `expertProfileId` — never a request-body value. The expert arm never receives the
-  // other tracks.
+  // `ctx.relationshipId` is the one track the lens resolved for the viewer — their own, from
+  // `expertProfileId`, or (without a hint) the earliest one they administer as an agency
+  // `owner`/`admin` — never a request-body value. The expert arm never receives the other
+  // tracks.
   if (ctx.relationshipId === null) {
     return denied(user, requestId, 'expert_no_relationship');
   }

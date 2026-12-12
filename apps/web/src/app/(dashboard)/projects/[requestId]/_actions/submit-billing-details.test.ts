@@ -13,9 +13,13 @@ vi.mock('@/lib/auth/session', () => ({
 }));
 
 const mockResolveAccess = vi.fn();
+const mockEnsureThreadAccess = vi.fn();
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
-  resolveConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
+  readConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
+  resolveConversationAccess: (...args: unknown[]) => mockEnsureThreadAccess(...args),
 }));
+
+const mockGetMemberRole = vi.fn();
 
 const {
   mockUpsert,
@@ -35,6 +39,7 @@ const {
 });
 
 vi.mock('@balo/db', () => ({
+  partyMembershipsRepository: { getMemberRole: (...a: unknown[]) => mockGetMemberRole(...a) },
   companyBillingRepository: {
     upsertByCompanyId: (...a: unknown[]) => mockUpsert(...a),
     findByCompanyId: (...a: unknown[]) => mockFindByCompanyId(...a),
@@ -83,7 +88,12 @@ function accessOk(overrides: Record<string, unknown> = {}) {
     ok: true,
     ctx: { lens: 'client' },
     relationship: { id: REL_ID, status: 'accepted' },
-    request: { status: 'accepted', companyId: COMPANY_ID, title: 'CPQ implementation' },
+    request: {
+      status: 'accepted',
+      companyId: COMPANY_ID,
+      title: 'CPQ implementation',
+      company: { id: COMPANY_ID, name: 'Acme' },
+    },
     recipient: { role: 'expert', expertProfileId: 'e0000000-0000-4000-8000-000000000009' },
     ...overrides,
   };
@@ -94,6 +104,7 @@ describe('submitBillingDetailsAction', () => {
     vi.clearAllMocks();
     mockRequireUser.mockResolvedValue(USER);
     mockResolveAccess.mockResolvedValue(accessOk());
+    mockGetMemberRole.mockResolvedValue('owner');
     mockFindByCompanyId.mockResolvedValue(undefined); // first-time by default
     mockUpsert.mockResolvedValue({ id: 'billing-1' });
     mockEnsureGate.mockResolvedValue(undefined);
@@ -133,17 +144,9 @@ describe('submitBillingDetailsAction', () => {
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 
-  it('rejects a non-client lens', async () => {
+  it('rejects an expert-lens participant who is not a member of the request company', async () => {
     mockResolveAccess.mockResolvedValue(accessOk({ ctx: { lens: 'expert' } }));
-    expect(await submitBillingDetailsAction(VALID_INPUT)).toEqual({
-      success: false,
-      error: 'Only the client can add billing details.',
-    });
-    expect(mockUpsert).not.toHaveBeenCalled();
-  });
-
-  it('rejects a plain member (owner/admin only)', async () => {
-    mockRequireUser.mockResolvedValue({ ...USER, companyRole: 'member' });
+    mockGetMemberRole.mockResolvedValue(undefined);
     expect(await submitBillingDetailsAction(VALID_INPUT)).toEqual({
       success: false,
       error: 'Only a company owner or admin can add billing details.',
@@ -151,10 +154,64 @@ describe('submitBillingDetailsAction', () => {
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 
-  it('allows a company admin (not just the owner)', async () => {
-    mockRequireUser.mockResolvedValue({ ...USER, companyRole: 'admin' });
+  it('rejects a removed owner whose stale session still says owner (live membership)', async () => {
+    mockGetMemberRole.mockResolvedValue(undefined);
+    expect(await submitBillingDetailsAction(VALID_INPUT)).toEqual({
+      success: false,
+      error: 'Only a company owner or admin can add billing details.',
+    });
+    expect(mockUpsert).not.toHaveBeenCalled();
+    expect(mockEnsureGate).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(mockEnsureThreadAccess).not.toHaveBeenCalled();
+  });
+
+  it('rejects a plain member (owner/admin only) on the live role, not the session role', async () => {
+    mockGetMemberRole.mockResolvedValue('member');
+    expect(await submitBillingDetailsAction(VALID_INPUT)).toEqual({
+      success: false,
+      error: 'Only a company owner or admin can add billing details.',
+    });
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it.each(['admin', 'owner'])('allows a live company %s', async (role) => {
+    mockGetMemberRole.mockResolvedValue(role);
     expect(await submitBillingDetailsAction(VALID_INPUT)).toEqual({ success: true });
     expect(mockUpsert).toHaveBeenCalledTimes(1);
+    expect(mockGetMemberRole).toHaveBeenCalledWith('company', COMPANY_ID, USER.id);
+  });
+
+  it("writes to the REQUEST's company when the session company differs", async () => {
+    mockRequireUser.mockResolvedValue({
+      ...USER,
+      companyId: 'f0000000-0000-4000-8000-00000000000f',
+      companyName: 'Session Co',
+    });
+    mockResolveAccess.mockResolvedValue(
+      accessOk({
+        request: {
+          status: 'accepted',
+          companyId: COMPANY_ID,
+          title: 'CPQ implementation',
+          company: { id: COMPANY_ID, name: 'Request Co' },
+        },
+      })
+    );
+    expect(await submitBillingDetailsAction(VALID_INPUT)).toEqual({ success: true });
+    expect(mockGetMemberRole).toHaveBeenCalledWith('company', COMPANY_ID, USER.id);
+    expect(mockFindByCompanyId).toHaveBeenCalledWith(COMPANY_ID);
+    expect(mockUpsert).toHaveBeenCalledWith(expect.objectContaining({ companyId: COMPANY_ID }));
+    expect(mockTrack).toHaveBeenCalledWith(
+      'billing_details_submitted',
+      expect.objectContaining({ company_id: COMPANY_ID })
+    );
+    expect(mockPublish).toHaveBeenCalledWith('billing.details_confirmed', {
+      correlationId: COMPANY_ID,
+      companyId: COMPANY_ID,
+      companyName: 'Request Co',
+      projectRequestId: REQUEST_ID,
+    });
   });
 
   it('rejects a stale request status (not accepted)', async () => {

@@ -11,6 +11,11 @@ vi.mock('@/lib/auth/session', () => ({
   requireOnboardedUser: () => mockRequireUser(),
 }));
 
+const mockHoldsDelivery = vi.fn();
+vi.mock('@/lib/project-request/relationship-delivery', () => ({
+  holdsRelationshipDelivery: (...args: unknown[]) => mockHoldsDelivery(...args),
+}));
+
 const mockResolveAccess = vi.fn();
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
   resolveConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
@@ -40,11 +45,18 @@ const VALID_INPUT = {
   fileName: 'ref.pdf',
 };
 
+const RELATIONSHIP = { id: REL_ID, expertProfileId: 'expert-profile-1' };
+
 describe('requestProposalDocumentUploadAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRequireUser.mockResolvedValue(USER);
-    mockResolveAccess.mockResolvedValue({ ok: true, ctx: { lens: 'expert' } });
+    mockResolveAccess.mockResolvedValue({
+      ok: true,
+      ctx: { lens: 'expert' },
+      relationship: RELATIONSHIP,
+    });
+    mockHoldsDelivery.mockResolvedValue(true);
     mockFindById.mockResolvedValue({ id: PROPOSAL_ID, relationshipId: REL_ID, status: 'draft' });
     mockCreatePresigned.mockResolvedValue({
       presignedUrl: 'https://signed.example/put',
@@ -87,12 +99,31 @@ describe('requestProposalDocumentUploadAction', () => {
     expect(mockCreatePresigned).not.toHaveBeenCalled();
   });
 
-  it('blocks a non-expert (client) lens', async () => {
-    mockResolveAccess.mockResolvedValue({ ok: true, ctx: { lens: 'client' } });
+  it('refuses a viewer who does not hold delivery on the relationship', async () => {
+    mockResolveAccess.mockResolvedValue({
+      ok: true,
+      ctx: { lens: 'client' },
+      relationship: RELATIONSHIP,
+    });
+    mockHoldsDelivery.mockResolvedValue(false);
     expect(await requestProposalDocumentUploadAction(VALID_INPUT)).toEqual({
       success: false,
       error: 'Only the expert can attach proposal documents.',
     });
+    expect(mockHoldsDelivery).toHaveBeenCalledWith(USER, RELATIONSHIP);
+    expect(mockCreatePresigned).not.toHaveBeenCalled();
+  });
+
+  it('admits an agency-arm viewer (not the invited expert) who holds delivery', async () => {
+    mockResolveAccess.mockResolvedValue({
+      ok: true,
+      ctx: { lens: 'expert', isInvitedExpert: false },
+      relationship: RELATIONSHIP,
+    });
+    const result = await requestProposalDocumentUploadAction(VALID_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockHoldsDelivery).toHaveBeenCalledWith(USER, RELATIONSHIP);
+    expect(mockCreatePresigned).toHaveBeenCalled();
   });
 
   it('rejects when the proposal is not a live draft of this relationship', async () => {

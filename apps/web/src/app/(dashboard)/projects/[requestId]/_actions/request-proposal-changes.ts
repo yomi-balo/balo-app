@@ -7,7 +7,8 @@ import { revalidatePath } from 'next/cache';
 import { proposalsRepository, InvalidProposalTransitionError, type Proposal } from '@balo/db';
 import { PROPOSAL_CHANGE_SECTIONS } from '@balo/shared/project-requests';
 import { requireOnboardedUser } from '@/lib/auth/session';
-import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
+import { hasCapability, CAPABILITIES } from '@/lib/authz';
+import { readConversationAccess } from '@/lib/project-request/resolve-conversation-access';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 
@@ -62,8 +63,7 @@ async function loadCurrentSubmittedProposal(
 ): Promise<Proposal | undefined> {
   const proposal = await proposalsRepository.findById(proposalId);
   if (
-    proposal === undefined ||
-    proposal.status !== 'submitted' ||
+    proposal?.status !== 'submitted' ||
     proposal.relationshipId !== relationshipId ||
     !proposal.isCurrent
   ) {
@@ -73,14 +73,15 @@ async function loadCurrentSubmittedProposal(
 }
 
 /**
- * Client requests changes on a submitted proposal (A6.4 / BAL-290) — the CLIENT-lens
+ * Client requests changes on a submitted proposal (A6.4 / BAL-290) — the client-side
  * sibling of `accept-proposal.ts`. Instead of accepting, the client picks a section
  * and writes a required note; this advances the current proposal
  * `submitted → changes_requested` (keeping it `is_current`) AND inserts the
  * change-request row in ONE atomic repo call, then notifies the EXPERT.
  *
- * Control flow: requireOnboardedUser → validate input → `resolveConversationAccess` (denies
- * non-participants and foreign relationship ids) → CLIENT-lens gate → re-load +
+ * Control flow: requireOnboardedUser → validate input → `readConversationAccess` (denies
+ * non-participants and foreign relationship ids) → live `approve_own_proposals`
+ * membership gate on the request's company → re-load +
  * verify the proposal (live, `submitted`, current, belongs to this relationship) →
  * `proposalsRepository.requestChanges` (single tx — flip + insert; `InvalidProposal-
  * TransitionError` → friendly stale copy) → log → notify the expert
@@ -106,11 +107,15 @@ export async function requestProposalChangesAction(
   const { requestId, relationshipId, proposalId, section, note } = parsed.data;
 
   try {
-    const access = await resolveConversationAccess(user, requestId, relationshipId);
+    const access = await readConversationAccess(user, requestId, relationshipId);
     if (!access.ok) {
       return { success: false, error: access.error };
     }
-    if (access.ctx.lens !== 'client') {
+    if (
+      !(await hasCapability(user, CAPABILITIES.APPROVE_OWN_PROPOSALS, {
+        companyId: access.request.companyId,
+      }))
+    ) {
       return { success: false, error: ONLY_CLIENT };
     }
 

@@ -1030,6 +1030,63 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
     }
   );
 
+  describe('a covering agency owner/admin (lens expert, not the invited expert)', () => {
+    const coveringCtx = ctx({
+      lens: 'expert',
+      isOwner: false,
+      isInvitedExpert: false,
+      relationshipId: 'rel-1',
+      canSeeContact: true,
+    });
+
+    it('Phase 1: never mounts the Pass control, and tells the EOI card the viewer is covering', () => {
+      const tree = RequestDetailShell({
+        view: view({
+          status: 'experts_invited',
+          viewerEoi: { hasLiveEoi: false, messageHtml: null },
+          viewerRelationshipStatus: 'invited',
+        }),
+        ctx: coveringCtx,
+      });
+      expect(findAllOfType(tree, PassOnRequestControl)).toHaveLength(0);
+      const entries = findAllOfType(tree, EoiEntry);
+      expect(entries.length).toBeGreaterThan(0);
+      for (const entry of entries) {
+        expect((entry.props as { isInvitedExpert: boolean }).isInvitedExpert).toBe(false);
+      }
+    });
+
+    it('Phase 2: neither the Pass control nor a nudge pass offer is mounted', () => {
+      const tree = RequestDetailShell({
+        view: view({
+          status: 'eoi_submitted',
+          viewerEoi: { hasLiveEoi: true, messageHtml: '<p>My pitch</p>' },
+          viewerRelationshipStatus: 'eoi_submitted',
+          onDirectLeg: true,
+        }),
+        ctx: coveringCtx,
+        conversation: conversation(),
+      });
+      expect(findAllOfType(tree, PassOnRequestControl)).toHaveLength(0);
+      const [bar] = findAllOfType(tree, NudgeBar);
+      expect((bar?.props as { passOn?: unknown } | undefined)?.passOn).toBeNull();
+    });
+
+    it('the invited expert still gets isInvitedExpert=true on the EOI card', () => {
+      const tree = RequestDetailShell({
+        view: view({
+          status: 'experts_invited',
+          viewerEoi: { hasLiveEoi: false, messageHtml: null },
+          viewerRelationshipStatus: 'invited',
+        }),
+        ctx: expertCtx,
+      });
+      for (const entry of findAllOfType(tree, EoiEntry)) {
+        expect((entry.props as { isInvitedExpert: boolean }).isInvitedExpert).toBe(true);
+      }
+    });
+  });
+
   it('is absent once the proposal is submitted', () => {
     render(
       <RequestDetailShell

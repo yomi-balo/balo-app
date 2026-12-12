@@ -167,7 +167,7 @@ function expertPassableStatus(
   view: RequestDetailView,
   ctx: RequestViewerContext
 ): PassableRelationshipStatus | null {
-  if (ctx.lens !== 'expert') return null;
+  if (ctx.lens !== 'expert' || !ctx.isInvitedExpert) return null;
   return narrowToPassableRelationshipStatus(view.viewerRelationshipStatus ?? '');
 }
 
@@ -387,8 +387,10 @@ export function RequestDetailShell({
     <EoiEntry
       key={view.id}
       requestId={view.id}
+      relationshipId={ctx.relationshipId}
       initialHasEoi={view.viewerEoi.hasLiveEoi}
       initialMessageHtml={view.viewerEoi.messageHtml}
+      isInvitedExpert={ctx.isInvitedExpert}
       compact
     />
   ) : null;
@@ -620,8 +622,10 @@ export function RequestDetailShell({
                   <EoiEntry
                     key={view.id}
                     requestId={view.id}
+                    relationshipId={ctx.relationshipId}
                     initialHasEoi={view.viewerEoi.hasLiveEoi}
                     initialMessageHtml={view.viewerEoi.messageHtml}
+                    isInvitedExpert={ctx.isInvitedExpert}
                   />
                 )}
                 {expertPassControl}

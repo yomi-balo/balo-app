@@ -26,6 +26,11 @@ vi.mock('@/lib/auth/session', () => ({
   requireOnboardedUser: () => mockRequireUser(),
 }));
 
+const mockHoldsDelivery = vi.fn();
+vi.mock('@/lib/project-request/relationship-delivery', () => ({
+  holdsRelationshipDelivery: (...args: unknown[]) => mockHoldsDelivery(...args),
+}));
+
 const mockResolveAccess = vi.fn();
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
   resolveConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
@@ -50,11 +55,18 @@ const VALID_INPUT = {
   documentId: DOC_ID,
 };
 
+const RELATIONSHIP = { id: REL_ID, expertProfileId: 'expert-profile-1' };
+
 describe('removeProposalDocumentAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRequireUser.mockResolvedValue(USER);
-    mockResolveAccess.mockResolvedValue({ ok: true, ctx: { lens: 'expert' } });
+    mockResolveAccess.mockResolvedValue({
+      ok: true,
+      ctx: { lens: 'expert' },
+      relationship: RELATIONSHIP,
+    });
+    mockHoldsDelivery.mockResolvedValue(true);
     mockFindById.mockResolvedValue({ id: PROPOSAL_ID, relationshipId: REL_ID, status: 'draft' });
     mockListByProposal.mockResolvedValue([{ id: DOC_ID, r2Key: 'proposal-documents/p/u/x' }]);
     mockSoftDelete.mockResolvedValue({ id: DOC_ID });
@@ -68,12 +80,31 @@ describe('removeProposalDocumentAction', () => {
     });
   });
 
-  it('blocks a non-expert lens', async () => {
-    mockResolveAccess.mockResolvedValue({ ok: true, ctx: { lens: 'client' } });
+  it('refuses a viewer who does not hold delivery on the relationship', async () => {
+    mockResolveAccess.mockResolvedValue({
+      ok: true,
+      ctx: { lens: 'client' },
+      relationship: RELATIONSHIP,
+    });
+    mockHoldsDelivery.mockResolvedValue(false);
     expect(await removeProposalDocumentAction(VALID_INPUT)).toEqual({
       success: false,
       error: 'Only the expert can remove proposal documents.',
     });
+    expect(mockHoldsDelivery).toHaveBeenCalledWith(USER, RELATIONSHIP);
+    expect(mockSoftDelete).not.toHaveBeenCalled();
+  });
+
+  it('admits an agency-arm viewer (not the invited expert) who holds delivery', async () => {
+    mockResolveAccess.mockResolvedValue({
+      ok: true,
+      ctx: { lens: 'expert', isInvitedExpert: false },
+      relationship: RELATIONSHIP,
+    });
+    const result = await removeProposalDocumentAction(VALID_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockHoldsDelivery).toHaveBeenCalledWith(USER, RELATIONSHIP);
+    expect(mockSoftDelete).toHaveBeenCalled();
   });
 
   it('rejects when the proposal is no longer a draft', async () => {

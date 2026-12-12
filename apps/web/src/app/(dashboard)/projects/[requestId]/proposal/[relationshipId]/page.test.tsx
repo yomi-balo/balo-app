@@ -429,6 +429,25 @@ describe('ProposalSurfacePage (RSC) — expert composer branch', () => {
     expect(props.draftGeneration).toEqual(generation);
   });
 
+  it('offers no AI draft to an agency owner/admin covering for the expert', async () => {
+    mockGetCurrentUser.mockResolvedValue(user());
+    mockFindByIdWithRelations.mockResolvedValue(request());
+    mockResolveRequestLens.mockReturnValue({
+      ...(expertCtx(RELATIONSHIP_ID) as Record<string, unknown>),
+      isInvitedExpert: false,
+    });
+    mockFindCurrentByRelationship.mockResolvedValue(undefined);
+    mockListMilestones.mockResolvedValue([]);
+    mockListInstallments.mockResolvedValue([]);
+    mockListDocuments.mockResolvedValue([]);
+
+    await renderPage();
+
+    expect(mockLoadDraftGeneration).not.toHaveBeenCalled();
+    const props = mockComposer.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(props.draftGeneration).toBeNull();
+  });
+
   it('passes no draft generation once a proposal exists and never loads one', async () => {
     mockGetCurrentUser.mockResolvedValue(user());
     mockFindByIdWithRelations.mockResolvedValue(request());

@@ -28,16 +28,72 @@ import { withdrawEoiAction } from '@/app/(dashboard)/projects/[requestId]/_actio
 
 interface EoiEntryProps {
   requestId: string;
+  /**
+   * The viewer's resolved relationship (`ctx.relationshipId`), sent to withdraw as a claim the
+   * server validates. `null` when the lens resolved none.
+   */
+  relationshipId: string | null;
   /** Seed: does the viewer-expert already have a live EOI? (from `view.viewerEoi`). */
   initialHasEoi: boolean;
   /** Seed: the viewer-expert's own submitted pitch HTML (re-rendered read-only). */
   initialMessageHtml: string | null;
   /** Compact placement (Phase-2 right column) trims padding/copy. */
   compact?: boolean;
+  /**
+   * Whether the viewer is the invited expert (`ctx.isInvitedExpert`). `false` for an agency
+   * owner/admin covering a teammate's request, whose copy refers to the teammate rather than
+   * the viewer. Defaults to `true`.
+   */
+  isInvitedExpert?: boolean;
 }
 
-const EDITOR_PLACEHOLDER =
-  "Why you're a strong fit, relevant experience, your approach… A short, specific pitch starts the conversation.";
+/** The request view carries no display name for the viewer's own relationship, so name no one. */
+const TEAMMATE = 'your teammate';
+
+interface EoiCopy {
+  composeTitle: string;
+  placeholder: string;
+  editorLabel: string;
+  sendButton: string;
+  sentTitle: string;
+  sentBody: string;
+  withdrawTitle: string;
+  validationShort: string;
+  validationLong: (max: string) => string;
+  submitToast: string;
+}
+
+/** The EOI card copy: first person for the invited expert, third person for a covering viewer. */
+function eoiCopy(isInvitedExpert: boolean): EoiCopy {
+  if (isInvitedExpert) {
+    return {
+      composeTitle: 'Express your interest',
+      placeholder:
+        "Why you're a strong fit, relevant experience, your approach… A short, specific pitch starts the conversation.",
+      editorLabel: 'Your expression of interest',
+      sendButton: 'Send interest',
+      sentTitle: 'Interest sent',
+      sentBody: 'The client can read your pitch and message you.',
+      withdrawTitle: 'Withdraw your interest?',
+      validationShort: 'Add a few words about why you’re a strong fit.',
+      validationLong: (max) => `Keep your pitch under ${max} characters.`,
+      submitToast: 'Your interest has been sent — the client has been notified.',
+    };
+  }
+  const teammateName = TEAMMATE;
+  return {
+    composeTitle: `Express interest for ${teammateName}`,
+    placeholder: `Why ${teammateName} is a strong fit, relevant experience, their approach… A short, specific pitch starts the conversation.`,
+    editorLabel: `Expression of interest for ${teammateName}`,
+    sendButton: `Send interest for ${teammateName}`,
+    sentTitle: `Interest sent for ${teammateName}`,
+    sentBody: `The client can read the pitch and message ${teammateName}.`,
+    withdrawTitle: `Withdraw ${teammateName}’s interest?`,
+    validationShort: `Add a few words about why ${teammateName} is a strong fit.`,
+    validationLong: (max) => `Keep the pitch under ${max} characters.`,
+    submitToast: `Interest sent for ${teammateName} — the client has been notified.`,
+  };
+}
 
 /**
  * Expert EOI-entry island (BAL-270 / A3). Toggles between two states, seeded from
@@ -56,10 +112,13 @@ const EDITOR_PLACEHOLDER =
  */
 export function EoiEntry({
   requestId,
+  relationshipId,
   initialHasEoi,
   initialMessageHtml,
   compact = false,
+  isInvitedExpert = true,
 }: Readonly<EoiEntryProps>): React.JSX.Element {
+  const copy = eoiCopy(isInvitedExpert);
   const [submitted, setSubmitted] = useState(initialHasEoi);
   const [submittedHtml, setSubmittedHtml] = useState(initialMessageHtml ?? '');
   const [draft, setDraft] = useState('');
@@ -73,12 +132,13 @@ export function EoiEntry({
   // the plain-text length so we don't fork the shared `plain-text.ts` strings (the
   // project-drawer brief still depends on those). Mirrors submit-eoi.ts's copy.
   const validationError = validateDescription(draft);
-  const validationMessage =
-    validationError === null
-      ? null
-      : plainTextLength(draft) > DESCRIPTION_MAX_TEXT
-        ? `Keep your pitch under ${DESCRIPTION_MAX_TEXT.toLocaleString('en-US')} characters.`
-        : 'Add a few words about why you’re a strong fit.';
+  let validationMessage: string | null = null;
+  if (validationError !== null) {
+    validationMessage =
+      plainTextLength(draft) > DESCRIPTION_MAX_TEXT
+        ? copy.validationLong(DESCRIPTION_MAX_TEXT.toLocaleString('en-US'))
+        : copy.validationShort;
+  }
 
   const handleSubmit = useCallback((): void => {
     if (validateDescription(draft) !== null) {
@@ -100,13 +160,16 @@ export function EoiEntry({
       setSubmittedHtml(draft);
       setSubmitted(true);
       setShowValidation(false);
-      toast.success('Your interest has been sent — the client has been notified.');
+      toast.success(copy.submitToast);
     });
-  }, [draft, requestId]);
+  }, [draft, requestId, copy.submitToast]);
 
   const handleWithdraw = useCallback((): void => {
     startTransition(async () => {
-      const result = await withdrawEoiAction({ requestId });
+      const result = await withdrawEoiAction({
+        requestId,
+        relationshipId: relationshipId ?? undefined,
+      });
       if (!result.success) {
         toast.error(result.error);
         return;
@@ -122,7 +185,7 @@ export function EoiEntry({
       setDraft('');
       toast.success('Interest withdrawn. You can resubmit any time.');
     });
-  }, [requestId]);
+  }, [requestId, relationshipId]);
 
   if (submitted) {
     return (
@@ -137,10 +200,8 @@ export function EoiEntry({
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>
-            <p className="text-foreground text-sm font-semibold">Interest sent</p>
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              The client can read your pitch and message you.
-            </p>
+            <p className="text-foreground text-sm font-semibold">{copy.sentTitle}</p>
+            <p className="text-muted-foreground text-xs leading-relaxed">{copy.sentBody}</p>
           </div>
         </div>
 
@@ -162,7 +223,7 @@ export function EoiEntry({
         <AlertDialog open={withdrawOpen} onOpenChange={setWithdrawOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Withdraw your interest?</AlertDialogTitle>
+              <AlertDialogTitle>{copy.withdrawTitle}</AlertDialogTitle>
               <AlertDialogDescription>
                 You can resubmit later, but the client will no longer see this pitch.
               </AlertDialogDescription>
@@ -203,7 +264,7 @@ export function EoiEntry({
           <Sparkles className="h-4 w-4" aria-hidden="true" />
         </span>
         <div>
-          <p className="text-foreground text-sm font-semibold">Express your interest</p>
+          <p className="text-foreground text-sm font-semibold">{copy.composeTitle}</p>
           <p className="text-muted-foreground text-xs leading-relaxed">
             A short, specific pitch starts the conversation with the client.
           </p>
@@ -213,8 +274,8 @@ export function EoiEntry({
       <RichTextEditor
         value={draft}
         onChange={setDraft}
-        placeholder={EDITOR_PLACEHOLDER}
-        ariaLabel="Your expression of interest"
+        placeholder={copy.placeholder}
+        ariaLabel={copy.editorLabel}
       />
 
       {showValidation && validationMessage !== null && (
@@ -235,7 +296,7 @@ export function EoiEntry({
           ) : (
             <Send className="h-3.5 w-3.5" aria-hidden="true" />
           )}
-          Send interest
+          {copy.sendButton}
         </button>
       </div>
     </RequestCard>

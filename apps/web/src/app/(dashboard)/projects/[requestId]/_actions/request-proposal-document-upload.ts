@@ -7,6 +7,7 @@ import { proposalsRepository } from '@balo/db';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
+import { holdsRelationshipDelivery } from '@/lib/project-request/relationship-delivery';
 import {
   PROPOSAL_DOCUMENT_ALLOWED_CONTENT_TYPES,
   createPresignedProposalDocumentUpload,
@@ -36,10 +37,10 @@ const GENERIC_FAILURE = "Attaching documents isn't available right now.";
 
 /**
  * Presign a PUT for one proposal document (A6.2 / BAL-288, step 1 of
- * presign → PUT → confirm). Guards: expert lens, the proposal belongs to the
- * VALIDATED relationship, and the proposal is still a live `draft` (no edits
- * after submit). The key is scoped to the validated proposal + the session user
- * — never client-supplied. `kind` is always `ref`: terms are the proposal's
+ * presign → PUT → confirm). Guards: delivery side of the relationship (its expert or their
+ * agency owner/admin), the proposal belongs to the VALIDATED relationship, and the proposal is
+ * still a live `draft` (no edits after submit). The key is scoped to the validated proposal +
+ * the session user — never client-supplied. `kind` is always `ref`: terms are the proposal's
  * additional-terms list, not an upload.
  */
 export async function requestProposalDocumentUploadAction(
@@ -63,7 +64,7 @@ export async function requestProposalDocumentUploadAction(
     if (!access.ok) {
       return { success: false, error: access.error };
     }
-    if (access.ctx.lens !== 'expert') {
+    if (!(await holdsRelationshipDelivery(user, access.relationship))) {
       return { success: false, error: ONLY_EXPERT };
     }
 

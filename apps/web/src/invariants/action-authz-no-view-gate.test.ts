@@ -40,17 +40,14 @@ import {
  * KNOWN LIMITS. This is a textual comparison scan. It does NOT catch: aliasing a token to a local
  * (`const m = user.activeMode; if (m !== 'expert')`), loose `!=`/`==`, `.includes(role)`, bracket
  * access, tokens outside `VIEW_TOKENS` (e.g. `memberRole`), or a comparison wrapped in a helper
- * that lives outside the scan set. `submit-billing-details.ts` additionally passes
- * `user.companyRole` into `canManageBilling(...)`; that is not a comparison, so it is tracked with
- * its lens gate in BAL-596.
+ * that lives outside the scan set.
  *
  * A `redundant-routing-assertion` entry is checked for exactly this much: the file's code has a
  * `hasCapability(` or `hasEngagementCapability(` call positioned AFTER every occurrence of the
  * excluded comparison. It proves ordering, not that the call guards the same branch.
  *
- * EXCLUSIONS are never an `activeMode`/`companyRole` entry: those were FIXED. Only the eleven
- * `deferred-bal-596` files (twelve hits) are temporary; they are tracked in BAL-596 and shrink to
- * zero there. The other categories are permanent and individually justified.
+ * EXCLUSIONS are never an `activeMode`/`companyRole` entry; every category is permanent and
+ * individually justified.
  */
 
 const WEB_SRC = resolveRouteDir(['src', 'apps/web/src']);
@@ -166,7 +163,6 @@ const ALL_SOURCES = scanRouteSources(WEB_SRC, '', []);
 const SCANNED = ALL_SOURCES.filter(isScanned);
 
 type ExclusionCategory =
-  | 'deferred-bal-596'
   | 'redundant-routing-assertion'
   | 'notification-recipient-routing'
   | 'data-scoping';
@@ -184,8 +180,6 @@ const DASH = 'app/(dashboard)/';
 const PROJECT_ACTIONS = `${DASH}projects/[requestId]/_actions/`;
 const CASE_ACTIONS = `${DASH}cases/[engagementId]/_actions/`;
 
-const BAL_596 =
-  "The derived lens is this action's sole gate; BAL-596 replaces it with a capability check and removes this entry.";
 const ROUTING_ASSERTION = (capability: string): string =>
   `A redundant routing assertion; the ${capability} check that follows is the gate.`;
 
@@ -194,33 +188,6 @@ const ROUTING_ASSERTION = (capability: string): string =>
  * extra hit fails the no-rot assertion, so the list cannot drift from the code.
  */
 const EXCLUSIONS: readonly ViewGateExclusion[] = [
-  ...(
-    [
-      ['request-proposal.ts', "access.ctx.lens !== 'client'"],
-      ['request-proposal-changes.ts', "access.ctx.lens !== 'client'"],
-      ['submit-billing-details.ts', "access.ctx.lens !== 'client'"],
-      ['resubmit-proposal.ts', "access.ctx.lens !== 'expert'"],
-      ['request-proposal-document-upload.ts', "access.ctx.lens !== 'expert'"],
-      ['confirm-proposal-document-upload.ts', "access.ctx.lens !== 'expert'"],
-      ['remove-proposal-document.ts', "access.ctx.lens !== 'expert'"],
-      ['withdraw-eoi.ts', "ctx?.lens !== 'expert'"],
-    ] as const satisfies readonly (readonly [string, string])[]
-  ).map(
-    ([name, comparison]): ViewGateExclusion => ({
-      file: `${PROJECT_ACTIONS}${name}`,
-      comparison,
-      count: 1,
-      category: 'deferred-bal-596',
-      justification: BAL_596,
-    })
-  ),
-  {
-    file: `${DASH}projects/[requestId]/proposal/[relationshipId]/_actions/share.ts`,
-    comparison: "ctx.lens === 'expert'",
-    count: 1,
-    category: 'deferred-bal-596',
-    justification: BAL_596,
-  },
   ...(
     [
       ['resolve-case.ts', "lens !== 'client'", 1, 'hasCapability(PARTICIPATE)'],
@@ -324,6 +291,25 @@ const PAYOUT_GATE_ADOPTERS: readonly string[] = [
   'get-payout-form-schema',
 ].map((name) => `${DASH}expert/settings/_actions/${name}.ts`);
 
+const PROJECT_CLIENT_GATES: readonly string[] = [
+  `${PROJECT_ACTIONS}request-proposal.ts`,
+  `${PROJECT_ACTIONS}request-proposal-changes.ts`,
+  `${PROJECT_ACTIONS}submit-billing-details.ts`,
+  `${DASH}projects/[requestId]/proposal/[relationshipId]/_actions/share.ts`,
+];
+
+/** The expert-side proposal acts all resolve the delivery holder set through one seam. */
+const PROJECT_DELIVERY_GATES: readonly string[] = [
+  ...[
+    'resubmit-proposal',
+    'request-proposal-document-upload',
+    'confirm-proposal-document-upload',
+    'remove-proposal-document',
+    'withdraw-eoi',
+  ].map((name) => `${PROJECT_ACTIONS}${name}.ts`),
+  `${PROJECT_ACTIONS}_shared/proposal-author-access.ts`,
+];
+
 describe('BAL-438 — no Server Action authorizes by role / lens / activeMode', () => {
   it('scans a non-vacuous set that includes the lib/actions write path', () => {
     expect(SCANNED.length).toBeGreaterThanOrEqual(190);
@@ -361,9 +347,6 @@ describe('BAL-438 — no Server Action authorizes by role / lens / activeMode', 
   it('keeps every exclusion honest by category', () => {
     for (const exclusion of EXCLUSIONS) {
       expect(exclusion.justification.trim()).not.toBe('');
-      if (exclusion.category === 'deferred-bal-596') {
-        expect(exclusion.justification).toContain('BAL-596');
-      }
       if (exclusion.category === 'redundant-routing-assertion') {
         const file = SCANNED.find((candidate) => candidate.rel === exclusion.file);
         const code = normalizeWhitespace(file?.code ?? '');
@@ -400,6 +383,19 @@ describe('BAL-438 — no Server Action authorizes by role / lens / activeMode', 
       return file === undefined || !file.code.includes('resolvePayoutManagerAgency(');
     });
     expect(missing, 'each payout action must gate on resolvePayoutManagerAgency(').toEqual([]);
+  });
+
+  it('pins the project capability gates', () => {
+    const lacking = (rels: readonly string[], call: string): string[] =>
+      rels.filter((rel) => {
+        const file = ALL_SOURCES.find((candidate) => candidate.rel === rel);
+        return file === undefined || !file.code.includes(call);
+      });
+    expect(lacking(PROJECT_CLIENT_GATES, 'hasCapability('), 'client gates').toEqual([]);
+    expect(
+      lacking(PROJECT_DELIVERY_GATES, 'holdsRelationshipDelivery('),
+      'expert delivery gates'
+    ).toEqual([]);
   });
 
   it('flags every view-gate spelling (guards the guard)', () => {

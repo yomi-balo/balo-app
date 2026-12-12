@@ -41,6 +41,12 @@ vi.mock('@/components/balo/rich-text/plain-text', () => ({
   isDescriptionEmpty: (html: string) => mockIsDescriptionEmpty(html),
 }));
 
+// The real lens resolver falls through to the agency arm for a non-invited viewer; no
+// delivery relationship exists for the viewer in these tests.
+vi.mock('@/lib/project-request/relationship-delivery', () => ({
+  holdsRelationshipDelivery: vi.fn().mockResolvedValue(false),
+}));
+
 const mockPublish = vi.fn().mockResolvedValue(undefined);
 vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...args: unknown[]) => mockPublish(...args),

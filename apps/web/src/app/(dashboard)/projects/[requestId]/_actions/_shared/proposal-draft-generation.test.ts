@@ -11,6 +11,11 @@ vi.mock('./proposal-author-access', () => ({
   resolveProposalAuthorAccess: (...a: unknown[]) => mockResolveAuthor(...a),
 }));
 
+const mockStanding = vi.fn();
+vi.mock('@/lib/authz/engagement', () => ({
+  deliveringExpertStandingFor: (...a: unknown[]) => mockStanding(...a),
+}));
+
 const mockPostApi = vi.fn();
 vi.mock('@/lib/api/balo-api-client', () => ({
   postBaloApiJson: (...a: unknown[]) => mockPostApi(...a),
@@ -74,8 +79,9 @@ describe('runStartProposalDraft', () => {
     vi.clearAllMocks();
     mockResolveAuthor.mockResolvedValue({
       ok: true,
-      relationship: { status: 'proposal_requested' },
+      relationship: { status: 'proposal_requested', expertProfileId: 'expert-profile-1' },
     });
+    mockStanding.mockResolvedValue('holds');
     mockFindCurrent.mockResolvedValue(undefined);
     mockFindLive.mockResolvedValue(undefined);
     mockCountSince.mockResolvedValue(0);
@@ -97,6 +103,21 @@ describe('runStartProposalDraft', () => {
     expect(mockCreateOrGet).not.toHaveBeenCalled();
     expect(mockPostApi).not.toHaveBeenCalled();
   });
+
+  it.each(['not_delivering_expert', 'membership_ended'] as const)(
+    'skips with no row and no api call when the standing is %s',
+    async (standing) => {
+      mockStanding.mockResolvedValue(standing);
+      expect(await runStartProposalDraft(USER, START_INPUT)).toEqual({ status: 'skipped' });
+      expect(mockStanding).toHaveBeenCalledWith(
+        USER,
+        { expertProfileId: 'expert-profile-1', agency: { from: 'expert_profile' } },
+        { engagementId: null, surface: 'proposal_draft_start' }
+      );
+      expect(mockCreateOrGet).not.toHaveBeenCalled();
+      expect(mockPostApi).not.toHaveBeenCalled();
+    }
+  );
 
   it('skips when the relationship is not awaiting a proposal', async () => {
     mockResolveAuthor.mockResolvedValue({

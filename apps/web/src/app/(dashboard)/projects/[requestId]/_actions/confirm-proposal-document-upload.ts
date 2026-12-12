@@ -15,6 +15,7 @@ import {
   deleteProposalDocumentFromR2,
 } from '@/lib/storage/proposal-document';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
+import { holdsRelationshipDelivery } from '@/lib/project-request/relationship-delivery';
 
 // proposal-documents/{proposalId uuid}/{userId uuid}/{uuid}
 const PROPOSAL_DOCUMENT_KEY_PATTERN =
@@ -157,7 +158,7 @@ export async function confirmProposalDocumentUploadAction(
     if (!access.ok) {
       return { success: false, error: access.error };
     }
-    if (access.ctx.lens !== 'expert') {
+    if (!(await holdsRelationshipDelivery(user, access.relationship))) {
       return { success: false, error: ONLY_EXPERT };
     }
 

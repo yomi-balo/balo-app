@@ -16,6 +16,17 @@ vi.mock('@/lib/auth/session', () => ({
   requireOnboardedUser: () => mockRequireUser(),
 }));
 
+const mockHoldsDelivery = vi.fn();
+vi.mock('@/lib/project-request/relationship-delivery', () => ({
+  holdsRelationshipDelivery: (...args: unknown[]) => mockHoldsDelivery(...args),
+}));
+
+const mockResolveBookingExpertDisplay = vi.fn();
+vi.mock('@/lib/booking/load-booking-context', () => ({
+  FALLBACK_EXPERT_PARTY_LABEL: 'An expert',
+  resolveBookingExpertDisplay: (...args: unknown[]) => mockResolveBookingExpertDisplay(...args),
+}));
+
 const mockResolveAccess = vi.fn();
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
   resolveConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
@@ -122,7 +133,12 @@ vi.mock('@balo/db', () => ({
 import { resubmitProposalAction } from './resubmit-proposal';
 import { log } from '@/lib/logging';
 
-const USER = { id: 'user-expert', firstName: 'Ada', lastName: 'Lovelace' };
+const USER = {
+  id: 'user-expert',
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  expertProfileId: EXPERT_PROFILE_ID,
+};
 
 const VALID_INPUT = {
   requestId: REQUEST_ID,
@@ -157,7 +173,7 @@ function accessOk(overrides: Record<string, unknown> = {}) {
   return {
     ok: true,
     ctx: { lens: 'expert' },
-    relationship: { expertProfileId: EXPERT_PROFILE_ID, status: 'proposal_submitted' },
+    relationship: { id: REL_ID, expertProfileId: EXPERT_PROFILE_ID, status: 'proposal_submitted' },
     request: { status: 'proposal_submitted', title: 'CPQ implementation', companyId: 'company-1' },
     recipient: { role: 'client', userId: CLIENT_USER_ID },
     ...overrides,
@@ -169,6 +185,12 @@ describe('resubmitProposalAction', () => {
     vi.clearAllMocks();
     mockRequireUser.mockResolvedValue(USER);
     mockResolveAccess.mockResolvedValue(accessOk());
+    mockHoldsDelivery.mockResolvedValue(true);
+    mockResolveBookingExpertDisplay.mockResolvedValue({
+      firstName: 'Priya',
+      lastName: 'Nair',
+      partyLabel: 'CloudPeak',
+    });
     mockFindCurrent.mockResolvedValue({ ...CURRENT_V1 });
     mockInstallmentsSumTo100.mockReturnValue(true);
     mockSanitizeOverview.mockImplementation((html: string) => html);
@@ -201,13 +223,84 @@ describe('resubmitProposalAction', () => {
     });
   });
 
-  it('blocks a non-expert (client) lens', async () => {
+  it('refuses a viewer who does not hold delivery on the relationship', async () => {
     mockResolveAccess.mockResolvedValue(accessOk({ ctx: { lens: 'client' } }));
+    mockHoldsDelivery.mockResolvedValue(false);
     expect(await resubmitProposalAction(VALID_INPUT)).toEqual({
       success: false,
       error: 'Only the expert can resubmit a proposal.',
     });
+    expect(mockHoldsDelivery).toHaveBeenCalledWith(USER, accessOk().relationship);
     expect(mockResubmit).not.toHaveBeenCalled();
+  });
+
+  it('admits an agency admin who holds delivery and attributes the notification to person @ agency', async () => {
+    const admin = { ...USER, id: 'user-admin', firstName: 'Dana', lastName: 'Admin' };
+    mockRequireUser.mockResolvedValue({ ...admin, expertProfileId: undefined });
+    mockResolveAccess.mockResolvedValue(
+      accessOk({ ctx: { lens: 'expert', isInvitedExpert: false } })
+    );
+    const result = await resubmitProposalAction(VALID_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockResubmit).toHaveBeenCalled();
+    expect(mockResolveBookingExpertDisplay).toHaveBeenCalledWith(EXPERT_PROFILE_ID, {
+      from: 'expert_profile',
+    });
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.proposal_resubmitted',
+      expect.objectContaining({ expertName: 'Dana Admin @ CloudPeak' })
+    );
+    expect(log.info).toHaveBeenCalledWith(
+      'Proposal resubmitted',
+      expect.objectContaining({ actingForTeammate: true })
+    );
+  });
+
+  it('attributes the delivering agency expert as person @ agency', async () => {
+    const sam = { ...USER, firstName: 'Sam', lastName: 'Rivera' };
+    mockRequireUser.mockResolvedValue(sam);
+    await resubmitProposalAction(VALID_INPUT);
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.proposal_resubmitted',
+      expect.objectContaining({ expertName: 'Sam Rivera @ CloudPeak' })
+    );
+    expect(log.info).toHaveBeenCalledWith(
+      'Proposal resubmitted',
+      expect.objectContaining({ actingForTeammate: false })
+    );
+  });
+
+  it('names an independent expert bare when the party label is their own name', async () => {
+    mockResolveBookingExpertDisplay.mockResolvedValue({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      partyLabel: 'Ada Lovelace',
+    });
+    await resubmitProposalAction(VALID_INPUT);
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.proposal_resubmitted',
+      expect.objectContaining({ expertName: 'Ada Lovelace' })
+    );
+  });
+
+  it('names the actor bare when the expert display fell back to the generic party label', async () => {
+    mockResolveBookingExpertDisplay.mockResolvedValue({
+      firstName: null,
+      lastName: null,
+      partyLabel: 'An expert',
+    });
+    await resubmitProposalAction(VALID_INPUT);
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.proposal_resubmitted',
+      expect.objectContaining({ expertName: 'Ada Lovelace' })
+    );
+  });
+
+  it('does not resolve a party label when no client notification fires', async () => {
+    mockResolveAccess.mockResolvedValue(accessOk({ recipient: { role: 'expert', userId: 'x' } }));
+    await resubmitProposalAction(VALID_INPUT);
+    expect(mockResolveBookingExpertDisplay).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('bubbles the access guard error', async () => {
@@ -561,7 +654,7 @@ describe('resubmitProposalAction', () => {
       projectRequestId: REQUEST_ID,
       relationshipId: REL_ID,
       recipientId: CLIENT_USER_ID,
-      expertName: 'Ada Lovelace',
+      expertName: 'Ada Lovelace @ CloudPeak',
       projectTitle: 'CPQ implementation',
       version: 2,
       priceCents: 500000,

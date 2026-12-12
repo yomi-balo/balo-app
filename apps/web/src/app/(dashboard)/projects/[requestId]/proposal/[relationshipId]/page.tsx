@@ -399,20 +399,25 @@ function composerBriefProps(
 }
 
 /**
- * The EXPERT proposal composer surface (A6.2 / BAL-288), unchanged. Deep-linkable
- * from the A5 "Build your proposal →" email; only the expert on THIS relationship,
- * at `proposal_requested`, reaches here (the dispatcher gates).
+ * The EXPERT proposal composer surface (A6.2 / BAL-288). Deep-linkable from the A5
+ * "Build your proposal →" email; the expert on THIS relationship, or an agency owner/admin
+ * covering for them, at `proposal_requested`, reaches here (the dispatcher gates).
+ *
+ * `offersAiDraft` is false for a covering viewer: AI draft start belongs to the relationship's
+ * own expert (the API re-checks the profile owner), so the composer gets no generation view and
+ * never shows a drafting state that start would answer with `skipped`.
  */
 async function renderComposer(
   requestId: string,
   relationshipId: string,
   request: ProjectRequestWithRelations,
-  relationship: Relationship
+  relationship: Relationship,
+  offersAiDraft: boolean
 ): Promise<React.JSX.Element> {
   const draft = await proposalsRepository.findCurrentByRelationship(relationshipId);
   const [initialState, draftGeneration] = await Promise.all([
     hydrateComposerState(draft),
-    draft === undefined ? loadProposalDraftGenerationView(relationshipId) : null,
+    draft === undefined && offersAiDraft ? loadProposalDraftGenerationView(relationshipId) : null,
   ]);
   const brief = composerBriefProps(request, relationship);
 
@@ -539,7 +544,7 @@ async function renderExpertSurface(
   }
   // Composer: the draft surface while the client is awaiting a proposal.
   if (relationship.status === 'proposal_requested') {
-    return renderComposer(requestId, relationshipId, request, relationship);
+    return renderComposer(requestId, relationshipId, request, relationship, ctx.isInvitedExpert);
   }
   // Revise composer (A6.4 / BAL-290): the relationship stays `proposal_submitted`
   // while the CURRENT proposal is `changes_requested` — re-enter the composer to
@@ -775,7 +780,7 @@ export default async function ProposalComposerPage({
     notFound();
   }
 
-  const ctx = await resolveRequestLens(user, request);
+  const ctx = await resolveRequestLens(user, request, { relationshipId });
   if (ctx === null) {
     // Unauthorised — same redirect as every other branch (no existence leak).
     redirect(`/projects/${requestId}`);

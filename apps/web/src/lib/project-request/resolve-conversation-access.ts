@@ -20,7 +20,9 @@ import { threadAdmits, type ThreadAdmission } from './conversation-view-types';
  *
  *  - viewer must be a PARTICIPANT (admin observers are denied — A4 has no
  *    admin chat);
- *  - expert lens → the claimed id MUST equal the viewer's own relationship;
+ *  - expert lens → the claimed id MUST equal `ctx.relationshipId`: the viewer's own relationship,
+ *    or one they administer as an agency `owner`/`admin` (the lens resolves the claimed id and
+ *    admits it only when the viewer holds delivery of it);
  *  - client lens → the claimed id must be one of the OWNED request's live
  *    relationships with an OPEN thread status;
  *  - both lenses → the relationship's thread must be admitted for the caller's
@@ -144,12 +146,12 @@ async function authorizeThread(
     return denied(user, requestId, relationshipId, null);
   }
 
-  const ctx = await resolveRequestLens(user, request);
+  const ctx = await resolveRequestLens(user, request, { relationshipId });
   if (ctx?.archetype !== 'participant') {
     return denied(user, requestId, relationshipId, ctx?.lens ?? null);
   }
 
-  // Expert lens may only ever touch their OWN thread.
+  // The expert lens covers one relationship (own, or administered); the claimed id must be it.
   if (ctx.lens === 'expert' && relationshipId !== ctx.relationshipId) {
     return denied(user, requestId, relationshipId, ctx.lens);
   }

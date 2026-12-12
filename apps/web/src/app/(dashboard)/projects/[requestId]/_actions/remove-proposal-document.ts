@@ -7,6 +7,7 @@ import { proposalsRepository, proposalDocumentsRepository } from '@balo/db';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
+import { holdsRelationshipDelivery } from '@/lib/project-request/relationship-delivery';
 import { deleteProposalDocumentFromR2 } from '@/lib/storage/proposal-document';
 
 const inputSchema = z.object({
@@ -31,10 +32,11 @@ const GENERIC_FAILURE = 'Could not remove this document. Please try again.';
 
 /**
  * Remove one proposal document (A6.2 / BAL-288): soft-delete the row + best-effort
- * prefix-guarded R2 delete. Guards: expert lens, the proposal belongs to the
- * VALIDATED relationship and is still a live `draft`, and the document belongs to
- * that proposal (the lookup goes through `listByProposal`, so a foreign
- * documentId never resolves). Idempotent — a re-remove returns NOT_FOUND.
+ * prefix-guarded R2 delete. Guards: delivery side of the relationship (its expert or their
+ * agency owner/admin), the proposal belongs to the VALIDATED relationship and is still a live
+ * `draft`, and the document belongs to that proposal (the lookup goes through
+ * `listByProposal`, so a foreign documentId never resolves). Idempotent — a re-remove returns
+ * NOT_FOUND.
  */
 export async function removeProposalDocumentAction(
   input: RemoveProposalDocumentInput
@@ -57,16 +59,12 @@ export async function removeProposalDocumentAction(
     if (!access.ok) {
       return { success: false, error: access.error };
     }
-    if (access.ctx.lens !== 'expert') {
+    if (!(await holdsRelationshipDelivery(user, access.relationship))) {
       return { success: false, error: ONLY_EXPERT };
     }
 
     const proposal = await proposalsRepository.findById(proposalId);
-    if (
-      proposal === undefined ||
-      proposal.relationshipId !== relationshipId ||
-      proposal.status !== 'draft'
-    ) {
+    if (proposal?.relationshipId !== relationshipId || proposal.status !== 'draft') {
       return { success: false, error: STALE_PROPOSAL };
     }
 

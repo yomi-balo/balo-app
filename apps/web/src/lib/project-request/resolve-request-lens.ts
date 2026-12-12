@@ -97,6 +97,35 @@ type RelationshipStatus = ProjectRequestWithRelations['relationships'][number]['
  */
 const INACTIVE_RELATIONSHIP_STATUSES = new Set<RelationshipStatus>(['declined']);
 
+/** A relationship that still grants its expert side participation (not terminal-negative). */
+export function isParticipatingRelationship(relationship: { status: RelationshipStatus }): boolean {
+  return !INACTIVE_RELATIONSHIP_STATUSES.has(relationship.status);
+}
+
+/**
+ * The expert-participant context for one relationship. `isInvitedExpert` is true for the
+ * relationship's own expert and false for an agency owner/admin covering for them
+ * (`resolve-request-lens-server.ts`).
+ */
+export function expertParticipantContext(
+  user: SessionUser,
+  relationshipId: string,
+  isInvitedExpert: boolean
+): RequestViewerContext {
+  return {
+    lens: 'expert',
+    archetype: 'participant',
+    isOwner: false,
+    isInvitedExpert,
+    relationshipId,
+    canSeeContact: true,
+    canSeeStaffOnly: hasPlatformCapability(user, PLATFORM_CAPABILITIES.CLOSE_ANY_REQUEST),
+    canSeeBaloPanel:
+      hasPlatformCapability(user, PLATFORM_CAPABILITIES.MANAGE_INTERNAL_NOTES) ||
+      hasPlatformCapability(user, PLATFORM_CAPABILITIES.ASSIGN_ANY_REQUEST_OWNER),
+  };
+}
+
 /**
  * Classify the viewer's lens/archetype for this request from the row alone. Pure +
  * synchronous — no I/O, so it is safe in a client bundle. It knows nothing of the delivering
@@ -112,6 +141,10 @@ const INACTIVE_RELATIONSHIP_STATUSES = new Set<RelationshipStatus>(['declined'])
  *  2. company match (`user.companyId === request.companyId`) → **client** owner.
  *  3. expert match (`expertProfileId` present AND ∈ a live, non-declined relationship) → **expert**.
  *  4. else → `null` (unauthorised).
+ *  5. server-only agency arm, see `resolve-request-lens-server.ts`: a `null` here becomes the
+ *     expert lens for an agency `owner`/`admin` of an invited expert's agency. The arm also
+ *     runs when an invited expert passes a teammate's relationship id as a hint. After
+ *     kickoff it evaluates only the won relationship, against the engagement's pinned agency.
  *
  * `canSeeContact = lens !== 'client'` — experts on invite + admins see the named
  * contact; the client does not see their own identity surfaced as a "Contact".
@@ -168,20 +201,10 @@ export function classifyRequestLens(
   //    brief, the client's contact, or (once A2 lands) the conversation.
   if (user.expertProfileId !== undefined) {
     const relationship = request.relationships.find(
-      (r) =>
-        r.expertProfileId === user.expertProfileId && !INACTIVE_RELATIONSHIP_STATUSES.has(r.status)
+      (r) => r.expertProfileId === user.expertProfileId && isParticipatingRelationship(r)
     );
     if (relationship !== undefined) {
-      return {
-        lens: 'expert',
-        archetype: 'participant',
-        isOwner: false,
-        isInvitedExpert: true,
-        relationshipId: relationship.id,
-        canSeeContact: true,
-        canSeeStaffOnly,
-        canSeeBaloPanel,
-      };
+      return expertParticipantContext(user, relationship.id, true);
     }
   }
 

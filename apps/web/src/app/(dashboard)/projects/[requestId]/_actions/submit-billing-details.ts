@@ -11,8 +11,8 @@ import {
   InvalidKickoffStateError,
 } from '@balo/db';
 import { requireOnboardedUser, type SessionUser } from '@/lib/auth/session';
-import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
-import { canManageBilling } from '@/lib/billing/billing-capture';
+import { readConversationAccess } from '@/lib/project-request/resolve-conversation-access';
+import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { trackServerAndFlush, BILLING_SERVER_EVENTS } from '@/lib/analytics/server';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { log } from '@/lib/logging';
@@ -31,7 +31,6 @@ export type SubmitBillingDetailsResult = { success: true } | { success: false; e
 
 const NOT_SIGNED_IN = 'You are not signed in.';
 const INVALID_REQUEST = 'Invalid request.';
-const ONLY_CLIENT = 'Only the client can add billing details.';
 const NOT_AUTHORIZED = 'Only a company owner or admin can add billing details.';
 const STALE = 'This kickoff is no longer open.';
 const GENERIC_FAILURE = 'Could not save your billing details. Please try again.';
@@ -41,41 +40,45 @@ const MS_PER_HOUR = 3_600_000;
 /** A pass/fail step result carrying a user-facing error on failure. */
 type Guard = { ok: true } | { ok: false; error: string };
 
+/** The authorization verdict: on success, the company the capability was checked against. */
+type BillingAuthorization =
+  | { ok: true; companyId: string; companyName: string }
+  | { ok: false; error: string };
+
 /** Normalise an optional free-text field to `null` at the persistence boundary. */
 function normalizeOptionalText(value?: string): string | null {
   return value && value.length > 0 ? value : null;
 }
 
 /**
- * Authorize a client billing-details submission: the caller must be the client on
- * this request (relationshipId validated as a claim), a company owner/admin, and
- * the deal must still be at `accepted` (both the request and the accepted
- * relationship). Returns a friendly error otherwise.
+ * Authorize a client billing-details submission: the caller must hold
+ * `manage_billing` (live membership, owner/admin) in the REQUEST's company
+ * (relationshipId validated as a claim), and the deal must still be at `accepted`
+ * (both the request and the accepted relationship). Returns the company the
+ * capability was checked against so the write targets that same company, or a
+ * friendly error otherwise.
  */
 async function authorizeClientBillingSubmit(
   user: SessionUser,
   requestId: string,
   relationshipId: string
-): Promise<Guard> {
-  const access = await resolveConversationAccess(user, requestId, relationshipId);
+): Promise<BillingAuthorization> {
+  const access = await readConversationAccess(user, requestId, relationshipId);
   if (!access.ok) {
     return { ok: false, error: access.error };
   }
-  // Billing is a client-owned concern; experts/admin never capture it here.
-  if (access.ctx.lens !== 'client') {
-    return { ok: false, error: ONLY_CLIENT };
-  }
-  // Interim role gate — `canManageBilling` documents the BAL-314 capability migration.
-  // Plain members lack authority to assert company legal details, but see a notice
-  // (never a hidden step) — the gate is enforced here authoritatively.
-  if (!canManageBilling(user.companyRole)) {
+  // Billing is a client-owned concern; experts/admin never capture it here. Plain
+  // members lack authority to assert company legal details, but see a notice (never
+  // a hidden step) — the gate is enforced here authoritatively.
+  const { companyId } = access.request;
+  if (!(await hasCapability(user, CAPABILITIES.MANAGE_BILLING, { companyId }))) {
     return { ok: false, error: NOT_AUTHORIZED };
   }
   // The capture step exists only for the accepted deal.
   if (access.request.status !== 'accepted' || access.relationship.status !== 'accepted') {
     return { ok: false, error: STALE };
   }
-  return { ok: true };
+  return { ok: true, companyId, companyName: access.request.company.name };
 }
 
 /**
@@ -124,15 +127,18 @@ async function hoursSinceAcceptance(relationshipId: string): Promise<number> {
  */
 async function emitBillingSignals(params: {
   user: SessionUser;
+  companyId: string;
+  companyName: string;
   requestId: string;
   relationshipId: string;
   countryCode: string;
   isFirstTime: boolean;
 }): Promise<void> {
-  const { user, requestId, relationshipId, countryCode, isFirstTime } = params;
+  const { user, companyId, companyName, requestId, relationshipId, countryCode, isFirstTime } =
+    params;
 
   trackServerAndFlush(BILLING_SERVER_EVENTS.DETAILS_SUBMITTED, {
-    company_id: user.companyId,
+    company_id: companyId,
     request_id: requestId,
     country_code: countryCode,
     is_first_time: isFirstTime,
@@ -142,9 +148,9 @@ async function emitBillingSignals(params: {
 
   if (isFirstTime) {
     void publishNotificationEvent('billing.details_confirmed', {
-      correlationId: user.companyId,
-      companyId: user.companyId,
-      companyName: user.companyName,
+      correlationId: companyId,
+      companyId,
+      companyName,
       projectRequestId: requestId,
     });
   }
@@ -181,12 +187,13 @@ export async function submitBillingDetailsAction(
 
     // First-time vs edit — drives analytics `is_first_time` and the one-shot admin
     // notification (never re-notify on an edit).
-    const existing = await companyBillingRepository.findByCompanyId(user.companyId);
+    const { companyId, companyName } = authorized;
+    const existing = await companyBillingRepository.findByCompanyId(companyId);
     const isFirstTime = existing === undefined;
 
     // 1. Upsert the company's billing identity (whole-row last-write-wins).
     await companyBillingRepository.upsertByCompanyId({
-      companyId: user.companyId,
+      companyId,
       legalName,
       countryCode,
       taxId,
@@ -201,11 +208,19 @@ export async function submitBillingDetailsAction(
       return { success: false, error: gate.error };
     }
 
-    await emitBillingSignals({ user, requestId, relationshipId, countryCode, isFirstTime });
+    await emitBillingSignals({
+      user,
+      companyId,
+      companyName,
+      requestId,
+      relationshipId,
+      countryCode,
+      isFirstTime,
+    });
 
     log.info('Client billing details submitted', {
       requestId,
-      companyId: user.companyId,
+      companyId,
       userId: user.id,
       isFirstTime,
     });

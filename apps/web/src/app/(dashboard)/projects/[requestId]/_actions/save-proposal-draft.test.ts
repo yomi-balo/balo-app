@@ -11,6 +11,11 @@ vi.mock('@/lib/auth/session', () => ({
   requireOnboardedUser: () => mockRequireUser(),
 }));
 
+const mockHoldsDelivery = vi.fn();
+vi.mock('@/lib/project-request/relationship-delivery', () => ({
+  holdsRelationshipDelivery: (...args: unknown[]) => mockHoldsDelivery(...args),
+}));
+
 const mockResolveAccess = vi.fn();
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
   resolveConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
@@ -169,7 +174,12 @@ describe('saveProposalDraftAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRequireUser.mockResolvedValue(USER);
-    mockResolveAccess.mockResolvedValue({ ok: true, ctx: { lens: 'expert' } });
+    mockResolveAccess.mockResolvedValue({
+      ok: true,
+      ctx: { lens: 'expert' },
+      relationship: { id: 'rel', expertProfileId: 'expert-profile-1' },
+    });
+    mockHoldsDelivery.mockResolvedValue(true);
     mockFindCurrent.mockResolvedValue(undefined);
     mockCreateDraft.mockResolvedValue({ id: PROPOSAL_ID });
     mockUpdateDraft.mockResolvedValue({ id: PROPOSAL_ID });
@@ -196,8 +206,25 @@ describe('saveProposalDraftAction', () => {
     expect(mockCreateDraft).not.toHaveBeenCalled();
   });
 
-  it('blocks a non-expert (client) lens', async () => {
-    mockResolveAccess.mockResolvedValue({ ok: true, ctx: { lens: 'client' } });
+  it('refuses a viewer who does not hold delivery on the relationship', async () => {
+    mockResolveAccess.mockResolvedValue({
+      ok: true,
+      ctx: { lens: 'client' },
+      relationship: { id: 'rel', expertProfileId: 'expert-profile-1' },
+    });
+    mockHoldsDelivery.mockResolvedValue(false);
+    const result = await saveProposalDraftAction(VALID_INPUT);
+    expect(result).toEqual({ success: false, error: 'Only the expert can build a proposal.' });
+    expect(mockCreateDraft).not.toHaveBeenCalled();
+  });
+
+  it('refuses an invited expert lens that does not hold delivery on the relationship', async () => {
+    mockResolveAccess.mockResolvedValue({
+      ok: true,
+      ctx: { lens: 'expert', isInvitedExpert: true },
+      relationship: { id: 'rel', expertProfileId: 'expert-profile-1' },
+    });
+    mockHoldsDelivery.mockResolvedValue(false);
     const result = await saveProposalDraftAction(VALID_INPUT);
     expect(result).toEqual({ success: false, error: 'Only the expert can build a proposal.' });
     expect(mockCreateDraft).not.toHaveBeenCalled();

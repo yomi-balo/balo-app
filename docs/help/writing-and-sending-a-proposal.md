@@ -6,7 +6,7 @@ category:
   expert: projects
 order: 2
 published: true
-updated: 2026-12-12
+updated: 2026-12-13
 related: [project-requests-for-experts]
 ---
 
@@ -150,6 +150,10 @@ A revision isn't saved as you go: the page says "Not saved until you resend". Yo
 the client when you choose **Preview and resend**, then **Resend**. If you leave before that, the
 version the client last saw stays as it was. You can't add or remove documents while revising: the
 ones already attached carry over to the version you resend.
+
+If you're part of an agency, its owners and admins can work on your proposal too: they can update
+it, resend it or withdraw your interest, for example while you're away. Balo's first draft of the
+**Overview** and **Milestones** is only made for you.
 
 ![A proposal being revised, with the summary of Dana's change request and its Go to note link, and Dana's note with its Mark as addressed link highlighted.](08)
 

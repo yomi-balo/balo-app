@@ -11,7 +11,8 @@ import {
   InvalidRelationshipTransitionError,
 } from '@balo/db';
 import { requireOnboardedUser } from '@/lib/auth/session';
-import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
+import { hasCapability, CAPABILITIES } from '@/lib/authz';
+import { readConversationAccess } from '@/lib/project-request/resolve-conversation-access';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import {
@@ -21,7 +22,7 @@ import {
 
 const inputSchema = z.object({
   requestId: z.uuid(),
-  // A CLAIM — validated server-side by `resolveConversationAccess`, never an authority.
+  // A CLAIM — validated server-side by `readConversationAccess`, never an authority.
   relationshipId: z.uuid(),
 });
 
@@ -91,11 +92,11 @@ async function advanceRelationshipGuarded(
  *  - notifies the expert (`project.proposal_requested`, email + in-app,
  *    fire-and-forget) and returns server-computed analytics for the island.
  *
- * IDOR-safe: `relationshipId` is only a claim — `resolveConversationAccess`
+ * IDOR-safe: `relationshipId` is only a claim — `readConversationAccess`
  * denies non-participants, admin observers, closed threads and foreign
  * relationship ids with uniform non-leaking copy. Access alone is not enough
- * (the resolver admits the expert's own thread), so an explicit lens guard
- * rejects any non-client caller.
+ * (the resolver admits the expert's own thread), so a live `manage_requests`
+ * membership check on the request's company rejects any non-member caller.
  *
  * Proposal cap (`proposal_cap` column) enforcement hooks here — deferred.
  */
@@ -116,13 +117,18 @@ export async function requestProposalAction(
   const { requestId, relationshipId } = parsed.data;
 
   try {
-    const access = await resolveConversationAccess(user, requestId, relationshipId);
+    const access = await readConversationAccess(user, requestId, relationshipId);
     if (!access.ok) {
       return { success: false, error: access.error };
     }
 
-    // Lens guard: an expert must never trigger their own proposal request.
-    if (access.ctx.lens !== 'client') {
+    // Requesting a proposal is a request-pipeline act: a live membership of the
+    // REQUEST's company with `manage_requests`. An expert never holds it there.
+    if (
+      !(await hasCapability(user, CAPABILITIES.MANAGE_REQUESTS, {
+        companyId: access.request.companyId,
+      }))
+    ) {
       return { success: false, error: 'Only the client can request a proposal.' };
     }
 
@@ -158,9 +164,10 @@ export async function requestProposalAction(
     const firstEoiAt = firstEoiSubmittedAt(access.request);
     const timeFromFirstEoiMs = firstEoiAt === null ? null : Date.now() - firstEoiAt.getTime();
     // BAL-424: activity is counted on the CONVERSATION the relationship anchors.
-    const { messageCount, fileCount } = await conversationsRepository.countThreadActivity(
-      access.conversationId
-    );
+    const { messageCount, fileCount } =
+      access.conversationId === undefined
+        ? { messageCount: 0, fileCount: 0 }
+        : await conversationsRepository.countThreadActivity(access.conversationId);
 
     log.info('Proposal requested', {
       requestId,
