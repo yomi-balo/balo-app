@@ -647,6 +647,8 @@ export interface ApplicationAgency {
  *  - `liveCelebrationSeenAt` — a UI acknowledgement for the post-approval go-live card (BAL-603),
  *    read only through `expertSearchabilityRepository.loadInputs`; no application surface
  *    renders it.
+ *  - `agencyDepartedAt` — the agency-departure marker (ADR-1062), a checklist input read only
+ *    through `expertSearchabilityRepository.loadInputs`; no application surface renders it.
  *
  * KEPT, AND WHY (each decision column earns its place on an applicant-facing read):
  *  - `applicationStatus` — `/expert/apply/page.tsx` routes on it; the staff page gates its
@@ -662,7 +664,7 @@ export interface ApplicationAgency {
  */
 export type ApplicationProfile = Omit<
   ExpertProfile,
-  'declineNote' | 'stripeConnectId' | 'searchVector' | 'liveCelebrationSeenAt'
+  'declineNote' | 'stripeConnectId' | 'searchVector' | 'liveCelebrationSeenAt' | 'agencyDepartedAt'
 >;
 
 /**
@@ -1242,6 +1244,29 @@ export const expertsRepository = {
       .where(
         and(eq(expertProfiles.id, expertProfileId), eq(expertProfiles.agencyId, move.fromAgencyId))
       )
+      .returning({ id: expertProfiles.id });
+    return rows.length > 0;
+  },
+
+  /**
+   * Detach a profile from the agency its owner has left on the retire path (ADR-1062): clears
+   * `agency_id` and stamps `agency_departed_at`, only while `agency_id` still equals
+   * `fromAgencyId`. The ONLY writer that clears a non-null `agency_id`; its one caller is
+   * `agencyDeparturesRepository.endAgencyMembership`. It never touches `application_status`,
+   * `approved_at` or the rating roll-up, so the expert's standing survives the departure.
+   * Returns whether a row changed; `false` means the profile links another agency, none, or does
+   * not exist.
+   */
+  async detachFromAgencyOnDeparture(
+    expertProfileId: string,
+    fromAgencyId: string,
+    executor: DbExecutor
+  ): Promise<boolean> {
+    const now = new Date();
+    const rows = await executor
+      .update(expertProfiles)
+      .set({ agencyId: null, agencyDepartedAt: now, updatedAt: now })
+      .where(and(eq(expertProfiles.id, expertProfileId), eq(expertProfiles.agencyId, fromAgencyId)))
       .returning({ id: expertProfiles.id });
     return rows.length > 0;
   },

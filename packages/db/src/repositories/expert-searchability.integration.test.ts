@@ -224,6 +224,32 @@ describe('S1 (fix round 1) — a soft-deleted user is de-listed, not skipped', (
   });
 });
 
+// ── The departed marker reaches the derivation ────────────────────
+
+describe('expertSearchabilityRepository.loadInputs — the agency departure marker', () => {
+  it('reads agencyDepartedAt as null for a profile that never departed', async () => {
+    const expert = await expertDraftFactory();
+
+    const snapshot = await loadOrFail(expert.id);
+
+    expect(snapshot.inputs.agencyDepartedAt).toBeNull();
+  });
+
+  it('surfaces agencyDepartedAt as a Date once the profile has departed', async () => {
+    const expert = await expertDraftFactory();
+    const departedAt = new Date();
+    await db
+      .update(expertProfiles)
+      .set({ agencyDepartedAt: departedAt })
+      .where(eq(expertProfiles.id, expert.id));
+
+    const snapshot = await loadOrFail(expert.id);
+
+    expect(snapshot.inputs.agencyDepartedAt).toBeInstanceOf(Date);
+    expect(snapshot.inputs.agencyDepartedAt?.toISOString()).toBe(departedAt.toISOString());
+  });
+});
+
 // ── loadInputs: the projection ────────────────────────────────────
 
 describe('expertSearchabilityRepository.loadInputs — projection', () => {
@@ -342,6 +368,7 @@ describe('expertSearchabilityRepository.loadInputs — projection', () => {
     expect(serialised).not.toContain(user.email);
     expect(serialised).not.toContain(user.workosId);
     expect(Object.keys(snapshot.inputs).sort()).toEqual([
+      'agencyDepartedAt',
       'avatarUrl',
       'bio',
       'calendarConnections',

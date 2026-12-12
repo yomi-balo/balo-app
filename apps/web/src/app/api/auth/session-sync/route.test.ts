@@ -265,7 +265,7 @@ describe('GET /api/auth/session-sync', () => {
       expect(getRedirectLocation(response)).toBe('/login?error=account_suspended');
     });
 
-    it('destroys session for inactive users too', async () => {
+    it('destroys session for inactive users and redirects to the retired-login notice', async () => {
       const session = createMockSession();
       mockGetSession.mockResolvedValue(session);
       mockFindForSessionSync.mockResolvedValue(createDbUser({ status: 'inactive' }));
@@ -274,7 +274,7 @@ describe('GET /api/auth/session-sync', () => {
 
       expect(session.destroy).toHaveBeenCalled();
       expect(response.status).toBe(307);
-      expect(getRedirectLocation(response)).toBe('/login?error=account_suspended');
+      expect(getRedirectLocation(response)).toBe('/login?error=account_inactive');
     });
   });
 
@@ -310,6 +310,26 @@ describe('GET /api/auth/session-sync', () => {
         userId: 'user-1',
         reason: 'suspended',
         status: 'suspended',
+      });
+    });
+
+    it('logs a retired login with its status and the inactive reason, and emits that reason', async () => {
+      const session = createMockSession();
+      mockGetSession.mockResolvedValue(session);
+      mockFindForSessionSync.mockResolvedValue(createDbUser({ status: 'inactive' }));
+
+      await GET(makeRequest());
+
+      expect(mockLogInfo).toHaveBeenCalledWith('Session invalidated: login retired', {
+        userId: 'user-1',
+        reason: 'inactive',
+        status: 'inactive',
+      });
+      expect(mockTrackServerAndFlush).toHaveBeenCalledTimes(1);
+      expect(mockTrackServerAndFlush).toHaveBeenCalledWith('auth_session_invalidated', {
+        distinct_id: 'user-1',
+        path: 'page',
+        reason: 'inactive',
       });
     });
 

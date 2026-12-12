@@ -9,22 +9,14 @@ import {
   usersRepository,
   type EndCompanyMembershipResult,
 } from '@balo/db';
-import { evaluateMemberRemoval } from '@balo/shared/authz';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { isImpersonatedSession } from '@/lib/auth/impersonation';
 import { log } from '@/lib/logging';
-import { CAPABILITIES, hasCapability } from '@/lib/authz';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { emitMemberRemoved } from '@/lib/analytics/party-members';
 import { countUpcomingBookingsByBooker } from '@/lib/team-members/upcoming-bookings';
-import {
-  NO_PERMISSION_ERROR,
-  OWNER_ONLY_ERROR,
-  OWNER_ROLE_ERROR,
-  REMOVE_FAILED_ERROR,
-  SELF_REMOVAL_ERROR,
-  STALE_ERROR,
-} from './member-action-errors';
+import { OWNER_ROLE_ERROR, REMOVE_FAILED_ERROR, STALE_ERROR } from './member-action-errors';
+import { displayNameOf, gateMemberRemoval, removalRefusalError } from './member-removal-shared';
 import { partyNameOf, revalidateTeamSurface } from './party-scope';
 
 export type RemoveCompanyMemberResult =
@@ -36,7 +28,6 @@ const inputSchema = z.object({
   userId: z.uuid(),
 });
 
-const FALLBACK_NAME = 'A teammate';
 const IMPERSONATION_ERROR =
   'Removing a team member is not available while viewing as someone else.';
 
@@ -51,23 +42,6 @@ interface RemovedContext {
   targetUserId: string;
   actorUserId: string;
   removed: Removed;
-}
-
-/**
- * A person's display name: first + last, else a fallback. The removed person's own fallback is
- * their email (they are the recipient); the actor's is neutral so the actor's email never
- * reaches the removed person.
- */
-async function displayNameOf(
-  userId: string,
-  names: ReadonlyArray<{ id: string; firstName: string | null; lastName: string | null }>,
-  options: { emailFallback: boolean }
-): Promise<string> {
-  const person = names.find((row) => row.id === userId);
-  const full = [person?.firstName, person?.lastName].filter(Boolean).join(' ').trim();
-  if (full.length > 0) return full;
-  if (!options.emailFallback) return FALLBACK_NAME;
-  return (await usersRepository.findEmailById(userId))?.email ?? FALLBACK_NAME;
 }
 
 async function publishRemovalNotification(ctx: RemovedContext): Promise<void> {
@@ -137,47 +111,6 @@ async function runPostCommitEffects(ctx: RemovedContext): Promise<void> {
   await Promise.all([publishRemovalNotification(ctx), trackRemoval(ctx)]);
 }
 
-type Gate = { ok: true; role: string } | { ok: false; result: RemoveCompanyMemberResult };
-
-/**
- * Decide whether `actor` may remove `userId`, reading the target's LIVE role. Every refusal is
- * a friendly message; no role string is compared here — `evaluateMemberRemoval` and
- * `hasCapability` are the only places a role is interpreted.
- */
-async function gateRemoval(
-  actor: { id: string },
-  input: z.infer<typeof inputSchema>
-): Promise<Gate> {
-  const { companyId, userId } = input;
-  const scope = { companyId };
-
-  // The coarse gate runs BEFORE any read of the target, so a non-manager gets one fixed refusal
-  // whatever the target's state — the action is not an oracle for who sits on the team.
-  if (!(await hasCapability(actor, CAPABILITIES.MANAGE_MEMBERS, scope))) {
-    return { ok: false, result: fail(NO_PERMISSION_ERROR) };
-  }
-  if (userId === actor.id) {
-    return { ok: false, result: fail(SELF_REMOVAL_ERROR) };
-  }
-
-  const role = await partyMembershipsRepository.getMemberRole('company', companyId, userId);
-  if (role === undefined) {
-    return { ok: false, result: { success: true, removed: false } };
-  }
-
-  const verdict = evaluateMemberRemoval(role);
-  if (verdict.kind === 'refused') {
-    return { ok: false, result: fail(OWNER_ROLE_ERROR) };
-  }
-  if (
-    verdict.capability !== CAPABILITIES.MANAGE_MEMBERS &&
-    !(await hasCapability(actor, verdict.capability, scope))
-  ) {
-    return { ok: false, result: fail(OWNER_ONLY_ERROR) };
-  }
-  return { ok: true, role };
-}
-
 /**
  * Remove a member from a company (BAL-690): the membership ends, the account stays. Needs
  * `manage_members`; removing an admin needs the owner-only `manage_org`; the owner and the
@@ -213,9 +146,14 @@ export async function removeCompanyMember(input: {
   const { companyId, userId } = parsed.data;
 
   try {
-    const gate = await gateRemoval(session, parsed.data);
+    const gate = await gateMemberRemoval(session, {
+      partyType: 'company',
+      partyId: companyId,
+      userId,
+    });
     if (!gate.ok) {
-      return gate.result;
+      const refusal = removalRefusalError(gate.refusal);
+      return refusal === undefined ? { success: true, removed: false } : fail(refusal);
     }
 
     const outcome = await partyMembershipsRepository.endCompanyMembership({

@@ -90,8 +90,9 @@ export class AccountNotLiveError extends Error {
  * ⚠ THIS ALSO CLOSES A REAL EVENT FLOOD. `NotificationBell` polls `/api/notifications` every 30s
  * and KEEPS POLLING after a 401; that route resolves its actor through `getCurrentUser()`. While
  * that seam emitted, a suspended user with one open tab produced a *flushing* PostHog call every
- * 30 seconds for the life of the cookie. Exposure is zero today (only a direct DB edit can suspend
- * anyone) and becomes real the moment an admin suspend screen ships.
+ * 30 seconds for the life of the cookie. Exposure was zero until BAL-685: an agency departure that
+ * retires a login is the first production writer of a non-live status (`inactive`), so a retired
+ * user's still-open tab now exercises exactly this path until its session ends.
  *
  * `emitter-per-path.test.ts` pins the rule structurally so a new emitter cannot be added quietly.
  */

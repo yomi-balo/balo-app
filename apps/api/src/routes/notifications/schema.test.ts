@@ -56,6 +56,46 @@ describe('publishBodySchema — BAL-690 party member removed', () => {
     expect(parse({ ...payload, removedName: '' })).toBe(false);
     expect(parse({ ...payload, actorUserId: undefined })).toBe(false);
   });
+
+  it('accepts an agency removal with the departure fields and rejects bad ones', () => {
+    const agency = {
+      ...payload,
+      partyType: 'agency',
+      liveWorkCount: 3,
+      loginRetired: true,
+      hadExpertProfile: false,
+    };
+    expect(parse(agency)).toBe(true);
+    expect(parse({ ...agency, liveWorkCount: -1 })).toBe(false);
+    expect(parse({ ...agency, liveWorkCount: 1.5 })).toBe(false);
+    expect(parse({ ...agency, loginRetired: 'yes' })).toBe(false);
+  });
+});
+
+describe('publishBodySchema — BAL-685 party member left', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440000',
+    partyType: 'agency',
+    partyId: '550e8400-e29b-41d4-a716-446655440001',
+    partyName: 'CloudPeak',
+    userId: '550e8400-e29b-41d4-a716-446655440002',
+    leaverName: 'Sam Lee',
+    liveWorkCount: 2,
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'party.member_left', payload: p }).success;
+
+  it('accepts a valid agency payload', () => {
+    expect(parse(payload)).toBe(true);
+    expect(parse({ ...payload, liveWorkCount: 0 })).toBe(true);
+  });
+
+  it('rejects a company party, a missing count, an extra key and an empty name', () => {
+    expect(parse({ ...payload, partyType: 'company' })).toBe(false);
+    expect(parse({ ...payload, liveWorkCount: undefined })).toBe(false);
+    expect(parse({ ...payload, actorUserId: payload.userId })).toBe(false);
+    expect(parse({ ...payload, leaverName: '' })).toBe(false);
+  });
 });
 
 describe('publishBodySchema — BAL-689 party invites', () => {

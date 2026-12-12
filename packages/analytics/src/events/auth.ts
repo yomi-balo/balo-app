@@ -132,7 +132,7 @@ export type AuthMethodServer = 'oauth' | 'password' | 'otp';
 export type AuthSessionInvalidationPath = 'page' | 'api' | 'action';
 
 /** BAL-568 — WHY it was refused. Mirrors `AccountRefusalReason` in `@balo/shared/authz`. */
-export type AuthSessionInvalidationReason = 'suspended' | 'deleted';
+export type AuthSessionInvalidationReason = 'suspended' | 'deleted' | 'inactive';
 
 export interface AuthServerEventMap {
   // Fired after a successful workosId re-link onto a live verified-email user.

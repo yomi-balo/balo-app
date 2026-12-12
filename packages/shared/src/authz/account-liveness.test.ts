@@ -33,13 +33,25 @@ describe('classifyAccountRefusal (BAL-568)', () => {
   });
 
   /**
-   * The enum's THIRD member. The ticket names only "suspended"; `userRowIsLive` does not
-   * distinguish them, so `inactive` must refuse identically — otherwise the one status nobody
-   * wrote a ticket about is the one that keeps acting.
+   * The enum's THIRD member. `userRowIsLive` does not distinguish it from `suspended`, so it
+   * refuses just the same, but it reads its own code: the login was retired by an agency
+   * departure and the sign-in page shows a notice rather than an error.
    */
-  it('reads an INACTIVE row as account_suspended too', () => {
+  it('reads an INACTIVE row as account_inactive', () => {
     expect(classifyAccountRefusal({ status: 'inactive', deletedAt: null })).toBe(
+      'account_inactive'
+    );
+  });
+
+  it('reads a status that is neither active nor inactive as account_suspended', () => {
+    expect(classifyAccountRefusal({ status: 'something_else', deletedAt: null })).toBe(
       'account_suspended'
+    );
+  });
+
+  it('⚠ PRECEDENCE: inactive AND soft-deleted reads account_deleted, not account_inactive', () => {
+    expect(classifyAccountRefusal({ status: 'inactive', deletedAt: new Date('2026-01-01') })).toBe(
+      'account_deleted'
     );
   });
 
@@ -67,17 +79,29 @@ describe('reasonOfRefusal', () => {
   it('maps each code to the Pino/PostHog word the sync route already writes', () => {
     expect(reasonOfRefusal('account_deleted')).toBe('deleted');
     expect(reasonOfRefusal('account_suspended')).toBe('suspended');
+    expect(reasonOfRefusal('account_inactive')).toBe('inactive');
   });
 });
 
 describe('isAccountRefusalCode', () => {
-  it('accepts exactly the two codes', () => {
+  it('accepts exactly the three codes', () => {
     expect(isAccountRefusalCode('account_suspended')).toBe(true);
     expect(isAccountRefusalCode('account_deleted')).toBe(true);
+    expect(isAccountRefusalCode('account_inactive')).toBe(true);
   });
 
   it('fails closed on everything else, case variants included', () => {
-    for (const value of ['', null, undefined, 'ACCOUNT_SUSPENDED', 'suspended', 0, {}]) {
+    for (const value of [
+      '',
+      null,
+      undefined,
+      'ACCOUNT_SUSPENDED',
+      'suspended',
+      'inactive',
+      'toString',
+      0,
+      {},
+    ]) {
       expect(isAccountRefusalCode(value), `${String(value)} must not be a refusal code`).toBe(
         false
       );
@@ -106,11 +130,13 @@ describe('⚠ one definition of "live" (R5)', () => {
     expect(SOURCE).toContain('userRowIsLive(row)');
     expect(SOURCE).toContain("import { userRowIsLive } from './staff-access';");
 
-    // ⚠⚠ THE STATUS HALF IS DELEGATED IN FULL — this module never reads `row.status` at all, and
-    // never compares against the `'active'` literal. Liveness cannot be reconstructed without a
-    // status comparison, so banning all three spellings makes a second definition unwritable here.
-    // (The docblock's prose `status = 'active'` uses a single `=` and is a different string.)
-    expect(SOURCE).not.toContain('row.status');
+    // ⚠⚠ THE STATUS HALF IS DELEGATED IN FULL — this module never compares against the
+    // `'active'` literal, and its ONLY status read is the `inactive` code selection (a precedence
+    // rule between refusal codes, not a liveness test). Liveness cannot be reconstructed without
+    // comparing against `'active'`, so banning both spellings makes a second definition
+    // unwritable here. (The docblock's prose `status = 'active'` uses a single `=`.)
+    expect(SOURCE.match(/row\.status/g)).toHaveLength(1);
+    expect(SOURCE).toContain("row.status === 'inactive'");
     expect(SOURCE).not.toContain("!== 'active'");
     expect(SOURCE).not.toContain("=== 'active'");
 

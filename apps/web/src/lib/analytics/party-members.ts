@@ -31,7 +31,7 @@ export function emitMemberRoleChanged(input: {
  * `removed` outcome (a repeat is a no-op and emits nothing). `distinct_id` is the ACTOR.
  */
 export function emitMemberRemoved(input: {
-  partyType: PartyType;
+  partyType: 'company';
   role: string;
   joinMethod: string;
   openRequestCount: number;
@@ -46,4 +46,32 @@ export function emitMemberRemoved(input: {
     upcoming_consultation_count: input.upcomingConsultationCount,
     distinct_id: input.actorUserId,
   });
+}
+
+/**
+ * BAL-685 — an agency member was removed by an owner/admin, or left. A SERVER event, fired AFTER
+ * the departure transaction commits. `distinct_id` is the ACTOR: the remover for a removal, the
+ * leaver for a leave.
+ */
+export function emitAgencyMemberDeparted(input: {
+  kind: 'removed' | 'left';
+  role: string;
+  joinMethod: string;
+  liveWorkCount: number;
+  loginRetired: boolean;
+  actorUserId: string;
+}): void {
+  trackServerAndFlush(
+    input.kind === 'removed'
+      ? PARTY_MEMBERS_SERVER_EVENTS.MEMBER_REMOVED
+      : PARTY_MEMBERS_SERVER_EVENTS.MEMBER_LEFT,
+    {
+      party_type: 'agency',
+      role: input.role,
+      join_method: input.joinMethod,
+      live_work_count: input.liveWorkCount,
+      login_retired: input.loginRetired,
+      distinct_id: input.actorUserId,
+    }
+  );
 }

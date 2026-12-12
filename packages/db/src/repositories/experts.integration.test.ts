@@ -436,6 +436,83 @@ describe('expertsRepository.repointAgency', () => {
   });
 });
 
+describe('expertsRepository.detachFromAgencyOnDeparture', () => {
+  async function readDepartureColumns(expertProfileId: string): Promise<{
+    agencyId: string | null;
+    agencyDepartedAt: Date | null;
+    applicationStatus: string;
+    approvedAt: Date | null;
+    ratingAverage: string | null;
+    ratingCount: number;
+  }> {
+    const [row] = await db
+      .select({
+        agencyId: expertProfiles.agencyId,
+        agencyDepartedAt: expertProfiles.agencyDepartedAt,
+        applicationStatus: expertProfiles.applicationStatus,
+        approvedAt: expertProfiles.approvedAt,
+        ratingAverage: expertProfiles.ratingAverage,
+        ratingCount: expertProfiles.ratingCount,
+      })
+      .from(expertProfiles)
+      .where(eq(expertProfiles.id, expertProfileId));
+    if (row === undefined) throw new Error(`no expert_profiles row for ${expertProfileId}`);
+    return row;
+  }
+
+  it('clears the agency link and stamps the departure, leaving standing untouched', async () => {
+    const expert = await expertFactory();
+    const agency = await agencyFactory();
+    await expertsRepository.linkAgency(expert.id, agency.id);
+    await db
+      .update(expertProfiles)
+      .set({ ratingAverage: '4.8', ratingCount: 5 })
+      .where(eq(expertProfiles.id, expert.id));
+    const before = await readDepartureColumns(expert.id);
+
+    const changed = await db.transaction((tx) =>
+      expertsRepository.detachFromAgencyOnDeparture(expert.id, agency.id, tx)
+    );
+
+    expect(changed).toBe(true);
+    const after = await readDepartureColumns(expert.id);
+    expect(after.agencyId).toBeNull();
+    expect(after.agencyDepartedAt).toBeInstanceOf(Date);
+    expect(after.applicationStatus).toBe('approved');
+    expect(after.approvedAt?.toISOString()).toBe(before.approvedAt?.toISOString());
+    expect(after.ratingAverage).toBe('4.8');
+    expect(after.ratingCount).toBe(5);
+  });
+
+  it('returns false and changes nothing for a profile linked to another agency', async () => {
+    const expert = await expertDraftFactory();
+    const linked = await agencyFactory();
+    const left = await agencyFactory();
+    await expertsRepository.linkAgency(expert.id, linked.id);
+
+    const changed = await db.transaction((tx) =>
+      expertsRepository.detachFromAgencyOnDeparture(expert.id, left.id, tx)
+    );
+
+    expect(changed).toBe(false);
+    const after = await readDepartureColumns(expert.id);
+    expect(after.agencyId).toBe(linked.id);
+    expect(after.agencyDepartedAt).toBeNull();
+  });
+
+  it('returns false for a profile with no agency', async () => {
+    const expert = await expertDraftFactory();
+    const agency = await agencyFactory();
+
+    const changed = await db.transaction((tx) =>
+      expertsRepository.detachFromAgencyOnDeparture(expert.id, agency.id, tx)
+    );
+
+    expect(changed).toBe(false);
+    expect((await readDepartureColumns(expert.id)).agencyDepartedAt).toBeNull();
+  });
+});
+
 describe('expertsRepository.findProfileIdLinkedToAgencyForUpdate', () => {
   it("returns the user's profile id only while it links the given agency", async () => {
     const draft = await expertDraftFactory();

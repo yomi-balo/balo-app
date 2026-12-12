@@ -10,10 +10,13 @@ import { AuthHeader } from '../auth-header';
 import { AuthDivider } from '../auth-divider';
 import { SocialAuthButtons } from '../social-auth-buttons';
 import { emailSchema, type EmailFormData } from '../schemas';
+import { RetiredLoginNotice } from '../retired-login-notice';
+import type { AuthNotice } from '@/lib/auth/auth-error-copy';
 
 interface EmailStepProps {
   email: string;
   formError: string | null;
+  notice?: AuthNotice | null;
   returnTo?: string;
   onEmailChange: (email: string) => void;
   onContinue: (email: string) => void;
@@ -23,6 +26,7 @@ interface EmailStepProps {
 export function EmailStep({
   email,
   formError,
+  notice = null,
   returnTo,
   onEmailChange,
   onContinue,
@@ -41,6 +45,7 @@ export function EmailStep({
   return (
     <div className="flex flex-col gap-6">
       <AuthHeader title="Welcome to Balo" subtitle="Sign in or create an account to continue" />
+      {notice === 'retired_login' && <RetiredLoginNotice onCreateAccount={onCreateAccount} />}
       <SocialAuthButtons returnTo={returnTo} />
       <AuthDivider />
       <Form {...form}>
@@ -63,7 +68,7 @@ export function EmailStep({
               </FormItem>
             )}
           />
-          {formError && (
+          {formError && notice === null && (
             <p className="text-destructive text-center text-sm" role="alert">
               {formError}
             </p>

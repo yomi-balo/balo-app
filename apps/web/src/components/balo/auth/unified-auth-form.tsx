@@ -9,6 +9,7 @@ import { SignupStep } from './steps/signup-step';
 import { VerifyStep } from './steps/verify-step';
 import { ForgotStep } from './steps/forgot-step';
 import { track, AUTH_EVENTS } from '@/lib/analytics';
+import type { AuthNotice } from '@/lib/auth/auth-error-copy';
 
 export type AuthStep = 'email' | 'password' | 'signup' | 'verify' | 'forgot';
 
@@ -19,6 +20,8 @@ interface UnifiedAuthFormProps {
   defaultEmail?: string;
   /** Error message from query params (e.g., OAuth callback error) */
   initialError?: string | null;
+  /** A refusal explained by a notice on the email step, in place of an error line */
+  initialNotice?: AuthNotice | null;
   /** Where an already-onboarded account goes after sign-in; omitted keeps the current page. */
   returnTo?: string;
   /** Callback after successful auth (close modal, redirect) */
@@ -29,6 +32,7 @@ export function UnifiedAuthForm({
   defaultStep = 'email',
   defaultEmail = '',
   initialError = null,
+  initialNotice = null,
   returnTo,
   onSuccess,
 }: Readonly<UnifiedAuthFormProps>): React.JSX.Element {
@@ -36,10 +40,12 @@ export function UnifiedAuthForm({
   const [email, setEmail] = useState(defaultEmail);
   const [pendingAuthToken, setPendingAuthToken] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(initialError);
+  const [notice, setNotice] = useState<AuthNotice | null>(initialNotice);
   const stepRef = useRef<AuthStep>(defaultStep);
 
   const goToStep = useCallback((nextStep: AuthStep) => {
     setFormError(null);
+    setNotice(null);
     track(AUTH_EVENTS.STEP_CHANGED, { from: stepRef.current, to: nextStep });
     stepRef.current = nextStep;
     setStep(nextStep);
@@ -52,6 +58,7 @@ export function UnifiedAuthForm({
           <EmailStep
             email={email}
             formError={formError}
+            notice={notice}
             returnTo={returnTo}
             onEmailChange={setEmail}
             onContinue={(submittedEmail: string) => {
@@ -102,6 +109,7 @@ export function UnifiedAuthForm({
           <EmailStep
             email={email}
             formError="Something went wrong. Please try signing up again."
+            notice={notice}
             returnTo={returnTo}
             onEmailChange={setEmail}
             onContinue={(submittedEmail: string) => {

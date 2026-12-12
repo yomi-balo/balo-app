@@ -20,8 +20,12 @@ interface MemberRowProps {
   policy: RowPolicy;
   busy: boolean;
   onRoleChange: (member: TeamMemberView, role: string) => void;
-  /** Opens the removal confirm for this member (company rows only). */
+  /** Opens the removal confirm for this member. */
   onAskRemove: (member: TeamMemberView) => void;
+  /** Agency only: active engagements this member delivers; shown as "N active" when above 0. */
+  activeCount?: number;
+  /** Opens the leave confirm. Set only on the viewer's own non-owner agency row. */
+  onAskLeave?: (member: TeamMemberView) => void;
   /** Focus the role control on mount — this row returning after "Keep". */
   focusRoleOnMount?: boolean;
 }
@@ -75,6 +79,8 @@ export function MemberRow({
   busy,
   onRoleChange,
   onAskRemove,
+  activeCount = 0,
+  onAskLeave,
   focusRoleOnMount,
 }: Readonly<MemberRowProps>): React.JSX.Element {
   const consults = member.expert?.kind !== 'not_consulting';
@@ -83,6 +89,7 @@ export function MemberRow({
     [onRoleChange, member]
   );
   const handleRemove = useCallback(() => onAskRemove(member), [onAskRemove, member]);
+  const handleLeave = useCallback(() => onAskLeave?.(member), [onAskLeave, member]);
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
@@ -108,9 +115,19 @@ export function MemberRow({
             {joined.lead} <LocalDate iso={joined.iso} />
           </span>
         </div>
-        {party === 'agency' && member.expert !== null && (
-          <div className="mt-1">
-            <ExpertStat standing={member.expert} />
+        {party === 'agency' && (member.expert !== null || activeCount > 0) && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5">
+            {member.expert !== null && <ExpertStat standing={member.expert} />}
+            {activeCount > 0 && (
+              <>
+                {member.expert !== null && (
+                  <span className="text-muted-foreground text-xs" aria-hidden="true">
+                    ·
+                  </span>
+                )}
+                <span className="text-muted-foreground text-xs">{activeCount} active</span>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -124,6 +141,7 @@ export function MemberRow({
         busy={busy}
         onSelect={handleSelect}
         onRemove={handleRemove}
+        onLeave={onAskLeave ? handleLeave : undefined}
         focusOnMount={focusRoleOnMount}
       />
     </div>

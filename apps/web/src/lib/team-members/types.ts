@@ -56,6 +56,23 @@ export interface TeamInvitesDto {
   waiting: PartyInviteView[] | null;
 }
 
+export type AgencyWorkKind = 'case' | 'project' | 'proposal';
+
+/** One live work item an agency member delivers, as the departure confirm and band list it. */
+export interface AgencyWorkItemView {
+  id: string;
+  kind: AgencyWorkKind;
+  title: string;
+  clientName: string;
+  href: string;
+}
+
+/** A work item whose expert has left the agency: the "Needs an expert" band row. */
+export interface AwaitingWorkItemView extends AgencyWorkItemView {
+  /** The departed expert's name, or a neutral fallback when it is unknown. */
+  fromName: string;
+}
+
 export interface TeamMembersDto {
   party: 'company' | 'agency';
   partyId: string;
@@ -84,4 +101,24 @@ export interface TeamMembersDto {
    * no caution line; a person with none is absent from the record.
    */
   upcomingConsultations?: Readonly<Record<string, number>> | null;
+  /**
+   * Agency only: user id → active engagements that person delivers for this agency, for every
+   * viewer. A member with none is absent from the record (read it as 0). Null = the read failed.
+   */
+  activeCounts?: Readonly<Record<string, number>> | null;
+  /**
+   * Agency only: user id → the live work that person delivers, for the departure confirm.
+   * Managers get every member; anyone else gets only their own key. Null = the read failed.
+   */
+  liveWork?: Readonly<Record<string, readonly AgencyWorkItemView[]>> | null;
+  /**
+   * Agency only: the user ids whose login retires if they depart (their email is on one of the
+   * agency's live domains). Null = a read it depends on failed, so the confirm makes no claim.
+   */
+  loginRetiringUserIds?: readonly string[] | null;
+  /**
+   * Agency managers only: live work whose expert has left, for the "Needs an expert" band. Absent
+   * for everyone else; null = the read failed.
+   */
+  awaitingExpert?: readonly AwaitingWorkItemView[] | null;
 }
