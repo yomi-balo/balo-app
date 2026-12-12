@@ -947,6 +947,10 @@ export interface SessionMissedCallPayload {
   userId?: string; // the acting member → recipient 'self'; resolver hydrates data.user
   companyId: string;
   expertProfileId: string; // → data.expert → recipient 'expert'
+  // BAL-687: the session's engagement, when it has one. The resolver reads it to reroute the
+  // expert rules to the delivering agency's owners and admins once the expert's membership of the
+  // pinned agency has ended. OMITTED for a session with no engagement.
+  engagementId?: string;
   expertName: string;
   scheduledOn: string; // pre-formatted UTC date, matching the credit-email convention
   clientSideEverPresent: boolean | null; // null ⇒ the presence read failed ⇒ expert-naming copy

@@ -611,6 +611,7 @@ describe('publishSessionMissedCall (BAL-412, ADR-1044 §7, D8)', () => {
   const MISSED_CALL_SESSION = {
     ...SESSION,
     meetingId: 'meeting_1',
+    engagementId: 'engagement_1',
   } as unknown as Parameters<typeof publishSessionMissedCall>[0];
 
   beforeEach(() => {
@@ -631,6 +632,7 @@ describe('publishSessionMissedCall (BAL-412, ADR-1044 §7, D8)', () => {
       userId: 'user_1',
       companyId: 'company_1',
       expertProfileId: 'expert_1',
+      engagementId: 'engagement_1',
       expertName: 'Jordan Ellis',
       scheduledOn: '16 July 2026',
       clientSideEverPresent: true,
@@ -638,6 +640,13 @@ describe('publishSessionMissedCall (BAL-412, ADR-1044 §7, D8)', () => {
     const payload = mockPublish.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(payload).not.toHaveProperty('amountAudMinor');
     expect(payload).not.toHaveProperty('overdraftSettledMinor');
+  });
+
+  it('omits engagementId for a session with no engagement', async () => {
+    await publishSessionMissedCall({ ...MISSED_CALL_SESSION, engagementId: null }, NOW);
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    const payload = mockPublish.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('engagementId');
   });
 
   it('reads presence for exactly the missed meeting, once', async () => {

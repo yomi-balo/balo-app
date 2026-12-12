@@ -102,7 +102,7 @@ import type { MeetingGuestSubject } from './resolve-meeting-guest';
  * mandates. Do not "align" them.
  *
  * ⚠ BAL-419 SETTLED IT: **CONFIRMED, NOT NARROWED**, and the rule now has exactly ONE
- * definition — `actorHasExpertSideVisibility` — consumed by all three visibility gates. There
+ * definition — `expertSideVisibilityVerdict` — consumed by all three visibility gates. There
  * is no longer a local `agencyRole !== undefined` branch here; the single line lives in
  * `packages/shared/src/authz/expert-side-visibility.ts`, and ADR-1046 §7 forbids narrowing it.
  *

@@ -15,7 +15,8 @@ import { describe, expect, it } from 'vitest';
  *   · the five lists: cases index (open list and counts), projects portfolio, "your move" action
  *     items, the expert calendar and the settings work-in-flight counts;
  *   · notices: `resolveContext` hydration, then `departedExpertRerouteTargets` run against the
- *     real `notificationRules`;
+ *     real `notificationRules`, for engagement events and for the missed call, whose engagement
+ *     comes from the credit session row;
  *   · Call now: `resolveCallee` for a client caller.
  *
  * The party graph's own case and project are created while the profile is still unlinked, so they
@@ -487,6 +488,36 @@ describe('the delivering expert holds only while a member', () => {
       expect(rules.length).toBeGreaterThan(0);
       for (const rule of rules) {
         expect(departedExpertRerouteTargets(rule, context)).toEqual([]);
+      }
+    });
+  });
+
+  describe('case 3b: after the membership ends, a missed call', () => {
+    it('reroutes the expert rules of session.missed_call through the engagement the session carries', async () => {
+      const s = await seedDeliveringExpert('expert');
+      await depart(s);
+      const session = await creditSessionsRepository.findById(s.sessionId);
+      if (session?.engagementId !== s.pinnedCaseId) {
+        throw new Error('fixture: the session must carry the pinned case');
+      }
+
+      const context = await resolveContext('session.missed_call', {
+        correlationId: `${s.sessionId}:missed_call`,
+        sessionId: s.sessionId,
+        meetingId: s.pinnedMeetingId,
+        companyId: s.companyId,
+        expertProfileId: s.expertProfileId,
+        engagementId: session.engagementId,
+      });
+
+      expect(context.data.deliveringExpertDeparted).toBe(true);
+      const rules = expertRules('session.missed_call');
+      expect(rules.length).toBeGreaterThan(0);
+      for (const rule of rules) {
+        const targets = departedExpertRerouteTargets(rule, context);
+        expect(targets === null ? null : sorted(targets)).toEqual(
+          sorted([s.agency.ownerId, s.agency.adminId])
+        );
       }
     });
   });
