@@ -1,5 +1,6 @@
 import { CAPABILITIES, roleHasCapability } from '@balo/shared/authz';
 import { auditEventsRepository } from './audit-events';
+import { companiesRepository } from './companies';
 import { partyMembershipsRepository } from './party-memberships';
 import type { MeetingAuditAction } from './_shared/meeting-audit';
 
@@ -50,6 +51,20 @@ async function findMeetingBookerUserId(meetingId: string): Promise<string | null
 }
 
 /**
+ * The batch form of {@link findMeetingBookerUserId}, over the same audit definition: meeting id →
+ * booker user id. A meeting with no `meeting.booked` row, or a NULL actor, is absent.
+ */
+async function findMeetingBookerUserIds(
+  meetingIds: readonly string[]
+): Promise<Map<string, string>> {
+  return auditEventsRepository.findLatestActorsByEntityIds({
+    entityType: 'meeting',
+    entityIds: meetingIds,
+    action: MEETING_BOOKED_ACTION,
+  });
+}
+
+/**
  * Whether `bookerUserId` still holds a LIVE membership of `companyId` whose role grants
  * `PARTICIPATE`. A departed (soft-removed) or foreign-company booker is false.
  */
@@ -97,8 +112,27 @@ async function resolveClientPartyRecipients(input: {
   };
 }
 
+/**
+ * BAL-690 — the ONE rule for "the client recipient of a request-stage notice": the request's
+ * creator while they still hold `PARTICIPATE` on the company, otherwise the company's owner
+ * (so a removed creator, or a staff-raised request, reaches the owner). `null` when neither
+ * resolves. A database error propagates; the caller decides how to fail.
+ */
+async function resolveRequestClientRecipient(input: {
+  readonly companyId: string;
+  readonly createdByUserId: string;
+}): Promise<{ userId: string; via: 'creator' | 'owner' } | null> {
+  if (await bookerStillParticipatesInCompany(input.companyId, input.createdByUserId)) {
+    return { userId: input.createdByUserId, via: 'creator' };
+  }
+  const ownerUserId = await companiesRepository.findOwnerUserIdByCompanyId(input.companyId);
+  return ownerUserId === undefined ? null : { userId: ownerUserId, via: 'owner' };
+}
+
 export const clientPartyRecipientsRepository = {
   findMeetingBookerUserId,
+  findMeetingBookerUserIds,
   bookerStillParticipatesInCompany,
   resolveClientPartyRecipients,
+  resolveRequestClientRecipient,
 };

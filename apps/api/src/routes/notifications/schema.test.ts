@@ -30,6 +30,34 @@ describe('publishBodySchema — BAL-684 party member role change', () => {
   });
 });
 
+describe('publishBodySchema — BAL-690 party member removed', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440000',
+    partyType: 'company',
+    partyId: '550e8400-e29b-41d4-a716-446655440001',
+    partyName: 'Northwind Industrial',
+    userId: '550e8400-e29b-41d4-a716-446655440002',
+    actorUserId: '550e8400-e29b-41d4-a716-446655440003',
+    removedName: 'Sam Lee',
+    actorName: 'Dana Okoro',
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'party.member_removed', payload: p }).success;
+
+  it('accepts a valid payload', () => {
+    expect(parse(payload)).toBe(true);
+    expect(parse({ ...payload, partyType: 'agency' })).toBe(true);
+  });
+
+  it('rejects an extra key, a non-uuid id, an unknown party type and an empty name', () => {
+    expect(parse({ ...payload, role: 'admin' })).toBe(false);
+    expect(parse({ ...payload, userId: 'sam' })).toBe(false);
+    expect(parse({ ...payload, partyType: 'team' })).toBe(false);
+    expect(parse({ ...payload, removedName: '' })).toBe(false);
+    expect(parse({ ...payload, actorUserId: undefined })).toBe(false);
+  });
+});
+
 describe('publishBodySchema — BAL-689 party invites', () => {
   const invited = {
     correlationId: '550e8400-e29b-41d4-a716-446655440000',

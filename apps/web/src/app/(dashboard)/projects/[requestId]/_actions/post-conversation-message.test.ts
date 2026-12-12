@@ -43,6 +43,11 @@ vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...args: unknown[]) => mockPublishNotification(...args),
 }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
+
 import { postConversationMessageAction } from './post-conversation-message';
 import { log } from '@/lib/logging';
 
@@ -58,7 +63,12 @@ const ACCESS_OK = {
   ok: true,
   conversationId: CONVERSATION_ID,
   ctx: { lens: 'client' },
-  request: { id: REQUEST_ID, title: 'CPQ implementation', createdByUserId: 'user-client' },
+  request: {
+    id: REQUEST_ID,
+    title: 'CPQ implementation',
+    createdByUserId: 'user-client',
+    companyId: 'company-1',
+  },
   relationship: { id: REL_ID, expertProfileId: EXPERT_PROFILE_ID },
   recipient: { role: 'expert', expertProfileId: EXPERT_PROFILE_ID },
 };
@@ -85,6 +95,7 @@ describe('postConversationMessageAction', () => {
     mockPublishConversation.mockResolvedValue(undefined);
     mockPublishNotification.mockResolvedValue(undefined);
     mockFindKickoffEngagementId.mockResolvedValue(undefined);
+    mockResolveClientRecipient.mockResolvedValue('user-client');
   });
 
   it('rejects when not signed in', async () => {
@@ -247,6 +258,48 @@ describe('postConversationMessageAction', () => {
         expertProfileId: undefined,
       })
     );
+  });
+
+  it('does not resolve a client recipient for an expert-bound message', async () => {
+    await postConversationMessageAction(VALID_INPUT);
+    expect(mockResolveClientRecipient).not.toHaveBeenCalled();
+  });
+
+  describe('client-bound notice recipient (BAL-690)', () => {
+    const EXPERT_SENDER_ACCESS = {
+      ...ACCESS_OK,
+      ctx: { lens: 'expert' },
+      recipient: { role: 'client', userId: 'user-client' },
+    };
+
+    it('resolves the recipient from the request and the creator candidate', async () => {
+      mockResolveAccess.mockResolvedValue(EXPERT_SENDER_ACCESS);
+      await postConversationMessageAction(VALID_INPUT);
+      expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+        id: REQUEST_ID,
+        companyId: 'company-1',
+        createdByUserId: 'user-client',
+      });
+    });
+
+    it('addresses the notice to the company owner when the creator left', async () => {
+      mockResolveAccess.mockResolvedValue(EXPERT_SENDER_ACCESS);
+      mockResolveClientRecipient.mockResolvedValue('user-owner');
+      await postConversationMessageAction(VALID_INPUT);
+      expect(mockPublishNotification).toHaveBeenCalledWith(
+        'conversation.message_posted',
+        expect.objectContaining({ recipientRole: 'client', recipientId: 'user-owner' })
+      );
+    });
+
+    it('persists the message but skips the notice when no client recipient resolves', async () => {
+      mockResolveAccess.mockResolvedValue(EXPERT_SENDER_ACCESS);
+      mockResolveClientRecipient.mockResolvedValue(undefined);
+      const result = await postConversationMessageAction(VALID_INPUT);
+      expect(result.success).toBe(true);
+      expect(mockPostMessage).toHaveBeenCalled();
+      expect(mockPublishNotification).not.toHaveBeenCalled();
+    });
   });
 
   it('still succeeds when the notification publish rejects (fire-and-forget)', async () => {

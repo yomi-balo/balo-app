@@ -8,6 +8,7 @@ import { projectRequestsRepository, InvalidStatusTransitionError } from '@balo/d
 import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { requireRequestStaffCapability } from './_shared/require-request-staff-capability';
 
 const inputSchema = z.object({ requestId: z.uuid() });
@@ -57,14 +58,17 @@ export async function requestExploratoryMeetingAction(
     log.info('Exploratory meeting requested', { requestId, adminUserId: admin.id });
 
     // Fire-and-forget — notification failure must not block the admin action.
-    publishNotificationEvent('project.exploratory_requested', {
-      correlationId: requestId,
-      recipientId: updated.createdByUserId,
-      projectRequestId: requestId,
-      title: updated.title,
-    }).catch(() => {
-      // publishNotificationEvent logs internally.
-    });
+    const clientRecipientId = await resolveRequestClientRecipientId(updated);
+    if (clientRecipientId !== undefined) {
+      publishNotificationEvent('project.exploratory_requested', {
+        correlationId: requestId,
+        recipientId: clientRecipientId,
+        projectRequestId: requestId,
+        title: updated.title,
+      }).catch(() => {
+        // publishNotificationEvent logs internally.
+      });
+    }
 
     revalidatePath(`/projects/${requestId}`);
 

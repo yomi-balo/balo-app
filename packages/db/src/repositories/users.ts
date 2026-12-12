@@ -103,6 +103,42 @@ function toStaffAccessPerson(row: StaffAccessRow): StaffAccessPerson {
   };
 }
 
+/**
+ * Insert a personal workspace and its owner row for `userId`, on the caller's transaction. The
+ * one writer of that shape: signup (`createWithWorkspace`) and company-member removal
+ * (`endCompanyMembership`) both call it. It never writes `users.active_company_id`.
+ */
+export async function insertPersonalWorkspaceInTx(
+  tx: DbExecutor,
+  input: { userId: string; firstName: string | null }
+): Promise<{ company: Company; membership: CompanyMember }> {
+  const workspaceName = input.firstName ? `${input.firstName}'s Workspace` : 'My Workspace';
+
+  const [company] = await tx
+    .insert(companies)
+    .values({
+      name: workspaceName,
+      isPersonal: true,
+    })
+    .returning();
+  if (company === undefined) throw new Error('companies insert returned no row');
+
+  const [membership] = await tx
+    .insert(companyMembers)
+    .values({
+      companyId: company.id,
+      userId: input.userId,
+      role: 'owner',
+      // BAL-345: self-documenting — this is the personal-workspace owner row
+      // (the column also defaults to this value as a safety net).
+      joinMethod: 'personal_workspace',
+    })
+    .returning();
+  if (membership === undefined) throw new Error('company_members insert returned no row');
+
+  return { company, membership };
+}
+
 export const usersRepository = {
   /**
    * Find user by internal UUID (excludes soft-deleted)
@@ -686,31 +722,11 @@ export const usersRepository = {
         .returning();
       if (user === undefined) throw new Error('users insert returned no row');
 
-      // 2. Create personal workspace
-      const workspaceName = data.firstName ? `${data.firstName}'s Workspace` : 'My Workspace';
-
-      const [company] = await tx
-        .insert(companies)
-        .values({
-          name: workspaceName,
-          isPersonal: true,
-        })
-        .returning();
-      if (company === undefined) throw new Error('companies insert returned no row');
-
-      // 3. Add user as owner
-      const [membership] = await tx
-        .insert(companyMembers)
-        .values({
-          companyId: company.id,
-          userId: user.id,
-          role: 'owner',
-          // BAL-345: self-documenting — this is the personal-workspace owner row
-          // (the column also defaults to this value as a safety net).
-          joinMethod: 'personal_workspace',
-        })
-        .returning();
-      if (membership === undefined) throw new Error('company_members insert returned no row');
+      // 2 + 3. Create the personal workspace and add the user as its owner
+      const { company, membership } = await insertPersonalWorkspaceInTx(tx, {
+        userId: user.id,
+        firstName: data.firstName ?? null,
+      });
 
       // 4. Record the accepted User T&Cs version
       if (version !== null) {

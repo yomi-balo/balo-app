@@ -52,6 +52,11 @@ vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...args: unknown[]) => mockPublish(...args),
 }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
+
 import { requestExploratoryMeetingAction } from './request-exploratory-meeting';
 import { revalidatePath } from 'next/cache';
 
@@ -62,10 +67,12 @@ describe('requestExploratoryMeetingAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetCurrentUser.mockResolvedValue(ADMIN);
+    mockResolveClientRecipient.mockResolvedValue('user-client');
     mockActorHoldsLive.mockImplementation(async () => true);
     mockTransitionStatus.mockResolvedValue({
       id: REQUEST_ID,
       createdByUserId: 'user-client',
+      companyId: 'company-1',
       title: 'CPQ implementation',
       createdAt: new Date(Date.now() - 60_000),
       status: 'exploratory_meeting_requested',
@@ -136,6 +143,26 @@ describe('requestExploratoryMeetingAction', () => {
       projectRequestId: REQUEST_ID,
       title: 'CPQ implementation',
     });
+  });
+
+  it('addresses the notice to the resolved client recipient (the owner when the creator left)', async () => {
+    mockResolveClientRecipient.mockResolvedValue('user-owner');
+    await requestExploratoryMeetingAction({ requestId: REQUEST_ID });
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith(
+      expect.objectContaining({ companyId: 'company-1', createdByUserId: 'user-client' })
+    );
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.exploratory_requested',
+      expect.objectContaining({ recipientId: 'user-owner' })
+    );
+  });
+
+  it('publishes nothing but still succeeds when no client recipient resolves', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await requestExploratoryMeetingAction({ requestId: REQUEST_ID });
+    expect(result.success).toBe(true);
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(revalidatePath).toHaveBeenCalledWith(`/projects/${REQUEST_ID}`);
   });
 
   it('revalidates the request path and returns the transition tuple + firstAdminActionMs', async () => {

@@ -72,6 +72,22 @@ export function evaluateRoleChange(
   return { kind: 'requires', capability: requiredCapabilityForRoleChange(currentRole) };
 }
 
+export type MemberRemovalVerdict =
+  | { kind: 'refused'; reason: 'owner_role' }
+  | { kind: 'requires'; capability: Capability };
+
+/**
+ * Decide a proposed member removal. The owner is never removable; everyone else needs the
+ * same capability as changing that member's role (admin-grade members need the owner-only
+ * `MANAGE_ORG`, base members need `MANAGE_MEMBERS`).
+ */
+export function evaluateMemberRemoval(currentRole: string): MemberRemovalVerdict {
+  if (roleIsOwner(currentRole)) {
+    return { kind: 'refused', reason: 'owner_role' };
+  }
+  return { kind: 'requires', capability: requiredCapabilityForRoleChange(currentRole) };
+}
+
 /** Notification discriminator: did the target gain admin-grade access or lose it? */
 export function roleChangeKind(toRole: string): 'made_admin' | 'made_base' {
   return roleHasCapability(toRole, CAPABILITIES.MANAGE_MEMBERS) ? 'made_admin' : 'made_base';

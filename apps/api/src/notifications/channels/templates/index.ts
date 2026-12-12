@@ -86,6 +86,7 @@ import {
 } from './party-domain-join.js';
 import { PartyDomainAddedEmail, PartyDomainRemovedEmail } from './party-domain-ownership.js';
 import { PartyMemberMadeAdminEmail } from './party-member-role.js';
+import { PartyMemberRemovedEmail } from './party-member-removed.js';
 import { teamSettingsPath } from './team-settings-path.js';
 import { PartyMemberInvitedEmail } from './party-member-invited.js';
 import { AgencyProvisionedEmail } from './agency-provisioned.js';
@@ -1735,6 +1736,22 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `You're now an admin of ${partyName}`,
+    };
+  },
+
+  // BAL-690 — the removed person's email. `actorName` is the payload's snapshot; `partyName` too.
+  'party-member-removed': (data) => {
+    const partyName =
+      sanitizeSubjectTitle(typeof data.partyName === 'string' ? data.partyName : '') ||
+      'your organization';
+    return {
+      component: React.createElement(PartyMemberRemovedEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        actorName: typeof data.actorName === 'string' ? data.actorName : 'A teammate',
+        partyName,
+        baseUrl: BASE_URL,
+      }),
+      subject: `You've been removed from ${partyName} on Balo`,
     };
   },
 

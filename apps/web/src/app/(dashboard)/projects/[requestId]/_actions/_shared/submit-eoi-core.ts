@@ -13,6 +13,7 @@ import { sanitizeProjectHtml } from '@/lib/sanitize/project-html';
 import { isDescriptionEmpty } from '@/components/balo/rich-text/plain-text';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { lockContentionFailure } from './deadlock';
 import { expertDisplayName } from './expert-display-name';
 
@@ -108,6 +109,29 @@ async function findViewerRelationship(
   return request.relationships.find((r) => r.id === ctx.relationshipId);
 }
 
+/**
+ * Tells the client (the request client recipient, BAL-690) that an expert expressed interest.
+ * Fire-and-forget — a notification failure must not block the expert's submit — and skipped when
+ * the company has no recipient.
+ */
+async function notifyClientOfEoi(
+  request: ProjectRequestWithRelations,
+  eoiId: string,
+  expertName: string
+): Promise<void> {
+  const clientRecipientId = await resolveRequestClientRecipientId(request);
+  if (clientRecipientId === undefined) return;
+  publishNotificationEvent('project.eoi_submitted', {
+    correlationId: eoiId,
+    recipientId: clientRecipientId,
+    projectRequestId: request.id,
+    title: request.title,
+    expertName,
+  }).catch(() => {
+    // publishNotificationEvent logs internally.
+  });
+}
+
 export async function runSubmitEoi(
   user: SessionUser,
   input: SubmitEoiInput
@@ -163,16 +187,7 @@ export async function runSubmitEoi(
       transitioned,
     });
 
-    // Fire-and-forget — notification failure must not block the expert's submit.
-    publishNotificationEvent('project.eoi_submitted', {
-      correlationId: eoiId,
-      recipientId: request.createdByUserId,
-      projectRequestId: requestId,
-      title: request.title,
-      expertName: expertDisplayName(rel),
-    }).catch(() => {
-      // publishNotificationEvent logs internally.
-    });
+    await notifyClientOfEoi(request, eoiId, expertDisplayName(rel));
 
     revalidatePath(`/projects/${requestId}`);
 

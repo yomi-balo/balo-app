@@ -14,6 +14,7 @@ import type {
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   changeMemberRole: vi.fn(),
+  removeCompanyMember: vi.fn(),
   sendPartyInvites: vi.fn(),
   resendPartyInvite: vi.fn(),
   cancelPartyInvite: vi.fn(),
@@ -22,6 +23,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock('@/lib/actions/team-members/change-member-role', () => ({
   changeMemberRole: (...a: unknown[]) => mocks.changeMemberRole(...a),
+}));
+vi.mock('@/lib/actions/team-members/remove-company-member', () => ({
+  removeCompanyMember: (...a: unknown[]) => mocks.removeCompanyMember(...a),
 }));
 vi.mock('@/lib/actions/team-members/send-party-invites', () => ({
   sendPartyInvites: (...a: unknown[]) => mocks.sendPartyInvites(...a),
@@ -35,6 +39,7 @@ vi.mock('@/lib/actions/team-members/cancel-party-invite', () => ({
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
 
+import { toast } from 'sonner';
 import { MembersSection } from './members-section';
 
 const JOINED = new Date('2026-07-03T12:00:00.000Z');
@@ -663,5 +668,112 @@ describe('MembersSection — invites, one member', () => {
 
     await user.click(screen.getByRole('button', { name: /^Cancel invite to casey/ }));
     expect(await screen.findByRole('heading', { name: 'Bring your team in' })).toBeInTheDocument();
+  });
+});
+
+describe('MembersSection — removal (BAL-690)', () => {
+  const COMPANY = '11111111-1111-4111-8111-111111111111';
+
+  async function askToRemove(user: ReturnType<typeof userEvent.setup>, who: string) {
+    await user.click(screen.getByRole('button', { name: `Member. Access for ${who}` }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove from Northwind' }));
+  }
+
+  it('replaces the row with the confirm, naming the caution from the upcoming counts', async () => {
+    const user = userEvent.setup();
+    render(<MembersSection dto={dto({ upcomingConsultations: { bo: 2 } })} />);
+
+    await askToRemove(user, 'Bo Kim');
+
+    const confirm = screen.getByRole('group', { name: 'Remove Bo Kim' });
+    expect(within(confirm).getByText('Remove Bo Kim from Northwind?')).toBeInTheDocument();
+    expect(
+      within(confirm).getByText(/Bo has 2 upcoming consultations\. They stay booked/)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Member. Access for Bo Kim' })
+    ).not.toBeInTheDocument();
+    // The other rows stay.
+    expect(screen.getByRole('button', { name: 'Member. Access for Cy Ray' })).toBeInTheDocument();
+  });
+
+  it('shows no caution when the counts are absent', async () => {
+    const user = userEvent.setup();
+    render(<MembersSection dto={dto()} />);
+    await askToRemove(user, 'Bo Kim');
+    expect(screen.queryByText(/upcoming consultation/)).not.toBeInTheDocument();
+  });
+
+  it('"Keep" restores the row and returns focus to its role control', async () => {
+    const user = userEvent.setup();
+    render(<MembersSection dto={dto()} />);
+    await askToRemove(user, 'Bo Kim');
+
+    await user.click(screen.getByRole('button', { name: 'Keep Bo' }));
+
+    expect(screen.queryByRole('group', { name: 'Remove Bo Kim' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Member. Access for Bo Kim' })).toHaveFocus();
+    expect(mocks.removeCompanyMember).not.toHaveBeenCalled();
+  });
+
+  it('removes the person: calls the action, hides the row, toasts and refreshes', async () => {
+    mocks.removeCompanyMember.mockResolvedValue({ success: true, removed: true });
+    const user = userEvent.setup();
+    render(<MembersSection dto={dto()} />);
+    await askToRemove(user, 'Cy Ray');
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(screen.queryByText('Cy Ray')).not.toBeInTheDocument());
+    expect(mocks.removeCompanyMember).toHaveBeenCalledWith({ companyId: COMPANY, userId: 'cy' });
+    expect(toast.success).toHaveBeenCalledWith('Cy Ray was removed from Northwind');
+    expect(mocks.refresh).toHaveBeenCalled();
+  });
+
+  it('parks focus on the members list after a removal instead of dropping it to the body', async () => {
+    mocks.removeCompanyMember.mockResolvedValue({ success: true, removed: true });
+    const user = userEvent.setup();
+    render(<MembersSection dto={dto()} />);
+    await askToRemove(user, 'Cy Ray');
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(screen.queryByText('Cy Ray')).not.toBeInTheDocument());
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.tagName).toBe('UL');
+  });
+
+  it('keeps the row and toasts the reason when the removal is refused', async () => {
+    mocks.removeCompanyMember.mockResolvedValue({
+      success: false,
+      error: 'Their access just changed.',
+    });
+    const user = userEvent.setup();
+    render(<MembersSection dto={dto()} />);
+    await askToRemove(user, 'Cy Ray');
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Their access just changed.'));
+    expect(screen.queryByRole('group', { name: 'Remove Cy Ray' })).not.toBeInTheDocument();
+    expect(screen.getByText('Cy Ray')).toBeInTheDocument();
+  });
+
+  it('offers no removal on an agency Team tab', async () => {
+    const user = userEvent.setup();
+    render(
+      <MembersSection
+        dto={dto({
+          party: 'agency',
+          partyName: 'Lattice',
+          members: [
+            person('jordan', 'Jordan Ellis', 'owner'),
+            person('sam', 'Sam Okafor', 'expert'),
+          ],
+        })}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
+    expect(screen.queryByRole('menuitem', { name: /Remove from/ })).not.toBeInTheDocument();
   });
 });

@@ -46,6 +46,11 @@ vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...args: unknown[]) => mockPublish(...args),
 }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
+
 import { submitEoiAction } from './submit-eoi';
 import { revalidatePath } from 'next/cache';
 import { log } from '@/lib/logging';
@@ -104,6 +109,7 @@ describe('submitEoiAction', () => {
     mockRequireUser.mockResolvedValue(EXPERT_USER);
     mockIsDescriptionEmpty.mockReturnValue(false);
     mockFindByIdWithRelations.mockResolvedValue(requestGraph());
+    mockResolveClientRecipient.mockResolvedValue('user-client');
     mockSubmit.mockResolvedValue({ id: EOI_ID });
     mockResubmit.mockResolvedValue({ id: EOI_ID });
     // Default re-read: the rollup advanced experts_invited → eoi_submitted (the
@@ -249,6 +255,30 @@ describe('submitEoiAction', () => {
       title: 'CPQ implementation',
       expertName: 'Priya Nair',
     });
+  });
+
+  it('addresses the notice to the resolved client recipient (the owner when the creator left)', async () => {
+    mockResolveClientRecipient.mockResolvedValue('user-owner');
+    await submitEoiAction(VALID_INPUT);
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: REQUEST_ID,
+        companyId: 'company-1',
+        createdByUserId: 'user-client',
+      })
+    );
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.eoi_submitted',
+      expect.objectContaining({ recipientId: 'user-owner' })
+    );
+  });
+
+  it('persists the EOI but publishes nothing when no client recipient resolves', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await submitEoiAction(VALID_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockSubmit).toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('re-read snapshot race (request advanced further by another expert) → still success; transitioned reflects the stored column', async () => {

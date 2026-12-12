@@ -258,3 +258,21 @@ export function inviteHint(party: Party, partyName: string, mode: JoinMode | nul
   }
   return `They get an email with a link to join ${partyName}.`;
 }
+
+/** The first word of a display name — "Sam" for "Sam Okafor". */
+export function firstNameOf(name: string): string {
+  const [first] = name.trim().split(/\s+/);
+  return first === undefined || first === '' ? name : first;
+}
+
+/** The removal confirm's body (company). */
+export function removeConfirmBody(first: string, partyName: string): string {
+  return `${first} loses access to ${partyName}'s cases, projects and credits. Their Balo account stays open.`;
+}
+
+/** The removal confirm's caution about consultations the person booked. Call with `count > 0`. */
+export function upcomingCaution(first: string, count: number, partyName: string): string {
+  const noun = count === 1 ? 'upcoming consultation' : 'upcoming consultations';
+  const stays = count === 1 ? 'It stays' : 'They stay';
+  return `${first} has ${count} ${noun}. ${stays} booked, so someone else at ${partyName} will need to join.`;
+}

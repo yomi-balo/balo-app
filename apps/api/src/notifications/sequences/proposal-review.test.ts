@@ -1,14 +1,19 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { ProposalReviewCandidateRow } from '@balo/db';
 
-const { mockList, mockParticipates } = vi.hoisted(() => ({
+const { mockList, mockResolve, mockWarn } = vi.hoisted(() => ({
   mockList: vi.fn(),
-  mockParticipates: vi.fn(),
+  mockResolve: vi.fn(),
+  mockWarn: vi.fn(),
+}));
+
+vi.mock('@balo/shared/logging', () => ({
+  createLogger: () => ({ warn: mockWarn, info: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
 
 vi.mock('@balo/db', () => ({
   proposalsRepository: { listReviewCandidates: mockList },
-  clientPartyRecipientsRepository: { bookerStillParticipatesInCompany: mockParticipates },
+  clientPartyRecipientsRepository: { resolveRequestClientRecipient: mockResolve },
 }));
 
 import { proposalReviewEntities, proposalReviewSequence } from './proposal-review.js';
@@ -94,26 +99,37 @@ describe('proposalReviewSequence', () => {
   });
 
   it('resolves the request creator while they still participate', async () => {
-    mockParticipates.mockResolvedValue(true);
+    mockResolve.mockResolvedValue({ userId: 'user-1', via: 'creator' });
     const [entity] = proposalReviewEntities([candidate()]);
     if (entity === undefined) throw new Error('expected an entity');
     expect(await proposalReviewSequence.resolveRecipients(entity)).toEqual(['user-1']);
-    expect(mockParticipates).toHaveBeenCalledWith('co-1', 'user-1');
+    expect(mockResolve).toHaveBeenCalledWith({ companyId: 'co-1', createdByUserId: 'user-1' });
   });
 
-  it('resolves no recipient once the creator has left the company', async () => {
-    mockParticipates.mockResolvedValue(false);
+  it('resolves the company owner once the creator has left the company (BAL-690)', async () => {
+    mockResolve.mockResolvedValue({ userId: 'owner-1', via: 'owner' });
+    const [entity] = proposalReviewEntities([candidate()]);
+    if (entity === undefined) throw new Error('expected an entity');
+    expect(await proposalReviewSequence.resolveRecipients(entity)).toEqual(['owner-1']);
+  });
+
+  it('resolves the owner for a staff request creator who is not a company member', async () => {
+    mockResolve.mockResolvedValue({ userId: 'owner-1', via: 'owner' });
+    const [entity] = proposalReviewEntities([candidate({ createdByUserId: 'staff-1' })]);
+    if (entity === undefined) throw new Error('expected an entity');
+    expect(await proposalReviewSequence.resolveRecipients(entity)).toEqual(['owner-1']);
+    expect(mockResolve).toHaveBeenCalledWith({ companyId: 'co-1', createdByUserId: 'staff-1' });
+  });
+
+  it('resolves nobody and warns when the company has no owner', async () => {
+    mockResolve.mockResolvedValue(null);
     const [entity] = proposalReviewEntities([candidate()]);
     if (entity === undefined) throw new Error('expected an entity');
     expect(await proposalReviewSequence.resolveRecipients(entity)).toEqual([]);
-  });
-
-  it('resolves nobody for a staff request creator who is not a company member (BAL-693)', async () => {
-    mockParticipates.mockResolvedValue(false);
-    const [entity] = proposalReviewEntities([candidate({ createdByUserId: 'staff-1' })]);
-    if (entity === undefined) throw new Error('expected an entity');
-    expect(await proposalReviewSequence.resolveRecipients(entity)).toEqual([]);
-    expect(mockParticipates).toHaveBeenCalledWith('co-1', 'staff-1');
+    expect(mockWarn).toHaveBeenCalledWith(
+      { requestId: 'req-1', companyId: 'co-1' },
+      'Proposal review reminder skipped — company has no owner'
+    );
   });
 
   it('matches a stored payload only when its projectRequestId is the entity', () => {

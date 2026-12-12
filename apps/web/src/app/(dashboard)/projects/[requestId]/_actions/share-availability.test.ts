@@ -8,6 +8,7 @@ const mockStampAvailabilityShared = vi.fn();
 const mockListConnectionsByExpertProfileId = vi.fn();
 const mockResolveBookingExpertDisplay = vi.fn();
 const mockPublishNotificationEvent = vi.fn();
+const mockResolveClientRecipient = vi.fn();
 const mockLogInfo = vi.fn();
 const mockLogWarn = vi.fn();
 const mockLogError = vi.fn();
@@ -25,6 +26,9 @@ vi.mock('@/lib/logging', () => ({
 }));
 vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...args: unknown[]) => mockPublishNotificationEvent(...args),
+}));
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
 }));
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
   resolveConversationAccess: (...args: unknown[]) => mockResolveConversationAccess(...args),
@@ -55,6 +59,8 @@ const REQUEST_ID = '11111111-1111-4111-8111-111111111111';
 const RELATIONSHIP_ID = '22222222-2222-4222-8222-222222222222';
 const EXPERT_PROFILE_ID = '33333333-3333-4333-8333-333333333333';
 const CLIENT_USER_ID = '44444444-4444-4444-8444-444444444444';
+const OWNER_USER_ID = '55555555-5555-4555-8555-555555555555';
+const COMPANY_ID = '66666666-6666-4666-8666-666666666666';
 
 const ACCESS_OK = {
   ok: true as const,
@@ -62,6 +68,7 @@ const ACCESS_OK = {
   request: {
     title: 'Salesforce CPQ rollout',
     createdByUserId: CLIENT_USER_ID,
+    companyId: COMPANY_ID,
     company: { name: 'Northwind Industrial' },
   },
   relationship: { id: RELATIONSHIP_ID, expertProfileId: EXPERT_PROFILE_ID },
@@ -101,6 +108,7 @@ const EXPECTED_PAYLOAD = {
 beforeEach(() => {
   vi.clearAllMocks();
   mockPublishNotificationEvent.mockResolvedValue(undefined);
+  mockResolveClientRecipient.mockResolvedValue(CLIENT_USER_ID);
   mockRequireOnboardedUser.mockResolvedValue(USER);
   mockResolveConversationAccess.mockResolvedValue(ACCESS_OK);
   mockHasExpertDeliveryCapability.mockResolvedValue(true);
@@ -118,6 +126,28 @@ beforeEach(() => {
 });
 
 describe('shareAvailabilityAction', () => {
+  it('addresses the notice to the resolved client recipient (the owner when the creator left)', async () => {
+    mockResolveClientRecipient.mockResolvedValue(OWNER_USER_ID);
+
+    await shareAvailabilityAction(input());
+
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith(ACCESS_OK.request);
+    expect(mockPublishNotificationEvent).toHaveBeenCalledWith('conversation.availability_shared', {
+      ...EXPECTED_PAYLOAD,
+      recipientId: OWNER_USER_ID,
+    });
+  });
+
+  it('still stamps and succeeds but publishes nothing when no client recipient resolves', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+
+    const result = await shareAvailabilityAction(input());
+
+    expect(result).toMatchObject({ ok: true });
+    expect(mockStampAvailabilityShared).toHaveBeenCalledWith(RELATIONSHIP_ID);
+    expect(mockPublishNotificationEvent).not.toHaveBeenCalled();
+  });
+
   it('first share: stamps, publishes the COMPLETE payload exactly, returns isReshare:false', async () => {
     const result = await shareAvailabilityAction(input());
 

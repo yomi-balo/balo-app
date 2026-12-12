@@ -1,3 +1,4 @@
+import { createLogger } from '@balo/shared/logging';
 import {
   clientPartyRecipientsRepository,
   proposalsRepository,
@@ -48,6 +49,8 @@ export function proposalReviewEntities(
   return entities;
 }
 
+const log = createLogger('reminder-sequence-proposal-review');
+
 function freshTitle(entity: SequenceEntity): string {
   return typeof entity.fresh.title === 'string' ? entity.fresh.title : '';
 }
@@ -57,9 +60,10 @@ function freshAwaitingCount(entity: SequenceEntity): number {
 }
 
 /**
- * The proposal-review follow-up: the client's request creator is reminded while a proposal
+ * The proposal-review follow-up: the client's request recipient is reminded while a proposal
  * still awaits their review. The recipient is the person `project.proposal_submitted` notifies,
- * and only while they still hold `participate` on the company.
+ * by the shared client-recipient rule: the request's creator while they still hold `participate`
+ * on the company, otherwise the company owner. No owner means no reminder.
  */
 export const proposalReviewSequence: ReminderSequence<'project.proposal_review_reminder'> = {
   id: 'proposal_review',
@@ -80,12 +84,26 @@ export const proposalReviewSequence: ReminderSequence<'project.proposal_review_r
   },
 
   async resolveRecipients(entity) {
-    const participates = await Promise.all(
-      entity.candidateUserIds.map((userId) =>
-        clientPartyRecipientsRepository.bookerStillParticipatesInCompany(entity.companyId, userId)
+    const resolved = await Promise.all(
+      entity.candidateUserIds.map((createdByUserId) =>
+        clientPartyRecipientsRepository.resolveRequestClientRecipient({
+          companyId: entity.companyId,
+          createdByUserId,
+        })
       )
     );
-    return entity.candidateUserIds.filter((_, index) => participates[index] === true);
+    const userIds: string[] = [];
+    for (const recipient of resolved) {
+      if (recipient === null) {
+        log.warn(
+          { requestId: entity.entityId, companyId: entity.companyId },
+          'Proposal review reminder skipped — company has no owner'
+        );
+      } else {
+        userIds.push(recipient.userId);
+      }
+    }
+    return userIds;
   },
 
   payloadMatchesEntity(payload, entityId) {

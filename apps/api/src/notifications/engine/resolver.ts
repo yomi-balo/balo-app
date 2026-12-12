@@ -25,7 +25,14 @@ const PARTY_ADMIN_FANOUT_EVENTS: ReadonlySet<string> = new Set([
   'party.domain_added',
   'party.domain_removed',
   'party.invite_accepted',
+  'party.member_removed',
 ]);
+
+/**
+ * Party-admin fan-out events that must not tell the person who acted (BAL-690). The removed
+ * person is already absent from the admin list because the publish happens after the commit.
+ */
+const PARTY_ADMIN_FANOUT_EXCLUDING_ACTOR: ReadonlySet<string> = new Set(['party.member_removed']);
 
 /**
  * Events whose rules include an `admin_users` fan-out (dispatcher resolves it from
@@ -515,6 +522,25 @@ async function hydrateCallContext(
   data.calleeTimeZone = zones?.expert?.timezone ?? zones?.savedTimezone ?? 'UTC';
 }
 
+/**
+ * BAL-345 / BAL-594 / BAL-690: the party-admin fan-out events notify the party's admin
+ * (MANAGE_MEMBERS) members. Events in PARTY_ADMIN_FANOUT_EXCLUDING_ACTOR drop the acting admin.
+ */
+async function hydratePartyAdminFanout(
+  event: string,
+  payload: Record<string, unknown>,
+  data: Record<string, unknown>
+): Promise<void> {
+  if (!PARTY_ADMIN_FANOUT_EVENTS.has(event)) return;
+  const { partyType, partyId, actorUserId } = payload;
+  if ((partyType !== 'company' && partyType !== 'agency') || typeof partyId !== 'string') return;
+  const adminUserIds = await partyMembershipsRepository.listAdminUserIds(partyType, partyId);
+  data.partyAdminUserIds =
+    PARTY_ADMIN_FANOUT_EXCLUDING_ACTOR.has(event) && typeof actorUserId === 'string'
+      ? adminUserIds.filter((id) => id !== actorUserId)
+      : adminUserIds;
+}
+
 export async function resolveContext(
   event: string,
   payload: Record<string, unknown>
@@ -562,16 +588,7 @@ export async function resolveContext(
   // hydrated above from payload.userId — no requesterUserId/joinedUserId special
   // case needed. listAdminUserIds derives the admin-role set from the pure authz
   // map (never a hardcoded role IN (...)), so a base-member joiner is excluded.
-  if (PARTY_ADMIN_FANOUT_EVENTS.has(event)) {
-    const partyType = payload.partyType;
-    const partyId = payload.partyId;
-    if ((partyType === 'company' || partyType === 'agency') && typeof partyId === 'string') {
-      data.partyAdminUserIds = await partyMembershipsRepository.listAdminUserIds(
-        partyType,
-        partyId
-      );
-    }
-  }
+  await hydratePartyAdminFanout(event, payload, data);
 
   // BAL-380: credit dormancy/expiry billing fan-out (extracted — see hydrateBillingFanout).
   // data.company is already hydrated above from payload.companyId (context only).

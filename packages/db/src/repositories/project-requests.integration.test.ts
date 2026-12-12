@@ -22,6 +22,7 @@ import {
 } from '../schema';
 import {
   caseEngagementFactory,
+  companyFactory,
   userFactory,
   expertDraftFactory,
   projectRequestFactory,
@@ -32,6 +33,7 @@ import { expectCheckViolation } from '../test/helpers/expect-check-violation';
 import { referenceDataRepository } from './reference-data';
 import {
   projectRequestsRepository,
+  OPEN_REQUEST_STATUSES,
   InvalidStatusTransitionError,
   InvalidKickoffStateError,
   UpfrontInvoiceBeforeBillingError,
@@ -1773,5 +1775,61 @@ describe('projectRequestsRepository.assignOwner', () => {
     ).rejects.toThrow();
 
     await expect(ownerAssignedAuditRows(created.id)).resolves.toHaveLength(0);
+  });
+});
+
+describe('projectRequestsRepository.countOpenCreatedBy (BAL-690)', () => {
+  it('derives the open statuses from the transition map: everything that can still close', () => {
+    expect([...OPEN_REQUEST_STATUSES].sort((a, b) => a.localeCompare(b))).toEqual(
+      [
+        'draft',
+        'requested',
+        'exploratory_meeting_requested',
+        'experts_invited',
+        'eoi_submitted',
+        'proposal_requested',
+        'proposal_submitted',
+      ].sort((a, b) => a.localeCompare(b))
+    );
+  });
+
+  it("counts only the creator's live, open requests of the company", async () => {
+    const company = await companyFactory();
+    const otherCompany = await companyFactory();
+    const creator = await userFactory();
+    const otherCreator = await userFactory();
+    const mine = { companyId: company.id, createdByUserId: creator.id };
+
+    await projectRequestFactory({ ...mine, status: 'draft' });
+    await projectRequestFactory({ ...mine, status: 'requested' });
+    await projectRequestFactory({ ...mine, status: 'proposal_submitted' });
+    await projectRequestFactory({ ...mine, status: 'closed' });
+    await projectRequestFactory({ ...mine, status: 'accepted' });
+    await projectRequestFactory({ ...mine, status: 'kickoff_approved' });
+    await projectRequestFactory({ ...mine, status: 'requested', deletedAt: new Date() });
+    await projectRequestFactory({
+      companyId: company.id,
+      createdByUserId: otherCreator.id,
+      status: 'requested',
+    });
+    await projectRequestFactory({
+      companyId: otherCompany.id,
+      createdByUserId: creator.id,
+      status: 'requested',
+    });
+
+    await expect(projectRequestsRepository.countOpenCreatedBy(mine)).resolves.toBe(3);
+  });
+
+  it('is 0 when the person created none', async () => {
+    const company = await companyFactory();
+    const creator = await userFactory();
+
+    await expect(
+      projectRequestsRepository.countOpenCreatedBy({
+        companyId: company.id,
+        createdByUserId: creator.id,
+      })
+    ).resolves.toBe(0);
   });
 });

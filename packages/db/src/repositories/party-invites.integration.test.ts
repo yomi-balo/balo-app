@@ -22,6 +22,7 @@ import {
 import { agenciesRepository } from './agencies';
 import {
   cancelInviteInTx,
+  cancelLiveInvitesForEmailInTx,
   insertUnsentCompanyInviteInTx,
   issueInviteInTx,
   partyInvitesRepository,
@@ -1544,5 +1545,96 @@ describe('acceptForCompany honours grants_role (BAL-694)', () => {
     if (result.outcome !== 'joined') throw new Error(`expected joined, got ${result.outcome}`);
     const [membership] = await liveCompanyMembership(companyId, joiner.id);
     expect(membership?.role).toBe('member');
+  });
+});
+
+describe('cancelLiveInvitesForEmailInTx (BAL-690)', () => {
+  const now = new Date('2030-02-01T00:00:00.000Z');
+
+  function cancelFor(
+    partyId: string,
+    email: string,
+    actorUserId: string,
+    partyType: 'company' | 'agency' = 'company'
+  ): Promise<{ id: string }[]> {
+    return cancelLiveInvitesForEmailInTx(
+      db,
+      { partyType, partyId, email, actorUserId, reason: 'member_removed' },
+      now
+    );
+  }
+
+  it('cancels a sent invite, matching a mixed-case address, with a member_removed audit', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('dana');
+    const inviteId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+
+    const cancelled = await cancelFor(companyId, `  ${email.toUpperCase()} `, inviterId);
+
+    expect(cancelled.map((invite) => invite.id)).toEqual([inviteId]);
+    const [row] = await inviteRowsForParty(companyId);
+    expect(row?.deletedAt).toEqual(now);
+    const [audit] = await db
+      .select()
+      .from(auditEvents)
+      .where(
+        and(eq(auditEvents.entityId, inviteId), eq(auditEvents.action, 'party_invite.cancelled'))
+      );
+    expect(audit).toMatchObject({ actorUserId: inviterId, metadata: { reason: 'member_removed' } });
+  });
+
+  it('cancels a staged (send_count 0) invite too', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('staged');
+    const staged = await insertUnsentCompanyInviteInTx(
+      db,
+      {
+        companyId,
+        email,
+        firstName: 'Sam',
+        lastName: 'Staged',
+        jobTitle: null,
+        grantsRole: null,
+        invitedByUserId: inviterId,
+      },
+      now
+    );
+
+    const cancelled = await cancelFor(companyId, email, inviterId);
+
+    expect(cancelled.map((invite) => invite.id)).toEqual([staged.inviteId]);
+    const [row] = await inviteRowsForParty(companyId);
+    expect(row).toMatchObject({ sendCount: 0, deletedAt: now });
+  });
+
+  it("leaves another party's invite and an accepted invite untouched", async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const other = await seedCompany();
+    const email = address('dana');
+    const otherId = await sendOne({
+      partyId: other.companyId,
+      email,
+      invitedByUserId: other.inviterId,
+    });
+    const acceptedEmail = address('accepted');
+    const acceptedId = await sendOne({
+      partyId: companyId,
+      email: acceptedEmail,
+      invitedByUserId: inviterId,
+    });
+    const joiner = await userFactory({ email: acceptedEmail });
+    await partyInvitesRepository.acceptForCompany({
+      inviteId: acceptedId,
+      userId: joiner.id,
+      email: acceptedEmail,
+    });
+
+    await expect(cancelFor(companyId, email, inviterId)).resolves.toEqual([]);
+    await expect(cancelFor(companyId, acceptedEmail, inviterId)).resolves.toEqual([]);
+
+    const [otherRow] = await inviteRowsForParty(other.companyId);
+    expect(otherRow).toMatchObject({ id: otherId, deletedAt: null });
+    const [acceptedRow] = await inviteRowsForParty(companyId);
+    expect(acceptedRow).toMatchObject({ id: acceptedId, deletedAt: null });
   });
 });

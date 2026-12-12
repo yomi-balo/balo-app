@@ -3,6 +3,7 @@
 import 'server-only';
 
 import { z } from 'zod';
+import { mapWithConcurrency } from '@balo/shared/async';
 import { revalidatePath } from 'next/cache';
 import {
   proposalsRepository,
@@ -19,6 +20,7 @@ import {
 import { groupClauseBodies } from '@balo/shared/project-requests';
 import { requireOnboardedUser, type SessionUser } from '@/lib/auth/session';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { sanitizeProjectHtml, sanitizeProposalOverviewHtml } from '@/lib/sanitize/project-html';
 import {
   copyProposalDocumentObject,
@@ -230,7 +232,8 @@ function coherenceFailure(args: {
  */
 async function carryOverDocuments(fromProposalId: string, toProposalId: string): Promise<void> {
   const v1Docs = await proposalDocumentsRepository.listByProposal(fromProposalId);
-  for (const doc of v1Docs) {
+  // Order is load-bearing (see above), so concurrency is 1.
+  await mapWithConcurrency(v1Docs, 1, async (doc) => {
     try {
       const destKey = generateProposalDocumentKey(toProposalId, doc.uploadedByUserId);
       await copyProposalDocumentObject(doc.r2Key, destKey);
@@ -251,7 +254,7 @@ async function carryOverDocuments(fromProposalId: string, toProposalId: string):
         error: error instanceof Error ? error.message : String(error),
       });
     }
-  }
+  });
 }
 
 type GrantedAccess = Extract<Awaited<ReturnType<typeof resolveConversationAccess>>, { ok: true }>;
@@ -287,12 +290,20 @@ async function finishResubmit(args: {
 
   // Notify the CLIENT (fire-and-forget) — AFTER the commit. `recipient` for the expert lens is
   // `{ role:'client', userId: request.createdByUserId }`.
-  if (access.recipient.role === 'client') {
+  const clientRecipientId =
+    access.recipient.role === 'client'
+      ? await resolveRequestClientRecipientId({
+          id: requestId,
+          companyId: access.request.companyId,
+          createdByUserId: access.recipient.userId,
+        })
+      : undefined;
+  if (clientRecipientId !== undefined) {
     publishNotificationEvent('project.proposal_resubmitted', {
       correlationId: `${v2.id}--v${v2.version}`,
       projectRequestId: requestId,
       relationshipId,
-      recipientId: access.recipient.userId,
+      recipientId: clientRecipientId,
       expertName: displayName(user),
       projectTitle: access.request.title,
       version: v2.version,

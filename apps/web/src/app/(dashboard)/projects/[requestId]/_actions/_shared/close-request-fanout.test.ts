@@ -31,6 +31,11 @@ vi.mock('@balo/db', () => ({
   expertsRepository: { findUserIdsByProfileIds: mockFindUserIdsByProfileIds },
 }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
+
 /** Call ORDER across the two halves of the deferred callback — the telling must come first. */
 const callOrder: string[] = [];
 
@@ -67,7 +72,7 @@ import type { CloseRequestResult } from '@balo/db';
 
 function closeResult(overrides: Partial<CloseRequestResult> = {}): CloseRequestResult {
   return {
-    request: { id: 'request-1' } as CloseRequestResult['request'],
+    request: { id: 'request-1', companyId: 'company-1' } as CloseRequestResult['request'],
     previousStatus: 'proposal_submitted',
     closeAuditId: 'audit-1',
     declinedTracks: [],
@@ -90,6 +95,7 @@ const BASE_CONTEXT = {
 beforeEach(() => {
   vi.clearAllMocks();
   callOrder.length = 0;
+  mockResolveClientRecipient.mockResolvedValue('owner-1');
   mockPostCancelledTeardown.mockImplementation(async () => {
     callOrder.push('teardown');
   });
@@ -207,6 +213,52 @@ describe('runCloseRequestFanout', () => {
       recipientUserIds: [],
       recipientId: 'owner-1',
     });
+  });
+
+  it('resolves the Balo-close client arm from the request company and the creator candidate', async () => {
+    mockResolveClientRecipient.mockResolvedValue('company-owner');
+    runCloseRequestFanout(closeResult(), { ...BASE_CONTEXT, closedBy: 'balo', reason: 'unfilled' });
+    await getScheduled()?.();
+
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      id: 'request-1',
+      companyId: 'company-1',
+      createdByUserId: 'owner-1',
+    });
+    expect(mockPublishNow).toHaveBeenCalledWith(
+      'project.request_closed',
+      expect.objectContaining({ closedBy: 'balo', recipientId: 'company-owner' })
+    );
+  });
+
+  it('on a Balo close with declined tracks but no client recipient, publishes without recipientId', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    runCloseRequestFanout(closeResult({ declinedTrackUserIds: ['user-1'] }), {
+      ...BASE_CONTEXT,
+      closedBy: 'balo',
+      reason: 'unfilled',
+    });
+    await getScheduled()?.();
+
+    const [, payload] = mockPublishNow.mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload.recipientUserIds).toEqual(['user-1']);
+    expect('recipientId' in payload).toBe(false);
+  });
+
+  it('on a Balo close with nobody to tell, skips the publish but still tears down', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    runCloseRequestFanout(closeResult(), { ...BASE_CONTEXT, closedBy: 'balo', reason: 'unfilled' });
+    await getScheduled()?.();
+
+    expect(mockPublishNow).not.toHaveBeenCalled();
+    expect(mockPostCancelledTeardown).toHaveBeenCalledWith([]);
+  });
+
+  it('never resolves a client recipient on a client-closed request', async () => {
+    runCloseRequestFanout(closeResult({ declinedTrackUserIds: ['user-1'] }), BASE_CONTEXT);
+    await getScheduled()?.();
+
+    expect(mockResolveClientRecipient).not.toHaveBeenCalled();
   });
 
   it('skips the publish entirely on a client-closed, zero-track close (nobody to tell)', async () => {
