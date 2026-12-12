@@ -37,7 +37,6 @@ describe('leaveDomainParty (escape hatch)', () => {
       partyType: 'company',
       partyId: PARTY_ID,
       userId: 'me-1',
-      soloAgencyName: 'Dana Whitfield',
     });
   });
 

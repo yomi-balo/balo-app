@@ -1,0 +1,4 @@
+ALTER TABLE "agency_members" ADD COLUMN "departed_expert_profile_id" uuid;--> statement-breakpoint
+ALTER TABLE "expert_profiles" ADD COLUMN "agency_departed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "agency_members" ADD CONSTRAINT "agency_members_departed_expert_profile_id_expert_profiles_id_fk" FOREIGN KEY ("departed_expert_profile_id") REFERENCES "public"."expert_profiles"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "agency_members_departed_expert_profile_idx" ON "agency_members" USING btree ("departed_expert_profile_id") WHERE "agency_members"."departed_expert_profile_id" IS NOT NULL;

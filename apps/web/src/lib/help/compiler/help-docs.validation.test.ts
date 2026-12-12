@@ -23,6 +23,7 @@ const EXPECTED_FILES = [
   'editing-milestones-after-acceptance.md',
   'handling-a-change-request.md',
   'joining-a-call.md',
+  'leaving-an-agency.md',
   'logging-time-on-a-time-and-materials-project.md',
   'pausing-new-work.md',
   'project-requests-for-experts.md',

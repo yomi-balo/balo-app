@@ -27,6 +27,7 @@ import {
 
 const LIVE = { status: 'active', deletedAt: null };
 const SUSPENDED = { status: 'suspended', deletedAt: null };
+const INACTIVE = { status: 'inactive', deletedAt: null };
 const DELETED = { status: 'active', deletedAt: new Date('2026-01-01T00:00:00.000Z') };
 
 describe('accountRefusalFor (BAL-568)', () => {
@@ -46,6 +47,11 @@ describe('accountRefusalFor (BAL-568)', () => {
   it('returns account_suspended for a suspended row', async () => {
     mockReadLiveUserRow.mockResolvedValue(SUSPENDED);
     await expect(accountRefusalFor('user-1', EMITTING)).resolves.toBe('account_suspended');
+  });
+
+  it('returns account_inactive for a retired login', async () => {
+    mockReadLiveUserRow.mockResolvedValue(INACTIVE);
+    await expect(accountRefusalFor('user-1', EMITTING)).resolves.toBe('account_inactive');
   });
 
   it('returns account_deleted for a soft-deleted row', async () => {
@@ -138,6 +144,20 @@ describe('accountRefusalFor (BAL-568)', () => {
     expect(mockTrackServerAndFlush).not.toHaveBeenCalled();
   });
 
+  it('⚠ LOG-ONLY also for a retired login: the account_inactive refusal logs and emits nothing', async () => {
+    mockReadLiveUserRow.mockResolvedValue(INACTIVE);
+
+    const refusal = await accountRefusalFor('user-1', LOG_ONLY);
+
+    expect(refusal).toBe('account_inactive');
+    expect(log.info).toHaveBeenCalledWith('Session invalidated: account not live', {
+      userId: 'user-1',
+      path: 'page',
+      reason: 'inactive',
+    });
+    expect(mockTrackServerAndFlush).not.toHaveBeenCalled();
+  });
+
   it('⚠ an explicit `emit: false` is log-only too — the opt-in is the emission, not the log', async () => {
     mockReadLiveUserRow.mockResolvedValue(SUSPENDED);
 
@@ -160,6 +180,7 @@ describe('assertAccountLive (BAL-568)', () => {
 
   it.each([
     ['suspended', SUSPENDED, 'account_suspended'],
+    ['inactive', INACTIVE, 'account_inactive'],
     ['soft-deleted', DELETED, 'account_deleted'],
     ['missing', null, 'account_deleted'],
   ])('throws AccountNotLiveError with code %s for a %s row', async (_label, row, code) => {
@@ -201,6 +222,7 @@ describe('noteAccountRefusal — the one logging/emission point for every path',
     ['page', 'account_deleted', 'deleted'],
     ['api', 'account_suspended', 'suspended'],
     ['action', 'account_suspended', 'suspended'],
+    ['page', 'account_inactive', 'inactive'],
   ] as const)('carries path=%s through to both the log and the event', (path, code, reason) => {
     noteAccountRefusal(code, path, 'user-9');
 

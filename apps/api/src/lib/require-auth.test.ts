@@ -214,6 +214,28 @@ describe('requireAuth', () => {
     });
   });
 
+  it('⚠ refuses an INACTIVE (retired) login: 401 + the account_inactive header, reason inactive', async () => {
+    mockJwtVerify.mockResolvedValue({ payload: { sub: 'workos_user_1' } });
+    mockFindByWorkosId.mockResolvedValue({
+      id: 'balo-user-1',
+      status: 'inactive',
+      deletedAt: null,
+    });
+    const { request, reply, send, header } = makeReplyAndRequest('Bearer good-token');
+
+    await requireAuth(request, reply);
+
+    expect(reply.status).toHaveBeenCalledWith(401);
+    expect(header).toHaveBeenCalledWith(ACCOUNT_REFUSAL_HEADER, 'account_inactive');
+    expect(send).toHaveBeenCalledWith({ error: 'Unauthorized' });
+    expect(request.userId).toBeUndefined();
+    expect(mockTrackServer).toHaveBeenCalledWith('auth_session_invalidated', {
+      distinct_id: 'balo-user-1',
+      path: 'api',
+      reason: 'inactive',
+    });
+  });
+
   /**
    * ⚠⚠ THE API PATH CANNOT EMIT `account_deleted`, AND THAT IS A DELIBERATE DESIGN OUTCOME (fix
    * round 1, F5), not a gap. `findByWorkosId` filters `deleted_at IS NULL`, so a soft-deleted

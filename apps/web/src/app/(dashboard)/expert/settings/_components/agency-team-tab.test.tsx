@@ -11,6 +11,9 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }
 vi.mock('@/lib/actions/team-members/change-member-role', () => ({
   changeMemberRole: (...a: unknown[]) => mocks.changeMemberRole(...a),
 }));
+vi.mock('@/lib/actions/team-members/remove-agency-member', () => ({ removeAgencyMember: vi.fn() }));
+vi.mock('@/lib/actions/team-members/leave-agency', () => ({ leaveAgency: vi.fn() }));
+vi.mock('@/components/layout/use-logout', () => ({ clearSignedInClientState: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
 
@@ -77,6 +80,39 @@ describe('AgencyTeamTab', () => {
     expect(screen.queryByRole('radiogroup', { name: /join mode/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/join requests/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/waiting to join/i)).not.toBeInTheDocument();
+  });
+
+  it('shows the "Needs an expert" band to a manager when work is waiting', () => {
+    render(
+      <AgencyTeamTab
+        team={team({
+          awaitingExpert: [
+            {
+              id: 'w-1',
+              kind: 'project',
+              title: 'Data cloud migration',
+              clientName: 'Northwind',
+              href: '/engagements/w-1',
+              fromName: 'Dana',
+            },
+          ],
+        })}
+      />
+    );
+
+    expect(screen.getByRole('region', { name: 'Needs an expert' })).toBeInTheDocument();
+    expect(screen.getByText('Data cloud migration')).toBeInTheDocument();
+  });
+
+  it('shows no band when nothing is waiting, or the list is absent', () => {
+    const { rerender } = render(<AgencyTeamTab team={team({ awaitingExpert: [] })} />);
+    expect(screen.queryByText('Needs an expert')).not.toBeInTheDocument();
+
+    rerender(<AgencyTeamTab team={team({ awaitingExpert: null })} />);
+    expect(screen.queryByText('Needs an expert')).not.toBeInTheDocument();
+
+    rerender(<AgencyTeamTab team={team()} />);
+    expect(screen.queryByText('Needs an expert')).not.toBeInTheDocument();
   });
 
   it('withholds the Domains card when the payload carries no domains (a non-manager)', () => {

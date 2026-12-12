@@ -68,6 +68,14 @@ export interface ExpertChecklistInputs {
    * `allComplete`.
    */
   readonly userDeletedAt?: Date | null;
+  /**
+   * The expert's `expert_profiles.agency_departed_at`: set when their agency membership ended
+   * on the retire path (ADR-1062). Any non-null value forces `allComplete = false`, so no
+   * checklist completion can make a departed profile searchable again. Optional for the same
+   * reason as `userDeletedAt`: fixtures that predate it read "not departed". A profile with no
+   * agency that never departed leaves this null and is unaffected.
+   */
+  readonly agencyDepartedAt?: Date | null;
 }
 
 export interface ExpertChecklistItems {
@@ -165,9 +173,12 @@ export function deriveExpertChecklist(inputs: ExpertChecklistInputs): ExpertChec
   // into `items`/`failingItems`: those six keys are the SETTINGS-PAGE checklist vocabulary (D11
   // renders them, the notification payload enumerates them) and account deletion is not
   // something the expert fixes from their settings page — it just must never let `allComplete`
-  // read `true`.
+  // read `true`. A departed profile (its agency membership ended on the retire path) is held the
+  // same way and for the same reason: the expert cannot fix it from settings, and a re-attach is
+  // the only thing that clears it.
   const userIsDeleted = Boolean(inputs.userDeletedAt);
-  const allComplete = failingItems.length === 0 && !userIsDeleted;
+  const departed = Boolean(inputs.agencyDepartedAt);
+  const allComplete = failingItems.length === 0 && !userIsDeleted && !departed;
 
   return { items, completedCount, allComplete, failingItems };
 }
@@ -220,7 +231,8 @@ export type ExpertSearchabilitySource =
   | 'calendar_connected'
   | 'calendar_disconnected'
   | 'calendar_sync_pending'
-  | 'dashboard_read';
+  | 'dashboard_read'
+  | 'agency_membership_ended';
 
 /**
  * The D7 analytics property bag, built ONCE here so `apps/api` and `apps/web` cannot construct

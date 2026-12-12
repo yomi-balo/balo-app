@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { withAuth } from '@/lib/auth/with-auth';
 import { resolveApprovedExpert, APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
 import { log, errorMessage } from '@/lib/logging';
-import { internalApiFetch } from '../_lib/internal-api';
+import { internalApiFetch } from '@/lib/api/internal-api';
 
 export interface ClearScheduleResult {
   success: boolean;
@@ -41,12 +41,12 @@ export const clearScheduleAction = withAuth(async (session): Promise<ClearSchedu
     revalidatePath('/expert/settings');
 
     return { success: true };
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.error('Failed to clear expert schedule', {
       userId: session.user.id,
       expertProfileId: session.user.expertProfileId,
-      error: errorMessage(err),
-      stack: err instanceof Error ? err.stack : undefined,
+      error: errorMessage(error),
+      stack: error instanceof Error ? error.stack : undefined,
     });
     return { success: false, error: 'Failed to clear schedule. Please try again.' };
   }

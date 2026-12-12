@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { internalApiFetch } from './internal-api';
+import { internalApiFetch } from '@/lib/api/internal-api';
 
 interface CalendarApiOptions extends Omit<RequestInit, 'headers'> {
   headers?: Record<string, string>;

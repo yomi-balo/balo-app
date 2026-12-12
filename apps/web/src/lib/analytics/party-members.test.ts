@@ -7,10 +7,15 @@ vi.mock('@/lib/analytics/server', () => ({
   PARTY_MEMBERS_SERVER_EVENTS: {
     ROLE_CHANGED: 'party_member_role_changed',
     MEMBER_REMOVED: 'party_member_removed',
+    MEMBER_LEFT: 'party_member_left',
   },
 }));
 
-import { emitMemberRemoved, emitMemberRoleChanged } from './party-members';
+import {
+  emitAgencyMemberDeparted,
+  emitMemberRemoved,
+  emitMemberRoleChanged,
+} from './party-members';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -52,6 +57,39 @@ describe('emitMemberRemoved', () => {
       open_request_count: 2,
       upcoming_consultation_count: 1,
       distinct_id: 'actor-1',
+    });
+  });
+});
+
+describe('emitAgencyMemberDeparted', () => {
+  const base = {
+    role: 'expert',
+    joinMethod: 'invite',
+    liveWorkCount: 3,
+    loginRetired: true,
+    actorUserId: 'actor-1',
+  };
+  const props = {
+    party_type: 'agency',
+    role: 'expert',
+    join_method: 'invite',
+    live_work_count: 3,
+    login_retired: true,
+    distinct_id: 'actor-1',
+  };
+
+  it('fires member-removed for a removal', () => {
+    emitAgencyMemberDeparted({ ...base, kind: 'removed' });
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    expect(mockTrack).toHaveBeenCalledWith('party_member_removed', props);
+  });
+
+  it('fires member-left for a leave, with the leaver as distinct_id', () => {
+    emitAgencyMemberDeparted({ ...base, kind: 'left', actorUserId: 'leaver-1' });
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    expect(mockTrack).toHaveBeenCalledWith('party_member_left', {
+      ...props,
+      distinct_id: 'leaver-1',
     });
   });
 });

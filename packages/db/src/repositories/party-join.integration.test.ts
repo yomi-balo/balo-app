@@ -9,7 +9,13 @@ import {
   partyDomains,
   partyJoinRequests,
 } from '../schema';
-import { agencyFactory, companyFactory, expertDraftFactory, userFactory } from '../test/factories';
+import {
+  agencyFactory,
+  agencyMemberFactory,
+  companyFactory,
+  expertDraftFactory,
+  userFactory,
+} from '../test/factories';
 import { caseEngagementsRepository } from './case-engagements';
 import { expertsRepository } from './experts';
 import { partyJoinRepository } from './party-join';
@@ -136,10 +142,14 @@ describe('partyJoinRepository.leaveDomainParty — atomicity', () => {
   });
 });
 
-/** An expert whose profile links agency X and who holds a live `domain_match` membership in X. */
+/**
+ * Dana Smith, an expert whose profile links agency X and who holds a live `domain_match`
+ * membership in X. X has no live domains, so leaving keeps Dana's login (own-email path).
+ */
 async function seedAgencyLeaver() {
   const agency = await agencyFactory();
-  const profile = await expertDraftFactory();
+  const user = await userFactory({ firstName: 'Dana', lastName: 'Smith' });
+  const profile = await expertDraftFactory({ userId: user.id });
   await expertsRepository.linkAgency(profile.id, agency.id);
   await partyMembershipsRepository.findOrCreateDomainMembership({
     partyType: 'agency',
@@ -151,12 +161,20 @@ async function seedAgencyLeaver() {
 }
 
 function leaveAgency(agencyId: string, userId: string) {
-  return {
-    partyType: 'agency' as const,
-    partyId: agencyId,
-    userId,
-    soloAgencyName: 'Dana Smith',
-  };
+  return { partyType: 'agency' as const, partyId: agencyId, userId };
+}
+
+async function membershipAuditActions(agencyId: string, userId: string): Promise<string[]> {
+  const rows = await db
+    .select({ action: auditEvents.action, metadata: auditEvents.metadata })
+    .from(auditEvents)
+    .where(eq(auditEvents.entityType, 'agency_member'));
+  return rows
+    .filter((row) => {
+      const metadata = row.metadata as { partyId?: unknown; userId?: unknown } | null;
+      return metadata?.partyId === agencyId && metadata.userId === userId;
+    })
+    .map((row) => row.action);
 }
 
 async function agencyCount(): Promise<number> {
@@ -276,23 +294,47 @@ describe('partyJoinRepository.leaveDomainParty — leaving the agency the profil
     expect((await expertsRepository.findProfileById(profile.id))?.agencyId).toBe(elsewhere.id);
   });
 
-  it('throws without soloAgencyName and rolls the whole leave back', async () => {
+  it('audits the leave as party_membership.left by the leaver, never domain_removed', async () => {
     const { agency, profile } = await seedAgencyLeaver();
-    const agenciesBefore = await agencyCount();
 
+    await partyJoinRepository.leaveDomainParty(leaveAgency(agency.id, profile.userId));
+
+    const actions = await membershipAuditActions(agency.id, profile.userId);
+    expect(actions).toContain('party_membership.left');
+    expect(actions).not.toContain('party_membership.domain_removed');
+    const [left] = await db
+      .select({ actorUserId: auditEvents.actorUserId })
+      .from(auditEvents)
+      .where(eq(auditEvents.action, 'party_membership.left'));
+    expect(left?.actorUserId).toBe(profile.userId);
+  });
+
+  it('ends a membership that did not come from a domain match', async () => {
+    const agency = await agencyFactory();
+    const user = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: user.id, joinMethod: 'invite' });
+
+    const result = await partyJoinRepository.leaveDomainParty(leaveAgency(agency.id, user.id));
+
+    expect(result).toEqual({ path: 'auto', changed: true, soloAgencyId: null });
     await expect(
-      partyJoinRepository.leaveDomainParty({
-        partyType: 'agency',
-        partyId: agency.id,
-        userId: profile.userId,
-      })
-    ).rejects.toThrow(/soloAgencyName/);
+      partyMembershipsRepository.getMemberRole('agency', agency.id, user.id)
+    ).resolves.toBeUndefined();
+  });
 
-    expect(await agencyCount()).toBe(agenciesBefore);
-    expect((await expertsRepository.findProfileById(profile.id))?.agencyId).toBe(agency.id);
-    expect(await partyJoinOptoutsRepository.exists('agency', agency.id, profile.userId)).toBe(
-      false
-    );
+  it('lets no owner leave, but still records the opt-out', async () => {
+    const agency = await agencyFactory();
+    const owner = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: owner.id, role: 'owner' });
+
+    const result = await partyJoinRepository.leaveDomainParty(leaveAgency(agency.id, owner.id));
+
+    expect(result).toEqual({ path: 'auto', changed: false, soloAgencyId: null });
+    await expect(
+      partyMembershipsRepository.getMemberRole('agency', agency.id, owner.id)
+    ).resolves.toBe('owner');
+    expect(await membershipAuditActions(agency.id, owner.id)).toEqual([]);
+    expect(await partyJoinOptoutsRepository.exists('agency', agency.id, owner.id)).toBe(true);
   });
 
   it('rolls back the removal, opt-out, new agency and repoint when the surrounding tx throws', async () => {

@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuthModal } from '@/hooks/use-auth-modal';
-import { resolveErrorMessage } from '@/lib/auth/auth-error-copy';
+import { resolveAuthNotice, resolveErrorMessage } from '@/lib/auth/auth-error-copy';
 import { isValidReturnTo } from '@/lib/auth/route-config';
 
 function LoginContent(): React.JSX.Element {
@@ -13,12 +13,15 @@ function LoginContent(): React.JSX.Element {
   const hasOpenedRef = useRef(false);
 
   useEffect(() => {
-    const errorMessage = resolveErrorMessage(searchParams.get('error'));
+    const errorCode = searchParams.get('error');
+    const errorMessage = resolveErrorMessage(errorCode);
+    const notice = resolveAuthNotice(errorCode);
     // Middleware sends a signed-out visitor here with the page they asked for. Only a path the
     // shared open-redirect guard accepts is carried through.
     const rawReturnTo = searchParams.get('returnTo');
     open({
       initialError: errorMessage ?? undefined,
+      initialNotice: notice,
       returnTo: rawReturnTo !== null && isValidReturnTo(rawReturnTo) ? rawReturnTo : undefined,
     });
   }, [open, searchParams]);

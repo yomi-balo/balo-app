@@ -11,11 +11,10 @@ interface InternalApiOptions extends Omit<RequestInit, 'headers'> {
 }
 
 /**
- * Calls an internal Fastify route with the server-to-server auth header.
- * Used by server actions that proxy internal-key-only endpoints (schedule, etc.).
+ * Calls an internal Fastify route with the server-to-server auth header. Used by server code that
+ * proxies internal-key-only endpoints (schedule, calendar disconnect, and so on).
  *
- * Kept separate from `calendar-api.ts` (which pins the `calendar-api` service tag);
- * this passes the service tag through so each caller labels its own logs.
+ * The caller passes its own service tag, so each caller labels its own logs.
  */
 export async function internalApiFetch<T>(
   path: string,

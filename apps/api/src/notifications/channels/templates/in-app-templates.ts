@@ -10,6 +10,10 @@ import { passedStageClause } from './project-track-passed-stage.js';
 import { partyDomainAddedBody } from './party-domain-ownership.js';
 import { baseRoleWithArticle } from './party-member-role.js';
 import { teamSettingsPath } from './team-settings-path.js';
+import {
+  departureHandoverLine,
+  liveWorkNeedsExpertSentence,
+} from './party-agency-departure-copy.js';
 import { consultationClause } from './review-email-shared.js';
 import {
   buildTopUpFigure,
@@ -1003,11 +1007,32 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     body: `${roleChangeActorName(data)} @ ${roleChangePartyName(data)} removed you. Your Balo account stays open.`,
   }),
 
-  'party-member-removed-admins': (data) => ({
-    title: `${removedMemberName(data)} was removed from ${roleChangePartyName(data)}`,
-    body: `Removed by ${roleChangeActorName(data)}.`,
-    actionUrl: teamSettingsPath(data.partyType),
-  }),
+  // An agency payload carries `liveWorkCount`; a company payload doesn't, and reads as before.
+  'party-member-removed-admins': (data) => {
+    const removedBy = `Removed by ${roleChangeActorName(data)}.`;
+    const count = data.liveWorkCount;
+    return {
+      title: `${removedMemberName(data)} was removed from ${roleChangePartyName(data)}`,
+      body:
+        typeof count === 'number' && count > 0
+          ? `${removedBy} ${liveWorkNeedsExpertSentence(count)}`
+          : removedBy,
+      actionUrl: teamSettingsPath(data.partyType),
+    };
+  },
+
+  // BAL-685 — an agency member left.
+  'party-member-left': (data) => {
+    const leaver =
+      typeof data.leaverName === 'string' && data.leaverName.length > 0
+        ? data.leaverName
+        : 'A teammate';
+    return {
+      title: `${leaver} left ${roleChangePartyName(data)}`,
+      body: departureHandoverLine(typeof data.liveWorkCount === 'number' ? data.liveWorkCount : 0),
+      actionUrl: teamSettingsPath('agency'),
+    };
+  },
 
   // BAL-689 — own-domain invites. The invitee copy names the inviter with "@ party" on first
   // mention (retrospective attribution); the admin FYI names the joiner (`data.user`).

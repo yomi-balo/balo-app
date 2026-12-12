@@ -741,6 +741,21 @@ const partyMemberRemovedPayload = z.strictObject({
   actorUserId: z.uuid(),
   removedName: z.string().min(1).max(200),
   actorName: z.string().min(1).max(200),
+  liveWorkCount: z.number().int().nonnegative().optional(),
+  loginRetired: z.boolean().optional(),
+  hadExpertProfile: z.boolean().optional(),
+});
+
+// BAL-685 agency member left. `correlationId` = the `party_membership.left` audit_events row id;
+// `userId` is the leaver; names are publisher snapshots.
+const partyMemberLeftPayload = z.strictObject({
+  correlationId: z.uuid(),
+  partyType: z.literal('agency'),
+  partyId: z.uuid(),
+  partyName: z.string().min(1).max(200),
+  userId: z.uuid(),
+  leaverName: z.string().min(1).max(200),
+  liveWorkCount: z.number().int().nonnegative(),
 });
 
 // BAL-689 own-domain invite sent or resent. `correlationId` = the audit_events row id of that
@@ -1340,6 +1355,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('party.member_removed'),
     payload: partyMemberRemovedPayload,
+  }),
+  z.object({
+    event: z.literal('party.member_left'),
+    payload: partyMemberLeftPayload,
   }),
   z.object({
     event: z.literal('party.member_invited'),

@@ -87,6 +87,7 @@ import {
 import { PartyDomainAddedEmail, PartyDomainRemovedEmail } from './party-domain-ownership.js';
 import { PartyMemberMadeAdminEmail } from './party-member-role.js';
 import { PartyMemberRemovedEmail } from './party-member-removed.js';
+import { PartyAgencyMemberRemovedEmail, PartyMemberLeftEmail } from './party-agency-departure.js';
 import { teamSettingsPath } from './team-settings-path.js';
 import { PartyMemberInvitedEmail } from './party-member-invited.js';
 import { AgencyProvisionedEmail } from './agency-provisioned.js';
@@ -1752,6 +1753,46 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `You've been removed from ${partyName} on Balo`,
+    };
+  },
+
+  // BAL-685 — an agency removal's email to the removed person. The two flags come from the
+  // publisher's payload and pick the second paragraph.
+  'party-agency-member-removed': (data) => {
+    const partyName =
+      sanitizeSubjectTitle(typeof data.partyName === 'string' ? data.partyName : '') ||
+      'your agency';
+    return {
+      component: React.createElement(PartyAgencyMemberRemovedEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        actorName: typeof data.actorName === 'string' ? data.actorName : 'A teammate',
+        partyName,
+        loginRetired: data.loginRetired === true,
+        hadExpertProfile: data.hadExpertProfile === true,
+        baseUrl: BASE_URL,
+      }),
+      subject: `You've been removed from ${partyName} on Balo`,
+    };
+  },
+
+  // BAL-685 — an agency member left; the agency's admins are told what needs handing over.
+  'party-member-left': (data) => {
+    const partyName =
+      sanitizeSubjectTitle(typeof data.partyName === 'string' ? data.partyName : '') ||
+      'your agency';
+    const leaverName =
+      sanitizeSubjectTitle(typeof data.leaverName === 'string' ? data.leaverName : '') ||
+      'A teammate';
+    return {
+      component: React.createElement(PartyMemberLeftEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        leaverName,
+        partyName,
+        liveWorkCount: typeof data.liveWorkCount === 'number' ? data.liveWorkCount : 0,
+        teamUrl: `${BASE_URL}${teamSettingsPath('agency')}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: `${leaverName} left ${partyName}`,
     };
   },
 

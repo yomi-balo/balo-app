@@ -8,15 +8,18 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { useAuthModal } from '@/hooks/use-auth-modal';
 import { UnifiedAuthForm, type AuthStep } from './unified-auth-form';
 import { track, AUTH_EVENTS } from '@/lib/analytics';
+import type { AuthNotice } from '@/lib/auth/auth-error-copy';
 
 interface AuthModalProps {
   defaultStep?: AuthStep;
   initialError?: string | null;
+  initialNotice?: AuthNotice | null;
 }
 
 export function AuthModal({
   defaultStep = 'email',
   initialError = null,
+  initialNotice = null,
 }: Readonly<AuthModalProps>): React.JSX.Element {
   const { isOpen, close, handleAuthSuccess, returnTo } = useAuthModal();
   const isMobile = useIsMobile(768);
@@ -34,6 +37,7 @@ export function AuthModal({
     <UnifiedAuthForm
       defaultStep={defaultStep}
       initialError={initialError}
+      initialNotice={initialNotice}
       returnTo={returnTo ?? undefined}
       onSuccess={handleAuthSuccess}
     />

@@ -559,6 +559,15 @@ export type {
   EndCompanyMembershipInput,
   EndCompanyMembershipResult,
 } from './party-memberships';
+export { agencyDeparturesRepository } from './agency-departures';
+export type {
+  AgencyDepartureReason,
+  AgencyJoinMethod,
+  EndAgencyMembershipInput,
+  EndAgencyMembershipResult,
+} from './agency-departures';
+export { agencyWorkRepository } from './agency-work';
+export type { AgencyWorkKind, AgencyWorkRow } from './agency-work';
 export {
   clientPartyRecipientsRepository,
   type ClientPartyRecipients,

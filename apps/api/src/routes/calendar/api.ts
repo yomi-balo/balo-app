@@ -6,6 +6,7 @@ import {
   type CalendarSubCalendar,
 } from '@balo/db';
 import { requireInternalAuth } from '../../lib/internal-auth.js';
+import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
 import { disconnectProvider } from '../../services/calendar/apiroc-connection.js';
 import { pickBookingWriteTarget } from '../../services/calendar/booking-write-target.js';
 import { enqueueAvailabilityCacheRebuild } from '../../jobs/availability-cache.js';
@@ -95,11 +96,11 @@ async function findConnectionOwningCalendar(
   calendarId: string
 ): Promise<{ connection: DbCalendarConnection; subCalendar: CalendarSubCalendar } | undefined> {
   const connections = await calendarRepository.listConnectionsByExpertProfileId(expertProfileId);
-  for (const connection of connections) {
-    const subCalendar = await calendarRepository.findSubCalendarByCalendarId(
-      connection.id,
-      calendarId
-    );
+  const matches = await mapWithConcurrency(connections, 1, async (connection) => ({
+    connection,
+    subCalendar: await calendarRepository.findSubCalendarByCalendarId(connection.id, calendarId),
+  }));
+  for (const { connection, subCalendar } of matches) {
     if (subCalendar) return { connection, subCalendar };
   }
   return undefined;
@@ -223,13 +224,11 @@ export async function calendarApiRoutes(fastify: FastifyInstance): Promise<void>
    * connection, then `softDeleteConnection` as a defensive catch-all for any live connection
    * the per-provider loop did not name.
    *
-   * ⚠ THE `provider`-ABSENT ARM HAS NO SHIPPED CALLER AS OF BAL-397. It used to back a
-   * "Disconnect all calendars" affordance; that copy is gone — `calendar-disconnect-confirm.tsx`
-   * is per-provider now — and the web action (`_actions/disconnect-calendar.ts`) Zod-validates
-   * `provider` as REQUIRED precisely so an omitted field cannot silently escalate one
-   * provider's disconnect into an account-wide one. `.optional()` stays here as the documented
-   * whole-account contract for a future caller; do not treat it as reachable from the settings
-   * UI.
+   * The `provider`-absent arm backs the agency departure (BAL-685): when a member's login is
+   * retired, the web `disconnectAllCalendars` helper (`lib/api/calendar-disconnect.ts`) posts
+   * here with only the `expertProfileId`. The settings UI is still per-provider: its web action
+   * (`_actions/disconnect-calendar.ts`) Zod-validates `provider` as REQUIRED, so an omitted
+   * field there cannot silently escalate one provider's disconnect into an account-wide one.
    */
   fastify.post(
     '/api/calendar/disconnect',
@@ -252,9 +251,9 @@ export async function calendarApiRoutes(fastify: FastifyInstance): Promise<void>
         } else {
           const connections =
             await calendarRepository.listConnectionsByExpertProfileId(expertProfileId);
-          for (const connection of connections) {
-            await disconnectProvider(expertProfileId, connection.provider);
-          }
+          await mapWithConcurrency(connections, 1, (connection) =>
+            disconnectProvider(expertProfileId, connection.provider)
+          );
           await calendarRepository.softDeleteConnection(expertProfileId);
         }
 

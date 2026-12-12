@@ -1,7 +1,7 @@
 import { userRowIsLive } from './staff-access';
 
 /**
- * BAL-568 (ruling 2026-09-18) — **THE ONE PLACE THE TWO ACCOUNT-REFUSAL CODES ARE CHOSEN**, on
+ * BAL-568 (ruling 2026-09-18) — **THE ONE PLACE THE ACCOUNT-REFUSAL CODES ARE CHOSEN**, on
  * all three enforcement paths (page render, `apps/api` Bearer call, `apps/web` Server Action).
  *
  * ⚠⚠ IT IS BUILT **ON** {@link userRowIsLive}, NOT A SECOND DEFINITION OF "LIVE". The predicate
@@ -12,8 +12,9 @@ import { userRowIsLive } from './staff-access';
  * the conditions.
  *
  * ⚠ "DELETED" IS NOT A STATUS. The enum is `['active','inactive','suspended']`; deletion lives on
- * `deleted_at`. `inactive` refuses identically to `suspended` — the ticket names only the latter,
- * but the predicate does not distinguish them and neither may this.
+ * `deleted_at`. `inactive` refuses exactly as `suspended` does (the predicate does not distinguish
+ * them) but reads its own code, because it means something different to the person: an agency
+ * departure retired the login (ADR-1062), so the sign-in page shows a notice, not an error.
  */
 
 /**
@@ -34,11 +35,20 @@ import { userRowIsLive } from './staff-access';
  */
 export const ACCOUNT_REFUSAL_HEADER = 'x-balo-session-invalid';
 
-/** The two codes `apps/web/src/app/(auth)/login/page.tsx` already renders. Never a third. */
-export type AccountRefusalCode = 'account_suspended' | 'account_deleted';
+/**
+ * The codes `apps/web/src/app/(auth)/login/page.tsx` renders. `account_inactive` is the third:
+ * the login was retired by an agency departure, and the page shows a notice rather than an error.
+ */
+export type AccountRefusalCode = 'account_suspended' | 'account_deleted' | 'account_inactive';
 
-/** The Pino/PostHog vocabulary `app/api/auth/session-sync/route.ts` already writes. */
-export type AccountRefusalReason = 'suspended' | 'deleted';
+/** The Pino/PostHog vocabulary `app/api/auth/session-sync/route.ts` writes. */
+export type AccountRefusalReason = 'suspended' | 'deleted' | 'inactive';
+
+const REFUSAL_REASON: Record<AccountRefusalCode, AccountRefusalReason> = {
+  account_suspended: 'suspended',
+  account_deleted: 'deleted',
+  account_inactive: 'inactive',
+};
 
 /** The two columns liveness is decided from — the exact shape {@link userRowIsLive} reads. */
 export interface AccountLivenessRow {
@@ -67,21 +77,22 @@ export function classifyAccountRefusal(
 ): AccountRefusalCode | null {
   if (row === null || row === undefined) return 'account_deleted';
   if (userRowIsLive(row)) return null;
-  // ⚠ THE POSITIVE BRANCH LEADS (SonarCloud S7735 / `unicorn/no-negated-condition`), but the
-  // PRECEDENCE is unchanged and is what matters: a soft-deleted row reads `account_deleted`
-  // whatever its `status` says.
-  return row.deletedAt === null ? 'account_suspended' : 'account_deleted';
+  // ⚠ PRECEDENCE IS PINNED: a soft-deleted row reads `account_deleted` whatever its `status`
+  // says; then `inactive` (a retired login); any other non-live status reads `account_suspended`.
+  if (row.deletedAt !== null) return 'account_deleted';
+  if (row.status === 'inactive') return 'account_inactive';
+  return 'account_suspended';
 }
 
 /** The log/analytics word for a refusal code. */
 export function reasonOfRefusal(code: AccountRefusalCode): AccountRefusalReason {
-  return code === 'account_deleted' ? 'deleted' : 'suspended';
+  return REFUSAL_REASON[code];
 }
 
 /**
- * Whether an arbitrary value — a response header, say — is one of the two codes. Fails closed on
+ * Whether an arbitrary value — a response header, say — is one of the codes. Fails closed on
  * anything else, including a case variant: the wire value is lower-case by construction.
  */
 export function isAccountRefusalCode(value: unknown): value is AccountRefusalCode {
-  return value === 'account_suspended' || value === 'account_deleted';
+  return typeof value === 'string' && Object.hasOwn(REFUSAL_REASON, value);
 }

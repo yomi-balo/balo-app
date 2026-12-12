@@ -2119,6 +2119,32 @@ export interface PartyMemberRemovedPayload {
   actorUserId: string;
   removedName: string;
   actorName: string;
+  /** Agency removals only: work items that moved to "Needs an expert". */
+  liveWorkCount?: number;
+  /** Agency removals only: the removed person's login on the agency's email was retired. */
+  loginRetired?: boolean;
+  /** Agency removals only: false for a member who doesn't consult (no expert profile). */
+  hadExpertProfile?: boolean;
+}
+
+/**
+ * BAL-685 — an agency member left the agency themselves (the membership ended; the account
+ * may stay). Recipients: the agency's owners and admins (`party_admins`); the leaver is already
+ * absent from that list because the publish happens after the commit.
+ *
+ * `correlationId` is the `party_membership.left` `audit_events` row id (a uuid, COLON-FREE).
+ * Names are snapshotted so the copy is stable if anyone is renamed.
+ */
+export interface PartyMemberLeftPayload {
+  correlationId: string;
+  partyType: 'agency';
+  partyId: string;
+  partyName: string;
+  /** The leaver. */
+  userId: string;
+  leaverName: string;
+  /** Work items that moved to "Needs an expert". */
+  liveWorkCount: number;
 }
 
 /**

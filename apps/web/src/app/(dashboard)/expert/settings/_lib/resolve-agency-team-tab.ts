@@ -1,12 +1,13 @@
 import 'server-only';
 
 import { agenciesRepository, partyDomainsRepository, type PartyDomainForSettings } from '@balo/db';
-import { isSoloAgency } from '@balo/shared/parties';
+import { departureRetiresLogin, isSoloAgency } from '@balo/shared/parties';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { log } from '@/lib/logging';
+import { loadAgencyWork, type AgencyWorkData } from '@/lib/team-members/agency-work';
 import { loadTeamInvites } from '@/lib/team-members/load-team-invites';
 import { loadTeamMembers, resolveTeamViewer } from '@/lib/team-members/load-team-members';
-import type { TeamInvitesDto, TeamViewer } from '@/lib/team-members/types';
+import type { TeamInvitesDto, TeamMemberView, TeamViewer } from '@/lib/team-members/types';
 import type { AgencyTeamTabData } from '../_components/settings-tabs';
 import { getAgencyExpertStanding } from '@/lib/agency/expert-standing';
 
@@ -36,6 +37,21 @@ function settledOr<T>(
   if (result.status === 'fulfilled') return result.value;
   log.error(message, { ...ctx, ...describeFailure(result.reason) });
   return fallback;
+}
+
+/**
+ * The members whose login retires if they depart. Null when the members or the domain read
+ * failed: unknown is not the same as "nobody", so the confirm words the departure neutrally.
+ */
+function loginRetiringUserIds(
+  members: readonly TeamMemberView[] | null,
+  liveDomains: ReadonlyArray<{ domain: string }> | null
+): string[] | null {
+  if (members === null || liveDomains === null) return null;
+  const domains = liveDomains.map((row) => row.domain);
+  return members
+    .filter((member) => departureRetiresLogin(member.email, domains))
+    .map((member) => member.userId);
 }
 
 /** The viewer's capabilities; a failed read degrades to "can do nothing" (read-only). */
@@ -85,14 +101,23 @@ export async function resolveAgencyTeamTab(
   const viewer = await resolveViewer(user, agencyId);
   const manages = viewer.capabilities.includes(CAPABILITIES.MANAGE_MEMBERS);
 
-  const [summaryResult, standingResult, membersResult, domainsResult, invitesResult] =
-    await Promise.allSettled([
-      agenciesRepository.getSummaryById(agencyId),
-      getAgencyExpertStanding(agencyId),
-      loadTeamMembers('agency', agencyId),
-      manages ? partyDomainsRepository.listForPartySettings('agency', agencyId) : undefined,
-      manages ? loadTeamInvites('agency', agencyId, true) : null,
-    ]);
+  const [
+    summaryResult,
+    standingResult,
+    membersResult,
+    domainsResult,
+    invitesResult,
+    workResult,
+    liveDomainsResult,
+  ] = await Promise.allSettled([
+    agenciesRepository.getSummaryById(agencyId),
+    getAgencyExpertStanding(agencyId),
+    loadTeamMembers('agency', agencyId),
+    manages ? partyDomainsRepository.listForPartySettings('agency', agencyId) : undefined,
+    manages ? loadTeamInvites('agency', agencyId, true) : null,
+    loadAgencyWork(agencyId, { userId: user.id, manages }),
+    partyDomainsRepository.listByParty('agency', agencyId),
+  ]);
 
   const summary = settledOr(
     summaryResult,
@@ -123,8 +148,24 @@ export async function resolveAgencyTeamTab(
     ctx
   );
 
+  const work = settledOr<AgencyWorkData>(
+    workResult,
+    { activeCounts: null, liveWork: null, awaitingExpert: manages ? null : undefined },
+    'Failed to load agency work for the Team tab',
+    ctx
+  );
+  const liveDomains = settledOr<Array<{ domain: string }> | null>(
+    liveDomainsResult,
+    null,
+    'Failed to load agency domains for the departure confirm',
+    ctx
+  );
+
+  // A manager left alone with handover work still needs the tab, so the band is evidence too.
   const hasEvidence =
-    (members?.length ?? 0) >= MIN_MEMBERS_FOR_TEAM_TAB || (domains?.length ?? 0) >= 1;
+    (members?.length ?? 0) >= MIN_MEMBERS_FOR_TEAM_TAB ||
+    (domains?.length ?? 0) >= 1 ||
+    (work.awaitingExpert?.length ?? 0) > 0;
   if (!hasEvidence) {
     if (members === null || domains === null) {
       log.warn('Hiding the Team tab: the reads that decide its visibility failed', ctx);
@@ -151,6 +192,10 @@ export async function resolveAgencyTeamTab(
       viewer,
       invites,
       domains,
+      activeCounts: work.activeCounts,
+      liveWork: work.liveWork,
+      loginRetiringUserIds: loginRetiringUserIds(members, liveDomains),
+      awaitingExpert: work.awaitingExpert,
     },
   };
 }

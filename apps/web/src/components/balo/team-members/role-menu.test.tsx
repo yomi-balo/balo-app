@@ -155,4 +155,81 @@ describe('RoleMenu', () => {
     setup({ policy: { mode: 'read' }, onRemove: vi.fn() });
     expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
   });
+
+  it('shows Leave only when onLeave is given', async () => {
+    const user = userEvent.setup();
+    setup({ party: 'agency', role: 'expert' });
+    await user.click(screen.getByRole('button'));
+    expect(screen.queryByRole('menuitem', { name: /Leave/ })).not.toBeInTheDocument();
+  });
+
+  it('gives a read-only viewer a menu with only Leave on their own row', async () => {
+    const user = userEvent.setup();
+    const onLeave = vi.fn();
+    setup({
+      party: 'agency',
+      partyName: 'CloudPeak',
+      role: 'expert',
+      policy: { mode: 'read' },
+      onLeave,
+    });
+    await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
+    expect(screen.queryByRole('menuitemradio')).not.toBeInTheDocument();
+    const items = screen.getAllByRole('menuitem');
+    expect(items).toHaveLength(1);
+    await user.click(screen.getByRole('menuitem', { name: 'Leave CloudPeak' }));
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the reason and adds Leave under it on a locked own row', async () => {
+    const user = userEvent.setup();
+    const onLeave = vi.fn();
+    setup({
+      party: 'agency',
+      partyName: 'CloudPeak',
+      role: 'admin',
+      policy: { mode: 'locked', reason: 'Your own access is changed by the owner.' },
+      onLeave,
+    });
+    await user.click(screen.getByRole('button'));
+    expect(screen.getByText('Your own access is changed by the owner.')).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Leave CloudPeak' }));
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers neither Leave nor Remove on the owner row', async () => {
+    const user = userEvent.setup();
+    setup({
+      party: 'agency',
+      role: 'owner',
+      policy: { mode: 'locked', reason: 'Every team keeps one owner.' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Owner. Access for Sam Okafor' }));
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+  });
+
+  it('does not call onLeave while busy', async () => {
+    const user = userEvent.setup();
+    const onLeave = vi.fn();
+    setup({ party: 'agency', policy: { mode: 'read' }, onLeave, busy: true });
+    await user.click(screen.getByRole('button'));
+    await user.click(screen.getByRole('menuitem', { name: /Leave/ }));
+    expect(onLeave).not.toHaveBeenCalled();
+  });
+
+  it('shows "Remove from {agency}" below the radio items in agency edit mode', async () => {
+    const user = userEvent.setup();
+    setup({
+      party: 'agency',
+      partyName: 'CloudPeak',
+      role: 'expert',
+      policy: { mode: 'edit', choices: ['admin', 'expert'], removable: true },
+      onRemove: vi.fn(),
+    });
+    await user.click(screen.getByRole('button'));
+    const radios = screen.getAllByRole('menuitemradio');
+    const remove = screen.getByRole('menuitem', { name: 'Remove from CloudPeak' });
+    expect(radios).toHaveLength(2);
+    expect(radios[1]?.compareDocumentPosition(remove)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
 });

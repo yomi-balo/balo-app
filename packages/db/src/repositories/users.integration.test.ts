@@ -1484,12 +1484,12 @@ describe('BAL-568 — liveness is read live, not cached', () => {
     );
   });
 
-  it("'inactive' — the enum's third member — refuses identically to 'suspended'", async () => {
+  it("'inactive' — a retired login — refuses as account_inactive", async () => {
     const user = await userFactory();
     await db.update(users).set({ status: 'inactive' }).where(eq(users.id, user.id));
 
     expect(classifyAccountRefusal(await usersRepository.findForSessionSync(user.id))).toBe(
-      'account_suspended'
+      'account_inactive'
     );
   });
 

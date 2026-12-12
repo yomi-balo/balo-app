@@ -6,8 +6,8 @@ category:
   expert: getting-started
 order: 6
 published: false
-updated: 2026-12-12
-related: []
+updated: 2026-12-13
+related: [leaving-an-agency]
 ---
 
 If you work with an agency on Balo, you can see who else is on its team. Owners and admins manage
@@ -90,3 +90,22 @@ is on your agency, nothing changes for you while Balo reviews your application.
 Anyone with an email on your agency's domain can join it, in either of two ways: by applying as an
 expert, or by saying they won't consult when they sign up. Both work the same way, and neither
 needs approval to join the team.
+
+## When someone leaves
+
+Owners and admins can remove a member, and any member except the owner can leave. Either way it
+takes effect straight away. To remove someone, open the role menu on their row and choose
+**Remove from {agency name}**. Members leave from their own row with **Leave**. An admin can remove
+an expert, but only the owner can remove an admin. The owner can't be removed and can't leave; to
+hand ownership over, contact Balo support.
+
+If the person signed in with an email on one of your agency's domains, that login stops working.
+They can't sign in with it again, and their calendars are disconnected. Either way, their expert
+profile is no longer linked to your agency. Their Balo approval, expertise, ratings and reviews
+stay with them. If they signed in with an email of their own, they keep that login and carry on as
+an independent expert.
+
+Any work they were delivering stays with your agency. It appears under **Needs an expert** on the
+Team tab, with the engagements and open proposals that need someone new. Owners and admins can
+host and manage that work, but can't log time on it. Until reassigning is available in the app,
+contact Balo support to hand it over to another expert.
