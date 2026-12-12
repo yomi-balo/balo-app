@@ -238,6 +238,7 @@ describe('runAgencyDepartureEffects', () => {
       liveWorkCount: 2,
       loginRetired: true,
       hadExpertProfile: true,
+      continuesSolo: false,
     });
     expect(mocks.disconnect).toHaveBeenCalledWith('profile-1');
     expect(mocks.emit).toHaveBeenCalledWith({
@@ -283,7 +284,7 @@ describe('runAgencyDepartureEffects', () => {
     expect(mocks.disconnect).not.toHaveBeenCalled();
     expect(mocks.publish).toHaveBeenCalledWith(
       'party.member_removed',
-      expect.objectContaining({ loginRetired: false, hadExpertProfile: true })
+      expect.objectContaining({ loginRetired: false, hadExpertProfile: true, continuesSolo: true })
     );
   });
 
@@ -301,7 +302,7 @@ describe('runAgencyDepartureEffects', () => {
 
     expect(mocks.publish).toHaveBeenCalledWith(
       'party.member_removed',
-      expect.objectContaining({ hadExpertProfile: false })
+      expect.objectContaining({ hadExpertProfile: false, continuesSolo: false })
     );
   });
 

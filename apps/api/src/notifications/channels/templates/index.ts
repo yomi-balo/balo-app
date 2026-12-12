@@ -1769,6 +1769,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         partyName,
         loginRetired: data.loginRetired === true,
         hadExpertProfile: data.hadExpertProfile === true,
+        continuesSolo: data.continuesSolo === true,
         baseUrl: BASE_URL,
       }),
       subject: `You've been removed from ${partyName} on Balo`,

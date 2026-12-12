@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { motion, useReducedMotion } from 'motion/react';
-import { Briefcase, FileText, MessageSquare } from 'lucide-react';
+import { Briefcase, MessageSquare } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { AgencyWorkKind, AwaitingWorkItemView } from '@/lib/team-members/types';
@@ -10,7 +10,6 @@ import type { AgencyWorkKind, AwaitingWorkItemView } from '@/lib/team-members/ty
 const KIND: Readonly<Record<AgencyWorkKind, { label: string; Icon: LucideIcon }>> = {
   case: { label: 'Case', Icon: MessageSquare },
   project: { label: 'Project', Icon: Briefcase },
-  proposal: { label: 'Proposal', Icon: FileText },
 };
 
 function WorkRow({ item }: Readonly<{ item: AwaitingWorkItemView }>): React.JSX.Element {

@@ -14,21 +14,27 @@ export interface PartyAgencyMemberRemovedEmailProps {
   readonly partyName: string;
   readonly loginRetired: boolean;
   readonly hadExpertProfile: boolean;
+  /** The profile linked to this agency moved to the person's own agency-of-one. */
+  readonly continuesSolo: boolean;
   readonly baseUrl: string;
 }
 
-function removedFollowUp(
-  partyName: string,
-  loginRetired: boolean,
-  hadExpertProfile: boolean
-): string {
+function removedFollowUp({
+  partyName,
+  loginRetired,
+  hadExpertProfile,
+  continuesSolo,
+}: Pick<
+  PartyAgencyMemberRemovedEmailProps,
+  'partyName' | 'loginRetired' | 'hadExpertProfile' | 'continuesSolo'
+>): string {
   if (loginRetired && hadExpertProfile) {
     return `The login on this email has stopped working because it belongs to ${partyName}. Your Balo approval, expertise and ratings are still yours: create an account with a personal email, then ask Balo support to move them across.`;
   }
   if (loginRetired) {
     return `The login on this email has stopped working because it belongs to ${partyName}. To keep using Balo, create an account with a personal email.`;
   }
-  if (hadExpertProfile) {
+  if (continuesSolo) {
     return 'You can keep signing in as usual and carry on as an independent expert, with your approval, expertise and ratings. Add your payout details in Expert Settings to appear in search again.';
   }
   return 'Your Balo account stays open and you can sign in as usual.';
@@ -40,6 +46,7 @@ export function PartyAgencyMemberRemovedEmail({
   partyName,
   loginRetired,
   hadExpertProfile,
+  continuesSolo,
   baseUrl,
 }: Readonly<PartyAgencyMemberRemovedEmailProps>): ReactElement {
   return (
@@ -53,7 +60,9 @@ export function PartyAgencyMemberRemovedEmail({
       <Paragraph>
         {`${actorName} @ ${partyName} removed you from the team. You no longer have access to ${partyName}'s clients, cases and projects.`}
       </Paragraph>
-      <Paragraph>{removedFollowUp(partyName, loginRetired, hadExpertProfile)}</Paragraph>
+      <Paragraph>
+        {removedFollowUp({ partyName, loginRetired, hadExpertProfile, continuesSolo })}
+      </Paragraph>
     </EmailShell>
   );
 }

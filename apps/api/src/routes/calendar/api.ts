@@ -89,21 +89,30 @@ function mapConnectionSummary(
  * were not given an explicit `provider` field. An expert may hold more than one live
  * connection (ADR-1021 amendment 18 Aug 2026 §1), so "the" connection is no longer
  * well-defined by `expertProfileId` alone; this resolves it FROM the calendar id instead,
- * checking each live connection in turn.
+ * checking each live connection in turn and stopping at the first match.
  */
 async function findConnectionOwningCalendar(
   expertProfileId: string,
   calendarId: string
 ): Promise<{ connection: DbCalendarConnection; subCalendar: CalendarSubCalendar } | undefined> {
   const connections = await calendarRepository.listConnectionsByExpertProfileId(expertProfileId);
-  const matches = await mapWithConcurrency(connections, 1, async (connection) => ({
-    connection,
-    subCalendar: await calendarRepository.findSubCalendarByCalendarId(connection.id, calendarId),
-  }));
-  for (const { connection, subCalendar } of matches) {
-    if (subCalendar) return { connection, subCalendar };
-  }
-  return undefined;
+  return firstConnectionOwning(connections, calendarId, 0);
+}
+
+/** Checks `connections` from `index` one at a time and stops at the first that owns the calendar. */
+async function firstConnectionOwning(
+  connections: readonly DbCalendarConnection[],
+  calendarId: string,
+  index: number
+): Promise<{ connection: DbCalendarConnection; subCalendar: CalendarSubCalendar } | undefined> {
+  const connection = connections[index];
+  if (connection === undefined) return undefined;
+  const subCalendar = await calendarRepository.findSubCalendarByCalendarId(
+    connection.id,
+    calendarId
+  );
+  if (subCalendar) return { connection, subCalendar };
+  return firstConnectionOwning(connections, calendarId, index + 1);
 }
 
 /**

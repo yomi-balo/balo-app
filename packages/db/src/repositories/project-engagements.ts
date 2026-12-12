@@ -37,6 +37,7 @@ import type { PricingMethod, ProposalCadence } from './proposal-types';
 import { isAllowedTransition, InvalidStatusTransitionError } from './project-requests';
 import { acquireRequestLock } from './_shared/request-lock';
 import { deliveringExpertStandsInPinnedAgency } from './_shared/delivering-expert-standing';
+import { assertExpertOwnerLiveTx } from './_shared/expert-owner-live';
 // BAL-431 (Ruling 2) — award closure fires from THIS hook, in THIS transaction, alongside the
 // §5 lineage it is paired with. One hook, both effects.
 import { markNotSelectedByAward } from './request-expert-relationships';
@@ -1160,6 +1161,8 @@ export const projectEngagementsRepository = {
    *    with anything due upfront (`upfrontDueCents`, read from `sourceProposalId`'s
    *    installments + the passed terms) → `KickoffGatesIncompleteError`
    *  - incoherent snapshotted terms → `EngagementTermsCoherenceError`
+   *  - the expert's user is not live (retired by an agency departure, suspended, deleted) →
+   *    `ExpertNoLongerAvailableError` (ADR-1062)
    *  - a won-thread call whose owning company or delivering expert would change on re-anchor →
    *    `MeetingReanchorOwnerMismatchError` (BAL-616; see the CARRY-OVER step)
    *
@@ -1249,6 +1252,11 @@ export const projectEngagementsRepository = {
       // This path BYPASSES `create`, so the shared guard MUST be invoked here too.
       // Throw → whole tx rolls back: request stays `accepted`, NEITHER engagement row.
       assertTermsBeforeInsert(input);
+      // ADR-1062 — never materialise an engagement for an expert whose login is no longer live.
+      // The delivering-agency pin is read from the profile, and a retired login's profile no
+      // longer names its agency, so the work would belong to no agency and nobody could sign in
+      // to deliver it.
+      await assertExpertOwnerLiveTx(tx, input.expertProfileId);
 
       const [request] = await tx
         .update(projectRequests)

@@ -45,7 +45,6 @@ describe('toWorkItemView', () => {
   it.each([
     ['case', '/cases/target-1'],
     ['project', '/engagements/target-1'],
-    ['proposal', '/projects/target-1'],
   ] as const)('links a %s row to %s', (kind, href) => {
     expect(toWorkItemView(row({ kind }))).toEqual({
       id: 'row-1',
@@ -68,18 +67,17 @@ describe('loadAgencyWork', () => {
   const LIVE = [
     row({ id: 'e1', kind: 'case', targetId: 'e1', expertUserId: 'user-a' }),
     row({ id: 'e2', kind: 'project', targetId: 'e2', expertUserId: 'user-a' }),
-    row({ id: 'p1', kind: 'proposal', targetId: 'req-1', expertUserId: 'user-a' }),
     row({ id: 'e3', kind: 'case', targetId: 'e3', expertUserId: 'user-b' }),
   ];
 
-  it('gives a manager every member’s work and counts engagements only', async () => {
+  it('gives a manager every member’s work and counts it per member', async () => {
     mocks.listLiveWorkByMember.mockResolvedValue(LIVE);
 
     const data = await loadAgencyWork(AGENCY_ID, { userId: 'user-b', manages: true });
 
     expect(data.activeCounts).toEqual({ 'user-a': 2, 'user-b': 1 });
     expect(Object.keys(data.liveWork ?? {})).toEqual(['user-a', 'user-b']);
-    expect(data.liveWork?.['user-a']?.map((item) => item.id)).toEqual(['e1', 'e2', 'p1']);
+    expect(data.liveWork?.['user-a']?.map((item) => item.id)).toEqual(['e1', 'e2']);
     expect(mocks.listAwaitingExpert).toHaveBeenCalledWith(AGENCY_ID);
   });
 

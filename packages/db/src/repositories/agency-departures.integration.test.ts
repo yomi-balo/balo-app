@@ -632,30 +632,46 @@ describe("endAgencyMembership — the remover's own standing", () => {
 // ── Invites and atomicity ─────────────────────────────────────────
 
 describe('endAgencyMembership — invites and atomicity', () => {
-  it("cancels the person's open invites to the agency", async () => {
-    const agency = await seedAgency();
-    const email = personalEmail();
-    const { userId } = await seedMember(agency, { email });
-    const sent = await partyInvitesRepository.createMany({
-      partyType: 'agency',
-      partyId: agency.agencyId,
-      emails: [email],
-      invitedByUserId: agency.adminUserId,
-    });
-    if (sent.outcome !== 'created') throw new Error('invite seed failed');
-    const inviteIds = sent.invites.map((invite) => invite.id);
+  it.each([
+    ['removed', removal, 'member_removed'],
+    ['leaves', leaving, 'member_left'],
+  ] as const)(
+    "cancels the person's open invites when they are %s, audited %s",
+    async (_label, input, reason) => {
+      const agency = await seedAgency();
+      const email = personalEmail();
+      const { userId } = await seedMember(agency, { email });
+      const sent = await partyInvitesRepository.createMany({
+        partyType: 'agency',
+        partyId: agency.agencyId,
+        emails: [email],
+        invitedByUserId: agency.adminUserId,
+      });
+      if (sent.outcome !== 'created') throw new Error('invite seed failed');
+      const inviteIds = sent.invites.map((invite) => invite.id);
 
-    const result = expectEnded(
-      await agencyDeparturesRepository.endAgencyMembership(removal(agency, userId))
-    );
+      const result = expectEnded(
+        await agencyDeparturesRepository.endAgencyMembership(input(agency, userId))
+      );
 
-    expect(result.cancelledInviteIds).toEqual(inviteIds);
-    const live = await db
-      .select({ id: partyInvites.id })
-      .from(partyInvites)
-      .where(and(eq(partyInvites.partyId, agency.agencyId), isNull(partyInvites.deletedAt)));
-    expect(live).toEqual([]);
-  });
+      expect(result.cancelledInviteIds).toEqual(inviteIds);
+      const cancelAudits = await db
+        .select({ metadata: auditEvents.metadata })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.action, 'party_invite.cancelled'),
+            eq(auditEvents.entityId, inviteIds[0] ?? '')
+          )
+        );
+      expect(cancelAudits).toEqual([{ metadata: expect.objectContaining({ reason }) }]);
+      const live = await db
+        .select({ id: partyInvites.id })
+        .from(partyInvites)
+        .where(and(eq(partyInvites.partyId, agency.agencyId), isNull(partyInvites.deletedAt)));
+      expect(live).toEqual([]);
+    }
+  );
 
   it('rolls every write back when the surrounding transaction fails', async () => {
     const agency = await seedAgency();

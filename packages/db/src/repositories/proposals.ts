@@ -12,6 +12,7 @@ import {
   acquireRequestLockViaProposalTx,
   acquireRequestLockViaRelationshipTx,
 } from './_shared/request-lock';
+import { assertExpertOwnerLiveTx } from './_shared/expert-owner-live';
 import { recordProposalAccepted } from './_shared/proposal-audit';
 import { lockDraftProposalTx } from './_shared/proposal-draft-lock';
 import { advanceRelationshipStatus } from './request-expert-relationships';
@@ -921,8 +922,11 @@ export const proposalsRepository = {
    * other serialised request-domain writer can be inside; a future writer that locks both proposal
    * and relationship rows must still preserve it.
    *
-   * LOCK ORDER: proposal row first (FOR UPDATE), then the relationship row (via
-   * `advanceRelationshipStatus`). Any future writer that locks both must preserve
+   * Refuses with `ExpertNoLongerAvailableError` when the proposal's expert is not a live user
+   * (ADR-1062), checked under a `FOR SHARE` lock on that user row.
+   *
+   * LOCK ORDER: proposal row first (FOR UPDATE), then the expert's user row (FOR SHARE), then the
+   * relationship row (via `advanceRelationshipStatus`). Any future writer that locks both must preserve
    * this order to avoid a deadlock cycle.
    */
   async accept(input: {
@@ -964,6 +968,10 @@ export const proposalsRepository = {
       const milestones = await listMilestonesTx(tx, current.id);
       const installments = await listInstallmentsTx(tx, current.id);
       assertProposalCoherent(toCoherenceSnapshot(current, milestones, installments));
+
+      // ADR-1062 — a client can't commit to an expert whose login is no longer live (retired by
+      // an agency departure, suspended or deleted): nobody could sign in to deliver the work.
+      await assertExpertOwnerLiveTx(tx, current.expertProfileId);
 
       // Advance the relationship (locks + validates the spine state).
       await advanceRelationshipStatus(tx, {

@@ -43,11 +43,21 @@ describe('party-agency-member-removed email', () => {
     expect(html).not.toContain('move them across');
   });
 
-  it('a kept login with an expert profile carries on as an independent expert', async () => {
-    const html = await renderRemoved({ loginRetired: false, hadExpertProfile: true });
+  it('a kept login whose profile moved to an agency-of-one carries on as an independent expert', async () => {
+    const html = await renderRemoved({
+      loginRetired: false,
+      hadExpertProfile: true,
+      continuesSolo: true,
+    });
     expect(html).toContain('carry on as an independent expert');
     expect(html).toContain('Add your payout details in Expert Settings to appear in search again.');
     expect(html).not.toContain('stopped working');
+  });
+
+  it('a kept login whose profile links another agency is not told to go independent', async () => {
+    const html = await renderRemoved({ loginRetired: false, hadExpertProfile: true });
+    expect(html).toContain('Your Balo account stays open and you can sign in as usual.');
+    expect(html).not.toContain('independent expert');
   });
 
   it('a kept login without an expert profile just stays open', async () => {

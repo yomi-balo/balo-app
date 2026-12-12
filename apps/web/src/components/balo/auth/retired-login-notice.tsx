@@ -27,8 +27,9 @@ export function RetiredLoginNotice({
           Balo.
         </p>
         <p className="text-muted-foreground mt-2">
-          Your Balo approval, expertise and ratings are still yours. Create an account with a
-          personal email, then ask Balo support to move them across.
+          To keep using Balo, create an account with a personal email. If you consulted on Balo,
+          your approval, expertise and ratings are still yours: ask Balo support to move them
+          across.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button

@@ -27,7 +27,6 @@ interface DepartureConfirmProps {
 const KIND_LABEL: Readonly<Record<AgencyWorkKind, string>> = {
   case: 'Case',
   project: 'Project',
-  proposal: 'Proposal',
 };
 
 function Fate({

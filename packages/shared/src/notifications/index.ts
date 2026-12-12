@@ -2125,6 +2125,12 @@ export interface PartyMemberRemovedPayload {
   loginRetired?: boolean;
   /** Agency removals only: false for a member who doesn't consult (no expert profile). */
   hadExpertProfile?: boolean;
+  /**
+   * Agency removals only: the person kept their own login and the profile linked to this agency
+   * moved to their own agency-of-one, so they carry on as an independent expert. False when the
+   * login retired, when they had no profile, or when their profile links another agency.
+   */
+  continuesSolo?: boolean;
 }
 
 /**

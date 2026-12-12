@@ -7,6 +7,7 @@ import {
   projectRequestsRepository,
   proposalClausesRepository,
   ensureClientBillingGateConfirmed,
+  ExpertNoLongerAvailableError,
   InvalidProposalTransitionError,
   InvalidRelationshipTransitionError,
   ProposalCoherenceError,
@@ -65,6 +66,9 @@ export const NOT_SIGNED_IN = 'You are not signed in.';
 const INVALID_REQUEST = 'Invalid request.';
 const ONLY_CLIENT = 'Only the client can accept a proposal.';
 const STALE_PROPOSAL = 'This proposal can no longer be accepted.';
+// ADR-1062 — the expert's login was retired (agency departure), suspended or deleted.
+const EXPERT_UNAVAILABLE =
+  'This expert is no longer available, so this proposal can’t be accepted. Contact Balo support if you need help.';
 const GENERIC_FAILURE = 'Could not accept this proposal. Please try again.';
 // The repo coherence guard firing on accept means the submitted proposal's
 // snapshotted terms are inconsistent — generic copy; the raw rule is
@@ -181,7 +185,8 @@ async function loadCurrentSubmittedProposal(
 /**
  * Commit the accept via the EXISTING repo method (proposal + relationship in ONE
  * tx). A stale double-accept trips the typed transition errors → `'stale'` (friendly
- * copy); the `@balo/db` coherence guard (`ProposalCoherenceError`, defence-in-depth)
+ * copy); an expert whose login is no longer live (`ExpertNoLongerAvailableError`, ADR-1062) →
+ * `'unavailable'`; the `@balo/db` coherence guard (`ProposalCoherenceError`, defence-in-depth)
  * → a `{ coherence }` outcome so the caller surfaces friendly copy + the analytics
  * payload; any other error rethrows to the action's generic-failure boundary.
  */
@@ -189,7 +194,7 @@ async function commitAccept(
   proposalId: string,
   /** BAL-540 / ADR-1030 — the accepting client; attributes the relationship's audit row. */
   actorUserId: string
-): Promise<'ok' | 'stale' | { coherence: ProposalCoherenceError }> {
+): Promise<'ok' | 'stale' | 'unavailable' | { coherence: ProposalCoherenceError }> {
   try {
     await proposalsRepository.accept({
       id: proposalId,
@@ -200,6 +205,9 @@ async function commitAccept(
   } catch (error) {
     if (error instanceof ProposalCoherenceError) {
       return { coherence: error };
+    }
+    if (error instanceof ExpertNoLongerAvailableError) {
+      return 'unavailable';
     }
     if (
       error instanceof InvalidProposalTransitionError ||
@@ -248,6 +256,14 @@ export async function runAcceptProposal(
     const committed = await commitAccept(proposalId, user.id);
     if (committed === 'stale') {
       return { success: false, error: STALE_PROPOSAL };
+    }
+    if (committed === 'unavailable') {
+      log.warn('Proposal accept refused: the expert is no longer live', {
+        proposalId,
+        relationshipId,
+        expertProfileId: proposal.expertProfileId,
+      });
+      return { success: false, error: EXPERT_UNAVAILABLE };
     }
     if (typeof committed === 'object') {
       log.warn('Proposal coherence rejected', {

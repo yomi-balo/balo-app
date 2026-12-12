@@ -149,7 +149,7 @@ export type CancelPartyInviteResult =
   | { outcome: 'not_found' };
 
 /** Why an invite was cancelled by a flow other than the party admin's own cancel. */
-export type PartyInviteCancelReason = 'contact_changed' | 'member_removed';
+export type PartyInviteCancelReason = 'contact_changed' | 'member_removed' | 'member_left';
 
 export interface CancelInviteInTxInput extends PartyInviteActionInput {
   /** Recorded on the `party_invite.cancelled` audit; omitted by the admin's own cancel. */

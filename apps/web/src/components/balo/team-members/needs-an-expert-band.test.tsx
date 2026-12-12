@@ -22,10 +22,10 @@ const ITEMS: AwaitingWorkItemView[] = [
   },
   {
     id: 'w-3',
-    kind: 'proposal',
+    kind: 'project',
     title: 'Retainer scope',
     clientName: 'Fabrikam',
-    href: '/proposals/w-3',
+    href: '/engagements/w-3',
     fromName: 'Dana',
   },
 ];
@@ -52,7 +52,7 @@ describe('NeedsAnExpertBand', () => {
     expect(screen.getByText('Data cloud migration')).toBeInTheDocument();
     expect(screen.getByText('Project for Northwind')).toBeInTheDocument();
     expect(screen.getByText('Case for Contoso')).toBeInTheDocument();
-    expect(screen.getByText('Proposal for Fabrikam')).toBeInTheDocument();
+    expect(screen.getByText('Project for Fabrikam')).toBeInTheDocument();
     expect(screen.getByText('Was Sam’s')).toBeInTheDocument();
     expect(screen.getAllByText('Was Dana’s')).toHaveLength(2);
   });

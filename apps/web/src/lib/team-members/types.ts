@@ -56,7 +56,7 @@ export interface TeamInvitesDto {
   waiting: PartyInviteView[] | null;
 }
 
-export type AgencyWorkKind = 'case' | 'project' | 'proposal';
+export type AgencyWorkKind = 'case' | 'project';
 
 /** One live work item an agency member delivers, as the departure confirm and band list it. */
 export interface AgencyWorkItemView {

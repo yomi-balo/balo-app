@@ -9,7 +9,7 @@ const CLIENT_FALLBACK = 'a client';
 const FORMER_TEAMMATE = 'A former teammate';
 
 export interface AgencyWorkData {
-  /** User id → active engagements delivered (proposals excluded). Null = the read failed. */
+  /** User id → active engagements delivered. Null = the read failed. */
   activeCounts: Record<string, number> | null;
   /** User id → live work, every member for a manager, only the viewer's own otherwise. */
   liveWork: Record<string, AgencyWorkItemView[]> | null;
@@ -20,7 +20,6 @@ export interface AgencyWorkData {
 const HREF_PREFIX: Record<AgencyWorkRow['kind'], string> = {
   case: '/cases',
   project: '/engagements',
-  proposal: '/projects',
 };
 
 /** One repository row as the Team tab renders it. */
@@ -49,9 +48,7 @@ function describeFailure(error: unknown): { error: string; stack: string | undef
 function countEngagements(rows: readonly AgencyWorkRow[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const row of rows) {
-    if (row.kind !== 'proposal') {
-      counts[row.expertUserId] = (counts[row.expertUserId] ?? 0) + 1;
-    }
+    counts[row.expertUserId] = (counts[row.expertUserId] ?? 0) + 1;
   }
   return counts;
 }

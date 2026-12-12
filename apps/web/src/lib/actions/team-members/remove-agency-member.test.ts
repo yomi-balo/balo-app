@@ -236,6 +236,7 @@ describe('removeAgencyMember — the removal', () => {
       liveWorkCount: 1,
       loginRetired: true,
       hadExpertProfile: true,
+      continuesSolo: false,
     });
     expect(mocks.emit).toHaveBeenCalledWith({
       kind: 'removed',

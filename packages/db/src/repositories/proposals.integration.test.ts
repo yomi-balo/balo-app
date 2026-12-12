@@ -9,6 +9,7 @@ import {
   expertProfiles,
   requestExpertRelationships,
   auditEvents,
+  users,
   type AuditEvent,
 } from '../schema';
 import {
@@ -45,6 +46,7 @@ import {
 } from './proposal-payment-installments';
 import { insertClausesTx, proposalClausesRepository } from './proposal-clauses';
 import { auditEventsRepository } from './audit-events';
+import { ExpertNoLongerAvailableError } from './_shared/expert-owner-live';
 
 /** A Balo Projects MSA version; a local literal, never imported from apps/web. */
 const TERMS_VERSION = '2025-07-23';
@@ -221,6 +223,16 @@ describe('proposalsRepository.submit', () => {
   });
 });
 
+/** ADR-1062 — retire the login that owns `expertProfileId`, as an agency departure does. */
+async function retireExpertLogin(expertProfileId: string): Promise<void> {
+  const [profile] = await db
+    .select({ userId: expertProfiles.userId })
+    .from(expertProfiles)
+    .where(eq(expertProfiles.id, expertProfileId));
+  if (profile === undefined) throw new Error('no expert profile');
+  await db.update(users).set({ status: 'inactive' }).where(eq(users.id, profile.userId));
+}
+
 describe('proposalsRepository.accept', () => {
   it('accepts the proposal + relationship, sets acceptedAt, and creates no other rows', async () => {
     const { relationship } = await requestExpertRelationshipFactory({
@@ -256,6 +268,36 @@ describe('proposalsRepository.accept', () => {
       .from(proposals)
       .where(eq(proposals.relationshipId, relationship.id));
     expect(proposalRows).toHaveLength(1);
+  });
+
+  it('ADR-1062 — refuses when the expert login is retired, and leaves both rows untouched', async () => {
+    const { relationship } = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_requested' },
+    });
+    const proposal = await proposalsRepository.submit({
+      relationshipId: relationship.id,
+      actorUserId: await seedActorId(),
+      overview: '<p>Scope.</p>',
+      pricingMethod: 'tm',
+      priceCents: 0,
+      depositCents: 25000,
+      rateCents: 18000,
+      cadence: 'monthly',
+    });
+    await retireExpertLogin(relationship.expertProfileId);
+
+    await expect(
+      proposalsRepository.accept({
+        id: proposal.id,
+        actorUserId: await seedActorId(),
+        termsVersion: TERMS_VERSION,
+      })
+    ).rejects.toBeInstanceOf(ExpertNoLongerAvailableError);
+
+    const [stored] = await db.select().from(proposals).where(eq(proposals.id, proposal.id));
+    expect(stored?.status).toBe('submitted');
+    const reloaded = await requestExpertRelationshipsRepository.findById(relationship.id);
+    expect(reloaded?.status).toBe('proposal_submitted');
   });
 
   it('throws for an unknown proposal id', async () => {

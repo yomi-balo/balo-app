@@ -11,6 +11,7 @@ import {
   InvalidStatusTransitionError,
   KickoffGatesIncompleteError,
   EngagementTermsCoherenceError,
+  ExpertNoLongerAvailableError,
   type Proposal,
   type ProjectRequestWithRelations,
 } from '@balo/db';
@@ -39,6 +40,9 @@ const STALE = 'This request is no longer awaiting kickoff approval.';
 const GATES_INCOMPLETE =
   'The client needs to add billing details, and the upfront invoice must be raised first.';
 const GENERIC_FAILURE = 'Could not approve this kickoff. Please try again.';
+// ADR-1062 — the expert's login was retired (agency departure), suspended or deleted.
+const EXPERT_UNAVAILABLE =
+  'This expert’s login is no longer active, so nobody could deliver this engagement. The kickoff can’t be approved.';
 // Defensive: a coherent accepted proposal's snapshotted terms always pass the
 // `@balo/db` engagement coherence guard, so this should never fire on this path —
 // but if it does, surface clean copy instead of an unhandled 500.
@@ -108,8 +112,9 @@ async function loadApprovableKickoff(
  * `InvalidStatusTransitionError`; a gate unconfirmed between the load and the
  * locked write trips `KickoffGatesIncompleteError`; an incoherent terms snapshot
  * trips `EngagementTermsCoherenceError` (defensive — a coherent accepted proposal
- * always passes) — all three map to friendly copy. Any other error rethrows to the
- * action's generic boundary.
+ * always passes); an expert whose login is no longer live trips
+ * `ExpertNoLongerAvailableError` (ADR-1062) — all four map to friendly copy. Any other error
+ * rethrows to the action's generic boundary.
  *
  * The same transaction re-anchors the won thread's live calls onto the engagement (BAL-616). A
  * `MeetingReanchorOwnerMismatchError` from that step is not mapped here: it means a call's owning
@@ -152,6 +157,14 @@ async function commitKickoff(
     }
     if (error instanceof KickoffGatesIncompleteError) {
       return { error: GATES_INCOMPLETE };
+    }
+    if (error instanceof ExpertNoLongerAvailableError) {
+      log.warn('Kickoff approval refused: the expert is no longer live', {
+        requestId: request.id,
+        relationshipId: rel.id,
+        expertProfileId: proposal.expertProfileId,
+      });
+      return { error: EXPERT_UNAVAILABLE };
     }
     if (error instanceof EngagementTermsCoherenceError) {
       // Should not happen on this path (accept() guarantees coherence). Log it as a

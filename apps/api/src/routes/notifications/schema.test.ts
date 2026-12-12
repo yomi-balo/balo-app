@@ -64,6 +64,7 @@ describe('publishBodySchema — BAL-690 party member removed', () => {
       liveWorkCount: 3,
       loginRetired: true,
       hadExpertProfile: false,
+      continuesSolo: false,
     };
     expect(parse(agency)).toBe(true);
     expect(parse({ ...agency, liveWorkCount: -1 })).toBe(false);

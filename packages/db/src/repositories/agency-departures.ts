@@ -365,7 +365,7 @@ export const agencyDeparturesRepository = {
           partyId: input.agencyId,
           email: person.email,
           actorUserId: input.actorUserId,
-          reason: 'member_removed',
+          reason: input.reason === 'left' ? 'member_left' : 'member_removed',
         },
         now
       );

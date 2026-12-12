@@ -184,6 +184,7 @@ async function publishDeparture(ctx: AgencyDepartureContext, liveWorkCount: numb
       liveWorkCount,
       loginRetired: ended.loginRetired,
       hadExpertProfile: ended.hadExpertProfile,
+      continuesSolo: ended.soloAgencyId !== null,
     });
   } catch (error) {
     log.warn('Agency departure notification failed', {

@@ -1,4 +1,4 @@
-import { and, eq, exists, inArray, isNotNull, isNull, lte, not, sql, type SQL } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNotNull, isNull, not, sql, type SQL } from 'drizzle-orm';
 import { db } from '../client';
 import {
   agencyMembers,
@@ -8,37 +8,29 @@ import {
   expertProfiles,
   projectEngagements,
   projectRequests,
-  proposals,
   users,
 } from '../schema';
-import { OPEN_PROPOSAL_STATUSES } from './proposals';
 
 /**
  * agency-work (ADR-1062) — an agency's live work, split by whether the expert delivering it is
  * still a live member. Feeds the Team tab's per-member "N active" count and the managers'
  * "Needs an expert" band.
  *
- * Two kinds of work, read as two queries and merged:
- *  · ENGAGEMENTS — `status='active'` cases and projects whose `delivering_agency_id` is the
- *    agency (the pin survives the expert's departure, so the work stays the agency's).
- *  · PROPOSALS — current, open proposals (`OPEN_PROPOSAL_STATUSES`). A proposal has no agency
- *    pin, so the live arm reads the profile's `agency_id`, and the awaiting arm reads the
- *    expert's ENDED membership: a proposal is the agency's only when that membership recorded
- *    the proposal's profile as linked to this agency at departure
- *    (`departed_expert_profile_id`) AND the proposal was created during the membership
- *    (`joined_at <= created_at <= deleted_at`). That keeps out work for another agency, work
- *    from before the expert joined, and the expert's later solo work.
+ * The work is the agency's active cases and projects: `status='active'` engagements whose
+ * `delivering_agency_id` is the agency. The pin survives the expert's departure, so the work stays
+ * the agency's. Open proposals are not included: a proposal has no agency pin, and an agency
+ * manager can't open a departed expert's request. Handing proposals over is BAL-686.
  *
  * Explicit projections only: names, titles and ids, never emails or other PII.
  */
 
-export type AgencyWorkKind = 'case' | 'project' | 'proposal';
+export type AgencyWorkKind = 'case' | 'project';
 
 export interface AgencyWorkRow {
   kind: AgencyWorkKind;
-  /** The engagement id (case/project) or the proposal id. */
+  /** The engagement id. */
   id: string;
-  /** Link target: the engagement id, or the proposal's project request id. */
+  /** Link target: the engagement id. */
   targetId: string;
   title: string | null;
   clientName: string | null;
@@ -74,29 +66,6 @@ function liveMembershipOf(agencyId: string): SQL {
           eq(agencyMembers.agencyId, agencyId),
           eq(agencyMembers.userId, expertProfiles.userId),
           isNull(agencyMembers.deletedAt)
-        )
-      )
-  );
-}
-
-/**
- * An ENDED membership of `agencyId` that recorded the outer proposal's profile as linked to this
- * agency at departure, and during which the proposal was created. `membershipId` narrows it to
- * one ended membership.
- */
-function proposalMadeDuringEndedMembership(agencyId: string, membershipId?: string): SQL {
-  return exists(
-    db
-      .select({ one: sql`1` })
-      .from(agencyMembers)
-      .where(
-        and(
-          eq(agencyMembers.agencyId, agencyId),
-          eq(agencyMembers.departedExpertProfileId, proposals.expertProfileId),
-          isNotNull(agencyMembers.deletedAt),
-          lte(agencyMembers.joinedAt, proposals.createdAt),
-          lte(proposals.createdAt, agencyMembers.deletedAt),
-          membershipId === undefined ? undefined : eq(agencyMembers.id, membershipId)
         )
       )
   );
@@ -171,55 +140,6 @@ async function selectEngagementWork(agencyId: string, scope: WorkScope): Promise
   );
 }
 
-async function selectProposalWork(agencyId: string, scope: WorkScope): Promise<AgencyWorkRow[]> {
-  const ownership =
-    scope.standing === 'live'
-      ? and(eq(expertProfiles.agencyId, agencyId), liveMembershipOf(agencyId))
-      : and(
-          not(liveMembershipOf(agencyId)),
-          proposalMadeDuringEndedMembership(agencyId, scope.membership?.id)
-        );
-  const rows = await db
-    .select({
-      id: proposals.id,
-      projectRequestId: proposals.projectRequestId,
-      title: projectRequests.title,
-      clientName: companies.name,
-      expertUserId: expertProfiles.userId,
-      expertFirstName: users.firstName,
-      expertLastName: users.lastName,
-      createdAt: proposals.createdAt,
-    })
-    .from(proposals)
-    .innerJoin(expertProfiles, eq(expertProfiles.id, proposals.expertProfileId))
-    .leftJoin(users, and(eq(users.id, expertProfiles.userId), isNull(users.deletedAt)))
-    .innerJoin(
-      projectRequests,
-      and(eq(projectRequests.id, proposals.projectRequestId), isNull(projectRequests.deletedAt))
-    )
-    .leftJoin(companies, eq(companies.id, projectRequests.companyId))
-    .where(
-      and(
-        inArray(proposals.status, [...OPEN_PROPOSAL_STATUSES]),
-        eq(proposals.isCurrent, true),
-        isNull(proposals.deletedAt),
-        ownership
-      )
-    );
-
-  return rows.map((row) => ({
-    kind: 'proposal',
-    id: row.id,
-    targetId: row.projectRequestId,
-    title: row.title,
-    clientName: row.clientName,
-    expertUserId: row.expertUserId,
-    expertFirstName: row.expertFirstName,
-    expertLastName: row.expertLastName,
-    createdAt: row.createdAt,
-  }));
-}
-
 /** Oldest first, then by id, so the order is total. */
 function byCreatedAtThenId(a: AgencyWorkRow, b: AgencyWorkRow): number {
   const delta = a.createdAt.getTime() - b.createdAt.getTime();
@@ -229,11 +149,8 @@ function byCreatedAtThenId(a: AgencyWorkRow, b: AgencyWorkRow): number {
 }
 
 async function listWork(agencyId: string, scope: WorkScope): Promise<AgencyWorkRow[]> {
-  const [engagementRows, proposalRows] = await Promise.all([
-    selectEngagementWork(agencyId, scope),
-    selectProposalWork(agencyId, scope),
-  ]);
-  return [...engagementRows, ...proposalRows].sort(byCreatedAtThenId);
+  const rows = await selectEngagementWork(agencyId, scope);
+  return rows.sort(byCreatedAtThenId);
 }
 
 async function findEndedMembership(membershipId: string): Promise<EndedMembership | undefined> {
@@ -258,18 +175,15 @@ export const agencyWorkRepository = {
 
   /**
    * Live work whose expert is no longer a live member of `agencyId`, oldest first: the
-   * "Needs an expert" band. Engagements stay the agency's through their delivering-agency pin;
-   * a proposal counts only when it was made for this agency during an ended membership (see the
-   * module docblock).
+   * "Needs an expert" band. Engagements stay the agency's through their delivering-agency pin.
    */
   listAwaitingExpert: async (agencyId: string): Promise<AgencyWorkRow[]> =>
     listWork(agencyId, { standing: 'departed' }),
 
   /**
    * How many of the "Needs an expert" band's items the ended membership `membershipId` left
-   * there: the departed person's agency-pinned engagements, and the proposals made during THAT
-   * membership (not an earlier one). Read it right after the departure commits. 0 when the
-   * membership is unknown or still live.
+   * there: the departed person's active engagements pinned to the agency. Read it right after the
+   * departure commits. 0 when the membership is unknown or still live.
    */
   countAwaitingForMembership: async (membershipId: string): Promise<number> => {
     const membership = await findEndedMembership(membershipId);

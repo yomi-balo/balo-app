@@ -89,9 +89,12 @@ export function projectDeliveryToEngagementStatus(s: ProjectDeliveryStatus): Eng
  * No lock is taken. Whatever committed value this read sees inside `tx` is the
  * profile's agency at the moment of insert, which is exactly what the pin records; a
  * link committing a moment later belongs to engagements created after it. `agency_id`
- * moves only through `expertsRepository.linkAgency` (NULL → agency, onboarding) and
- * `expertsRepository.repointAgency` (the leave-agency flow), and either way the pin reads
- * the committed value.
+ * moves only through `expertsRepository.linkAgency` (NULL → agency, onboarding),
+ * `expertsRepository.repointAgency` (a departure that keeps the login: the profile moves to
+ * the person's agency-of-one) and `expertsRepository.detachFromAgencyOnDeparture` (a departure
+ * that retires the login: agency → NULL, ADR-1062), and every way the pin reads the committed
+ * value. A retired login's profile never reaches this read through the proposal path: accept
+ * and kickoff refuse an expert who is not live (`assertExpertOwnerLiveTx`).
  */
 export async function resolveDeliveringAgencyIdTx(
   tx: DbTx,

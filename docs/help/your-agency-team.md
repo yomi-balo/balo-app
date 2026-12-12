@@ -105,7 +105,11 @@ profile is no longer linked to your agency. Their Balo approval, expertise, rati
 stay with them. If they signed in with an email of their own, they keep that login and carry on as
 an independent expert.
 
-Any work they were delivering stays with your agency. It appears under **Needs an expert** on the
-Team tab, with the engagements and open proposals that need someone new. Owners and admins can
-host and manage that work, but can't log time on it. Until reassigning is available in the app,
-contact Balo support to hand it over to another expert.
+Any cases and projects they were delivering stay with your agency. They appear under **Needs an
+expert** on the Team tab. Owners and admins can host and manage that work, but can't log time on
+it. Until reassigning is available in the app, contact Balo support to hand it over to another
+expert.
+
+Proposals they sent that a client hasn't accepted yet aren't listed there. If they kept their own
+login, those proposals stay with them. If their login stopped working, a client can no longer
+accept them. Contact Balo support about either.

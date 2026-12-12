@@ -744,6 +744,7 @@ const partyMemberRemovedPayload = z.strictObject({
   liveWorkCount: z.number().int().nonnegative().optional(),
   loginRetired: z.boolean().optional(),
   hadExpertProfile: z.boolean().optional(),
+  continuesSolo: z.boolean().optional(),
 });
 
 // BAL-685 agency member left. `correlationId` = the `party_membership.left` audit_events row id;

@@ -1,5 +1,7 @@
-import { sql, type SQL } from 'drizzle-orm';
-import { expertProfiles } from '../../schema';
+import { eq, sql, type SQL } from 'drizzle-orm';
+import { userRowIsLive } from '@balo/shared/authz';
+import { expertProfiles, users } from '../../schema';
+import type { DbTx } from './engagement-supertype';
 
 /**
  * "The user who owns this expert profile is live", as a correlated `EXISTS` over `users`.
@@ -30,3 +32,35 @@ export const expertOwnerIsLive: SQL = sql`EXISTS (
     AND live_owner.deleted_at IS NULL
     AND live_owner.status = 'active'
 )`;
+
+/**
+ * The expert a proposal or engagement names can no longer take on work: the owning user is
+ * suspended, retired (`inactive`, ADR-1062) or soft-deleted. Thrown by the writers that commit
+ * a client to that expert, so a retired login never gains new work it cannot sign in to deliver.
+ */
+export class ExpertNoLongerAvailableError extends Error {
+  constructor(expertProfileId: string) {
+    super(`The user who owns expert profile ${expertProfileId} is not live`);
+    this.name = 'ExpertNoLongerAvailableError';
+  }
+}
+
+/**
+ * Inside `tx`, take the owning `users` row of `expertProfileId` `FOR SHARE` and throw
+ * `ExpertNoLongerAvailableError` unless it is live (`userRowIsLive`, the canonical rule). The
+ * share lock holds until `tx` ends, so an agency departure that retires the login
+ * (`agencyDeparturesRepository.endAgencyMembership`, which updates `users.status`) waits for
+ * this transaction, or this one sees the committed `inactive`. No caller holds a `users` lock
+ * when it calls this, and the departure takes no lock any caller holds, so no cycle can form.
+ */
+export async function assertExpertOwnerLiveTx(tx: DbTx, expertProfileId: string): Promise<void> {
+  const [owner] = await tx
+    .select({ status: users.status, deletedAt: users.deletedAt })
+    .from(expertProfiles)
+    .innerJoin(users, eq(users.id, expertProfiles.userId))
+    .where(eq(expertProfiles.id, expertProfileId))
+    .for('share', { of: users });
+  if (owner === undefined || !userRowIsLive(owner)) {
+    throw new ExpertNoLongerAvailableError(expertProfileId);
+  }
+}
