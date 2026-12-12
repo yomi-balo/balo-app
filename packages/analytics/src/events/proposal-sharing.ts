@@ -50,7 +50,7 @@ export interface ProposalSharingServerEventMap {
   };
   [PROPOSAL_SHARING_SERVER_EVENTS.CONTACT_SIGNED_IN]: {
     method: ProposalContactSignInMethod;
-    /** The landing the sign-in returns to: one of the four actions, or `share`. */
+    /** The landing the sign-in returns to: one of the four actions, `share`, or `project`. */
     action: ContactLanding;
     /** `true` ⇒ the sign-in created the contact's Balo account. */
     first_time: boolean;

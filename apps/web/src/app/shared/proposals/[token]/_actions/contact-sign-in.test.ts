@@ -367,6 +367,18 @@ describe('verifyContactSignInCode', () => {
     });
   });
 
+  it('reads a 4xx about the account, not the code, as a failed sign-in and logs its WorkOS code', async () => {
+    mocks.authMagic.mockRejectedValue(
+      Object.assign(new Error('sso'), { status: 403, rawData: { code: 'sso_required' } })
+    );
+
+    expect(await verifyContactSignInCode(base)).toMatchObject({ ok: false, error: 'failed' });
+    expect(log.error).toHaveBeenCalledWith(
+      'Contact sign-in code verification failed',
+      expect.objectContaining({ workosCode: 'sso_required' })
+    );
+  });
+
   it('says to wait for a 429 from WorkOS', async () => {
     mocks.authMagic.mockRejectedValue(Object.assign(new Error('slow down'), { status: 429 }));
 

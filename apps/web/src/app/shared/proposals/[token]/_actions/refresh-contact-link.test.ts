@@ -259,31 +259,20 @@ describe('requestFreshContactLink', () => {
   });
 
   describe('failures', () => {
-    it('takes the new link back when the email cannot be published', async () => {
+    it('leaves the unsent link live when the email cannot be published, so "Send it again" still works', async () => {
       mocks.publish.mockRejectedValue(new Error('queue down'));
 
       expect(await requestFreshContactLink({ token: TOKEN })).toMatchObject({
         ok: false,
         error: 'send_failed',
       });
-      expect(mocks.revoke).toHaveBeenCalledWith({ id: 'new-link', actorUserId: 'creator-1' });
+      // Revoking it would leave no live contact link, and the presented link would stop being
+      // refreshable (`isRefreshableContactLink` needs a live link refreshed from it).
+      expect(mocks.revoke).not.toHaveBeenCalled();
       expect(mocks.track).not.toHaveBeenCalled();
       expect(log.error).toHaveBeenCalledWith(
         'Contact link refresh failed',
         expect.objectContaining({ error: 'queue down' })
-      );
-    });
-
-    it('still reports the failure when revoking the unsent link also fails', async () => {
-      mocks.publish.mockRejectedValue(new Error('queue down'));
-      mocks.revoke.mockRejectedValue(new Error('db down'));
-
-      expect(await requestFreshContactLink({ token: TOKEN })).toMatchObject({
-        error: 'send_failed',
-      });
-      expect(log.error).toHaveBeenCalledWith(
-        'Revoking the refreshed contact link after a failed publish failed',
-        expect.objectContaining({ shareLinkId: 'new-link' })
       );
     });
 

@@ -60,19 +60,6 @@ async function loadSender(
   return usersRepository.findById(linkCreatorId);
 }
 
-/** Take back a link whose email never left. Best effort: a failure is logged, not thrown. */
-async function revokeUnsentLink(linkId: string, actorUserId: string): Promise<void> {
-  try {
-    await proposalShareLinksRepository.revoke({ id: linkId, actorUserId });
-  } catch (error) {
-    log.error('Revoking the refreshed contact link after a failed publish failed', {
-      shareLinkId: linkId,
-      error: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : undefined,
-    });
-  }
-}
-
 /**
  * Email a fresh link to the address a lapsed contact link is bound to. The input is the lapsed
  * token alone: there is no address field, so the email can only go to the bound address. The
@@ -145,21 +132,20 @@ async function refreshAndSend(presentedHash: string): Promise<RequestFreshContac
   });
   if (refreshed.outcome !== 'refreshed') return refuse('unavailable');
 
-  try {
-    await publishContactProposalEmail({
-      prepared,
-      request,
-      owner: sender,
-      linkId: refreshed.link.id,
-      recipientEmail: refreshable.recipientEmail,
-      contactFirstName: refreshable.recipientFirstName ?? 'there',
-      rawToken,
-      noteHtml: refreshed.link.noteHtml,
-    });
-  } catch (error) {
-    await revokeUnsentLink(refreshed.link.id, refreshable.createdByUserId);
-    throw error;
-  }
+  // A failed publish leaves the new link live on purpose. Its token never left this function, so
+  // nobody can open it, and it is what keeps the presented link refreshable: "Send it again" from
+  // the same lapsed page replaces it. Revoking it would leave the relationship with no live
+  // contact link, and the lapsed page could never offer a fresh one again.
+  await publishContactProposalEmail({
+    prepared,
+    request,
+    owner: sender,
+    linkId: refreshed.link.id,
+    recipientEmail: refreshable.recipientEmail,
+    contactFirstName: refreshable.recipientFirstName ?? 'there',
+    rawToken,
+    noteHtml: refreshed.link.noteHtml,
+  });
 
   trackServerAndFlush(PROPOSAL_SHARING_SERVER_EVENTS.CONTACT_LINK_REFRESHED, {
     distinct_id: `share_${refreshed.link.id}`,

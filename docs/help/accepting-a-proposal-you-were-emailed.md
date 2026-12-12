@@ -51,9 +51,9 @@ After you sign in you land on the proposal with the accept dialog already open. 
 accepted yet. Read the terms, tick the box to confirm and choose **Confirm acceptance**. The
 guide [Reviewing a proposal](/help/reviewing-a-proposal) explains exactly what you're agreeing to.
 
-Once it's accepted, a welcome page shows what happens next. Balo sends the first invoice, you
-book the kickoff call with your expert and you can bring in your team. Calls in a project are
-free. **Book kickoff call** opens booking, and **Go to the project** closes the welcome and
+Once it's accepted, a welcome page shows what happens next. If anything is due upfront, Balo
+sends the first invoice. You book the kickoff call with your expert and you can bring in your
+team. Calls in a project are free. **Book kickoff call** opens booking, and **Go to the project** closes the welcome and
 leaves you in the project.
 
 ## Asking for changes, messaging and booking a call

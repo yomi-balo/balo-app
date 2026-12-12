@@ -15,7 +15,7 @@ export interface AcceptedWelcomeView {
   expertFirstName: string;
   projectTitle: string;
   companyName: string;
-  /** The upfront invoice amount, formatted, or `null` when none is loaded. */
+  /** The amount the first invoice makes due on acceptance, formatted; `null` when nothing is due. */
   invoiceAmount: string | null;
   signInMethod: WelcomeSignInMethod | null;
 }
@@ -33,15 +33,19 @@ interface WelcomeStep {
   detail: string;
 }
 
+/** The next steps, opening with the first invoice only when something is due upfront. */
 function stepsFor(view: AcceptedWelcomeView): WelcomeStep[] {
+  const invoice: WelcomeStep[] =
+    view.invoiceAmount === null
+      ? []
+      : [
+          {
+            title: 'Balo sends the first invoice',
+            detail: `${view.invoiceAmount} is due on acceptance.`,
+          },
+        ];
   return [
-    {
-      title: 'Balo sends the first invoice',
-      detail:
-        view.invoiceAmount === null
-          ? 'The first invoice is due on acceptance.'
-          : `${view.invoiceAmount} is due on acceptance.`,
-    },
+    ...invoice,
     {
       title: `Book your kickoff call with ${view.expertFirstName}`,
       detail: 'Calls in a project are free. Pick a time that suits you both.',

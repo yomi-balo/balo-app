@@ -47,7 +47,7 @@ describe('AcceptedWelcomeCard', () => {
     expect(screen.getByRole('heading', { name: /You've accepted/ })).toHaveFocus();
   });
 
-  it('lists the three next steps, with the invoice amount when it is loaded', () => {
+  it('lists the three next steps, opening with the invoice amount due on acceptance', () => {
     renderCard();
     const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(3);
@@ -57,9 +57,12 @@ describe('AcceptedWelcomeCard', () => {
     expect(items[2]).toHaveTextContent('Colleagues at Northwind');
   });
 
-  it('uses the generic invoice line when no amount is loaded', () => {
+  it('promises no invoice when nothing is due upfront', () => {
     renderCard({ ...VIEW, invoiceAmount: null });
-    expect(screen.getByText('The first invoice is due on acceptance.')).toBeInTheDocument();
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('Book your kickoff call with Priya');
+    expect(screen.queryByText(/invoice/i)).not.toBeInTheDocument();
   });
 
   it('disables "Book kickoff call" while the stage has registered no handler', () => {

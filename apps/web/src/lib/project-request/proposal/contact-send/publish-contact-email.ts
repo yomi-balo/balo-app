@@ -68,8 +68,8 @@ export async function prepareContactProposalEmail(input: {
 
 /**
  * Publish `proposal.sent_to_contact` for a contact link that has just been committed. The raw
- * token rides only in the emailed URL. Throws when the publish fails, so the caller can take the
- * unsent link back.
+ * token rides only in the emailed URL. Throws when the publish fails, so the caller decides what
+ * happens to the unsent link: the staff send takes it back, a contact's refresh leaves it live.
  */
 export async function publishContactProposalEmail(input: {
   prepared: PreparedContactEmail;

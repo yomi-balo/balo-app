@@ -62,6 +62,28 @@ function statusOf(error: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined;
 }
 
+/** WorkOS's own error code (`code`, else `rawData.code`), when the SDK error carries one. */
+function workosCodeOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const { code, rawData } = error as { code?: unknown; rawData?: { code?: unknown } };
+  const value = code ?? rawData?.code;
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * WorkOS 4xx codes about the account or its organization, not the code typed. Retrying the code
+ * cannot help, so they read as a failed sign-in rather than "That code didn't work".
+ */
+const ACCOUNT_STATE_CODES: ReadonlySet<string> = new Set([
+  'user_suspended',
+  'sso_required',
+  'mfa_enrollment',
+  'mfa_challenge',
+  'organization_selection_required',
+  'organization_authentication_methods_required',
+  'email_verification_required',
+]);
+
 /**
  * Start Google or Microsoft sign-in from a contact's proposal link: seal the chosen action into
  * the intent cookie, then redirect to the provider. It returns only on a refusal; on success the
@@ -134,6 +156,8 @@ export async function sendContactSignInCode(input: {
 function codeFailure(error: unknown): ContactSignInRefusal {
   const status = statusOf(error);
   if (status === 429) return refuse('rate_limited');
+  const code = workosCodeOf(error);
+  if (code !== undefined && ACCOUNT_STATE_CODES.has(code)) return refuse('failed');
   if (status !== undefined && status >= 400 && status < 500) return refuse('invalid_code');
   return refuse('failed');
 }
@@ -185,10 +209,19 @@ export async function verifyContactSignInCode(input: {
     });
   } catch (error) {
     const failure = codeFailure(error);
+    const workosCode = workosCodeOf(error);
     if (failure.error === 'failed') {
-      log.error('Contact sign-in code verification failed', errorDetail(error));
+      log.error('Contact sign-in code verification failed', {
+        linkId: resolved.link.id,
+        workosCode,
+        ...errorDetail(error),
+      });
     } else {
-      log.warn('Contact sign-in code refused', { linkId: resolved.link.id, reason: failure.error });
+      log.warn('Contact sign-in code refused', {
+        linkId: resolved.link.id,
+        reason: failure.error,
+        workosCode,
+      });
     }
     return failure;
   }
