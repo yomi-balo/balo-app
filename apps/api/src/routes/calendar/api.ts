@@ -6,6 +6,7 @@ import {
   type CalendarSubCalendar,
 } from '@balo/db';
 import { requireInternalAuth } from '../../lib/internal-auth.js';
+import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
 import { disconnectProvider } from '../../services/calendar/apiroc-connection.js';
 import { pickBookingWriteTarget } from '../../services/calendar/booking-write-target.js';
 import { enqueueAvailabilityCacheRebuild } from '../../jobs/availability-cache.js';
@@ -88,21 +89,30 @@ function mapConnectionSummary(
  * were not given an explicit `provider` field. An expert may hold more than one live
  * connection (ADR-1021 amendment 18 Aug 2026 §1), so "the" connection is no longer
  * well-defined by `expertProfileId` alone; this resolves it FROM the calendar id instead,
- * checking each live connection in turn.
+ * checking each live connection in turn and stopping at the first match.
  */
 async function findConnectionOwningCalendar(
   expertProfileId: string,
   calendarId: string
 ): Promise<{ connection: DbCalendarConnection; subCalendar: CalendarSubCalendar } | undefined> {
   const connections = await calendarRepository.listConnectionsByExpertProfileId(expertProfileId);
-  for (const connection of connections) {
-    const subCalendar = await calendarRepository.findSubCalendarByCalendarId(
-      connection.id,
-      calendarId
-    );
-    if (subCalendar) return { connection, subCalendar };
-  }
-  return undefined;
+  return firstConnectionOwning(connections, calendarId, 0);
+}
+
+/** Checks `connections` from `index` one at a time and stops at the first that owns the calendar. */
+async function firstConnectionOwning(
+  connections: readonly DbCalendarConnection[],
+  calendarId: string,
+  index: number
+): Promise<{ connection: DbCalendarConnection; subCalendar: CalendarSubCalendar } | undefined> {
+  const connection = connections[index];
+  if (connection === undefined) return undefined;
+  const subCalendar = await calendarRepository.findSubCalendarByCalendarId(
+    connection.id,
+    calendarId
+  );
+  if (subCalendar) return { connection, subCalendar };
+  return firstConnectionOwning(connections, calendarId, index + 1);
 }
 
 /**
@@ -223,13 +233,11 @@ export async function calendarApiRoutes(fastify: FastifyInstance): Promise<void>
    * connection, then `softDeleteConnection` as a defensive catch-all for any live connection
    * the per-provider loop did not name.
    *
-   * ⚠ THE `provider`-ABSENT ARM HAS NO SHIPPED CALLER AS OF BAL-397. It used to back a
-   * "Disconnect all calendars" affordance; that copy is gone — `calendar-disconnect-confirm.tsx`
-   * is per-provider now — and the web action (`_actions/disconnect-calendar.ts`) Zod-validates
-   * `provider` as REQUIRED precisely so an omitted field cannot silently escalate one
-   * provider's disconnect into an account-wide one. `.optional()` stays here as the documented
-   * whole-account contract for a future caller; do not treat it as reachable from the settings
-   * UI.
+   * The `provider`-absent arm backs the agency departure (BAL-685): when a member's login is
+   * retired, the web `disconnectAllCalendars` helper (`lib/api/calendar-disconnect.ts`) posts
+   * here with only the `expertProfileId`. The settings UI is still per-provider: its web action
+   * (`_actions/disconnect-calendar.ts`) Zod-validates `provider` as REQUIRED, so an omitted
+   * field there cannot silently escalate one provider's disconnect into an account-wide one.
    */
   fastify.post(
     '/api/calendar/disconnect',
@@ -252,9 +260,9 @@ export async function calendarApiRoutes(fastify: FastifyInstance): Promise<void>
         } else {
           const connections =
             await calendarRepository.listConnectionsByExpertProfileId(expertProfileId);
-          for (const connection of connections) {
-            await disconnectProvider(expertProfileId, connection.provider);
-          }
+          await mapWithConcurrency(connections, 1, (connection) =>
+            disconnectProvider(expertProfileId, connection.provider)
+          );
           await calendarRepository.softDeleteConnection(expertProfileId);
         }
 

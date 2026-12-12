@@ -179,4 +179,5 @@ export {
   type SoloAgencyFacts,
 } from './solo-agency';
 export { possessive } from './possessive';
+export { departureRetiresLogin } from './departure';
 export * from './invites';

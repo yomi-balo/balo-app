@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PartyDomainForSettings } from '@balo/db';
-import type { TeamMemberView } from '@/lib/team-members/types';
+import type { AwaitingWorkItemView, TeamMemberView } from '@/lib/team-members/types';
 
 const mocks = vi.hoisted(() => ({
   getSummaryById: vi.fn(),
   getExpertStanding: vi.fn(),
   listForPartySettings: vi.fn(),
+  listByParty: vi.fn(),
+  loadAgencyWork: vi.fn(),
   hasCapability: vi.fn(),
   loadTeamMembers: vi.fn(),
   loadTeamInvites: vi.fn(),
@@ -19,7 +21,10 @@ vi.mock('@balo/db', () => ({
     getSummaryById: mocks.getSummaryById,
     getExpertStanding: mocks.getExpertStanding,
   },
-  partyDomainsRepository: { listForPartySettings: mocks.listForPartySettings },
+  partyDomainsRepository: {
+    listForPartySettings: mocks.listForPartySettings,
+    listByParty: mocks.listByParty,
+  },
 }));
 vi.mock('@/lib/authz', () => ({
   hasCapability: (...args: unknown[]) => mocks.hasCapability(...args),
@@ -28,6 +33,9 @@ vi.mock('@/lib/authz', () => ({
 vi.mock('@/lib/team-members/load-team-members', () => ({
   loadTeamMembers: (...args: unknown[]) => mocks.loadTeamMembers(...args),
   resolveTeamViewer: (...args: unknown[]) => mocks.resolveTeamViewer(...args),
+}));
+vi.mock('@/lib/team-members/agency-work', () => ({
+  loadAgencyWork: (...args: unknown[]) => mocks.loadAgencyWork(...args),
 }));
 vi.mock('@/lib/team-members/load-team-invites', () => ({
   loadTeamInvites: (...args: unknown[]) => mocks.loadTeamInvites(...args),
@@ -63,6 +71,27 @@ function member(userId: string): TeamMemberView {
   };
 }
 
+const AWAITING: AwaitingWorkItemView = {
+  id: 'eng-1',
+  kind: 'case',
+  title: 'Sales Cloud audit',
+  clientName: 'Northwind',
+  href: '/cases/eng-1',
+  fromName: 'Sam Lee',
+};
+const OWN_WORK = {
+  id: 'eng-2',
+  kind: 'project',
+  title: 'Rollout',
+  clientName: 'Acme',
+  href: '/engagements/eng-2',
+};
+const WORK_FOR_MANAGER = {
+  activeCounts: { a: 1, b: 2 },
+  liveWork: { a: [OWN_WORK], b: [OWN_WORK] },
+  awaitingExpert: [AWAITING],
+};
+
 const INVITES = { domains: ['latticeconsulting.com'], waiting: [] };
 const MANAGER = { userId: USER.id, capabilities: ['manage_members'] };
 const PLAIN = { userId: USER.id, capabilities: [] };
@@ -76,6 +105,8 @@ beforeEach(() => {
   mocks.loadTeamMembers.mockResolvedValue([member('a'), member('b')]);
   mocks.resolveTeamViewer.mockResolvedValue(MANAGER);
   mocks.loadTeamInvites.mockResolvedValue(INVITES);
+  mocks.listByParty.mockResolvedValue([{ domain: 'latticeconsulting.com' }]);
+  mocks.loadAgencyWork.mockResolvedValue({ ...WORK_FOR_MANAGER, awaitingExpert: [] });
 });
 
 describe('resolveAgencyTeamTab', () => {
@@ -96,6 +127,7 @@ describe('resolveAgencyTeamTab', () => {
   });
 
   it('builds the full payload for a manager, including domains and the primary domain', async () => {
+    mocks.loadAgencyWork.mockResolvedValue(WORK_FOR_MANAGER);
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
 
     expect(mocks.loadTeamMembers).toHaveBeenCalledWith('agency', AGENCY_ID);
@@ -112,7 +144,16 @@ describe('resolveAgencyTeamTab', () => {
       viewer: MANAGER,
       invites: INVITES,
       domains: [DOMAIN],
+      activeCounts: { a: 1, b: 2 },
+      liveWork: { a: [OWN_WORK], b: [OWN_WORK] },
+      loginRetiringUserIds: ['a', 'b'],
+      awaitingExpert: [AWAITING],
     });
+    expect(mocks.loadAgencyWork).toHaveBeenCalledWith(AGENCY_ID, {
+      userId: USER.id,
+      manages: true,
+    });
+    expect(mocks.listByParty).toHaveBeenCalledWith('agency', AGENCY_ID);
     expect(mocks.loadTeamInvites).toHaveBeenCalledWith('agency', AGENCY_ID, true);
   });
 
@@ -331,5 +372,108 @@ describe('resolveAgencyTeamTab', () => {
       'Failed to load agency domains for the Team tab',
       expect.objectContaining({ error: 'weird', stack: undefined })
     );
+  });
+});
+
+describe('resolveAgencyTeamTab — agency work', () => {
+  it('gives a non-manager their own live work and every active count, but no awaiting band', async () => {
+    mocks.resolveTeamViewer.mockResolvedValue(PLAIN);
+    mocks.loadAgencyWork.mockResolvedValue({
+      activeCounts: { a: 1, b: 2 },
+      liveWork: { [USER.id]: [OWN_WORK] },
+      awaitingExpert: undefined,
+    });
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(mocks.loadAgencyWork).toHaveBeenCalledWith(AGENCY_ID, {
+      userId: USER.id,
+      manages: false,
+    });
+    expect(result.agencyTeam).toMatchObject({
+      activeCounts: { a: 1, b: 2 },
+      liveWork: { [USER.id]: [OWN_WORK] },
+    });
+    expect(result.agencyTeam?.awaitingExpert).toBeUndefined();
+  });
+
+  it('reads the live domains for a non-manager too, without putting them on the payload', async () => {
+    mocks.resolveTeamViewer.mockResolvedValue(PLAIN);
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(mocks.listByParty).toHaveBeenCalledWith('agency', AGENCY_ID);
+    expect(result.agencyTeam?.domains).toBeUndefined();
+    expect(result.agencyTeam?.loginRetiringUserIds).toEqual(['a', 'b']);
+  });
+
+  it('lists only members whose email is on a live agency domain as login-retiring', async () => {
+    mocks.loadTeamMembers.mockResolvedValue([
+      member('a'),
+      { ...member('b'), email: 'b@gmail.com' },
+    ]);
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.agencyTeam?.loginRetiringUserIds).toEqual(['a']);
+  });
+
+  it('carries login-retiring as unknown (null) and logs when the domain read fails', async () => {
+    mocks.listByParty.mockRejectedValue(new Error('domains down'));
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.showTeamTab).toBe(true);
+    expect(result.agencyTeam?.loginRetiringUserIds).toBeNull();
+    expect(mocks.logError).toHaveBeenCalledWith(
+      'Failed to load agency domains for the departure confirm',
+      expect.objectContaining({ agencyId: AGENCY_ID, error: 'domains down' })
+    );
+  });
+
+  it('shows the tab for a lone manager with no domain while work awaits an expert', async () => {
+    mocks.loadAgencyWork.mockResolvedValue(WORK_FOR_MANAGER);
+    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    mocks.listForPartySettings.mockResolvedValue([]);
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.showTeamTab).toBe(true);
+    expect(result.agencyTeam?.awaitingExpert).toEqual([AWAITING]);
+  });
+
+  it('still hides a lone manager with no domain when nothing awaits an expert', async () => {
+    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    mocks.listForPartySettings.mockResolvedValue([]);
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.showTeamTab).toBe(false);
+  });
+
+  it('contains a rejected work load: null fields, the band marked failed for a manager, and a log', async () => {
+    mocks.loadAgencyWork.mockRejectedValue(new Error('work down'));
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.showTeamTab).toBe(true);
+    expect(result.agencyTeam).toMatchObject({
+      activeCounts: null,
+      liveWork: null,
+      awaitingExpert: null,
+    });
+    expect(mocks.logError).toHaveBeenCalledWith(
+      'Failed to load agency work for the Team tab',
+      expect.objectContaining({ agencyId: AGENCY_ID, error: 'work down' })
+    );
+  });
+
+  it('leaves the band absent for a non-manager when the work load rejects', async () => {
+    mocks.resolveTeamViewer.mockResolvedValue(PLAIN);
+    mocks.loadAgencyWork.mockRejectedValue(new Error('work down'));
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.agencyTeam?.awaitingExpert).toBeUndefined();
   });
 });

@@ -1249,6 +1249,29 @@ export const expertsRepository = {
   },
 
   /**
+   * Detach a profile from the agency its owner has left on the retire path (ADR-1062): clears
+   * `agency_id` and stamps `agency_departed_at`, only while `agency_id` still equals
+   * `fromAgencyId`. The ONLY writer that clears a non-null `agency_id`; its one caller is
+   * `agencyDeparturesRepository.endAgencyMembership`. It never touches `application_status`,
+   * `approved_at` or the rating roll-up, so the expert's standing survives the departure.
+   * Returns whether a row changed; `false` means the profile links another agency, none, or does
+   * not exist.
+   */
+  async detachFromAgencyOnDeparture(
+    expertProfileId: string,
+    fromAgencyId: string,
+    executor: DbExecutor
+  ): Promise<boolean> {
+    const now = new Date();
+    const rows = await executor
+      .update(expertProfiles)
+      .set({ agencyId: null, agencyDepartedAt: now, updatedAt: now })
+      .where(and(eq(expertProfiles.id, expertProfileId), eq(expertProfiles.agencyId, fromAgencyId)))
+      .returning({ id: expertProfiles.id });
+    return rows.length > 0;
+  },
+
+  /**
    * The id of `userId`'s expert profile while it links `agencyId`, row-locked (`FOR UPDATE`) on
    * the caller's transaction so a concurrent link or repoint waits for it. `undefined` when the
    * user has no profile or it links another agency (or none).

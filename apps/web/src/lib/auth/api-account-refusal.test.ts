@@ -37,6 +37,12 @@ describe('accountRefusalFromResponse (BAL-568)', () => {
   });
 
   /** `Headers.get` is case-insensitive per the Fetch spec — the wire casing must not matter. */
+  it('accepts the retired-login code', () => {
+    expect(
+      accountRefusalFromResponse(responseWith({ [ACCOUNT_REFUSAL_HEADER]: 'account_inactive' }))
+    ).toBe('account_inactive');
+  });
+
   it('⚠ reads the header case-INSENSITIVELY', () => {
     expect(
       accountRefusalFromResponse(responseWith({ 'X-Balo-Session-Invalid': 'account_suspended' }))
@@ -48,7 +54,7 @@ describe('accountRefusalFromResponse (BAL-568)', () => {
   });
 
   it('⚠ fails CLOSED to null on an unknown value — never passes an arbitrary string through', () => {
-    for (const value of ['', 'suspended', 'ACCOUNT_SUSPENDED', 'account_frobnicated']) {
+    for (const value of ['', 'suspended', 'inactive', 'ACCOUNT_SUSPENDED', 'account_frobnicated']) {
       expect(
         accountRefusalFromResponse(responseWith({ [ACCOUNT_REFUSAL_HEADER]: value }))
       ).toBeNull();

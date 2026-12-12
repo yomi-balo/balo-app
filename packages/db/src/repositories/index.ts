@@ -201,6 +201,7 @@ export type {
 // BAL-475 — the reschedule SEQUENCE bump's row shape (`RescheduleMutationResult.calendarEvents`).
 // The WRITER stays a `_shared/` internal of `meetingsRepository.updateSchedule`; only the type crosses.
 export type { MeetingCalendarSequenceBump } from './_shared/calendar-sequence';
+export { ExpertNoLongerAvailableError } from './_shared/expert-owner-live';
 // ── Calendar-invite send ledger (BAL-475, decision O4) ───────────────────────────────────
 export {
   meetingCalendarDeliveriesRepository,
@@ -563,6 +564,15 @@ export type {
   EndCompanyMembershipInput,
   EndCompanyMembershipResult,
 } from './party-memberships';
+export { agencyDeparturesRepository } from './agency-departures';
+export type {
+  AgencyDepartureReason,
+  AgencyJoinMethod,
+  EndAgencyMembershipInput,
+  EndAgencyMembershipResult,
+} from './agency-departures';
+export { agencyWorkRepository } from './agency-work';
+export type { AgencyWorkKind, AgencyWorkRow } from './agency-work';
 export {
   clientPartyRecipientsRepository,
   type ClientPartyRecipients,

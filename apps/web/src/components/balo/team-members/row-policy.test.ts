@@ -5,6 +5,7 @@ import {
   ADMIN_LOCK_REASON,
   OWNER_LOCK_REASON,
   SELF_LOCK_REASON,
+  canLeave,
   memberRowPolicy,
 } from './row-policy';
 
@@ -65,7 +66,7 @@ describe('memberRowPolicy', () => {
         viewer: ADMIN_VIEWER,
         member: { userId: 'u-2', role: 'expert' },
       })
-    ).toEqual({ mode: 'edit', choices: ['admin', 'expert'], removable: false });
+    ).toEqual({ mode: 'edit', choices: ['admin', 'expert'], removable: true });
   });
 
   it('locks an admin row for an admin viewer with the owner-only reason', () => {
@@ -85,7 +86,7 @@ describe('memberRowPolicy', () => {
         viewer: OWNER_VIEWER,
         member: { userId: 'u-3', role: 'admin' },
       })
-    ).toEqual({ mode: 'edit', choices: ['admin', 'expert'], removable: false });
+    ).toEqual({ mode: 'edit', choices: ['admin', 'expert'], removable: true });
   });
 
   it('lets the owner remove an admin, and an admin remove a member, in a company', () => {
@@ -105,14 +106,38 @@ describe('memberRowPolicy', () => {
     ).toMatchObject({ mode: 'edit', removable: true });
   });
 
-  it('never offers removal on an agency row', () => {
+  it('offers removal on an agency expert row, an admin row for the owner, and a non-consulting row', () => {
+    expect(
+      memberRowPolicy({
+        party: 'agency',
+        viewer: ADMIN_VIEWER,
+        member: { userId: 'u-2', role: 'expert' },
+      })
+    ).toMatchObject({ mode: 'edit', removable: true });
     expect(
       memberRowPolicy({
         party: 'agency',
         viewer: OWNER_VIEWER,
         member: { userId: 'u-3', role: 'admin' },
       })
-    ).toMatchObject({ mode: 'edit', removable: false });
+    ).toMatchObject({ mode: 'edit', removable: true });
+  });
+
+  it('locks an agency admin row for an admin and the owner row for everyone', () => {
+    expect(
+      memberRowPolicy({
+        party: 'agency',
+        viewer: ADMIN_VIEWER,
+        member: { userId: 'u-3', role: 'admin' },
+      })
+    ).toEqual({ mode: 'locked', reason: ADMIN_LOCK_REASON });
+    expect(
+      memberRowPolicy({
+        party: 'agency',
+        viewer: OWNER_VIEWER,
+        member: { userId: 'someone', role: 'owner' },
+      })
+    ).toEqual({ mode: 'locked', reason: OWNER_LOCK_REASON });
   });
 
   it('offers no removal on a locked or read-only row', () => {
@@ -139,5 +164,48 @@ describe('memberRowPolicy', () => {
       }),
     ];
     for (const policy of locked) expect(policy).not.toHaveProperty('removable');
+  });
+});
+
+describe('canLeave', () => {
+  it('is true on your own agency expert or admin row, even when read-only', () => {
+    expect(
+      canLeave({
+        party: 'agency',
+        viewer: PLAIN_VIEWER,
+        member: { userId: 'member-1', role: 'expert' },
+      })
+    ).toBe(true);
+    expect(
+      canLeave({
+        party: 'agency',
+        viewer: ADMIN_VIEWER,
+        member: { userId: 'admin-1', role: 'admin' },
+      })
+    ).toBe(true);
+  });
+
+  it('is false for the owner, for another member, and for any company row', () => {
+    expect(
+      canLeave({
+        party: 'agency',
+        viewer: OWNER_VIEWER,
+        member: { userId: 'owner-1', role: 'owner' },
+      })
+    ).toBe(false);
+    expect(
+      canLeave({
+        party: 'agency',
+        viewer: ADMIN_VIEWER,
+        member: { userId: 'u-2', role: 'expert' },
+      })
+    ).toBe(false);
+    expect(
+      canLeave({
+        party: 'company',
+        viewer: PLAIN_VIEWER,
+        member: { userId: 'member-1', role: 'member' },
+      })
+    ).toBe(false);
   });
 });

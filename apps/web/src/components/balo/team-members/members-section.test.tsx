@@ -15,18 +15,30 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   changeMemberRole: vi.fn(),
   removeCompanyMember: vi.fn(),
+  removeAgencyMember: vi.fn(),
+  leaveAgency: vi.fn(),
+  push: vi.fn(),
   sendPartyInvites: vi.fn(),
   resendPartyInvite: vi.fn(),
   cancelPartyInvite: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: mocks.refresh, push: mocks.push }),
+}));
 vi.mock('@/lib/actions/team-members/change-member-role', () => ({
   changeMemberRole: (...a: unknown[]) => mocks.changeMemberRole(...a),
 }));
 vi.mock('@/lib/actions/team-members/remove-company-member', () => ({
   removeCompanyMember: (...a: unknown[]) => mocks.removeCompanyMember(...a),
 }));
+vi.mock('@/lib/actions/team-members/remove-agency-member', () => ({
+  removeAgencyMember: (...a: unknown[]) => mocks.removeAgencyMember(...a),
+}));
+vi.mock('@/lib/actions/team-members/leave-agency', () => ({
+  leaveAgency: (...a: unknown[]) => mocks.leaveAgency(...a),
+}));
+vi.mock('@/components/layout/use-logout', () => ({ clearSignedInClientState: vi.fn() }));
 vi.mock('@/lib/actions/team-members/send-party-invites', () => ({
   sendPartyInvites: (...a: unknown[]) => mocks.sendPartyInvites(...a),
 }));
@@ -758,22 +770,169 @@ describe('MembersSection — removal (BAL-690)', () => {
     expect(screen.queryByRole('group', { name: 'Remove Cy Ray' })).not.toBeInTheDocument();
     expect(screen.getByText('Cy Ray')).toBeInTheDocument();
   });
+});
 
-  it('offers no removal on an agency Team tab', async () => {
+describe('MembersSection — agency removal and leaving (BAL-685)', () => {
+  const AGENCY = '22222222-2222-4222-8222-222222222222';
+  const WORK = [
+    {
+      id: 'w-1',
+      kind: 'project' as const,
+      title: 'Data cloud migration',
+      clientName: 'Northwind',
+      href: '/engagements/w-1',
+    },
+  ];
+
+  function agencyDto(over: Partial<TeamMembersDto> = {}): TeamMembersDto {
+    return dto({
+      party: 'agency',
+      partyId: AGENCY,
+      partyName: 'Lattice',
+      joinMode: null,
+      members: [
+        person('jordan', 'Jordan Ellis', 'owner'),
+        person('sam', 'Sam Okafor', 'expert', { expert: { kind: 'new' } }),
+        person('lee', 'Lee Park', 'admin', { expert: { kind: 'not_consulting' } }),
+      ],
+      ...over,
+    });
+  }
+
+  it('opens the departure confirm in the row, with the live work and the login line', async () => {
+    const user = userEvent.setup();
+    render(
+      <MembersSection dto={agencyDto({ liveWork: { sam: WORK }, loginRetiringUserIds: ['sam'] })} />
+    );
+    await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove from Lattice' }));
+
+    const confirm = screen.getByRole('group', { name: 'Remove Sam Okafor' });
+    expect(within(confirm).getByText('Remove Sam Okafor from Lattice?')).toBeInTheDocument();
+    expect(within(confirm).getByText('Comes to you')).toBeInTheDocument();
+    expect(within(confirm).getByText('Project for Northwind')).toBeInTheDocument();
+    expect(within(confirm).getByText('The login, sam@northwind.com')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Expert. Access for Sam Okafor' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('words the departure confirm neutrally when the domain and work reads failed', async () => {
+    const user = userEvent.setup();
+    render(<MembersSection dto={agencyDto({ liveWork: null, loginRetiringUserIds: null })} />);
+    await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove from Lattice' }));
+
+    const confirm = screen.getByRole('group', { name: 'Remove Sam Okafor' });
+    expect(
+      within(confirm).getByText('Their login may stop working if it’s on Lattice’s email.')
+    ).toBeInTheDocument();
+    expect(within(confirm).getByText(/We couldn’t load their current work/)).toBeInTheDocument();
+    expect(within(confirm).queryByText(/keeps signing in/)).not.toBeInTheDocument();
+  });
+
+  it('removes an agency member through the agency action', async () => {
+    mocks.removeAgencyMember.mockResolvedValue({ success: true, removed: true, awaitingCount: 0 });
+    const user = userEvent.setup();
+    render(<MembersSection dto={agencyDto()} />);
+    await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove from Lattice' }));
+    await user.click(screen.getByRole('button', { name: 'Remove Sam' }));
+
+    await waitFor(() => expect(screen.queryByText('Sam Okafor')).not.toBeInTheDocument());
+    expect(mocks.removeAgencyMember).toHaveBeenCalledWith({ agencyId: AGENCY, userId: 'sam' });
+    expect(mocks.removeCompanyMember).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith('Sam Okafor was removed from Lattice');
+  });
+
+  it('"Keep" restores the agency row and returns focus to its role control', async () => {
+    const user = userEvent.setup();
+    render(<MembersSection dto={agencyDto()} />);
+    await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove from Lattice' }));
+    await user.click(screen.getByRole('button', { name: 'Keep Sam' }));
+
+    expect(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' })).toHaveFocus();
+  });
+
+  it('offers removal on a member who does not consult', async () => {
+    const user = userEvent.setup();
+    render(<MembersSection dto={agencyDto()} />);
+    await user.click(screen.getByRole('button', { name: 'Admin. Access for Lee Park' }));
+    expect(screen.getByRole('menuitem', { name: 'Remove from Lattice' })).toBeInTheDocument();
+  });
+
+  it('lets a read-only expert leave from their own row', async () => {
+    mocks.leaveAgency.mockResolvedValue({ success: true, left: true, signedOut: false });
     const user = userEvent.setup();
     render(
       <MembersSection
-        dto={dto({
-          party: 'agency',
-          partyName: 'Lattice',
-          members: [
-            person('jordan', 'Jordan Ellis', 'owner'),
-            person('sam', 'Sam Okafor', 'expert'),
-          ],
+        dto={agencyDto({
+          viewer: { userId: 'sam', capabilities: [] },
+          liveWork: { sam: WORK },
         })}
       />
     );
+    expect(
+      screen.queryByRole('button', { name: /Access for Jordan Ellis/ })
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
-    expect(screen.queryByRole('menuitem', { name: /Remove from/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Leave Lattice' }));
+
+    const confirm = screen.getByRole('group', { name: 'Leave Lattice' });
+    expect(within(confirm).getByText('Stays with Lattice')).toBeInTheDocument();
+    await user.click(within(confirm).getByRole('button', { name: 'Leave Lattice' }));
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/dashboard'));
+    expect(mocks.leaveAgency).toHaveBeenCalledWith({ agencyId: AGENCY });
+    expect(toast.success).toHaveBeenCalledWith('You left Lattice');
+  });
+
+  it('"Stay at" closes the leave confirm and returns focus to the role control', async () => {
+    const user = userEvent.setup();
+    render(<MembersSection dto={agencyDto({ viewer: { userId: 'sam', capabilities: [] } })} />);
+    await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Leave Lattice' }));
+    await user.click(screen.getByRole('button', { name: 'Stay at Lattice' }));
+
+    expect(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' })).toHaveFocus();
+    expect(mocks.leaveAgency).not.toHaveBeenCalled();
+  });
+
+  it('returns focus to the role control after a leave that failed', async () => {
+    mocks.leaveAgency.mockResolvedValue({ success: false, error: 'Their access just changed.' });
+    const user = userEvent.setup();
+    render(<MembersSection dto={agencyDto({ viewer: { userId: 'sam', capabilities: [] } })} />);
+    await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Leave Lattice' }));
+    await user.click(
+      within(screen.getByRole('group', { name: 'Leave Lattice' })).getByRole('button', {
+        name: 'Leave Lattice',
+      })
+    );
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Their access just changed.'));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' })).toHaveFocus()
+    );
+  });
+
+  it('gives the owner no Leave on their own row', async () => {
+    const user = userEvent.setup();
+    render(<MembersSection dto={agencyDto()} />);
+    await user.click(screen.getByRole('button', { name: 'Owner. Access for Jordan Ellis' }));
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+  });
+
+  it('shows "N active" on agency rows with active engagements', () => {
+    render(<MembersSection dto={agencyDto({ activeCounts: { sam: 3 } })} />);
+    expect(screen.getByText('3 active')).toBeInTheDocument();
+    expect(screen.getAllByText(/ active$/)).toHaveLength(1);
+  });
+
+  it('offers a company member no Leave and no active count', () => {
+    render(<MembersSection dto={dto({ viewer: { userId: 'bo', capabilities: [] } })} />);
+    expect(screen.queryByRole('button', { name: /Access for/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/active$/)).not.toBeInTheDocument();
   });
 });

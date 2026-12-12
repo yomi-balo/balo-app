@@ -35,7 +35,21 @@ export function memberRowPolicy(input: {
     return { mode: 'locked', reason: ADMIN_LOCK_REASON };
   }
   // Reaching edit mode already implies the capability to remove this person:
-  // `requiredCapabilityForRoleChange` is the rule `evaluateMemberRemoval` applies. Removal is
-  // company-only (BAL-690); an agency member leaves through their own departure flow.
-  return { mode: 'edit', choices: assignableRoles(party), removable: party === 'company' };
+  // `requiredCapabilityForRoleChange` is the rule `evaluateMemberRemoval` applies. Removal is on
+  // for both parties, and an agency row that doesn't consult is as removable as any other.
+  return { mode: 'edit', choices: assignableRoles(party), removable: true };
+}
+
+/**
+ * Whether the viewer may leave from this row: their own, non-owner agency row. Leaving needs no
+ * capability (a live membership is the only gate), so a read-only viewer qualifies. The owner is
+ * interpreted through the shared role map, never a role literal.
+ */
+export function canLeave(input: {
+  party: TeamMembersDto['party'];
+  viewer: TeamViewer;
+  member: { userId: string; role: string };
+}): boolean {
+  const { party, viewer, member } = input;
+  return party === 'agency' && member.userId === viewer.userId && !roleIsOwner(member.role);
 }

@@ -108,9 +108,13 @@ const isMadeBase: NonNullable<NotificationRule['condition']> = (ctx) =>
 const madeAdminWithOwnerToTell: NonNullable<NotificationRule['condition']> = (ctx) =>
   ctx.payload.change === 'made_admin' && typeof ctx.payload.ownerUserId === 'string';
 
-/** BAL-690: the removal happened in a company. BAL-685 adds the agency rows. */
+/** BAL-690: the removal happened in a company. */
 const isCompanyParty: NonNullable<NotificationRule['condition']> = (ctx) =>
   ctx.payload.partyType === 'company';
+
+/** BAL-685: the removal happened in an agency. */
+const isAgencyParty: NonNullable<NotificationRule['condition']> = (ctx) =>
+  ctx.payload.partyType === 'agency';
 
 /** The publisher resolved at least one fan-out recipient into `payload.recipientUserIds`. */
 const hasPartyRecipients: NonNullable<NotificationRule['condition']> = (ctx) =>
@@ -1232,19 +1236,29 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       condition: madeAdminWithOwnerToTell,
     },
   ],
-  // BAL-690: an owner/admin removed a company member. The removed person (`self`) hears by
-  // email + in-app; the owner and other admins (`party_admins`, actor excluded by the resolver)
-  // get an in-app FYI. No SMS. Agency removals are BAL-685's.
+  // BAL-690 / BAL-685: an owner/admin removed a member. A company removal tells the removed
+  // person (`self`) by email + in-app; an agency removal tells them by email only. The owner and
+  // other admins (`party_admins`, actor excluded by the resolver) get an in-app FYI for both.
+  // No SMS.
   'party.member_removed': [
     ...emailAndInApp('self', 'party-member-removed', isCompanyParty),
+    {
+      channel: 'email',
+      recipient: 'self',
+      template: 'party-agency-member-removed',
+      timing: 'immediate',
+      priority: 'normal',
+      condition: isAgencyParty,
+    },
     {
       channel: 'in-app',
       recipient: 'party_admins',
       template: 'party-member-removed-admins',
       timing: 'immediate',
-      condition: isCompanyParty,
     },
   ],
+  // BAL-685: an agency member left. The owner and admins (`party_admins`) hear by email + in-app.
+  'party.member_left': emailAndInApp('party_admins', 'party-member-left'),
   // BAL-689: an owner/admin invited an address on one of the team's own domains. The
   // invitee may have no account, so the email goes to the address on the payload
   // ('email_address', the same external-address path as expert.referral_invited); there is

@@ -22,6 +22,7 @@ import {
   proposalPaymentInstallments,
   proposals,
   requestExpertRelationships,
+  users,
   type AuditEvent,
   type EngagementMilestone,
   type ProjectChangeRequest,
@@ -54,6 +55,7 @@ import {
   ChangeRequestMilestoneMismatchError,
 } from './project-engagements';
 import { ChangeOrderPendingError } from './_shared/change-order-guards';
+import { ExpertNoLongerAvailableError } from './_shared/expert-owner-live';
 import { engagementMilestonesRepository } from './engagement-milestones';
 import { engagementClausesRepository } from './engagement-clauses';
 import { insertClausesTx } from './proposal-clauses';
@@ -822,7 +824,44 @@ describe('projectEngagementsRepository.findByProjectRequestId (BAL-331 deep-link
   });
 });
 
+/** ADR-1062 — retire the login that owns `expertProfileId`, as an agency departure does. */
+async function retireExpertLogin(expertProfileId: string): Promise<void> {
+  const [profile] = await db
+    .select({ userId: expertProfiles.userId })
+    .from(expertProfiles)
+    .where(eq(expertProfiles.id, expertProfileId));
+  if (profile === undefined) throw new Error('no expert profile');
+  await db.update(users).set({ status: 'inactive' }).where(eq(users.id, profile.userId));
+}
+
 describe('projectEngagementsRepository.materializeFromKickoff — accept→approve writer', () => {
+  it('ADR-1062 — refuses when the expert login is retired: no engagement, request stays accepted', async () => {
+    const { source, companyId, adminId } = await seedAcceptedKickoff({ bothGates: true });
+    await retireExpertLogin(source.expertProfileId);
+
+    await expect(
+      projectEngagementsRepository.materializeFromKickoff({
+        requestId: source.projectRequestId,
+        companyId,
+        expertProfileId: source.expertProfileId,
+        sourceProposalId: source.proposal.id,
+        relationshipId: source.relationshipId,
+        approvingAdminUserId: adminId,
+        pricingMethod: 'fixed',
+        priceCents: 500_000,
+        baloFeeBps: 2500,
+      })
+    ).rejects.toBeInstanceOf(ExpertNoLongerAvailableError);
+
+    const reloaded = await projectRequestsRepository.findById(source.projectRequestId);
+    expect(reloaded?.status).toBe('accepted');
+    const rows = await db
+      .select({ id: projectEngagements.engagementId })
+      .from(projectEngagements)
+      .where(eq(projectEngagements.projectRequestId, source.projectRequestId));
+    expect(rows).toEqual([]);
+  });
+
   it("BAL-632 — pins the agency-linked expert's agency on the engagement it materialises", async () => {
     const { source, companyId, adminId } = await seedAcceptedKickoff({ bothGates: true });
     const agency = await agencyFactory();

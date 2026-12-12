@@ -130,4 +130,34 @@ describe('MemberRow', () => {
     expect(screen.getByText('Expert')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
+
+  it('shows "N active" after the expert stat on an agency row', () => {
+    setup({ activeCount: 3, member: { ...MEMBER, expert: { kind: 'new' } } });
+    expect(screen.getByText('New to Balo')).toBeInTheDocument();
+    expect(screen.getByText('3 active')).toBeInTheDocument();
+  });
+
+  it('shows "N active" even when the member has no expert standing', () => {
+    setup({ activeCount: 2 });
+    expect(screen.getByText('2 active')).toBeInTheDocument();
+  });
+
+  it('shows no active count at zero', () => {
+    setup({ activeCount: 0 });
+    expect(screen.queryByText(/active$/)).not.toBeInTheDocument();
+  });
+
+  it('shows no active count on a company row', () => {
+    setup({ party: 'company', activeCount: 4 });
+    expect(screen.queryByText('4 active')).not.toBeInTheDocument();
+  });
+
+  it('offers Leave from the menu only when onAskLeave is set', async () => {
+    const user = userEvent.setup();
+    const onAskLeave = vi.fn();
+    setup({ isViewer: true, policy: { mode: 'read' }, onAskLeave });
+    await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Leave Lattice' }));
+    expect(onAskLeave).toHaveBeenCalledWith(MEMBER);
+  });
 });

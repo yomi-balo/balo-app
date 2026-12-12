@@ -4,7 +4,12 @@ import { userRowIsLive } from '@balo/shared/authz';
 import { db } from '../../client';
 import { expertProfiles, users } from '../../schema';
 import { expertDraftFactory, userFactory } from '../../test/factories';
-import { expertOwnerIsLive } from './expert-owner-live';
+import { randomUUID } from 'node:crypto';
+import {
+  assertExpertOwnerLiveTx,
+  ExpertNoLongerAvailableError,
+  expertOwnerIsLive,
+} from './expert-owner-live';
 
 /**
  * `expertOwnerIsLive` is the SQL twin of `userRowIsLive`. For every `users.status` ×
@@ -55,5 +60,30 @@ describe('expertOwnerIsLive — parity with userRowIsLive', () => {
     await db.update(users).set({ status: 'suspended' }).where(eq(users.id, suspendedUser.id));
 
     expect(await sqlSaysLive(suspendedDraft.id)).toBe(false);
+  });
+});
+
+describe('assertExpertOwnerLiveTx', () => {
+  it.each(COMBOS)(
+    'status=$status deletedAt=$deletedAt: passes exactly when userRowIsLive does',
+    async ({ status, deletedAt }) => {
+      const user = await userFactory();
+      const draft = await expertDraftFactory({ userId: user.id });
+      await db.update(users).set({ status, deletedAt }).where(eq(users.id, user.id));
+
+      const attempt = db.transaction((tx) => assertExpertOwnerLiveTx(tx, draft.id));
+
+      if (userRowIsLive({ status, deletedAt })) {
+        await expect(attempt).resolves.toBeUndefined();
+      } else {
+        await expect(attempt).rejects.toBeInstanceOf(ExpertNoLongerAvailableError);
+      }
+    }
+  );
+
+  it('refuses a profile that does not exist', async () => {
+    await expect(
+      db.transaction((tx) => assertExpertOwnerLiveTx(tx, randomUUID()))
+    ).rejects.toBeInstanceOf(ExpertNoLongerAvailableError);
   });
 });

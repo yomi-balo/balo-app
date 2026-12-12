@@ -205,6 +205,38 @@ describe('deriveExpertChecklist — S1, a soft-deleted user', () => {
   });
 });
 
+// ── A departed profile (agency membership ended on the retire path) ─
+
+describe('deriveExpertChecklist — a departed profile', () => {
+  it('is allComplete: false when all six items pass but agencyDepartedAt is set', () => {
+    const derivation = deriveExpertChecklist(completeInputs({ agencyDepartedAt: new Date() }));
+    expect(derivation.allComplete).toBe(false);
+    expect(derivation.completedCount).toBe(6);
+    // Not a seventh item the expert can fix from settings: the six-item vocabulary is untouched.
+    expect(derivation.failingItems).toEqual([]);
+    expect(Object.values(derivation.items).every(Boolean)).toBe(true);
+  });
+
+  it('is allComplete: true when agencyDepartedAt is null', () => {
+    const derivation = deriveExpertChecklist(completeInputs({ agencyDepartedAt: null }));
+    expect(derivation.allComplete).toBe(true);
+  });
+
+  it('reads "not departed" when agencyDepartedAt is absent entirely', () => {
+    const inputs = completeInputs();
+    expect('agencyDepartedAt' in inputs).toBe(false);
+    expect(deriveExpertChecklist(inputs).allComplete).toBe(true);
+  });
+
+  it('still reports the failing items of an incomplete departed profile', () => {
+    const derivation = deriveExpertChecklist(
+      completeInputs({ agencyDepartedAt: new Date(), hasPayoutDetails: false })
+    );
+    expect(derivation.allComplete).toBe(false);
+    expect(derivation.failingItems).toEqual(['payouts']);
+  });
+});
+
 // ── T1.4 — withCredentialStatusOverride ─────────────────────────
 
 describe('withCredentialStatusOverride', () => {

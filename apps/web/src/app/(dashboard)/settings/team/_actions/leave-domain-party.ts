@@ -5,7 +5,6 @@ import 'server-only';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { partyJoinRepository } from '@balo/db';
-import { soloAgencyName } from '@balo/shared/parties';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import { emitDomainJoinOptedOut } from '@/lib/analytics/party-join';
@@ -23,11 +22,11 @@ const inputSchema = z.object({
  * (for the withdraw branch) is resolved server-side inside the single-tx
  * orchestrator — never trusted from the client.
  *
- * The orchestrator atomically withdraws a live pending request OR soft-removes the
- * live domain_match membership, plus the opt-out. `DOMAIN_JOIN_OPTED_OUT` is
- * emitted ONLY when something actually changed (idempotent no-op on double-submit).
- * Leaving the agency the expert's profile links also repoints the profile to a fresh
- * agency-of-one in the same transaction, named from the session user.
+ * The orchestrator atomically withdraws a live pending request OR ends the live
+ * membership, plus the opt-out. `DOMAIN_JOIN_OPTED_OUT` is emitted ONLY when
+ * something actually changed (idempotent no-op on double-submit). Leaving an agency
+ * on an email outside its domains also repoints the expert's profile to a fresh
+ * agency-of-one in the same transaction.
  */
 export async function leaveDomainParty(input: {
   partyType: 'company' | 'agency';
@@ -51,7 +50,6 @@ export async function leaveDomainParty(input: {
       partyType,
       partyId,
       userId: session.id,
-      soloAgencyName: soloAgencyName(session.firstName, session.lastName),
     });
 
     if (soloAgencyId !== null) {

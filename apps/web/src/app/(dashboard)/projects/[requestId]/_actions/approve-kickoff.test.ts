@@ -42,9 +42,11 @@ const {
   InvalidStatusTransitionError,
   KickoffGatesIncompleteError,
   EngagementTermsCoherenceError,
+  ExpertNoLongerAvailableError,
 } = vi.hoisted(() => {
   class InvalidStatusTransitionError extends Error {}
   class KickoffGatesIncompleteError extends Error {}
+  class ExpertNoLongerAvailableError extends Error {}
   class EngagementTermsCoherenceError extends Error {
     public readonly rule: string;
     constructor(rule: string, message?: string) {
@@ -61,6 +63,7 @@ const {
     InvalidStatusTransitionError,
     KickoffGatesIncompleteError,
     EngagementTermsCoherenceError,
+    ExpertNoLongerAvailableError,
   };
 });
 
@@ -80,6 +83,7 @@ vi.mock('@balo/db', () => ({
   InvalidStatusTransitionError,
   KickoffGatesIncompleteError,
   EngagementTermsCoherenceError,
+  ExpertNoLongerAvailableError,
 }));
 
 const mockResolveClientRecipient = vi.fn();
@@ -390,6 +394,16 @@ describe('approveKickoffAction', () => {
       success: false,
       error: 'This request is no longer awaiting kickoff approval.',
     });
+  });
+
+  it('refuses with clear copy when the expert is no longer live, and announces nothing', async () => {
+    mockMaterializeFromKickoff.mockRejectedValue(new ExpertNoLongerAvailableError());
+    expect(await approveKickoffAction(VALID_INPUT)).toEqual({
+      success: false,
+      error:
+        'This expert’s login is no longer active, so nobody could deliver this engagement. The kickoff can’t be approved.',
+    });
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('maps a KickoffGatesIncompleteError to the friendly gates copy', async () => {

@@ -256,9 +256,9 @@ export const expertSearchabilityRepository = {
    *
    * ⚠ EXPLICIT `columns:` PROJECTION, NOT A RELATIONAL `with:`. A relational hydrate would
    * pull the FULL joined `users` row — `workos_id`, `email`, `phone` — into a value that flows
-   * into an RSC render tree. Exactly seven columns are selected, and
-   * `expert-searchability.integration.test.ts` asserts the returned object has no `workosId`
-   * or `email` key.
+   * into an RSC render tree. Exactly twelve columns and three derived expressions are selected,
+   * and `expert-searchability.integration.test.ts` asserts the returned object has no
+   * `workosId` or `email` key.
    *
    * ⚠ `expert_profiles` HAS NO `deleted_at` COLUMN (the table ends at the BAL-422 rating
    * roll-up). Do not add a soft-delete guard against it — it will not compile. Guard not-found
@@ -303,6 +303,7 @@ export const expertSearchabilityRepository = {
         username: expertProfiles.username,
         liveCelebrationSeenAt: expertProfiles.liveCelebrationSeenAt,
         agencyId: expertProfiles.agencyId,
+        agencyDepartedAt: expertProfiles.agencyDepartedAt,
         avatarUrl: users.avatarUrl,
         phoneVerifiedAt: users.phoneVerifiedAt,
         userDeletedAt: users.deletedAt,
@@ -337,6 +338,7 @@ export const expertSearchabilityRepository = {
         hasActiveAvailabilityRules: row.hasActiveAvailabilityRules,
         hasPayoutDetails: row.hasPayoutDetails,
         userDeletedAt: row.userDeletedAt,
+        agencyDepartedAt: row.agencyDepartedAt,
       },
       currentSearchable: row.searchable,
       rateCents: row.rateCents,

@@ -6,7 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { withAuth } from '@/lib/auth/with-auth';
 import { resolveApprovedExpert, APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
 import { log, errorMessage } from '@/lib/logging';
-import { internalApiFetch } from '../_lib/internal-api';
+import { internalApiFetch } from '@/lib/api/internal-api';
 
 const setWorkAvailabilitySchema = z.object({ availableForWork: z.boolean() });
 
@@ -52,12 +52,12 @@ export const setWorkAvailabilityAction = withAuth(
       revalidatePath('/dashboard');
 
       return { success: true };
-    } catch (err: unknown) {
+    } catch (error: unknown) {
       log.error('Failed to change expert work availability', {
         userId: session.user.id,
         expertProfileId: session.user.expertProfileId,
-        error: errorMessage(err),
-        stack: err instanceof Error ? err.stack : undefined,
+        error: errorMessage(error),
+        stack: error instanceof Error ? error.stack : undefined,
       });
       return { success: false, error: 'Failed to update availability. Please try again.' };
     }

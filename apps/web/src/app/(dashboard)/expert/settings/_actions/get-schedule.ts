@@ -5,7 +5,7 @@ import { expertsRepository } from '@balo/db';
 import { withAuth } from '@/lib/auth/with-auth';
 import { resolveApprovedExpert } from '@/lib/auth/approved-expert';
 import { log, errorMessage } from '@/lib/logging';
-import { internalApiFetch } from '../_lib/internal-api';
+import { internalApiFetch } from '@/lib/api/internal-api';
 import type { ScheduleApiResponse, WorkInFlight } from '../_types/schedule';
 
 /**
@@ -28,11 +28,11 @@ const NO_WORK_IN_FLIGHT: WorkInFlight = { upcomingConsultations: 0, activeProjec
 async function loadWorkInFlight(expertProfileId: string, userId: string): Promise<WorkInFlight> {
   try {
     return await expertsRepository.countWorkInFlight(expertProfileId, new Date());
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.warn('Failed to count work in flight; falling back to zeros', {
       userId,
       expertProfileId,
-      error: errorMessage(err),
+      error: errorMessage(error),
     });
     return NO_WORK_IN_FLIGHT;
   }
@@ -46,11 +46,11 @@ async function loadWorkInFlight(expertProfileId: string, userId: string): Promis
 async function loadPubliclyVisible(expertProfileId: string, userId: string): Promise<boolean> {
   try {
     return (await expertsRepository.findPublicVisibility(expertProfileId)) !== null;
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.warn('Failed to read public visibility; falling back to fetching the preview', {
       userId,
       expertProfileId,
-      error: errorMessage(err),
+      error: errorMessage(error),
     });
     return true;
   }
@@ -81,12 +81,12 @@ export const getScheduleAction = withAuth(async (session): Promise<ScheduleLoadR
       loadPubliclyVisible(expertProfileId, session.user.id),
     ]);
     return { ...schedule, expertProfileId, workInFlight, publiclyVisible };
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.error('Failed to fetch expert schedule', {
       userId: session.user.id,
       expertProfileId: session.user.expertProfileId,
-      error: errorMessage(err),
-      stack: err instanceof Error ? err.stack : undefined,
+      error: errorMessage(error),
+      stack: error instanceof Error ? error.stack : undefined,
     });
     return null;
   }

@@ -65,9 +65,11 @@ const {
   InvalidProposalTransitionError,
   InvalidRelationshipTransitionError,
   ProposalCoherenceError,
+  ExpertNoLongerAvailableError,
 } = vi.hoisted(() => {
   class InvalidProposalTransitionError extends Error {}
   class InvalidRelationshipTransitionError extends Error {}
+  class ExpertNoLongerAvailableError extends Error {}
   class ProposalCoherenceError extends Error {
     public readonly rule: string;
     constructor(rule: string, message?: string) {
@@ -85,6 +87,7 @@ const {
     InvalidProposalTransitionError,
     InvalidRelationshipTransitionError,
     ProposalCoherenceError,
+    ExpertNoLongerAvailableError,
   };
 });
 
@@ -109,6 +112,7 @@ vi.mock('@balo/db', () => ({
   InvalidProposalTransitionError,
   InvalidRelationshipTransitionError,
   ProposalCoherenceError,
+  ExpertNoLongerAvailableError,
 }));
 
 import { acceptProposalAction } from './accept-proposal';
@@ -510,6 +514,16 @@ describe('acceptProposalAction', () => {
     expect(await acceptProposalAction(VALID_INPUT)).toEqual({
       success: false,
       error: 'This proposal can no longer be accepted.',
+    });
+    expect(mockEnsureBillingGate).not.toHaveBeenCalled();
+  });
+
+  it('refuses with clear copy when the expert is no longer live, and confirms no gate', async () => {
+    mockAccept.mockRejectedValue(new ExpertNoLongerAvailableError());
+    expect(await acceptProposalAction(VALID_INPUT)).toEqual({
+      success: false,
+      error:
+        'This expert is no longer available, so this proposal can’t be accepted. Contact Balo support if you need help.',
     });
     expect(mockEnsureBillingGate).not.toHaveBeenCalled();
   });

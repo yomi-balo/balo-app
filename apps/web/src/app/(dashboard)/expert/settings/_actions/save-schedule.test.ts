@@ -29,7 +29,7 @@ vi.mock('@balo/db', () => ({
 }));
 
 const mockInternalApiFetch = vi.fn();
-vi.mock('../_lib/internal-api', () => ({
+vi.mock('@/lib/api/internal-api', () => ({
   internalApiFetch: (...args: unknown[]) => mockInternalApiFetch(...args),
 }));
 

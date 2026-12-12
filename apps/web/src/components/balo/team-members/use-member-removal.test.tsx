@@ -4,11 +4,18 @@ import { toast } from 'sonner';
 import * as Sentry from '@sentry/nextjs';
 import type { TeamMemberView } from '@/lib/team-members/types';
 
-const mocks = vi.hoisted(() => ({ refresh: vi.fn(), removeCompanyMember: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  removeCompanyMember: vi.fn(),
+  removeAgencyMember: vi.fn(),
+}));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock('@/lib/actions/team-members/remove-company-member', () => ({
   removeCompanyMember: (...a: unknown[]) => mocks.removeCompanyMember(...a),
+}));
+vi.mock('@/lib/actions/team-members/remove-agency-member', () => ({
+  removeAgencyMember: (...a: unknown[]) => mocks.removeAgencyMember(...a),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
@@ -27,7 +34,9 @@ const MEMBER: TeamMemberView = {
 };
 
 function setup() {
-  return renderHook(() => useMemberRemoval({ partyId: COMPANY_ID, partyName: 'Northwind' }));
+  return renderHook(() =>
+    useMemberRemoval({ party: 'company', partyId: COMPANY_ID, partyName: 'Northwind' })
+  );
 }
 
 beforeEach(() => {
@@ -136,5 +145,31 @@ describe('useMemberRemoval', () => {
     await act(async () => resolve({ success: true, removed: true }));
     await waitFor(() => expect(result.current.isRemoving('u-1')).toBe(false));
     expect(mocks.removeCompanyMember).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes an agency member through the agency action', async () => {
+    mocks.removeAgencyMember.mockResolvedValue({ success: true, removed: true, awaitingCount: 0 });
+    const { result } = renderHook(() =>
+      useMemberRemoval({ party: 'agency', partyId: COMPANY_ID, partyName: 'CloudPeak' })
+    );
+    act(() => result.current.remove(MEMBER));
+
+    await waitFor(() => expect(result.current.removedIds).toEqual(['u-1']));
+    expect(mocks.removeAgencyMember).toHaveBeenCalledWith({ agencyId: COMPANY_ID, userId: 'u-1' });
+    expect(mocks.removeCompanyMember).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith('Sam Okafor was removed from CloudPeak');
+  });
+
+  it.each([
+    [1, 'Sam Okafor was removed from CloudPeak. 1 item needs an expert.'],
+    [2, 'Sam Okafor was removed from CloudPeak. 2 items need an expert.'],
+  ])('mentions the work now under Needs an expert (%i)', async (awaitingCount, message) => {
+    mocks.removeAgencyMember.mockResolvedValue({ success: true, removed: true, awaitingCount });
+    const { result } = renderHook(() =>
+      useMemberRemoval({ party: 'agency', partyId: COMPANY_ID, partyName: 'CloudPeak' })
+    );
+    act(() => result.current.remove(MEMBER));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(message));
   });
 });

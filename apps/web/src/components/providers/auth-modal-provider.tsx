@@ -3,6 +3,7 @@
 import { createContext, useState, useCallback, useMemo, useRef } from 'react';
 import { AuthModal } from '@/components/balo/auth/auth-modal';
 import type { AuthStep } from '@/components/balo/auth/unified-auth-form';
+import type { AuthNotice } from '@/lib/auth/auth-error-copy';
 
 /**
  * BAL-361: why the modal last closed. `close()` (dismiss path) sets `'dismissed'`;
@@ -16,6 +17,8 @@ export interface AuthModalContextValue {
   isOpen: boolean;
   defaultStep: AuthStep;
   initialError: string | null;
+  /** A refusal shown as a notice in place of an error line, or null. */
+  initialNotice: AuthNotice | null;
   /** Where a successful sign-in of an already-onboarded account goes, or null for the current page. */
   returnTo: string | null;
   /** Reason the modal last closed, or null while open / before any close. */
@@ -24,6 +27,7 @@ export interface AuthModalContextValue {
     defaultStep?: AuthStep;
     onSuccess?: () => void;
     initialError?: string;
+    initialNotice?: AuthNotice;
     returnTo?: string;
   }) => void;
   close: () => void;
@@ -46,6 +50,7 @@ export function AuthModalProvider({
   const [isOpen, setIsOpen] = useState(false);
   const [defaultStep, setDefaultStep] = useState<AuthStep>('email');
   const [initialError, setInitialError] = useState<string | null>(null);
+  const [initialNotice, setInitialNotice] = useState<AuthNotice | null>(null);
   const [returnTo, setReturnTo] = useState<string | null>(null);
   const [closeReason, setCloseReason] = useState<CloseReason | null>(null);
   const onSuccessRef = useRef<(() => void) | undefined>(undefined);
@@ -55,11 +60,13 @@ export function AuthModalProvider({
       defaultStep?: AuthStep;
       onSuccess?: () => void;
       initialError?: string;
+      initialNotice?: AuthNotice;
       returnTo?: string;
     }) => {
       onSuccessRef.current = options?.onSuccess;
       setDefaultStep(options?.defaultStep ?? 'email');
       setInitialError(options?.initialError ?? null);
+      setInitialNotice(options?.initialNotice ?? null);
       setReturnTo(options?.returnTo ?? null);
       // Reset so a re-open starts clean — a prior 'dismissed'/'success' must not
       // linger into the newly-opened modal's next close.
@@ -105,6 +112,7 @@ export function AuthModalProvider({
       isOpen,
       defaultStep,
       initialError,
+      initialNotice,
       returnTo,
       closeReason,
       open,
@@ -117,6 +125,7 @@ export function AuthModalProvider({
       isOpen,
       defaultStep,
       initialError,
+      initialNotice,
       returnTo,
       closeReason,
       open,
@@ -130,7 +139,11 @@ export function AuthModalProvider({
   return (
     <AuthModalContext.Provider value={contextValue}>
       {children}
-      <AuthModal defaultStep={defaultStep} initialError={initialError} />
+      <AuthModal
+        defaultStep={defaultStep}
+        initialError={initialError}
+        initialNotice={initialNotice}
+      />
     </AuthModalContext.Provider>
   );
 }

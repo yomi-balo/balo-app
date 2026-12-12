@@ -8,3 +8,6 @@ export const NO_PERMISSION_ERROR = 'You do not have permission to do this.';
 export const STALE_ERROR = 'Their access just changed. Refresh to see the latest.';
 export const SELF_REMOVAL_ERROR = "You can't remove yourself from the team.";
 export const REMOVE_FAILED_ERROR = 'Could not remove this person. Please try again.';
+export const OWNER_CANNOT_LEAVE_ERROR =
+  'Every team keeps one owner, so the owner can’t leave. To hand ownership to someone else, contact Balo support.';
+export const LEAVE_FAILED_ERROR = 'Could not leave the team. Please try again.';

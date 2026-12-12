@@ -884,12 +884,27 @@ describe('notificationRules', () => {
       ]);
     });
 
-    it('an agency removal fires nothing until BAL-685', () => {
-      expect(firing('agency')).toEqual([]);
+    it('an agency removal emails the member (no in-app) and tells the admins in-app', () => {
+      expect(firing('agency')).toEqual([
+        'party_admins:in-app:party-member-removed-admins',
+        'self:email:party-agency-member-removed',
+      ]);
     });
 
     it('has no SMS rule', () => {
       expect(rules.some((r) => r.channel === 'sms')).toBe(false);
+    });
+  });
+
+  describe('BAL-685 member left', () => {
+    const rules = notificationRules['party.member_left'] ?? [];
+
+    it('tells the party admins by email + in-app and nobody else', () => {
+      expect(
+        rules
+          .map((r) => `${r.recipient}:${r.channel}:${r.template}`)
+          .sort((a, b) => a.localeCompare(b))
+      ).toEqual(['party_admins:email:party-member-left', 'party_admins:in-app:party-member-left']);
     });
   });
 

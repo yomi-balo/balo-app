@@ -26,6 +26,7 @@ const PARTY_ADMIN_FANOUT_EVENTS: ReadonlySet<string> = new Set([
   'party.domain_removed',
   'party.invite_accepted',
   'party.member_removed',
+  'party.member_left',
 ]);
 
 /**

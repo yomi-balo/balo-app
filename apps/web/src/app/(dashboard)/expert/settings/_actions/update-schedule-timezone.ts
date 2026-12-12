@@ -7,7 +7,7 @@ import { isValidTimezone } from '@balo/shared/timezone';
 import { withAuth } from '@/lib/auth/with-auth';
 import { resolveApprovedExpert, APPROVED_EXPERT_REQUIRED_ERROR } from '@/lib/auth/approved-expert';
 import { log, errorMessage } from '@/lib/logging';
-import { internalApiFetch } from '../_lib/internal-api';
+import { internalApiFetch } from '@/lib/api/internal-api';
 
 const timezoneSchema = z.string().refine(isValidTimezone, 'Invalid timezone');
 
@@ -50,16 +50,16 @@ export const updateScheduleTimezoneAction = withAuth(
       revalidatePath('/expert/settings');
 
       return { success: true };
-    } catch (err: unknown) {
+    } catch (error: unknown) {
       log.error('Failed to update expert schedule timezone', {
         userId: session.user.id,
         expertProfileId: session.user.expertProfileId,
-        error: errorMessage(err),
-        stack: err instanceof Error ? err.stack : undefined,
+        error: errorMessage(error),
+        stack: error instanceof Error ? error.stack : undefined,
       });
 
-      if (err instanceof z.ZodError) {
-        return { success: false, error: err.issues[0]?.message ?? 'Invalid timezone' };
+      if (error instanceof z.ZodError) {
+        return { success: false, error: error.issues[0]?.message ?? 'Invalid timezone' };
       }
       return { success: false, error: 'Failed to update timezone. Please try again.' };
     }

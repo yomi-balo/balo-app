@@ -7,7 +7,7 @@ import {
 } from '@/lib/marketing/pending-home-project';
 import { rememberSetupIntent, readRememberedSetupIntent } from '@/lib/stripe/setup-intent-return';
 import { readBookingDraft, writeBookingDraft } from '@/components/booking/booking-draft';
-import { useLogout } from './use-logout';
+import { clearSignedInClientState, useLogout } from './use-logout';
 
 // Matches `use-recent-lookups.test.tsx`'s own precedent of hardcoding this literal rather than
 // exporting it — the key is deliberately not part of that module's public surface.
@@ -199,5 +199,19 @@ describe('useLogout', () => {
 
     vi.advanceTimersByTime(1);
     expect(analytics.reset).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('clearSignedInClientState', () => {
+  it('clears the tab-scoped and stored client state without ending the session', () => {
+    rememberSetupIntent('seti_a');
+    globalThis.localStorage.setItem(RECENT_LOOKUPS_KEY, JSON.stringify([]));
+
+    clearSignedInClientState();
+
+    expect(readRememberedSetupIntent()).toBeNull();
+    expect(globalThis.localStorage.getItem(RECENT_LOOKUPS_KEY)).toBeNull();
+    expect(mockLogoutAction).not.toHaveBeenCalled();
+    expect(analytics.reset).not.toHaveBeenCalled();
   });
 });

@@ -4,11 +4,25 @@ import { useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as Sentry from '@sentry/nextjs';
 import { toast } from 'sonner';
+import { removeAgencyMember } from '@/lib/actions/team-members/remove-agency-member';
 import { removeCompanyMember } from '@/lib/actions/team-members/remove-company-member';
 import { REMOVE_FAILED_ERROR } from '@/lib/actions/team-members/member-action-errors';
 import type { TeamMemberView, TeamMembersDto } from '@/lib/team-members/types';
 
-type PartyScope = Pick<TeamMembersDto, 'partyId' | 'partyName'>;
+function removedMessage(name: string, partyName: string, awaitingCount: number): string {
+  const removed = `${name} was removed from ${partyName}`;
+  if (awaitingCount === 0) return removed;
+  const need = awaitingCount === 1 ? '1 item needs' : `${awaitingCount} items need`;
+  return `${removed}. ${need} an expert.`;
+}
+
+function awaitingCountOf(result: object): number {
+  return 'awaitingCount' in result && typeof result.awaitingCount === 'number'
+    ? result.awaitingCount
+    : 0;
+}
+
+type PartyScope = Pick<TeamMembersDto, 'party' | 'partyId' | 'partyName'>;
 
 interface MemberRemoval {
   /** The member whose confirm is open, if any. */
@@ -24,13 +38,18 @@ interface MemberRemoval {
 }
 
 /**
- * Company member removal for the Members card (BAL-690). One confirm is open at a time. On
+ * Member removal for the Members card, company (BAL-690) and agency (BAL-685). One confirm is open
+ * at a time. An agency removal that leaves live work for the agency says so in the toast. On
  * success the row is hidden and a toast confirms it, then the route refreshes to the truth; a
  * refusal or a throw closes the confirm, toasts the error and keeps the row. There is no Undo:
  * ending a membership is not reversible from here — the person is invited again instead. A ref
  * guards a double click, so one removal is one call.
  */
-export function useMemberRemoval({ partyId, partyName }: Readonly<PartyScope>): MemberRemoval {
+export function useMemberRemoval({
+  party,
+  partyId,
+  partyName,
+}: Readonly<PartyScope>): MemberRemoval {
   const router = useRouter();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [removingIds, setRemovingIds] = useState<readonly string[]>([]);
@@ -45,12 +64,16 @@ export function useMemberRemoval({ partyId, partyName }: Readonly<PartyScope>): 
     async (member: TeamMemberView): Promise<void> => {
       const { userId, name } = member;
       try {
-        const result = await removeCompanyMember({ companyId: partyId, userId });
+        const result =
+          party === 'agency'
+            ? await removeAgencyMember({ agencyId: partyId, userId })
+            : await removeCompanyMember({ companyId: partyId, userId });
         if (result.success) {
           setRemovedIds((current) => [...current, userId]);
+          const awaitingCount = awaitingCountOf(result);
           toast.success(
             result.removed
-              ? `${name} was removed from ${partyName}`
+              ? removedMessage(name, partyName, awaitingCount)
               : `${name} is already off the team`
           );
           router.refresh();
@@ -65,7 +88,7 @@ export function useMemberRemoval({ partyId, partyName }: Readonly<PartyScope>): 
         setConfirmingId((current) => (current === userId ? null : current));
       }
     },
-    [partyId, partyName, router]
+    [party, partyId, partyName, router]
   );
 
   const remove = useCallback(

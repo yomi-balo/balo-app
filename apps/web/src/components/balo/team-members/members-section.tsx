@@ -38,8 +38,10 @@ import {
   pickVisible,
   sortMembers,
 } from './members-format';
+import { DepartureConfirm } from './departure-confirm';
 import { RemoveConfirm } from './remove-confirm';
-import { memberRowPolicy } from './row-policy';
+import { canLeave, memberRowPolicy } from './row-policy';
+import { useLeaveAgency } from './use-leave-agency';
 import { useMemberRemoval } from './use-member-removal';
 import { useMemberRoles } from './use-member-roles';
 import { usePartyInvites } from './use-party-invites';
@@ -304,6 +306,15 @@ function InviteItems({
   );
 }
 
+/** The viewer's own "Leave {agency}" controls, as one row needs them. */
+interface LeaveControls {
+  confirming: boolean;
+  leaving: boolean;
+  onAsk: (member: TeamMemberView) => void;
+  onKeep: () => void;
+  onLeave: () => void;
+}
+
 interface MemberItemProps {
   dto: ReadyDto;
   member: TeamMemberView;
@@ -313,13 +324,25 @@ interface MemberItemProps {
   confirming: boolean;
   removing: boolean;
   focusRole: boolean;
+  leave: LeaveControls;
   onRoleChange: (member: TeamMemberView, role: string) => void;
   onAskRemove: (member: TeamMemberView) => void;
   onKeep: () => void;
   onRemove: (member: TeamMemberView) => void;
 }
 
-/** One list row: the member, or — while their removal is being confirmed — the confirm in its place. */
+/** Which departure confirm replaces this row, if any: an admin's removal wins over the viewer's own leave. */
+function departureKind(
+  agency: boolean,
+  confirming: boolean,
+  leaveConfirming: boolean
+): 'remove' | 'leave' | null {
+  if (agency && confirming) return 'remove';
+  if (leaveConfirming) return 'leave';
+  return null;
+}
+
+/** One list row: the member, or — while their removal or leave is being confirmed — the confirm in its place. */
 function MemberItem({
   dto,
   member,
@@ -329,12 +352,36 @@ function MemberItem({
   confirming,
   removing,
   focusRole,
+  leave,
   onRoleChange,
   onAskRemove,
   onKeep,
   onRemove,
 }: Readonly<MemberItemProps>): React.JSX.Element {
   const handleRemove = useCallback(() => onRemove(member), [onRemove, member]);
+  const mayLeave = canLeave({
+    party: dto.party,
+    viewer: dto.viewer,
+    member: { userId: member.userId, role },
+  });
+  const kind = departureKind(dto.party === 'agency', confirming, mayLeave && leave.confirming);
+
+  if (kind !== null) {
+    return (
+      <DepartureConfirm
+        kind={kind}
+        partyName={dto.partyName}
+        member={member}
+        retiresLogin={
+          dto.loginRetiringUserIds ? dto.loginRetiringUserIds.includes(member.userId) : null
+        }
+        work={dto.liveWork ? (dto.liveWork[member.userId] ?? []) : null}
+        busy={kind === 'remove' ? removing : leave.leaving}
+        onKeep={kind === 'remove' ? onKeep : leave.onKeep}
+        onConfirm={kind === 'remove' ? handleRemove : leave.onLeave}
+      />
+    );
+  }
   if (confirming) {
     return (
       <RemoveConfirm
@@ -363,6 +410,8 @@ function MemberItem({
       busy={busy}
       onRoleChange={onRoleChange}
       onAskRemove={onAskRemove}
+      activeCount={dto.party === 'agency' ? (dto.activeCounts?.[member.userId] ?? 0) : 0}
+      onAskLeave={mayLeave ? leave.onAsk : undefined}
       focusRoleOnMount={focusRole}
     />
   );
@@ -382,6 +431,8 @@ function MembersList({
   const { roleOf, isBusy, change } = useMemberRoles(dto);
   const removal = useMemberRemoval(dto);
   const { confirmingId, ask, keep, remove, isRemoving, removedIds } = removal;
+  const leaveAgency = useLeaveAgency(dto);
+  const { ask: askLeave, keep: keepLeave } = leaveAgency;
   const [keptId, setKeptId] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const removedCount = removedIds.length;
@@ -397,11 +448,33 @@ function MembersList({
   const shownInvites = showInvites ? (controls.waiting ?? []) : [];
   const waitingLines = inviteLines(shownInvites, dto.partyName, seen);
   const toggleShowAll = useCallback(() => setShowAll((value) => !value), []);
-  const handleAskRemove = useCallback((member: TeamMemberView) => ask(member.userId), [ask]);
+  const viewerId = dto.viewer.userId;
+  const handleAskRemove = useCallback(
+    (member: TeamMemberView) => {
+      keepLeave();
+      ask(member.userId);
+    },
+    [ask, keepLeave]
+  );
   const handleKeep = useCallback(() => {
     setKeptId(confirmingId);
     keep();
   }, [confirmingId, keep]);
+  const handleAskLeave = useCallback(() => {
+    keep();
+    askLeave();
+  }, [keep, askLeave]);
+  const handleKeepLeave = useCallback(() => {
+    setKeptId(viewerId);
+    keepLeave();
+  }, [viewerId, keepLeave]);
+  const leaveControls: LeaveControls = {
+    confirming: leaveAgency.confirming,
+    leaving: leaveAgency.leaving,
+    onAsk: handleAskLeave,
+    onKeep: handleKeepLeave,
+    onLeave: leaveAgency.leave,
+  };
 
   return (
     <>
@@ -417,7 +490,10 @@ function MembersList({
               busy={isBusy(member.userId)}
               confirming={confirmingId === member.userId}
               removing={isRemoving(member.userId)}
-              focusRole={keptId === member.userId}
+              focusRole={
+                keptId === member.userId || (leaveAgency.failed && member.userId === viewerId)
+              }
+              leave={leaveControls}
               onRoleChange={change}
               onAskRemove={handleAskRemove}
               onKeep={handleKeep}

@@ -7,7 +7,12 @@ import {
 } from '@balo/shared/workspaces';
 import { getSession, type SessionUser } from '@/lib/auth/session';
 import { isImpersonatedSession } from '@/lib/auth/impersonation';
-import { platformRoleIsStaff, classifyAccountRefusal, reasonOfRefusal } from '@balo/shared/authz';
+import {
+  platformRoleIsStaff,
+  classifyAccountRefusal,
+  reasonOfRefusal,
+  type AccountRefusalCode,
+} from '@balo/shared/authz';
 import { trackServerAndFlush, AUTH_SERVER_EVENTS } from '@/lib/analytics/server';
 import { getSafeRedirectPath } from '@/lib/auth/safe-redirect';
 import {
@@ -17,6 +22,12 @@ import {
 import { applyWorkspaceDerivationToSessionUser } from '@/lib/workspaces/session-workspace';
 import { applyPlatformCapabilitiesToSessionUser } from '@/lib/auth/session-platform-capabilities';
 import { log } from '@/lib/logging';
+
+const REFUSAL_LOG_MESSAGE: Record<AccountRefusalCode, string> = {
+  account_deleted: 'Session invalidated: user deleted',
+  account_suspended: 'Session invalidated: user suspended',
+  account_inactive: 'Session invalidated: login retired',
+};
 
 type SessionSyncDbUser = NonNullable<
   Awaited<ReturnType<typeof usersRepository.findForSessionSync>>
@@ -93,24 +104,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return NextResponse.redirect(new URL('/login?error=account_deleted', request.url));
   }
 
-  // BAL-568 — the two hand-written branches that used to live here now go through
-  // `classifyAccountRefusal`, the ONE place the two codes are chosen on all three paths. Both
-  // redirect targets and both `log.info` strings are byte-identical to what shipped; the
-  // precedence (soft-deleted wins over suspended) is preserved BY that function, which is where
-  // it is now pinned. The `!dbUser` arm above stays its own branch — it `warn`s, these `info`.
+  // BAL-568 — `classifyAccountRefusal` is the ONE place the refusal codes are chosen on all three
+  // paths, and it is where the precedence (soft-deleted, then inactive, then suspended) is
+  // pinned. The `!dbUser` arm above stays its own branch — it `warn`s, these `info`.
   const refusal = classifyAccountRefusal(dbUser);
   if (refusal !== null) {
     const reason = reasonOfRefusal(refusal);
-    log.info(
-      refusal === 'account_deleted'
-        ? 'Session invalidated: user deleted'
-        : 'Session invalidated: user suspended',
-      {
-        userId: session.user.id,
-        reason,
-        ...(refusal === 'account_suspended' ? { status: dbUser.status } : {}),
-      }
-    );
+    log.info(REFUSAL_LOG_MESSAGE[refusal], {
+      userId: session.user.id,
+      reason,
+      ...(refusal === 'account_deleted' ? {} : { status: dbUser.status }),
+    });
     // ⚠ `trackServerAndFlush`, NOT `trackServer`: a Vercel route handler can freeze the moment it
     // returns the redirect, and an unflushed PostHog batch is simply lost.
     trackServerAndFlush(AUTH_SERVER_EVENTS.SESSION_INVALIDATED, {

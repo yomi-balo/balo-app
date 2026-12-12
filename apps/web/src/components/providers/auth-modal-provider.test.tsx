@@ -16,12 +16,17 @@ interface ProbeProps {
 
 /** Consumer that surfaces provider state + drives its actions via buttons. */
 function Probe({ onSuccess }: Readonly<ProbeProps>): React.JSX.Element {
-  const { isOpen, closeReason, returnTo, open, close, handleAuthSuccess } = useAuthModal();
+  const { isOpen, closeReason, returnTo, initialNotice, open, close, handleAuthSuccess } =
+    useAuthModal();
   return (
     <div>
       <span data-testid="isOpen">{String(isOpen)}</span>
       <span data-testid="closeReason">{String(closeReason)}</span>
       <span data-testid="returnTo">{String(returnTo)}</span>
+      <span data-testid="initialNotice">{String(initialNotice)}</span>
+      <button type="button" onClick={() => open({ initialNotice: 'retired_login' })}>
+        open-with-notice
+      </button>
       <button type="button" onClick={() => open({ returnTo: '/onboarding/invite/abc' })}>
         open-with-return
       </button>
@@ -70,6 +75,20 @@ describe('AuthModalProvider — returnTo (BAL-689)', () => {
     expect(returnTo()).toBe('/onboarding/invite/abc');
     await user.click(screen.getByRole('button', { name: 'open' }));
     expect(returnTo()).toBe('null');
+  });
+});
+
+describe('AuthModalProvider — initialNotice', () => {
+  const notice = (): string => screen.getByTestId('initialNotice').textContent ?? '';
+
+  it('exposes the notice given to open(), and clears it on the next open()', async () => {
+    const user = userEvent.setup();
+    renderProbe();
+    expect(notice()).toBe('null');
+    await user.click(screen.getByRole('button', { name: 'open-with-notice' }));
+    expect(notice()).toBe('retired_login');
+    await user.click(screen.getByRole('button', { name: 'open' }));
+    expect(notice()).toBe('null');
   });
 });
 

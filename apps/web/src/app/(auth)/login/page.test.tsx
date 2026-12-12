@@ -28,6 +28,7 @@ beforeEach(() => {
   modal.isOpen = false;
   modal.closeReason = null;
   searchParams.delete('returnTo');
+  searchParams.delete('error');
 });
 
 describe('LoginPage — returnTo (BAL-689)', () => {
@@ -56,6 +57,27 @@ describe('LoginPage — returnTo (BAL-689)', () => {
     searchParams.set('returnTo', value);
     render(<LoginPage />);
     expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ returnTo: undefined }));
+  });
+});
+
+describe('LoginPage — retired login notice', () => {
+  it('shows a retired login as a notice, with no error line', () => {
+    searchParams.set('error', 'account_inactive');
+    render(<LoginPage />);
+    expect(mockOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ initialError: undefined, initialNotice: 'retired_login' })
+    );
+  });
+
+  it('keeps an ordinary refusal as an error line with no notice', () => {
+    searchParams.set('error', 'account_suspended');
+    render(<LoginPage />);
+    expect(mockOpen).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initialError: 'Your account has been suspended. Please contact support.',
+        initialNotice: undefined,
+      })
+    );
   });
 });
 

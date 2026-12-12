@@ -29,6 +29,7 @@ import type {
   PartyDomainRemovedPayload,
   PartyMemberRoleChangedPayload,
   PartyMemberRemovedPayload,
+  PartyMemberLeftPayload,
   PartyMemberInvitedPayload,
   PartyInviteAcceptedPayload,
   CreditTopupRequestedPayload,
@@ -298,6 +299,7 @@ export type NotificationEvent =
   | 'party.domain_removed'
   | 'party.member_role_changed'
   | 'party.member_removed'
+  | 'party.member_left'
   | 'party.member_invited'
   | 'party.invite_accepted'
   | 'agency.provisioned'
@@ -408,6 +410,7 @@ export interface EventPayloadMap {
   'party.domain_removed': PartyDomainRemovedPayload;
   'party.member_role_changed': PartyMemberRoleChangedPayload;
   'party.member_removed': PartyMemberRemovedPayload;
+  'party.member_left': PartyMemberLeftPayload;
   'party.member_invited': PartyMemberInvitedPayload;
   'party.invite_accepted': PartyInviteAcceptedPayload;
   'agency.provisioned': AgencyProvisionedPayload;
