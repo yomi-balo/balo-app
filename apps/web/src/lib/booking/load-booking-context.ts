@@ -79,10 +79,13 @@ export type BookingContext =
       readonly viewerUserId: string;
     };
 
+/** The party label {@link resolveBookingExpertDisplay} returns when the expert cannot be read. */
+export const FALLBACK_EXPERT_PARTY_LABEL = 'An expert';
+
 const FALLBACK_EXPERT_DISPLAY: BookingExpertDisplay = {
   firstName: null,
   lastName: null,
-  partyLabel: 'An expert',
+  partyLabel: FALLBACK_EXPERT_PARTY_LABEL,
 };
 
 /**

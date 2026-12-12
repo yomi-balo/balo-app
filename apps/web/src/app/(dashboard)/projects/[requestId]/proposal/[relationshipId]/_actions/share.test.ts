@@ -16,7 +16,9 @@ const mockFindProposal = vi.fn();
 const mockCreateLink = vi.fn();
 const mockRevokeLink = vi.fn();
 const mockListActive = vi.fn();
+const mockGetMemberRole = vi.fn();
 vi.mock('@balo/db', () => ({
+  partyMembershipsRepository: { getMemberRole: (...a: unknown[]) => mockGetMemberRole(...a) },
   projectRequestsRepository: { findByIdWithRelations: (...a: unknown[]) => mockFindRequest(...a) },
   proposalsRepository: { findCurrentByRelationship: (...a: unknown[]) => mockFindProposal(...a) },
   proposalShareLinksRepository: {
@@ -71,6 +73,7 @@ const USER = {
 const REQUEST = {
   id: REQUEST_ID,
   title: 'Salesforce CPQ Implementation',
+  companyId: 'company-1',
   company: { id: 'company-1', name: 'Acme Industrial' },
   relationships: [{ id: REL_ID }, { id: OTHER_REL_ID }],
 };
@@ -79,6 +82,7 @@ function primeAuthorizedClient(): void {
   mockGetCurrentUser.mockResolvedValue(USER);
   mockFindRequest.mockResolvedValue(REQUEST);
   mockResolveLens.mockReturnValue({ lens: 'client' });
+  mockGetMemberRole.mockResolvedValue('member');
 }
 
 const LINK = { id: LINK_ID, expiresAt: new Date('2026-08-13T00:00:00Z') };
@@ -103,12 +107,41 @@ describe('shareProposalWithColleague', () => {
     recipientEmail: 'alex.chen@northwind.com',
   };
 
-  it('rejects the expert lens with forbidden (client-only surface)', async () => {
+  it('rejects an expert-lens viewer who is not a member with forbidden', async () => {
     mockResolveLens.mockReturnValue({ lens: 'expert' });
+    mockGetMemberRole.mockResolvedValue(undefined);
     const result = await shareProposalWithColleague(baseInput);
     expect(result).toEqual({ ok: false, error: 'forbidden' });
     expect(mockCreateLink).not.toHaveBeenCalled();
     expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('rejects an admin-lens staffer with no membership with forbidden', async () => {
+    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockGetMemberRole.mockResolvedValue(undefined);
+    expect(await shareProposalWithColleague(baseInput)).toEqual({ ok: false, error: 'forbidden' });
+    expect(mockCreateLink).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('rejects a removed member whose lens still resolves client (live membership)', async () => {
+    mockGetMemberRole.mockResolvedValue(undefined);
+    expect(await shareProposalWithColleague(baseInput)).toEqual({ ok: false, error: 'forbidden' });
+    expect(mockCreateLink).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('returns not_found for a stranger with no lens, before any membership read', async () => {
+    mockResolveLens.mockReturnValue(null);
+    expect(await shareProposalWithColleague(baseInput)).toEqual({ ok: false, error: 'not_found' });
+    expect(mockGetMemberRole).not.toHaveBeenCalled();
+    expect(mockCreateLink).not.toHaveBeenCalled();
+  });
+
+  it('allows a live plain member, scoped to the REQUEST company', async () => {
+    mockGetMemberRole.mockResolvedValue('member');
+    expect(await shareProposalWithColleague(baseInput)).toEqual({ ok: true });
+    expect(mockGetMemberRole).toHaveBeenCalledWith('company', REQUEST.companyId, USER_ID);
   });
 
   it('returns not_found for a draft (unsubmitted) proposal', async () => {
@@ -269,10 +302,36 @@ describe('revokeProposalShareLink', () => {
 
   const baseInput = { requestId: REQUEST_ID, relationshipId: REL_ID, linkId: LINK_ID };
 
-  it('rejects the expert lens with forbidden', async () => {
+  it('rejects an expert-lens viewer who is not a member with forbidden', async () => {
     mockResolveLens.mockReturnValue({ lens: 'expert' });
+    mockGetMemberRole.mockResolvedValue(undefined);
     expect(await revokeProposalShareLink(baseInput)).toEqual({ ok: false, error: 'forbidden' });
     expect(mockRevokeLink).not.toHaveBeenCalled();
+  });
+
+  it('rejects an admin-lens staffer with no membership with forbidden', async () => {
+    mockResolveLens.mockReturnValue({ lens: 'admin' });
+    mockGetMemberRole.mockResolvedValue(undefined);
+    expect(await revokeProposalShareLink(baseInput)).toEqual({ ok: false, error: 'forbidden' });
+    expect(mockRevokeLink).not.toHaveBeenCalled();
+  });
+
+  it('rejects a removed member whose lens still resolves client (live membership)', async () => {
+    mockGetMemberRole.mockResolvedValue(undefined);
+    expect(await revokeProposalShareLink(baseInput)).toEqual({ ok: false, error: 'forbidden' });
+    expect(mockListActive).not.toHaveBeenCalled();
+    expect(mockRevokeLink).not.toHaveBeenCalled();
+  });
+
+  it('returns not_found for a stranger with no lens', async () => {
+    mockResolveLens.mockReturnValue(null);
+    expect(await revokeProposalShareLink(baseInput)).toEqual({ ok: false, error: 'not_found' });
+    expect(mockRevokeLink).not.toHaveBeenCalled();
+  });
+
+  it('allows a live plain member, scoped to the REQUEST company', async () => {
+    expect(await revokeProposalShareLink(baseInput)).toEqual({ ok: true });
+    expect(mockGetMemberRole).toHaveBeenCalledWith('company', REQUEST.companyId, USER_ID);
   });
 
   it('revokes, tracks, and returns ok', async () => {

@@ -5,6 +5,7 @@ import { proposalDraftGenerationsRepository, proposalsRepository } from '@balo/d
 import { MAX_PROPOSAL_DRAFTS_PER_HOUR } from '@balo/shared/project-requests';
 import type { SessionUser } from '@/lib/auth/session';
 import { isImpersonatedSession } from '@/lib/auth/impersonation';
+import { deliveringExpertStandingFor } from '@/lib/authz/engagement';
 import { postBaloApiJson } from '@/lib/api/balo-api-client';
 import { PROJECT_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 import { log } from '@/lib/logging';
@@ -32,6 +33,20 @@ function parseEnqueueResponse(parsed: Record<string, unknown>): { enqueued: true
 }
 
 /**
+ * The api re-checks that the caller is the relationship's own expert, so a teammate who passes
+ * the author gate (an agency owner/admin) would 404 there and burn the hourly allowance:
+ * generation starts only for the expert themselves, with a live agency membership if any.
+ */
+async function isDeliveringExpert(user: SessionUser, expertProfileId: string): Promise<boolean> {
+  const standing = await deliveringExpertStandingFor(
+    user,
+    { expertProfileId, agency: { from: 'expert_profile' } },
+    { engagementId: null, surface: 'proposal_draft_start' }
+  );
+  return standing === 'holds';
+}
+
+/**
  * Start (or resume) the one automatic AI generation for a relationship's composer.
  *
  * Idempotent per relationship: an existing live row is returned as its view with no api call,
@@ -55,7 +70,11 @@ export async function runStartProposalDraft(
 
   try {
     const access = await resolveProposalAuthorAccess(user, requestId, relationshipId);
-    if (!access.ok || access.relationship.status !== 'proposal_requested') {
+    if (
+      !access.ok ||
+      access.relationship.status !== 'proposal_requested' ||
+      !(await isDeliveringExpert(user, access.relationship.expertProfileId))
+    ) {
       return { status: 'skipped' };
     }
 

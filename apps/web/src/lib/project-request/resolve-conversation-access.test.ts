@@ -19,6 +19,9 @@ vi.mock('@balo/db', () => ({
   },
 }));
 
+const { mockHolds } = vi.hoisted(() => ({ mockHolds: vi.fn() }));
+vi.mock('./relationship-delivery', () => ({ holdsRelationshipDelivery: mockHolds }));
+
 import { readConversationAccess, resolveConversationAccess } from './resolve-conversation-access';
 import { log } from '@/lib/logging';
 import type { SessionUser } from '@/lib/auth/session';
@@ -93,6 +96,8 @@ describe('resolveConversationAccess', () => {
       created: false,
     });
     mockFindByContext.mockResolvedValue({ id: CONVERSATION_ID });
+    mockHolds.mockReset();
+    mockHolds.mockResolvedValue(false);
   });
 
   it('denies when the request does not exist (generic copy)', async () => {
@@ -166,6 +171,79 @@ describe('resolveConversationAccess', () => {
     );
     const result = await resolveConversationAccess(EXPERT_USER, REQUEST_ID, REL_ID);
     expect(result).toEqual({ ok: false, error: DENIED });
+  });
+
+  describe('agency administrator arm', () => {
+    const AGENCY_ADMIN = user({ id: 'user-agency-admin', companyId: 'company-other' });
+
+    beforeEach(() => {
+      mockHolds.mockResolvedValue(true);
+    });
+
+    it('admits the arm context on its own relationship, with the client as recipient', async () => {
+      const result = await resolveConversationAccess(AGENCY_ADMIN, REQUEST_ID, REL_ID);
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.ctx).toMatchObject({
+          lens: 'expert',
+          isInvitedExpert: false,
+          relationshipId: REL_ID,
+        });
+        expect(result.recipient).toEqual({ role: 'client', userId: CLIENT_USER_ID });
+      }
+    });
+
+    describe('with two teammates on the request', () => {
+      beforeEach(() => {
+        mockFindByIdWithRelations.mockResolvedValue(
+          requestGraph({
+            relationships: [
+              relationship({ invitedAt: new Date(1000) }),
+              relationship({
+                id: OTHER_REL_ID,
+                expertProfileId: 'exp-other',
+                invitedAt: new Date(2000),
+              }),
+            ],
+          })
+        );
+      });
+
+      it('forwards the claimed relationship id to the lens, evaluating only that relationship', async () => {
+        await resolveConversationAccess(AGENCY_ADMIN, REQUEST_ID, OTHER_REL_ID);
+        expect(mockHolds).toHaveBeenCalledTimes(1);
+        expect(mockHolds).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'user-agency-admin' }),
+          expect.objectContaining({ id: OTHER_REL_ID })
+        );
+      });
+
+      it("admits the second teammate's relationship when the viewer holds it", async () => {
+        mockHolds.mockImplementation(
+          async (_user: unknown, rel: { id: string }) => rel.id === OTHER_REL_ID
+        );
+        const result = await resolveConversationAccess(AGENCY_ADMIN, REQUEST_ID, OTHER_REL_ID);
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.ctx.relationshipId).toBe(OTHER_REL_ID);
+          expect(result.relationship.id).toBe(OTHER_REL_ID);
+        }
+      });
+
+      it("denies the second teammate's relationship when the viewer holds only the first", async () => {
+        mockHolds.mockImplementation(
+          async (_user: unknown, rel: { id: string }) => rel.id === REL_ID
+        );
+        const result = await resolveConversationAccess(AGENCY_ADMIN, REQUEST_ID, OTHER_REL_ID);
+        expect(result).toEqual({ ok: false, error: DENIED });
+      });
+    });
+
+    it('denies a viewer who holds no delivery', async () => {
+      mockHolds.mockResolvedValue(false);
+      const result = await resolveConversationAccess(AGENCY_ADMIN, REQUEST_ID, REL_ID);
+      expect(result).toEqual({ ok: false, error: DENIED });
+    });
   });
 
   it('client sender → expert recipient (expertProfileId)', async () => {

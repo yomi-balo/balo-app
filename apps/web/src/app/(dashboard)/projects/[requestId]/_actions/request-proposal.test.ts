@@ -5,6 +5,7 @@ const RELATIONSHIP_ID = 'b0000000-0000-4000-8000-000000000002';
 const CONVERSATION_ID = 'd0000000-0000-4000-8000-000000000004';
 const OTHER_RELATIONSHIP_ID = 'b0000000-0000-4000-8000-000000000003';
 const EXPERT_PROFILE_ID = 'c0000000-0000-4000-8000-000000000004';
+const COMPANY_ID = 'company-1';
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -27,6 +28,7 @@ const { InvalidRelationshipTransitionError } = vi.hoisted(() => {
 const mockFindById = vi.fn();
 const mockRelationshipTransition = vi.fn();
 const mockCountThreadActivity = vi.fn();
+const mockGetMemberRole = vi.fn();
 vi.mock('@balo/db', () => ({
   projectRequestsRepository: {
     // BAL-295: the request rollup is derived inside the relationship transition;
@@ -39,6 +41,7 @@ vi.mock('@balo/db', () => ({
   conversationsRepository: {
     countThreadActivity: (...args: unknown[]) => mockCountThreadActivity(...args),
   },
+  partyMembershipsRepository: { getMemberRole: (...args: unknown[]) => mockGetMemberRole(...args) },
   InvalidRelationshipTransitionError,
 }));
 
@@ -48,8 +51,10 @@ vi.mock('@/lib/auth/session', () => ({
 }));
 
 const mockResolveAccess = vi.fn();
+const mockEnsureThreadAccess = vi.fn();
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
-  resolveConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
+  readConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
+  resolveConversationAccess: (...args: unknown[]) => mockEnsureThreadAccess(...args),
 }));
 
 const mockPublish = vi.fn().mockResolvedValue(undefined);
@@ -61,7 +66,7 @@ import { requestProposalAction } from './request-proposal';
 import { revalidatePath } from 'next/cache';
 import { log } from '@/lib/logging';
 
-const CLIENT_USER = { id: 'user-client', companyId: 'company-1', platformRole: 'user' };
+const CLIENT_USER = { id: 'user-client', companyId: COMPANY_ID, platformRole: 'user' };
 const VALID_INPUT = { requestId: REQUEST_ID, relationshipId: RELATIONSHIP_ID };
 
 interface AccessOptions {
@@ -95,6 +100,7 @@ function access(opts: AccessOptions = {}): Record<string, unknown> {
     ctx: { lens },
     request: {
       id: REQUEST_ID,
+      companyId: COMPANY_ID,
       status: requestStatus,
       title: 'CPQ implementation',
       relationships: [relationship, ...otherRelationships],
@@ -109,6 +115,7 @@ describe('requestProposalAction', () => {
     vi.clearAllMocks();
     mockRequireUser.mockResolvedValue(CLIENT_USER);
     mockResolveAccess.mockResolvedValue(access());
+    mockGetMemberRole.mockResolvedValue('member');
     mockRelationshipTransition.mockResolvedValue({ id: RELATIONSHIP_ID });
     // Default re-read: the rollup advanced eoi_submitted → proposal_requested (the
     // access pre-op floor is `eoi_submitted`), so `transitioned` is true.
@@ -143,13 +150,34 @@ describe('requestProposalAction', () => {
     expect(mockRelationshipTransition).not.toHaveBeenCalled();
   });
 
-  it('rejects the expert lens (access admits their own thread — the lens guard must not)', async () => {
+  it('rejects an expert-lens participant who is not a member of the request company', async () => {
     mockResolveAccess.mockResolvedValue(access({ lens: 'expert' }));
+    mockGetMemberRole.mockResolvedValue(undefined);
+    const result = await requestProposalAction(VALID_INPUT);
+    expect(result).toEqual({ success: false, error: 'Only the client can request a proposal.' });
+    expect(mockRelationshipTransition).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(mockEnsureThreadAccess).not.toHaveBeenCalled();
+  });
+
+  it('rejects a removed member whose session still carries the company (live membership, not the session)', async () => {
+    mockGetMemberRole.mockResolvedValue(undefined);
     const result = await requestProposalAction(VALID_INPUT);
     expect(result).toEqual({ success: false, error: 'Only the client can request a proposal.' });
     expect(mockRelationshipTransition).not.toHaveBeenCalled();
     expect(mockPublish).not.toHaveBeenCalled();
   });
+
+  it.each(['member', 'admin', 'owner'])(
+    'allows a live %s of the request company, scoped to the REQUEST company (not the session)',
+    async (role) => {
+      mockRequireUser.mockResolvedValue({ ...CLIENT_USER, companyId: 'session-other-company' });
+      mockGetMemberRole.mockResolvedValue(role);
+      const result = await requestProposalAction(VALID_INPUT);
+      expect(result.success).toBe(true);
+      expect(mockGetMemberRole).toHaveBeenCalledWith('company', COMPANY_ID, CLIENT_USER.id);
+    }
+  );
 
   it.each(['proposal_requested', 'proposal_submitted', 'accepted'])(
     'pre-check: relationship already %s → friendly already_requested copy',
@@ -173,6 +201,16 @@ describe('requestProposalAction', () => {
       error: 'You can no longer request a proposal from this expert.',
     });
     expect(mockRelationshipTransition).not.toHaveBeenCalled();
+  });
+
+  it('reports zero thread activity when no conversation was provisioned', async () => {
+    mockResolveAccess.mockResolvedValue({ ...access(), conversationId: undefined });
+    const result = await requestProposalAction(VALID_INPUT);
+    expect(result).toMatchObject({
+      success: true,
+      analytics: expect.objectContaining({ messageCount: 0, fileCount: 0 }),
+    });
+    expect(mockCountThreadActivity).not.toHaveBeenCalled();
   });
 
   it('happy path: advances the relationship guarded, re-reads the rollup-derived request status, returns analytics', async () => {

@@ -21,6 +21,12 @@ import { groupClauseBodies } from '@balo/shared/project-requests';
 import { requireOnboardedUser, type SessionUser } from '@/lib/auth/session';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
 import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
+import { holdsRelationshipDelivery } from '@/lib/project-request/relationship-delivery';
+import { personWithOrgLabel } from '@balo/shared/parties';
+import {
+  FALLBACK_EXPERT_PARTY_LABEL,
+  resolveBookingExpertDisplay,
+} from '@/lib/booking/load-booking-context';
 import { sanitizeProjectHtml, sanitizeProposalOverviewHtml } from '@/lib/sanitize/project-html';
 import {
   copyProposalDocumentObject,
@@ -89,6 +95,23 @@ const COHERENCE_COPY =
 /** Display name for the resubmitting expert (notification body). */
 function displayName(user: { firstName: string | null; lastName: string | null }): string {
   return [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || 'Your expert';
+}
+
+/**
+ * The name the client's notification attributes the resubmission to: "{person} @ {party}"
+ * (CLAUDE.md retrospective attribution) for every actor, the party being the expert's agency or
+ * the independent expert's own name. `personWithOrgLabel` collapses the pair when they match,
+ * and an unreadable expert (the fallback party label) leaves the person alone.
+ */
+async function resubmittingExpertName(
+  user: { firstName: string | null; lastName: string | null },
+  relationship: { expertProfileId: string }
+): Promise<string> {
+  const { partyLabel } = await resolveBookingExpertDisplay(relationship.expertProfileId, {
+    from: 'expert_profile',
+  });
+  if (partyLabel === FALLBACK_EXPERT_PARTY_LABEL) return displayName(user);
+  return personWithOrgLabel(displayName(user), partyLabel);
 }
 
 /** The discriminated outcome of the atomic version bump. */
@@ -227,8 +250,8 @@ function coherenceFailure(args: {
  * skipped — a missing attachment must NEVER fail the resubmit (the header + children
  * are already committed).
  *
- * Sequential on purpose: v2's attachments are listed by `createdAt`, so inserting
- * one at a time in v1's order keeps them in the order the client saw on v1.
+ * Sequential on purpose (concurrency 1): v2's attachments are listed by `createdAt`, so
+ * inserting one at a time in v1's order keeps them in the order the client saw on v1.
  */
 async function carryOverDocuments(fromProposalId: string, toProposalId: string): Promise<void> {
   const v1Docs = await proposalDocumentsRepository.listByProposal(fromProposalId);
@@ -288,6 +311,8 @@ async function finishResubmit(args: {
   // attachment must never fail the resubmit).
   await carryOverDocuments(fromProposalId, v2.id);
 
+  const actingForTeammate = user.expertProfileId !== access.relationship.expertProfileId;
+
   // Key business event (after the version bump).
   log.info('Proposal resubmitted', {
     requestId,
@@ -295,9 +320,10 @@ async function finishResubmit(args: {
     fromProposalId,
     newProposalId: v2.id,
     version: v2.version,
+    actingForTeammate,
   });
 
-  // Notify the CLIENT (fire-and-forget) — AFTER the commit. `recipient` for the expert lens is
+  // Notify the CLIENT (fire-and-forget) — AFTER the commit. `recipient` for the expert side is
   // `{ role:'client', userId }` with the request's resolved client contact.
   const clientRecipientId =
     access.recipient.role === 'client'
@@ -308,12 +334,13 @@ async function finishResubmit(args: {
         })
       : undefined;
   if (clientRecipientId !== undefined) {
+    const expertName = await resubmittingExpertName(user, access.relationship);
     publishNotificationEvent('project.proposal_resubmitted', {
       correlationId: `${v2.id}--v${v2.version}`,
       projectRequestId: requestId,
       relationshipId,
       recipientId: clientRecipientId,
-      expertName: displayName(user),
+      expertName,
       projectTitle: access.request.title,
       version: v2.version,
       priceCents: v2.priceCents,
@@ -351,9 +378,10 @@ async function finishResubmit(args: {
  * notifies the CLIENT.
  *
  * Control flow: requireOnboardedUser → validate input → `resolveConversationAccess` →
- * EXPERT-lens gate → re-load + verify the current proposal (`changes_requested`,
- * current, == fromProposalId) → sanitise → readiness re-validation → `resubmit`
- * (typed transition errors → friendly stale copy) → re-parent children → document
+ * delivery gate (the relationship's expert or their agency owner/admin) → re-load + verify the
+ * current proposal (`changes_requested`, current, == fromProposalId) → sanitise → readiness
+ * re-validation → `resubmit` (typed transition errors → friendly stale copy) → re-parent
+ * children → document
  * carryover → log → notify the client (fire-and-forget) → revalidate → return
  * analytics for the island.
  *
@@ -382,7 +410,7 @@ export async function resubmitProposalAction(
     if (!access.ok) {
       return { success: false, error: access.error };
     }
-    if (access.ctx.lens !== 'expert') {
+    if (!(await holdsRelationshipDelivery(user, access.relationship))) {
       return { success: false, error: ONLY_EXPERT };
     }
 

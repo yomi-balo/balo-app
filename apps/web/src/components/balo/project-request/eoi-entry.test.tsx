@@ -77,7 +77,14 @@ describe('EoiEntry — compose state', () => {
   });
 
   it('renders the editor with the invitation framing and a Send button', () => {
-    render(<EoiEntry requestId={REQUEST_ID} initialHasEoi={false} initialMessageHtml={null} />);
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
+        initialHasEoi={false}
+        initialMessageHtml={null}
+      />
+    );
     expect(screen.getByText('Express your interest')).toBeInTheDocument();
     expect(screen.getByLabelText('Your expression of interest')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /send interest/i })).toBeInTheDocument();
@@ -85,7 +92,14 @@ describe('EoiEntry — compose state', () => {
 
   it('keeps the submit button disabled until the draft passes validation', async () => {
     const user = userEvent.setup();
-    render(<EoiEntry requestId={REQUEST_ID} initialHasEoi={false} initialMessageHtml={null} />);
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
+        initialHasEoi={false}
+        initialMessageHtml={null}
+      />
+    );
     const button = screen.getByRole('button', { name: /send interest/i });
     expect(button).toBeDisabled();
 
@@ -99,7 +113,14 @@ describe('EoiEntry — compose state', () => {
 
   it('submit success → toast + flip to submitted + track(PROJECT_EOI_SUBMITTED) with timing', async () => {
     const user = userEvent.setup();
-    render(<EoiEntry requestId={REQUEST_ID} initialHasEoi={false} initialMessageHtml={null} />);
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
+        initialHasEoi={false}
+        initialMessageHtml={null}
+      />
+    );
     await user.type(screen.getByLabelText('Your expression of interest'), PITCH);
     await user.click(screen.getByRole('button', { name: /send interest/i }));
 
@@ -123,7 +144,14 @@ describe('EoiEntry — compose state', () => {
   it('submit error → toast.error and keeps the typed draft (no flip)', async () => {
     mockSubmitEoi.mockResolvedValue({ success: false, error: 'Could not submit your interest.' });
     const user = userEvent.setup();
-    render(<EoiEntry requestId={REQUEST_ID} initialHasEoi={false} initialMessageHtml={null} />);
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
+        initialHasEoi={false}
+        initialMessageHtml={null}
+      />
+    );
     await user.type(screen.getByLabelText('Your expression of interest'), PITCH);
     await user.click(screen.getByRole('button', { name: /send interest/i }));
 
@@ -150,6 +178,7 @@ describe('EoiEntry — submitted state + withdraw', () => {
     render(
       <EoiEntry
         requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
         initialHasEoi
         initialMessageHtml="<p>My existing pitch</p>"
       />
@@ -161,7 +190,14 @@ describe('EoiEntry — submitted state + withdraw', () => {
 
   it('withdraw confirm → action + toast + track(PROJECT_EOI_WITHDRAWN) + flips back to compose', async () => {
     const user = userEvent.setup();
-    render(<EoiEntry requestId={REQUEST_ID} initialHasEoi initialMessageHtml="<p>My pitch</p>" />);
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
+        initialHasEoi
+        initialMessageHtml="<p>My pitch</p>"
+      />
+    );
     await user.click(screen.getByRole('button', { name: /withdraw interest/i }));
 
     // Confirm dialog appears.
@@ -169,7 +205,10 @@ describe('EoiEntry — submitted state + withdraw', () => {
     await user.click(screen.getByRole('button', { name: /^withdraw$/i }));
 
     await waitFor(() => {
-      expect(mockWithdrawEoi).toHaveBeenCalledWith({ requestId: REQUEST_ID });
+      expect(mockWithdrawEoi).toHaveBeenCalledWith({
+        requestId: REQUEST_ID,
+        relationshipId: RELATIONSHIP_ID,
+      });
     });
     expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_EOI_WITHDRAWN, {
       request_id: REQUEST_ID,
@@ -187,7 +226,14 @@ describe('EoiEntry — submitted state + withdraw', () => {
       error: 'You have no active EOI to withdraw.',
     });
     const user = userEvent.setup();
-    render(<EoiEntry requestId={REQUEST_ID} initialHasEoi initialMessageHtml="<p>My pitch</p>" />);
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
+        initialHasEoi
+        initialMessageHtml="<p>My pitch</p>"
+      />
+    );
     await user.click(screen.getByRole('button', { name: /withdraw interest/i }));
     await user.click(await screen.findByRole('button', { name: /^withdraw$/i }));
 
@@ -195,6 +241,38 @@ describe('EoiEntry — submitted state + withdraw', () => {
       expect(mockToast.error).toHaveBeenCalledWith('You have no active EOI to withdraw.')
     );
     expect(screen.getByText('Interest sent')).toBeInTheDocument();
+  });
+});
+
+describe('EoiEntry — withdraw without a resolved relationship', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockWithdrawEoi.mockResolvedValue({
+      success: true,
+      relationshipId: RELATIONSHIP_ID,
+      expertProfileId: EXPERT_PROFILE_ID,
+    });
+  });
+
+  it('sends no relationshipId claim when the lens resolved none', async () => {
+    const user = userEvent.setup();
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={null}
+        initialHasEoi
+        initialMessageHtml="<p>My pitch</p>"
+      />
+    );
+    await user.click(screen.getByRole('button', { name: /withdraw interest/i }));
+    await user.click(await screen.findByRole('button', { name: /^withdraw$/i }));
+
+    await waitFor(() => {
+      expect(mockWithdrawEoi).toHaveBeenCalledWith({
+        requestId: REQUEST_ID,
+        relationshipId: undefined,
+      });
+    });
   });
 });
 
@@ -212,6 +290,7 @@ describe('EoiEntry — keyed remount across requests (BAL-280 state bleed)', () 
       <EoiEntry
         key={requestId}
         requestId={requestId}
+        relationshipId={null}
         initialHasEoi={false}
         initialMessageHtml={null}
       />
@@ -233,5 +312,97 @@ describe('EoiEntry — keyed remount across requests (BAL-280 state bleed)', () 
     // Fresh instance: clean compose state, submit gate re-disabled — no bleed from A.
     expect(screen.getByLabelText('Your expression of interest')).toHaveValue('');
     expect(screen.getByRole('button', { name: /send interest/i })).toBeDisabled();
+  });
+});
+
+describe('EoiEntry — covering agency owner/admin copy', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSubmitEoi.mockResolvedValue({
+      success: true,
+      transitioned: true,
+      relationshipId: RELATIONSHIP_ID,
+      expertProfileId: EXPERT_PROFILE_ID,
+      timeToEoiMs: 1234,
+    });
+    mockWithdrawEoi.mockResolvedValue({
+      success: true,
+      relationshipId: RELATIONSHIP_ID,
+      expertProfileId: EXPERT_PROFILE_ID,
+    });
+  });
+
+  it('compose: refers to the teammate, never the viewer', () => {
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
+        initialHasEoi={false}
+        initialMessageHtml={null}
+        isInvitedExpert={false}
+      />
+    );
+    expect(screen.getByText('Express interest for your teammate')).toBeInTheDocument();
+    expect(screen.getByLabelText('Expression of interest for your teammate')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Send interest for your teammate' })
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Your expression of interest')).not.toBeInTheDocument();
+  });
+
+  it('send: toasts the covering success copy', async () => {
+    const user = userEvent.setup();
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
+        initialHasEoi={false}
+        initialMessageHtml={null}
+        isInvitedExpert={false}
+      />
+    );
+    await user.type(
+      screen.getByLabelText('Expression of interest for your teammate'),
+      'A strong pitch for the client.'
+    );
+    await user.click(screen.getByRole('button', { name: 'Send interest for your teammate' }));
+    await waitFor(() =>
+      expect(mockToast.success).toHaveBeenCalledWith(
+        'Interest sent for your teammate — the client has been notified.'
+      )
+    );
+  });
+
+  it('submitted: confirms in the third person and asks to withdraw the teammate’s interest', async () => {
+    const user = userEvent.setup();
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
+        initialHasEoi
+        initialMessageHtml={`<p>${PITCH}</p>`}
+        isInvitedExpert={false}
+      />
+    );
+    expect(screen.getByText('Interest sent for your teammate')).toBeInTheDocument();
+    expect(
+      screen.getByText('The client can read the pitch and message your teammate.')
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /withdraw interest/i }));
+    expect(await screen.findByText('Withdraw your teammate’s interest?')).toBeInTheDocument();
+  });
+
+  it('the invited expert keeps the first-person copy', () => {
+    render(
+      <EoiEntry
+        requestId={REQUEST_ID}
+        relationshipId={RELATIONSHIP_ID}
+        initialHasEoi={false}
+        initialMessageHtml={null}
+        isInvitedExpert
+      />
+    );
+    expect(screen.getByText('Express your interest')).toBeInTheDocument();
+    expect(screen.queryByText(/your teammate/)).not.toBeInTheDocument();
   });
 });

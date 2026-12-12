@@ -10,6 +10,7 @@ import {
   type ProjectRequestWithRelations,
 } from '@balo/db';
 import { getCurrentUser } from '@/lib/auth/session';
+import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { log } from '@/lib/logging';
 import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import { proposalPdfFileName } from '@/lib/project-request/proposal/pdf/ensure-client-pdf';
@@ -59,10 +60,11 @@ interface AuthorizedShareContext {
 }
 
 /**
- * Resolve + authorize the request/relationship behind a share action. Mirrors the
- * BAL-385 PDF route gate: unknown request / unauthorized lens / relationship not on
- * the request → `not_found`; the EXPERT lens → `forbidden` (sharing is a
- * client-only surface, ADR-1029 capability). Returns the loaded context on success.
+ * Resolve + authorize the request/relationship behind a share action. Unknown
+ * request / a caller with no lens on it / relationship not on the request →
+ * `not_found`; a viewer without a live `participate` membership of the REQUEST's
+ * company (an expert, or staff observing) → `forbidden` (sharing is a client-side
+ * membership capability, ADR-1029). Returns the loaded context on success.
  */
 async function authorizeShare(
   requestId: string,
@@ -80,7 +82,7 @@ async function authorizeShare(
   if (ctx === null) {
     return { error: 'not_found' };
   }
-  if (ctx.lens === 'expert') {
+  if (!(await hasCapability(user, CAPABILITIES.PARTICIPATE, { companyId: request.companyId }))) {
     return { error: 'forbidden' };
   }
   const relationship = request.relationships.find((r) => r.id === relationshipId);
@@ -183,7 +185,7 @@ export async function shareProposalWithColleague(input: {
 
 /**
  * Revoke a share link inline from the sharer's "Shared with" list (BAL-386).
- * Authorizes the client lens, then revokes; guards that the revoked row actually
+ * Authorizes the live company membership, then revokes; guards that the revoked row actually
  * belongs to `relationshipId` so a client can never revoke another relationship's
  * link. The link's token stops resolving immediately.
  */
