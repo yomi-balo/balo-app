@@ -2,6 +2,7 @@ import { createElement, type ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { render } from '@react-email/render';
 import {
+  AttachmentTile,
   EmailShell,
   FactRows,
   Greeting,
@@ -10,8 +11,10 @@ import {
   Notice,
   Paragraph,
   PrimaryButton,
+  RichTextNotice,
   SecondaryButton,
   SmallNote,
+  SummaryBox,
   Title,
   emailColors,
   noticeTones,
@@ -23,7 +26,7 @@ const BASE_URL = 'https://app.example.test';
 
 async function renderShell(
   children: ReactElement,
-  props: { supportPrefix?: string } = {}
+  props: { supportPrefix?: string; supportLine?: string } = {}
 ): Promise<string> {
   const html = await render(
     createElement(EmailShell, {
@@ -332,5 +335,90 @@ describe('buttons', () => {
     expect(anchor).toContain(`background-color:${emailColors.panel}`);
     expect(anchor).toContain(`border:1px solid ${emailColors.border}`);
     expect(html).toContain('Add to calendar');
+  });
+});
+
+describe('EmailShell supportLine', () => {
+  it('replaces the whole support sentence, including the support address link', async () => {
+    const html = await renderShell(createElement(Title, null, 'Hello'), {
+      supportLine: 'Questions? Reply to this email. It goes to Jordan.',
+      supportPrefix: 'Ignored prefix',
+    });
+
+    expect(html).toContain('Questions? Reply to this email. It goes to Jordan.');
+    expect(html).not.toContain('Ignored prefix');
+    expect(html).not.toContain('mailto:support@getbalo.com');
+    expect(html).not.toMatch(/reach us at/);
+    expect(html).toContain(`href="${BASE_URL}/legal/privacy"`);
+  });
+});
+
+describe('SummaryBox', () => {
+  it('shades the heading row and stacks each label above its value', async () => {
+    const html = await renderShell(
+      createElement(SummaryBox, {
+        heading: { label: 'Proposal summary', value: 'CPQ rollout' },
+        rows: [
+          { label: 'Total', value: '$10,000, fixed price' },
+          { label: 'Payment', value: 'Due in full' },
+        ],
+      })
+    );
+
+    for (const text of ['Proposal summary', 'CPQ rollout', 'Total', '$10,000, fixed price']) {
+      expect(html).toContain(text);
+    }
+    expect(html.indexOf('Proposal summary')).toBeLessThan(html.indexOf('Total'));
+    expect(html.indexOf('Total')).toBeLessThan(html.indexOf('Payment'));
+    expect(html).toContain(`background-color:${emailColors.page}`);
+    expect((html.match(/border-top:1px solid/g) ?? []).length).toBe(2);
+  });
+});
+
+describe('AttachmentTile', () => {
+  it('shows the PDF mark, title, file name and hint', async () => {
+    const html = await renderShell(
+      createElement(AttachmentTile, {
+        title: 'The full proposal is attached',
+        fileName: 'proposal.pdf',
+        body: 'Review it on Balo.',
+      })
+    );
+
+    expect(html).toContain('>PDF<');
+    expect(html).toContain('The full proposal is attached');
+    expect(html).toContain('proposal.pdf');
+    expect(html).toContain('Review it on Balo.');
+  });
+});
+
+describe('RichTextNotice', () => {
+  it('renders the heading and the sanitised html body as markup, in the neutral tone', async () => {
+    const html = await renderShell(
+      createElement(RichTextNotice, {
+        heading: 'A note from Jordan',
+        html: '<p>Hello <strong>there</strong></p>',
+      })
+    );
+
+    expect(html).toContain('A note from Jordan');
+    expect(html).toContain('<strong>there</strong>');
+    expect(html).toContain(`background-color:${noticeTones.neutral.bg}`);
+  });
+
+  it('re-sanitises the html: no script, javascript: href or event handler reaches the markup', async () => {
+    const html = await renderShell(
+      createElement(RichTextNotice, {
+        heading: 'A note',
+        html: '<p onclick="x()">Hi</p><script>alert(1)</script><a href="javascript:alert(1)">go</a><img src=x onerror=y()>',
+      })
+    );
+
+    expect(html).toContain('Hi');
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('alert(1)');
+    expect(html).not.toContain('javascript:');
+    expect(html).not.toContain('onclick');
+    expect(html).not.toContain('<img src=x');
   });
 });

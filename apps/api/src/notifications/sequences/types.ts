@@ -1,4 +1,8 @@
-import type { ReminderChannel, ReminderSequenceId } from '@balo/shared/notifications';
+import type {
+  ReminderAudience,
+  ReminderChannel,
+  ReminderSequenceId,
+} from '@balo/shared/notifications';
 import type { StoredReminderPayloadMap } from '../events.js';
 
 export type { ReminderChannel };
@@ -23,6 +27,7 @@ export interface ReminderSequenceEvents {
   proposal_review: 'project.proposal_review_reminder';
   delivery_review: 'engagement.review_reminder';
   invitation: 'project.invitation_reminder';
+  proposal_contact_unopened: 'proposal.contact_unopened_reminder';
 }
 
 /** Every event a reminder sequence can publish. */
@@ -38,7 +43,7 @@ export interface ReminderSequence<E extends ReminderEvent = ReminderEvent> {
   readonly event: E;
   /** Every channel the event's rule delivers on; the first is the one `reminder_sent` reports. */
   readonly channels: readonly [ReminderChannel, ...ReminderChannel[]];
-  readonly audience: 'client' | 'expert';
+  readonly audience: ReminderAudience;
   readonly cadence: ReminderCadence;
   readonly exemptFromDailyLimit: boolean;
   /** Every entity that waits right now. */

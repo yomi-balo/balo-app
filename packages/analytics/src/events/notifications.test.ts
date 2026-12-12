@@ -4,6 +4,7 @@ import {
   NOTIFICATION_SERVER_EVENTS,
   REMINDER_SERVER_EVENTS,
   type NotificationEventMap,
+  type ReminderServerEventMap,
 } from './notifications';
 
 describe('NotificationEventMap[TOAST_SHOWN]', () => {
@@ -120,5 +121,16 @@ describe('REMINDER_SERVER_EVENTS', () => {
     for (const value of Object.values(REMINDER_SERVER_EVENTS)) {
       expect(value).toMatch(/^reminder_[a-z]+$/);
     }
+  });
+});
+
+describe('ReminderServerEventMap[SENT] audience', () => {
+  type Sent = ReminderServerEventMap[typeof REMINDER_SERVER_EVENTS.SENT];
+
+  it('accepts the staff audience alongside client and expert', () => {
+    expectTypeOf<'client'>().toExtend<Sent['audience']>();
+    expectTypeOf<'expert'>().toExtend<Sent['audience']>();
+    expectTypeOf<'staff'>().toExtend<Sent['audience']>();
+    expectTypeOf<'admin'>().not.toExtend<Sent['audience']>();
   });
 });

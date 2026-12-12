@@ -32,6 +32,8 @@ const {
   mockLogError,
   mockLoadDraftGeneration,
   mockFindPublicUsernames,
+  mockListActiveShareLinks,
+  mockLoadSendToClientCard,
 } = vi.hoisted(() => ({
   mockFindByIdWithRelations: vi.fn(),
   mockFindCurrentByRelationship: vi.fn(),
@@ -53,6 +55,8 @@ const {
   mockLogError: vi.fn(),
   mockLoadDraftGeneration: vi.fn(),
   mockFindPublicUsernames: vi.fn(),
+  mockListActiveShareLinks: vi.fn(),
+  mockLoadSendToClientCard: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
@@ -64,9 +68,19 @@ vi.mock('@balo/db', () => ({
   proposalDocumentsRepository: { listByProposal: mockListDocuments },
   proposalClausesRepository: { listByProposal: mockListClauses },
   proposalChangeRequestsRepository: { listByProposal: mockListChangeRequests },
+  proposalShareLinksRepository: { listActiveByRelationship: mockListActiveShareLinks },
 }));
 vi.mock('@/lib/project-request/proposal/proposal-draft-view', () => ({
   loadProposalDraftGenerationView: (...args: unknown[]) => mockLoadDraftGeneration(...args),
+}));
+vi.mock('@/lib/project-request/proposal/contact-send/load-send-to-client-card', () => ({
+  loadSendToClientCard: (...args: unknown[]) => mockLoadSendToClientCard(...args),
+}));
+vi.mock('@/components/balo/project-request/proposal/send-to-client/send-to-client-card', () => ({
+  SendToClientCard: ({ view }: { view: { relationshipId: string } }) => (
+    <div data-testid="send-card-stub">{view.relationshipId}</div>
+  ),
+  SendToClientCardUnavailable: () => <div data-testid="send-card-unavailable-stub" />,
 }));
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 vi.mock('next/navigation', () => ({
@@ -327,6 +341,8 @@ beforeEach(() => {
   mockListClauses.mockResolvedValue([]);
   mockListChangeRequests.mockResolvedValue([]);
   mockFindPublicUsernames.mockResolvedValue(new Map());
+  mockListActiveShareLinks.mockResolvedValue([]);
+  mockLoadSendToClientCard.mockResolvedValue(null);
   mockNotFound.mockImplementation(() => {
     throw new Error('NEXT_NOT_FOUND');
   });
@@ -975,6 +991,24 @@ describe('ProposalSurfacePage (RSC) — expert revise composer branch (A6.4)', (
 });
 
 describe('ProposalSurfacePage (RSC) — client review branch', () => {
+  it("asks for the share list without the contact's own link", async () => {
+    mockGetCurrentUser.mockResolvedValue(
+      user({ platformRole: 'user', expertProfileId: undefined })
+    );
+    mockFindByIdWithRelations.mockResolvedValue(
+      request({ relationships: [relationship({ status: 'proposal_submitted' })] })
+    );
+    mockResolveRequestLens.mockReturnValue(clientCtx());
+    mockFindCurrentByRelationship.mockResolvedValue(draft({ status: 'submitted' }));
+    seedChildren();
+
+    await renderPage();
+
+    expect(mockListActiveShareLinks).toHaveBeenCalledWith(RELATIONSHIP_ID, {
+      includeContactLinks: false,
+    });
+  });
+
   it('renders ProposalReview across every reviewable proposal on the request', async () => {
     mockGetCurrentUser.mockResolvedValue(
       user({ platformRole: 'user', expertProfileId: undefined })
@@ -1202,6 +1236,68 @@ describe('ProposalSurfacePage (RSC) — admin observer branch', () => {
     expect(doc.adminPricing?.marginCents).toBe(300_000);
     expect((props.doc as { expert: { profileHref: string | null } }).expert.profileHref).toBeNull();
     expect(mockFindPublicUsernames).not.toHaveBeenCalled();
+  });
+
+  it('renders the send-to-client card above the SubmittedView with the loaded view', async () => {
+    mockGetCurrentUser.mockResolvedValue(user({ platformRole: 'admin' }));
+    mockFindByIdWithRelations.mockResolvedValue(
+      request({ relationships: [relationship({ status: 'proposal_submitted' })] })
+    );
+    mockResolveRequestLens.mockReturnValue(adminCtx());
+    mockFindCurrentByRelationship.mockResolvedValue(draft({ status: 'submitted' }));
+    seedChildren();
+    mockLoadSendToClientCard.mockResolvedValue({ relationshipId: RELATIONSHIP_ID });
+
+    await renderPage();
+
+    const card = screen.getByTestId('send-card-stub');
+    expect(card).toHaveTextContent(RELATIONSHIP_ID);
+    expect(
+      card.compareDocumentPosition(screen.getByTestId('submitted-stub')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    const args = mockLoadSendToClientCard.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(args).toMatchObject({
+      relationship: { id: RELATIONSHIP_ID },
+      actor: { platformRole: 'admin' },
+      adminDoc: { status: 'submitted' },
+    });
+  });
+
+  it('renders no card when the loader returns null', async () => {
+    mockGetCurrentUser.mockResolvedValue(user({ platformRole: 'admin' }));
+    mockFindByIdWithRelations.mockResolvedValue(
+      request({ relationships: [relationship({ status: 'proposal_submitted' })] })
+    );
+    mockResolveRequestLens.mockReturnValue(adminCtx());
+    mockFindCurrentByRelationship.mockResolvedValue(draft({ status: 'submitted' }));
+    seedChildren();
+
+    await renderPage();
+
+    expect(screen.queryByTestId('send-card-stub')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('send-card-unavailable-stub')).not.toBeInTheDocument();
+    expect(screen.getByTestId('submitted-stub')).toBeInTheDocument();
+  });
+
+  it('degrades to the unavailable notice, and still renders the page, when the card fails', async () => {
+    mockGetCurrentUser.mockResolvedValue(user({ platformRole: 'admin' }));
+    mockFindByIdWithRelations.mockResolvedValue(
+      request({ relationships: [relationship({ status: 'proposal_submitted' })] })
+    );
+    mockResolveRequestLens.mockReturnValue(adminCtx());
+    mockFindCurrentByRelationship.mockResolvedValue(draft({ status: 'submitted' }));
+    seedChildren();
+    mockLoadSendToClientCard.mockRejectedValue(new Error('db down'));
+
+    await renderPage();
+
+    expect(screen.getByTestId('send-card-unavailable-stub')).toBeInTheDocument();
+    expect(screen.getByTestId('submitted-stub')).toBeInTheDocument();
+    expect(mockLogError).toHaveBeenCalledWith(
+      'Failed to load send-to-client card',
+      expect.objectContaining({ requestId: REQUEST_ID, relationshipId: RELATIONSHIP_ID })
+    );
   });
 
   it('redirects an admin viewing a relationship not yet at proposal_submitted', async () => {

@@ -1,14 +1,26 @@
 import { describe, it, expect } from 'vitest';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../client';
-import { auditEvents, proposalShareLinks } from '../schema';
+import {
+  auditEvents,
+  partyInvites,
+  projectRequests,
+  proposals,
+  proposalShareLinks,
+  requestExpertRelationships,
+} from '../schema';
 import type { AuditEvent } from '../schema';
 import {
+  companyFactory,
   userFactory,
+  projectRequestFactory,
+  proposalFactory,
   requestExpertRelationshipFactory,
   proposalShareLinkFactory,
 } from '../test/factories';
+import { expectConstraintViolation } from '../test/helpers/expect-check-violation';
+import { insertUnsentCompanyInviteInTx } from './party-invites';
 import { proposalShareLinksRepository } from './proposal-share-links';
 
 const tokenHash = (): string => randomBytes(32).toString('hex');
@@ -123,7 +135,9 @@ describe('proposalShareLinksRepository.create', () => {
     expect(newAudits.map((a) => a.action)).toEqual(['proposal_share_link.created']);
 
     // Exactly one LIVE link for the relationship (the new one).
-    const live = await proposalShareLinksRepository.listActiveByRelationship(rel.relationship.id);
+    const live = await proposalShareLinksRepository.listActiveByRelationship(rel.relationship.id, {
+      includeContactLinks: true,
+    });
     expect(live).toHaveLength(1);
     expect(live[0]?.id).toBe(second.link.id);
   });
@@ -184,6 +198,412 @@ describe('proposalShareLinksRepository.recordAccess', () => {
     expect(after?.accessCount).toBe(2);
     expect(after?.lastAccessedAt).toBeInstanceOf(Date);
   });
+
+  it('returns the new access_count — 1 on the first open, then 2', async () => {
+    const { link } = await proposalShareLinkFactory({ contact: {} });
+
+    expect(await proposalShareLinksRepository.recordAccess(link.id)).toBe(1);
+    expect(await proposalShareLinksRepository.recordAccess(link.id)).toBe(2);
+  });
+
+  it('returns undefined for an unknown id', async () => {
+    expect(await proposalShareLinksRepository.recordAccess(randomUUID())).toBeUndefined();
+  });
+});
+
+describe('proposalShareLinksRepository.findLiveContactLink', () => {
+  it('returns the live contact link with its contact columns, ignoring colleague links', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    await proposalShareLinkFactory({ relationship: rel, values: { tokenHash: tokenHash() } });
+    const contact = await proposalShareLinkFactory({
+      relationship: rel,
+      contact: { recipientFirstName: 'Dana', pdfAttached: false, noteHtml: '<p>Hi</p>' },
+      values: { recipientEmail: 'dana@northwind.example', tokenHash: tokenHash() },
+    });
+
+    const found = await proposalShareLinksRepository.findLiveContactLink(rel.relationship.id);
+
+    expect(found).toMatchObject({
+      id: contact.link.id,
+      isContactLink: true,
+      recipientFirstName: 'Dana',
+      pdfAttached: false,
+      noteHtml: '<p>Hi</p>',
+      note: null,
+    });
+  });
+
+  it('returns an expired contact link (live means not revoked and not deleted)', async () => {
+    const { link, relationshipId } = await proposalShareLinkFactory({
+      contact: {},
+      values: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+
+    expect((await proposalShareLinksRepository.findLiveContactLink(relationshipId))?.id).toBe(
+      link.id
+    );
+  });
+
+  it('is undefined with only a revoked or soft-deleted contact link, or only colleague links', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    await proposalShareLinkFactory({ relationship: rel, values: { tokenHash: tokenHash() } });
+    await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: {
+        recipientEmail: 'a@northwind.example',
+        tokenHash: tokenHash(),
+        revokedAt: new Date(),
+      },
+    });
+    await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: {
+        recipientEmail: 'b@northwind.example',
+        tokenHash: tokenHash(),
+        deletedAt: new Date(),
+      },
+    });
+
+    expect(
+      await proposalShareLinksRepository.findLiveContactLink(rel.relationship.id)
+    ).toBeUndefined();
+  });
+});
+
+describe('proposal_share_link_contact_live_idx', () => {
+  it('rejects a second live contact link on one relationship, even to another address', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    const first = await proposalShareLinkFactory({ relationship: rel, contact: {} });
+
+    await expectConstraintViolation(
+      '23505',
+      (tx) =>
+        tx.insert(proposalShareLinks).values({
+          relationshipId: rel.relationship.id,
+          recipientEmail: 'someone-else@northwind.example',
+          tokenHash: tokenHash(),
+          createdByUserId: first.createdByUserId,
+          isContactLink: true,
+        }),
+      'proposal_share_link_contact_live_idx'
+    );
+  });
+
+  it('allows a new live contact link once the prior one is revoked, and colleague links alongside', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { tokenHash: tokenHash(), revokedAt: new Date() },
+    });
+    await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { recipientEmail: 'next@northwind.example', tokenHash: tokenHash() },
+    });
+    await proposalShareLinkFactory({ relationship: rel, values: { tokenHash: tokenHash() } });
+
+    const live = await proposalShareLinksRepository.listActiveByRelationship(rel.relationship.id, {
+      includeContactLinks: true,
+    });
+    expect(live).toHaveLength(2);
+  });
+});
+
+describe('proposalShareLinksRepository.listContactUnopenedCandidates', () => {
+  /**
+   * A live request for a named company with a Balo owner, a relationship carrying a current
+   * submitted proposal, and a staged owner invite to `email`.
+   */
+  async function seedContactWait(email = `dana-${randomUUID().slice(0, 8)}@northwind.example`) {
+    const company = await companyFactory({ name: 'Northwind Industrial' });
+    const owner = await userFactory({ platformRole: 'admin' });
+    const request = await projectRequestFactory({
+      companyId: company.id,
+      title: 'Quote-to-cash rollout',
+      baloOwnerUserId: owner.id,
+    });
+    const rel = await requestExpertRelationshipFactory({
+      projectRequestId: request.id,
+      expertProfileId: request.expertProfileId ?? undefined,
+      values: { status: 'proposal_submitted' },
+    });
+    await proposalFactory({ relationship: rel });
+    const invite = await insertUnsentCompanyInviteInTx(
+      db,
+      {
+        companyId: company.id,
+        email,
+        firstName: 'Dana',
+        lastName: 'Lee',
+        jobTitle: null,
+        grantsRole: 'owner',
+        invitedByUserId: owner.id,
+      },
+      new Date()
+    );
+    return { company, owner, request, rel, email, inviteId: invite.inviteId };
+  }
+
+  it('returns a live, unopened, unexpired contact link with its reminder facts', async () => {
+    const seeded = await seedContactWait();
+    const { link } = await proposalShareLinkFactory({
+      relationship: seeded.rel,
+      contact: { recipientFirstName: 'Dana', pdfAttached: true },
+      values: { recipientEmail: seeded.email },
+    });
+
+    const rows = await proposalShareLinksRepository.listContactUnopenedCandidates({
+      relationshipIds: [seeded.rel.relationship.id],
+    });
+
+    expect(rows).toEqual([
+      {
+        linkId: link.id,
+        relationshipId: seeded.rel.relationship.id,
+        projectRequestId: seeded.request.id,
+        companyId: seeded.company.id,
+        proposalTitle: 'Quote-to-cash rollout',
+        contactFirstName: 'Dana',
+        pdfAttached: true,
+        accessCount: 0,
+        expiresAt: link.expiresAt,
+        linkCreatedAt: link.createdAt,
+        proposalStatus: 'submitted',
+        baloOwnerUserId: seeded.owner.id,
+        ownerInvitePending: true,
+      },
+    ]);
+  });
+
+  it('reads ownerInvitePending false once the owner invite is accepted, cancelled or to another address', async () => {
+    const accepted = await seedContactWait();
+    await proposalShareLinkFactory({
+      relationship: accepted.rel,
+      contact: {},
+      values: { recipientEmail: accepted.email },
+    });
+    await db
+      .update(partyInvites)
+      .set({ acceptedAt: new Date(), acceptedByUserId: accepted.owner.id })
+      .where(eq(partyInvites.id, accepted.inviteId));
+
+    const cancelled = await seedContactWait();
+    await proposalShareLinkFactory({
+      relationship: cancelled.rel,
+      contact: {},
+      values: { recipientEmail: cancelled.email },
+    });
+    await db
+      .update(partyInvites)
+      .set({ deletedAt: new Date() })
+      .where(eq(partyInvites.id, cancelled.inviteId));
+
+    const elsewhere = await seedContactWait();
+    await proposalShareLinkFactory({
+      relationship: elsewhere.rel,
+      contact: {},
+      values: { recipientEmail: 'someone-else@northwind.example' },
+    });
+
+    const rows = await proposalShareLinksRepository.listContactUnopenedCandidates({
+      relationshipIds: [
+        accepted.rel.relationship.id,
+        cancelled.rel.relationship.id,
+        elsewhere.rel.relationship.id,
+      ],
+    });
+
+    expect(rows).toHaveLength(3);
+    expect(rows.every((row) => !row.ownerInvitePending)).toBe(true);
+  });
+
+  it('reads ownerInvitePending false for a member (non-owner) invite to the address', async () => {
+    const seeded = await seedContactWait();
+    await db
+      .update(partyInvites)
+      .set({ grantsRole: null })
+      .where(eq(partyInvites.id, seeded.inviteId));
+    await proposalShareLinkFactory({
+      relationship: seeded.rel,
+      contact: {},
+      values: { recipientEmail: seeded.email },
+    });
+
+    const [row] = await proposalShareLinksRepository.listContactUnopenedCandidates({
+      relationshipIds: [seeded.rel.relationship.id],
+    });
+
+    expect(row?.ownerInvitePending).toBe(false);
+  });
+
+  it('reports the current proposal status, and null with no live current proposal', async () => {
+    const seeded = await seedContactWait();
+    await proposalShareLinkFactory({
+      relationship: seeded.rel,
+      contact: {},
+      values: { recipientEmail: seeded.email },
+    });
+    await db
+      .update(proposals)
+      .set({ status: 'accepted' })
+      .where(eq(proposals.relationshipId, seeded.rel.relationship.id));
+
+    const [accepted] = await proposalShareLinksRepository.listContactUnopenedCandidates({
+      relationshipIds: [seeded.rel.relationship.id],
+    });
+    expect(accepted?.proposalStatus).toBe('accepted');
+
+    await db
+      .update(proposals)
+      .set({ deletedAt: new Date() })
+      .where(eq(proposals.relationshipId, seeded.rel.relationship.id));
+    const [none] = await proposalShareLinksRepository.listContactUnopenedCandidates({
+      relationshipIds: [seeded.rel.relationship.id],
+    });
+    expect(none?.proposalStatus).toBeNull();
+  });
+
+  it('excludes opened, expired, revoked, soft-deleted and colleague links', async () => {
+    const seeded = await seedContactWait();
+    const relId = seeded.rel.relationship.id;
+    const opened = await proposalShareLinkFactory({
+      relationship: seeded.rel,
+      contact: {},
+      values: { recipientEmail: seeded.email, tokenHash: tokenHash() },
+    });
+    await proposalShareLinksRepository.recordAccess(opened.link.id);
+    await db
+      .update(proposalShareLinks)
+      .set({ revokedAt: new Date() })
+      .where(eq(proposalShareLinks.id, opened.link.id));
+    await proposalShareLinkFactory({
+      relationship: seeded.rel,
+      contact: {},
+      values: {
+        recipientEmail: seeded.email,
+        tokenHash: tokenHash(),
+        expiresAt: new Date(Date.now() - 60_000),
+        revokedAt: new Date(),
+      },
+    });
+    await proposalShareLinkFactory({
+      relationship: seeded.rel,
+      contact: {},
+      values: { recipientEmail: seeded.email, tokenHash: tokenHash(), deletedAt: new Date() },
+    });
+    await proposalShareLinkFactory({
+      relationship: seeded.rel,
+      values: { recipientEmail: seeded.email, tokenHash: tokenHash() },
+    });
+    expect(
+      await proposalShareLinksRepository.listContactUnopenedCandidates({ relationshipIds: [relId] })
+    ).toEqual([]);
+
+    // The one live contact link: opened, then expired, each drops it.
+    const live = await proposalShareLinkFactory({
+      relationship: seeded.rel,
+      contact: {},
+      values: { recipientEmail: 'other@northwind.example', tokenHash: tokenHash() },
+    });
+    expect(
+      await proposalShareLinksRepository.listContactUnopenedCandidates({ relationshipIds: [relId] })
+    ).toHaveLength(1);
+    await proposalShareLinksRepository.recordAccess(live.link.id);
+    expect(
+      await proposalShareLinksRepository.listContactUnopenedCandidates({ relationshipIds: [relId] })
+    ).toEqual([]);
+    await db
+      .update(proposalShareLinks)
+      .set({ accessCount: 0, expiresAt: new Date(Date.now() - 60_000) })
+      .where(eq(proposalShareLinks.id, live.link.id));
+    expect(
+      await proposalShareLinksRepository.listContactUnopenedCandidates({ relationshipIds: [relId] })
+    ).toEqual([]);
+  });
+
+  it('excludes a link whose relationship or request is soft-deleted', async () => {
+    const relGone = await seedContactWait();
+    await proposalShareLinkFactory({
+      relationship: relGone.rel,
+      contact: {},
+      values: { recipientEmail: relGone.email },
+    });
+    await db
+      .update(requestExpertRelationships)
+      .set({ deletedAt: new Date() })
+      .where(eq(requestExpertRelationships.id, relGone.rel.relationship.id));
+
+    const requestGone = await seedContactWait();
+    await proposalShareLinkFactory({
+      relationship: requestGone.rel,
+      contact: {},
+      values: { recipientEmail: requestGone.email },
+    });
+    await db
+      .update(projectRequests)
+      .set({ deletedAt: new Date() })
+      .where(eq(projectRequests.id, requestGone.request.id));
+
+    expect(
+      await proposalShareLinksRepository.listContactUnopenedCandidates({
+        relationshipIds: [relGone.rel.relationship.id, requestGone.rel.relationship.id],
+      })
+    ).toEqual([]);
+  });
+
+  it('lists every candidate unfiltered, oldest link first, and narrows to relationshipIds', async () => {
+    const first = await seedContactWait();
+    const second = await seedContactWait();
+    const older = await proposalShareLinkFactory({
+      relationship: first.rel,
+      contact: {},
+      values: { recipientEmail: first.email, createdAt: new Date(Date.now() - 60_000) },
+    });
+    const newer = await proposalShareLinkFactory({
+      relationship: second.rel,
+      contact: {},
+      values: { recipientEmail: second.email },
+    });
+
+    const all = await proposalShareLinksRepository.listContactUnopenedCandidates();
+    const ids = all.map((row) => row.linkId);
+    expect(ids.indexOf(older.link.id)).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf(older.link.id)).toBeLessThan(ids.indexOf(newer.link.id));
+
+    const narrowed = await proposalShareLinksRepository.listContactUnopenedCandidates({
+      relationshipIds: [second.rel.relationship.id],
+    });
+    expect(narrowed.map((row) => row.linkId)).toEqual([newer.link.id]);
+  });
+
+  it('returns [] for an empty or malformed relationshipIds list', async () => {
+    const seeded = await seedContactWait();
+    await proposalShareLinkFactory({
+      relationship: seeded.rel,
+      contact: {},
+      values: { recipientEmail: seeded.email },
+    });
+
+    expect(
+      await proposalShareLinksRepository.listContactUnopenedCandidates({ relationshipIds: [] })
+    ).toEqual([]);
+    expect(
+      await proposalShareLinksRepository.listContactUnopenedCandidates({
+        relationshipIds: ['not-a-uuid'],
+      })
+    ).toEqual([]);
+  });
 });
 
 describe('proposalShareLinksRepository.listActiveByRelationship', () => {
@@ -214,8 +634,39 @@ describe('proposalShareLinksRepository.listActiveByRelationship', () => {
       values: { recipientEmail: 'd@example.com', tokenHash: tokenHash(), deletedAt: new Date() },
     });
 
-    const live = await proposalShareLinksRepository.listActiveByRelationship(rel.relationship.id);
+    const live = await proposalShareLinksRepository.listActiveByRelationship(rel.relationship.id, {
+      includeContactLinks: true,
+    });
     expect(live.map((l) => l.id)).toEqual([newer.link.id, older.link.id]);
+  });
+
+  it('lists the live contact link only when includeContactLinks is true', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    const colleague = await proposalShareLinkFactory({
+      relationship: rel,
+      values: { recipientEmail: 'colleague@example.com', tokenHash: tokenHash() },
+    });
+    const contact = await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { recipientEmail: 'dana@northwind.example', tokenHash: tokenHash() },
+    });
+
+    const withContact = await proposalShareLinksRepository.listActiveByRelationship(
+      rel.relationship.id,
+      { includeContactLinks: true }
+    );
+    expect(withContact.map((l) => l.id).sort()).toEqual(
+      [colleague.link.id, contact.link.id].sort()
+    );
+
+    const colleaguesOnly = await proposalShareLinksRepository.listActiveByRelationship(
+      rel.relationship.id,
+      { includeContactLinks: false }
+    );
+    expect(colleaguesOnly.map((l) => l.id)).toEqual([colleague.link.id]);
   });
 });
 

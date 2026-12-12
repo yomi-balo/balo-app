@@ -43,6 +43,22 @@ function numberOrZero(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
+/** BAL-694 — the contact's trimmed first name; "The contact" when absent, blank or not a string. */
+function contactFirstNameOrFallback(data: Record<string, unknown>): string {
+  const { contactFirstName } = data;
+  const trimmed = typeof contactFirstName === 'string' ? contactFirstName.trim() : '';
+  return trimmed === '' ? 'The contact' : trimmed;
+}
+
+/** BAL-694 — the staff proposal page for a contact-proposal alert; none without both ids. */
+function proposalContactActionUrl(data: Record<string, unknown>): string | undefined {
+  const { projectRequestId, relationshipId } = data;
+  if (typeof projectRequestId !== 'string' || typeof relationshipId !== 'string') {
+    return undefined;
+  }
+  return `/projects/${projectRequestId}/proposal/${relationshipId}`;
+}
+
 /** Length of an array-valued payload field; 0 when absent or not an array. */
 function arrayLength(value: unknown): number {
   return Array.isArray(value) ? value.length : 0;
@@ -1562,6 +1578,29 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
       title: "You're the Balo owner",
       body: `You're now the Balo owner of '${title}' for ${company}.`,
       actionUrl: projectRequestId ? `/projects/${projectRequestId}` : undefined,
+    };
+  },
+
+  // BAL-694: the contact's FIRST open of their proposal link, to the Balo owner. "Opened" always
+  // means opened on Balo, never the email.
+  'proposal-contact-opened': (data) => {
+    const firstName = contactFirstNameOrFallback(data);
+    const proposalTitle = (data.proposalTitle as string) ?? 'a proposal';
+    return {
+      title: `${firstName} opened the proposal on Balo`,
+      body: proposalTitle,
+      actionUrl: proposalContactActionUrl(data),
+    };
+  },
+
+  // BAL-694: the day-3 staff follow-up while the contact link is still unopened.
+  'proposal-contact-unopened-reminder': (data) => {
+    const firstName = contactFirstNameOrFallback(data);
+    const attachedHint = data.pdfAttached === true ? ' They may have read the attached PDF.' : '';
+    return {
+      title: 'Proposal not opened on Balo yet',
+      body: `${firstName} hasn't opened the proposal on Balo yet.${attachedHint}`,
+      actionUrl: proposalContactActionUrl(data),
     };
   },
 

@@ -12,13 +12,8 @@ import {
 import { getCurrentUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens';
-import {
-  ensureClientProposalPdf,
-  freezeAcceptedProposalPdf,
-  proposalPdfFileName,
-  type ClientPdfTarget,
-} from '@/lib/project-request/proposal/pdf/ensure-client-pdf';
-import { proposalPdfKey } from '@/lib/storage/proposal-pdf';
+import { proposalPdfFileName } from '@/lib/project-request/proposal/pdf/ensure-client-pdf';
+import { prepareProposalAttachmentKey } from '@/lib/project-request/proposal/pdf/attachment-key';
 import { formatUtcLongDate } from '@/lib/format/local-date';
 import { shareDisplayName } from '@/lib/project-request/proposal/share-view-types';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
@@ -130,7 +125,7 @@ export async function shareProposalWithColleague(input: {
   try {
     // Make sure the R2 object is present BEFORE the delivery worker reads it by key
     // (robust across BullMQ retries). An accepted proposal attaches its frozen copy.
-    const attachmentKey = await prepareShareAttachmentKey({ request, relationship, proposal });
+    const attachmentKey = await prepareProposalAttachmentKey({ request, relationship, proposal });
 
     const rawToken = randomBytes(32).toString('base64url');
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
@@ -187,20 +182,6 @@ export async function shareProposalWithColleague(input: {
 }
 
 /**
- * Guarantee the R2 object the share attachment points at, and return its key. An
- * `accepted` proposal attaches its frozen copy (BAL-668); every other status
- * force-regenerates the versioned client PDF (BAL-386).
- */
-async function prepareShareAttachmentKey(target: ClientPdfTarget): Promise<string> {
-  if (target.proposal.status === 'accepted') {
-    const { key } = await freezeAcceptedProposalPdf(target);
-    return key;
-  }
-  await ensureClientProposalPdf(target);
-  return proposalPdfKey(target.proposal.id);
-}
-
-/**
  * Revoke a share link inline from the sharer's "Shared with" list (BAL-386).
  * Authorizes the client lens, then revokes; guards that the revoked row actually
  * belongs to `relationshipId` so a client can never revoke another relationship's
@@ -226,7 +207,9 @@ export async function revokeProposalShareLink(input: {
   // Pre-check membership BEFORE revoking so a mismatched linkId can never mutate
   // another relationship's link as a side effect — a client must only revoke a
   // link on the relationship it was presented (never confirm another exists).
-  const activeLinks = await proposalShareLinksRepository.listActiveByRelationship(relationshipId);
+  const activeLinks = await proposalShareLinksRepository.listActiveByRelationship(relationshipId, {
+    includeContactLinks: false,
+  });
   if (!activeLinks.some((link) => link.id === linkId)) {
     return { ok: false, error: 'not_found' };
   }

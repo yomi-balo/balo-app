@@ -1,9 +1,23 @@
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import type { ContactLinkUnopenedRow } from '@balo/shared/project-requests';
+import { isLookupUuid } from '@balo/shared/lookup';
 import { db } from '../client';
-import { proposalShareLinks, type ProposalShareLink } from '../schema';
+import {
+  projectRequests,
+  proposals,
+  proposalShareLinks,
+  requestExpertRelationships,
+  type ProposalShareLink,
+} from '../schema';
 import { auditEventsRepository } from './audit-events';
+import { pendingOwnerInviteExists } from './party-invites';
 
 const ENTITY_TYPE = 'proposal_share_link';
+
+/** A link that is live: not soft-deleted and not revoked (expiry is a separate question). */
+function liveLink(): SQL | undefined {
+  return and(isNull(proposalShareLinks.deletedAt), isNull(proposalShareLinks.revokedAt));
+}
 
 export interface CreateShareLinkInput {
   relationshipId: string;
@@ -26,6 +40,33 @@ export interface CreateShareLinkResult {
 export interface RevokeShareLinkInput {
   id: string;
   actorUserId: string;
+}
+
+export interface ListActiveShareLinksOptions {
+  /**
+   * Whether staff-sent contact links (`is_contact_link`) are listed. The colleague-sharing
+   * surfaces pass `false`: staff manage the contact link from their own card. Required, so
+   * no caller drops or includes contact links by accident.
+   */
+  includeContactLinks: boolean;
+}
+
+/**
+ * One live, unopened, unexpired contact link with the facts the unopened-contact reminder
+ * (BAL-694) needs. The {@link ContactLinkUnopenedRow} fields feed the shared
+ * `contactLinkUnopenedWait` rule, which decides whether the wait is still on.
+ */
+export interface ContactUnopenedCandidateRow extends ContactLinkUnopenedRow {
+  linkId: string;
+  relationshipId: string;
+  projectRequestId: string;
+  companyId: string;
+  /** The request's title — the proposal's display title. */
+  proposalTitle: string;
+  /** `recipient_first_name`; null only on a row written outside the send path. */
+  contactFirstName: string | null;
+  /** Null only on a row written outside the send path. */
+  pdfAttached: boolean | null;
 }
 
 export const proposalShareLinksRepository = {
@@ -129,37 +170,139 @@ export const proposalShareLinksRepository = {
   },
 
   /**
-   * Stamp an access: bump `access_count` and set `last_accessed_at`. Runs through
-   * Drizzle so the `updated_at` $onUpdate also fires; `updated_at` is set explicitly
-   * too for parity with the other mutating methods.
+   * Stamp an access: bump `access_count` and set `last_accessed_at`, returning the NEW
+   * `access_count` (undefined for an unknown id). The increment is one atomic UPDATE, so
+   * of two concurrent first opens exactly one sees `1` — the caller's "first open" test.
+   * Runs through Drizzle so the `updated_at` $onUpdate also fires; `updated_at` is set
+   * explicitly too for parity with the other mutating methods.
    */
-  recordAccess: async (id: string): Promise<void> => {
-    await db
+  recordAccess: async (id: string): Promise<number | undefined> => {
+    const [row] = await db
       .update(proposalShareLinks)
       .set({
         lastAccessedAt: sql`now()`,
         accessCount: sql`${proposalShareLinks.accessCount} + 1`,
         updatedAt: sql`now()`,
       })
-      .where(eq(proposalShareLinks.id, id));
+      .where(eq(proposalShareLinks.id, id))
+      .returning({ accessCount: proposalShareLinks.accessCount });
+    return row?.accessCount;
   },
 
   /**
    * List the LIVE (not revoked, not soft-deleted) links for a relationship, newest
-   * first — powers the sharer's "who has access" list.
+   * first — powers the sharer's "who has access" list. `includeContactLinks: false`
+   * drops the staff-sent contact link (BAL-694).
    */
-  listActiveByRelationship: async (relationshipId: string): Promise<ProposalShareLink[]> => {
+  listActiveByRelationship: async (
+    relationshipId: string,
+    options: ListActiveShareLinksOptions
+  ): Promise<ProposalShareLink[]> => {
     return db
       .select()
       .from(proposalShareLinks)
       .where(
         and(
           eq(proposalShareLinks.relationshipId, relationshipId),
-          isNull(proposalShareLinks.deletedAt),
-          isNull(proposalShareLinks.revokedAt)
+          liveLink(),
+          options.includeContactLinks ? undefined : eq(proposalShareLinks.isContactLink, false)
         )
       )
       .orderBy(desc(proposalShareLinks.createdAt));
+  },
+
+  /**
+   * The relationship's LIVE contact link (BAL-694) — not revoked, not soft-deleted, in any
+   * expiry state — or undefined. At most one exists (`proposal_share_link_contact_live_idx`,
+   * which serves this read).
+   */
+  findLiveContactLink: async (relationshipId: string): Promise<ProposalShareLink | undefined> => {
+    const [row] = await db
+      .select()
+      .from(proposalShareLinks)
+      .where(
+        and(
+          eq(proposalShareLinks.relationshipId, relationshipId),
+          eq(proposalShareLinks.isContactLink, true),
+          liveLink()
+        )
+      )
+      .limit(1);
+    return row;
+  },
+
+  /**
+   * Candidates for the unopened-contact reminder (BAL-694): every live contact link that is
+   * unopened (`access_count = 0`) and unexpired, on a live relationship of a live request,
+   * with the relationship's current live proposal status (null when it has none), the
+   * request's Balo owner, and `ownerInvitePending` ({@link pendingOwnerInviteExists} for the
+   * request's company and the link's recipient). The SQL only narrows the rows;
+   * whether the wait is still on is decided by the shared `contactLinkUnopenedWait` rule, not
+   * here. Ordered by link creation, then id. Uncapped, like the other reminder candidate reads.
+   * `relationshipIds` narrows to those relationships (empty, or no uuid-shaped id, makes no
+   * query).
+   */
+  listContactUnopenedCandidates: async (
+    input: { relationshipIds?: readonly string[] } = {}
+  ): Promise<ContactUnopenedCandidateRow[]> => {
+    const relationshipIds = input.relationshipIds?.filter(isLookupUuid);
+    if (relationshipIds?.length === 0) {
+      return [];
+    }
+    return db
+      .select({
+        linkId: proposalShareLinks.id,
+        relationshipId: requestExpertRelationships.id,
+        projectRequestId: projectRequests.id,
+        companyId: projectRequests.companyId,
+        proposalTitle: projectRequests.title,
+        contactFirstName: proposalShareLinks.recipientFirstName,
+        pdfAttached: proposalShareLinks.pdfAttached,
+        accessCount: proposalShareLinks.accessCount,
+        expiresAt: proposalShareLinks.expiresAt,
+        linkCreatedAt: proposalShareLinks.createdAt,
+        proposalStatus: proposals.status,
+        baloOwnerUserId: projectRequests.baloOwnerUserId,
+        ownerInvitePending: sql<boolean>`${pendingOwnerInviteExists(
+          projectRequests.companyId,
+          proposalShareLinks.recipientEmail
+        )}`,
+      })
+      .from(proposalShareLinks)
+      .innerJoin(
+        requestExpertRelationships,
+        and(
+          eq(requestExpertRelationships.id, proposalShareLinks.relationshipId),
+          isNull(requestExpertRelationships.deletedAt)
+        )
+      )
+      .innerJoin(
+        projectRequests,
+        and(
+          eq(projectRequests.id, requestExpertRelationships.projectRequestId),
+          isNull(projectRequests.deletedAt)
+        )
+      )
+      .leftJoin(
+        proposals,
+        and(
+          eq(proposals.relationshipId, requestExpertRelationships.id),
+          eq(proposals.isCurrent, true),
+          isNull(proposals.deletedAt)
+        )
+      )
+      .where(
+        and(
+          eq(proposalShareLinks.isContactLink, true),
+          liveLink(),
+          eq(proposalShareLinks.accessCount, 0),
+          gt(proposalShareLinks.expiresAt, sql`now()`),
+          relationshipIds === undefined
+            ? undefined
+            : inArray(proposalShareLinks.relationshipId, relationshipIds)
+        )
+      )
+      .orderBy(asc(proposalShareLinks.createdAt), asc(proposalShareLinks.id));
   },
 
   /**

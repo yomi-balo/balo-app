@@ -1,6 +1,12 @@
 import React from 'react';
 import { EXPERT_CALENDAR_SETTINGS_PATH } from '@balo/shared/calendar';
 import { personWithOrgLabel, possessive } from '@balo/shared/parties';
+import {
+  proposalContactEmailPreviewLine,
+  proposalContactEmailSubject,
+  type EmailAttachmentSpec,
+  type ProposalContactEmailSummary,
+} from '@balo/shared/notifications';
 import { WelcomeEmail } from './welcome.js';
 import { ApplicationSubmittedEmail } from './application-submitted.js';
 import { ExpertApprovedEmail } from './expert-approved.js';
@@ -26,6 +32,7 @@ import {
   proposalsReadyPhrase,
 } from './project-proposal-review-reminder.js';
 import { ProjectInvitationReminderEmail } from './project-invitation-reminder.js';
+import { ProposalSentToContactEmail } from './proposal-sent-to-contact.js';
 import { ProjectProposalAcceptedEmail } from './project-proposal-accepted.js';
 import {
   ProjectKickoffApprovedExpertEmail,
@@ -2331,6 +2338,43 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(sharerName)} shared a proposal with you`,
+    };
+  },
+
+  // BAL-694 — Balo staff sent (or resent) a submitted proposal to the pending owner contact of a
+  // company nobody has joined (external `email_address` path). The magic-link button is the ONLY
+  // link; the raw token is never rendered as text. The greeting reads `contactFirstName`, because
+  // `recipientName` is forced to 'team' for an external recipient. `noteHtml` is sanitised by the
+  // publisher and again by `RichTextNotice` before rendering. The subject and preview line come from the shared copy helpers the staff dialog's
+  // preview also uses.
+  'proposal-sent-to-contact': (data) => {
+    const shareToken = (data.shareToken as string) ?? '';
+    const proposalTitle = (data.proposalTitle as string) ?? 'your proposal';
+    const noteHtml = typeof data.noteHtml === 'string' ? data.noteHtml : undefined;
+    const attachments = Array.isArray(data.attachments)
+      ? (data.attachments as EmailAttachmentSpec[])
+      : [];
+    const attachmentFileName = attachments[0]?.filename;
+    const ownerName = (data.ownerName as string) ?? 'Balo';
+    return {
+      component: React.createElement(ProposalSentToContactEmail, {
+        previewText: proposalContactEmailPreviewLine(
+          noteHtml ?? null,
+          attachmentFileName !== undefined
+        ),
+        contactFirstName: (data.contactFirstName as string) ?? 'there',
+        ownerName,
+        ownerFirstName: (data.ownerFirstName as string) ?? ownerName,
+        proposalTitle,
+        expertName: (data.expertName as string) ?? 'an expert',
+        expertOrgName: (data.expertOrgName as string | null | undefined) ?? null,
+        summary: data.summary as ProposalContactEmailSummary,
+        noteHtml,
+        attachmentFileName,
+        viewUrl: `${BASE_URL}/shared/proposals/${shareToken}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: proposalContactEmailSubject(sanitizeSubjectTitle(proposalTitle)),
     };
   },
 

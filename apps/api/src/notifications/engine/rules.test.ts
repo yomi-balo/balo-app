@@ -2447,3 +2447,48 @@ describe('project.invitation_reminder rules (BAL-664)', () => {
     expect(built.subject).toBe('A project is waiting on your answer: CRM rollout');
   });
 });
+
+describe('proposal contact rules (BAL-694)', () => {
+  it('proposal.sent_to_contact: one immediate email to the external address, nothing else', () => {
+    expect(notificationRules['proposal.sent_to_contact']).toEqual([
+      {
+        channel: 'email',
+        recipient: 'email_address',
+        template: 'proposal-sent-to-contact',
+        timing: 'immediate',
+        priority: 'normal',
+      },
+    ]);
+  });
+
+  it.each(['proposal.contact_opened', 'proposal.contact_unopened_reminder'] as const)(
+    '%s: one immediate in-app notice to the user named in the payload, no email',
+    (event) => {
+      const rules = notificationRules[event];
+      expect(rules).toHaveLength(1);
+      expect(rules?.[0]).toMatchObject({
+        channel: 'in-app',
+        recipient: 'self',
+        timing: 'immediate',
+      });
+      expect(rules?.[0]?.condition).toBeUndefined();
+    }
+  );
+
+  it('names templates the registries render', () => {
+    const email = getEmailTemplate('proposal-sent-to-contact', {
+      proposalTitle: 'CPQ rollout',
+      shareToken: 'tok',
+      contactFirstName: 'Casey',
+      ownerName: 'Jordan Lee',
+      ownerFirstName: 'Jordan',
+      expertName: 'Dana Okafor',
+      expertOrgName: null,
+      summary: { total: '$1', timeline: 't', payment: 'p' },
+    });
+    expect(email.subject).toBe('Proposal: CPQ rollout');
+    for (const template of ['proposal-contact-opened', 'proposal-contact-unopened-reminder']) {
+      expect(getInAppTemplate(template, { contactFirstName: 'Casey' }).title).toBeTruthy();
+    }
+  });
+});

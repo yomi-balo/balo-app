@@ -318,6 +318,38 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       priority: 'normal',
     },
   ],
+  // BAL-694: Balo staff sent (or resent) a submitted proposal to the pending owner contact of a
+  // company nobody has joined. External `email_address` recipient (no user row), email only. The
+  // adapter sends it as "{Owner} via Balo" with Reply-To the owner, from `payload.senderIdentity`.
+  'proposal.sent_to_contact': [
+    {
+      channel: 'email',
+      recipient: 'email_address',
+      template: 'proposal-sent-to-contact',
+      timing: 'immediate',
+      priority: 'normal',
+    },
+  ],
+  // BAL-694: the contact's first open of their link on Balo — IN-APP to the Balo owner alone,
+  // resolved by the publisher into `payload.recipientUserId`.
+  'proposal.contact_opened': [
+    {
+      channel: 'in-app',
+      recipient: 'self',
+      template: 'proposal-contact-opened',
+      timing: 'immediate',
+    },
+  ],
+  // BAL-694: the day-3 follow-up while the contact link is still unopened — IN-APP to the Balo
+  // owner (resolved at schedule time into `payload.recipientUserId`).
+  'proposal.contact_unopened_reminder': [
+    {
+      channel: 'in-app',
+      recipient: 'self',
+      template: 'proposal-contact-unopened-reminder',
+      timing: 'immediate',
+    },
+  ],
   // A DIRECT request: the client picked this expert. Two audiences, and BOTH must be told.
   //
   // ⚠ The expert is the one who has to act, so they get email + in-app (the

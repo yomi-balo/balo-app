@@ -6,7 +6,7 @@ category:
   expert: projects
 order: 2
 published: true
-updated: 2026-11-23
+updated: 2026-12-12
 related: [project-requests-for-experts]
 ---
 
@@ -134,7 +134,8 @@ proposal, in the PDF and on a shared link. They agree to your additional terms w
 Your attachments open as files from the proposal page.
 
 Once you send, you'll see a confirmation. The client gets an email and a notification, and from
-there it's their call.
+there it's their call. If the client isn't on Balo yet, Balo staff send the proposal to the client's
+contact by email instead.
 
 ## Revising after feedback
 

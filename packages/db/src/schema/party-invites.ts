@@ -90,8 +90,8 @@ export const partyInvites = pgTable(
     jobTitle: text('job_title'),
 
     /**
-     * NULL = member; only staff client setup writes 'owner' (BAL-693); accept honours it in
-     * BAL-694.
+     * NULL = member; only staff client setup writes 'owner' (BAL-693); accept honours it
+     * (BAL-694), so the contact joins as the company's owner.
      */
     grantsRole: companyRoleEnum('grants_role'),
 

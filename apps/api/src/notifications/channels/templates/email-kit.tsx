@@ -14,6 +14,7 @@ import {
   Section,
   Text,
 } from '@react-email/components';
+import { sanitizeNoteHtml } from './sanitize-note-html.js';
 
 /**
  * The Balo email kit: one shared frame ("Record") and block set. Colours are hard-coded hex
@@ -29,6 +30,8 @@ export const emailColors = {
   textOnPage: '#55647A',
   primary: '#0C64F4',
   primaryText: '#FFFFFF',
+  pdfBadge: '#B42318',
+  textSecondary: '#334155',
 } as const;
 
 export const noticeTones = {
@@ -182,6 +185,44 @@ const styles = {
     lineHeight: '20px',
     color: emailColors.textMuted,
   },
+  factHead: { backgroundColor: emailColors.page },
+  factHeadValue: { fontWeight: 600 },
+  attach: {
+    margin: '16px 0 0',
+    backgroundColor: emailColors.page,
+    border: `1px solid ${emailColors.border}`,
+    borderRadius: '10px',
+    borderCollapse: 'separate',
+  },
+  attachIconCell: { width: '54px', padding: '14px 0 14px 16px', verticalAlign: 'middle' },
+  attachIcon: {
+    width: '40px',
+    height: '48px',
+    backgroundColor: emailColors.panel,
+    border: `1px solid ${emailColors.border}`,
+    borderRadius: '6px',
+    fontSize: '11px',
+    lineHeight: '48px',
+    fontWeight: 700,
+    letterSpacing: '0.04em',
+    color: emailColors.pdfBadge,
+    textAlign: 'center',
+  },
+  attachTextCell: { padding: '14px 16px 14px 14px', verticalAlign: 'middle' },
+  attachTitle: { margin: 0, fontSize: '14px', lineHeight: '22px', fontWeight: 600 },
+  attachFile: {
+    margin: 0,
+    fontSize: '13px',
+    lineHeight: '20px',
+    fontWeight: 500,
+    color: emailColors.textSecondary,
+  },
+  attachBody: {
+    margin: 0,
+    fontSize: '13px',
+    lineHeight: '20px',
+    color: emailColors.textOnPage,
+  },
   footer: { padding: '24px 40px 0' },
   footerText: {
     margin: '0 0 6px',
@@ -208,6 +249,8 @@ interface EmailShellProps {
   readonly previewText: string;
   readonly baseUrl: string;
   readonly supportPrefix?: string;
+  /** Replaces the whole "Questions? Reply to this email or reach us at support" sentence. */
+  readonly supportLine?: string;
   readonly children: ReactNode;
 }
 
@@ -219,6 +262,7 @@ export function EmailShell({
   previewText,
   baseUrl,
   supportPrefix = 'Questions?',
+  supportLine,
   children,
 }: Readonly<EmailShellProps>): ReactElement {
   return (
@@ -245,11 +289,15 @@ export function EmailShell({
 
             <Section className="balo-footer" style={styles.footer}>
               <Text style={styles.footerText}>
-                {supportPrefix} Reply to this email or reach us at{' '}
-                <Link href="mailto:support@getbalo.com" style={styles.footerLink}>
-                  support@getbalo.com
-                </Link>
-                .
+                {supportLine ?? (
+                  <>
+                    {supportPrefix} Reply to this email or reach us at{' '}
+                    <Link href="mailto:support@getbalo.com" style={styles.footerLink}>
+                      support@getbalo.com
+                    </Link>
+                    .
+                  </>
+                )}
               </Text>
               <Text style={styles.footerText}>
                 © {new Date().getFullYear()} Balo Technologies Pty Ltd · Melbourne, Australia
@@ -421,6 +469,94 @@ export function Notice({
         <Text style={{ ...styles.noticeHeading, color: palette.heading }}>{heading}</Text>
       ) : null}
       <div style={styles.noticeText}>{children}</div>
+    </Section>
+  );
+}
+
+interface SummaryBoxProps {
+  readonly heading: FactRow;
+  readonly rows: readonly FactRow[];
+}
+
+/**
+ * A bordered summary: a shaded heading row, then labelled rows, stacked at every width. Never put
+ * a fee or margin here (fee concealment).
+ */
+export function SummaryBox({ heading, rows }: Readonly<SummaryBoxProps>): ReactElement {
+  return (
+    <Section style={styles.facts}>
+      {[heading, ...rows].map((row, index) => (
+        <Row key={row.label}>
+          <Column
+            style={{
+              ...styles.factStack,
+              ...(index === 0 ? styles.factHead : { borderTop: `1px solid ${emailColors.border}` }),
+            }}
+          >
+            <Text style={styles.factStackLabel}>{row.label}</Text>
+            <Text
+              style={{ ...styles.factStackValue, ...(index === 0 ? styles.factHeadValue : {}) }}
+            >
+              {row.value}
+            </Text>
+          </Column>
+        </Row>
+      ))}
+    </Section>
+  );
+}
+
+interface AttachmentTileProps {
+  readonly title: string;
+  readonly fileName: string;
+  readonly body: string;
+}
+
+/** The "PDF is attached" tile: a small PDF mark beside a title, the file name and one hint line. */
+export function AttachmentTile({
+  title,
+  fileName,
+  body,
+}: Readonly<AttachmentTileProps>): ReactElement {
+  return (
+    <Section style={styles.attach}>
+      <Row>
+        <Column style={styles.attachIconCell}>
+          <div style={styles.attachIcon}>PDF</div>
+        </Column>
+        <Column style={styles.attachTextCell}>
+          <Text style={styles.attachTitle}>{title}</Text>
+          <Text style={styles.attachFile}>{fileName}</Text>
+          <Text style={styles.attachBody}>{body}</Text>
+        </Column>
+      </Row>
+    </Section>
+  );
+}
+
+interface RichTextNoticeProps {
+  readonly heading: string;
+  /** HTML from the publisher; re-sanitised here because it renders as markup. */
+  readonly html: string;
+}
+
+/**
+ * A neutral Notice whose body is rich-text HTML (bold, italic, lists, links). The publisher
+ * sanitises it before the queue and this component sanitises it again with the same allow-list,
+ * so a hostile payload never reaches the rendered email.
+ */
+export function RichTextNotice({ heading, html }: Readonly<RichTextNoticeProps>): ReactElement {
+  const palette = noticeTones.neutral;
+  return (
+    <Section
+      style={{
+        ...styles.notice,
+        backgroundColor: palette.bg,
+        border: `1px solid ${palette.border}`,
+      }}
+    >
+      <Text style={{ ...styles.noticeHeading, color: palette.heading }}>{heading}</Text>
+      <div style={styles.noticeText} dangerouslySetInnerHTML={{ __html: sanitizeNoteHtml(html) }} />
     </Section>
   );
 }

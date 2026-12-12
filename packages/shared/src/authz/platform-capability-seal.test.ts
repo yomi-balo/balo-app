@@ -52,6 +52,7 @@ const APPENDED_SINCE_BAL_558: readonly string[] = [
   'manage_party_domains',
   'manage_company_details',
   'provision_client_company',
+  'send_proposal_to_client',
 ];
 
 const CAPABILITY_COMPARATOR = (a: string, b: string): number => a.localeCompare(b);
@@ -70,8 +71,8 @@ describe('PLATFORM_CAPABILITY_SEAL_ORDER — the frozen wire format', () => {
     ]);
   });
 
-  it('has exactly 22 entries (deliberate literal pin — adding a token is a conscious act)', () => {
-    expect(PLATFORM_CAPABILITY_SEAL_ORDER).toHaveLength(22);
+  it('has exactly 23 entries (deliberate literal pin — adding a token is a conscious act)', () => {
+    expect(PLATFORM_CAPABILITY_SEAL_ORDER).toHaveLength(23);
   });
 
   it('is exhaustive and unique over PLATFORM_CAPABILITIES', () => {
@@ -111,16 +112,17 @@ describe('encodeSealedPlatformCapabilities / decodeSealedPlatformCapabilities �
     expect(encodeSealedPlatformCapabilities(['manage_party_domains'])).toEqual([19]);
     expect(encodeSealedPlatformCapabilities(['manage_company_details'])).toEqual([20]);
     expect(encodeSealedPlatformCapabilities(['provision_client_company'])).toEqual([21]);
+    expect(encodeSealedPlatformCapabilities(['send_proposal_to_client'])).toEqual([22]);
     expect(decodeSealedPlatformCapabilities([17, 18])).toEqual([
       'manage_any_request_sourcing',
       'manage_any_kickoff_gate',
     ]);
   });
 
-  it('decodes the full encoded axis back to 22 tokens', () => {
+  it('decodes the full encoded axis back to 23 tokens', () => {
     const all = Object.values(PLATFORM_CAPABILITIES);
     expect(decodeSealedPlatformCapabilities(encodeSealedPlatformCapabilities(all))).toHaveLength(
-      22
+      23
     );
   });
 
@@ -142,7 +144,7 @@ describe('decodeSealedPlatformCapabilities — tri-state and fail-closed', () =>
   it('drops every malformed element and keeps only the valid index', () => {
     const result = decodeSealedPlatformCapabilities([
       0,
-      22,
+      23,
       -1,
       1.5,
       NaN,

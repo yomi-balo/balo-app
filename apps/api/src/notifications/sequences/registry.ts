@@ -5,6 +5,7 @@ import {
 } from '@balo/shared/notifications';
 import { deliveryReviewSequence } from './delivery-review.js';
 import { invitationSequence } from './invitation.js';
+import { proposalContactUnopenedSequence } from './proposal-contact-unopened.js';
 import { proposalReviewSequence } from './proposal-review.js';
 import type { ReminderSequence, ReminderSequenceEvents } from './types.js';
 
@@ -14,6 +15,7 @@ export const REMINDER_SEQUENCES: {
   proposal_review: proposalReviewSequence,
   delivery_review: deliveryReviewSequence,
   invitation: invitationSequence,
+  proposal_contact_unopened: proposalContactUnopenedSequence,
 };
 
 /** The sequences, in the order `REMINDER_SEQUENCE_IDS` lists them. */
