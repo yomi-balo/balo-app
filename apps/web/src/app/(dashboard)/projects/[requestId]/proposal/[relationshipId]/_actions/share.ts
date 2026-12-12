@@ -11,7 +11,7 @@ import {
 } from '@balo/db';
 import { getCurrentUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
-import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens';
+import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import { proposalPdfFileName } from '@/lib/project-request/proposal/pdf/ensure-client-pdf';
 import { prepareProposalAttachmentKey } from '@/lib/project-request/proposal/pdf/attachment-key';
 import { formatUtcLongDate } from '@/lib/format/local-date';
@@ -76,7 +76,7 @@ async function authorizeShare(
   if (!request) {
     return { error: 'not_found' };
   }
-  const ctx = resolveRequestLens(user, request);
+  const ctx = await resolveRequestLens(user, request);
   if (ctx === null) {
     return { error: 'not_found' };
   }

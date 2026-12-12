@@ -5,12 +5,18 @@ import {
   proposalsRepository,
   partyMembershipsRepository,
   agenciesRepository,
-  engagementsRepository,
   caseEngagementsRepository,
 } from '@balo/db';
-import { CAPABILITIES } from '@balo/shared/authz';
+import { CAPABILITIES, DELIVERING_EXPERT_REFUSED_LOG } from '@balo/shared/authz';
+import { createLogger } from '@balo/shared/logging';
 import { isSoloAgency, personWithOrgLabel } from '@balo/shared/parties';
-import type { RuleContext } from './rules.js';
+import {
+  readDeliveringExpertStanding,
+  type DeliveringExpertStandingRead,
+} from '../../services/meetings/delivering-party.js';
+import { notificationRules, type RuleContext } from './rules.js';
+
+const log = createLogger('notification-resolver');
 
 /** Events whose recipients are the party's owners and admins (`data.partyAdminUserIds`). */
 const PARTY_ADMIN_FANOUT_EVENTS: ReadonlySet<string> = new Set([
@@ -306,38 +312,89 @@ const DELIVERING_AGENCY_FANOUT_EVENTS: ReadonlySet<string> = new Set([
   'engagement.cancelled',
 ]);
 
+/** The delivering expert's user id when `data.expert` was hydrated, else `null`. */
+function hydratedExpertUserId(data: Record<string, unknown>): string | null {
+  const expert = data.expert as { user?: { id?: unknown } } | undefined;
+  const id = expert?.user?.id;
+  return typeof id === 'string' ? id : null;
+}
+
 /**
- * BAL-631: hydrate `data.deliveringAgencyAdminUserIds` (+ `data.deliveringAgencyName`) for the
- * agency-oversight notices. The agency is the engagement's pin (`delivering_agency_id`), read from
- * `payload.engagementId`, so a later change to the delivering profile's agency link cannot move the
- * notice. The recipients are `listAdminUserIds('agency', ...)` (the MANAGE_MEMBERS holder set, never
- * a role list written here) minus the delivering expert (who already gets their own notice) and
- * minus the actor. A missing engagement or a NULL pin gets `[]`.
+ * BAL-687: one warn per event when the recipient expert is dropped because their live membership
+ * of the pinned agency ended, with exactly `{ userId, engagementId, surface }` (no names, no
+ * emails). The rule itself lives in `deliveringExpertStanding`; this only reports its answer.
+ * An event with no `expert` rule drops nobody, so it is not a refusal and logs nothing.
  */
-async function hydrateDeliveringAgencyAdmins(
+function noteDepartedExpert(
+  event: string,
+  engagementId: string,
+  expertUserId: string | null
+): void {
+  const hasExpertRule = (notificationRules[event] ?? []).some(
+    (rule) => rule.recipient === 'expert'
+  );
+  if (!hasExpertRule) return;
+  log.warn(
+    { userId: expertUserId, engagementId, surface: `notification:${event}` },
+    DELIVERING_EXPERT_REFUSED_LOG
+  );
+}
+
+/**
+ * BAL-631 / BAL-687: hydrate `data.deliveringAgencyAdminUserIds` (+ `data.deliveringAgencyName`).
+ * The agency is the engagement's pin (`delivering_agency_id`), so a later change to the delivering
+ * profile's agency link cannot move the notice. The recipients are `listAdminUserIds('agency', ...)`
+ * (the MANAGE_MEMBERS holder set, never a role list written here) minus the delivering expert (who
+ * already gets their own notice) and minus the actor. A missing engagement or a NULL pin gets `[]`.
+ */
+async function hydrateAgencyAdminList(
+  payload: Record<string, unknown>,
+  data: Record<string, unknown>,
+  facts: DeliveringExpertStandingRead | undefined
+): Promise<void> {
+  if (facts?.deliveringAgencyId == null) {
+    data.deliveringAgencyAdminUserIds = [];
+    return;
+  }
+  const [adminIds, agency] = await Promise.all([
+    partyMembershipsRepository.listAdminUserIds('agency', facts.deliveringAgencyId),
+    agenciesRepository.getSummaryById(facts.deliveringAgencyId),
+  ]);
+  const excluded = new Set<string>();
+  if (facts.deliveringExpertUserId !== null) excluded.add(facts.deliveringExpertUserId);
+  if (typeof payload.actorUserId === 'string') excluded.add(payload.actorUserId);
+  data.deliveringAgencyAdminUserIds = adminIds.filter((id) => !excluded.has(id));
+  if (agency !== undefined) data.deliveringAgencyName = agency.name;
+}
+
+/**
+ * BAL-687: for an event on an engagement whose recipient expert is hydrated, decide whether that
+ * expert still stands as the delivering expert of the pinned agency. When they do not
+ * (`membership_ended`), `data.deliveringExpertDeparted` is set (written ONLY when true) and the
+ * pinned agency's owners/admins are hydrated, so the dispatcher can send the expert's notices to
+ * them. The BAL-631 oversight events always hydrate the admin list. Events without an
+ * `engagementId`, and events with neither a fan-out nor a hydrated expert, make no reads.
+ */
+async function hydrateDeliveringAgency(
   event: string,
   payload: Record<string, unknown>,
   data: Record<string, unknown>
 ): Promise<void> {
-  if (!DELIVERING_AGENCY_FANOUT_EVENTS.has(event)) return;
   const engagementId = payload.engagementId;
   if (typeof engagementId !== 'string') return;
-  const engagement = await engagementsRepository.findById(engagementId);
-  if (engagement?.deliveringAgencyId == null) {
-    data.deliveringAgencyAdminUserIds = [];
-    return;
+  const expertUserId = hydratedExpertUserId(data);
+  const fanOut = DELIVERING_AGENCY_FANOUT_EVENTS.has(event);
+  if (!fanOut && expertUserId === null) return;
+
+  const facts = await readDeliveringExpertStanding(engagementId, expertUserId);
+  const departed = facts?.standing === 'membership_ended';
+  if (departed) {
+    data.deliveringExpertDeparted = true;
+    noteDepartedExpert(event, engagementId, expertUserId);
   }
-  const agencyId = engagement.deliveringAgencyId;
-  const [adminIds, agency, profile] = await Promise.all([
-    partyMembershipsRepository.listAdminUserIds('agency', agencyId),
-    agenciesRepository.getSummaryById(agencyId),
-    expertsRepository.findDisplayProfileById(engagement.expertProfileId),
-  ]);
-  const excluded = new Set<string>();
-  if (profile !== undefined) excluded.add(profile.userId);
-  if (typeof payload.actorUserId === 'string') excluded.add(payload.actorUserId);
-  data.deliveringAgencyAdminUserIds = adminIds.filter((id) => !excluded.has(id));
-  if (agency !== undefined) data.deliveringAgencyName = agency.name;
+  if (fanOut || departed) {
+    await hydrateAgencyAdminList(payload, data, facts);
+  }
 }
 
 /** BAL-688: events whose recipients are the payee agency's MANAGE_BILLING holders. */
@@ -542,8 +599,9 @@ export async function resolveContext(
   // BAL-604: project.track_passed admin recipients (extracted — see hydrateTrackPassedAdmins).
   await hydrateTrackPassedAdmins(event, payload, data);
 
-  // BAL-631: delivering-agency admin recipients (extracted — see hydrateDeliveringAgencyAdmins).
-  await hydrateDeliveringAgencyAdmins(event, payload, data);
+  // BAL-631 / BAL-687: delivering-agency admin recipients and the departed-expert flag
+  // (extracted — see hydrateDeliveringAgency).
+  await hydrateDeliveringAgency(event, payload, data);
 
   // BAL-688: payee-agency billing recipients (extracted — see hydrateAgencyBilling).
   await hydrateAgencyBilling(event, payload, data);

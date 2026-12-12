@@ -12,9 +12,11 @@
  * `apps/web/src/invariants/engagement-capability-not-membership.test.ts`.
  *
  * ⚠ IT IS DELIBERATELY WIDER THAN THE ACT AXIS, AND THE WIDTH IS THE POINT.
- *   · VISIBILITY (here)                     — delivering expert ∪ ANY live agency member,
- *                                             INCLUDING agency role `expert`.
- *   · ACT (`resolveHostRole`, ./engagement) — delivering expert ∪ agency `owner`/`admin`.
+ *   · VISIBILITY (here)                     — with an agency: ANY live agency member, the
+ *                                             delivering expert included, INCLUDING agency
+ *                                             role `expert`; without one: the delivering expert.
+ *   · ACT (`resolveHostRole`, ./engagement) — delivering expert (while standing) ∪ agency
+ *                                             `owner`/`admin`.
  * An agency colleague pulled into a case reads the case, its notes and its recaps; they do
  * not host, admit, reschedule, cancel or resolve. ADR-1046 §7: "Do not narrow it." The
  * failure mode this predicate exists to prevent is a future refactor "fixing" the
@@ -23,17 +25,19 @@
  * "alignment" fails there, beside the sentence saying not to.
  *
  * ⚠ MEMBERSHIP EXISTING GRANTS. Never a role comparison, never `roleHasCapability`. The
- * `agencyRole !== undefined` on the last line IS the rule, and it is now the ONLY place on
- * the platform it is written. Its three consumers are
+ * `agencyRole !== undefined` in `expertSideVisibilityVerdict` IS the rule, and it is now the
+ * ONLY place on the platform it is written. Its three consumers are
  * `authorizeSessionExpertVisibility` (`apps/api` credit-session money block),
  * `authorizeEngagementConversation` and `authorizeMeetingFileAccess` (`apps/web`).
  *
  * ⚠ WHY IT TAKES A LOOKUP CALLBACK RATHER THAN AN ALREADY-RESOLVED ROLE. The short-circuit
- * is part of the shipped contract: the delivering expert and an INDEPENDENT expert resolve
- * with NO agency lookup at all, asserted by call-count at all three call sites. A predicate
- * over an eagerly-resolved role would force a DB round-trip that today never happens. The
- * callback keeps the whole rule — including the ARM ORDER — in one place while this module
- * stays import-free: NO `@balo/db`, NO I/O, bundle-safe in a client graph.
+ * is part of the shipped contract: an INDEPENDENT expert (no agency) resolves with NO agency
+ * lookup at all, asserted by call-count at all three call sites. When an agency is set there
+ * is EXACTLY ONE lookup for every actor, the delivering expert included, because their own
+ * live membership is what keeps them (BAL-687, `deliveringExpertStanding`). A predicate over
+ * an eagerly-resolved role would force a DB round-trip an independent expert never needs.
+ * The callback keeps the whole rule in one place while this module stays import-free:
+ * NO `@balo/db`, NO I/O, bundle-safe in a client graph.
  *
  * ⚠ WHY THE CALLBACK IS HANDED `actorUserId` INSTEAD OF CAPTURING IT — DO NOT "SIMPLIFY" IT
  * AWAY. A one-argument `(agencyId) => …` would thread actor identity through TWO independent
@@ -55,6 +59,11 @@
  * profile with its own denial shape and log reason; routing that through here would flatten
  * three distinct operational signals into one boolean.
  */
+
+import {
+  deliveringExpertStanding,
+  type DeliveringExpertStanding,
+} from './delivering-expert-standing';
 
 /**
  * The already-fetched `expert_profiles` projection this rule reads. STRUCTURAL — `@balo/db`'s
@@ -82,6 +91,56 @@ export type AgencyRoleLookup = (
 ) => Promise<string | undefined>;
 
 /**
+ * The visibility answer plus the delivering-expert standing it was derived from, so a gate
+ * that logs a refusal reads the SAME verdict the grant used (`membership_ended` ⇒ the actor
+ * is the delivering expert and their membership ended). Never a second lookup.
+ */
+export interface ExpertSideVisibilityVerdict {
+  readonly visible: boolean;
+  readonly deliveringExpert: DeliveringExpertStanding;
+}
+
+/**
+ * The expert-side VISIBILITY rule with its reason. See the module docblock: this is the
+ * VISIBILITY rule, deliberately wider than the act-axis holder set.
+ *
+ *   · No agency (an INDEPENDENT expert): NO lookup. `visible` is the delivering-expert
+ *     standing being `holds`, i.e. the actor is the delivering expert.
+ *   · Agency set: exactly ONE lookup for every actor, the delivering expert included.
+ *     `visible = role !== undefined` — membership existing grants — and the standing comes
+ *     from that same role.
+ */
+export async function expertSideVisibilityVerdict(
+  profile: ExpertSideVisibilityProfile,
+  actorUserId: string,
+  lookupAgencyRole: AgencyRoleLookup
+): Promise<ExpertSideVisibilityVerdict> {
+  if (profile.agencyId === null) {
+    const deliveringExpert = deliveringExpertStanding({
+      deliveringUserId: profile.userId,
+      actorUserId,
+      agencyId: null,
+      actorAgencyRole: null,
+    });
+    return { visible: deliveringExpert === 'holds', deliveringExpert };
+  }
+
+  // The actor is passed EXPLICITLY to the lookup, never captured by it — see the module
+  // docblock's confused-deputy note. This single comparison is the line ADR-1046 §7 forbids
+  // narrowing.
+  const agencyRole = await lookupAgencyRole(profile.agencyId, actorUserId);
+  return {
+    visible: agencyRole !== undefined,
+    deliveringExpert: deliveringExpertStanding({
+      deliveringUserId: profile.userId,
+      actorUserId,
+      agencyId: profile.agencyId,
+      actorAgencyRole: agencyRole ?? null,
+    }),
+  };
+}
+
+/**
  * True when `actorUserId` stands on the expert side of `profile`. See the module docblock:
  * this is the VISIBILITY rule, deliberately wider than the act-axis holder set.
  */
@@ -90,15 +149,5 @@ export async function actorHasExpertSideVisibility(
   actorUserId: string,
   lookupAgencyRole: AgencyRoleLookup
 ): Promise<boolean> {
-  // ARM 1 — the delivering expert themselves. No agency lookup on either profile shape.
-  if (profile.userId === actorUserId) return true;
-
-  // An INDEPENDENT expert has no agency for anyone to be a colleague of. No lookup.
-  if (profile.agencyId === null) return false;
-
-  // ARM 2 — an agency colleague. MEMBERSHIP EXISTING GRANTS. See the docblock: this single
-  // comparison is the line ADR-1046 §7 forbids narrowing. The actor is passed EXPLICITLY to
-  // the lookup, never captured by it — see the module docblock's confused-deputy note.
-  const agencyRole = await lookupAgencyRole(profile.agencyId, actorUserId);
-  return agencyRole !== undefined;
+  return (await expertSideVisibilityVerdict(profile, actorUserId, lookupAgencyRole)).visible;
 }

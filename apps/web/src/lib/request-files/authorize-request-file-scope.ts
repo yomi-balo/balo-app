@@ -9,7 +9,7 @@ import { resolveRequestTrackFileAccess, type RequestTrackRef } from '@balo/share
 import type { SessionUser } from '@/lib/auth/session';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
-import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens';
+import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import { log } from '@/lib/logging';
 
 /**
@@ -136,7 +136,7 @@ export async function authorizeRequestFileScope(
     return denied(user, requestId, 'request_not_found');
   }
 
-  const ctx = resolveRequestLens(user, request);
+  const ctx = await resolveRequestLens(user, request);
   if (ctx === null) {
     return denied(user, requestId, 'no_lens');
   }

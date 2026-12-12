@@ -30,11 +30,21 @@ const COMPANY_ID = '44444444-4444-4444-8444-444444444444';
 const CALLER = '11111111-1111-4111-8111-111111111111';
 const EXPERT_USER = '22222222-2222-4222-8222-222222222222';
 const BOOKER = '55555555-5555-4555-8555-555555555555';
-const CASE_ROW = { id: ENGAGEMENT_ID, companyId: COMPANY_ID } as unknown as CaseEngagementRow;
+const AGENCY_ID = '66666666-6666-4666-8666-666666666666';
+const CASE_ROW = {
+  id: ENGAGEMENT_ID,
+  companyId: COMPANY_ID,
+  deliveringAgencyId: null,
+} as unknown as CaseEngagementRow;
+const PINNED_CASE_ROW = { ...CASE_ROW, deliveringAgencyId: AGENCY_ID } as CaseEngagementRow;
 const EXPERT_SETTINGS = { userId: EXPERT_USER, timezone: 'Australia/Sydney' };
 
-function input(side: 'client' | 'expert', callerUserId: string) {
-  return { caseRow: CASE_ROW, side, callerUserId, expertSettings: EXPERT_SETTINGS };
+function input(
+  side: 'client' | 'expert',
+  callerUserId: string,
+  caseRow: CaseEngagementRow = CASE_ROW
+) {
+  return { caseRow, side, callerUserId, expertSettings: EXPERT_SETTINGS };
 }
 
 describe('resolveCallee', () => {
@@ -54,6 +64,36 @@ describe('resolveCallee', () => {
         timeZone: 'Australia/Sydney',
       });
       expect(mockFindLatest).not.toHaveBeenCalled();
+      expect(mockGetMemberRole).not.toHaveBeenCalled();
+    });
+
+    it('rings a delivering expert who is a live member of the pinned agency', async () => {
+      mockGetMemberRole.mockResolvedValue('expert');
+
+      await expect(resolveCallee(input('client', CALLER, PINNED_CASE_ROW))).resolves.toEqual({
+        ok: true,
+        userId: EXPERT_USER,
+        timeZone: 'Australia/Sydney',
+      });
+      expect(mockGetMemberRole).toHaveBeenCalledTimes(1);
+      expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER);
+      expect(mockWarn).not.toHaveBeenCalled();
+    });
+
+    it('rings NO ONE when the delivering expert left the pinned agency, with the one refused warning', async () => {
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      await expect(resolveCallee(input('client', CALLER, PINNED_CASE_ROW))).resolves.toEqual({
+        ok: false,
+        reason: 'departed',
+      });
+      expect(mockGetMemberRole).toHaveBeenCalledTimes(1);
+      expect(mockFindLatest).not.toHaveBeenCalled();
+      expect(mockWarn).toHaveBeenCalledTimes(1);
+      expect(mockWarn).toHaveBeenCalledWith(
+        { userId: EXPERT_USER, engagementId: ENGAGEMENT_ID, surface: 'call_now' },
+        'Delivering expert refused — no live membership of the delivering agency'
+      );
     });
 
     it('is `self` when the client caller is the expert (and logs it)', async () => {
@@ -81,6 +121,15 @@ describe('resolveCallee', () => {
         action: 'engagement.created',
       });
       expect(mockGetMemberRole).toHaveBeenCalledWith('company', COMPANY_ID, BOOKER);
+    });
+
+    it('rings the booker even when the delivering expert has left the pinned agency', async () => {
+      mockGetMemberRole.mockResolvedValue('member');
+
+      await expect(
+        resolveCallee(input('expert', EXPERT_USER, PINNED_CASE_ROW))
+      ).resolves.toMatchObject({ ok: true, userId: BOOKER });
+      expect(mockGetMemberRole).not.toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER);
     });
 
     it('falls back to UTC when the booker has no saved zone', async () => {

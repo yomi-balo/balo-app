@@ -160,7 +160,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockHasExpertCapability.mockResolvedValue(true);
   mockFindEngagement.mockResolvedValue(engagement());
-  mockResolveLens.mockReturnValue(EXPERT_CTX);
+  mockResolveLens.mockResolvedValue(EXPERT_CTX);
 });
 
 describe('authorizeExpertMilestone', () => {
@@ -170,16 +170,16 @@ describe('authorizeExpertMilestone', () => {
     expect(res).toEqual({ ok: false, error: 'This engagement could not be found.' });
   });
 
-  it('returns NOT_FOUND for a stranger (lens resolves to null)', async () => {
+  it('returns NOT_FOUND for a stranger or a departed delivering expert (lens resolves to null)', async () => {
     mockHasExpertCapability.mockResolvedValue(false);
-    mockResolveLens.mockReturnValue(null);
+    mockResolveLens.mockResolvedValue(null);
     const res = await authorizeExpertMilestone(USER, ENGAGEMENT_ID, MILESTONE_ID, 'pending');
     expect(res).toEqual({ ok: false, error: 'This engagement could not be found.' });
   });
 
   it('returns ONLY_EXPERT for a non-expert lens (incl. an admin who delivers)', async () => {
     mockHasExpertCapability.mockResolvedValue(false);
-    mockResolveLens.mockReturnValue({ ...EXPERT_CTX, lens: 'admin', isDeliveringExpert: true });
+    mockResolveLens.mockResolvedValue({ ...EXPERT_CTX, lens: 'admin', isDeliveringExpert: true });
     const res = await authorizeExpertMilestone(USER, ENGAGEMENT_ID, MILESTONE_ID, 'pending');
     expect(res).toEqual({
       ok: false,
@@ -246,7 +246,7 @@ describe('expert-side gate (manage_engagement capability)', () => {
   });
 
   it('admits an agency owner/admin who is not a lens party, as agency_admin', async () => {
-    mockResolveLens.mockReturnValue(null);
+    mockResolveLens.mockResolvedValue(null);
     const res = await authorizeExpertMilestone(
       ADMIN_HOLDER as never,
       ENGAGEMENT_ID,
@@ -258,13 +258,13 @@ describe('expert-side gate (manage_engagement capability)', () => {
   });
 
   it('admits a platform admin who holds the capability (observer lens no longer blocks)', async () => {
-    mockResolveLens.mockReturnValue({ ...EXPERT_CTX, lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ ...EXPERT_CTX, lens: 'admin' });
     const res = await authorizeExpertEngagement(USER, ENGAGEMENT_ID);
     expect(res.ok).toBe(true);
   });
 
   it('refuses a lens-party admin without the capability with ONLY_EXPERT', async () => {
-    mockResolveLens.mockReturnValue({ ...EXPERT_CTX, lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ ...EXPERT_CTX, lens: 'admin' });
     mockHasExpertCapability.mockResolvedValue(false);
     const res = await authorizeExpertEngagement(USER, ENGAGEMENT_ID);
     expect(res).toEqual({ ok: false, error: 'Only the delivering expert can update milestones.' });
@@ -465,9 +465,9 @@ describe('runExpertMilestoneAction', () => {
 });
 
 describe('authorizeExpertEngagement', () => {
-  it('returns NOT_FOUND for a stranger (lens resolves to null)', async () => {
+  it('returns NOT_FOUND for a stranger or a departed delivering expert (lens resolves to null)', async () => {
     mockHasExpertCapability.mockResolvedValue(false);
-    mockResolveLens.mockReturnValue(null);
+    mockResolveLens.mockResolvedValue(null);
     expect(await authorizeExpertEngagement(USER, ENGAGEMENT_ID)).toEqual({
       ok: false,
       error: 'This engagement could not be found.',
@@ -476,7 +476,7 @@ describe('authorizeExpertEngagement', () => {
 
   it('returns ONLY_EXPERT for a non-expert lens', async () => {
     mockHasExpertCapability.mockResolvedValue(false);
-    mockResolveLens.mockReturnValue({ ...EXPERT_CTX, lens: 'admin' });
+    mockResolveLens.mockResolvedValue({ ...EXPERT_CTX, lens: 'admin' });
     expect(await authorizeExpertEngagement(USER, ENGAGEMENT_ID)).toEqual({
       ok: false,
       error: 'Only the delivering expert can update milestones.',

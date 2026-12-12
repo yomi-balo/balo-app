@@ -642,6 +642,7 @@ export async function publishSessionMissedCall(session: CreditSession, _now: Dat
     ...(bookerMay ? { userId: session.initiatingMemberId } : {}),
     companyId: session.companyId,
     expertProfileId: session.expertProfileId,
+    ...(session.engagementId === null ? {} : { engagementId: session.engagementId }),
     expertName,
     scheduledOn: formatSettledOn(meeting.scheduledStart),
     clientSideEverPresent,

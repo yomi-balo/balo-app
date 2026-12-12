@@ -17,6 +17,8 @@ const {
   mockFindNamesByIds,
   mockFindTimezoneContext,
   mockFindCaseByEngagementId,
+  mockGetMemberRole,
+  mockLogWarn,
 } = vi.hoisted(() => ({
   mockFindById: vi.fn(),
   mockFindUserIdByProfileId: vi.fn(),
@@ -34,6 +36,17 @@ const {
   mockFindNamesByIds: vi.fn(),
   mockFindTimezoneContext: vi.fn(),
   mockFindCaseByEngagementId: vi.fn(),
+  mockGetMemberRole: vi.fn(),
+  mockLogWarn: vi.fn(),
+}));
+
+vi.mock('@balo/shared/logging', () => ({
+  createLogger: vi.fn(() => ({
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: mockLogWarn,
+    error: vi.fn(),
+  })),
 }));
 
 vi.mock('@balo/db', () => ({
@@ -55,6 +68,7 @@ vi.mock('@balo/db', () => ({
     listAdminUserIds: mockListAdminUserIds,
     listBillingUserIds: mockListBillingUserIds,
     listUserIdsWithCapability: mockListUserIdsWithCapability,
+    getMemberRole: mockGetMemberRole,
   },
   agenciesRepository: { getSummaryById: mockGetAgencySummaryById },
   engagementsRepository: { findById: mockFindEngagementById },
@@ -630,9 +644,166 @@ describe('resolveContext', () => {
     it('does not call listAdminUserIds for unrelated events', async () => {
       const context = await resolveContext('project.request_submitted', payload);
 
-      expect(mockFindEngagementById).not.toHaveBeenCalled();
       expect(mockListAdminUserIds).not.toHaveBeenCalled();
       expect(context.data.deliveringAgencyAdminUserIds).toBeUndefined();
+    });
+  });
+
+  // ── BAL-687: the delivering expert's live membership of the pinned agency ──
+  describe('departed delivering expert hydration (BAL-687)', () => {
+    const PROFILE_ID = '550e8400-e29b-41d4-a716-446655440004';
+    const ENGAGEMENT_ID = '550e8400-e29b-41d4-a716-446655440001';
+    const AGENCY_ID = 'agency-1';
+    const EXPERT_USER_ID = 'expert-user';
+    const REFUSED_LOG = 'Delivering expert refused — no live membership of the delivering agency';
+    const payload = {
+      correlationId: `${ENGAGEMENT_ID}:accepted`,
+      engagementId: ENGAGEMENT_ID,
+      expertProfileId: PROFILE_ID,
+    };
+
+    beforeEach(() => {
+      mockFindUserIdByProfileId.mockResolvedValue({ user: { id: EXPERT_USER_ID } });
+      mockFindEngagementById.mockResolvedValue({
+        id: ENGAGEMENT_ID,
+        expertProfileId: PROFILE_ID,
+        deliveringAgencyId: AGENCY_ID,
+      });
+      mockFindDisplayProfileById.mockResolvedValue({ userId: EXPERT_USER_ID, agencyId: AGENCY_ID });
+      mockGetAgencySummaryById.mockResolvedValue({ id: AGENCY_ID, name: 'Cloudline Partners' });
+      mockListAdminUserIds.mockResolvedValue(['owner-1', 'admin-2']);
+      mockGetMemberRole.mockResolvedValue('expert');
+    });
+
+    it('flags a departed expert and hydrates the owners and admins, minus the actor', async () => {
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      const context = await resolveContext('engagement.accepted', {
+        ...payload,
+        actorUserId: 'admin-2',
+      });
+
+      expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
+      expect(context.data.deliveringExpertDeparted).toBe(true);
+      expect(context.data.deliveringAgencyAdminUserIds).toEqual(['owner-1']);
+      expect(context.data.deliveringAgencyName).toBe('Cloudline Partners');
+    });
+
+    it('hydrates the owner and the admin when nobody is the actor', async () => {
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      const context = await resolveContext('booking.confirmed', payload);
+
+      expect(context.data.deliveringAgencyAdminUserIds).toEqual(['owner-1', 'admin-2']);
+    });
+
+    it('warns once, with exactly the refusal message and { userId, engagementId, surface }', async () => {
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      await resolveContext('engagement.accepted', payload);
+
+      expect(mockLogWarn).toHaveBeenCalledTimes(1);
+      expect(mockLogWarn).toHaveBeenCalledWith(
+        {
+          userId: EXPERT_USER_ID,
+          engagementId: ENGAGEMENT_ID,
+          surface: 'notification:engagement.accepted',
+        },
+        REFUSED_LOG
+      );
+    });
+
+    it('flags the expert but does not warn for an event with no expert rule', async () => {
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      const context = await resolveContext('unknown.client_only_event', payload);
+
+      expect(context.data.deliveringExpertDeparted).toBe(true);
+      expect(mockLogWarn).not.toHaveBeenCalled();
+    });
+
+    it('warns once for a departed expert on a fan-out event too', async () => {
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      const context = await resolveContext('engagement.cancelled', payload);
+
+      expect(mockLogWarn).toHaveBeenCalledTimes(1);
+      expect(context.data.deliveringExpertDeparted).toBe(true);
+      expect(context.data.deliveringAgencyAdminUserIds).toEqual(['owner-1', 'admin-2']);
+    });
+
+    it.each(['owner', 'admin', 'expert'])(
+      'leaves a still-member expert (agency role %s) unflagged, with no admin reads on a non-fan-out event',
+      async (role) => {
+        mockGetMemberRole.mockResolvedValue(role);
+
+        const context = await resolveContext('engagement.accepted', payload);
+
+        expect(context.data).not.toHaveProperty('deliveringExpertDeparted');
+        expect(context.data.deliveringAgencyAdminUserIds).toBeUndefined();
+        expect(mockListAdminUserIds).not.toHaveBeenCalled();
+        expect(mockGetAgencySummaryById).not.toHaveBeenCalled();
+        expect(mockLogWarn).not.toHaveBeenCalled();
+      }
+    );
+
+    it('keeps the fan-out events hydrated for a still-member expert, without the flag', async () => {
+      const context = await resolveContext('engagement.cancelled', payload);
+
+      expect(context.data).not.toHaveProperty('deliveringExpertDeparted');
+      expect(context.data.deliveringAgencyAdminUserIds).toEqual(['owner-1', 'admin-2']);
+      expect(mockLogWarn).not.toHaveBeenCalled();
+    });
+
+    it('does not flag an engagement with a NULL pin, and makes no membership read', async () => {
+      mockFindEngagementById.mockResolvedValue({
+        id: ENGAGEMENT_ID,
+        expertProfileId: PROFILE_ID,
+        deliveringAgencyId: null,
+      });
+
+      const context = await resolveContext('engagement.accepted', payload);
+
+      expect(context.data).not.toHaveProperty('deliveringExpertDeparted');
+      expect(mockGetMemberRole).not.toHaveBeenCalled();
+      expect(mockListAdminUserIds).not.toHaveBeenCalled();
+    });
+
+    it('makes no engagement or membership read without an engagementId', async () => {
+      const { engagementId: _omit, ...withoutEngagement } = payload;
+
+      const context = await resolveContext('booking.confirmed', withoutEngagement);
+
+      expect(mockFindEngagementById).not.toHaveBeenCalled();
+      expect(mockGetMemberRole).not.toHaveBeenCalled();
+      expect(context.data).not.toHaveProperty('deliveringExpertDeparted');
+    });
+
+    it('makes no read for a non-fan-out event when no expert was hydrated', async () => {
+      const { expertProfileId: _omit, ...withoutExpert } = payload;
+
+      const context = await resolveContext('engagement.accepted', withoutExpert);
+
+      expect(mockFindEngagementById).not.toHaveBeenCalled();
+      expect(context.data).not.toHaveProperty('deliveringExpertDeparted');
+    });
+
+    it("does not flag a recipient who is not the engagement's delivering expert", async () => {
+      mockFindDisplayProfileById.mockResolvedValue({ userId: 'someone-else', agencyId: AGENCY_ID });
+
+      const context = await resolveContext('engagement.accepted', payload);
+
+      expect(mockGetMemberRole).not.toHaveBeenCalled();
+      expect(context.data).not.toHaveProperty('deliveringExpertDeparted');
+    });
+
+    it('does not flag when the engagement no longer exists', async () => {
+      mockFindEngagementById.mockResolvedValue(undefined);
+
+      const context = await resolveContext('engagement.accepted', payload);
+
+      expect(context.data).not.toHaveProperty('deliveringExpertDeparted');
+      expect(mockLogWarn).not.toHaveBeenCalled();
     });
   });
 

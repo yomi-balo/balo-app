@@ -69,7 +69,7 @@ const AGENCY_HOLDER_VIEWER: EngagementViewerContext = {
 };
 
 /**
- * The viewer's context for the delivery pages. Wraps the pure lens resolver and, when it
+ * The viewer's context for the delivery pages. Wraps the lens resolver and, when it
  * finds no relationship, admits a `manage_engagement` holder (an agency owner/admin of the
  * delivering expert) with the expert-side presentation. `null` = same 404 as a missing row.
  */
@@ -77,7 +77,7 @@ export async function resolveEngagementViewer(
   user: SessionUser,
   engagement: EngagementDeliveryRef & { companyId: string }
 ): Promise<EngagementViewerContext | null> {
-  const lensContext = resolveEngagementLens(user, engagement);
+  const lensContext = await resolveEngagementLens(user, engagement);
   if (lensContext !== null) {
     return lensContext;
   }
@@ -116,7 +116,7 @@ export async function resolveWorkspaceAccess(
     status: string;
   }
 ): Promise<WorkspaceAccess | null> {
-  const lensContext = resolveEngagementLens(user, engagement);
+  const lensContext = await resolveEngagementLens(user, engagement);
   const logsTime = engagement.pricingMethod === 'tm' && engagement.status === 'active';
   const actor =
     lensContext === null || logsTime ? await resolveExpertSideActor(user, engagement) : null;

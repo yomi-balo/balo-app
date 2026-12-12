@@ -5,16 +5,17 @@
  * lens); if that fails it tries THIS gate (the session's expert → expert lens); if neither holds
  * it 404s. So an expert can NEVER reach the client/admin lens, and a client NEVER the expert lens.
  *
- * Grants when the authenticated user IS the expert (`userId === profile.userId`, independent
- * expert) OR is a live member of the expert's agency (rights sit on agency membership, ADR-1029).
+ * Grants when the authenticated user IS the expert of an independent (unpinned) engagement OR is
+ * a live member of the pinned agency, the delivering expert included (rights sit on agency
+ * membership, ADR-1029; BAL-687).
  * Fail-closed: `not_found` when the session is missing/soft-deleted; `forbidden` otherwise (logged
  * as a cross-tenant attempt, mirroring `authorizeSessionActor`).
  *
  * ⚠⚠ BAL-419 — THE NAME SAYS **VISIBILITY**, AND THE RULE IS CONSUMED, NOT DEFINED HERE. The
- * grant decision is `actorHasExpertSideVisibility` (`@balo/shared/authz`), the single definition
+ * grant decision is `expertSideVisibilityVerdict` (`@balo/shared/authz`), the single definition
  * on the platform, shared with `authorizeEngagementConversation` and `authorizeMeetingFileAccess`
- * in `apps/web`. It grants the delivering expert ∪ ANY live agency member, INCLUDING agency role
- * `expert`.
+ * in `apps/web`. With an agency it grants ANY live member, INCLUDING agency role `expert` and
+ * the delivering expert; without one it grants the delivering expert.
  *
  * ⚠ THAT IS DELIBERATELY WIDER THAN THE ACT AXIS (`resolveHostRole` /
  * `hasEngagementCapability`, which excludes agency role `expert`), and the width is the point.
@@ -31,7 +32,7 @@ import {
   partyMembershipsRepository,
   type CreditSession,
 } from '@balo/db';
-import { actorHasExpertSideVisibility } from '@balo/shared/authz';
+import { DELIVERING_EXPERT_REFUSED_LOG, expertSideVisibilityVerdict } from '@balo/shared/authz';
 import { createLogger } from '@balo/shared/logging';
 
 const log = createLogger('credit-session');
@@ -67,36 +68,45 @@ export async function authorizeSessionExpertVisibility(input: {
   // The agency is the one the session's engagement is pinned to, so a later change to the
   // profile's agency link cannot move who sees the session. A session with no engagement is
   // request-grain (no pin to read) and uses the profile's current agency. An engagement that
-  // cannot be read leaves no agency: the expert still passes, colleagues are denied.
+  // cannot be read fails closed for everyone, the delivering expert included: no data anomaly
+  // may grant a departed expert.
   let agencyId = profile.agencyId;
   if (session.engagementId !== null) {
     const engagement = await engagementsRepository.findById(session.engagementId);
     if (engagement === undefined) {
       log.warn(
         { sessionId, userId, engagementId: session.engagementId },
-        'Session engagement not found — agency-side visibility withheld'
+        'Session engagement not found — expert-side visibility withheld'
       );
+      return { ok: false, code: 'forbidden' };
     }
-    agencyId = engagement?.deliveringAgencyId ?? null;
+    agencyId = engagement.deliveringAgencyId ?? null;
   }
 
-  // The delivering expert ∪ ANY live member of their agency — the SHARED visibility rule, not a
-  // local one. The delivering expert and an INDEPENDENT expert both resolve with NO agency
-  // lookup at all (the callback is never invoked); that short-circuit is asserted by call-count
-  // in this module's own test suite, for BOTH profile shapes.
+  // The SHARED visibility verdict, not a local rule. An INDEPENDENT expert resolves with NO
+  // agency lookup at all (the callback is never invoked). When an agency is set there is
+  // EXACTLY ONE lookup for every actor, the delivering expert included, because their own live
+  // membership is what keeps them. Both counts are asserted in this module's own test suite.
   //
   // ⚠ The lookup takes `actorId` as a PARAMETER rather than capturing `userId`, so a callback
   // can never answer for an actor other than the one being authorized (the confused-deputy
   // shape `HostContext.resolvedForActorId` closes on the act axis). Do not "simplify" it.
-  const onExpertSide = await actorHasExpertSideVisibility(
+  const { visible, deliveringExpert } = await expertSideVisibilityVerdict(
     { userId: profile.userId, agencyId },
     userId,
     (agencyId, actorId) => partyMembershipsRepository.getMemberRole('agency', agencyId, actorId)
   );
-  if (onExpertSide) {
+  if (visible) {
     return { ok: true, session, expertProfileId: session.expertProfileId };
   }
 
+  if (deliveringExpert === 'membership_ended') {
+    log.warn(
+      { userId, engagementId: session.engagementId, surface: 'credit_session' },
+      DELIVERING_EXPERT_REFUSED_LOG
+    );
+    return { ok: false, code: 'forbidden' };
+  }
   log.warn(
     { sessionId, userId, expertProfileId: session.expertProfileId },
     'Session expert denied — not the expert and not a member of the expert agency (cross-tenant)'

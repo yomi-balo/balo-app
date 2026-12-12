@@ -10,8 +10,9 @@ import {
   type Meeting,
 } from '@balo/db';
 import {
-  actorHasExpertSideVisibility,
   CAPABILITIES,
+  DELIVERING_EXPERT_REFUSED_LOG,
+  expertSideVisibilityVerdict,
   relationshipDeniesHosting,
   roleHasCapability,
 } from '@balo/shared/authz';
@@ -83,24 +84,25 @@ import type { MeetingGuestSubject } from './resolve-meeting-guest';
  * ⚠⚠ (b) THE EXPERT ARM CONSUMES THE SHIPPED **VISIBILITY** RULE — IT DOES NOT INVENT ONE,
  *        AND IT IS DELIBERATELY WIDER THAN THE ENGAGEMENT AXIS'S HOLDER SET.
  * ──────────────────────────────────────────────────────────────────────────────
- * The rule is `actorHasExpertSideVisibility` (`@balo/shared/authz`) — **consumed, not mirrored**
+ * The rule is `expertSideVisibilityVerdict` (`@balo/shared/authz`) — **consumed, not mirrored**
  * (BAL-419) — the same one `authorizeEngagementConversation` and
- * `authorizeSessionExpertVisibility` use: THE DELIVERING EXPERT ∪ ANY LIVE
- * MEMBER OF THAT EXPERT'S AGENCY (any agency role, INCLUDING `expert`). Membership EXISTING
- * grants — never a role comparison, never `roleHasCapability` — because the question is "is
- * this person inside the agency", not "does their role carry a token" (ADR-1029). An
- * independent expert (`agencyId === null`) short-circuits on `profile.userId === userId` with
- * NO agency lookup at all.
+ * `authorizeSessionExpertVisibility` use: WITH AN AGENCY, ANY LIVE MEMBER OF IT (any agency
+ * role, INCLUDING `expert`), THE DELIVERING EXPERT INCLUDED; WITHOUT ONE, THE DELIVERING
+ * EXPERT. Membership EXISTING grants — never a role comparison, never `roleHasCapability` —
+ * because the question is "is this person inside the agency", not "does their role carry a
+ * token" (ADR-1029). An independent expert (`agencyId === null`) resolves with NO agency
+ * lookup at all; with an agency there is exactly one lookup for every actor (BAL-687).
  *
  * ⚠ THE WIDTH IS THE POINT, NOT DRIFT. CLAUDE.md (ADR-1046 §7, resolved 2026-08-03) records
- * it as DELIBERATE AND PERMANENT: "visibility (delivering expert ∪ any live agency member)
- * and act rights (delivering expert ∪ agency owner/admin) are different rules by design. Do
- * not narrow it." Sharing and reading a file is visibility. THIS IS THE READ-vs-ACT
- * CORRECTION applied to `apps/api`'s otherwise identically-shaped gate — two gates, two axes,
- * same shape, exactly the split ADR-1046 §7 mandates. Do not "align" them.
+ * it as DELIBERATE AND PERMANENT: "visibility (with an agency: any live member, the delivering
+ * expert included; without one: the delivering expert) and act rights (delivering expert ∪
+ * agency owner/admin) are different rules by design. Do not narrow it." Sharing and reading a
+ * file is visibility. THIS IS THE READ-vs-ACT CORRECTION applied to `apps/api`'s otherwise
+ * identically-shaped gate — two gates, two axes, same shape, exactly the split ADR-1046 §7
+ * mandates. Do not "align" them.
  *
  * ⚠ BAL-419 SETTLED IT: **CONFIRMED, NOT NARROWED**, and the rule now has exactly ONE
- * definition — `actorHasExpertSideVisibility` — consumed by all three visibility gates. There
+ * definition — `expertSideVisibilityVerdict` — consumed by all three visibility gates. There
  * is no longer a local `agencyRole !== undefined` branch here; the single line lives in
  * `packages/shared/src/authz/expert-side-visibility.ts`, and ADR-1046 §7 forbids narrowing it.
  *
@@ -266,12 +268,14 @@ function deny(
  * Is this actor on the EXPERT side of the meeting? The shipped VISIBILITY rule of (b),
  * extracted so `authorizeMeetingFileAccess` stays under the cognitive-complexity ceiling.
  *
- * THE DELIVERING EXPERT ∪ ANY LIVE MEMBER OF THAT EXPERT'S AGENCY (any agency role,
- * INCLUDING `expert`). Membership EXISTING grants — never a role comparison.
+ * WITH AN AGENCY, ANY LIVE MEMBER OF IT (any agency role, INCLUDING `expert`), THE DELIVERING
+ * EXPERT INCLUDED; WITHOUT ONE, THE DELIVERING EXPERT. Membership EXISTING grants — never a role
+ * comparison.
  *
- * ⚠ AN INDEPENDENT EXPERT (`agencyId === null`) RESOLVES WITH NO AGENCY LOOKUP AT ALL, and
- * so does the delivering expert of an agency profile: both return before `getMemberRole` is
- * reached. That is asserted by call-count, not by inspection.
+ * ⚠ AN INDEPENDENT EXPERT (`agencyId === null`) RESOLVES WITH NO AGENCY LOOKUP AT ALL: it
+ * returns before `getMemberRole` is reached. With an agency there is EXACTLY ONE lookup for
+ * every actor, the delivering expert included, because their own live membership is what keeps
+ * them (BAL-687). Both are asserted by call-count, not by inspection.
  *
  * ⚠ IT ANSWERS "WHICH SIDE", NOT "MAY THEY". The decline gate of (c) runs at the CALL SITE,
  * after this returns true — so a declined expert is still recognised as expert-side and then
@@ -280,15 +284,14 @@ function deny(
  */
 async function actorIsOnExpertSide(
   owner: { expertProfileId: string; deliveringAgency: DeliveringAgencySource },
+  subject: PrimaryMeetingContext,
   userId: string
 ): Promise<boolean> {
   const profile = await expertsRepository.findProfileById(owner.expertProfileId);
   if (profile === undefined) return false;
 
-  // ⚠ THE SHARED VISIBILITY RULE, CONSUMED — never re-derived. `actorHasExpertSideVisibility`
-  // is the single definition on the platform (BAL-419); the delivering expert and an
-  // INDEPENDENT expert both return before the callback is ever invoked, preserving the
-  // no-agency-lookup guarantee this docblock asserts by call-count.
+  // ⚠ THE SHARED VISIBILITY RULE, CONSUMED — never re-derived. `expertSideVisibilityVerdict`
+  // is the single definition on the platform (BAL-419).
   //
   // ⚠ The lookup takes `actorId` as a PARAMETER rather than capturing `userId`, so a callback
   // can never answer for an actor other than the one being authorized (the confused-deputy
@@ -296,7 +299,7 @@ async function actorIsOnExpertSide(
   //
   // The agency is `deliveringAgencyIdFor(owner.deliveringAgency, …)`: an engagement-grain
   // meeting reads the engagement's pin, a request-grain one the profile's current agency.
-  return actorHasExpertSideVisibility(
+  const verdict = await expertSideVisibilityVerdict(
     {
       userId: profile.userId,
       agencyId: deliveringAgencyIdFor(owner.deliveringAgency, profile.agencyId),
@@ -304,6 +307,15 @@ async function actorIsOnExpertSide(
     userId,
     (agencyId, actorId) => partyMembershipsRepository.getMemberRole('agency', agencyId, actorId)
   );
+  if (verdict.deliveringExpert === 'membership_ended') {
+    log.warn(DELIVERING_EXPERT_REFUSED_LOG, {
+      userId,
+      // An engagement-grain context's id IS the engagement id; a request-grain one has none.
+      engagementId: owner.deliveringAgency.from === 'engagement' ? subject.contextId : null,
+      surface: 'meeting_file',
+    });
+  }
+  return verdict.visible;
 }
 
 /**
@@ -599,7 +611,7 @@ export async function authorizeMeetingFileAccess(
   // arm short-circuits (`&&`) rather than querying a null id.
   if (
     expertProfileId !== null &&
-    (await actorIsOnExpertSide({ ...owner, expertProfileId }, userId))
+    (await actorIsOnExpertSide({ ...owner, expertProfileId }, subject, userId))
   ) {
     // ⚠ (c) — THE DECLINE GATE, on the two REQUEST-GRAIN arms only. It runs AFTER the side
     // is proven, so the log keeps the shape ("this expert declined") instead of collapsing

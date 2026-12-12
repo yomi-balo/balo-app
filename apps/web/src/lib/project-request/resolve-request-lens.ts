@@ -98,8 +98,11 @@ type RelationshipStatus = ProjectRequestWithRelations['relationships'][number]['
 const INACTIVE_RELATIONSHIP_STATUSES = new Set<RelationshipStatus>(['declined']);
 
 /**
- * Resolve the viewer's lens/archetype for this request. Pure + synchronous — no
- * I/O (the page already holds the row). Returns `null` when the viewer is NOT
+ * Classify the viewer's lens/archetype for this request from the row alone. Pure +
+ * synchronous — no I/O, so it is safe in a client bundle. It knows nothing of the delivering
+ * expert's standing once a delivery engagement exists: SERVER code calls
+ * `resolveRequestLens` (`./resolve-request-lens-server`), which applies it on top of this
+ * (BAL-687). Returns `null` when the viewer is NOT
  * authorised to see this request → the caller calls `notFound()` (same copy as a
  * missing row, so existence never leaks).
  *
@@ -120,7 +123,7 @@ const INACTIVE_RELATIONSHIP_STATUSES = new Set<RelationshipStatus>(['declined'])
  * versa) still resolves to the relationship-derived lens. (A2 thread-scoping must
  * not assume `activeMode` aligns with the lens.)
  */
-export function resolveRequestLens(
+export function classifyRequestLens(
   user: SessionUser,
   request: ProjectRequestWithRelations
 ): RequestViewerContext | null {
@@ -191,7 +194,7 @@ export function resolveRequestLens(
 export type RequestAccessDenialReason = 'declined_relationship';
 
 /**
- * Classify WHY `resolveRequestLens` would deny this viewer, for analytics at the
+ * Classify WHY `classifyRequestLens` would deny this viewer, for analytics at the
  * denial boundary. The resolver returns a bare `null` (same copy for a stranger
  * and a declined expert, so existence never leaks) — the *reason* is derived here,
  * server-side, and never surfaced to the client.
@@ -200,7 +203,7 @@ export type RequestAccessDenialReason = 'declined_relationship';
  * expert participant but whose matching relationship(s) are all terminal-negative
  * (`declined`) — a dropped/declined expert hitting the wall. Returns `null` for
  * everyone else (admins, owners, live experts, plain strangers — no event for
- * strangers). Pure + synchronous; mirrors `resolveRequestLens` precedence and
+ * strangers). Pure + synchronous; mirrors `classifyRequestLens` precedence and
  * reuses `INACTIVE_RELATIONSHIP_STATUSES` (single source of truth — no drift).
  */
 export function resolveRequestDenialReason(

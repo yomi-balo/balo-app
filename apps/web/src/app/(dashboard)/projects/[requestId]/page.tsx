@@ -4,7 +4,6 @@ import { notFound, redirect } from 'next/navigation';
 import {
   projectRequestsRepository,
   companyBillingRepository,
-  projectEngagementsRepository,
   usersRepository,
   auditEventsRepository,
   type ProjectRequestWithRelations,
@@ -15,10 +14,11 @@ import { log } from '@/lib/logging';
 import { getCurrentUser, type SessionUser } from '@/lib/auth/session';
 import {
   requestPhase,
-  resolveRequestLens,
   resolveRequestDenialReason,
   type RequestViewerContext,
 } from '@/lib/project-request/resolve-request-lens';
+import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
+import { loadRequestDelivery } from '@/lib/project-request/request-delivery';
 import { resolveEndedTrackView } from '@/lib/project-request/resolve-ended-track-view';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
@@ -341,7 +341,7 @@ export async function generateMetadata({
     const request = await loadRequest(requestId);
     if (!request) return GENERIC_METADATA;
 
-    const ctx = resolveRequestLens(user, request);
+    const ctx = await resolveRequestLens(user, request);
     if (!ctx) return GENERIC_METADATA;
 
     return {
@@ -385,7 +385,7 @@ export default async function RequestDetailPage({
     notFound();
   }
 
-  const ctx = resolveRequestLens(user, request);
+  const ctx = await resolveRequestLens(user, request);
   if (!ctx) {
     return resolveNonParticipantResponse(user, request, requestId);
   }
@@ -417,7 +417,7 @@ export default async function RequestDetailPage({
   let deliveryEngagementId: string | null = null;
   let deliveryActive = true;
   if (view.status === 'kickoff_approved') {
-    const delivery = await projectEngagementsRepository.findByProjectRequestId(requestId);
+    const delivery = await loadRequestDelivery(requestId);
     deliveryEngagementId = delivery?.id ?? null;
     deliveryActive = delivery?.status === 'active';
   }

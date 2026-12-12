@@ -104,6 +104,12 @@ const SHARED_TOKENS: readonly EngagementCapability[] = [
   ENGAGEMENT_CAPABILITIES.MANAGE_ENGAGEMENT,
 ];
 
+/** All three tokens: the delivering expert holds every one while they stand. */
+const ENGAGEMENT_TOKENS: readonly EngagementCapability[] = [
+  ...SHARED_TOKENS,
+  ENGAGEMENT_CAPABILITIES.LOG_TIME,
+];
+
 /** The four labels that anchor on `engagements.id` — one shared branch in the resolver. */
 const ENGAGEMENT_GRAIN_TYPES = [
   'case',
@@ -142,7 +148,7 @@ function relationship(overrides: Record<string, unknown> = {}): Record<string, u
 
 /**
  * Arm all six reads with the HAPPY-PATH row for every arm, and the actor's agency
- * role (`undefined` = not a member). Extracted because the both-tokens matrix has to
+ * role (`undefined` = not a member) of every actor but the delivering expert. Extracted because the both-tokens matrix has to
  * re-arm mid-test after `vi.clearAllMocks()`, and a second verbatim copy of six
  * `mockResolvedValue` calls is how the two silently drift apart.
  *
@@ -164,7 +170,11 @@ function armDefaultRepos(role?: string): void {
   mockRelationshipFindById.mockResolvedValue(relationship());
   mockRelationshipListByRequest.mockResolvedValue([relationship()]);
   mockFindProfileById.mockResolvedValue(EXPERT);
-  mockGetMemberRole.mockResolvedValue(role);
+  // The delivering expert is a live member of the pinned agency by default (BAL-687: their own
+  // membership is what keeps their rights); every other actor gets `role`.
+  mockGetMemberRole.mockImplementation((_party: string, _agencyId: string, actorId: string) =>
+    Promise.resolve(actorId === EXPERT_USER_ID ? 'expert' : role)
+  );
 }
 
 /** The engagement carries a NULL pin: the profile had no agency link when it was created. */
@@ -266,6 +276,86 @@ describe('hasEngagementCapability — the holder set', () => {
         CASE_SUBJECT
       )
     ).resolves.toBe(true);
+  });
+
+  describe('the delivering expert whose membership of the pinned agency ended (BAL-687)', () => {
+    const REFUSED = 'Delivering expert refused — no live membership of the delivering agency';
+
+    it.each(ENGAGEMENT_TOKENS)('is refused %s, with exactly one refused warning', async (token) => {
+      armDefaultRepos();
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      await expect(hasEngagementCapability(host, token, CASE_SUBJECT)).resolves.toBe(false);
+
+      expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
+      expect(mockWarn).toHaveBeenCalledTimes(1);
+      expect(mockWarn).toHaveBeenCalledWith(
+        { userId: EXPERT_USER_ID, engagementId: ENGAGEMENT_ID, surface: 'act:case' },
+        REFUSED
+      );
+    });
+
+    it.each([
+      ['project_discovery', REQUEST_ID],
+      ['request_interaction', RELATIONSHIP_ID],
+    ] as const)(
+      'logs a null engagementId on request-grain %s, where the id is not an engagement',
+      async (contextType, contextId) => {
+        mockGetMemberRole.mockResolvedValue(undefined);
+        await hasEngagementCapability(host, ENGAGEMENT_CAPABILITIES.HOST_MEETINGS, {
+          contextType,
+          contextId,
+        });
+        expect(mockWarn).toHaveBeenCalledTimes(1);
+        expect(mockWarn).toHaveBeenCalledWith(
+          { userId: EXPERT_USER_ID, engagementId: null, surface: `act:${contextType}` },
+          REFUSED
+        );
+      }
+    );
+
+    it('names the context type in the surface', async () => {
+      mockGetMemberRole.mockResolvedValue(undefined);
+      await hasEngagementCapability(host, ENGAGEMENT_CAPABILITIES.HOST_MEETINGS, {
+        contextType: 'project_kickoff',
+        contextId: ENGAGEMENT_ID,
+      });
+      expect(mockWarn).toHaveBeenCalledWith(
+        { userId: EXPERT_USER_ID, engagementId: ENGAGEMENT_ID, surface: 'act:project_kickoff' },
+        REFUSED
+      );
+    });
+
+    it('does not log when the delivering expert is granted, a stranger is refused, or the pin is null', async () => {
+      await hasEngagementCapability(host, ENGAGEMENT_CAPABILITIES.HOST_MEETINGS, CASE_SUBJECT);
+      await hasEngagementCapability(
+        { id: 'user_stranger' },
+        ENGAGEMENT_CAPABILITIES.HOST_MEETINGS,
+        CASE_SUBJECT
+      );
+      armNullPin();
+      mockGetMemberRole.mockResolvedValue(undefined);
+      await hasEngagementCapability(host, ENGAGEMENT_CAPABILITIES.HOST_MEETINGS, CASE_SUBJECT);
+      expect(mockWarn).not.toHaveBeenCalled();
+    });
+
+    it.each(['owner', 'admin'])(
+      'leaves an agency %s holding host_meetings and manage_engagement after the departure',
+      async (role) => {
+        mockGetMemberRole.mockImplementation((_party: string, _agencyId: string, actorId: string) =>
+          Promise.resolve(actorId === EXPERT_USER_ID ? undefined : role)
+        );
+        for (const token of [
+          ENGAGEMENT_CAPABILITIES.HOST_MEETINGS,
+          ENGAGEMENT_CAPABILITIES.MANAGE_ENGAGEMENT,
+        ]) {
+          await expect(
+            hasEngagementCapability({ id: 'user_agency_admin' }, token, CASE_SUBJECT)
+          ).resolves.toBe(true);
+        }
+        expect(mockWarn).not.toHaveBeenCalled();
+      }
+    );
   });
 
   it('DENIES an agency member whose role is `expert` — a colleague, not a host (AC #4)', async () => {
@@ -1114,7 +1204,7 @@ describe('resolveHostContext', () => {
     await expect(resolveHostContext(CASE_SUBJECT, EXPERT_USER_ID)).resolves.toEqual({
       resolvedForActorId: EXPERT_USER_ID,
       expertUserId: EXPERT_USER_ID,
-      agency: { agencyId: AGENCY_ID, actorRole: null },
+      agency: { agencyId: AGENCY_ID, actorRole: 'expert' },
     });
     expect(mockGetMemberRole).toHaveBeenCalledWith('agency', AGENCY_ID, EXPERT_USER_ID);
   });

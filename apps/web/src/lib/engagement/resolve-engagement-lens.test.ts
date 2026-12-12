@@ -1,7 +1,23 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PLATFORM_STAFF_ROLES } from '@balo/shared/authz';
 import type { SessionUser } from '@/lib/auth/session';
-import { resolveEngagementLens } from './resolve-engagement-lens';
+import { deliveringExpertStandingFor } from '@/lib/authz/engagement';
+import {
+  classifyEngagementLens,
+  resolveEngagementLens,
+  type EngagementViewerContext,
+} from './resolve-engagement-lens';
+
+vi.mock('@/lib/authz/engagement', () => ({
+  deliveringExpertStandingFor: vi.fn(),
+}));
+
+const mockStanding = vi.mocked(deliveringExpertStandingFor);
+
+const holdsFor = (
+  user: SessionUser,
+  engagement: { companyId: string; expertProfileId: string }
+): EngagementViewerContext | null => classifyEngagementLens(user, engagement, 'holds');
 
 const CLIENT_COMPANY = 'company-northwind';
 const EXPERT_PROFILE = 'expert-priya';
@@ -41,9 +57,9 @@ function makeEngagement(over: Partial<{ companyId: string; expertProfileId: stri
   };
 }
 
-describe('resolveEngagementLens', () => {
+describe('classifyEngagementLens', () => {
   it('resolves the owning company to the client participant lens', () => {
-    const ctx = resolveEngagementLens(makeUser({ companyId: CLIENT_COMPANY }), makeEngagement());
+    const ctx = holdsFor(makeUser({ companyId: CLIENT_COMPANY }), makeEngagement());
     expect(ctx).toEqual({
       lens: 'client',
       archetype: 'participant',
@@ -53,7 +69,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('resolves the delivering expert to the expert participant lens', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({ companyId: 'company-other', expertProfileId: EXPERT_PROFILE }),
       makeEngagement()
     );
@@ -66,7 +82,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('resolves a platform admin to the admin observer lens', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({ platformRole: 'admin', companyId: 'company-other' }),
       makeEngagement()
     );
@@ -75,7 +91,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('super_admin also resolves to the admin observer lens', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({ platformRole: 'super_admin', companyId: 'company-other' }),
       makeEngagement()
     );
@@ -83,7 +99,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('gives admin precedence even when the admin also owns the company', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({ platformRole: 'admin', companyId: CLIENT_COMPANY }),
       makeEngagement()
     );
@@ -94,7 +110,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('gives admin precedence even when the admin is also the delivering expert', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({
         platformRole: 'admin',
         companyId: 'company-other',
@@ -107,7 +123,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('returns null for a stranger (no company / expert match)', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({ companyId: 'company-other', expertProfileId: 'expert-stranger' }),
       makeEngagement()
     );
@@ -115,7 +131,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('returns null when the user has no expert profile and is not the owner', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({ companyId: 'company-other', expertProfileId: undefined }),
       makeEngagement()
     );
@@ -123,7 +139,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('is IDOR-safe: a company mismatch never grants the client lens', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({ companyId: 'company-attacker' }),
       makeEngagement({ companyId: CLIENT_COMPANY })
     );
@@ -131,7 +147,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('is IDOR-safe: an expertProfileId mismatch never grants the expert lens', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({ companyId: 'company-other', expertProfileId: 'expert-other' }),
       makeEngagement()
     );
@@ -139,7 +155,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('is activeMode-agnostic: an expert browsing in client mode still gets the expert lens', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({
         companyId: 'company-other',
         expertProfileId: EXPERT_PROFILE,
@@ -151,7 +167,7 @@ describe('resolveEngagementLens', () => {
   });
 
   it('is activeMode-agnostic: an owner browsing in expert mode still gets the client lens', () => {
-    const ctx = resolveEngagementLens(
+    const ctx = holdsFor(
       makeUser({ companyId: CLIENT_COMPANY, activeMode: 'expert', expertProfileId: 'expert-x' }),
       makeEngagement()
     );
@@ -181,7 +197,7 @@ describe('resolveEngagementLens', () => {
   it.each([...PLATFORM_STAFF_ROLES])(
     'every PLATFORM_STAFF_ROLES role (%s) resolves the admin observer lens',
     (role) => {
-      const ctx = resolveEngagementLens(
+      const ctx = holdsFor(
         makeUser({ platformRole: role, companyId: 'company-other' }),
         makeEngagement()
       );
@@ -189,4 +205,108 @@ describe('resolveEngagementLens', () => {
       expect(ctx?.archetype).toBe('observer');
     }
   );
+});
+
+describe('classifyEngagementLens — the delivering expert standing', () => {
+  const expertUser = makeUser({ companyId: 'company-other', expertProfileId: EXPERT_PROFILE });
+
+  it.each(['not_delivering_expert', 'membership_ended'] as const)(
+    'a profile match does not grant the expert lens on %s',
+    (standing) => {
+      expect(classifyEngagementLens(expertUser, makeEngagement(), standing)).toBeNull();
+    }
+  );
+
+  it('keeps the admin lens for an admin whose delivering membership ended', () => {
+    const ctx = classifyEngagementLens(
+      makeUser({ platformRole: 'admin', expertProfileId: EXPERT_PROFILE }),
+      makeEngagement(),
+      'membership_ended'
+    );
+    expect(ctx?.lens).toBe('admin');
+    expect(ctx?.isDeliveringExpert).toBe(true);
+  });
+
+  it('keeps the client lens for the owning company regardless of the standing', () => {
+    const ctx = classifyEngagementLens(
+      makeUser({ companyId: CLIENT_COMPANY }),
+      makeEngagement(),
+      'membership_ended'
+    );
+    expect(ctx?.lens).toBe('client');
+  });
+});
+
+describe('resolveEngagementLens', () => {
+  const engagement = {
+    id: 'eng-1',
+    companyId: CLIENT_COMPANY,
+    expertProfileId: EXPERT_PROFILE,
+    deliveringAgencyId: 'agency-a' as string | null,
+  };
+  const expertUser = makeUser({ companyId: 'company-other', expertProfileId: EXPERT_PROFILE });
+
+  beforeEach(() => {
+    mockStanding.mockReset();
+  });
+
+  it('resolves the delivering expert to the expert lens when their standing holds', async () => {
+    mockStanding.mockResolvedValue('holds');
+    const ctx = await resolveEngagementLens(expertUser, engagement);
+    expect(ctx).toEqual({
+      lens: 'expert',
+      archetype: 'participant',
+      isClientOwner: false,
+      isDeliveringExpert: true,
+    });
+    expect(mockStanding).toHaveBeenCalledTimes(1);
+    expect(mockStanding).toHaveBeenCalledWith(
+      expertUser,
+      {
+        expertProfileId: EXPERT_PROFILE,
+        agency: { from: 'engagement', deliveringAgencyId: 'agency-a' },
+      },
+      { engagementId: 'eng-1', surface: 'engagement_lens' }
+    );
+  });
+
+  it('resolves a departed delivering expert to null, the same 404 as a stranger', async () => {
+    mockStanding.mockResolvedValue('membership_ended');
+    expect(await resolveEngagementLens(expertUser, engagement)).toBeNull();
+  });
+
+  it('asks the standing of an independent expert with a null pin', async () => {
+    mockStanding.mockResolvedValue('holds');
+    const ctx = await resolveEngagementLens(expertUser, {
+      ...engagement,
+      deliveringAgencyId: null,
+    });
+    expect(ctx?.lens).toBe('expert');
+    expect(mockStanding.mock.calls[0]?.[1]).toEqual({
+      expertProfileId: EXPERT_PROFILE,
+      agency: { from: 'engagement', deliveringAgencyId: null },
+    });
+  });
+
+  it.each([
+    ['the owning company', makeUser({ companyId: CLIENT_COMPANY })],
+    ['a platform admin', makeUser({ platformRole: 'admin' })],
+    ['a stranger', makeUser({ companyId: 'company-other', expertProfileId: 'expert-stranger' })],
+    ['a user with no expert profile', makeUser({ companyId: 'company-other' })],
+  ])('reads no standing for %s', async (_label, user) => {
+    await resolveEngagementLens(user, engagement);
+    expect(mockStanding).not.toHaveBeenCalled();
+  });
+
+  it('resolves a stranger to null', async () => {
+    const stranger = makeUser({ companyId: 'company-other', expertProfileId: 'expert-stranger' });
+    expect(await resolveEngagementLens(stranger, engagement)).toBeNull();
+    expect(mockStanding).not.toHaveBeenCalled();
+  });
+
+  it('resolves the owning company to the client lens', async () => {
+    const ctx = await resolveEngagementLens(makeUser({ companyId: CLIENT_COMPANY }), engagement);
+    expect(ctx?.lens).toBe('client');
+    expect(mockStanding).not.toHaveBeenCalled();
+  });
 });

@@ -7,7 +7,7 @@ import type * as Ably from 'ably';
 import { conversationsRepository, projectRequestsRepository } from '@balo/db';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
-import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens';
+import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import { threadAdmits } from '@/lib/project-request/conversation-view-types';
 import { isRealtimeConfigured } from '@/lib/realtime/ably-server';
 import { mintSubscribeOnlyToken } from '@/lib/realtime/mint-subscribe-token';
@@ -63,7 +63,7 @@ export async function createConversationRealtimeTokenAction(
       return { success: false, error: 'You do not have access to this conversation.' };
     }
 
-    const ctx = resolveRequestLens(user, request);
+    const ctx = await resolveRequestLens(user, request);
     if (ctx?.archetype !== 'participant') {
       log.warn('Realtime token denied', {
         requestId,

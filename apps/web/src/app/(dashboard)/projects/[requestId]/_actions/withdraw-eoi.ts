@@ -10,7 +10,7 @@ import {
   type ProjectRequestWithRelations,
 } from '@balo/db';
 import { requireOnboardedUser } from '@/lib/auth/session';
-import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens';
+import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import { log } from '@/lib/logging';
 
 const inputSchema = z.object({ requestId: z.uuid() });
@@ -54,8 +54,8 @@ export async function withdrawEoiAction(
       return { success: false, error: 'This request no longer exists.' };
     }
 
-    const ctx = resolveRequestLens(user, request);
-    if (ctx === null || ctx.lens !== 'expert' || ctx.relationshipId === null) {
+    const ctx = await resolveRequestLens(user, request);
+    if (ctx?.lens !== 'expert' || ctx.relationshipId === null) {
       return { success: false, error: 'You are not an invited expert on this request.' };
     }
     const relationshipId = ctx.relationshipId; // server-derived, never client-supplied

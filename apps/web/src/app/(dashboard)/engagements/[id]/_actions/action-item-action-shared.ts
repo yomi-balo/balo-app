@@ -121,7 +121,7 @@ export async function gateEngagementParticipant(
     return deny('engagement_not_found', NOT_FOUND);
   }
 
-  const ctx = resolveEngagementLens(user, engagement);
+  const ctx = await resolveEngagementLens(user, engagement);
   if (ctx === null) {
     // No lens: only a `manage_engagement` holder (an agency owner/admin of the delivering
     // expert) proceeds, as the expert side. A stranger gets the same 404 as a missing row.

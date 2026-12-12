@@ -38,11 +38,14 @@
  */
 import {
   agenciesRepository,
+  engagementsRepository,
   expertsRepository,
   meetingContextsRepository,
+  partyMembershipsRepository,
   resolveMeetingContextOwner,
   usersRepository,
 } from '@balo/db';
+import { deliveringExpertStanding, type DeliveringExpertStanding } from '@balo/shared/authz';
 import { createLogger } from '@balo/shared/logging';
 import { selectPrimaryMeetingContext, type MeetingContextOwner } from '@balo/shared/meetings';
 import { deliveringAgencyIdFor } from '@balo/shared/parties';
@@ -99,6 +102,67 @@ export async function deliveringExpertProfileIdForMeeting(
 ): Promise<string | null> {
   const owner = await deliveringContextOwnerForMeeting(meetingId);
   return owner?.expertProfileId ?? null;
+}
+
+/**
+ * BAL-687 — whether `expertUserId` still stands as the delivering expert of an engagement
+ * pinned to `agencyId`, as a FACT for recipient resolution (who a notice or a ring goes to).
+ * It is NOT an authorization verdict: the act and visibility seams answer that.
+ *
+ * A null pin returns `holds` with no I/O (an independent expert keeps the identity rule).
+ * Otherwise the one live-membership read feeds `deliveringExpertStanding`, the single
+ * definition; the rule is never re-derived here.
+ */
+export async function deliveringExpertStandingIn(
+  agencyId: string | null,
+  expertUserId: string
+): Promise<DeliveringExpertStanding> {
+  if (agencyId === null) {
+    return 'holds';
+  }
+  const role = await partyMembershipsRepository.getMemberRole('agency', agencyId, expertUserId);
+  return deliveringExpertStanding({
+    deliveringUserId: expertUserId,
+    actorUserId: expertUserId,
+    agencyId,
+    actorAgencyRole: role ?? null,
+  });
+}
+
+/** What `readDeliveringExpertStanding` answers for one engagement and one recipient. */
+export interface DeliveringExpertStandingRead {
+  readonly deliveringAgencyId: string | null;
+  readonly deliveringExpertUserId: string | null;
+  readonly standing: DeliveringExpertStanding;
+}
+
+/**
+ * BAL-687 — the delivering-expert standing of `recipientUserId` on an engagement, with the
+ * facts it was derived from. `undefined` when the engagement does not exist.
+ *
+ * A null recipient, or one who is not the engagement profile's user, is
+ * `not_delivering_expert` with NO membership read. A profile row that is gone leaves no
+ * delivering user, which is the same answer. Recipient facts only, never an authz seam.
+ */
+export async function readDeliveringExpertStanding(
+  engagementId: string,
+  recipientUserId: string | null
+): Promise<DeliveringExpertStandingRead | undefined> {
+  const engagement = await engagementsRepository.findById(engagementId);
+  if (engagement === undefined) {
+    return undefined;
+  }
+  const deliveringAgencyId = engagement.deliveringAgencyId ?? null;
+  const profile = await expertsRepository.findDisplayProfileById(engagement.expertProfileId);
+  const deliveringExpertUserId = profile?.userId ?? null;
+  if (recipientUserId === null || recipientUserId !== deliveringExpertUserId) {
+    return { deliveringAgencyId, deliveringExpertUserId, standing: 'not_delivering_expert' };
+  }
+  return {
+    deliveringAgencyId,
+    deliveringExpertUserId,
+    standing: await deliveringExpertStandingIn(deliveringAgencyId, recipientUserId),
+  };
 }
 
 type DeliveringOwner = Pick<MeetingContextOwner, 'expertProfileId' | 'deliveringAgency'>;

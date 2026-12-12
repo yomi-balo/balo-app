@@ -48,7 +48,7 @@ vi.mock('@balo/db', () => ({
 
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: () => mockGetCurrentUser() }));
 
-vi.mock('@/lib/project-request/resolve-request-lens', () => ({
+vi.mock('@/lib/project-request/resolve-request-lens-server', () => ({
   resolveRequestLens: (...args: unknown[]) => mockResolveRequestLens(...args),
 }));
 

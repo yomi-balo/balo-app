@@ -8,7 +8,7 @@ import {
   type ProjectRequestWithRelations,
 } from '@balo/db';
 import type { SessionUser } from '@/lib/auth/session';
-import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens';
+import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import { sanitizeProjectHtml } from '@/lib/sanitize/project-html';
 import { isDescriptionEmpty } from '@/components/balo/rich-text/plain-text';
 import { log } from '@/lib/logging';
@@ -93,6 +93,21 @@ async function persistEoi(
   return { ok: false, error: 'You can no longer submit an EOI for this request.' };
 }
 
+/**
+ * The viewer's own relationship on this request, resolved server-side through the lens — or
+ * `undefined` when they are not an invited expert on it.
+ */
+async function findViewerRelationship(
+  user: SessionUser,
+  request: ProjectRequestWithRelations
+): Promise<Relationship | undefined> {
+  const ctx = await resolveRequestLens(user, request);
+  if (ctx?.lens !== 'expert' || ctx.relationshipId === null) {
+    return undefined;
+  }
+  return request.relationships.find((r) => r.id === ctx.relationshipId);
+}
+
 export async function runSubmitEoi(
   user: SessionUser,
   input: SubmitEoiInput
@@ -115,16 +130,11 @@ export async function runSubmitEoi(
       return { success: false, error: 'This request no longer exists.' };
     }
 
-    const ctx = resolveRequestLens(user, request);
-    if (ctx === null || ctx.lens !== 'expert' || ctx.relationshipId === null) {
-      return { success: false, error: 'You are not an invited expert on this request.' };
-    }
-    const relationshipId = ctx.relationshipId; // server-derived, never client-supplied
-
-    const rel = request.relationships.find((r) => r.id === relationshipId);
+    const rel = await findViewerRelationship(user, request);
     if (rel === undefined) {
       return { success: false, error: 'You are not an invited expert on this request.' };
     }
+    const relationshipId = rel.id; // server-derived, never client-supplied
 
     // Persist the EOI (first-submit or resubmit). `submit()` derives the
     // request-level status atomically (ADR-1025 / BAL-295); `request.status`

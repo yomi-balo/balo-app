@@ -33,6 +33,11 @@ vi.mock('@/lib/realtime/ably-server', () => ({
   publishConversationEvent: (...args: unknown[]) => mockPublishConversation(...args),
 }));
 
+const mockFindKickoffEngagementId = vi.fn();
+vi.mock('@/lib/project-request/request-delivery', () => ({
+  findKickoffEngagementId: (...args: unknown[]) => mockFindKickoffEngagementId(...args),
+}));
+
 const mockPublishNotification = vi.fn();
 vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...args: unknown[]) => mockPublishNotification(...args),
@@ -79,6 +84,7 @@ describe('postConversationMessageAction', () => {
     mockMarkThreadRead.mockResolvedValue({ lastReadAt: CREATED_AT });
     mockPublishConversation.mockResolvedValue(undefined);
     mockPublishNotification.mockResolvedValue(undefined);
+    mockFindKickoffEngagementId.mockResolvedValue(undefined);
   });
 
   it('rejects when not signed in', async () => {
@@ -185,6 +191,45 @@ describe('postConversationMessageAction', () => {
       at: CREATED_AT,
     });
     expect(log.info).toHaveBeenCalledWith('Conversation message posted', expect.any(Object));
+  });
+
+  it('carries the delivery engagement id once the request has been kicked off', async () => {
+    mockResolveAccess.mockResolvedValue({
+      ...ACCESS_OK,
+      request: { ...ACCESS_OK.request, status: 'kickoff_approved' },
+    });
+    mockFindKickoffEngagementId.mockResolvedValue('eng-1');
+
+    await postConversationMessageAction(VALID_INPUT);
+
+    expect(mockFindKickoffEngagementId).toHaveBeenCalledWith(
+      expect.objectContaining({ id: REQUEST_ID, status: 'kickoff_approved' })
+    );
+    expect(mockPublishNotification).toHaveBeenCalledWith(
+      'conversation.message_posted',
+      expect.objectContaining({ contextType: 'relationship', engagementId: 'eng-1' })
+    );
+  });
+
+  it('leaves engagementId off the payload before kickoff', async () => {
+    await postConversationMessageAction(VALID_INPUT);
+
+    const payload = mockPublishNotification.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('engagementId');
+  });
+
+  it('still publishes, without engagementId, when the engagement lookup fails', async () => {
+    mockFindKickoffEngagementId.mockRejectedValue(new Error('db hiccup'));
+
+    const result = await postConversationMessageAction(VALID_INPUT);
+
+    expect(result.success).toBe(true);
+    const payload = mockPublishNotification.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('engagementId');
+    expect(log.warn).toHaveBeenCalledWith(
+      'Failed to resolve the kickoff engagement for a message notification',
+      expect.objectContaining({ requestId: REQUEST_ID })
+    );
   });
 
   it('routes the notification to the client when the sender is the expert', async () => {

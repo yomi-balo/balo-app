@@ -7,7 +7,11 @@ import {
   partyMembershipsRepository,
   type EngagementStatus,
 } from '@balo/db';
-import { actorHasExpertSideVisibility, resolveCompanyParticipation } from '@balo/shared/authz';
+import {
+  DELIVERING_EXPERT_REFUSED_LOG,
+  expertSideVisibilityVerdict,
+  resolveCompanyParticipation,
+} from '@balo/shared/authz';
 import type { EngagementStatusLabel } from '@balo/shared/conversations';
 import { log } from '@/lib/logging';
 
@@ -66,22 +70,25 @@ import { log } from '@/lib/logging';
  * ──────────────────────────────────────────────────────────────────────────────
  * ⚠⚠ (b) THE EXPERT ARM CONSUMES THE SHIPPED **VISIBILITY** RULE — IT DOES NOT INVENT ONE.
  * ──────────────────────────────────────────────────────────────────────────────
- * The rule is `actorHasExpertSideVisibility` (`@balo/shared/authz`) — **consumed, not mirrored**
- * (BAL-419): THE DELIVERING EXPERT ∪ ANY LIVE MEMBER OF THAT EXPERT'S AGENCY (any agency role,
- * including `expert`). Rights sit on agency membership (ADR-1029); an independent expert
- * (`agencyId === null`) short-circuits on `profile.userId === userId` with NO agency lookup.
+ * The rule is `expertSideVisibilityVerdict` (`@balo/shared/authz`) — **consumed, not mirrored**
+ * (BAL-419): WITH AN AGENCY PINNED, ANY LIVE MEMBER OF IT (any agency role, including
+ * `expert`), THE DELIVERING EXPERT INCLUDED; WITHOUT ONE, THE DELIVERING EXPERT. Rights sit on
+ * agency membership (ADR-1029); an independent expert (`agencyId === null`) resolves with NO
+ * agency lookup, and a pinned engagement makes exactly one lookup for every actor, so a
+ * delivering expert whose membership ended is refused (BAL-687).
  * Membership EXISTING grants — never a role comparison, never `roleHasCapability` — because
  * the question is "is this person inside the agency", not "does their role carry a token".
  *
  * ⚠ THAT SET IS WIDER THAN THE ENGAGEMENT AXIS'S HOLDER SET, AND THE WIDTH IS THE POINT, NOT
  * DRIFT. CLAUDE.md (ADR-1046 §7, resolved 2026-08-03) records it as DELIBERATE AND PERMANENT:
- * "visibility (delivering expert ∪ any live agency member) and act rights (delivering expert
- * ∪ agency owner/admin) are different rules by design. Do not narrow it." A conversation read
- * is visibility. Reusing it is what satisfies BAL-424's Access section — consume what the
- * platform already settles, do not invent a fourth rule.
+ * "visibility (with an agency: any live member, the delivering expert included; without one:
+ * the delivering expert) and act rights (delivering expert ∪ agency owner/admin) are different
+ * rules by design. Do not narrow it." A conversation read is visibility. Reusing it is what
+ * satisfies BAL-424's Access section — consume what the platform already settles, do not
+ * invent a fourth rule.
  *
  * ⚠ BAL-419 SETTLED IT: **CONFIRMED, NOT NARROWED**, and the rule now has exactly ONE
- * definition — `actorHasExpertSideVisibility` — which this module and the other two visibility
+ * definition — `expertSideVisibilityVerdict` — which this module and the other two visibility
  * gates all CONSUME. There is no longer a local `agencyRole !== undefined` branch here to
  * change; the single line lives in `packages/shared/src/authz/expert-side-visibility.ts`, and
  * ADR-1046 §7 forbids narrowing it. Do not reintroduce a second definition anywhere.
@@ -144,6 +151,7 @@ export async function authorizeEngagementConversation(input: {
   }
 
   const side = await resolveSide(
+    engagementId,
     engagement.companyId,
     engagement.expertProfileId,
     engagement.deliveringAgencyId,
@@ -185,6 +193,7 @@ type SideResolution =
  * two can never both fire and the reported side is unambiguous.
  */
 async function resolveSide(
+  engagementId: string,
   companyId: string,
   expertProfileId: string,
   deliveringAgencyId: string | null,
@@ -206,10 +215,12 @@ async function resolveSide(
     return { ok: false, denial: deny('no_expert_profile', { expertProfileId, userId }) };
   }
 
-  // ⚠ THE SHARED VISIBILITY RULE — delegated to `actorHasExpertSideVisibility`; the
-  // membership-existing branch now lives there and ONLY there. The delivering expert and an
-  // INDEPENDENT expert both resolve with NO agency lookup at all (the callback is never
-  // invoked) — asserted by call-count in this module's test, for BOTH profile shapes.
+  // ⚠ THE SHARED VISIBILITY RULE — delegated to `expertSideVisibilityVerdict`; the
+  // membership-existing branch lives there and ONLY there. An INDEPENDENT expert (no pinned
+  // agency) resolves with NO agency lookup at all (the callback is never invoked); with an
+  // agency pinned there is EXACTLY ONE lookup for every actor, the delivering expert included,
+  // because their own live membership is what keeps them (BAL-687). Both are asserted by
+  // call-count in this module's test.
   //
   // ⚠ The lookup takes `actorId` as a PARAMETER rather than capturing `userId`, so a callback
   // can never answer for an actor other than the one being authorized (the confused-deputy
@@ -217,13 +228,16 @@ async function resolveSide(
   //
   // ⚠ The agency is the ENGAGEMENT'S PIN, not the profile's current link: who sees a thread is
   // fixed by who delivered it, and survives the expert moving agencies.
-  const onExpertSide = await actorHasExpertSideVisibility(
+  const verdict = await expertSideVisibilityVerdict(
     { userId: profile.userId, agencyId: deliveringAgencyId },
     userId,
     (agencyId, actorId) => partyMembershipsRepository.getMemberRole('agency', agencyId, actorId)
   );
-  if (onExpertSide) {
+  if (verdict.visible) {
     return { ok: true, side: 'expert' };
+  }
+  if (verdict.deliveringExpert === 'membership_ended') {
+    log.warn(DELIVERING_EXPERT_REFUSED_LOG, { userId, engagementId, surface: 'conversation' });
   }
 
   return { ok: false, denial: deny('cross_tenant', { expertProfileId, userId }) };

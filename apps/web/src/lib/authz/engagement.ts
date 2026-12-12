@@ -5,7 +5,10 @@ import { engagementsRepository, expertsRepository, partyMembershipsRepository } 
 import {
   buildHostContextForExpertProfile,
   hostContextGrants,
+  hostContextDeliveringExpertStanding,
   actorAdministersDeliveringAgency,
+  DELIVERING_EXPERT_REFUSED_LOG,
+  type DeliveringExpertStanding,
   type EngagementCapability,
   type HostContextReads,
 } from '@balo/shared/authz';
@@ -50,8 +53,9 @@ import { log } from '@/lib/logging';
  * `closed_at IS NULL` WHERE clause.
  *
  * ⚠ THE VISIBILITY AXIS IS A DIFFERENT, WIDER RULE, AND MUST NOT BE COLLAPSED INTO THIS ONE.
- * `actorHasExpertSideVisibility` grants to the delivering expert ∪ ANY live agency member
- * INCLUDING role `expert`; THIS resolver excludes role `expert`. ADR-1046 §7 records the
+ * `actorHasExpertSideVisibility` grants, with an agency, to ANY live agency member (the
+ * delivering expert included) INCLUDING role `expert`, and without one to the delivering
+ * expert; THIS resolver excludes role `expert`. ADR-1046 §7 records the
  * width as deliberate and permanent. An agency colleague reads the whole case surface and
  * cannot ask the client to resolve it. Do not "align" them.
  */
@@ -207,6 +211,11 @@ function buildHostContextFor(
  * compared `access.ctx.lens !== 'expert'` — a `lens ===` gate, which CLAUDE.md forbids
  * categorically: `lens` gates the VIEW, a capability gates the MUTATION.
  *
+ * ⚠ THE DELIVERING EXPERT'S OWN LOOKUP IS LOAD-BEARING (BAL-687). When the delivery pins an
+ * agency, the delivering expert holds only with a LIVE membership of it
+ * (`deliveringExpertStanding`); a refusal for ended membership is logged here, from the same
+ * host context the grant was decided on.
+ *
  * ⚠ IT ANSWERS "IS THIS ACTOR ON THE DELIVERY SIDE OF THIS EXPERT PROFILE", AND NOTHING ELSE.
  * It resolves NO tenancy, NO relationship lifecycle and NO liveness — the caller must have
  * already established that the actor may reach this row (`resolveConversationAccess`) and that
@@ -233,7 +242,69 @@ export async function hasExpertDeliveryCapability(
     return false;
   }
 
-  return hostContextGrants(resolution.hostContext, actor, capability);
+  const granted = hostContextGrants(resolution.hostContext, actor, capability);
+  if (!granted) {
+    // The refusal is read off the SAME host context the grant was decided on: no second
+    // lookup. Only a delivering expert whose membership ended is worth a warning; the
+    // ordinary "not a holder" answer is not logged.
+    logMembershipEnded(
+      hostContextDeliveringExpertStanding(resolution.hostContext, actor),
+      actor.id,
+      // Only an engagement-grain delivery's `contextId` IS an engagement id; a request-grain
+      // one (the profile's current agency) names a relationship or a request.
+      delivery.agency.from === 'engagement' ? logContext.contextId : null,
+      `act:${logContext.contextType}`
+    );
+  }
+  return granted;
+}
+
+/**
+ * Warns, with exactly `{ userId, engagementId, surface }`, when a delivering expert was
+ * refused because their membership of the pinned delivering agency ended. Silent for every
+ * other standing.
+ */
+function logMembershipEnded(
+  standing: DeliveringExpertStanding,
+  userId: string,
+  engagementId: string | null,
+  surface: string
+): void {
+  if (standing !== 'membership_ended') {
+    return;
+  }
+  log.warn(DELIVERING_EXPERT_REFUSED_LOG, { userId, engagementId, surface });
+}
+
+/**
+ * BAL-687 — the delivering-expert standing of `actor` on this delivery, for a caller that
+ * decides on it rather than on a capability (the engagement lens). It fetches through the
+ * request-cached host-context build and hands the facts to the shared rule; it holds no
+ * rule of its own.
+ *
+ * `membership_ended` logs {@link DELIVERING_EXPERT_REFUSED_LOG} once per call, with the
+ * caller's `surface`. A missing expert profile fails closed to `not_delivering_expert`:
+ * it says nothing about this actor, and every other arm is decided elsewhere.
+ */
+export async function deliveringExpertStandingFor(
+  actor: { id: string },
+  delivery: ExpertDelivery,
+  logFields: { engagementId: string | null; surface: string }
+): Promise<DeliveringExpertStanding> {
+  const resolution = await buildHostContextFor(delivery, actor.id);
+
+  if (!resolution.ok) {
+    log.warn('Delivering expert standing denied — the delivering expert profile is missing', {
+      actorId: actor.id,
+      expertProfileId: delivery.expertProfileId,
+      surface: logFields.surface,
+    });
+    return 'not_delivering_expert';
+  }
+
+  const standing = hostContextDeliveringExpertStanding(resolution.hostContext, actor);
+  logMembershipEnded(standing, actor.id, logFields.engagementId, logFields.surface);
+  return standing;
 }
 
 /**

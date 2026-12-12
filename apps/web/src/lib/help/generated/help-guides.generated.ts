@@ -13,7 +13,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "projects"
     },
     "order": 7,
-    "updated": "2026-11-03",
+    "updated": "2026-12-12",
     "related": [
       "rate-and-payouts",
       "weekly-schedule"
@@ -86,7 +86,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>If an expert is no longer a member of your agency, their projects stay on the list so nothing\ngoes missing, and you can still open and run them. Projects an expert delivered with your agency\nstay here even if they later move to another agency. A short line under their name reads <strong>No\nlonger at</strong> followed by your agency's name, so you know who the project originally came from.</p>",
+            "html": "<p>If an expert is no longer a member of your agency, their projects stay on the list so nothing\ngoes missing, and you can still open and run them. The expert who moved on can no longer open\nthem. Most of the project's notices that used to reach them now go to your agency's owners and\nadmins; calendar invites, text-message alerts and unread-message digests stop instead. Projects\nan expert delivered with your agency stay here even if they later move to another agency. A short line under their name reads <strong>No\nlonger at</strong> followed by your agency's name, so you know who the project originally came from.</p>",
             "id": "s4-b0"
           }
         ],

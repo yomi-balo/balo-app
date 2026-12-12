@@ -34,6 +34,7 @@ import {
   type MeetingStatus,
 } from '../schema';
 import { caseHasLiveThread } from './_shared/case-thread';
+import { deliveringExpertStandsInPinnedAgency } from './_shared/delivering-expert-standing';
 import { publicProfileUsernameSql } from './_shared/expert-profile-public';
 import type { ActionItemAssigneeParty } from './action-items';
 import type { CaseCloseReason } from './case-engagements';
@@ -433,6 +434,8 @@ function scopedLiveCases(scope: CasesIndexScope): SQL[] {
   ];
   if (scope.side === 'expert') {
     predicates.push(expertProfileOwnedByViewer(scope.expertProfileId, scope.viewerUserId));
+    // A delivering expert who has left the pinned agency no longer lists the case.
+    predicates.push(deliveringExpertStandsInPinnedAgency(engagements));
     // ⚠ THE DUAL-MEMBERSHIP EXCLUSION — see the module docblock. Served by `company_user_idx`
     // (unique on `(company_id, user_id)`). The soft-delete filter is what stops a REMOVED
     // member's stale row hiding a case from the expert who delivers it.

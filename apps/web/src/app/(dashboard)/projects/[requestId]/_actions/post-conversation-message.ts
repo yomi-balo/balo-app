@@ -12,6 +12,7 @@ import { CONVERSATION_EVENT_MESSAGE } from '@/lib/realtime/channels';
 import { sanitizeProjectHtml } from '@/lib/sanitize/project-html';
 import { plainMessageToHtml } from '@/lib/sanitize/plain-message-html';
 import { htmlToPlainText } from '@/components/balo/rich-text/plain-text';
+import { findKickoffEngagementId } from '@/lib/project-request/request-delivery';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
 import {
   MESSAGE_MAX_TEXT,
@@ -30,6 +31,28 @@ const inputSchema = z.object({
 export type PostConversationMessageResult =
   | { success: true; message: ConversationMessageView }
   | { success: false; error: string };
+
+/**
+ * The kickoff engagement id as a payload fragment (`{}` before kickoff). A failed lookup must
+ * never fail a message that is already persisted: it degrades to the pre-kickoff payload, and
+ * is logged.
+ */
+async function kickoffEngagementField(
+  request: { id: string; status: string },
+  userId: string
+): Promise<{ engagementId?: string }> {
+  try {
+    const engagementId = await findKickoffEngagementId(request);
+    return engagementId === undefined ? {} : { engagementId };
+  } catch (error) {
+    log.warn('Failed to resolve the kickoff engagement for a message notification', {
+      requestId: request.id,
+      userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {};
+  }
+}
 
 /**
  * Post a conversation message (BAL-271 / A4).
@@ -128,13 +151,18 @@ export async function postConversationMessageAction(
 
     // BAL-424: `conversation.message_posted` (was `project.message_posted`) — the anchor is
     // the seam, so this same event serves a Case with no request. This is the RELATIONSHIP
-    // arm, hence `projectRequestId` is set and `engagementId` is not.
+    // arm, hence `projectRequestId` is set. `engagementId` is set only once the request has
+    // been kicked off and a delivery engagement exists (BAL-687), so the engine can drop a
+    // delivering expert whose membership ended; it never changes the link, which follows
+    // `contextType`.
+    const engagementField = await kickoffEngagementField(access.request, user.id);
     publishNotificationEvent('conversation.message_posted', {
       correlationId: row.id,
       conversationId,
       contextType: 'relationship',
       contextId: relationshipId,
       projectRequestId: requestId,
+      ...engagementField,
       title: access.request.title,
       senderName,
       recipientRole: access.recipient.role,

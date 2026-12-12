@@ -23,10 +23,8 @@ import {
 import { groupClauseBodies } from '@balo/shared/project-requests';
 import { log } from '@/lib/logging';
 import { getCurrentUser, type SessionUser } from '@/lib/auth/session';
-import {
-  resolveRequestLens,
-  type RequestViewerContext,
-} from '@/lib/project-request/resolve-request-lens';
+import type { RequestViewerContext } from '@/lib/project-request/resolve-request-lens';
+import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import { RichText } from '@/components/balo/project-request/rich-text';
 import { htmlToPlainText } from '@/components/balo/rich-text/plain-text';
 import { ProposalComposer } from '@/components/balo/project-request/proposal/proposal-composer';
@@ -742,7 +740,7 @@ export default async function ProposalComposerPage({
     notFound();
   }
 
-  const ctx = resolveRequestLens(user, request);
+  const ctx = await resolveRequestLens(user, request);
   if (ctx === null) {
     // Unauthorised — same redirect as every other branch (no existence leak).
     redirect(`/projects/${requestId}`);

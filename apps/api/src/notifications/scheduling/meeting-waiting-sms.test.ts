@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   resolveSubject: vi.fn(),
   deliveringExpertUserId: vi.fn(),
   deliveringOwner: vi.fn(),
+  deliveringAgencyIdForOwner: vi.fn(),
+  deliveringExpertStandingIn: vi.fn(),
   meetingOrigin: vi.fn(),
   info: vi.fn(),
 }));
@@ -60,6 +62,8 @@ vi.mock('../../services/credit-session/case-billing-subject.js', () => ({
 vi.mock('../../services/meetings/delivering-party.js', () => ({
   deliveringExpertUserId: mocks.deliveringExpertUserId,
   deliveringContextOwnerForMeeting: mocks.deliveringOwner,
+  deliveringAgencyIdForOwner: mocks.deliveringAgencyIdForOwner,
+  deliveringExpertStandingIn: mocks.deliveringExpertStandingIn,
 }));
 vi.mock('../../services/call-now/meeting-origin.js', () => ({
   meetingOrigin: mocks.meetingOrigin,
@@ -69,6 +73,8 @@ import type { ScheduledNotification } from '@balo/db';
 import { WAITING_PARTY_SMS_DELAY_MS } from '../../config/meeting-timers.js';
 import {
   MEETING_WAITING_SMS_RECHECK,
+  REARMABLE_WAITING_SMS_SKIP_REASONS,
+  WAITING_SMS_SKIP_REASONS,
   meetingWaitingSmsKey,
   meetingWaitingSmsRecheck,
   scheduleWaitingPartySms,
@@ -152,6 +158,8 @@ beforeEach(() => {
   mocks.bookerParticipates.mockResolvedValue(true);
   mocks.deliveringExpertUserId.mockResolvedValue(EXPERT_USER_ID);
   mocks.deliveringOwner.mockResolvedValue({ companyId: COMPANY_ID, expertProfileId: PROFILE_ID });
+  mocks.deliveringAgencyIdForOwner.mockResolvedValue(null);
+  mocks.deliveringExpertStandingIn.mockResolvedValue('holds');
   mocks.findNames.mockResolvedValue([{ id: EXPERT_USER_ID, firstName: 'Sandy', lastName: 'Lee' }]);
   mocks.findTimezoneContext.mockResolvedValue({
     savedTimezone: 'Australia/Sydney',
@@ -652,6 +660,76 @@ describe('meetingWaitingSmsRecheck — skips', () => {
       mocks.listPresence.mockResolvedValue(CLIENT_ALONE);
       mocks.deliveringExpertUserId.mockResolvedValue(null);
       expect(await reasonFor('to_expert')).toBe('no_expert');
+    });
+
+    describe('a delivering expert who has left the delivering agency (BAL-687)', () => {
+      const AGENCY_ID = '77777777-7777-4777-8777-777777777777';
+
+      beforeEach(() => {
+        mocks.listPresence.mockResolvedValue(CLIENT_ALONE);
+        mocks.findConsent.mockResolvedValue(EXPERT_CONSENT);
+        mocks.deliveringAgencyIdForOwner.mockResolvedValue(AGENCY_ID);
+      });
+
+      it('skips expert_departed, with no text to the agency and no eligibility read', async () => {
+        mocks.deliveringExpertStandingIn.mockResolvedValue('membership_ended');
+
+        const result = await meetingWaitingSmsRecheck(row('to_expert'));
+
+        expect(result).toEqual({ publish: false, reason: 'expert_departed' });
+        expect(mocks.deliveringExpertStandingIn).toHaveBeenCalledWith(AGENCY_ID, EXPERT_USER_ID);
+        expect(mocks.findConsent).not.toHaveBeenCalled();
+      });
+
+      it('logs the skip with its reason', async () => {
+        mocks.deliveringExpertStandingIn.mockResolvedValue('membership_ended');
+
+        await meetingWaitingSmsRecheck(row('to_expert'));
+
+        expect(mocks.info).toHaveBeenCalledWith(
+          { meetingId: MEETING_ID, event: 'meeting.waiting_for_expert', reason: 'expert_departed' },
+          'Waiting-party SMS skipped'
+        );
+      });
+
+      it('is a final skip, never re-armable', () => {
+        expect(WAITING_SMS_SKIP_REASONS).toContain('expert_departed');
+        expect(REARMABLE_WAITING_SMS_SKIP_REASONS).not.toContain('expert_departed');
+      });
+
+      it('leaves a still-member expert unaffected', async () => {
+        const result = await meetingWaitingSmsRecheck(row('to_expert'));
+
+        expect(result.publish).toBe(true);
+        expect(mocks.deliveringExpertStandingIn).toHaveBeenCalledWith(AGENCY_ID, EXPERT_USER_ID);
+      });
+
+      it('resolves the agency from the meeting owner it already read', async () => {
+        await meetingWaitingSmsRecheck(row('to_expert'));
+
+        expect(mocks.deliveringAgencyIdForOwner).toHaveBeenCalledWith({
+          companyId: COMPANY_ID,
+          expertProfileId: PROFILE_ID,
+        });
+      });
+
+      it('an independent expert (no agency) is asked with a null agency and still texted', async () => {
+        mocks.deliveringAgencyIdForOwner.mockResolvedValue(null);
+
+        const result = await meetingWaitingSmsRecheck(row('to_expert'));
+
+        expect(mocks.deliveringExpertStandingIn).toHaveBeenCalledWith(null, EXPERT_USER_ID);
+        expect(result.publish).toBe(true);
+      });
+
+      it('never checks the standing of the client-direction recipient', async () => {
+        mocks.listPresence.mockResolvedValue(EXPERT_ALONE);
+        mocks.findConsent.mockResolvedValue(CLIENT_CONSENT);
+
+        await meetingWaitingSmsRecheck(row('to_client'));
+
+        expect(mocks.deliveringExpertStandingIn).not.toHaveBeenCalled();
+      });
     });
 
     it('reads the delivering expert for a null profile id', async () => {

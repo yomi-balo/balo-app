@@ -41,6 +41,10 @@
  */
 import { deliveringAgencyIdFor, type DeliveringAgencySource } from '../parties/delivering-agency';
 import { CAPABILITIES, roleHasCapability } from './index';
+import {
+  deliveringExpertStanding,
+  type DeliveringExpertStanding,
+} from './delivering-expert-standing';
 
 /**
  * The three tokens. NOT members of the membership `Capability` union (ADR-1046 §1).
@@ -71,7 +75,11 @@ export type EngagementCapability =
  * column. They are derived, per call, from an already-resolved `HostContext`.
  */
 export const HOST_ROLES = {
-  /** `expert_profiles.userId === actor.id` — the expert DELIVERING this engagement. */
+  /**
+   * `expert_profiles.userId === actor.id` — the expert DELIVERING this engagement — AND, when
+   * the engagement pins a delivering agency, a LIVE membership of that agency
+   * (`deliveringExpertStanding`, BAL-687). The identity match alone is not enough.
+   */
   DELIVERING_EXPERT: 'delivering_expert',
   /**
    * An `owner`/`admin` of the delivering expert's agency, where "admin" is
@@ -224,12 +232,48 @@ export function hostRoleHasCapability(
 }
 
 /**
+ * PURE. The delivering-expert standing of `actor` on an already-resolved context
+ * (BAL-687). A null context, or one resolved for a different actor, says nothing about this
+ * actor and is `not_delivering_expert` — the same confused-deputy guard `resolveHostRole`
+ * applies first. Otherwise the facts are the context's own: the delivering user, the pin
+ * (`agency`, null for an independent expert) and the actor's live role in it.
+ *
+ * The rule itself is `deliveringExpertStanding`; this only maps a `HostContext` onto its
+ * facts, so the per-app wrappers that log a refusal read the SAME verdict `resolveHostRole`
+ * acts on.
+ */
+export function hostContextDeliveringExpertStanding(
+  hostContext: ResolvedHostContext,
+  actor: { id: string }
+): DeliveringExpertStanding {
+  if (hostContext === null) return 'not_delivering_expert';
+  if (hostContext.resolvedForActorId !== actor.id) return 'not_delivering_expert';
+
+  return deliveringExpertStanding({
+    deliveringUserId: hostContext.expertUserId,
+    actorUserId: actor.id,
+    agencyId: hostContext.agency?.agencyId ?? null,
+    actorAgencyRole: hostContext.agency?.actorRole ?? null,
+  });
+}
+
+/**
  * PURE. Derives the actor's host role from an already-resolved context, or `null`
  * when the actor is not a holder.
  *
  * The agency-admin decision is DELEGATED to `roleHasCapability(role, MANAGE_MEMBERS)`
  * — the one sanctioned role→capability interpretation point (HARD CONSTRAINT B).
  * This function NEVER compares `role === 'owner'` / `role === 'admin'`.
+ *
+ * The delivering-expert decision is DELEGATED to `deliveringExpertStanding` (BAL-687),
+ * through `hostContextDeliveringExpertStanding`; the `expertUserId === actor.id` identity
+ * match is no longer enough on its own:
+ *   · `holds` — the delivering expert, independent or a live member of the pinned agency;
+ *   · `membership_ended` — the delivering expert of a pinned engagement whose membership
+ *     has ended: NO role at all, not even the agency-admin arm below. The expert who left
+ *     does not keep `host_meetings`, `manage_engagement` or `log_time`, and an agency
+ *     `owner`/`admin` keeps the first two through the admin arm while `log_time` then has
+ *     no holder (ADR-1046 §2).
  *
  * Why each deny branch matters:
  *   · a context resolved for a DIFFERENT actor is not an answer about this one — see
@@ -249,8 +293,9 @@ export function hostRoleHasCapability(
  *     `MANAGE_MEMBERS` — so a delivering expert's agency colleague resolves false.
  *     ⚠ That colleague DOES hold expert-side **visibility** — see
  *     `actorHasExpertSideVisibility` in `./expert-side-visibility`. Two rules,
- *     deliberately (ADR-1046 §7): visibility is delivering expert ∪ ANY live agency
- *     member; act is delivering expert ∪ agency `owner`/`admin`. NOT drift, and not to
+ *     deliberately (ADR-1046 §7): visibility is, with an agency, ANY live agency member
+ *     (the delivering expert included) and, without one, the delivering expert; act is the
+ *     delivering expert (while standing) ∪ agency `owner`/`admin`. NOT drift, and not to
  *     be "aligned" — `expert-side-visibility.test.ts` pins both over ONE table.
  */
 export function resolveHostRole(
@@ -264,7 +309,9 @@ export function resolveHostRole(
   // it unbypassable — every grant path below is downstream of it.
   if (hostContext.resolvedForActorId !== actor.id) return null;
 
-  if (hostContext.expertUserId === actor.id) return HOST_ROLES.DELIVERING_EXPERT;
+  const standing = hostContextDeliveringExpertStanding(hostContext, actor);
+  if (standing === 'holds') return HOST_ROLES.DELIVERING_EXPERT;
+  if (standing === 'membership_ended') return null;
 
   const { agency } = hostContext;
   if (agency === null) return null;
@@ -381,10 +428,12 @@ export type HostContextResolution =
  *     `actorRole: null` → denied, with no extra predicate here.
  *
  * ⚠ Do NOT also short-circuit the agency lookup when `profile.userId === actorId`. It
- * would be cheaper, but it would return `agency: null` for an AGENCY-based expert — a
- * `HostContext` that LIES ABOUT THE WORLD, and a trap for any caller that reads the
- * context rather than the boolean (BAL-132 does exactly that). The null-`agencyId`
- * short-circuit is the ADR's, and it is the only one.
+ * would return `agency: null` for an AGENCY-based expert — a `HostContext` that LIES ABOUT
+ * THE WORLD, and a trap for any caller that reads the context rather than the boolean
+ * (BAL-132 does exactly that). Since BAL-687 it would also be WRONG, not merely untidy: the
+ * delivering expert's own live role in the pinned agency is what `deliveringExpertStanding`
+ * reads, so that lookup is load-bearing and is made for every actor of a pinned engagement.
+ * The null-`agencyId` short-circuit is the ADR's, and it is the only one.
  *
  * ⚠ `resolvedForActorId` IS STAMPED ON BOTH RETURN PATHS — see `HostContext`'s docblock.
  * It binds the context to the actor it was resolved for, so a caller cannot resolve once

@@ -91,7 +91,9 @@ import {
   type MeetingContextType,
 } from '@balo/db';
 import {
+  DELIVERING_EXPERT_REFUSED_LOG,
   buildHostContextForExpertProfile,
+  hostContextDeliveringExpertStanding,
   hostContextGrants,
   relationshipDeniesHosting,
   type EngagementCapability,
@@ -111,6 +113,25 @@ const log = createLogger('engagement-authz');
 export type EngagementHostSubject =
   | { readonly contextType: Exclude<MeetingContextType, 'admin'>; readonly contextId: string }
   | { readonly contextType: 'admin'; readonly contextId: null };
+
+type EngagementGrainContextType = Exclude<
+  MeetingContextType,
+  'admin' | 'project_discovery' | 'request_interaction'
+>;
+
+/**
+ * Does `contextId` name an `engagements.id`? Request-grain contexts carry a request or
+ * relationship id, which the refused-warning must not report as an engagement.
+ */
+function isEngagementGrain(
+  contextType: MeetingContextType
+): contextType is EngagementGrainContextType {
+  return (
+    contextType !== 'admin' &&
+    contextType !== 'project_discovery' &&
+    contextType !== 'request_interaction'
+  );
+}
 
 /**
  * Which by-id read came back empty — a log field, not a control-flow value.
@@ -478,6 +499,11 @@ export async function resolveHostContext(
  * ⚠ A `true` here is not sufficient authorization — see the "NOTHING IN THIS FILE
  * AUTHORIZES THE READ" block at the top of this file, and the ENGAGEMENT LIFECYCLE
  * obligation beside it.
+ *
+ * A refusal because the delivering expert no longer holds a live membership of the pinned
+ * agency (BAL-687) is logged once, at `warn`, with `{ userId, engagementId, surface }` only.
+ * The verdict is read from the same `ResolvedHostContext` the grant was decided on, through
+ * the shared core; this wrapper never re-derives it.
  */
 export async function hasEngagementCapability(
   actor: { id: string },
@@ -485,5 +511,16 @@ export async function hasEngagementCapability(
   subject: EngagementHostSubject
 ): Promise<boolean> {
   const hostContext = await resolveHostContext(subject, actor.id);
-  return hostContextGrants(hostContext, actor, capability);
+  const granted = hostContextGrants(hostContext, actor, capability);
+  if (!granted && hostContextDeliveringExpertStanding(hostContext, actor) === 'membership_ended') {
+    log.warn(
+      {
+        userId: actor.id,
+        engagementId: isEngagementGrain(subject.contextType) ? subject.contextId : null,
+        surface: `act:${subject.contextType}`,
+      },
+      DELIVERING_EXPERT_REFUSED_LOG
+    );
+  }
+  return granted;
 }

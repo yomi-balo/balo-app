@@ -112,7 +112,7 @@ export async function gateExpertSideAct(
   }
   const actor = await resolveExpertSideActor(user, engagement);
   if (actor === null) {
-    if (resolveEngagementLens(user, engagement) === null) {
+    if ((await resolveEngagementLens(user, engagement)) === null) {
       return deny('not_a_party', NOT_FOUND);
     }
     return deny('no_capability', denial.notHolder);

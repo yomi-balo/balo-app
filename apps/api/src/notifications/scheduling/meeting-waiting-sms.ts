@@ -25,7 +25,8 @@
  *
  * ── ⚠ RECIPIENTS ARE ONE PERSON, NEVER A ROLE ────────────────────────────────────────────────
  * Client direction → the meeting's booker only, and only while they still hold `participate`.
- * Expert direction → the delivering expert's own user, never their agency's owners or admins.
+ * Expert direction → the delivering expert's own user, never their agency's owners or admins, and
+ * nobody at all once that expert has left the delivering agency (`expert_departed`, final).
  * Never a guest, delegate or colleague.
  *
  * ── ⚠ THE PUBLISHED PAYLOAD IS BUILT FIELD BY FIELD, NEVER SPREAD ───────────────────────────
@@ -43,10 +44,16 @@ import {
   usersRepository,
 } from '@balo/db';
 import { createLogger } from '@balo/shared/logging';
-import { expertClockStart, type PresenceFacts } from '@balo/shared/meetings';
+import {
+  expertClockStart,
+  type MeetingContextOwner,
+  type PresenceFacts,
+} from '@balo/shared/meetings';
 import { WAITING_PARTY_SMS_DELAY_MS } from '../../config/meeting-timers.js';
 import {
+  deliveringAgencyIdForOwner,
   deliveringContextOwnerForMeeting,
+  deliveringExpertStandingIn,
   deliveringExpertUserId,
 } from '../../services/meetings/delivering-party.js';
 import { meetingOrigin } from '../../services/call-now/meeting-origin.js';
@@ -100,6 +107,7 @@ export const WAITING_SMS_SKIP_REASONS = [
   'case_closed',
   'no_booker',
   'no_expert',
+  'expert_departed',
 ] as const;
 export type WaitingSmsSkipReason =
   | (typeof WAITING_SMS_SKIP_REASONS)[number]
@@ -209,7 +217,7 @@ type RecipientResult =
   | { readonly ok: true; readonly recipient: ResolvedRecipient }
   | {
       readonly ok: false;
-      readonly reason: Extract<WaitingSmsSkipReason, 'no_booker' | 'no_expert'>;
+      readonly reason: Extract<WaitingSmsSkipReason, 'no_booker' | 'no_expert' | 'expert_departed'>;
     };
 
 /** The delivering expert's first name, or `null` when none is stored. */
@@ -252,14 +260,26 @@ async function resolveBookerRecipient(
   };
 }
 
-/** EXPERT direction — the delivering expert's own user, never their agency's owners or admins. */
+/**
+ * EXPERT direction — the delivering expert's own user, never their agency's owners or admins. An
+ * expert who no longer holds a live membership of the delivering agency is skipped
+ * (`expert_departed`), and the text is NOT rerouted to the agency (BAL-687).
+ */
 async function resolveExpertRecipient(
   companyId: string,
-  expertProfileId: string | null
+  expertProfileId: string | null,
+  owner: MeetingContextOwner
 ): Promise<RecipientResult> {
   const expertUserId = await deliveringExpertUserId(expertProfileId);
   if (expertUserId === null) {
     return { ok: false, reason: 'no_expert' };
+  }
+  const standing = await deliveringExpertStandingIn(
+    await deliveringAgencyIdForOwner(owner),
+    expertUserId
+  );
+  if (standing === 'membership_ended') {
+    return { ok: false, reason: 'expert_departed' };
   }
   const [context, company] = await Promise.all([
     usersRepository.findTimezoneContext(expertUserId, expertProfileId ?? undefined),
@@ -396,7 +416,7 @@ async function decideWaitingSms(
   const resolved =
     armed === 'to_client'
       ? await resolveBookerRecipient(meetingId, companyId, expertProfileId)
-      : await resolveExpertRecipient(companyId, expertProfileId);
+      : await resolveExpertRecipient(companyId, expertProfileId, owner);
   if (!resolved.ok) {
     return waitingSkip(resolved.reason);
   }

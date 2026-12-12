@@ -55,6 +55,7 @@ import type { EngagementType } from './_shared/engagement-supertype';
 import { softDeleteProjectionTx } from './_shared/consultation-projection';
 import { cancelMeetingTx } from './_shared/cancel-meeting-tx';
 import { createMeetingTx } from './_shared/create-meeting-tx';
+import { meetingHasNoDepartedEngagement } from './_shared/delivering-expert-standing';
 import { endMeetingTx } from './_shared/end-meeting-tx';
 import { applyScheduleMoveTx } from './_shared/schedule-move-tx';
 import type { MeetingCalendarSequenceBump } from './_shared/calendar-sequence';
@@ -2405,7 +2406,9 @@ export const meetingsRepository = {
           gt(consultations.endAt, input.rangeStart),
           isNull(meetings.deletedAt),
           ne(meetings.status, 'cancelled'),
-          isNull(meetingContexts.deletedAt)
+          isNull(meetingContexts.deletedAt),
+          // Drops the WHOLE meeting (not one context row), so the fold below never sees half of it.
+          meetingHasNoDepartedEngagement(meetings.id)
         )
       )
       .orderBy(asc(meetings.scheduledStart), asc(meetings.id))

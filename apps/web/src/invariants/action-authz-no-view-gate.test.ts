@@ -203,7 +203,7 @@ const EXCLUSIONS: readonly ViewGateExclusion[] = [
       ['request-proposal-document-upload.ts', "access.ctx.lens !== 'expert'"],
       ['confirm-proposal-document-upload.ts', "access.ctx.lens !== 'expert'"],
       ['remove-proposal-document.ts', "access.ctx.lens !== 'expert'"],
-      ['withdraw-eoi.ts', "ctx.lens !== 'expert'"],
+      ['withdraw-eoi.ts', "ctx?.lens !== 'expert'"],
     ] as const satisfies readonly (readonly [string, string])[]
   ).map(
     ([name, comparison]): ViewGateExclusion => ({

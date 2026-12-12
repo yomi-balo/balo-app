@@ -7,7 +7,8 @@ import {
 } from '@balo/db';
 import type { SessionUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
-import { resolveRequestLens, type RequestViewerContext } from './resolve-request-lens';
+import type { RequestViewerContext } from './resolve-request-lens';
+import { resolveRequestLens } from './resolve-request-lens-server';
 import { threadAdmits, type ThreadAdmission } from './conversation-view-types';
 
 /**
@@ -119,7 +120,7 @@ async function authorizeThread(
     return denied(user, requestId, relationshipId, null);
   }
 
-  const ctx = resolveRequestLens(user, request);
+  const ctx = await resolveRequestLens(user, request);
   if (ctx?.archetype !== 'participant') {
     return denied(user, requestId, relationshipId, ctx?.lens ?? null);
   }

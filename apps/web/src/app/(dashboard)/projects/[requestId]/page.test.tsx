@@ -63,6 +63,10 @@ vi.mock('@balo/db', () => ({
   projectEngagementsRepository: {
     findByProjectRequestId: (...a: unknown[]) => mockFindEngagementIdByRequest(...a),
   },
+  engagementsRepository: {
+    findById: (id: string) =>
+      Promise.resolve({ id, expertProfileId: 'expert-won', deliveringAgencyId: null }),
+  },
   partyMembershipsRepository: { getMemberRole: (...a: unknown[]) => mockGetMemberRole(...a) },
   usersRepository: { findNamesByIds: (...a: unknown[]) => mockFindNamesByIds(...a) },
   auditEventsRepository: {

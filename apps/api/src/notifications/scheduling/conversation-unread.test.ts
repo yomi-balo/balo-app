@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ScheduledNotification } from '@balo/db';
 
-const { mockUnreadSummaryFor, mockScheduleNotification, mockFindUserById } = vi.hoisted(() => ({
-  mockUnreadSummaryFor: vi.fn(),
-  mockScheduleNotification: vi.fn(),
-  mockFindUserById: vi.fn(),
-}));
+const { mockUnreadSummaryFor, mockScheduleNotification, mockFindUserById, mockReadStanding } =
+  vi.hoisted(() => ({
+    mockUnreadSummaryFor: vi.fn(),
+    mockScheduleNotification: vi.fn(),
+    mockFindUserById: vi.fn(),
+    mockReadStanding: vi.fn(),
+  }));
 
 vi.mock('@balo/db', () => ({
   conversationsRepository: {
@@ -14,6 +16,10 @@ vi.mock('@balo/db', () => ({
   usersRepository: {
     findById: (...args: unknown[]) => mockFindUserById(...args),
   },
+}));
+
+vi.mock('../../services/meetings/delivering-party.js', () => ({
+  readDeliveringExpertStanding: (...args: unknown[]) => mockReadStanding(...args),
 }));
 
 vi.mock('./schedule.js', () => ({
@@ -343,6 +349,81 @@ describe('conversationUnreadRecheck', () => {
       reason: 'malformed_payload',
     });
     expect(mockUnreadSummaryFor).not.toHaveBeenCalled();
+  });
+
+  describe('an expert recipient who has left the delivering agency (BAL-687)', () => {
+    const ENGAGEMENT_ID = 'd0000000-0000-4000-8000-000000000004';
+    const expertRow = (overrides: Record<string, unknown> = {}): ScheduledNotification =>
+      row({ recipientRole: 'expert', engagementId: ENGAGEMENT_ID, ...overrides });
+
+    beforeEach(() => {
+      mockReadStanding.mockResolvedValue({
+        deliveringAgencyId: 'agency-1',
+        deliveringExpertUserId: RECIPIENT_USER_ID,
+        standing: 'holds',
+      });
+      mockUnreadSummaryFor.mockResolvedValue(
+        summary({ unreadMessageCount: 1, latestInboundAt: LATEST_AT })
+      );
+    });
+
+    it('skips with recipient_departed, before reading any unread state', async () => {
+      mockReadStanding.mockResolvedValue({
+        deliveringAgencyId: 'agency-1',
+        deliveringExpertUserId: RECIPIENT_USER_ID,
+        standing: 'membership_ended',
+      });
+
+      expect(await conversationUnreadRecheck(expertRow())).toEqual({
+        publish: false,
+        reason: 'recipient_departed',
+      });
+      expect(mockReadStanding).toHaveBeenCalledWith(ENGAGEMENT_ID, RECIPIENT_USER_ID);
+      expect(mockUnreadSummaryFor).not.toHaveBeenCalled();
+    });
+
+    it('skips a relationship conversation that carries an engagementId (kicked off)', async () => {
+      mockReadStanding.mockResolvedValue({
+        deliveringAgencyId: 'agency-1',
+        deliveringExpertUserId: RECIPIENT_USER_ID,
+        standing: 'membership_ended',
+      });
+
+      expect(await conversationUnreadRecheck(expertRow({ contextType: 'relationship' }))).toEqual({
+        publish: false,
+        reason: 'recipient_departed',
+      });
+      expect(mockReadStanding).toHaveBeenCalledWith(ENGAGEMENT_ID, RECIPIENT_USER_ID);
+    });
+
+    it('continues to the unread read for a still-member expert', async () => {
+      const result = await conversationUnreadRecheck(expertRow());
+
+      expect(result.publish).toBe(true);
+      expect(mockUnreadSummaryFor).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['a client recipient', { recipientRole: 'client' }],
+      [
+        'a relationship conversation with no engagementId (before kickoff)',
+        { contextType: 'relationship', engagementId: undefined },
+      ],
+      ['a payload with no engagementId', { engagementId: undefined }],
+    ])('makes no standing read for %s', async (_label, overrides) => {
+      await conversationUnreadRecheck(expertRow(overrides));
+
+      expect(mockReadStanding).not.toHaveBeenCalled();
+      expect(mockUnreadSummaryFor).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not skip when the engagement no longer exists', async () => {
+      mockReadStanding.mockResolvedValue(undefined);
+
+      const result = await conversationUnreadRecheck(expertRow());
+
+      expect(result.publish).toBe(true);
+    });
   });
 });
 

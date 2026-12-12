@@ -18,6 +18,7 @@ import {
   isThreadOpenStatus,
   messagePreviewText,
 } from '@/lib/project-request/conversation-view-types';
+import { loadRequestDelivery } from '@/lib/project-request/request-delivery';
 import { formatPostedRelative } from '@/lib/project-request/request-detail-view';
 import type { PortfolioLens } from './resolve-portfolio-lens';
 import {
@@ -104,6 +105,48 @@ function buildEngagedRequestIds(
     }
   }
   return ids;
+}
+
+/**
+ * The request ids whose kicked-off invitation is superseded by an engagement the viewer
+ * delivers, for the expert lens. `engagedRequestIds` is built from the viewer's own portfolio,
+ * which drops an engagement whose delivering expert no longer stands in its pinned agency
+ * (BAL-687), so on its own it would resurrect that expert's kicked-off invitation as a live
+ * row. A kicked-off invitation the portfolio did not cover is therefore also hidden when the
+ * request's engagement is delivered by the viewer's own expert profile. Only the won
+ * (`accepted`) relationship can be that, so no delivery is read for a request the expert lost. An invitation whose
+ * engagement belongs to another expert (a losing candidate's "Not selected" row) stays. This
+ * scopes a list; it grants nothing.
+ */
+async function withEngagedKickoffRequestIds(
+  engagedRequestIds: ReadonlySet<string>,
+  invitations: ReadonlyArray<{
+    projectRequestId: string;
+    requestStatus: string;
+    relationshipStatus: string;
+  }>,
+  viewerExpertProfileId: string
+): Promise<Set<string>> {
+  const uncovered = [
+    ...new Set(
+      invitations
+        .filter(
+          (i) => i.requestStatus === 'kickoff_approved' && i.relationshipStatus === 'accepted'
+        )
+        .map((i) => i.projectRequestId)
+        .filter((id) => !engagedRequestIds.has(id))
+    ),
+  ];
+  const found = await Promise.all(
+    uncovered.map(async (id) => ({ id, delivery: await loadRequestDelivery(id) }))
+  );
+  const all = new Set(engagedRequestIds);
+  for (const { id, delivery } of found) {
+    if (delivery?.expertProfileId === viewerExpertProfileId) {
+      all.add(id);
+    }
+  }
+  return all;
 }
 
 /** Counterpart label for an inbound signal, by lens. */
@@ -549,7 +592,11 @@ export async function loadExpertPortfolio(
     projectEngagementsRepository.listPortfolio({ expertProfileId: user.expertProfileId }),
   ]);
 
-  const engagedRequestIds = buildEngagedRequestIds(engagementRows);
+  const engagedRequestIds = await withEngagedKickoffRequestIds(
+    buildEngagedRequestIds(engagementRows),
+    invitations,
+    user.expertProfileId
+  );
   // FIX the live double-render: a kicked-off invitation is superseded by its
   // engagement row (both carry the same projectRequestId today), so drop it.
   const survivingInvitations = invitations.filter(

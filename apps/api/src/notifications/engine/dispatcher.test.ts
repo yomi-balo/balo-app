@@ -6,18 +6,19 @@ vi.mock('../../lib/queue.js', async (importOriginal) => ({
   getQueue: vi.fn(() => ({ add: mockAdd })),
 }));
 
+const mockLogDebug = vi.hoisted(() => vi.fn());
 vi.mock('@balo/shared/logging', () => ({
   createLogger: vi.fn(() => ({
-    debug: vi.fn(),
+    debug: mockLogDebug,
     info: vi.fn(),
     warn: vi.fn(),
     error: vi.fn(),
   })),
 }));
 
-import { dispatch } from './dispatcher.js';
+import { departedExpertRerouteTargets, dispatch } from './dispatcher.js';
 import { getQueue } from '../../lib/queue.js';
-import type { NotificationRule, RuleContext } from './rules.js';
+import { notificationRules, type NotificationRule, type RuleContext } from './rules.js';
 
 describe('dispatch', () => {
   beforeEach(() => {
@@ -1009,5 +1010,235 @@ describe('BAL-475 — calendar_invite_recipient', () => {
     });
 
     expect(mockAdd).not.toHaveBeenCalled();
+  });
+});
+
+describe('departed delivering expert reroute (BAL-687)', () => {
+  const ADMINS = ['owner-1', 'admin-2'];
+
+  function departedContext(event: string, payload: Record<string, unknown> = {}): RuleContext {
+    return {
+      event,
+      payload: { correlationId: 'corr-1', engagementId: 'eng-1', ...payload },
+      data: {
+        expert: { user: { id: 'expert-user' } },
+        deliveringExpertDeparted: true,
+        deliveringAgencyAdminUserIds: ADMINS,
+      },
+    };
+  }
+
+  function expertRules(event: string): NotificationRule[] {
+    const rules = (notificationRules[event] ?? []).filter((rule) => rule.recipient === 'expert');
+    expect(rules.length).toBeGreaterThan(0);
+    return rules;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe('departedExpertRerouteTargets', () => {
+    it('returns null for a rule that is not addressed to the expert', () => {
+      const clientRule: NotificationRule = {
+        channel: 'email',
+        recipient: 'client',
+        template: 'x',
+        timing: 'immediate',
+      };
+
+      expect(departedExpertRerouteTargets(clientRule, departedContext('engagement.accepted'))).toBe(
+        null
+      );
+    });
+
+    it.each([
+      ['the flag is absent', undefined],
+      ['the flag is false', false],
+    ])('returns null when %s, so the path is unchanged', (_label, flag) => {
+      const context = departedContext('engagement.accepted');
+      if (flag === undefined) {
+        delete context.data.deliveringExpertDeparted;
+      } else {
+        context.data.deliveringExpertDeparted = flag;
+      }
+
+      for (const rule of expertRules('engagement.accepted')) {
+        expect(departedExpertRerouteTargets(rule, context)).toBe(null);
+      }
+    });
+
+    it.each([
+      'engagement.accepted',
+      'engagement.auto_accepted',
+      'change_order.requested',
+      'change_order.approved',
+      'change_order.declined',
+      'booking.confirmed',
+      'booking.rescheduled',
+      'booking.cancelled',
+      'reschedule_proposal.declined',
+      'recap.ready',
+    ])('sends every expert rule of %s to the agency admins', (event) => {
+      for (const rule of expertRules(event)) {
+        expect(departedExpertRerouteTargets(rule, departedContext(event))).toEqual(ADMINS);
+      }
+    });
+
+    it("sends the conversation events' expert rule to the agency admins", () => {
+      for (const event of ['conversation.message_posted', 'conversation.file_shared']) {
+        const context = departedContext(event, { recipientRole: 'expert' });
+        for (const rule of expertRules(event)) {
+          expect(departedExpertRerouteTargets(rule, context)).toEqual(ADMINS);
+        }
+      }
+    });
+
+    it('sends engagement.case_closed to the admins when its expert rule applies', () => {
+      const context = departedContext('engagement.case_closed', { closeReason: 'auto_inactive' });
+      for (const rule of expertRules('engagement.case_closed')) {
+        expect(departedExpertRerouteTargets(rule, context)).toEqual(ADMINS);
+      }
+    });
+
+    it('is fully covered for engagement.cancelled: both expert channels already reach the admins', () => {
+      const rules = expertRules('engagement.cancelled');
+      expect(rules.map((rule) => rule.channel).sort()).toEqual(['email', 'in-app']);
+      for (const rule of rules) {
+        expect(departedExpertRerouteTargets(rule, departedContext('engagement.cancelled'))).toEqual(
+          []
+        );
+      }
+    });
+
+    it('covers only the in-app channel of engagement.changes_requested; the email goes to the admins', () => {
+      const context = departedContext('engagement.changes_requested');
+      const byChannel = new Map(
+        expertRules('engagement.changes_requested').map((rule) => [rule.channel, rule])
+      );
+
+      const email = byChannel.get('email');
+      const inApp = byChannel.get('in-app');
+      expect(email).toBeDefined();
+      expect(inApp).toBeDefined();
+      expect(departedExpertRerouteTargets(email as NotificationRule, context)).toEqual(ADMINS);
+      expect(departedExpertRerouteTargets(inApp as NotificationRule, context)).toEqual([]);
+    });
+
+    it("reroutes (not []) when the covering agency rule's condition fails", () => {
+      const event = 'engagement.reroute-condition-probe';
+      const expertRule: NotificationRule = {
+        channel: 'in-app',
+        recipient: 'expert',
+        template: 'probe',
+        timing: 'immediate',
+      };
+      notificationRules[event] = [
+        expertRule,
+        {
+          channel: 'in-app',
+          recipient: 'delivering_agency_admins',
+          template: 'probe-agency',
+          timing: 'immediate',
+          condition: () => false,
+        },
+      ];
+      try {
+        expect(departedExpertRerouteTargets(expertRule, departedContext(event))).toEqual(ADMINS);
+      } finally {
+        delete notificationRules[event];
+      }
+    });
+
+    it('returns [] for an event with no rules table entry and no admins', () => {
+      const context = departedContext('unknown.event');
+      context.data.deliveringAgencyAdminUserIds = [];
+      const rule: NotificationRule = {
+        channel: 'email',
+        recipient: 'expert',
+        template: 'x',
+        timing: 'immediate',
+      };
+
+      expect(departedExpertRerouteTargets(rule, context)).toEqual([]);
+    });
+  });
+
+  describe('dispatch', () => {
+    it("enqueues one job per agency admin for a departed expert's rule, with the same template and channel", async () => {
+      const [rule] = expertRules('engagement.accepted').filter((r) => r.channel === 'email');
+
+      await dispatch(rule as NotificationRule, departedContext('engagement.accepted'));
+
+      expect(getQueue).toHaveBeenCalledWith('notification-email');
+      expect(mockAdd).toHaveBeenCalledTimes(2);
+      expect(mockAdd.mock.calls.map((call) => call[1].recipientId)).toEqual(ADMINS);
+      expect(mockAdd.mock.calls.map((call) => call[1].template)).toEqual([
+        'engagement-accepted-expert',
+        'engagement-accepted-expert',
+      ]);
+      expect(mockAdd.mock.calls.map((call) => call[2].jobId)).toEqual([
+        'engagement-accepted-expert--owner-1--corr-1',
+        'engagement-accepted-expert--admin-2--corr-1',
+      ]);
+    });
+
+    it('enqueues nothing from the expert rules of engagement.cancelled, and says why', async () => {
+      for (const rule of expertRules('engagement.cancelled')) {
+        await dispatch(rule, departedContext('engagement.cancelled'));
+      }
+
+      expect(mockAdd).not.toHaveBeenCalled();
+      expect(mockLogDebug).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'engagement.cancelled' }),
+        expect.stringContaining('Departed expert notice not rerouted')
+      );
+    });
+
+    it("sends only the changes_requested email to the admins; its in-app is the agency rule's", async () => {
+      for (const rule of expertRules('engagement.changes_requested')) {
+        await dispatch(rule, departedContext('engagement.changes_requested'));
+      }
+
+      expect(mockAdd).toHaveBeenCalledTimes(2);
+      expect(getQueue).toHaveBeenCalledTimes(2);
+      expect(getQueue).toHaveBeenNthCalledWith(1, 'notification-email');
+      expect(getQueue).toHaveBeenNthCalledWith(2, 'notification-email');
+    });
+
+    it('enqueues nothing when the agency has no admins to notify', async () => {
+      const context = departedContext('engagement.accepted');
+      context.data.deliveringAgencyAdminUserIds = [];
+
+      for (const rule of expertRules('engagement.accepted')) {
+        await dispatch(rule, context);
+      }
+
+      expect(mockAdd).not.toHaveBeenCalled();
+    });
+
+    it('still evaluates the rule condition before rerouting', async () => {
+      const [rule] = expertRules('conversation.message_posted');
+
+      await dispatch(
+        rule as NotificationRule,
+        departedContext('conversation.message_posted', {
+          recipientRole: 'client',
+        })
+      );
+
+      expect(mockAdd).not.toHaveBeenCalled();
+    });
+
+    it('leaves a still-member expert on the normal path', async () => {
+      const context = departedContext('engagement.accepted');
+      delete context.data.deliveringExpertDeparted;
+      const [rule] = expertRules('engagement.accepted').filter((r) => r.channel === 'in-app');
+
+      await dispatch(rule as NotificationRule, context);
+
+      expect(mockAdd).toHaveBeenCalledTimes(1);
+      expect(mockAdd.mock.calls[0]?.[1].recipientId).toBe('expert-user');
+    });
   });
 });
