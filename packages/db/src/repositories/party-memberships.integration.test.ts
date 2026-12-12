@@ -1,14 +1,18 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, getTableName, inArray, isNull } from 'drizzle-orm';
 import { CAPABILITIES, rolesWithCapability } from '@balo/shared/authz';
 import { db } from '../client';
 import {
+  companies,
   companyMembers,
   agencyMembers,
   auditEvents,
   expertProfiles,
+  meetings,
+  partyInvites,
   partyJoinRequests,
+  projectRequests,
   users,
 } from '../schema';
 import {
@@ -18,7 +22,10 @@ import {
   agencyFactory,
   agencyMemberFactory,
   expertFactory,
+  meetingFactory,
+  projectRequestFactory,
 } from '../test/factories';
+import { partyInvitesRepository } from './party-invites';
 import { partyMembershipsRepository } from './party-memberships';
 
 /**
@@ -1169,3 +1176,426 @@ describe.each([
     });
   }
 );
+
+describe('partyMembershipsRepository.endCompanyMembership (BAL-690)', () => {
+  interface RemovalCtx {
+    companyId: string;
+    actorId: string;
+    targetId: string;
+    targetEmail: string;
+    membershipId: string;
+  }
+
+  async function seedRemoval(
+    role: 'admin' | 'member' = 'member',
+    joinMethod: 'invite' | 'domain_match' | 'owner' = 'invite'
+  ): Promise<RemovalCtx> {
+    const company = await companyFactory();
+    const actor = await userFactory();
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: actor.id,
+      role: 'owner',
+      joinMethod: 'owner',
+    });
+    const targetEmail = `Dana-${randomUUID().slice(0, 8)}@Northwind.example`;
+    const target = await userFactory({ email: targetEmail, firstName: 'Dana' });
+    const membership = await companyMemberFactory({
+      companyId: company.id,
+      userId: target.id,
+      role,
+      joinMethod,
+    });
+    return {
+      companyId: company.id,
+      actorId: actor.id,
+      targetId: target.id,
+      targetEmail,
+      membershipId: membership.id,
+    };
+  }
+
+  function endInput(
+    ctx: RemovalCtx,
+    expectedRole = 'member'
+  ): Parameters<typeof partyMembershipsRepository.endCompanyMembership>[0] {
+    return {
+      companyId: ctx.companyId,
+      userId: ctx.targetId,
+      actorUserId: ctx.actorId,
+      expectedRole,
+    };
+  }
+
+  async function removedAudits(membershipId: string): Promise<(typeof auditEvents.$inferSelect)[]> {
+    return db
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.entityId, membershipId),
+          eq(auditEvents.action, 'party_membership.removed')
+        )
+      );
+  }
+
+  async function liveMembershipCount(userId: string): Promise<number> {
+    const rows = await db
+      .select({ id: companyMembers.id })
+      .from(companyMembers)
+      .where(and(eq(companyMembers.userId, userId), isNull(companyMembers.deletedAt)));
+    return rows.length;
+  }
+
+  it.each(['invite', 'domain_match'] as const)(
+    'removes a %s member: soft-deletes the row, audits once, capabilities fail afterwards',
+    async (joinMethod) => {
+      const ctx = await seedRemoval('member', joinMethod);
+
+      const result = await partyMembershipsRepository.endCompanyMembership(endInput(ctx));
+
+      if (result.outcome !== 'removed') throw new Error(`expected removed, got ${result.outcome}`);
+      expect(result).toMatchObject({
+        membershipId: ctx.membershipId,
+        removedRole: 'member',
+        joinMethod,
+      });
+      const [row] = await db
+        .select()
+        .from(companyMembers)
+        .where(eq(companyMembers.id, ctx.membershipId));
+      expect(row?.deletedAt).not.toBeNull();
+      expect(row?.deletedByUserId).toBe(ctx.actorId);
+      await expect(
+        partyMembershipsRepository.getMemberRole('company', ctx.companyId, ctx.targetId)
+      ).resolves.toBeUndefined();
+
+      const audits = await removedAudits(ctx.membershipId);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({
+        id: result.auditEventId,
+        actorUserId: ctx.actorId,
+        entityType: 'company_member',
+        metadata: {
+          partyType: 'company',
+          partyId: ctx.companyId,
+          userId: ctx.targetId,
+          removedRole: 'member',
+          joinMethod,
+        },
+      });
+    }
+  );
+
+  it('removes an admin when the caller expects the admin role', async () => {
+    const ctx = await seedRemoval('admin');
+
+    const result = await partyMembershipsRepository.endCompanyMembership(endInput(ctx, 'admin'));
+
+    expect(result).toMatchObject({ outcome: 'removed', removedRole: 'admin' });
+  });
+
+  it('a repeat call is not_found and writes no second audit row', async () => {
+    const ctx = await seedRemoval();
+    await partyMembershipsRepository.endCompanyMembership(endInput(ctx));
+
+    await expect(partyMembershipsRepository.endCompanyMembership(endInput(ctx))).resolves.toEqual({
+      outcome: 'not_found',
+    });
+    expect(await removedAudits(ctx.membershipId)).toHaveLength(1);
+  });
+
+  it('refuses the owner and writes nothing', async () => {
+    const ctx = await seedRemoval();
+    const [owner] = await db
+      .select()
+      .from(companyMembers)
+      .where(
+        and(eq(companyMembers.companyId, ctx.companyId), eq(companyMembers.userId, ctx.actorId))
+      );
+
+    const result = await partyMembershipsRepository.endCompanyMembership({
+      ...endInput(ctx),
+      userId: ctx.actorId,
+      expectedRole: 'owner',
+    });
+
+    expect(result).toEqual({ outcome: 'refused_owner' });
+    expect(owner?.deletedAt).toBeNull();
+    await expect(
+      partyMembershipsRepository.getMemberRole('company', ctx.companyId, ctx.actorId)
+    ).resolves.toBe('owner');
+    expect(await removedAudits(owner?.id ?? randomUUID())).toHaveLength(0);
+  });
+
+  it('is stale when the role changed since the caller gated on it, and writes nothing', async () => {
+    const ctx = await seedRemoval('admin');
+    const invited = await partyInvitesRepository.createMany({
+      partyType: 'company',
+      partyId: ctx.companyId,
+      emails: [ctx.targetEmail],
+      invitedByUserId: ctx.actorId,
+    });
+
+    const result = await partyMembershipsRepository.endCompanyMembership(endInput(ctx, 'member'));
+
+    expect(result).toEqual({ outcome: 'stale' });
+    expect(invited.outcome).toBe('created');
+    await expect(
+      partyMembershipsRepository.getMemberRole('company', ctx.companyId, ctx.targetId)
+    ).resolves.toBe('admin');
+    expect(await removedAudits(ctx.membershipId)).toHaveLength(0);
+    const liveInvites = await db
+      .select({ id: partyInvites.id })
+      .from(partyInvites)
+      .where(and(eq(partyInvites.partyId, ctx.companyId), isNull(partyInvites.deletedAt)));
+    expect(liveInvites).toHaveLength(1);
+  });
+
+  it('is not_found for a user who was never a member', async () => {
+    const ctx = await seedRemoval();
+    const stranger = await userFactory();
+
+    await expect(
+      partyMembershipsRepository.endCompanyMembership({ ...endInput(ctx), userId: stranger.id })
+    ).resolves.toEqual({ outcome: 'not_found' });
+  });
+
+  it('keeps the account, and gives a person with no other company a personal workspace', async () => {
+    const ctx = await seedRemoval();
+    await db
+      .update(users)
+      .set({ activeCompanyId: ctx.companyId })
+      .where(eq(users.id, ctx.targetId));
+    const [before] = await db.select().from(users).where(eq(users.id, ctx.targetId));
+
+    const result = await partyMembershipsRepository.endCompanyMembership(endInput(ctx));
+
+    if (result.outcome !== 'removed') throw new Error('expected removed');
+    const [after] = await db.select().from(users).where(eq(users.id, ctx.targetId));
+    expect(after).toMatchObject({
+      deletedAt: null,
+      email: before?.email,
+      activeCompanyId: null,
+    });
+    expect(result.personalWorkspaceId).not.toBeNull();
+    const [workspace] = await db
+      .select()
+      .from(companies)
+      .where(eq(companies.id, result.personalWorkspaceId ?? randomUUID()));
+    expect(workspace).toMatchObject({ isPersonal: true, name: "Dana's Workspace" });
+    const [ownerRow] = await db
+      .select()
+      .from(companyMembers)
+      .where(
+        and(
+          eq(companyMembers.companyId, result.personalWorkspaceId ?? randomUUID()),
+          eq(companyMembers.userId, ctx.targetId)
+        )
+      );
+    expect(ownerRow).toMatchObject({
+      role: 'owner',
+      joinMethod: 'personal_workspace',
+      deletedAt: null,
+    });
+    expect(await liveMembershipCount(ctx.targetId)).toBe(1);
+  });
+
+  it('creates no workspace when another live membership remains', async () => {
+    const ctx = await seedRemoval();
+    const other = await companyFactory();
+    await companyMemberFactory({ companyId: other.id, userId: ctx.targetId, role: 'member' });
+
+    const result = await partyMembershipsRepository.endCompanyMembership(endInput(ctx));
+
+    if (result.outcome !== 'removed') throw new Error('expected removed');
+    expect(result.personalWorkspaceId).toBeNull();
+    expect(await liveMembershipCount(ctx.targetId)).toBe(1);
+  });
+
+  it('leaves active_company_id alone when it names a different company', async () => {
+    const ctx = await seedRemoval();
+    const other = await companyFactory();
+    await companyMemberFactory({ companyId: other.id, userId: ctx.targetId, role: 'member' });
+    await db.update(users).set({ activeCompanyId: other.id }).where(eq(users.id, ctx.targetId));
+
+    await partyMembershipsRepository.endCompanyMembership(endInput(ctx));
+
+    const [after] = await db.select().from(users).where(eq(users.id, ctx.targetId));
+    expect(after?.activeCompanyId).toBe(other.id);
+  });
+
+  it("cancels the person's sent and staged invites to this company, and only those", async () => {
+    const ctx = await seedRemoval();
+    const otherCompany = await companyFactory();
+    const otherInviter = await userFactory();
+    const sent = await partyInvitesRepository.createMany({
+      partyType: 'company',
+      partyId: ctx.companyId,
+      emails: [ctx.targetEmail],
+      invitedByUserId: ctx.actorId,
+    });
+    const elsewhere = await partyInvitesRepository.createMany({
+      partyType: 'company',
+      partyId: otherCompany.id,
+      emails: [ctx.targetEmail],
+      invitedByUserId: otherInviter.id,
+    });
+    if (sent.outcome !== 'created' || elsewhere.outcome !== 'created') {
+      throw new Error('expected created');
+    }
+
+    const result = await partyMembershipsRepository.endCompanyMembership(endInput(ctx));
+
+    if (result.outcome !== 'removed') throw new Error('expected removed');
+    expect(result.cancelledInviteIds).toEqual(sent.invites.map((invite) => invite.id));
+    const rows = await db.select().from(partyInvites);
+    const byParty = (partyId: string): (typeof partyInvites.$inferSelect)[] =>
+      rows.filter((row) => row.partyId === partyId);
+    expect(byParty(ctx.companyId).every((row) => row.deletedAt !== null)).toBe(true);
+    expect(byParty(otherCompany.id).every((row) => row.deletedAt === null)).toBe(true);
+    const cancelAudits = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.action, 'party_invite.cancelled'));
+    expect(cancelAudits).toHaveLength(1);
+    expect(cancelAudits[0]).toMatchObject({
+      actorUserId: ctx.actorId,
+      metadata: { reason: 'member_removed', partyId: ctx.companyId },
+    });
+  });
+
+  it("leaves the person's requests and booked meetings byte-identical", async () => {
+    const ctx = await seedRemoval();
+    const request = await projectRequestFactory({
+      companyId: ctx.companyId,
+      createdByUserId: ctx.targetId,
+    });
+    const { meeting } = await meetingFactory();
+    const requestBefore = await db
+      .select()
+      .from(projectRequests)
+      .where(eq(projectRequests.id, request.id));
+    const meetingBefore = await db.select().from(meetings).where(eq(meetings.id, meeting.id));
+
+    await partyMembershipsRepository.endCompanyMembership(endInput(ctx));
+
+    expect(
+      await db.select().from(projectRequests).where(eq(projectRequests.id, request.id))
+    ).toEqual(requestBefore);
+    expect(await db.select().from(meetings).where(eq(meetings.id, meeting.id))).toEqual(
+      meetingBefore
+    );
+  });
+
+  /**
+   * The harness runs on ONE connection, so a genuine two-session race cannot be staged here.
+   * What can be proven is the lock itself: wrap the transaction handle the repository opens,
+   * record each `select` as `<table>:lock|read` (lock = `.for('update')`), and assert the
+   * person's `users` row is locked BEFORE the other-live-membership read that decides on a
+   * personal workspace. That ordering is what serialises two concurrent removals.
+   */
+  function recordSelects(events: string[]): () => void {
+    const original = db.transaction.bind(db) as (
+      run: (tx: unknown) => Promise<unknown>
+    ) => Promise<unknown>;
+    const spy = vi.spyOn(db, 'transaction').mockImplementation(((
+      run: (tx: unknown) => Promise<unknown>
+    ) =>
+      original((tx) =>
+        run(
+          new Proxy(tx as object, {
+            get(target, prop) {
+              const value = Reflect.get(target, prop, target) as unknown;
+              if (prop !== 'select' || typeof value !== 'function') return value;
+              return (...args: unknown[]): unknown =>
+                traceSelect(
+                  (value as (...a: unknown[]) => unknown).apply(target, args),
+                  { table: '', locked: false },
+                  events
+                );
+            },
+          })
+        )
+      )) as unknown as typeof db.transaction);
+    return () => spy.mockRestore();
+  }
+
+  function traceSelect(
+    builder: unknown,
+    state: { table: string; locked: boolean },
+    events: string[]
+  ): unknown {
+    if (typeof builder !== 'object' || builder === null) return builder;
+    return new Proxy(builder, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target) as unknown;
+        if (prop === 'then' && typeof value === 'function') {
+          return (...args: unknown[]): unknown => {
+            events.push(`${state.table}:${state.locked ? 'lock' : 'read'}`);
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        }
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]): unknown => {
+          if (prop === 'from')
+            state.table = getTableName(args[0] as Parameters<typeof getTableName>[0]);
+          if (prop === 'for') state.locked = true;
+          return traceSelect(
+            (value as (...a: unknown[]) => unknown).apply(target, args),
+            state,
+            events
+          );
+        };
+      },
+    });
+  }
+
+  it("locks the removed person's users row before reading their other memberships", async () => {
+    const ctx = await seedRemoval();
+    const events: string[] = [];
+    const restore = recordSelects(events);
+    try {
+      await partyMembershipsRepository.endCompanyMembership(endInput(ctx));
+    } finally {
+      restore();
+    }
+
+    expect(events.filter((event) => event === 'users:lock')).toHaveLength(1);
+    const lockAt = events.indexOf('users:lock');
+    const otherMembershipReadAt = events.lastIndexOf('company_members:read');
+    expect(lockAt).toBeGreaterThanOrEqual(0);
+    expect(otherMembershipReadAt).toBeGreaterThan(lockAt);
+  });
+
+  it('two removals of one person across companies leave exactly one personal workspace', async () => {
+    const first = await seedRemoval();
+    const secondCompany = await companyFactory();
+    const secondActor = await userFactory();
+    await companyMemberFactory({
+      companyId: secondCompany.id,
+      userId: secondActor.id,
+      role: 'owner',
+      joinMethod: 'owner',
+    });
+    await companyMemberFactory({
+      companyId: secondCompany.id,
+      userId: first.targetId,
+      role: 'member',
+    });
+
+    const a = await partyMembershipsRepository.endCompanyMembership(endInput(first));
+    const b = await partyMembershipsRepository.endCompanyMembership({
+      companyId: secondCompany.id,
+      userId: first.targetId,
+      actorUserId: secondActor.id,
+      expectedRole: 'member',
+    });
+
+    if (a.outcome !== 'removed' || b.outcome !== 'removed') throw new Error('expected removed');
+    expect([a.personalWorkspaceId, b.personalWorkspaceId].filter((id) => id !== null)).toHaveLength(
+      1
+    );
+    expect(await liveMembershipCount(first.targetId)).toBe(1);
+  });
+});

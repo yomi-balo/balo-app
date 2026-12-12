@@ -101,6 +101,11 @@ vi.mock('@/lib/storage/request-file', () => ({
   },
 }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
+
 import { confirmRequestFileUploadAction } from './confirm-request-file-upload';
 
 const USER = { id: USER_ID, firstName: 'Sarah', lastName: 'Chen' };
@@ -208,6 +213,7 @@ describe('confirmRequestFileUploadAction', () => {
     mockRequireUser.mockResolvedValue(USER);
     mockSend.mockResolvedValue({ ContentLength: 1234, ContentType: 'application/pdf' });
     mockLoadTrackDisplays.mockResolvedValue([]);
+    mockResolveClientRecipient.mockResolvedValue('client-user');
   });
 
   it('denies when not signed in', async () => {
@@ -359,6 +365,56 @@ describe('confirmRequestFileUploadAction', () => {
       'request_file.shared_with_client',
       expect.objectContaining({ recipientId: 'client-user' })
     );
+  });
+
+  describe('expert-side share notice recipient (BAL-690)', () => {
+    function expertShareResult(): Record<string, unknown> {
+      return {
+        file: {
+          id: 'file-3',
+          fileName: 'proposal.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 500,
+          side: 'expert',
+          audience: 'own_track',
+          expertRelationshipId: REL_ID,
+          createdAt: CREATED_AT,
+          deletedAt: null,
+          deletedByUserId: null,
+        },
+        grants: [],
+        threadMessages: [],
+        resolvedLiveTracks: [
+          { relationshipId: REL_ID, expertProfileId: EXPERT_PROFILE_ID, via: 'own_track' },
+        ],
+      };
+    }
+
+    it('addresses the notice to the resolved client recipient (the owner when the creator left)', async () => {
+      mockAuthorizeScope.mockResolvedValue(EXPERT_SCOPE);
+      mockShare.mockResolvedValue(expertShareResult());
+      mockResolveClientRecipient.mockResolvedValue('owner-user');
+
+      const result = await confirmRequestFileUploadAction(VALID_CLIENT_INPUT);
+
+      expect(result.success).toBe(true);
+      expect(mockResolveClientRecipient).toHaveBeenCalledWith(EXPERT_SCOPE.request);
+      expect(mockPublish).toHaveBeenCalledWith(
+        'request_file.shared_with_client',
+        expect.objectContaining({ recipientId: 'owner-user' })
+      );
+    });
+
+    it('shares the file but publishes nothing when no client recipient resolves', async () => {
+      mockAuthorizeScope.mockResolvedValue(EXPERT_SCOPE);
+      mockShare.mockResolvedValue(expertShareResult());
+      mockResolveClientRecipient.mockResolvedValue(undefined);
+
+      const result = await confirmRequestFileUploadAction(VALID_CLIENT_INPUT);
+
+      expect(result.success).toBe(true);
+      expect(mockPublish).not.toHaveBeenCalled();
+    });
   });
 
   it('maps a duplicate r2Key (23505) to friendly copy', async () => {

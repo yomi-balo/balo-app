@@ -3,6 +3,7 @@ import 'server-only';
 import type { CloseRequestResult } from '@balo/db';
 import type { ProjectRequestCloseReason } from '@balo/shared/project-requests';
 import { runAfterResponse } from '@/lib/after-response';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { publishNotificationEventNow } from '@/lib/notifications/publish';
 import { postCancelledTeardown } from '@/lib/meetings/cancelled-teardown-api-client';
 
@@ -17,16 +18,17 @@ import { postCancelledTeardown } from '@/lib/meetings/cancelled-teardown-api-cli
  * Server Action returns cannot drop it — matching every other post-commit fan-out in this
  * directory (`request-proposal.ts`'s publish, `close()`'s own docblock).
  *
- * ⚠ IT PERFORMS NO READ OF ITS OWN, AND THAT IS THE DESIGN. `runAfterResponse` only LOGS a
- * rejected callback — there is no retry, and the close has already COMMITTED — so anything
- * this callback had to look up was a permanent way to lose the notice. The expert recipient
- * ids therefore arrive as COMMITTED STATE on `result.declinedTrackUserIds`, resolved inside
- * `close()`'s own transaction (step 7b). Nothing here can fail except the publish itself.
+ * ⚠ THE EXPERT RECIPIENTS ARE NOT LOOKED UP HERE, AND THAT IS THE DESIGN. `runAfterResponse` only
+ * LOGS a rejected callback — there is no retry, and the close has already COMMITTED — so a lookup
+ * of the expert ids was a permanent way to lose the notice. They arrive as COMMITTED STATE on
+ * `result.declinedTrackUserIds`, resolved inside `close()`'s own transaction (step 7b). The ONE
+ * read is the client recipient on a Balo close (BAL-690): it never throws and fails open to the
+ * creator, so it cannot lose the notice either.
  */
 export interface CloseRequestFanoutContext {
   title: string;
   clientCompanyName: string;
-  /** The request owner's user id — used as `recipientId` ONLY when Balo closed it. */
+  /** The request creator's user id — the candidate `recipientId`, used ONLY when Balo closed it. */
   createdByUserId: string;
   closedBy: 'client' | 'balo';
   reason: ProjectRequestCloseReason;
@@ -63,7 +65,19 @@ export function runCloseRequestFanout(
     // (`apps/api/src/routes/notifications/schema.ts` — `z.array(z.uuid()).max(50)`), which is
     // what makes the empty list on the Balo arm a valid, meaningful payload rather than a
     // schema violation.
-    if (result.declinedTrackUserIds.length > 0 || context.closedBy === 'balo') {
+    //
+    // BAL-690: on a Balo close the client arm goes to the request client recipient (the creator
+    // while they hold `participate`, else the company owner). An ownerless company has no such
+    // recipient, so the publish then fires only when there are declined tracks to tell.
+    const clientRecipientId =
+      context.closedBy === 'balo'
+        ? await resolveRequestClientRecipientId({
+            id: result.request.id,
+            companyId: result.request.companyId,
+            createdByUserId: context.createdByUserId,
+          })
+        : undefined;
+    if (result.declinedTrackUserIds.length > 0 || clientRecipientId !== undefined) {
       await publishNotificationEventNow('project.request_closed', {
         correlationId: result.closeAuditId,
         projectRequestId: result.request.id,
@@ -73,7 +87,7 @@ export function runCloseRequestFanout(
         reason: context.reason,
         // Copied, not aliased: the payload type is mutable and the result's is `readonly`.
         recipientUserIds: [...result.declinedTrackUserIds],
-        ...(context.closedBy === 'balo' ? { recipientId: context.createdByUserId } : {}),
+        ...(clientRecipientId === undefined ? {} : { recipientId: clientRecipientId }),
       });
     }
 

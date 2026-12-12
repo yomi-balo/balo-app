@@ -863,6 +863,36 @@ describe('notificationRules', () => {
     });
   });
 
+  describe('BAL-690 member removal', () => {
+    const rules = notificationRules['party.member_removed'] ?? [];
+    const ctx = (partyType: string): RuleContext => ({
+      event: 'party.member_removed',
+      payload: { partyType },
+      data: {},
+    });
+    const firing = (partyType: string): string[] =>
+      rules
+        .filter((r) => r.condition?.(ctx(partyType)) ?? true)
+        .map((r) => `${r.recipient}:${r.channel}:${r.template}`)
+        .sort((a, b) => a.localeCompare(b));
+
+    it('a company removal tells the member by email + in-app and the admins in-app', () => {
+      expect(firing('company')).toEqual([
+        'party_admins:in-app:party-member-removed-admins',
+        'self:email:party-member-removed',
+        'self:in-app:party-member-removed',
+      ]);
+    });
+
+    it('an agency removal fires nothing until BAL-685', () => {
+      expect(firing('agency')).toEqual([]);
+    });
+
+    it('has no SMS rule', () => {
+      expect(rules.some((r) => r.channel === 'sms')).toBe(false);
+    });
+  });
+
   describe('BAL-689 own-domain invites', () => {
     const invited = notificationRules['party.member_invited'] ?? [];
     const ctx = (payload: Record<string, unknown>): RuleContext => ({

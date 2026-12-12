@@ -7,14 +7,17 @@ import {
   joiningByDomainIsOn,
   cardDescription,
   filterMembers,
+  firstNameOf,
   inviteHint,
   isSoloTeam,
   inviteLines,
   joinLine,
   joinedLines,
   pickVisible,
+  removeConfirmBody,
   roleLabel,
   sortMembers,
+  upcomingCaution,
   withArticle,
 } from './members-format';
 
@@ -354,5 +357,38 @@ describe('copy', () => {
     expect(joiningByDomainIsOn('company', 'request')).toBe(true);
     expect(joiningByDomainIsOn('company', 'off')).toBe(false);
     expect(joiningByDomainIsOn('company', null)).toBe(false);
+  });
+});
+
+describe('removal copy (BAL-690)', () => {
+  it.each([
+    ['Sam Okafor', 'Sam'],
+    ['  Priya  Anand ', 'Priya'],
+    ['Cher', 'Cher'],
+  ])('firstNameOf(%j) is %j', (name, first) => {
+    expect(firstNameOf(name)).toBe(first);
+  });
+
+  it('falls back to the whole value when there is no word', () => {
+    expect(firstNameOf('')).toBe('');
+  });
+
+  it('words the confirm body', () => {
+    expect(removeConfirmBody('Sam', 'Northwind')).toBe(
+      "Sam loses access to Northwind's cases, projects and credits. Their Balo account stays open."
+    );
+  });
+
+  it.each([
+    [
+      1,
+      'Sam has 1 upcoming consultation. It stays booked, so someone else at Northwind will need to join.',
+    ],
+    [
+      3,
+      'Sam has 3 upcoming consultations. They stay booked, so someone else at Northwind will need to join.',
+    ],
+  ])('words the caution for %i consultation(s)', (count, text) => {
+    expect(upcomingCaution('Sam', count, 'Northwind')).toBe(text);
   });
 });

@@ -17,11 +17,13 @@ describe('PARTY_MEMBERS_EVENTS', () => {
 });
 
 describe('PARTY_MEMBERS_SERVER_EVENTS', () => {
-  it('exposes exactly the BAL-684 server event', () => {
+  it('exposes exactly the BAL-684 and BAL-690 server events', () => {
     expect(Object.keys(PARTY_MEMBERS_SERVER_EVENTS).sort((a, b) => a.localeCompare(b))).toEqual([
+      'MEMBER_REMOVED',
       'ROLE_CHANGED',
     ]);
     expect(PARTY_MEMBERS_SERVER_EVENTS.ROLE_CHANGED).toBe('party_member_role_changed');
+    expect(PARTY_MEMBERS_SERVER_EVENTS.MEMBER_REMOVED).toBe('party_member_removed');
   });
 
   it('uses the party_member_ prefix', () => {

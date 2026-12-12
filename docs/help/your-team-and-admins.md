@@ -6,7 +6,7 @@ category:
   client: your-company
 order: 1
 published: false
-updated: 2026-12-11
+updated: 2026-12-12
 related: []
 ---
 
@@ -73,3 +73,19 @@ approval wait. In **Off** mode, invites are the only way in.
 Until they join, the invite waits in the Members list. **Resend** sends it again and restarts
 the 30 days. **Cancel invite** closes it, and the link stops working. If an address is on another
 domain, the page tells you which one and how to ask Balo support to add it.
+
+## Removing someone
+
+Owners and admins can take a colleague off the team. On **Settings → Team**, open the role menu on
+their row and choose **Remove from** followed by your company's name, then confirm.
+
+- Admins can remove members. Only the owner can remove an admin, nobody can remove the owner, and
+  you can't remove yourself.
+- The person keeps their Balo account, their sign-in and any other workspaces. If they had no
+  other, they get a personal workspace of their own.
+- Their requests, projects and booked consultations stay with your company. If they had a
+  consultation coming up, someone else at your company needs to join it. Notices about their
+  requests go to the owner.
+- Any invites still open for their email are cancelled.
+
+There is no undo. To bring them back, invite them again.

@@ -70,6 +70,11 @@ const { runAfterResponseMock, getScheduled, resetScheduled } = vi.hoisted(() => 
 });
 vi.mock('@/lib/after-response', () => ({ runAfterResponse: runAfterResponseMock }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
+
 import { passOnRequestAction } from './pass-on-request';
 import { revalidatePath } from 'next/cache';
 import { log } from '@/lib/logging';
@@ -97,6 +102,7 @@ function requestRow(overrides: Record<string, unknown> = {}): Record<string, unk
     id: REQUEST_ID,
     title: 'CPQ implementation',
     createdByUserId: 'creator-1',
+    companyId: 'company-1',
     baloOwnerUserId: OWNER_ID,
     sendTo: 'match',
     expertProfileId: null,
@@ -129,6 +135,7 @@ beforeEach(() => {
   mockResolveApprovedExpert.mockResolvedValue({ ok: true, expertProfileId: EXPERT_PROFILE_ID });
   mockFindByIdWithRelations.mockResolvedValue(requestRow());
   mockPassTrack.mockResolvedValue(passResult());
+  mockResolveClientRecipient.mockResolvedValue('creator-1');
 });
 
 describe('passOnRequestAction', () => {
@@ -284,6 +291,37 @@ describe('passOnRequestAction', () => {
       recipientId: 'creator-1',
       baloOwnerUserId: OWNER_ID,
     });
+  });
+
+  it('addresses the client arm to the resolved recipient (the owner when the creator left)', async () => {
+    mockResolveClientRecipient.mockResolvedValue('client-owner');
+    await passOnRequestAction(VALID_INPUT);
+    await getScheduled()?.();
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: REQUEST_ID,
+        companyId: 'company-1',
+        createdByUserId: 'creator-1',
+      })
+    );
+    expect(mockPublishNow).toHaveBeenCalledWith(
+      'project.track_passed',
+      expect.objectContaining({ recipientId: 'client-owner', clientSawTrack: true })
+    );
+  });
+
+  it('still tells the Balo admins, with the client arm off, when no client recipient resolves', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    await passOnRequestAction(VALID_INPUT);
+    await getScheduled()?.();
+    expect(mockPublishNow).toHaveBeenCalledWith(
+      'project.track_passed',
+      expect.objectContaining({
+        clientSawTrack: false,
+        recipientId: 'creator-1',
+        baloOwnerUserId: OWNER_ID,
+      })
+    );
   });
 
   it("publishes onDirectLeg:true when the caller is the direct request's chosen expert", async () => {

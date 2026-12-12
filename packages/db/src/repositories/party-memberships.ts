@@ -24,7 +24,10 @@ import {
 } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
-import { usersRepository } from './users';
+// Import cycle with party-invites.ts (it imports this module back). Value-safe: neither module
+// touches the other at module init, only inside functions.
+import { cancelLiveInvitesForEmailInTx } from './party-invites';
+import { insertPersonalWorkspaceInTx, usersRepository } from './users';
 
 /**
  * party-memberships (BAL-345) — the membership-creation/removal helper that
@@ -132,6 +135,31 @@ export type ChangeRoleResult =
   | { outcome: 'unchanged' }
   | { outcome: 'stale' }
   | { outcome: 'refused_owner' };
+
+export interface EndCompanyMembershipInput {
+  companyId: string;
+  /** The member being removed. */
+  userId: string;
+  actorUserId: string;
+  /** The role the caller gated on; a changed role makes the removal `stale`. */
+  expectedRole: string;
+}
+
+export type EndCompanyMembershipResult =
+  | {
+      outcome: 'removed';
+      membershipId: string;
+      /** The `party_membership.removed` audit row — the notification's correlation id. */
+      auditEventId: string;
+      removedRole: string;
+      joinMethod: JoinMethod;
+      cancelledInviteIds: string[];
+      /** Set when the removal left the person with no company and a personal one was created. */
+      personalWorkspaceId: string | null;
+    }
+  | { outcome: 'not_found' }
+  | { outcome: 'refused_owner' }
+  | { outcome: 'stale' };
 
 type MemberBaseRow = Omit<
   PartyMemberForSettings,
@@ -621,6 +649,88 @@ async function updateLiveRoleRow(
   return row?.id;
 }
 
+/** Lock the LIVE company membership for (company, user), whatever its join method. */
+async function lockLiveCompanyMember(
+  exec: DbExecutor,
+  companyId: string,
+  userId: string
+): Promise<{ id: string; role: string; joinMethod: JoinMethod } | undefined> {
+  const [row] = await exec
+    .select({
+      id: companyMembers.id,
+      role: companyMembers.role,
+      joinMethod: companyMembers.joinMethod,
+    })
+    .from(companyMembers)
+    .where(
+      and(
+        eq(companyMembers.companyId, companyId),
+        eq(companyMembers.userId, userId),
+        isNull(companyMembers.deletedAt)
+      )
+    )
+    .for('update');
+  return row;
+}
+
+/**
+ * Everything that follows a removed company membership, on the same transaction: drop the
+ * person's `active_company_id` when it named this company, give them a personal workspace when
+ * they have no other live membership, and cancel their open invites to the company.
+ */
+async function settleRemovedCompanyMember(
+  tx: DbExecutor,
+  input: EndCompanyMembershipInput,
+  now: Date
+): Promise<{ cancelledInviteIds: string[]; personalWorkspaceId: string | null }> {
+  // Serialise every removal of one person on their `users` row, BEFORE the other-live-membership
+  // read below. Two admins of different companies removing the same person concurrently would
+  // otherwise each see the other's uncommitted soft-delete as a live membership, and neither
+  // would create the personal workspace, leaving the person with none.
+  const [person] = await tx
+    .select({ email: users.email, firstName: users.firstName })
+    .from(users)
+    .where(eq(users.id, input.userId))
+    .for('update');
+  if (person === undefined) {
+    throw new Error('endCompanyMembership: removed member has no users row');
+  }
+
+  await tx
+    .update(users)
+    .set({ activeCompanyId: null })
+    .where(and(eq(users.id, input.userId), eq(users.activeCompanyId, input.companyId)));
+
+  const [otherMembership] = await tx
+    .select({ id: companyMembers.id })
+    .from(companyMembers)
+    .where(and(eq(companyMembers.userId, input.userId), isNull(companyMembers.deletedAt)))
+    .limit(1);
+  const personalWorkspace =
+    otherMembership === undefined
+      ? await insertPersonalWorkspaceInTx(tx, {
+          userId: input.userId,
+          firstName: person.firstName,
+        })
+      : undefined;
+
+  const cancelled = await cancelLiveInvitesForEmailInTx(
+    tx,
+    {
+      partyType: 'company',
+      partyId: input.companyId,
+      email: person.email,
+      actorUserId: input.actorUserId,
+      reason: 'member_removed',
+    },
+    now
+  );
+  return {
+    cancelledInviteIds: cancelled.map((invite) => invite.id),
+    personalWorkspaceId: personalWorkspace?.company.id ?? null,
+  };
+}
+
 // ── Public repository ─────────────────────────────────────────────────────
 
 export const partyMembershipsRepository = {
@@ -862,6 +972,63 @@ export const partyMembershipsRepository = {
         tx
       );
       return { outcome: 'changed', membershipId, auditEventId: audit.id };
+    };
+    return exec ? run(exec) : db.transaction(run);
+  },
+
+  /**
+   * BAL-690 — end a company member's membership in ONE transaction; the person's account stays.
+   * Locks the live row (any join method), then:
+   *
+   *   · no live row → `not_found` (a repeat or a concurrent duplicate; writes nothing)
+   *   · the owner role → `refused_owner`; a role other than `expectedRole` → `stale`; no write
+   *   · else soft-delete it (`deleted_at`, `deleted_by_user_id`), audit `party_membership.removed`,
+   *     clear `users.active_company_id` when it named this company, create a personal workspace
+   *     when no other live membership remains, and cancel the person's open invites to the
+   *     company (`member_removed`) — then `removed`.
+   *
+   * The caller owns the capability checks and the post-commit notification and analytics.
+   */
+  endCompanyMembership: async (
+    input: EndCompanyMembershipInput,
+    exec?: DbExecutor
+  ): Promise<EndCompanyMembershipResult> => {
+    const run = async (tx: DbExecutor): Promise<EndCompanyMembershipResult> => {
+      const member = await lockLiveCompanyMember(tx, input.companyId, input.userId);
+      if (member === undefined) return { outcome: 'not_found' };
+      if (roleIsOwner(member.role)) return { outcome: 'refused_owner' };
+      if (member.role !== input.expectedRole) return { outcome: 'stale' };
+
+      const now = new Date();
+      await tx
+        .update(companyMembers)
+        .set({ deletedAt: now, deletedByUserId: input.actorUserId })
+        .where(eq(companyMembers.id, member.id));
+      const audit = await auditEventsRepository.record(
+        {
+          actorUserId: input.actorUserId,
+          action: 'party_membership.removed',
+          entityType: PARTY_MEMBERSHIP.company.entityType,
+          entityId: member.id,
+          metadata: {
+            partyType: 'company',
+            partyId: input.companyId,
+            userId: input.userId,
+            removedRole: member.role,
+            joinMethod: member.joinMethod,
+          },
+        },
+        tx
+      );
+      const settled = await settleRemovedCompanyMember(tx, input, now);
+      return {
+        outcome: 'removed',
+        membershipId: member.id,
+        auditEventId: audit.id,
+        removedRole: member.role,
+        joinMethod: member.joinMethod,
+        ...settled,
+      };
     };
     return exec ? run(exec) : db.transaction(run);
   },

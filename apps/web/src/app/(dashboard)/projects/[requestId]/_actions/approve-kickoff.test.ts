@@ -82,6 +82,10 @@ vi.mock('@balo/db', () => ({
   EngagementTermsCoherenceError,
 }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
 import { approveKickoffAction } from './approve-kickoff';
 import { revalidatePath } from 'next/cache';
 import { log } from '@/lib/logging';
@@ -147,6 +151,7 @@ describe('approveKickoffAction', () => {
       reanchoredMeetingIds: ['meeting-1', 'meeting-2'],
     });
     mockPublish.mockResolvedValue(undefined);
+    mockResolveClientRecipient.mockResolvedValue(CLIENT_USER_ID);
   });
 
   it('denies an unauthenticated caller; no repo/publish/revalidate call', async () => {
@@ -456,6 +461,28 @@ describe('approveKickoffAction', () => {
       expect.objectContaining({ requestId: REQUEST_ID, relationshipId: REL_ID, userId: ADMIN.id })
     );
     expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it('addresses the client arm to the resolved recipient (the owner when the creator left)', async () => {
+    mockResolveClientRecipient.mockResolvedValue('user-owner');
+    await approveKickoffAction(VALID_INPUT);
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith(
+      expect.objectContaining({ companyId: 'company-1', createdByUserId: CLIENT_USER_ID })
+    );
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.kickoff_approved',
+      expect.objectContaining({ recipientId: 'user-owner' })
+    );
+  });
+
+  it('still publishes (the expert is told too) when no client recipient resolves, falling back to the creator', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await approveKickoffAction(VALID_INPUT);
+    expect(result).toEqual({ success: true, engagementId: ENGAGEMENT_ID });
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.kickoff_approved',
+      expect.objectContaining({ recipientId: CLIENT_USER_ID, expertProfileId: EXPERT_PROFILE_ID })
+    );
   });
 
   it('does not fail the action when the notification publish rejects', async () => {

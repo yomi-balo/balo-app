@@ -11,6 +11,7 @@ import { hasExpertDeliveryCapability } from '@/lib/authz/engagement';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { assertRelationshipBookable } from '@/lib/project-request/assert-relationship-bookable';
 import { resolveBookingExpertDisplay } from '@/lib/booking/load-booking-context';
 import type { ShareAvailabilityInput, ShareAvailabilityResult } from './share-availability-types';
@@ -163,30 +164,33 @@ export async function shareAvailabilityAction(
       [expertDisplay.firstName, expertDisplay.lastName].filter(Boolean).join(' ') || 'An expert';
 
     const sharedAtIso = sharedAt.toISOString();
-    publishNotificationEvent('conversation.availability_shared', {
-      /**
-       * Per WRITE, never per relationship — see the payload's own docblock.
-       *
-       * ⚠ THE PREVIOUS STAMP IS PART OF THE KEY (round-1 W13). `sharedAtIso` alone is
-       * MILLISECOND-resolution, so two tabs racing inside the same millisecond mint an
-       * identical BullMQ jobId and the second publish is silently dropped — which is exactly
-       * the "per state, not per write" failure this key was written to avoid. Appending the
-       * prior stamp makes the key a function of the TRANSITION, so two writes can only collide
-       * if they also observed the same predecessor, which the row-level update prevents.
-       */
-      correlationId: `${relationshipId}--${sharedAtIso}--${previousSharedAt?.getTime() ?? 0}`,
-      requestId,
-      requestTitle: access.request.title,
-      relationshipId,
-      recipientId: access.request.createdByUserId,
-      expertProfileId,
-      expertPersonName,
-      expertPartyLabel: expertDisplay.partyLabel,
-      sharedAtIso,
-      previousSharedAtIso: previousSharedAt === null ? null : previousSharedAt.toISOString(),
-    }).catch(() => {
-      // publishNotificationEvent logs internally
-    });
+    const clientRecipientId = await resolveRequestClientRecipientId(access.request);
+    if (clientRecipientId !== undefined) {
+      publishNotificationEvent('conversation.availability_shared', {
+        /**
+         * Per WRITE, never per relationship — see the payload's own docblock.
+         *
+         * ⚠ THE PREVIOUS STAMP IS PART OF THE KEY (round-1 W13). `sharedAtIso` alone is
+         * MILLISECOND-resolution, so two tabs racing inside the same millisecond mint an
+         * identical BullMQ jobId and the second publish is silently dropped — which is exactly
+         * the "per state, not per write" failure this key was written to avoid. Appending the
+         * prior stamp makes the key a function of the TRANSITION, so two writes can only collide
+         * if they also observed the same predecessor, which the row-level update prevents.
+         */
+        correlationId: `${relationshipId}--${sharedAtIso}--${previousSharedAt?.getTime() ?? 0}`,
+        requestId,
+        requestTitle: access.request.title,
+        relationshipId,
+        recipientId: clientRecipientId,
+        expertProfileId,
+        expertPersonName,
+        expertPartyLabel: expertDisplay.partyLabel,
+        sharedAtIso,
+        previousSharedAtIso: previousSharedAt === null ? null : previousSharedAt.toISOString(),
+      }).catch(() => {
+        // publishNotificationEvent logs internally
+      });
+    }
 
     return { ok: true, isReshare, calendarConnected, sharedAtIso };
   } catch (error) {

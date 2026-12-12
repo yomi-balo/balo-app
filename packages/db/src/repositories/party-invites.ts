@@ -149,7 +149,7 @@ export type CancelPartyInviteResult =
   | { outcome: 'not_found' };
 
 /** Why an invite was cancelled by a flow other than the party admin's own cancel. */
-export type PartyInviteCancelReason = 'contact_changed';
+export type PartyInviteCancelReason = 'contact_changed' | 'member_removed';
 
 export interface CancelInviteInTxInput extends PartyInviteActionInput {
   /** Recorded on the `party_invite.cancelled` audit; omitted by the admin's own cancel. */
@@ -705,6 +705,53 @@ export async function cancelInviteInTx(
     input.reason === undefined ? {} : { reason: input.reason }
   );
   return invite;
+}
+
+export interface CancelLiveInvitesForEmailInput {
+  partyType: PartyType;
+  partyId: string;
+  /** Trimmed and lowercased here, the same normalisation the invite code stores. */
+  email: string;
+  actorUserId: string;
+  reason: PartyInviteCancelReason;
+}
+
+/**
+ * Cancel every live, unaccepted invite to (`partyType`, `partyId`) for `email`, inside the
+ * caller's transaction (BAL-690: a removed member's open invites). A staged invite
+ * (`send_count = 0`) counts as open — there is deliberately no `issuedInvite()` filter. Each row
+ * goes through {@link cancelInviteInTx}, so it is audited `party_invite.cancelled` with `reason`.
+ * The live-unique index allows at most one such row; the list shape is for safety, not volume.
+ * Returns the rows as they were before the cancel.
+ */
+export async function cancelLiveInvitesForEmailInTx(
+  tx: DbExecutor,
+  input: CancelLiveInvitesForEmailInput,
+  now: Date
+): Promise<PartyInvite[]> {
+  const locked = await tx
+    .select({ id: partyInvites.id })
+    .from(partyInvites)
+    .where(
+      and(
+        eq(partyInvites.partyType, input.partyType),
+        eq(partyInvites.partyId, input.partyId),
+        eq(partyInvites.email, input.email.trim().toLowerCase()),
+        isNull(partyInvites.deletedAt),
+        isNull(partyInvites.acceptedAt)
+      )
+    )
+    .for('update');
+  const cancelled = await Promise.all(
+    locked.map((row) =>
+      cancelInviteInTx(
+        tx,
+        { inviteId: row.id, actorUserId: input.actorUserId, reason: input.reason },
+        now
+      )
+    )
+  );
+  return cancelled.filter((invite): invite is PartyInvite => invite !== undefined);
 }
 
 /**

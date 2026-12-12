@@ -14,6 +14,7 @@ import {
 import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import {
   AT_OR_PAST_PROPOSAL_REQUEST,
   firstEoiSubmittedAt,
@@ -122,6 +123,31 @@ function precheckRelationshipStatus(
 }
 
 /**
+ * Fire-and-forget — notification failure must not block the commit. The expert arm is the reused
+ * BAL-272 notification; `initiatedBy: 'admin'` + `recipientId` fan out the in-app client heads-up.
+ * The expert arm is the primary one, so an ownerless company only drops the client heads-up
+ * (`recipientId` is optional on this payload, BAL-690) instead of the whole publish.
+ */
+async function notifyProposalRequested(
+  request: { id: string; companyId: string; createdByUserId: string; title: string },
+  relationshipId: string,
+  expertProfileId: string
+): Promise<void> {
+  const clientRecipientId = await resolveRequestClientRecipientId(request);
+  publishNotificationEvent('project.proposal_requested', {
+    correlationId: relationshipId,
+    projectRequestId: request.id,
+    relationshipId,
+    expertProfileId,
+    title: request.title,
+    initiatedBy: 'admin',
+    ...(clientRecipientId === undefined ? {} : { recipientId: clientRecipientId }),
+  }).catch(() => {
+    // publishNotificationEvent logs internally.
+  });
+}
+
+/**
  * Admin requests a formal proposal from one expert ON BEHALF of the client
  * (BAL-315). The full admin bypass: the relationship may be `invited` OR
  * `eoi_submitted` (no client EOI required), unlike the client path which gates on
@@ -207,20 +233,7 @@ export async function requestProposalAsAdmin(
       transitioned,
     });
 
-    // Fire-and-forget — notification failure must not block the commit. The
-    // expert arm is the reused BAL-272 notification; `initiatedBy: 'admin'` +
-    // `recipientId` fan out the in-app client heads-up.
-    publishNotificationEvent('project.proposal_requested', {
-      correlationId: relationshipId,
-      projectRequestId: requestId,
-      relationshipId,
-      expertProfileId: relationship.expertProfileId,
-      title: request.title,
-      initiatedBy: 'admin',
-      recipientId: request.createdByUserId,
-    }).catch(() => {
-      // publishNotificationEvent logs internally.
-    });
+    await notifyProposalRequested(request, relationshipId, relationship.expertProfileId);
 
     revalidatePath(`/projects/${requestId}`);
 

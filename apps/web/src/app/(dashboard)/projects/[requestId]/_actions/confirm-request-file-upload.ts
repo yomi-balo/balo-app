@@ -8,6 +8,7 @@ import { requestSharedFilesRepository, RequestFileTrackNotLiveError } from '@bal
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { publishConversationEvent } from '@/lib/realtime/ably-server';
 import { CONVERSATION_EVENT_FILE_SHARED } from '@/lib/realtime/channels';
 import type { ConversationFileSharedPayload } from '@/lib/realtime/message-payload';
@@ -182,23 +183,25 @@ function deriveShareTarget(
  * arm — never a single "shared with everyone" fan-out, so each candidate's own dedupe key is
  * distinct.
  */
-function publishShareNotifications(
+async function publishShareNotifications(
   scope: NonAdminScope,
   shareResult: ShareRequestFileResult,
   uploaderPersonName: string,
   clientCompanyName: string,
   noteExcerpt: string | undefined
-): void {
+): Promise<void> {
   // An excerpt is NOT an audience field (ADR-1048 §3): it is the sharer's own note, shown to the
   // recipient the share already reaches, so it is added only when there is one.
   const excerpt = noteExcerpt === undefined ? {} : { noteExcerpt };
   if (scope.side === 'expert') {
+    const clientRecipientId = await resolveRequestClientRecipientId(scope.request);
+    if (clientRecipientId === undefined) return;
     publishNotificationEvent('request_file.shared_with_client', {
       correlationId: shareResult.file.id,
       fileId: shareResult.file.id,
       requestId: scope.request.id,
       relationshipId: scope.viewer.relationshipId,
-      recipientId: scope.request.createdByUserId,
+      recipientId: clientRecipientId,
       requestTitle: scope.request.title,
       // No agency-name resolution in this PR — an independent expert's own name is also the
       // honest fallback the `personWithOrgLabel` template helper collapses to.
@@ -222,6 +225,22 @@ function publishShareNotifications(
       fileName: shareResult.file.fileName,
       ...excerpt,
     }).catch(() => {});
+  }
+}
+
+/**
+ * The content-free ping, once per posted card, after commit. Deferred inside the publisher; never
+ * throws. The receiving islands refetch through the lens-correct read.
+ */
+function publishFileSharedPings(threadMessages: ShareRequestFileResult['threadMessages']): void {
+  for (const { conversationId, message } of threadMessages) {
+    const ping: ConversationFileSharedPayload = {
+      conversationId,
+      messageId: message.id,
+      senderUserId: message.senderUserId,
+      createdAtIso: message.createdAt.toISOString(),
+    };
+    void publishConversationEvent(conversationId, CONVERSATION_EVENT_FILE_SHARED, ping);
   }
 }
 
@@ -390,7 +409,7 @@ export async function confirmRequestFileUploadAction(
 
     const uploaderPersonName = fullName(user.firstName, user.lastName, 'Someone');
     const clientCompanyName = scope.request.company?.name ?? 'the client';
-    publishShareNotifications(
+    await publishShareNotifications(
       scope,
       shareResult,
       uploaderPersonName,
@@ -398,17 +417,7 @@ export async function confirmRequestFileUploadAction(
       hasNote ? previewOfPlainText(note.plainText) : undefined
     );
 
-    // The content-free ping, once per posted card, after commit. Deferred inside the publisher;
-    // never throws. The receiving islands refetch through the lens-correct read.
-    for (const { conversationId, message } of shareResult.threadMessages) {
-      const ping: ConversationFileSharedPayload = {
-        conversationId,
-        messageId: message.id,
-        senderUserId: message.senderUserId,
-        createdAtIso: message.createdAt.toISOString(),
-      };
-      void publishConversationEvent(conversationId, CONVERSATION_EVENT_FILE_SHARED, ping);
-    }
+    publishFileSharedPings(shareResult.threadMessages);
 
     log.info('Request file shared', {
       requestId: scope.request.id,

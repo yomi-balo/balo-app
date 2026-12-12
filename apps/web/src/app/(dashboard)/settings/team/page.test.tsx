@@ -16,6 +16,7 @@ const {
   mockResolveViewer,
   mockLoadMembers,
   mockLoadInvites,
+  mockLoadUpcoming,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockHasCapability: vi.fn(),
@@ -35,6 +36,7 @@ const {
   mockResolveViewer: vi.fn(),
   mockLoadMembers: vi.fn(),
   mockLoadInvites: vi.fn(),
+  mockLoadUpcoming: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({ redirect: mockRedirect, notFound: mockNotFound }));
@@ -54,6 +56,9 @@ vi.mock('@/lib/team-members/load-team-members', () => ({
 }));
 vi.mock('@/lib/team-members/load-team-invites', () => ({
   loadTeamInvites: mockLoadInvites,
+}));
+vi.mock('@/lib/team-members/upcoming-bookings', () => ({
+  loadUpcomingBookingCounts: mockLoadUpcoming,
 }));
 vi.mock('@balo/db', () => ({
   companiesRepository: { findById: mockFindById },
@@ -110,6 +115,7 @@ function asManager(): void {
   mockListPending.mockResolvedValue([]);
   mockListResolved.mockResolvedValue([]);
   mockLoadInvites.mockResolvedValue(null);
+  mockLoadUpcoming.mockResolvedValue(null);
 }
 
 beforeEach(() => {
@@ -192,9 +198,11 @@ describe('MembersAccessPage as a plain member', () => {
       members: [{ userId: 'member-1' }],
       viewer: MEMBER_VIEWER,
       invites: null,
+      upcomingConsultations: null,
     });
     expect(mockLoadMembers).toHaveBeenCalledWith('company', COMPANY_ID);
     expect(mockLoadInvites).not.toHaveBeenCalled();
+    expect(mockLoadUpcoming).not.toHaveBeenCalled();
   });
 });
 
@@ -244,6 +252,51 @@ describe('MembersAccessPage as a manager', () => {
 
     expect(mockLoadInvites).toHaveBeenCalledWith('company', COMPANY_ID, true);
     expect((propsOf(ui).dto.team as { invites: unknown }).invites).toBe(invites);
+  });
+
+  it("puts each person's upcoming-consultation count on the team DTO for a manager", async () => {
+    asManager();
+    mockFindById.mockResolvedValue(company());
+    mockListDomains.mockResolvedValue([]);
+    mockFindLatest.mockResolvedValue(undefined);
+    mockLoadMembers.mockResolvedValue([{ userId: 'u-2' }]);
+    mockLoadUpcoming.mockResolvedValue({ 'u-2': 2 });
+
+    const ui = await MembersAccessPage();
+
+    expect(mockLoadUpcoming).toHaveBeenCalledWith(COMPANY_ID);
+    expect(
+      (propsOf(ui).dto.team as { upcomingConsultations: unknown }).upcomingConsultations
+    ).toEqual({ 'u-2': 2 });
+  });
+
+  it('drops booker ids that are not on the live member list before the client sees them', async () => {
+    asManager();
+    mockFindById.mockResolvedValue(company());
+    mockListDomains.mockResolvedValue([]);
+    mockFindLatest.mockResolvedValue(undefined);
+    mockLoadMembers.mockResolvedValue([{ userId: 'u-2' }]);
+    mockLoadUpcoming.mockResolvedValue({ 'u-2': 2, 'staff-9': 1, 'former-3': 4 });
+
+    const ui = await MembersAccessPage();
+
+    expect(
+      (propsOf(ui).dto.team as { upcomingConsultations: unknown }).upcomingConsultations
+    ).toEqual({ 'u-2': 2 });
+  });
+
+  it('keeps a failed count read as null', async () => {
+    asManager();
+    mockFindById.mockResolvedValue(company());
+    mockListDomains.mockResolvedValue([]);
+    mockFindLatest.mockResolvedValue(undefined);
+    mockLoadUpcoming.mockResolvedValue(null);
+
+    const ui = await MembersAccessPage();
+
+    expect(
+      (propsOf(ui).dto.team as { upcomingConsultations: unknown }).upcomingConsultations
+    ).toBeNull();
   });
 
   it('hands the client the projected domains only, with no staff identity', async () => {

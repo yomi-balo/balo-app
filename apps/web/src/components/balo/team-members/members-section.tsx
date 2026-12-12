@@ -38,7 +38,9 @@ import {
   pickVisible,
   sortMembers,
 } from './members-format';
+import { RemoveConfirm } from './remove-confirm';
 import { memberRowPolicy } from './row-policy';
+import { useMemberRemoval } from './use-member-removal';
 import { useMemberRoles } from './use-member-roles';
 import { usePartyInvites } from './use-party-invites';
 
@@ -302,6 +304,70 @@ function InviteItems({
   );
 }
 
+interface MemberItemProps {
+  dto: ReadyDto;
+  member: TeamMemberView;
+  role: string;
+  joined: JoinedLine;
+  busy: boolean;
+  confirming: boolean;
+  removing: boolean;
+  focusRole: boolean;
+  onRoleChange: (member: TeamMemberView, role: string) => void;
+  onAskRemove: (member: TeamMemberView) => void;
+  onKeep: () => void;
+  onRemove: (member: TeamMemberView) => void;
+}
+
+/** One list row: the member, or — while their removal is being confirmed — the confirm in its place. */
+function MemberItem({
+  dto,
+  member,
+  role,
+  joined,
+  busy,
+  confirming,
+  removing,
+  focusRole,
+  onRoleChange,
+  onAskRemove,
+  onKeep,
+  onRemove,
+}: Readonly<MemberItemProps>): React.JSX.Element {
+  const handleRemove = useCallback(() => onRemove(member), [onRemove, member]);
+  if (confirming) {
+    return (
+      <RemoveConfirm
+        name={member.name}
+        partyName={dto.partyName}
+        upcoming={dto.upcomingConsultations?.[member.userId] ?? 0}
+        busy={removing}
+        onKeep={onKeep}
+        onRemove={handleRemove}
+      />
+    );
+  }
+  return (
+    <MemberRow
+      party={dto.party}
+      partyName={dto.partyName}
+      member={member}
+      role={role}
+      isViewer={member.userId === dto.viewer.userId}
+      joined={joined}
+      policy={memberRowPolicy({
+        party: dto.party,
+        viewer: dto.viewer,
+        member: { userId: member.userId, role },
+      })}
+      busy={busy}
+      onRoleChange={onRoleChange}
+      onAskRemove={onAskRemove}
+      focusRoleOnMount={focusRole}
+    />
+  );
+}
+
 function MembersList({
   dto,
   sorted,
@@ -314,33 +380,48 @@ function MembersList({
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
   const { roleOf, isBusy, change } = useMemberRoles(dto);
-  const { visible, long, searching, noMatch } = pickVisible(sorted, query, showAll);
+  const removal = useMemberRemoval(dto);
+  const { confirmingId, ask, keep, remove, isRemoving, removedIds } = removal;
+  const [keptId, setKeptId] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const removedCount = removedIds.length;
+  useEffect(() => {
+    // The confirm that held focus unmounts with the row; park focus on the list, not <body>.
+    if (removedCount > 0) listRef.current?.focus();
+  }, [removedCount]);
+  const remaining = sorted.filter((member) => !removedIds.includes(member.userId));
+  const { visible, long, searching, noMatch } = pickVisible(remaining, query, showAll);
   const seen = new Set<string>();
   const lines = joinedLines(visible, dto.partyName, seen);
   const showInvites = controls.enabled && !searching;
   const shownInvites = showInvites ? (controls.waiting ?? []) : [];
   const waitingLines = inviteLines(shownInvites, dto.partyName, seen);
   const toggleShowAll = useCallback(() => setShowAll((value) => !value), []);
+  const handleAskRemove = useCallback((member: TeamMemberView) => ask(member.userId), [ask]);
+  const handleKeep = useCallback(() => {
+    setKeptId(confirmingId);
+    keep();
+  }, [confirmingId, keep]);
 
   return (
     <>
       {long && <MemberFilter query={query} onChange={setQuery} />}
-      <ul className="divide-border divide-y">
+      <ul ref={listRef} tabIndex={-1} className="divide-border divide-y outline-none">
         {visible.map((member, index) => (
           <li key={member.userId}>
-            <MemberRow
-              party={dto.party}
+            <MemberItem
+              dto={dto}
               member={member}
               role={roleOf(member)}
-              isViewer={member.userId === dto.viewer.userId}
               joined={lines[index] ?? { lead: 'Joined', iso: member.origin.at.toISOString() }}
-              policy={memberRowPolicy({
-                party: dto.party,
-                viewer: dto.viewer,
-                member: { userId: member.userId, role: roleOf(member) },
-              })}
               busy={isBusy(member.userId)}
+              confirming={confirmingId === member.userId}
+              removing={isRemoving(member.userId)}
+              focusRole={keptId === member.userId}
               onRoleChange={change}
+              onAskRemove={handleAskRemove}
+              onKeep={handleKeep}
+              onRemove={remove}
             />
           </li>
         ))}
@@ -372,7 +453,7 @@ function MembersList({
             aria-expanded={showAll}
             className="min-h-11 sm:min-h-8"
           >
-            {showAll ? 'Show fewer' : `Show all ${sorted.length} members`}
+            {showAll ? 'Show fewer' : `Show all ${remaining.length} members`}
           </Button>
         </div>
       )}
