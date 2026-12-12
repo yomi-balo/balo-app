@@ -10,6 +10,7 @@ const {
   mockLogError,
   mockResolveTimezone,
   mockLoadExpertCalendar,
+  mockResolveAgencySide,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   // redirect() must THROW so control flow stops, exactly like Next.
@@ -19,10 +20,12 @@ const {
   mockLogError: vi.fn(),
   mockResolveTimezone: vi.fn(),
   mockLoadExpertCalendar: vi.fn(),
+  mockResolveAgencySide: vi.fn(),
 }));
 
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 vi.mock('next/navigation', () => ({ redirect: mockRedirect }));
+vi.mock('@/lib/workspaces/agency-side', () => ({ resolveAgencySide: mockResolveAgencySide }));
 vi.mock('@/lib/logging', () => ({ log: { error: mockLogError } }));
 vi.mock('./_lib/load-expert-calendar', () => ({
   resolveExpertScheduleTimezone: mockResolveTimezone,
@@ -76,6 +79,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockResolveTimezone.mockResolvedValue('Australia/Sydney');
   mockLoadExpertCalendar.mockResolvedValue(view());
+  mockResolveAgencySide.mockResolvedValue(false);
 });
 
 describe('ExpertCalendarPage (RSC) — auth gate', () => {
@@ -114,6 +118,20 @@ describe('ExpertCalendarPage (RSC) — auth gate', () => {
     expect(mockLoadExpertCalendar).not.toHaveBeenCalled();
     // The timezone read is part of the same fan-out and must not fire either.
     expect(mockResolveTimezone).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExpertCalendarPage (RSC) — agency side', () => {
+  it('redirects an agency-side viewer to /dashboard before any calendar read', async () => {
+    mockGetCurrentUser.mockResolvedValue(
+      user({ activeMode: 'expert', expertProfileId: 'expert-1' })
+    );
+    mockResolveAgencySide.mockResolvedValue(true);
+
+    await expect(renderPage()).rejects.toThrow('NEXT_REDIRECT');
+    expect(mockRedirect).toHaveBeenCalledWith('/dashboard');
+    expect(mockResolveTimezone).not.toHaveBeenCalled();
+    expect(mockLoadExpertCalendar).not.toHaveBeenCalled();
   });
 });
 

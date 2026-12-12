@@ -12,6 +12,7 @@ import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { resolveAgencyOwnerName } from '@/lib/agency/agency-owner-name';
 import type { PayoutDetailsSummary } from '../_components/payouts-tab';
 import { DEFAULT_PAYOUTS_VIEWER, type PayoutsViewer } from '../_types/payouts-viewer';
+import { getAgencyExpertStanding } from '@/lib/agency/expert-standing';
 
 export interface PayoutsTabResult {
   viewer: PayoutsViewer;
@@ -47,7 +48,7 @@ async function resolveManagerTab(
     agenciesRepository.getSummaryById(agencyId),
     payoutsRepository.findByAgencyId(agencyId),
     partyMembershipsRepository.getMemberRole('agency', agencyId, user.id),
-    agenciesRepository.getExpertStanding(agencyId),
+    getAgencyExpertStanding(agencyId),
   ]);
   const initialPayoutDetails = toSummary(details);
   const role = agencyRole ?? null;
@@ -71,7 +72,7 @@ async function resolveManagerTab(
 async function resolveMemberTab(agencyId: string, consults: boolean): Promise<PayoutsTabResult> {
   const [summary, standing, ownerName, billingIds, agencyHasDetails] = await Promise.all([
     agenciesRepository.getSummaryById(agencyId),
-    agenciesRepository.getExpertStanding(agencyId),
+    getAgencyExpertStanding(agencyId),
     resolveAgencyOwnerName(agencyId),
     partyMembershipsRepository.listUserIdsWithCapability(
       'agency',

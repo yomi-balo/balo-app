@@ -220,3 +220,41 @@ describe('resolvePortfolioLens: agency lens', () => {
     expect(resolvePortfolioLens(user, undefined, overseer).lens).toBe(expected);
   });
 });
+
+describe('resolvePortfolioLens: agency-side viewer (no approved profile)', () => {
+  // A profile in review still sets `expertProfileId` on the session user.
+  const inReview = makeUser({ activeMode: 'expert', expertProfileId: 'expert-1' });
+
+  it('defaults to agency in expert mode when they oversee an agency', () => {
+    const { lens } = resolvePortfolioLens(inReview, undefined, {
+      canOverseeAgency: true,
+      agencySide: true,
+    });
+    expect(lens).toBe('agency');
+  });
+
+  it('defaults to client in expert mode without oversight, never expert', () => {
+    const { lens } = resolvePortfolioLens(inReview, undefined, {
+      canOverseeAgency: false,
+      agencySide: true,
+    });
+    expect(lens).toBe('client');
+  });
+
+  it('still honours an explicit ?lens=expert for a viewer with a profile', () => {
+    const { lens } = resolvePortfolioLens(inReview, 'expert', {
+      canOverseeAgency: true,
+      agencySide: true,
+    });
+    expect(lens).toBe('expert');
+  });
+
+  it('keeps the admin default ahead of the agency-side rule', () => {
+    const admin = makeUser({ platformRole: 'admin', activeMode: 'expert' });
+    const { lens } = resolvePortfolioLens(admin, undefined, {
+      canOverseeAgency: true,
+      agencySide: true,
+    });
+    expect(lens).toBe('admin');
+  });
+});

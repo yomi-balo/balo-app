@@ -4,7 +4,6 @@ import {
   PartyMemberMadeAdminEmail,
   adminCapabilityLine,
   baseRoleWithArticle,
-  partyMemberRolePath,
 } from './party-member-role.js';
 import { getEmailTemplate } from './index.js';
 import { getInAppTemplate } from './in-app-templates.js';
@@ -20,9 +19,7 @@ const data = {
 };
 
 describe('party member role helpers', () => {
-  it('maps the party type to its team page, copy and base-role noun', () => {
-    expect(partyMemberRolePath('company')).toBe('/settings/team');
-    expect(partyMemberRolePath('agency')).toBe('/expert/settings?tab=team');
+  it('maps the party type to its copy and base-role noun', () => {
     expect(adminCapabilityLine('company')).toBe('Manage the team, billing and how people join.');
     expect(adminCapabilityLine('agency')).toBe('Manage the team and open all of its engagements.');
     expect(baseRoleWithArticle('company')).toBe('a member');

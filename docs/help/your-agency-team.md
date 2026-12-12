@@ -60,11 +60,11 @@ Owners and admins can invite an expert by email.
 
 Each person gets an email with a link to sign up. If they already use Balo, they also get a notice
 in the app. An invite stays open for 30 days. They apply as an expert with that address, and Balo
-reviews the application before they join the team.
+reviews the application before they can take client work.
 
 Until they apply, the invite waits in the Members list. **Resend** sends it again and restarts the
-30 days. **Cancel invite** removes it from the list. Anyone on your agency's domain can still join
-through the expert application. If an address is on another domain, the page tells you which one and
+30 days. **Cancel invite** removes it from the list. Anyone on your agency's domain can also join
+without an invite (see the end of this guide). If an address is on another domain, the page tells you which one and
 how to ask Balo support to add it.
 
 ## If you don't consult
@@ -80,4 +80,13 @@ you're an owner or admin, you'll also see **Projects** once your experts are del
 won't see the consulting pages (profile, rate, schedule) or appear in search. The Members list shows you as **Doesn't consult**.
 
 To start consulting later, choose **Start consulting** on your dashboard and apply. You keep the
-same role on your agency.
+same role on your agency. If you started an application and haven't sent it, the dashboard offers
+**Continue your application** instead.
+
+If you're the only person on your agency when you apply, you see the client side of Balo until
+Balo approves your application. The agency view comes back once you're approved. If anyone else
+is on your agency, nothing changes for you while Balo reviews your application.
+
+Anyone with an email on your agency's domain can join it, in either of two ways: by applying as an
+expert, or by saying they won't consult when they sign up. Both work the same way, and neither
+needs approval to join the team.

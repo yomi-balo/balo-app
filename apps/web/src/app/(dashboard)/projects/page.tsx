@@ -3,6 +3,7 @@ import type { EligibleAgency } from '@balo/db';
 import { redirect } from 'next/navigation';
 import { log } from '@/lib/logging';
 import { getCurrentUser } from '@/lib/auth/session';
+import { resolveAgencySide } from '@/lib/workspaces/agency-side';
 import { resolvePortfolioLens } from '@/lib/projects-inbox/resolve-portfolio-lens';
 import {
   loadAdminPortfolio,
@@ -84,6 +85,7 @@ export default async function ProjectsPage({
 
   const { lens: resolvedLens, allowedLenses } = resolvePortfolioLens(user, lens, {
     canOverseeAgency: oversightAgencies.length > 0,
+    agencySide: await resolveAgencySide(user.id),
   });
 
   let dto: PortfolioDTO | AdminPortfolioDTO | AgencyPortfolioDTO;

@@ -131,7 +131,7 @@ export default async function DashboardPage(): Promise<React.JSX.Element> {
   const navContext = await buildNavContext(user);
 
   // BAL-699 — the agency side of the expert workspace: an agency member with no approved expert
-  // profile, whether they have none or one still in review. They get the agency dashboard; a viewer
+  // profile, whether they have none or one that is not approved (draft, in review or rejected). They get the agency dashboard; a viewer
   // whose membership has gone falls through to the company branch below. Read from the workspace
   // derivation (`navContext.agencySide`), never from `expertProfileId`.
   if (user !== null && navContext.agencySide === true) {

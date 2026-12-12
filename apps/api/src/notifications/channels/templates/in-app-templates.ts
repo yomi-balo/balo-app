@@ -7,8 +7,9 @@ import { buildBillingEmailChangedCopy } from './billing-email-changed.js';
 import { calendarProviderLabel } from '../../../lib/apiroc/provider-labels.js';
 import { optionalText, pluralize } from './shared.js';
 import { passedStageClause } from './project-track-passed-stage.js';
-import { partyDomainAddedBody, partyDomainsPath } from './party-domain-ownership.js';
-import { baseRoleWithArticle, partyMemberRolePath } from './party-member-role.js';
+import { partyDomainAddedBody } from './party-domain-ownership.js';
+import { baseRoleWithArticle } from './party-member-role.js';
+import { teamSettingsPath } from './team-settings-path.js';
 import { consultationClause } from './review-email-shared.js';
 import {
   buildTopUpFigure,
@@ -902,7 +903,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: 'New teammate joined',
       body: `${actorName} joined your ${partyTypeNoun(data)} via a matched email domain`,
-      actionUrl: '/settings/team',
+      actionUrl: teamSettingsPath(data.partyType),
     };
   },
 
@@ -911,7 +912,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: 'Join request',
       body: `${actorName} requested to join your ${partyTypeNoun(data)}`,
-      actionUrl: '/settings/team',
+      actionUrl: teamSettingsPath(data.partyType),
     };
   },
 
@@ -939,7 +940,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: 'Domain added',
       body: partyDomainAddedBody(data.partyType, partyName, domain),
-      actionUrl: partyDomainsPath(data.partyType),
+      actionUrl: teamSettingsPath(data.partyType),
     };
   },
 
@@ -948,7 +949,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: 'Domain removed',
       body: `${domain} is no longer linked to ${partyName}. New signups with a ${domain} email won't join ${partyName}.`,
-      actionUrl: partyDomainsPath(data.partyType),
+      actionUrl: teamSettingsPath(data.partyType),
     };
   },
 
@@ -957,19 +958,19 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
   'party-member-made-admin': (data) => ({
     title: "You're now an admin",
     body: `${roleChangeActorLabel(data)} made you an admin of ${roleChangePartyName(data)}`,
-    actionUrl: partyMemberRolePath(data.partyType),
+    actionUrl: teamSettingsPath(data.partyType),
   }),
 
   'party-member-made-base': (data) => ({
     title: 'Your access changed',
     body: `${roleChangeActorLabel(data)} made you ${baseRoleWithArticle(data.partyType)} of ${roleChangePartyName(data)}`,
-    actionUrl: partyMemberRolePath(data.partyType),
+    actionUrl: teamSettingsPath(data.partyType),
   }),
 
   'party-member-made-admin-owner': (data) => ({
     title: 'New admin on your team',
     body: `${roleChangeActorName(data)} made ${partyMemberName(data)} an admin of ${roleChangePartyName(data)}`,
-    actionUrl: partyMemberRolePath(data.partyType),
+    actionUrl: teamSettingsPath(data.partyType),
   }),
 
   // BAL-689 — own-domain invites. The invitee copy names the inviter with "@ party" on first
@@ -993,7 +994,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: `${partyMemberName(data)} joined ${partyName}`,
       body: `They accepted the invite from ${inviterName}.`,
-      actionUrl: partyMemberRolePath('company'),
+      actionUrl: teamSettingsPath('company'),
     };
   },
 
@@ -1005,7 +1006,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: 'Your team is set up',
       body: `${teamName} is on Balo — colleagues who sign up with your email domain will join automatically.`,
-      actionUrl: '/settings/team',
+      actionUrl: teamSettingsPath('agency'),
     };
   },
 

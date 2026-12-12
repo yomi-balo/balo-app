@@ -12,7 +12,7 @@ describe('AgencyProvisionedEmail component (BAL-348)', () => {
       AgencyProvisionedEmail({
         firstName: 'Priya',
         teamName: 'CloudPeak Consulting',
-        teamUrl: `${BASE}/settings/team`,
+        teamUrl: `${BASE}/expert/settings?tab=team`,
         baseUrl: BASE,
       })
     );
@@ -20,7 +20,7 @@ describe('AgencyProvisionedEmail component (BAL-348)', () => {
     expect(html).toContain('CloudPeak Consulting');
     expect(html).toContain('join automatically');
     expect(html).toContain('transfer ownership later');
-    expect(html).toContain('/settings/team');
+    expect(html).toContain('/expert/settings?tab=team');
     expect(html).toContain('View your team');
     expect(html).not.toContain('→');
     expect(html).not.toContain('✅');
@@ -29,13 +29,15 @@ describe('AgencyProvisionedEmail component (BAL-348)', () => {
 });
 
 describe('getEmailTemplate — agency-provisioned factory (BAL-348)', () => {
-  it('names the team from data.agency and points the CTA at /settings/team', () => {
+  it('names the team from data.agency and points the CTA at the agency Team tab', () => {
     const result = getEmailTemplate('agency-provisioned', {
       agency: { id: 'agency-1', name: 'CloudPeak Consulting' },
       recipientName: 'Priya',
     });
     expect(result.subject).toBe('CloudPeak Consulting is set up on Balo');
-    expect(result.component).toBeDefined();
+    expect((result.component.props as { teamUrl: string }).teamUrl).toMatch(
+      /\/expert\/settings\?tab=team$/
+    );
   });
 
   it('falls back to "Your team" when the agency summary is absent (matches the in-app title)', () => {
@@ -53,13 +55,13 @@ describe('getInAppTemplate — agency-provisioned (BAL-348)', () => {
     expect(out.title).toBe('Your team is set up');
     expect(out.body).toContain('CloudPeak Consulting');
     expect(out.body).toContain('join automatically');
-    expect(out.actionUrl).toBe('/settings/team');
+    expect(out.actionUrl).toBe('/expert/settings?tab=team');
   });
 
   it('falls back to "Your team" when the agency summary is absent', () => {
     const out = getInAppTemplate('agency-provisioned', {});
     expect(out.title).toBe('Your team is set up');
     expect(out.body).toContain('Your team');
-    expect(out.actionUrl).toBe('/settings/team');
+    expect(out.actionUrl).toBe('/expert/settings?tab=team');
   });
 });

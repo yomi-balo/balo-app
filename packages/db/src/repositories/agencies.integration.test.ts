@@ -9,6 +9,7 @@ import {
   partyDomains,
   auditEvents,
   users,
+  verticals,
 } from '../schema';
 import {
   userFactory,
@@ -665,6 +666,32 @@ describe('agenciesRepository.getExpertStanding', () => {
       approvedCount: 0,
       inReviewCount: 0,
       firstApproved: null,
+    });
+  });
+
+  it('counts a person once when they hold a profile in two verticals', async () => {
+    const agency = await agencyFactory();
+    const member = await consultingMember(agency.id, {
+      approvedAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    const [second] = await db
+      .insert(verticals)
+      .values({ name: 'Second Vertical', slug: `second-${randomUUID()}` })
+      .returning();
+    if (second === undefined) throw new Error('vertical not created');
+    const other = await expertDraftFactory({ userId: member.userId, verticalId: second.id });
+    await expertsRepository.linkAgency(other.id, agency.id);
+    await db
+      .update(expertProfiles)
+      .set({ applicationStatus: 'submitted' })
+      .where(eq(expertProfiles.id, other.id));
+
+    expect(await agenciesRepository.getExpertStanding(agency.id)).toEqual({
+      liveMemberCount: 1,
+      consultingMemberCount: 1,
+      approvedCount: 1,
+      inReviewCount: 1,
+      firstApproved: { firstName: expect.any(String), lastName: expect.any(String) },
     });
   });
 

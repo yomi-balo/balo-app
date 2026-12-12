@@ -8,6 +8,7 @@ import { loadTeamInvites } from '@/lib/team-members/load-team-invites';
 import { loadTeamMembers, resolveTeamViewer } from '@/lib/team-members/load-team-members';
 import type { TeamInvitesDto, TeamViewer } from '@/lib/team-members/types';
 import type { AgencyTeamTabData } from '../_components/settings-tabs';
+import { getAgencyExpertStanding } from '@/lib/agency/expert-standing';
 
 export interface AgencyTeamTabResult {
   showTeamTab: boolean;
@@ -87,7 +88,7 @@ export async function resolveAgencyTeamTab(
   const [summaryResult, standingResult, membersResult, domainsResult, invitesResult] =
     await Promise.allSettled([
       agenciesRepository.getSummaryById(agencyId),
-      agenciesRepository.getExpertStanding(agencyId),
+      getAgencyExpertStanding(agencyId),
       loadTeamMembers('agency', agencyId),
       manages ? partyDomainsRepository.listForPartySettings('agency', agencyId) : undefined,
       manages ? loadTeamInvites('agency', agencyId, true) : null,
@@ -130,6 +131,12 @@ export async function resolveAgencyTeamTab(
     }
     return HIDDEN;
   }
+  if (standing === null) {
+    // Without the standing we can't tell a solo consultant from an agency, so we can't choose
+    // between the solo view and the agency view. Hide the tab, as the other failed reads do.
+    log.warn('Hiding the Team tab: the solo verdict could not be read', ctx);
+    return HIDDEN;
+  }
 
   return {
     showTeamTab: true,
@@ -140,7 +147,7 @@ export async function resolveAgencyTeamTab(
       primaryDomain: domains?.[0]?.domain ?? null,
       joinMode: null,
       members,
-      soloAgency: standing !== null && isSoloAgency(standing),
+      soloAgency: isSoloAgency(standing),
       viewer,
       invites,
       domains,

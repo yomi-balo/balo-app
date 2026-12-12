@@ -2,7 +2,6 @@ import 'server-only';
 
 import { cache } from 'react';
 import {
-  agenciesRepository,
   usersRepository,
   companiesRepository,
   partyMembershipsRepository,
@@ -21,6 +20,7 @@ import {
   type StoredWorkspaceChoice,
   type WorkspaceDerivationInput,
 } from '@balo/shared/workspaces';
+import { getAgencyExpertStanding } from '@/lib/agency/expert-standing';
 
 type SessionSyncUser = Awaited<ReturnType<typeof usersRepository.findForSessionSync>>;
 
@@ -36,7 +36,7 @@ function expertProfileState(user: SessionSyncUser): ExpertWorkspaceFacts['expert
 }
 
 /**
- * BAL-699 — whether the actor runs a non-solo agency while their own application is in review:
+ * BAL-699 — whether the actor runs a non-solo agency while their own application is not approved (draft, in review or rejected):
  * `MANAGE_BILLING` on THE VIEWER'S agency (through `hasCapability`, never a role string) AND that
  * agency is not solo. A solo applicant, and a base member of an agency, are both false. Only read
  * for an unapproved profile, so the common cases pay nothing for it.
@@ -44,7 +44,7 @@ function expertProfileState(user: SessionSyncUser): ExpertWorkspaceFacts['expert
 async function managesNonSoloAgency(userId: string, agencyId: string): Promise<boolean> {
   const manages = await hasCapability({ id: userId }, CAPABILITIES.MANAGE_BILLING, { agencyId });
   if (!manages) return false;
-  return !isSoloAgency(await agenciesRepository.getExpertStanding(agencyId));
+  return !isSoloAgency(await getAgencyExpertStanding(agencyId));
 }
 
 /**

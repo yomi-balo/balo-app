@@ -25,7 +25,7 @@ const MANAGER: AgencyDashboardView = {
   firstApprovedName: 'Sam Ortiz',
   liveProjectCount: 0,
   hasPayoutDetails: false,
-  hasExpertProfile: false,
+  ownApplication: 'none',
   canOpenProjects: true,
 };
 
@@ -128,8 +128,11 @@ describe('AgencyDashboard — manager (BAL-699)', () => {
   });
 
   it('hides Start consulting for a manager whose own application is in review', () => {
-    render(<AgencyDashboard view={{ ...MANAGER, hasExpertProfile: true }} />);
+    render(<AgencyDashboard view={{ ...MANAGER, ownApplication: 'in_review' }} />);
     expect(screen.queryByRole('link', { name: 'Start consulting' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Continue your application' })
+    ).not.toBeInTheDocument();
     expect(screen.getByText('1 approved expert, 2 in review')).toBeInTheDocument();
   });
 
@@ -171,8 +174,28 @@ describe('AgencyDashboard — member (BAL-699)', () => {
   });
 
   it('hides Start consulting for a member whose own application is in review', () => {
-    render(<AgencyDashboard view={{ ...MEMBER, hasExpertProfile: true }} />);
+    render(<AgencyDashboard view={{ ...MEMBER, ownApplication: 'in_review' }} />);
     expect(screen.queryByRole('link', { name: 'Start consulting' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['manager', MANAGER],
+    ['member', MEMBER],
+  ])('offers a %s with a draft application a way to continue it', (_label, base) => {
+    render(<AgencyDashboard view={{ ...base, ownApplication: 'draft' }} />);
+    expect(hrefOf('Continue your application')).toBe('/expert/apply');
+    expect(screen.queryByRole('link', { name: 'Start consulting' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['manager', MANAGER],
+    ['member', MEMBER],
+  ])('shows a %s with a rejected application no prompt', (_label, base) => {
+    render(<AgencyDashboard view={{ ...base, ownApplication: 'rejected' }} />);
+    expect(screen.queryByRole('link', { name: 'Start consulting' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Continue your application' })
+    ).not.toBeInTheDocument();
   });
 });
 

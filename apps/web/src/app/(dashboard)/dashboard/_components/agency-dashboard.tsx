@@ -18,9 +18,10 @@ import { loadAgencyDashboard, type AgencyDashboardView } from '../_lib/load-agen
 /**
  * BAL-699 — the dashboard of an agency member who does not consult. A manager (owner or admin)
  * gets the set-up list until payout details exist, then three stat tiles; a base member gets a
- * pointer to the agency's owners and admins. Both end with the way to start consulting, unless
- * the viewer has already applied: their own application is counted in the review row. No money
- * appears here, and nothing counts down.
+ * pointer to the agency's owners and admins. Both end with a prompt about the viewer's own
+ * application: "Start consulting" with none, "Continue your application" for a draft, and nothing
+ * once it is in review (counted in the review row) or rejected. No money appears here, and
+ * nothing counts down.
  */
 
 const DASHBOARD_HREF = '/dashboard';
@@ -178,6 +179,39 @@ function StatTiles({ view }: Readonly<{ view: AgencyDashboardView }>): React.JSX
   );
 }
 
+function ContinueApplication({ agencyName }: Readonly<{ agencyName: string }>): React.JSX.Element {
+  return (
+    <BaloCard
+      as="section"
+      aria-labelledby="agency-continue-application-heading"
+      className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center"
+    >
+      <div className="flex-1">
+        <h2
+          id="agency-continue-application-heading"
+          className="text-foreground text-sm font-semibold"
+        >
+          Your expert application is waiting
+        </h2>
+        <p className="text-muted-foreground mt-0.5 text-[13.5px]">
+          Pick up where you left off. You keep your role at {agencyName}.
+        </p>
+      </div>
+      <Button asChild size="sm" variant="secondary">
+        <Link href={START_CONSULTING_HREF}>Continue your application</Link>
+      </Button>
+    </BaloCard>
+  );
+}
+
+function OwnApplicationPrompt({
+  view,
+}: Readonly<{ view: AgencyDashboardView }>): React.JSX.Element | null {
+  if (view.ownApplication === 'none') return <StartConsulting agencyName={view.agencyName} />;
+  if (view.ownApplication === 'draft') return <ContinueApplication agencyName={view.agencyName} />;
+  return null;
+}
+
 function StartConsulting({ agencyName }: Readonly<{ agencyName: string }>): React.JSX.Element {
   return (
     <BaloCard
@@ -209,7 +243,7 @@ function ManagerDashboard({ view }: Readonly<{ view: AgencyDashboardView }>): Re
       </div>
       {!view.hasPayoutDetails && <ReadyChecklist view={view} />}
       <StatTiles view={view} />
-      {!view.hasExpertProfile && <StartConsulting agencyName={view.agencyName} />}
+      <OwnApplicationPrompt view={view} />
     </div>
   );
 }
@@ -232,7 +266,7 @@ function MemberDashboard({ view }: Readonly<{ view: AgencyDashboardView }>): Rea
           <TextLink href={AGENCY_TEAM_HREF}>See the team</TextLink>
         </div>
       </BaloCard>
-      {!view.hasExpertProfile && <StartConsulting agencyName={view.agencyName} />}
+      <OwnApplicationPrompt view={view} />
     </div>
   );
 }

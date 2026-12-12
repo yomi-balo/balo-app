@@ -6,6 +6,7 @@ import { resolveViewerAgencyId } from '@/lib/agency/viewer-agency';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { log } from '@/lib/logging';
 import type { SessionUser } from '@/lib/auth/session';
+import { getAgencyExpertStanding } from '@/lib/agency/expert-standing';
 
 export type PayoutManagerRefusalCode =
   | 'no_approved_expert'
@@ -72,7 +73,7 @@ export async function resolvePayoutManagerAgency(
     return { ok: false, code: 'not_payout_manager' };
   }
 
-  const standing = await agenciesRepository.getExpertStanding(agencyId);
+  const standing = await getAgencyExpertStanding(agencyId);
   if (standing.approvedCount === 0) {
     log.warn('Payout details refused — agency has no approved expert', {
       userId: user.id,

@@ -31,7 +31,20 @@ export interface ResolvedAgencySummary {
  * (kept for audit/future use even though the design copy is generic).
  */
 export type ResolveExpertAgencyResult =
-  | { kind: 'join'; agency: ResolvedAgencySummary }
+  | {
+      kind: 'join';
+      agency: ResolvedAgencySummary;
+      /**
+       * The applicant already holds a live membership there, so the write links to it whatever
+       * their email resolves to. Absent on an email-resolved join.
+       */
+      existingMembership?: boolean;
+      /**
+       * With `existingMembership`: they are the agency's only live member and have no profile
+       * linked yet, so until approval they see the client side.
+       */
+      onlyLiveMember?: boolean;
+    }
   | { kind: 'provision'; name: string }
   | { kind: 'solo'; reason?: ExpertAgencySoloReason };
 

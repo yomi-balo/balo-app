@@ -44,7 +44,7 @@ interface ExpertSettingsData {
   agencyTeam: AgencyTeamTabData | null;
   /**
    * The viewer is on the agency side (BAL-699): an agency member with no approved expert profile,
-   * so none or one still in review. They get the Team and Payouts tabs only. `agencyId` is their
+   * so none or one that is not approved (draft, in review or rejected). They get the Team and Payouts tabs only. `agencyId` is their
    * agency, null when they belong to none.
    */
   agencyOnly: boolean;
@@ -211,7 +211,7 @@ export default async function ExpertSettingsPage({
   const session = await getSession();
   const user = session?.user;
   // The agency side reads from the workspace derivation, never from `expertProfileId`: an owner
-  // whose own application is in review has a profile and is still agency-side. The checklist is
+  // whose own application is not approved has a profile and is still agency-side. The checklist is
   // about an approved consultant's own profile, which an agency-side viewer does not have yet.
   const agencyOnlyViewer = user !== undefined && (await resolveAgencySide(user.id));
 

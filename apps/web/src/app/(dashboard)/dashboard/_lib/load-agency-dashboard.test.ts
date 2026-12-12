@@ -8,10 +8,14 @@ const mockGetExpertStanding = vi.fn();
 const mockListWaitingForParty = vi.fn();
 const mockHasPayoutDetails = vi.fn();
 const mockCountLiveByAgency = vi.fn();
+const mockFindApplicationByUserId = vi.fn();
 vi.mock('@balo/db', () => ({
   agenciesRepository: {
     getSummaryById: (...args: unknown[]) => mockGetSummaryById(...args),
     getExpertStanding: (...args: unknown[]) => mockGetExpertStanding(...args),
+  },
+  expertsRepository: {
+    findApplicationByUserId: (...args: unknown[]) => mockFindApplicationByUserId(...args),
   },
   partyInvitesRepository: {
     listWaitingForParty: (...args: unknown[]) => mockListWaitingForParty(...args),
@@ -89,7 +93,7 @@ describe('loadAgencyDashboard (BAL-699)', () => {
       firstApprovedName: 'Sam Ortiz',
       liveProjectCount: 2,
       hasPayoutDetails: false,
-      hasExpertProfile: false,
+      ownApplication: 'none',
       canOpenProjects: true,
     });
     expect(mockListWaitingForParty).toHaveBeenCalledWith('agency', 'agency-1');
@@ -104,15 +108,46 @@ describe('loadAgencyDashboard (BAL-699)', () => {
     expect(mockListWaitingForParty).not.toHaveBeenCalled();
   });
 
-  it('marks a viewer whose own application is in review, so Start consulting can go', async () => {
+  it('reads no application for a viewer with no profile', async () => {
+    arrange({ manages: true });
+
+    await expect(loadAgencyDashboard(USER, 'agency-1')).resolves.toMatchObject({
+      ownApplication: 'none',
+    });
+    expect(mockFindApplicationByUserId).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['draft', 'draft'],
+    ['submitted', 'in_review'],
+    ['under_review', 'in_review'],
+    ['rejected', 'rejected'],
+  ])('reads a %s application as %s', async (applicationStatus, expected) => {
+    arrange({ manages: true });
+    mockFindApplicationByUserId.mockResolvedValue({ applicationStatus });
+
+    await expect(
+      loadAgencyDashboard({ ...USER, expertProfileId: 'profile-1', verticalId: 'v-1' }, 'agency-1')
+    ).resolves.toMatchObject({ ownApplication: expected });
+    expect(mockFindApplicationByUserId).toHaveBeenCalledWith('user-1', 'v-1');
+  });
+
+  it('reads a profile row that cannot be found as none', async () => {
+    arrange({ manages: true });
+    mockFindApplicationByUserId.mockResolvedValue(undefined);
+
+    await expect(
+      loadAgencyDashboard({ ...USER, expertProfileId: 'profile-1', verticalId: 'v-1' }, 'agency-1')
+    ).resolves.toMatchObject({ ownApplication: 'none' });
+  });
+
+  it('shows no prompt when the session carries a profile but no vertical', async () => {
     arrange({ manages: true });
 
     await expect(
       loadAgencyDashboard({ ...USER, expertProfileId: 'profile-1' }, 'agency-1')
-    ).resolves.toMatchObject({ hasExpertProfile: true });
-    await expect(loadAgencyDashboard(USER, 'agency-1')).resolves.toMatchObject({
-      hasExpertProfile: false,
-    });
+    ).resolves.toMatchObject({ ownApplication: 'in_review' });
+    expect(mockFindApplicationByUserId).not.toHaveBeenCalled();
   });
 
   it('reports no live projects, no first approver and no Projects link when there are none', async () => {

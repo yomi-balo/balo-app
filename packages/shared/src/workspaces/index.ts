@@ -33,7 +33,7 @@ export interface ExpertWorkspace {
   readonly key: 'expert';
   /**
    * BAL-699 — true for an agency member who holds the workspace without an approved expert
-   * profile (none, or one still in review): the same `'expert'` workspace, showing the agency side
+   * profile (none, or one not approved: draft, in review or rejected): the same `'expert'` workspace, showing the agency side
    * only (Dashboard, Projects, Agency settings, Account, Help).
    */
   readonly agencySide: boolean;
@@ -257,7 +257,7 @@ export interface ExpertWorkspaceFacts {
  *  a. the actor has an approved expert profile (today's rule, unchanged);
  *  b. the actor has no expert profile at all AND a live agency membership;
  *  c. the actor has an unapproved profile AND manages a non-solo agency (the owner or admin whose
- *     own application is in review).
+ *     own application is not approved: draft, in review or rejected).
  * A pending solo applicant and a pending base member of an agency fail all three, exactly as
  * before. `deriveWorkspaces`, the session sync, `switchWorkspace` and the expert layout all call
  * this; none writes a second version.
@@ -449,7 +449,7 @@ function projectActiveWorkspace(
 /**
  * The expert workspace the facts earn: none, the agency-side variant, or the full one. Anyone who
  * holds the workspace without an APPROVED profile is on the agency side: no profile (rule b) or a
- * profile still in review (rule c). Neither has a consultant's checklist, Profile, Rate or Schedule
+ * profile that is not approved: draft, in review or rejected (rule c). Neither has a consultant's checklist, Profile, Rate or Schedule
  * to use yet.
  */
 function expertWorkspaceFor(facts: ExpertWorkspaceFacts): ExpertWorkspace | null {

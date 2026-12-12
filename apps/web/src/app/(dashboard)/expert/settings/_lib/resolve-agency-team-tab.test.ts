@@ -137,13 +137,12 @@ describe('resolveAgencyTeamTab', () => {
       expect(result.agencyTeam?.soloAgency).toBe(false);
     });
 
-    it('reads a failed standing as not solo and logs it, keeping the tab', async () => {
+    it('hides the tab when the standing read fails, logging it, so a solo consultant never gets the agency view', async () => {
       mocks.getExpertStanding.mockRejectedValue(new Error('db down'));
 
       const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
 
-      expect(result.showTeamTab).toBe(true);
-      expect(result.agencyTeam?.soloAgency).toBe(false);
+      expect(result).toEqual({ showTeamTab: false, agencyTeam: null });
       expect(mocks.logError).toHaveBeenCalledWith(
         'Failed to load agency expert standing for the Team tab',
         expect.objectContaining({ agencyId: AGENCY_ID, error: 'db down' })

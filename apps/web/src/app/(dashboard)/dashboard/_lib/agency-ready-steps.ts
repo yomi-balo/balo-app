@@ -37,7 +37,9 @@ function inviteStep(view: ReadyStepFacts): AgencyReadyStep {
   const invitedCount = Math.max(view.memberCount - 1, 0) + view.waitingInviteCount;
   const invited = invitedCount > 0;
   const joinByDomain =
-    view.domain === null ? '' : ` Anyone with an @${view.domain} email can also join by applying.`;
+    view.domain === null
+      ? ''
+      : ` Anyone with an @${view.domain} email can also join, by applying or by saying they won't consult.`;
   return {
     key: 'invite',
     state: invited ? 'done' : 'todo',

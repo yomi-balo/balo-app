@@ -1,9 +1,10 @@
 import 'server-only';
 
-import { agenciesRepository, payoutsRepository } from '@balo/db';
+import { payoutsRepository } from '@balo/db';
 import type { SessionUser } from '@/lib/auth/session';
 import { CAPABILITIES, hasCapability } from '@/lib/authz';
 import { log } from '@/lib/logging';
+import { getAgencyExpertStanding } from './expert-standing';
 import { resolveViewerAgencyId } from './viewer-agency';
 
 /**
@@ -22,7 +23,7 @@ export async function resolveAgencyPayoutDetailsNeeded(user: SessionUser): Promi
 
     const [canManageBilling, standing, hasDetails] = await Promise.all([
       hasCapability(user, CAPABILITIES.MANAGE_BILLING, { agencyId }),
-      agenciesRepository.getExpertStanding(agencyId),
+      getAgencyExpertStanding(agencyId),
       payoutsRepository.hasPayoutDetails(agencyId),
     ]);
     return canManageBilling && standing.approvedCount > 0 && !hasDetails;

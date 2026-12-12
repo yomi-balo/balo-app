@@ -13,7 +13,15 @@ vi.mock('@/lib/expert-agency/resolve-expert-agency', () => ({
 const mockFindById = vi.fn();
 // BAL-568 — the account-liveness gate reads the LIVE row through `readLiveUserRow`.
 const mockFindForSessionSync = vi.fn();
+const mockListLiveAgencyIds = vi.fn();
+const mockGetSummaryById = vi.fn();
+const mockFindProfileById = vi.fn();
 vi.mock('@balo/db', () => ({
+  partyMembershipsRepository: {
+    listLiveAgencyIds: (...args: unknown[]) => mockListLiveAgencyIds(...args),
+  },
+  agenciesRepository: { getSummaryById: (...args: unknown[]) => mockGetSummaryById(...args) },
+  expertsRepository: { findProfileById: (...args: unknown[]) => mockFindProfileById(...args) },
   usersRepository: {
     findById: (...args: unknown[]) => mockFindById(...args),
     findForSessionSync: (...args: unknown[]) => mockFindForSessionSync(...args),
@@ -46,6 +54,8 @@ beforeEach(() => {
   // DB is authoritative — the action reads email + verified from here, not the session.
   mockFindById.mockResolvedValue({ id: 'user-1', email: 'founder@acme.io', emailVerified: true });
   mockFindForSessionSync.mockResolvedValue(LIVE_ROW);
+  mockListLiveAgencyIds.mockResolvedValue([]);
+  mockFindProfileById.mockResolvedValue(undefined);
 });
 
 /**
@@ -148,5 +158,57 @@ describe('resolveExpertAgencyAction', () => {
 
     expect(result).toEqual({ kind: 'solo' });
     expect(vi.mocked(log.warn)).toHaveBeenCalled();
+  });
+});
+
+describe('resolveExpertAgencyAction: an applicant who already belongs to an agency', () => {
+  const SUMMARY = { id: 'agency-9', name: 'Cloudline Partners', memberCount: 1 };
+
+  it('previews the agency of the live membership, not the email resolution', async () => {
+    mockListLiveAgencyIds.mockResolvedValue(['agency-9', 'agency-10']);
+    mockGetSummaryById.mockResolvedValue({ ...SUMMARY, memberCount: 4 });
+
+    const result = await resolveExpertAgencyAction();
+
+    expect(mockGetSummaryById).toHaveBeenCalledWith('agency-9');
+    expect(mockResolveExpertAgency).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      kind: 'join',
+      agency: { ...SUMMARY, memberCount: 4 },
+      existingMembership: true,
+      onlyLiveMember: false,
+    });
+  });
+
+  it('flags a lone member with no linked profile', async () => {
+    mockListLiveAgencyIds.mockResolvedValue(['agency-9']);
+    mockGetSummaryById.mockResolvedValue(SUMMARY);
+    mockSessionObj = { user: { id: 'user-1', expertProfileId: 'profile-1' } };
+    mockFindProfileById.mockResolvedValue({ id: 'profile-1', agencyId: null });
+
+    await expect(resolveExpertAgencyAction()).resolves.toMatchObject({ onlyLiveMember: true });
+  });
+
+  it('does not flag a lone member whose profile is already linked', async () => {
+    mockListLiveAgencyIds.mockResolvedValue(['agency-9']);
+    mockGetSummaryById.mockResolvedValue(SUMMARY);
+    mockSessionObj = { user: { id: 'user-1', expertProfileId: 'profile-1' } };
+    mockFindProfileById.mockResolvedValue({ id: 'profile-1', agencyId: 'agency-9' });
+
+    await expect(resolveExpertAgencyAction()).resolves.toMatchObject({ onlyLiveMember: false });
+  });
+
+  it('falls back to the email resolution when the membership agency cannot be read', async () => {
+    mockListLiveAgencyIds.mockResolvedValue(['agency-9']);
+    mockGetSummaryById.mockResolvedValue(undefined);
+    mockResolveExpertAgency.mockResolvedValue({ kind: 'solo' });
+
+    await expect(resolveExpertAgencyAction()).resolves.toEqual({ kind: 'solo' });
+  });
+
+  it('fails open to solo when the membership read throws', async () => {
+    mockListLiveAgencyIds.mockRejectedValue(new Error('db down'));
+
+    await expect(resolveExpertAgencyAction()).resolves.toEqual({ kind: 'solo' });
   });
 });

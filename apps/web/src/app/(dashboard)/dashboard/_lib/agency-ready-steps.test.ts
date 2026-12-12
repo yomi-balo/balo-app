@@ -62,7 +62,7 @@ describe('buildAgencyReadySteps (BAL-699)', () => {
     const steps = buildAgencyReadySteps(REVIEW);
     expect(states(steps)).toEqual(['done', 'waiting', 'locked']);
     expect(steps[0]?.body).toBe(
-      '2 invited. Anyone with an @cloudline.example email can also join by applying.'
+      "2 invited. Anyone with an @cloudline.example email can also join, by applying or by saying they won't consult."
     );
     expect(steps[1]?.body).toBe(
       '2 applications in review. Reviews usually take 2–3 business days.'
@@ -123,7 +123,7 @@ describe('buildAgencyReadySteps (BAL-699)', () => {
       firstName: 'Elena',
       manages: true,
       liveProjectCount: 2,
-      hasExpertProfile: false,
+      ownApplication: 'none',
       canOpenProjects: true,
     };
     expect(buildAgencyReadySteps(view)).toHaveLength(3);

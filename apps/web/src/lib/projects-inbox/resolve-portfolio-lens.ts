@@ -20,6 +20,11 @@ export type PortfolioLens = RequestLens | 'agency';
 export interface PortfolioLensOptions {
   /** The viewer administers an agency that has other linked experts (BAL-631). */
   canOverseeAgency: boolean;
+  /**
+   * The viewer's active expert workspace is the agency side: they hold it without an approved
+   * profile (none, draft, in review or rejected). Such a viewer never defaults to the expert lens.
+   */
+  agencySide?: boolean;
 }
 
 export interface ResolvedPortfolioLens {
@@ -52,14 +57,19 @@ function allowedLensesFor(user: SessionUser, opts: PortfolioLensOptions): Portfo
  * The DEFAULT lens, derived server-side (mirrors `resolveRequestLens`
  * precedence — admins monitor first):
  *  1. platform admin → `admin`,
- *  2. else `activeMode === 'expert'` with an expert profile → `expert`,
- *  3. else `activeMode === 'expert'` with no expert profile and an agency to
+ *  2. else `activeMode === 'expert'` on the agency side (no approved profile) → `agency` when
+ *     they oversee one, else `client`; never `expert`,
+ *  3. else `activeMode === 'expert'` with an expert profile → `expert`,
+ *  4. else `activeMode === 'expert'` with no expert profile and an agency to
  *     oversee → `agency` (an agency member who does not consult has no expert
  *     view of their own; the agency view is their Projects),
- *  4. else → `client`.
+ *  5. else → `client`.
  */
 function defaultLensFor(user: SessionUser, opts: PortfolioLensOptions): PortfolioLens {
   if (isPlatformAdmin(user)) return 'admin';
+  if (user.activeMode === 'expert' && opts.agencySide === true) {
+    return opts.canOverseeAgency ? 'agency' : 'client';
+  }
   if (user.activeMode === 'expert' && isExpert(user)) return 'expert';
   if (user.activeMode === 'expert' && opts.canOverseeAgency) return 'agency';
   return 'client';

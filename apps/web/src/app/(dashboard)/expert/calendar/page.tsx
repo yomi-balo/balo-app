@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth/session';
+import { resolveAgencySide } from '@/lib/workspaces/agency-side';
 import { log } from '@/lib/logging';
 import { weekStartDayKey, todayDayKey, isValidDayKey } from '@/lib/calendar/zoned-grid';
 import { loadExpertCalendar, resolveExpertScheduleTimezone } from './_lib/load-expert-calendar';
@@ -61,6 +62,11 @@ export default async function ExpertCalendarPage({
     redirect('/dashboard');
   }
   const expertProfileId = user.expertProfileId;
+  // An owner or admin whose own application is not approved passes both checks above (a profile id
+  // is on the session), but the agency side has no schedule to show.
+  if (await resolveAgencySide(user.id)) {
+    redirect('/dashboard');
+  }
 
   // ⚠ THE TIMEZONE MUST RESOLVE BEFORE "today" IS COMPUTED. `todayDayKey('UTC')` (the previous
   // implementation) picks the wrong WEEK for any expert whose local date disagrees with UTC's at

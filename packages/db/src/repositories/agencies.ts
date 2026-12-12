@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNotNull, isNull, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, countDistinct, eq, isNotNull, isNull, inArray, sql } from 'drizzle-orm';
 import { db } from '../client';
 import { agencies, agencyMembers, expertProfiles, users } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
@@ -252,7 +252,9 @@ export const agenciesRepository = {
 
   /**
    * Who consults at the agency, over its LIVE members (BAL-699): `agency_members` LEFT JOIN the
-   * member's expert profile that links THIS agency. One aggregate read, plus one more for the
+   * member's expert profile that links THIS agency. Every figure counts PEOPLE, not profiles: a
+   * user may hold one profile per vertical, so each count is over distinct `user_id`s. One
+   * aggregate read, plus one more for the
    * earliest approved consultant's name when any is approved. A member whose profile links a
    * different agency counts as a member, not a consultant. An agency with no live members
    * returns zeros and `firstApproved: null`.
@@ -260,13 +262,13 @@ export const agenciesRepository = {
   getExpertStanding: async (agencyId: string): Promise<AgencyExpertStanding> => {
     const [row] = await db
       .select({
-        liveMemberCount: count(),
-        consultingMemberCount: count(expertProfiles.id),
+        liveMemberCount: countDistinct(agencyMembers.userId),
+        consultingMemberCount: countDistinct(expertProfiles.userId),
         approvedCount:
-          sql<number>`count(*) filter (where ${expertProfiles.approvedAt} is not null)`.mapWith(
+          sql<number>`count(distinct ${expertProfiles.userId}) filter (where ${expertProfiles.approvedAt} is not null)`.mapWith(
             Number
           ),
-        inReviewCount: sql<number>`count(*) filter (where ${inArray(
+        inReviewCount: sql<number>`count(distinct ${expertProfiles.userId}) filter (where ${inArray(
           expertProfiles.applicationStatus,
           [...PENDING_APPLICATION_STATUSES]
         )})`.mapWith(Number),

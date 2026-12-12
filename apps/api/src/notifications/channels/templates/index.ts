@@ -77,12 +77,9 @@ import {
   PartyJoinRequestApprovedEmail,
   PartyJoinRequestDeclinedEmail,
 } from './party-domain-join.js';
-import {
-  PartyDomainAddedEmail,
-  PartyDomainRemovedEmail,
-  partyDomainsPath,
-} from './party-domain-ownership.js';
-import { PartyMemberMadeAdminEmail, partyMemberRolePath } from './party-member-role.js';
+import { PartyDomainAddedEmail, PartyDomainRemovedEmail } from './party-domain-ownership.js';
+import { PartyMemberMadeAdminEmail } from './party-member-role.js';
+import { teamSettingsPath } from './team-settings-path.js';
 import { PartyMemberInvitedEmail } from './party-member-invited.js';
 import { AgencyProvisionedEmail } from './agency-provisioned.js';
 import { AgencyPayoutDetailsNeededEmail } from './agency-payout-details-needed.js';
@@ -516,7 +513,7 @@ function partyDomainCopyInputs(data: Record<string, unknown>): {
   return {
     partyName: sanitizeSubjectTitle(rawName) || 'your organization',
     domain: sanitizeSubjectTitle(rawDomain) || 'A domain',
-    domainsUrl: `${BASE_URL}${partyDomainsPath(data.partyType)}`,
+    domainsUrl: `${BASE_URL}${teamSettingsPath(data.partyType)}`,
   };
 }
 
@@ -1625,7 +1622,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         firstName: (data.recipientName as string) ?? 'there',
         actorName,
         partyNoun: noun,
-        teamUrl: `${BASE_URL}/settings/team`,
+        teamUrl: `${BASE_URL}${teamSettingsPath(data.partyType)}`,
         baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(actorName)} joined your ${noun}`,
@@ -1641,7 +1638,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         firstName: (data.recipientName as string) ?? 'there',
         actorName,
         partyNoun: noun,
-        teamUrl: `${BASE_URL}/settings/team`,
+        teamUrl: `${BASE_URL}${teamSettingsPath(data.partyType)}`,
         baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(actorName)} requested to join your ${noun}`,
@@ -1727,7 +1724,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         actorLabel: typeof data.actorLabel === 'string' ? data.actorLabel : 'A teammate',
         partyName,
         partyType: data.partyType,
-        teamUrl: `${BASE_URL}${partyMemberRolePath(data.partyType)}`,
+        teamUrl: `${BASE_URL}${teamSettingsPath(data.partyType)}`,
         baseUrl: BASE_URL,
       }),
       subject: `You're now an admin of ${partyName}`,
@@ -1747,7 +1744,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
       component: React.createElement(AgencyProvisionedEmail, {
         firstName: (data.recipientName as string) ?? 'there',
         teamName,
-        teamUrl: `${BASE_URL}/settings/team`,
+        teamUrl: `${BASE_URL}${teamSettingsPath('agency')}`,
         baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(teamName)} is set up on Balo`,

@@ -8,7 +8,7 @@ import { deriveWorkspacesForUser } from './derive-workspaces';
  * The ONE read of that flag for nav, the dashboard and Expert Settings: it comes from the
  * workspace derivation (`expertWorkspaceFor`), which emits it for anyone who holds the expert
  * workspace without an approved profile. Never re-derive it from `!user.expertProfileId`, which
- * is wrong for an owner or admin whose own application is in review.
+ * is wrong for an owner or admin whose own application is not approved (draft, in review or rejected).
  *
  * UX scoping only, like the workspace type: it decides which surfaces to show, never whether the
  * viewer may act. `cache()` is keyed on the user id string, and the derivation it reads is itself

@@ -119,7 +119,7 @@ async function resolveAgencyOversight(user: SessionUser): Promise<boolean> {
 export async function buildNavContext(user: SessionUser | null): Promise<NavContext> {
   const workspaceType = navWorkspaceTypeOf(user);
   // The agency side is the expert workspace held without an approved expert profile (BAL-699): no
-  // profile, or one still in review. It is read from the workspace derivation, the one place that
+  // profile, or one that is not approved (draft, in review or rejected). It is read from the workspace derivation, the one place that
   // decides it. UX scoping only, like `workspaceType`; it never reaches an authorization decision.
   const agencySide =
     user !== null && workspaceType === 'expert' ? await resolveAgencySide(user.id) : false;

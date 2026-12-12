@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth/session';
+import { resolveAgencySide } from '@/lib/workspaces/agency-side';
 import { buildNavContext } from '@/lib/navigation/nav-context';
 import { resolveEntityListNavEntry, resolveNavItems } from '@/components/layout/nav-registry';
 import { CASES_INDEX_FALLBACK_TITLE } from './_lib/cases-index-copy';
@@ -16,9 +17,11 @@ import { CasesIndexShell } from './_components/cases-index-shell';
  *  2. `resolveCasesIndexRequest` — WHICH list, from the sealed session. `null` means an
  *     expert-workspace session with no `expertProfileId`, which redirects to `/dashboard`
  *     exactly as `expert/calendar/page.tsx` does for the same state.
- *  3. `loadCasesIndex` — the capability gate, then the batched reads, inside the ONE catch
+ *  3. an agency-side viewer (no approved expert profile) has no deliveries of their own to list,
+ *     so they redirect to `/dashboard` too,
+ *  4. `loadCasesIndex` — the capability gate, then the batched reads, inside the ONE catch
  *     boundary that turns a read failure into a user-facing state.
- *  4. render the client island.
+ *  5. render the client island.
  *
  * ⚠⚠ THERE IS NO `<h1>` HERE. BAL-499 shipped THE ONE `<h1>` in the top bar and `nav-registry`
  * resolves `/cases` to it, so the page's own heading is an `<h2>` (decisions D3 — a deliberate
@@ -45,6 +48,12 @@ export default async function CasesPage(): Promise<React.JSX.Element> {
     // ⚠ `/dashboard`, NOT `/login` — the session IS valid; it simply has no expert profile to
     // list deliveries for. Unified with `expert/calendar/page.tsx` so two surfaces cannot send
     // the same session to two different destinations.
+    redirect('/dashboard');
+  }
+
+  // An owner or admin whose own application is not approved has a profile id on the session, so
+  // `resolveCasesIndexRequest` lets them through; the derivation says they are on the agency side.
+  if (await resolveAgencySide(user.id)) {
     redirect('/dashboard');
   }
 
