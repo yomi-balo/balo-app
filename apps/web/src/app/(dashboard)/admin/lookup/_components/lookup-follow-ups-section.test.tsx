@@ -533,7 +533,9 @@ describe('LookupFollowUpsSection — origin note and daily limit', () => {
     renderSection();
     expect(await screen.findByText('1 of 2 follow-up emails today')).toBeInTheDocument();
     expect(screen.queryByText(/is skipped/)).not.toBeInTheDocument();
-    expect(screen.getByText('Deadline warnings do not count.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Deadline warnings and staff reminders do not count.')
+    ).toBeInTheDocument();
   });
 
   it('a full limit says the next one due for the person is skipped', async () => {
@@ -545,7 +547,7 @@ describe('LookupFollowUpsSection — origin note and daily limit', () => {
     expect(await screen.findByText('2 of 2 follow-up emails today')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'The next one due for Dana today is skipped. Deadline warnings do not count.'
+        'The next one due for Dana today is skipped. Deadline warnings and staff reminders do not count.'
       )
     ).toBeInTheDocument();
   });
@@ -558,7 +560,7 @@ describe('LookupFollowUpsSection — origin note and daily limit', () => {
     renderSection();
     expect(
       await screen.findByText(
-        'The next one due for this person today is skipped. Deadline warnings do not count.'
+        'The next one due for this person today is skipped. Deadline warnings and staff reminders do not count.'
       )
     ).toBeInTheDocument();
   });

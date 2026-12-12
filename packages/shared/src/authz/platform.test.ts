@@ -625,6 +625,27 @@ describe('platformRoleHasCapability — PROVISION_CLIENT_COMPANY', () => {
   });
 });
 
+describe('platformRoleHasCapability — SEND_PROPOSAL_TO_CLIENT', () => {
+  it.each(['admin', 'super_admin'])('grants SEND_PROPOSAL_TO_CLIENT to %s', (role) => {
+    expect(platformRoleHasCapability(role, PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT)).toBe(
+      true
+    );
+  });
+
+  it.each(['user', '', 'owner', 'member', 'expert'])(
+    'denies SEND_PROPOSAL_TO_CLIENT to %s',
+    (role) => {
+      expect(platformRoleHasCapability(role, PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT)).toBe(
+        false
+      );
+    }
+  );
+
+  it('maps SEND_PROPOSAL_TO_CLIENT to its snake_case token', () => {
+    expect(PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT).toBe('send_proposal_to_client');
+  });
+});
+
 /**
  * BAL-558 — "pinned by a test asserting exactly that" (the ticket's AC): the two new tokens are
  * held by EXACTLY the actor set the deleted `requireAdmin()` admitted, `{admin, super_admin}` =

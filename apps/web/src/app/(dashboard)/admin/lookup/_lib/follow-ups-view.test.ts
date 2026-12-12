@@ -124,13 +124,27 @@ describe('per-sequence wording', () => {
     expect(sequenceChannelLabel('proposal_review')).toBe('Email');
     expect(sequenceChannelLabel('delivery_review')).toBe('Email and in-app');
     expect(sequenceChannelLabel('invitation')).toBe('Email');
+    expect(sequenceChannelLabel('proposal_contact_unopened')).toBe('In-app');
+  });
+
+  it('words the unopened-proposal sequence, with its own exempt note', () => {
+    expect(SEQUENCE_META.proposal_contact_unopened).toMatchObject({
+      title: 'Proposals not opened yet',
+      aboutType: 'Proposal',
+      untitled: 'A proposal',
+      sinceLive: 'sent',
+      sinceStopped: 'sent',
+      endsAutomatically: false,
+      exemptNote: 'A staff reminder. Not counted in the daily limit.',
+    });
+    expect(SEQUENCE_META.delivery_review.exemptNote).toBeUndefined();
   });
 
   it('words the exempt note and limit tail, without "24 hours"', () => {
     expect(EXEMPT_NOTE).toBe(
       'A deadline warning. Sent at its exact time and not counted in the daily limit.'
     );
-    expect(LIMIT_EXEMPT_TAIL).toBe('Deadline warnings do not count.');
+    expect(LIMIT_EXEMPT_TAIL).toBe('Deadline warnings and staff reminders do not count.');
     expect(`${EXEMPT_NOTE}${LIMIT_EXEMPT_TAIL}`).not.toMatch(/24 hours/i);
     expect(ANY_SEQUENCE_EXEMPT).toBe(true);
   });

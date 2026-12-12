@@ -6,6 +6,74 @@ import {
 import { getInAppTemplate } from './in-app-templates.js';
 
 describe('getInAppTemplate', () => {
+  describe('proposal contact alerts (BAL-694)', () => {
+    const ids = {
+      contactFirstName: 'Casey',
+      proposalTitle: 'CPQ rollout',
+      projectRequestId: 'req-1',
+      relationshipId: 'rel-1',
+    };
+
+    it('proposal-contact-opened names the contact, says on Balo and deep-links to the proposal', () => {
+      expect(getInAppTemplate('proposal-contact-opened', ids)).toEqual({
+        title: 'Casey opened the proposal on Balo',
+        body: 'CPQ rollout',
+        actionUrl: '/projects/req-1/proposal/rel-1',
+      });
+    });
+
+    it('proposal-contact-unopened-reminder says not opened on Balo, with the PDF hint only when attached', () => {
+      const attached = getInAppTemplate('proposal-contact-unopened-reminder', {
+        ...ids,
+        pdfAttached: true,
+      });
+      expect(attached).toEqual({
+        title: 'Proposal not opened on Balo yet',
+        body: "Casey hasn't opened the proposal on Balo yet. They may have read the attached PDF.",
+        actionUrl: '/projects/req-1/proposal/rel-1',
+      });
+      const bare = getInAppTemplate('proposal-contact-unopened-reminder', {
+        ...ids,
+        pdfAttached: false,
+      });
+      expect(bare.body).toBe("Casey hasn't opened the proposal on Balo yet.");
+    });
+
+    it.each(['', '   ', undefined])(
+      'falls back to "The contact" when the first name is %j',
+      (contactFirstName) => {
+        expect(
+          getInAppTemplate('proposal-contact-opened', { ...ids, contactFirstName }).title
+        ).toBe('The contact opened the proposal on Balo');
+        expect(
+          getInAppTemplate('proposal-contact-unopened-reminder', { ...ids, contactFirstName }).body
+        ).toBe("The contact hasn't opened the proposal on Balo yet.");
+      }
+    );
+
+    it('trims the first name', () => {
+      expect(
+        getInAppTemplate('proposal-contact-opened', { ...ids, contactFirstName: '  Casey ' }).title
+      ).toBe('Casey opened the proposal on Balo');
+    });
+
+    it.each(['proposal-contact-opened', 'proposal-contact-unopened-reminder'])(
+      '%s falls back gracefully and never claims the email was opened',
+      (template) => {
+        const result = getInAppTemplate(template, {});
+        expect(result.actionUrl).toBeUndefined();
+        expect(`${result.title} ${result.body}`).not.toMatch(/opened (the|your) email/i);
+        expect(`${result.title} ${result.body}`).toContain('on Balo');
+      }
+    );
+
+    it('has no link when only one of the two ids is present', () => {
+      expect(
+        getInAppTemplate('proposal-contact-opened', { projectRequestId: 'req-1' }).actionUrl
+      ).toBeUndefined();
+    });
+  });
+
   describe('project-changes-requested', () => {
     it.each(PROPOSAL_CHANGE_SECTIONS)('names the %s section by its phrase', (section) => {
       const result = getInAppTemplate('project-changes-requested', {

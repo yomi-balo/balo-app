@@ -1,7 +1,12 @@
 import { canonicalTimezone, zonedWallClockToUtc } from '../timezone';
 import { AUTO_ACCEPT_DAYS, REVIEW_REMINDER_LEAD_DAYS } from '../engagements/delivery-review';
 
-export const REMINDER_SEQUENCE_IDS = ['proposal_review', 'delivery_review', 'invitation'] as const;
+export const REMINDER_SEQUENCE_IDS = [
+  'proposal_review',
+  'delivery_review',
+  'invitation',
+  'proposal_contact_unopened',
+] as const;
 export type ReminderSequenceId = (typeof REMINDER_SEQUENCE_IDS)[number];
 
 export type ReminderStepTiming = 'exact' | 'weekday_morning';
@@ -33,6 +38,7 @@ export const REMINDER_SEQUENCE_STEPS: Readonly<
     { key: 'day_1', offsetMinutes: reminderDays(1), timing: 'weekday_morning' },
     { key: 'day_3', offsetMinutes: reminderDays(3), timing: 'weekday_morning' },
   ],
+  proposal_contact_unopened: [{ key: 'day_3', offsetMinutes: reminderDays(3), timing: 'exact' }],
 };
 
 /** Names of the shared rules each sequence's finder must call rather than re-implement. */
@@ -42,6 +48,7 @@ export const REMINDER_SEQUENCE_SHARED_RULES: Readonly<
   proposal_review: ['proposalAwaitsClientReview', 'proposalReviewWait'],
   delivery_review: ['deliveryReviewWait'],
   invitation: ['expertInvitationMove', 'invitationReminderWait'],
+  proposal_contact_unopened: ['contactLinkUnopenedWait'],
 };
 
 /**
@@ -69,6 +76,9 @@ export const REMINDER_SEQUENCE_EXEMPT_FROM_DAILY_LIMIT: Readonly<
   proposal_review: false,
   delivery_review: true,
   invitation: false,
+  // A staff reminder, not client-fatigue territory: a staffer sending three or more proposals in
+  // a day would otherwise lose the reminders for good.
+  proposal_contact_unopened: true,
 };
 
 /** The delivery channels a reminder promise covers. */
@@ -84,15 +94,19 @@ export const REMINDER_SEQUENCE_CHANNELS: Readonly<
   proposal_review: ['email'],
   delivery_review: ['email', 'in_app'],
   invitation: ['email'],
+  proposal_contact_unopened: ['in_app'],
 };
 
-/** Who each sequence reminds: the client side or the expert side of the engagement. */
-export const REMINDER_SEQUENCE_AUDIENCE: Readonly<Record<ReminderSequenceId, 'client' | 'expert'>> =
-  {
-    proposal_review: 'client',
-    delivery_review: 'client',
-    invitation: 'expert',
-  };
+/** The side of the platform a reminder goes to: a client, an expert, or Balo staff. */
+export type ReminderAudience = 'client' | 'expert' | 'staff';
+
+/** Who each sequence reminds: the client side, the expert side, or Balo staff. */
+export const REMINDER_SEQUENCE_AUDIENCE: Readonly<Record<ReminderSequenceId, ReminderAudience>> = {
+  proposal_review: 'client',
+  delivery_review: 'client',
+  invitation: 'expert',
+  proposal_contact_unopened: 'staff',
+};
 
 /** Every skip the recheck guard records on a scheduled reminder row. */
 export const REMINDER_SKIP_REASONS = [

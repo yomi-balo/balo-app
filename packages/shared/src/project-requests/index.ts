@@ -243,4 +243,5 @@ export type ProjectRequestEntryPoint =
   | 'admin_raise';
 
 export * from './proposal-review';
+export * from './proposal-contact-unopened';
 export * from './expert-invitation';

@@ -91,6 +91,53 @@ export interface ProposalSharedPayload {
   attachments: EmailAttachmentSpec[]; // current client PDF
 }
 
+// BAL-694 — the identity an email is sent under: the From display name (the address is
+// unchanged) and the Balo user whose address becomes Reply-To. Only the standard email adapter
+// reads it; every other email keeps the plain "Balo" sender and no Reply-To.
+export interface ProposalSenderIdentity {
+  displayName: string; // `${ownerName} via Balo`
+  replyToUserId: string; // the Balo owner; the adapter resolves their address at send time
+}
+
+// BAL-694 — the three-line summary box in the contact's email. Every figure is CLIENT price.
+export interface ProposalContactEmailSummary {
+  total: string;
+  timeline: string;
+  payment: string;
+}
+
+// BAL-694 — staff sent (or resent) a submitted proposal to the pending owner contact of a
+// company nobody has joined. External `email_address` path, the `proposal.shared` precedent:
+// `recipientEmail` + `shareToken` are the same deliberate PII-in-queue exception, and
+// `correlationId` = the contact's proposal_share_links row id. The email carries client price
+// only; `noteHtml` is sanitised by the publisher.
+export interface ProposalSentToContactPayload {
+  correlationId: string; // = proposal_share_links.id → BullMQ jobId dedup
+  recipientEmail: string;
+  shareToken: string; // raw token → `${APP_URL}/shared/proposals/{shareToken}`
+  contactFirstName: string;
+  ownerName: string;
+  ownerFirstName: string;
+  senderIdentity: ProposalSenderIdentity;
+  proposalTitle: string;
+  expertName: string;
+  expertOrgName: string | null;
+  summary: ProposalContactEmailSummary;
+  noteHtml?: string;
+  attachments: EmailAttachmentSpec[];
+}
+
+// BAL-694 — the contact opened their link on Balo for the first time. Targets the Balo owner
+// in-app via `recipientUserId`.
+export interface ProposalContactOpenedPayload {
+  correlationId: string; // = proposal_share_links.id (first open happens once)
+  recipientUserId: string;
+  contactFirstName: string;
+  proposalTitle: string;
+  projectRequestId: string;
+  relationshipId: string;
+}
+
 // BAL-290 (A6.4) changes-requested loop. The CLIENT requested changes on the
 // expert's submitted proposal — targets the EXPERT (via `expertProfileId`, the
 // resolver hydrates data.expert exactly like project.proposal_accepted), carrying
@@ -2086,5 +2133,6 @@ export interface PartyInviteAcceptedPayload {
   inviterName: string;
 }
 
+export * from './proposal-contact-email';
 export * from './reminder-sequences';
 export * from './reminder-waits';

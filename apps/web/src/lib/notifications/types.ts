@@ -33,6 +33,8 @@ import type {
   CreditTopupRequestedPayload,
   PromoRedeemedPayload,
   ProposalSharedPayload,
+  ProposalSentToContactPayload,
+  ProposalContactOpenedPayload,
   ActionItemAssignedPayload,
   ConversationMessagePostedPayload,
   ConversationFileSharedPayload,
@@ -255,6 +257,11 @@ export type NotificationEvent =
   // owner alone; no event on clear.
   | 'project.request_owner_assigned'
   | 'proposal.shared'
+  // BAL-694 — staff sent the proposal to the client's contact; the contact's first open alerts the
+  // Balo owner in-app. (`proposal.contact_unopened_reminder` is server-only: the API sequence
+  // publishes it.)
+  | 'proposal.sent_to_contact'
+  | 'proposal.contact_opened'
   | 'billing.details_confirmed'
   | 'engagement.milestone_completed'
   | 'engagement.milestone_estimate_exceeded'
@@ -371,6 +378,8 @@ export interface EventPayloadMap {
   'conversation.file_shared': ConversationFileSharedPayload;
   'project.billing_reminder': ProjectBillingReminderPayload;
   'proposal.shared': ProposalSharedPayload;
+  'proposal.sent_to_contact': ProposalSentToContactPayload;
+  'proposal.contact_opened': ProposalContactOpenedPayload;
   'billing.details_confirmed': BillingDetailsConfirmedPayload;
   'engagement.milestone_completed': EngagementMilestoneCompletedPayload;
   'engagement.milestone_estimate_exceeded': EngagementMilestoneEstimateExceededPayload;

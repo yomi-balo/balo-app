@@ -498,6 +498,7 @@ const SEQUENCE_FACT: Readonly<Record<ReminderSequenceId, (ctx: FactContext) => s
     }
     return ctx.entity !== null && ctx.entity.agencyName === null ? 'Independent expert' : null;
   },
+  proposal_contact_unopened: () => null,
 };
 
 /** The party a wait is waiting on, beside the person's name: the company or the expert's agency. */
@@ -506,9 +507,13 @@ function partyOf(
   entity: FollowUpSourceRow['entity']
 ): string | null {
   if (entity === null) return null;
-  return REMINDER_SEQUENCE_AUDIENCE[sequenceId] === 'client'
-    ? entity.companyName
-    : entity.agencyName;
+  switch (REMINDER_SEQUENCE_AUDIENCE[sequenceId]) {
+    case 'client':
+    case 'staff':
+      return entity.companyName;
+    case 'expert':
+      return entity.agencyName;
+  }
 }
 
 function buildWait(
@@ -569,7 +574,9 @@ function buildWait(
       context: context.filter((part): part is string => part !== null),
       state,
       summary: summarise(steps, sequenceSteps.length),
-      note: REMINDER_SEQUENCE_EXEMPT_FROM_DAILY_LIMIT[wait.sequenceId] ? EXEMPT_NOTE : null,
+      note: REMINDER_SEQUENCE_EXEMPT_FROM_DAILY_LIMIT[wait.sequenceId]
+        ? (meta.exemptNote ?? EXEMPT_NOTE)
+        : null,
       hasFailed: steps.some((s) => s.state === 'failed'),
       steps,
     },

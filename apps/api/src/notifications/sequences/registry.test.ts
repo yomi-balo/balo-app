@@ -112,4 +112,24 @@ describe('REMINDER_SEQUENCES', () => {
     expect(source).not.toMatch(/function expertInvitationMove/);
     expect(source).not.toMatch(/budget|price|fee/i);
   });
+
+  it('registers proposal_contact_unopened as a staff in-app reminder, limit-exempt', () => {
+    const sequence = REMINDER_SEQUENCES.proposal_contact_unopened;
+    expect(sequence.event).toBe('proposal.contact_unopened_reminder');
+    expect(sequence.channels).toEqual(['in_app']);
+    expect(sequence.audience).toBe('staff');
+    expect(sequence.exemptFromDailyLimit).toBe(true);
+    expect(limitedSequencePrefixes()).not.toContain('seq:proposal_contact_unopened:');
+  });
+
+  it('takes the contact-unopened rule from the shared package and declares no address or money', () => {
+    const source = readFileSync(new URL('./proposal-contact-unopened.ts', import.meta.url), 'utf8');
+    expect(source).toMatch(
+      /import \{[^}]*contactLinkUnopenedWait[^}]*\} from '@balo\/shared\/project-requests'/
+    );
+    expect(source).not.toMatch(/recipientEmail|price|budget/i);
+    expect(REMINDER_SEQUENCE_SHARED_RULES.proposal_contact_unopened).toContain(
+      'contactLinkUnopenedWait'
+    );
+  });
 });
