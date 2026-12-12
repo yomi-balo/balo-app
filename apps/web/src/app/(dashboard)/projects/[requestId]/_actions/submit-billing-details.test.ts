@@ -88,7 +88,12 @@ function accessOk(overrides: Record<string, unknown> = {}) {
     ok: true,
     ctx: { lens: 'client' },
     relationship: { id: REL_ID, status: 'accepted' },
-    request: { status: 'accepted', companyId: COMPANY_ID, title: 'CPQ implementation' },
+    request: {
+      status: 'accepted',
+      companyId: COMPANY_ID,
+      title: 'CPQ implementation',
+      company: { id: COMPANY_ID, name: 'Acme' },
+    },
     recipient: { role: 'expert', expertProfileId: 'e0000000-0000-4000-8000-000000000009' },
     ...overrides,
   };

@@ -78,7 +78,7 @@ async function authorizeClientBillingSubmit(
   if (access.request.status !== 'accepted' || access.relationship.status !== 'accepted') {
     return { ok: false, error: STALE };
   }
-  return { ok: true, companyId, companyName: access.request.company?.name ?? user.companyName };
+  return { ok: true, companyId, companyName: access.request.company.name };
 }
 
 /**

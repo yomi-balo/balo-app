@@ -2966,7 +2966,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "projects"
     },
     "order": 2,
-    "updated": "2026-12-12",
+    "updated": "2026-12-13",
     "related": [
       "project-requests-for-experts"
     ],
@@ -3109,7 +3109,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>If the client asks for changes, you'll see their note beside the section it's about, or above the\n<strong>Overview</strong> if it's about the proposal as a whole, with a summary at the top of the page and a\n<strong>Go to note</strong> link. Update the proposal as needed, then choose <strong>Mark as addressed</strong> on the note.\nYou can bring the note back any time with <strong>Show note</strong>. A note about the assumptions or the\nexclusions sits above <strong>Assumptions</strong>, and a note about the terms sits above <strong>Additional terms</strong>.\nThe client names an item by its number, for example \"Assumption 2\", so you can find it in the list.</p>\n<p>A revision isn't saved as you go: the page says \"Not saved until you resend\". Your changes go to\nthe client when you choose <strong>Preview and resend</strong>, then <strong>Resend</strong>. If you leave before that, the\nversion the client last saw stays as it was. You can't add or remove documents while revising: the\nones already attached carry over to the version you resend.</p>",
+            "html": "<p>If the client asks for changes, you'll see their note beside the section it's about, or above the\n<strong>Overview</strong> if it's about the proposal as a whole, with a summary at the top of the page and a\n<strong>Go to note</strong> link. Update the proposal as needed, then choose <strong>Mark as addressed</strong> on the note.\nYou can bring the note back any time with <strong>Show note</strong>. A note about the assumptions or the\nexclusions sits above <strong>Assumptions</strong>, and a note about the terms sits above <strong>Additional terms</strong>.\nThe client names an item by its number, for example \"Assumption 2\", so you can find it in the list.</p>\n<p>A revision isn't saved as you go: the page says \"Not saved until you resend\". Your changes go to\nthe client when you choose <strong>Preview and resend</strong>, then <strong>Resend</strong>. If you leave before that, the\nversion the client last saw stays as it was. You can't add or remove documents while revising: the\nones already attached carry over to the version you resend.</p>\n<p>If you're part of an agency, its owners and admins can work on your proposal too: they can update\nit, resend it or withdraw your interest, for example while you're away. Balo's first draft of the\n<strong>Overview</strong> and <strong>Milestones</strong> is only made for you.</p>",
             "id": "s8-b0"
           }
         ],
