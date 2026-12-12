@@ -18,6 +18,8 @@ interface ShareMenuProps {
   relationshipId: string;
   /** The active proposal version — surfaced in the Download PDF subcopy ("v3"). */
   version: number;
+  /** Open the share-with-a-colleague dialog on first render (the emailed-link landing). */
+  defaultModalOpen?: boolean;
 }
 
 /** The blue icon tile + two-line label shared by both menu items. */
@@ -50,9 +52,10 @@ export function ShareMenu({
   requestId,
   relationshipId,
   version,
+  defaultModalOpen = false,
 }: Readonly<ShareMenuProps>): React.JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(defaultModalOpen);
   const downloadHref = `/projects/${requestId}/proposal/${relationshipId}/pdf`;
 
   return (

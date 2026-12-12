@@ -31,7 +31,8 @@ import { KickoffBoard } from './proposal/kickoff-board';
 import { AdminKickoffBillingPanel } from './proposal/admin-kickoff-billing-panel';
 import type { AdminKickoffBillingView } from '@/lib/project-request/admin-kickoff-billing-view';
 import { BillingBlockedViewTracker } from './proposal/billing-blocked-view-tracker';
-import { ConversationStage } from './conversation/conversation-stage';
+import { ConversationStage, type InitialStageAction } from './conversation/conversation-stage';
+import { AcceptedWelcomeCard, type AcceptedWelcomeView } from './accepted-welcome-card';
 import { MobileRequestSheet } from './conversation/mobile-request-sheet';
 import { DeliveryWorkspaceLink } from '@/components/balo/engagement/delivery-workspace-link';
 import { RequestFilesProvider } from '@/components/balo/project-request/files/request-files-provider';
@@ -121,6 +122,13 @@ interface RequestDetailShellProps {
    * on a CLOSED request too, so closing must not hide it.
    */
   baloPanel?: BaloPanelView | null;
+  /** A deep-link action for the conversation stage to run once on arrival. */
+  initialAction?: InitialStageAction;
+  /**
+   * The welcome card for a client who just accepted from the emailed link. The page resolves it
+   * (client lens, accepted proposal, `?welcome=accepted`); `null` renders nothing.
+   */
+  acceptedWelcome?: AcceptedWelcomeView | null;
 }
 
 /** Defensive fallback when the page passed no conversation payload. */
@@ -328,6 +336,8 @@ export function RequestDetailShell({
   canCloseAsAdmin = false,
   canDecline = false,
   baloPanel = null,
+  initialAction,
+  acceptedWelcome = null,
 }: Readonly<RequestDetailShellProps>): React.JSX.Element {
   const phase = requestPhase(view.status);
   const isPhase2 = phase === 'phase2';
@@ -621,6 +631,7 @@ export function RequestDetailShell({
             {ctx.archetype === 'participant' && !isExpertGated && isPhase2 && (
               <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
                 <div className="min-w-0 space-y-4">
+                  {acceptedWelcome !== null && <AcceptedWelcomeCard view={acceptedWelcome} />}
                   {/* Mobile: slim request bar → bottom sheet. Children are the SAME
                   server-rendered compact panel the desktop right column shows
                   (RSC composition through the client sheet wrapper). */}
@@ -677,6 +688,7 @@ export function RequestDetailShell({
                     canDecline={canDecline}
                     deliveryEngagementId={deliveryEngagementId}
                     deliveryActive={deliveryActive}
+                    initialAction={initialAction}
                   />
                 </div>
                 <div className="hidden space-y-5 lg:block">

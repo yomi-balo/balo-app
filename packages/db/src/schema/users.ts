@@ -111,7 +111,8 @@ export const users = pgTable(
     notificationsLastSeenAt: timestamp('notifications_last_seen_at', { withTimezone: true }),
     /**
      * BAL-681 — the version of the Balo User Terms & Conditions the user accepted at sign-up.
-     * Written only by `usersRepository.createWithWorkspace`, in the same transaction as the
+     * Written only by `usersRepository.createWithWorkspace` and
+     * `usersRepository.createWithClaimedOwnerInvite`, each in the same transaction as the
      * `user.terms_accepted` audit row.
      *
      * The value is the document's ISO date version (e.g. `2025-07-23`) and names the frozen copy

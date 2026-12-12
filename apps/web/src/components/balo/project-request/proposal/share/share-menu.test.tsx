@@ -13,8 +13,15 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 
 import { ShareMenu } from './share-menu';
 
-function renderMenu(): void {
-  render(<ShareMenu requestId="req-1" relationshipId="rel-1" version={3} />);
+function renderMenu(defaultModalOpen?: boolean): void {
+  render(
+    <ShareMenu
+      requestId="req-1"
+      relationshipId="rel-1"
+      version={3}
+      defaultModalOpen={defaultModalOpen}
+    />
+  );
 }
 
 describe('ShareMenu', () => {
@@ -40,5 +47,15 @@ describe('ShareMenu', () => {
     await user.click(screen.getByRole('menuitem', { name: /Share with a colleague/ }));
 
     await waitFor(() => expect(screen.getByText('Share this proposal')).toBeInTheDocument());
+  });
+
+  it('opens the share modal on first render when defaultModalOpen is set', () => {
+    renderMenu(true);
+    expect(screen.getByText('Share this proposal')).toBeInTheDocument();
+  });
+
+  it('keeps the share modal closed by default', () => {
+    renderMenu();
+    expect(screen.queryByText('Share this proposal')).not.toBeInTheDocument();
   });
 });

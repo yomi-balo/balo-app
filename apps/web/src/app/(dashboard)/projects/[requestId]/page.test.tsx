@@ -231,8 +231,13 @@ function declinedRelationship(): ProjectRequestWithRelations['relationships'][nu
   return { ...liveRelationship(), status: 'declined' };
 }
 
-async function renderPage(requestId = REQUEST_ID) {
-  const ui = await RequestDetailPage({ params: Promise.resolve({ requestId }) });
+type PageQuery = { thread?: string | string[]; open?: string | string[]; welcome?: string };
+
+async function renderPage(requestId = REQUEST_ID, query: PageQuery = {}) {
+  const ui = await RequestDetailPage({
+    params: Promise.resolve({ requestId }),
+    searchParams: Promise.resolve(query),
+  });
   return render(ui);
 }
 
@@ -813,15 +818,137 @@ describe('RequestDetailPage (RSC) — kickoff upfront amount audience', () => {
         activeMode: 'expert',
       })
     );
-    const ui = await RequestDetailPage({ params: Promise.resolve({ requestId: REQUEST_ID }) });
+    const ui = await RequestDetailPage({
+      params: Promise.resolve({ requestId: REQUEST_ID }),
+      searchParams: Promise.resolve({}),
+    });
     expect(shellProps(ui).kickoffUpfront).toEqual({ amountCents: null, currency: 'aud' });
   });
 
   it('gives the client lens the amount', async () => {
     mockLoadKickoffUpfront.mockResolvedValue({ amountCents: 522_000, currency: 'aud' });
     mockGetCurrentUser.mockResolvedValue(user({ companyId: COMPANY_ID }));
-    const ui = await RequestDetailPage({ params: Promise.resolve({ requestId: REQUEST_ID }) });
+    const ui = await RequestDetailPage({
+      params: Promise.resolve({ requestId: REQUEST_ID }),
+      searchParams: Promise.resolve({}),
+    });
     expect(shellProps(ui).kickoffUpfront).toEqual({ amountCents: 522_000, currency: 'aud' });
+  });
+});
+
+describe('RequestDetailPage (RSC) — sign-in landing params', () => {
+  const acceptedRel = (): ProjectRequestWithRelations['relationships'][number] =>
+    ({
+      ...liveRelationship(),
+      id: 'rel-1',
+      status: 'accepted',
+    }) as ProjectRequestWithRelations['relationships'][number];
+
+  function shellPropsWith(node: unknown, key: string): Record<string, unknown> {
+    const found: Array<Record<string, unknown>> = [];
+    const walk = (n: unknown): void => {
+      if (n === null || n === undefined || typeof n !== 'object') return;
+      if (Array.isArray(n)) {
+        n.forEach(walk);
+        return;
+      }
+      const el = n as React.ReactElement<Record<string, unknown>>;
+      if (el.props && key in el.props) found.push(el.props);
+      walk(el.props?.children);
+    };
+    walk(node);
+    return found[0] ?? {};
+  }
+
+  async function pageUi(query: PageQuery): Promise<unknown> {
+    return RequestDetailPage({
+      params: Promise.resolve({ requestId: REQUEST_ID }),
+      searchParams: Promise.resolve(query),
+    });
+  }
+
+  beforeEach(() => {
+    mockGetCurrentUser.mockResolvedValue(user({ companyId: COMPANY_ID }));
+    mockFindByIdWithRelations.mockResolvedValue(
+      request({ status: 'accepted', relationships: [acceptedRel()] })
+    );
+    mockLoadKickoffUpfront.mockResolvedValue({ amountCents: 150_000, currency: 'aud' });
+  });
+
+  it('passes ?thread to the loader as the preferred thread', async () => {
+    await pageUi({ thread: 'rel-1', open: 'message' });
+    expect(mockLoadConversationView).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      null,
+      { preferredThreadId: 'rel-1' }
+    );
+  });
+
+  it('ignores a repeated ?thread rather than guessing one', async () => {
+    await pageUi({ thread: ['rel-1', 'rel-2'] });
+    expect(mockLoadConversationView).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      null,
+      { preferredThreadId: undefined }
+    );
+  });
+
+  it.each([
+    ['message', 'message'],
+    ['call', 'call'],
+    ['book', undefined],
+    [['message', 'call'], undefined],
+  ] as const)('maps ?open=%j to initialAction %s', async (open, expected) => {
+    const ui = await pageUi({ open: open as string | string[] });
+    expect(shellPropsWith(ui, 'initialAction').initialAction).toBe(expected);
+  });
+
+  it('builds the welcome view for a client on ?welcome=accepted, naming a Google session', async () => {
+    mockGetCurrentUser.mockResolvedValue(
+      user({ companyId: COMPANY_ID, authMethod: 'oauth_google' } as never)
+    );
+    const ui = await pageUi({ welcome: 'accepted' });
+    expect(shellPropsWith(ui, 'acceptedWelcome').acceptedWelcome).toMatchObject({
+      invoiceAmount: 'A$1,500',
+      signInMethod: 'google',
+      companyName: expect.any(String),
+    });
+  });
+
+  it('omits the sign-in method for an emailed-code session', async () => {
+    const ui = await pageUi({ welcome: 'accepted' });
+    expect(shellPropsWith(ui, 'acceptedWelcome').acceptedWelcome).toMatchObject({
+      signInMethod: null,
+    });
+  });
+
+  it('falls back to a generic invoice line when nothing is due upfront', async () => {
+    mockLoadKickoffUpfront.mockResolvedValue(null);
+    const ui = await pageUi({ welcome: 'accepted' });
+    expect(shellPropsWith(ui, 'acceptedWelcome').acceptedWelcome).toMatchObject({
+      invoiceAmount: null,
+    });
+  });
+
+  it('builds no welcome without ?welcome=accepted', async () => {
+    const ui = await pageUi({ welcome: 'yes' });
+    expect(shellPropsWith(ui, 'acceptedWelcome').acceptedWelcome).toBeNull();
+  });
+
+  it('builds no welcome for the expert lens', async () => {
+    mockGetCurrentUser.mockResolvedValue(
+      user({
+        companyId: OTHER_COMPANY_ID,
+        expertProfileId: EXPERT_PROFILE_ID,
+        activeMode: 'expert',
+      })
+    );
+    const ui = await pageUi({ welcome: 'accepted' });
+    expect(shellPropsWith(ui, 'acceptedWelcome').acceptedWelcome).toBeNull();
   });
 });
 
@@ -852,8 +979,11 @@ describe('RequestDetailPage (RSC) — BAL-616 kickoff next call + project calls'
     return found[0] ?? {};
   }
 
-  async function pageUi(): Promise<unknown> {
-    return RequestDetailPage({ params: Promise.resolve({ requestId: REQUEST_ID }) });
+  async function pageUi(query: PageQuery = {}): Promise<unknown> {
+    return RequestDetailPage({
+      params: Promise.resolve({ requestId: REQUEST_ID }),
+      searchParams: Promise.resolve(query),
+    });
   }
 
   beforeEach(() => {
@@ -948,7 +1078,8 @@ describe('RequestDetailPage (RSC) — BAL-616 kickoff next call + project calls'
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      'eng-1'
+      'eng-1',
+      expect.anything()
     );
   });
 
@@ -972,7 +1103,8 @@ describe('RequestDetailPage (RSC) — BAL-616 kickoff next call + project calls'
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      null
+      null,
+      expect.anything()
     );
     expect(mockFindEngagementIdByRequest).not.toHaveBeenCalled();
   });

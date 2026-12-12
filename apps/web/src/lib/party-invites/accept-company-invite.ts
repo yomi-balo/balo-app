@@ -7,11 +7,12 @@ import {
 } from '@balo/db';
 import { personDisplayName, wholeDaysBetween } from '@balo/shared/parties';
 import { emitInviteAccepted } from '@/lib/analytics/party-invites';
+import { trackServerAndFlush, PROPOSAL_SHARING_SERVER_EVENTS } from '@/lib/analytics/server';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { evaluateInvite, type InviteState } from './evaluate-invite';
 
-export type AcceptCompanyInvitePath = 'accept_screen' | 'onboarding';
+export type AcceptCompanyInvitePath = 'accept_screen' | 'onboarding' | 'account_creation';
 
 export type AcceptCompanyInviteResult =
   | { ok: true; joined: boolean; companyId: string; companyName: string }
@@ -44,7 +45,7 @@ function failureCopy(companyName: string): string {
   return `We couldn't add you to ${companyName}. Check your connection and try again.`;
 }
 
-interface AcceptEffectsContext {
+export interface AcceptEffectsContext {
   invite: PartyInviteWithInviter;
   companyName: string;
   joinMode: 'auto' | 'request' | 'off';
@@ -60,7 +61,7 @@ interface AcceptEffectsContext {
  * join, log it. A failure is logged and swallowed (the `change-member-role.ts` shape) — the
  * person already joined, so the accept must still report success.
  */
-async function runAcceptEffects(ctx: AcceptEffectsContext): Promise<void> {
+export async function runInviteAcceptedEffects(ctx: AcceptEffectsContext): Promise<void> {
   try {
     await publishNotificationEvent('party.invite_accepted', {
       correlationId: ctx.auditEventId,
@@ -82,6 +83,13 @@ async function runAcceptEffects(ctx: AcceptEffectsContext): Promise<void> {
       hadPendingRequest: ctx.hadPendingRequest,
       joinerUserId: ctx.userId,
     });
+    if (partyInvitesRepository.joinRoleOf(ctx.invite) === 'owner') {
+      trackServerAndFlush(PROPOSAL_SHARING_SERVER_EVENTS.COMPANY_CLAIMED, {
+        days_since_setup: wholeDaysBetween(ctx.invite.createdAt, ctx.now),
+        distinct_id: ctx.userId,
+      });
+      log.info('Company claimed', { companyId: ctx.invite.partyId, userId: ctx.userId });
+    }
     log.info('Party invite accepted', {
       inviteId: ctx.invite.id,
       partyId: ctx.invite.partyId,
@@ -139,7 +147,7 @@ export async function acceptCompanyInvite(
       return state === 'already' ? alreadyOn(invite, companyName) : refusal(state);
     }
 
-    await runAcceptEffects({
+    await runInviteAcceptedEffects({
       invite,
       companyName,
       joinMode: evaluation.joinMode ?? 'off',

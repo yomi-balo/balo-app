@@ -24,6 +24,9 @@ import type { MeetingAuditAction } from './_shared/meeting-audit';
  * contained, so a consumer can measure how much the widening reaches.
  *
  * The role→capability meaning comes from `@balo/shared/authz`; no role string is read here.
+ *
+ * {@link resolveRequestClientRecipient} is the request-grain counterpart: one client
+ * recipient for a project request, not a meeting's party.
  */
 
 const MEETING_BOOKED_ACTION: MeetingAuditAction = 'meeting.booked';

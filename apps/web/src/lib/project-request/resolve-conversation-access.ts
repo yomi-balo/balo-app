@@ -5,6 +5,7 @@ import {
   projectRequestsRepository,
   type ProjectRequestWithRelations,
 } from '@balo/db';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import type { SessionUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import type { RequestViewerContext } from './resolve-request-lens';
@@ -37,6 +38,10 @@ import { threadAdmits, type ThreadAdmission } from './conversation-view-types';
 
 const DENIED = 'You do not have access to this conversation.';
 
+type ConversationRecipient =
+  | { role: 'client'; userId: string }
+  | { role: 'expert'; expertProfileId: string };
+
 export type ConversationAccess =
   | {
       ok: true;
@@ -57,7 +62,7 @@ export type ConversationAccess =
        */
       conversationId: string;
       /** The OTHER party — who a posted message/file notifies. */
-      recipient: { role: 'client'; userId: string } | { role: 'expert'; expertProfileId: string };
+      recipient: ConversationRecipient;
     }
   | { ok: false; error: string };
 
@@ -74,7 +79,7 @@ export type ConversationReadAccess =
       relationship: ProjectRequestWithRelations['relationships'][number];
       /** `undefined` when no thread has been provisioned yet ⇒ read as empty. */
       conversationId: string | undefined;
-      recipient: { role: 'client'; userId: string } | { role: 'expert'; expertProfileId: string };
+      recipient: ConversationRecipient;
     }
   | { ok: false; error: string };
 
@@ -100,9 +105,28 @@ type AuthorizedThread =
       ctx: RequestViewerContext;
       request: ProjectRequestWithRelations;
       relationship: ProjectRequestWithRelations['relationships'][number];
-      recipient: { role: 'client'; userId: string } | { role: 'expert'; expertProfileId: string };
+      recipient: ConversationRecipient;
     }
   | { ok: false; error: string };
+
+/**
+ * The OTHER party of a thread. A client-lens sender addresses the expert; an expert-lens sender
+ * addresses the request's client contact — the creator while they still participate in the
+ * company, else the company's owner. With no owner to resolve (a staff-raised request nobody has
+ * claimed yet) it falls back to the creator, so the callers' creator-participation gate still
+ * skips the notice.
+ */
+async function resolveRecipient(
+  ctx: RequestViewerContext,
+  request: ProjectRequestWithRelations,
+  relationship: ProjectRequestWithRelations['relationships'][number]
+): Promise<ConversationRecipient> {
+  if (ctx.lens === 'client') {
+    return { role: 'expert', expertProfileId: relationship.expertProfileId };
+  }
+  const clientRecipientId = await resolveRequestClientRecipientId(request);
+  return { role: 'client', userId: clientRecipientId ?? request.createdByUserId };
+}
 
 /**
  * THE AUTHORIZATION CORE, shared by both variants below. It performs NO conversation I/O at
@@ -136,13 +160,15 @@ async function authorizeThread(
   }
 
   // The recipient is the OTHER party: sender client → recipient expert;
-  // sender expert → recipient client (the request owner's user).
-  const recipient =
-    ctx.lens === 'client'
-      ? ({ role: 'expert', expertProfileId: relationship.expertProfileId } as const)
-      : ({ role: 'client', userId: request.createdByUserId } as const);
-
-  return { ok: true, ctx, request, relationship, recipient };
+  // sender expert → recipient client (the request's client contact, see
+  // `resolveRequestClientRecipientId`).
+  return {
+    ok: true,
+    ctx,
+    request,
+    relationship,
+    recipient: await resolveRecipient(ctx, request, relationship),
+  };
 }
 
 /**

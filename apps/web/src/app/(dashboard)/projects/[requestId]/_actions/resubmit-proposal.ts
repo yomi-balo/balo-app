@@ -233,28 +233,37 @@ function coherenceFailure(args: {
 async function carryOverDocuments(fromProposalId: string, toProposalId: string): Promise<void> {
   const v1Docs = await proposalDocumentsRepository.listByProposal(fromProposalId);
   // Order is load-bearing (see above), so concurrency is 1.
-  await mapWithConcurrency(v1Docs, 1, async (doc) => {
-    try {
-      const destKey = generateProposalDocumentKey(toProposalId, doc.uploadedByUserId);
-      await copyProposalDocumentObject(doc.r2Key, destKey);
-      await proposalDocumentsRepository.addDocument({
-        proposalId: toProposalId,
-        r2Key: destKey,
-        fileName: doc.fileName,
-        contentType: doc.contentType,
-        sizeBytes: doc.sizeBytes,
-        kind: 'ref',
-        uploadedByUserId: doc.uploadedByUserId,
-      });
-    } catch (error) {
-      log.warn('Proposal document carryover failed (skipped)', {
-        fromProposalId,
-        toProposalId,
-        sourceDocumentId: doc.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  });
+  await mapWithConcurrency(v1Docs, 1, (doc) =>
+    carryOverDocument(doc, fromProposalId, toProposalId)
+  );
+}
+
+/** Copies one v1 document onto v2; a failure is warn-logged and skipped, never thrown. */
+async function carryOverDocument(
+  doc: Awaited<ReturnType<typeof proposalDocumentsRepository.listByProposal>>[number],
+  fromProposalId: string,
+  toProposalId: string
+): Promise<void> {
+  try {
+    const destKey = generateProposalDocumentKey(toProposalId, doc.uploadedByUserId);
+    await copyProposalDocumentObject(doc.r2Key, destKey);
+    await proposalDocumentsRepository.addDocument({
+      proposalId: toProposalId,
+      r2Key: destKey,
+      fileName: doc.fileName,
+      contentType: doc.contentType,
+      sizeBytes: doc.sizeBytes,
+      kind: 'ref',
+      uploadedByUserId: doc.uploadedByUserId,
+    });
+  } catch (error) {
+    log.warn('Proposal document carryover failed (skipped)', {
+      fromProposalId,
+      toProposalId,
+      sourceDocumentId: doc.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 type GrantedAccess = Extract<Awaited<ReturnType<typeof resolveConversationAccess>>, { ok: true }>;
@@ -289,7 +298,7 @@ async function finishResubmit(args: {
   });
 
   // Notify the CLIENT (fire-and-forget) — AFTER the commit. `recipient` for the expert lens is
-  // `{ role:'client', userId: request.createdByUserId }`.
+  // `{ role:'client', userId }` with the request's resolved client contact.
   const clientRecipientId =
     access.recipient.role === 'client'
       ? await resolveRequestClientRecipientId({

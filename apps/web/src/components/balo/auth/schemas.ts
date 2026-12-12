@@ -59,5 +59,6 @@ export const verifyEmailSchema = z.object({
     .string()
     .length(6, 'Code must be 6 digits')
     .regex(/^\d{6}$/, 'Code must be 6 digits'),
+  returnTo: z.string().max(512).optional(),
 });
 export type VerifyEmailFormData = z.infer<typeof verifyEmailSchema>;

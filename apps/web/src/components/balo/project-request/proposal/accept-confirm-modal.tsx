@@ -36,6 +36,8 @@ interface AcceptConfirmModalProps {
   doc: ProposalReviewDoc;
   /** The accepting client's company name — woven into the binding acknowledgement. */
   clientCompanyName: string;
+  /** Where to go after a successful accept. Defaults to the request page. */
+  acceptedHref?: string;
 }
 
 /** The additional terms shown before "Show all". */
@@ -128,6 +130,7 @@ export function AcceptConfirmModal({
   requestId,
   doc,
   clientCompanyName,
+  acceptedHref,
 }: Readonly<AcceptConfirmModalProps>): React.JSX.Element {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -210,7 +213,7 @@ export function AcceptConfirmModal({
 
         toast.success('Proposal accepted');
         onOpenChange(false);
-        router.push(`/projects/${requestId}`);
+        router.push(acceptedHref ?? `/projects/${requestId}`);
         router.refresh();
       } catch {
         toast.error('Could not accept this proposal. Please try again.');
@@ -220,7 +223,7 @@ export function AcceptConfirmModal({
     };
     // `run` handles its own failures; this catches only what escapes its `finally`.
     run().catch((error: unknown) => Sentry.captureException(error));
-  }, [pending, ack, requestId, doc.relationshipId, doc.id, onOpenChange, router]);
+  }, [pending, ack, requestId, acceptedHref, doc.relationshipId, doc.id, onOpenChange, router]);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>

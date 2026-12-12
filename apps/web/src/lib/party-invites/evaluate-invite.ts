@@ -29,14 +29,36 @@ interface InviteContext {
 
 /**
  * The invite plus its company, or null when it cannot be acted on at all: no live row, an agency
- * invite (agencies join by applying), a staged invite that has not been sent yet (`sendCount` 0),
- * a party that may no longer invite, or an address whose domain the party no longer holds. Every one of those reads as `closed`.
+ * invite (agencies join by applying), or a staged invite that has not been sent yet (`sendCount`
+ * 0). A member or admin invite also needs a party that may still invite and an address whose
+ * domain the party holds. Every one of those reads as `closed`.
+ *
+ * An owner invite is staged by staff for the company's contact, who may use a personal address on
+ * a company that holds no domain, so it skips the eligibility and domain checks.
  */
 async function loadInviteContext(inviteId: string): Promise<InviteContext | null> {
   const invite = await partyInvitesRepository.findById(inviteId);
   if (invite?.partyType !== 'company') return null;
   if (invite.sendCount === 0) return null;
 
+  if (partyInvitesRepository.joinRoleOf(invite) === 'owner') return loadOwnerInviteContext(invite);
+  return loadDomainInviteContext(invite);
+}
+
+async function loadOwnerInviteContext(
+  invite: PartyInviteWithInviter
+): Promise<InviteContext | null> {
+  const [settings, company] = await Promise.all([
+    partyMembershipsRepository.getPartyJoinSettings('company', invite.partyId),
+    companiesRepository.findNameById(invite.partyId),
+  ]);
+  if (company === undefined) return null;
+  return { invite, companyName: company.name, joinMode: settings?.domainJoinMode ?? 'off' };
+}
+
+async function loadDomainInviteContext(
+  invite: PartyInviteWithInviter
+): Promise<InviteContext | null> {
   const [eligibility, company] = await Promise.all([
     loadInviteEligibility('company', invite.partyId),
     companiesRepository.findNameById(invite.partyId),

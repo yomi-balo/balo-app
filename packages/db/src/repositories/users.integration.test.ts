@@ -7,7 +7,15 @@ import {
   resolvePlatformCapabilities,
 } from '@balo/shared/authz';
 import { db } from '../client';
-import { partyDomains, auditEvents, users, companies } from '../schema';
+import {
+  partyDomains,
+  auditEvents,
+  users,
+  companies,
+  companyMembers,
+  partyInvites,
+  type NewUser,
+} from '../schema';
 import {
   userFactory,
   companyFactory,
@@ -20,6 +28,11 @@ import {
   expectConstraintViolation,
 } from '../test/helpers/expect-check-violation';
 import { auditEventsRepository } from './audit-events';
+import {
+  insertUnsentCompanyInviteInTx,
+  issueInviteInTx,
+  partyInvitesRepository,
+} from './party-invites';
 import { insertPersonalWorkspaceInTx, usersRepository } from './users';
 
 describe('usersRepository.setPhoneVerified', () => {
@@ -438,6 +451,261 @@ describe('usersRepository.createWithWorkspace accepted User T&Cs version (BAL-68
     await expect(
       db.select({ id: users.id }).from(users).where(eq(users.email, input.email))
     ).resolves.toHaveLength(0);
+  });
+});
+
+describe('usersRepository.createWithClaimedOwnerInvite (BAL-695)', () => {
+  const CLAIM_NOW = new Date('2030-01-10T00:00:00.000Z');
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  interface StagedOwner {
+    companyId: string;
+    staffId: string;
+    inviteId: string;
+    email: string;
+  }
+
+  /**
+   * A company nobody has joined, set up by staff for a contact on a personal address (so the
+   * company holds no domain), with the owner invite staged and — unless `sent: false` — issued.
+   */
+  async function stageOwnerInvite(options: { sent?: boolean } = {}): Promise<StagedOwner> {
+    const company = await companyFactory({ name: 'Northwind Industrial' });
+    const staff = await userFactory({ platformRole: 'admin' });
+    const email = `dana-${randomUUID().slice(0, 8)}@gmail.example`;
+    const staged = await insertUnsentCompanyInviteInTx(
+      db,
+      {
+        companyId: company.id,
+        email,
+        firstName: 'Dana',
+        lastName: 'Lee',
+        jobTitle: null,
+        grantsRole: 'owner',
+        invitedByUserId: staff.id,
+      },
+      CLAIM_NOW
+    );
+    if (options.sent !== false) {
+      await issueInviteInTx(db, { inviteId: staged.inviteId, actorUserId: staff.id }, CLAIM_NOW);
+    }
+    return { companyId: company.id, staffId: staff.id, inviteId: staged.inviteId, email };
+  }
+
+  function claimInput(email: string, overrides: Partial<NewUser> = {}): NewUser {
+    return {
+      workosId: `wos-claim-${randomUUID().slice(0, 8)}`,
+      email,
+      firstName: null,
+      lastName: null,
+      emailVerified: true,
+      timezone: null,
+      acceptedUserTermsVersion: '2025-07-23',
+      ...overrides,
+    };
+  }
+
+  async function usersWithEmail(email: string): Promise<{ id: string }[]> {
+    return db.select({ id: users.id }).from(users).where(eq(users.email, email));
+  }
+
+  it('creates the owner of the company with no personal workspace, the invite accepted and terms audited', async () => {
+    const staged = await stageOwnerInvite();
+
+    const result = await usersRepository.createWithClaimedOwnerInvite(
+      claimInput(staged.email),
+      staged.inviteId,
+      CLAIM_NOW
+    );
+
+    if (result.outcome !== 'claimed') throw new Error(`expected claimed, got ${result.outcome}`);
+    expect(result.companyId).toBe(staged.companyId);
+    expect(result.user).toMatchObject({
+      email: staged.email,
+      firstName: 'Dana',
+      lastName: 'Lee',
+      onboardingCompleted: true,
+      activeMode: 'client',
+      activeCompanyId: staged.companyId,
+      acceptedUserTermsVersion: '2025-07-23',
+      timezone: null,
+    });
+    expect(result.membership).toMatchObject({
+      companyId: staged.companyId,
+      userId: result.user.id,
+      role: 'owner',
+      joinMethod: 'invite',
+      invitedById: staged.staffId,
+    });
+    expect(result.invite).toMatchObject({
+      id: staged.inviteId,
+      acceptedAt: CLAIM_NOW,
+      acceptedByUserId: result.user.id,
+    });
+
+    const memberships = await db
+      .select({ companyId: companyMembers.companyId, isPersonal: companies.isPersonal })
+      .from(companyMembers)
+      .innerJoin(companies, eq(companies.id, companyMembers.companyId))
+      .where(eq(companyMembers.userId, result.user.id));
+    expect(memberships).toEqual([{ companyId: staged.companyId, isPersonal: false }]);
+
+    const userAudits = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.actorUserId, result.user.id));
+    expect(userAudits.map((a) => a.action).sort((a, b) => a.localeCompare(b))).toEqual([
+      'party_membership.invite_joined',
+      'user.terms_accepted',
+    ]);
+    expect(userAudits.find((a) => a.action === 'user.terms_accepted')?.metadata).toEqual({
+      document: 'user-terms',
+      version: '2025-07-23',
+    });
+    expect(userAudits.find((a) => a.action === 'party_membership.invite_joined')?.id).toBe(
+      result.auditEventId
+    );
+  });
+
+  it('keeps the names the identity provider gave', async () => {
+    const staged = await stageOwnerInvite();
+
+    const result = await usersRepository.createWithClaimedOwnerInvite(
+      claimInput(staged.email, { firstName: 'Danielle', lastName: 'Lee-Park' }),
+      staged.inviteId,
+      CLAIM_NOW
+    );
+
+    if (result.outcome !== 'claimed') throw new Error(`expected claimed, got ${result.outcome}`);
+    expect(result.user).toMatchObject({ firstName: 'Danielle', lastName: 'Lee-Park' });
+  });
+
+  it('falls back to the invite name for a blank given name', async () => {
+    const staged = await stageOwnerInvite();
+
+    const result = await usersRepository.createWithClaimedOwnerInvite(
+      claimInput(staged.email, { firstName: '  ', lastName: 'Lee-Park' }),
+      staged.inviteId,
+      CLAIM_NOW
+    );
+
+    if (result.outcome !== 'claimed') throw new Error(`expected claimed, got ${result.outcome}`);
+    expect(result.user).toMatchObject({ firstName: 'Dana', lastName: 'Lee-Park' });
+  });
+
+  it('matches the invite address case-insensitively', async () => {
+    const staged = await stageOwnerInvite();
+
+    const result = await usersRepository.createWithClaimedOwnerInvite(
+      claimInput(staged.email.toUpperCase()),
+      staged.inviteId,
+      CLAIM_NOW
+    );
+
+    expect(result.outcome).toBe('claimed');
+  });
+
+  it('is unclaimable for a staged (never sent) invite, with nothing written', async () => {
+    const staged = await stageOwnerInvite({ sent: false });
+
+    const result = await usersRepository.createWithClaimedOwnerInvite(
+      claimInput(staged.email),
+      staged.inviteId,
+      CLAIM_NOW
+    );
+
+    expect(result).toEqual({ outcome: 'unclaimable' });
+    await expect(usersWithEmail(staged.email)).resolves.toHaveLength(0);
+    const [invite] = await db
+      .select({ acceptedAt: partyInvites.acceptedAt })
+      .from(partyInvites)
+      .where(eq(partyInvites.id, staged.inviteId));
+    expect(invite?.acceptedAt).toBeNull();
+  });
+
+  it('is unclaimable for an expired invite, with nothing written', async () => {
+    const staged = await stageOwnerInvite();
+
+    const result = await usersRepository.createWithClaimedOwnerInvite(
+      claimInput(staged.email),
+      staged.inviteId,
+      new Date(CLAIM_NOW.getTime() + 31 * DAY_MS)
+    );
+
+    expect(result).toEqual({ outcome: 'unclaimable' });
+    await expect(usersWithEmail(staged.email)).resolves.toHaveLength(0);
+  });
+
+  it('is unclaimable for an unverified address, a different address, a cancelled or malformed invite', async () => {
+    const staged = await stageOwnerInvite();
+    const cancelled = await stageOwnerInvite();
+    await partyInvitesRepository.cancel(
+      { inviteId: cancelled.inviteId, actorUserId: cancelled.staffId },
+      CLAIM_NOW
+    );
+    const other = `someone-${randomUUID().slice(0, 8)}@gmail.example`;
+
+    const cases: [NewUser, string][] = [
+      [claimInput(staged.email, { emailVerified: false }), staged.inviteId],
+      [claimInput(other), staged.inviteId],
+      [claimInput(cancelled.email), cancelled.inviteId],
+      [claimInput(staged.email), randomUUID()],
+      [claimInput(staged.email), 'nope'],
+    ];
+    for (const [data, inviteId] of cases) {
+      await expect(
+        usersRepository.createWithClaimedOwnerInvite(data, inviteId, CLAIM_NOW)
+      ).resolves.toEqual({ outcome: 'unclaimable' });
+    }
+    await expect(usersWithEmail(staged.email)).resolves.toHaveLength(0);
+    await expect(usersWithEmail(other)).resolves.toHaveLength(0);
+  });
+
+  it('is unclaimable for a sent invite that does not grant owner', async () => {
+    const company = await companyFactory();
+    const staff = await userFactory();
+    const email = `member-${randomUUID().slice(0, 8)}@northwind.example`;
+    const sent = await partyInvitesRepository.createMany(
+      { partyType: 'company', partyId: company.id, emails: [email], invitedByUserId: staff.id },
+      CLAIM_NOW
+    );
+    if (sent.outcome !== 'created') throw new Error('expected created');
+    const [invite] = sent.invites;
+    if (invite === undefined) throw new Error('expected one invite');
+
+    await expect(
+      usersRepository.createWithClaimedOwnerInvite(claimInput(email), invite.id, CLAIM_NOW)
+    ).resolves.toEqual({ outcome: 'unclaimable' });
+    await expect(usersWithEmail(email)).resolves.toHaveLength(0);
+  });
+
+  it('leaves no users row and the invite unaccepted when the join audit rejects', async () => {
+    const staged = await stageOwnerInvite();
+    const real = auditEventsRepository.record.bind(auditEventsRepository);
+    vi.spyOn(auditEventsRepository, 'record').mockImplementation((event, tx) =>
+      event.action === 'party_membership.invite_joined'
+        ? Promise.reject(new Error('audit down'))
+        : real(event, tx)
+    );
+
+    await expect(
+      usersRepository.createWithClaimedOwnerInvite(
+        claimInput(staged.email),
+        staged.inviteId,
+        CLAIM_NOW
+      )
+    ).rejects.toThrow('audit down');
+
+    await expect(usersWithEmail(staged.email)).resolves.toHaveLength(0);
+    const [invite] = await db
+      .select({ acceptedAt: partyInvites.acceptedAt })
+      .from(partyInvites)
+      .where(eq(partyInvites.id, staged.inviteId));
+    expect(invite?.acceptedAt).toBeNull();
   });
 });
 

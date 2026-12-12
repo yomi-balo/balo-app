@@ -42,6 +42,7 @@ vi.mock('@/lib/auth/session', () => ({
 }));
 
 const mockCreateWithWorkspace = vi.fn();
+const mockCreateClaimed = vi.fn();
 const mockFindByWorkosId = vi.fn();
 const mockFindByEmail = vi.fn();
 const mockRelinkWorkosId = vi.fn();
@@ -51,6 +52,7 @@ const mockFindWithCompany = vi.fn();
 vi.mock('@balo/db', () => ({
   usersRepository: {
     createWithWorkspace: (...args: unknown[]) => mockCreateWithWorkspace(...args),
+    createWithClaimedOwnerInvite: (...args: unknown[]) => mockCreateClaimed(...args),
     findByWorkosId: (...args: unknown[]) => mockFindByWorkosId(...args),
     findByEmail: (...args: unknown[]) => mockFindByEmail(...args),
     relinkWorkosId: (...args: unknown[]) => mockRelinkWorkosId(...args),
@@ -81,6 +83,14 @@ const mockRunGuestConversionAndEmit = vi.fn<(...a: unknown[]) => Promise<void>>(
 );
 vi.mock('@/lib/guest-conversion/run-guest-conversion', () => ({
   runGuestConversionAndEmit: (...a: unknown[]) => mockRunGuestConversionAndEmit(...a),
+}));
+
+const mockFindClaimable = vi.fn<(...a: unknown[]) => Promise<unknown>>(() => Promise.resolve(null));
+vi.mock('@/lib/party-invites/claimable-contact-invite', () => ({
+  findClaimableContactInvite: (...a: unknown[]) => mockFindClaimable(...a),
+}));
+vi.mock('@/lib/party-invites/accept-company-invite', () => ({
+  runInviteAcceptedEffects: vi.fn(() => Promise.resolve()),
 }));
 
 import { verifyEmailAction } from './verify-email';
@@ -168,6 +178,99 @@ function setupHappyPath() {
 }
 
 // ── Tests ───────────────────────────────────────────────────────
+
+describe('verifyEmailAction — claimed owner invite', () => {
+  const CLAIMABLE = {
+    invite: { id: 'invite-1', partyId: 'co-9' },
+    companyName: 'Northwind',
+    joinMode: 'off',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedAfter = [];
+    mockSessionObj = { save: mockSave };
+    mockFindByEmail.mockResolvedValue(null);
+    mockFindByWorkosId.mockResolvedValue(null);
+    mockAuthenticateWithEmailVerification.mockResolvedValue(mockAuthResponse());
+    mockSave.mockResolvedValue(undefined);
+    mockFindClaimable.mockResolvedValue(CLAIMABLE);
+    mockCreateClaimed.mockResolvedValue({
+      outcome: 'claimed',
+      user: { ...mockDbResult().user, onboardingCompleted: true },
+      companyId: 'co-9',
+      membership: { role: 'owner' },
+      auditEventId: 'audit-1',
+      invite: CLAIMABLE.invite,
+    });
+    mockFindWithCompany.mockResolvedValue({
+      ...mockFindWithCompanyResult(),
+      companyMemberships: [{ role: 'owner', company: { id: 'co-9', name: 'Northwind' } }],
+    });
+  });
+
+  it('claims the invite instead of creating a personal workspace', async () => {
+    const result = await verifyEmailAction(validInput());
+
+    expect(mockCreateClaimed).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'jane@example.com', emailVerified: true }),
+      'invite-1',
+      expect.any(Date)
+    );
+    expect(mockCreateWithWorkspace).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      success: true,
+      data: { needsOnboarding: false, redirectTo: '/dashboard' },
+    });
+  });
+
+  it('names the company the claimed account now owns', async () => {
+    const result = await verifyEmailAction(validInput());
+
+    expect(result).toMatchObject({ success: true, data: { companyName: 'Northwind' } });
+  });
+
+  it('sends a claimed account to the workspace even when a return path was carried', async () => {
+    const result = await verifyEmailAction({ ...validInput(), returnTo: '/expert/apply' });
+
+    expect(result).toMatchObject({ success: true, data: { redirectTo: '/dashboard' } });
+  });
+
+  it('seals an onboarded session in the claimed company', async () => {
+    await verifyEmailAction(validInput());
+
+    expect(mockSessionObj.user).toMatchObject({
+      onboardingCompleted: true,
+      companyId: 'co-9',
+      companyName: 'Northwind',
+      companyRole: 'owner',
+    });
+  });
+
+  it('skips the domain join but still sends the welcome and schedules guest conversion', async () => {
+    await verifyEmailAction(validInput());
+
+    expect(mockRunDomainJoinAndEmit).not.toHaveBeenCalled();
+    expect(capturedAfter).toHaveLength(1);
+  });
+
+  it('falls back to a personal workspace when the invite is no longer claimable', async () => {
+    mockCreateClaimed.mockResolvedValue({ outcome: 'unclaimable' });
+    mockCreateWithWorkspace.mockResolvedValue(mockDbResult());
+    mockFindWithCompany.mockResolvedValue(mockFindWithCompanyResult());
+
+    const result = await verifyEmailAction(validInput());
+
+    expect(mockCreateWithWorkspace).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      success: true,
+      data: { needsOnboarding: true, redirectTo: '/onboarding' },
+    });
+    expect(mockSessionObj.user).toMatchObject({ onboardingCompleted: false });
+    expect(result).toMatchObject({ success: true });
+    expect(result.success && result.data).not.toHaveProperty('companyName');
+  });
+});
 
 describe('verifyEmailAction', () => {
   beforeEach(() => {
@@ -266,6 +369,7 @@ describe('verifyEmailAction', () => {
         email: 'jane@example.com',
         firstName: null,
         lastName: null,
+        avatarUrl: null,
         emailVerified: true,
         activeMode: 'client',
         acceptedUserTermsVersion: '2025-07-23',
@@ -364,6 +468,21 @@ describe('verifyEmailAction', () => {
   });
 
   describe('success response', () => {
+    it('carries an allowed return path through onboarding', async () => {
+      setupHappyPath();
+      const result = await verifyEmailAction({ ...validInput(), returnTo: '/expert/apply' });
+      expect(result).toMatchObject({
+        success: true,
+        data: { redirectTo: '/onboarding?returnTo=%2Fexpert%2Fapply' },
+      });
+    });
+
+    it('drops a return path onboarding may not carry', async () => {
+      setupHappyPath();
+      const result = await verifyEmailAction({ ...validInput(), returnTo: 'https://evil.test/' });
+      expect(result).toMatchObject({ success: true, data: { redirectTo: '/onboarding' } });
+    });
+
     it('returns { success: true, data: { needsOnboarding: true, ... } }', async () => {
       setupHappyPath();
       const result = await verifyEmailAction(validInput());
@@ -371,6 +490,7 @@ describe('verifyEmailAction', () => {
         success: true,
         data: {
           needsOnboarding: true,
+          redirectTo: '/onboarding',
           userId: 'user-1',
           email: 'jane@example.com',
           activeMode: 'client',

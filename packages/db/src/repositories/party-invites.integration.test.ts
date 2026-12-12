@@ -21,10 +21,12 @@ import {
 } from '../test/factories';
 import { agenciesRepository } from './agencies';
 import {
+  acceptCompanyInviteInTx,
   cancelInviteInTx,
   cancelLiveInvitesForEmailInTx,
   insertUnsentCompanyInviteInTx,
   issueInviteInTx,
+  lockClaimableOwnerInviteInTx,
   partyInvitesRepository,
 } from './party-invites';
 import { partyJoinRequestsRepository } from './party-join-requests';
@@ -478,6 +480,19 @@ describe('partyInvitesRepository.findLiveMemberEmails', () => {
   it('returns [] for no addresses', async () => {
     const { companyId } = await seedCompany();
     expect(await partyInvitesRepository.findLiveMemberEmails('company', companyId, [])).toEqual([]);
+  });
+
+  it('reads through a caller-supplied executor', async () => {
+    const { companyId } = await seedCompany();
+    const email = address('fresh');
+    const user = await userFactory({ email });
+
+    const rows = await db.transaction(async (tx) => {
+      await tx.insert(companyMembers).values({ companyId, userId: user.id, role: 'member' });
+      return partyInvitesRepository.findLiveMemberEmails('company', companyId, [email], tx);
+    });
+
+    expect(rows.map((row) => row.email)).toEqual([email.toLowerCase()]);
   });
 });
 
@@ -1545,6 +1560,141 @@ describe('acceptForCompany honours grants_role (BAL-694)', () => {
     if (result.outcome !== 'joined') throw new Error(`expected joined, got ${result.outcome}`);
     const [membership] = await liveCompanyMembership(companyId, joiner.id);
     expect(membership?.role).toBe('member');
+  });
+});
+
+describe('acceptCompanyInviteInTx (BAL-695)', () => {
+  it("joins inside the caller's transaction, and rolls back with it", async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const email = address('fern');
+    const inviteId = await sendOne({ partyId: companyId, email, invitedByUserId: inviterId });
+    const joiner = await userFactory({ email });
+
+    await expect(
+      db.transaction(async (tx) => {
+        const result = await acceptCompanyInviteInTx(
+          tx,
+          { inviteId, userId: joiner.id, email },
+          new Date()
+        );
+        expect(result.outcome).toBe('joined');
+        throw new Error('caller rolls back');
+      })
+    ).rejects.toThrow('caller rolls back');
+
+    expect(await liveCompanyMembership(companyId, joiner.id)).toEqual([]);
+    const [invite] = await inviteRowsForParty(companyId);
+    expect(invite?.acceptedAt).toBeNull();
+  });
+
+  it('is not_found for a malformed id without reaching Postgres', async () => {
+    const joiner = await userFactory();
+
+    await expect(
+      acceptCompanyInviteInTx(
+        db,
+        { inviteId: 'nope', userId: joiner.id, email: joiner.email },
+        new Date()
+      )
+    ).resolves.toEqual({ outcome: 'not_found' });
+  });
+});
+
+describe('lockClaimableOwnerInviteInTx (BAL-695)', () => {
+  const now = new Date('2030-01-10T00:00:00.000Z');
+
+  /** A company holding no domain rows: the contact uses a personal address. */
+  async function issuedOwnerInvite(
+    email: string
+  ): Promise<{ companyId: string; inviteId: string }> {
+    const company = await companyFactory();
+    const staff = await userFactory({ platformRole: 'admin' });
+    const inviteId = await stageOwnerInvite(company.id, staff.id, email, now);
+    await issueInviteInTx(db, { inviteId, actorUserId: staff.id }, now);
+    return { companyId: company.id, inviteId };
+  }
+
+  it('returns a sent, unexpired owner invite for the address, on a company with no domain', async () => {
+    const email = address('dana', 'gmail.example');
+    const { companyId, inviteId } = await issuedOwnerInvite(email);
+
+    const locked = await lockClaimableOwnerInviteInTx(
+      db,
+      { inviteId, email: email.toUpperCase() },
+      now
+    );
+
+    expect(locked).toMatchObject({
+      id: inviteId,
+      partyId: companyId,
+      sendCount: 1,
+      acceptedAt: null,
+    });
+  });
+
+  it('is undefined for a staged invite, an expired one, another address, or a malformed id', async () => {
+    const email = address('dana', 'gmail.example');
+    const { inviteId } = await issuedOwnerInvite(email);
+    const company = await companyFactory();
+    const staff = await userFactory();
+    const stagedEmail = address('staged', 'gmail.example');
+    const stagedId = await stageOwnerInvite(company.id, staff.id, stagedEmail, now);
+
+    expect(
+      await lockClaimableOwnerInviteInTx(db, { inviteId: stagedId, email: stagedEmail }, now)
+    ).toBeUndefined();
+    expect(
+      await lockClaimableOwnerInviteInTx(db, { inviteId, email }, daysFrom(now, 31))
+    ).toBeUndefined();
+    expect(
+      await lockClaimableOwnerInviteInTx(
+        db,
+        { inviteId, email: address('other', 'gmail.example') },
+        now
+      )
+    ).toBeUndefined();
+    expect(
+      await lockClaimableOwnerInviteInTx(db, { inviteId: 'nope', email }, now)
+    ).toBeUndefined();
+    expect(
+      await lockClaimableOwnerInviteInTx(db, { inviteId: randomUUID(), email }, now)
+    ).toBeUndefined();
+  });
+
+  it('is undefined for a sent member invite, a cancelled owner invite and an accepted one', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const memberEmail = address('member');
+    const memberInviteId = await sendOne({
+      partyId: companyId,
+      email: memberEmail,
+      invitedByUserId: inviterId,
+      now,
+    });
+    const cancelledEmail = address('cancelled', 'gmail.example');
+    const cancelled = await issuedOwnerInvite(cancelledEmail);
+    await cancelInviteInTx(db, { inviteId: cancelled.inviteId, actorUserId: inviterId }, now);
+    const acceptedEmail = address('accepted', 'gmail.example');
+    const accepted = await issuedOwnerInvite(acceptedEmail);
+    const joiner = await userFactory({ email: acceptedEmail });
+    await partyInvitesRepository.acceptForCompany(
+      { inviteId: accepted.inviteId, userId: joiner.id, email: acceptedEmail },
+      now
+    );
+
+    for (const [inviteId, email] of [
+      [memberInviteId, memberEmail],
+      [cancelled.inviteId, cancelledEmail],
+      [accepted.inviteId, acceptedEmail],
+    ] as const) {
+      expect(await lockClaimableOwnerInviteInTx(db, { inviteId, email }, now)).toBeUndefined();
+    }
+  });
+});
+
+describe('partyInvitesRepository.joinRoleOf (BAL-695)', () => {
+  it('reads owner for an owner grant and member for every other invite', () => {
+    expect(partyInvitesRepository.joinRoleOf({ grantsRole: 'owner' })).toBe('owner');
+    expect(partyInvitesRepository.joinRoleOf({ grantsRole: null })).toBe('member');
   });
 });
 

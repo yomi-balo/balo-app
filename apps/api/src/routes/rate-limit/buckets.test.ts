@@ -27,8 +27,8 @@ describe('WEB_RATE_LIMIT_BUCKET_CONFIGS', () => {
     expect(new Set(prefixes).size).toBe(prefixes.length);
   });
 
-  it('every bucket uses a 60-second window', () => {
-    for (const bucket of RATE_LIMIT_BUCKETS) {
+  it('every bucket uses a 60-second window, except the anonymous contact buckets', () => {
+    for (const bucket of RATE_LIMIT_BUCKETS.filter((name) => !name.startsWith('contact-'))) {
       expect(WEB_RATE_LIMIT_BUCKET_CONFIGS[bucket].windowSeconds).toBe(60);
     }
   });
@@ -41,7 +41,24 @@ describe('WEB_RATE_LIMIT_BUCKET_CONFIGS', () => {
     ['meeting-realtime-token', 30],
     ['typing-signal', 120],
     ['proposal-pdf', 30],
+    ['contact-code-send-link', 5],
+    ['contact-code-send-ip', 20],
+    ['contact-code-verify-link', 5],
+    ['contact-code-verify-ip', 20],
+    ['contact-refresh-link', 3],
+    ['contact-refresh-ip', 10],
   ] as const)('%s allows %i requests per window', (bucket, maxRequests) => {
     expect(WEB_RATE_LIMIT_BUCKET_CONFIGS[bucket].maxRequests).toBe(maxRequests);
+  });
+
+  it.each([
+    ['contact-code-send-link', 900],
+    ['contact-code-send-ip', 900],
+    ['contact-code-verify-link', 900],
+    ['contact-code-verify-ip', 900],
+    ['contact-refresh-link', 3600],
+    ['contact-refresh-ip', 3600],
+  ] as const)('%s counts over a %i-second window', (bucket, windowSeconds) => {
+    expect(WEB_RATE_LIMIT_BUCKET_CONFIGS[bucket].windowSeconds).toBe(windowSeconds);
   });
 });

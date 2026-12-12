@@ -149,6 +149,7 @@ import { NudgeBar } from './nudge-bar';
 import { shareAvailabilityAction } from '@/app/(dashboard)/projects/[requestId]/_actions/share-availability';
 import { track, BILLING_EVENTS } from '@/lib/analytics';
 import { ConversationStage } from './conversation/conversation-stage';
+import type { AcceptedWelcomeView } from './accepted-welcome-card';
 import { EoiEntry } from './eoi-entry';
 import { PassOnRequestControl } from './pass-on-request-control';
 import { BaloPanel } from './balo-panel';
@@ -1440,5 +1441,52 @@ describe('RequestDetailShell — billing blocked-view analytics (BAL-323)', () =
       />
     );
     expect(track).not.toHaveBeenCalledWith(BILLING_EVENTS.DETAILS_BLOCKED_VIEW, expect.anything());
+  });
+});
+
+describe('RequestDetailShell — accepted welcome card', () => {
+  const WELCOME: AcceptedWelcomeView = {
+    expertName: 'Priya Nair',
+    expertFirstName: 'Priya',
+    projectTitle: 'CPQ implementation',
+    companyName: 'Northwind Industrial',
+    invoiceAmount: null,
+    signInMethod: null,
+  };
+
+  it('renders the welcome card above the conversation for a client who just accepted', () => {
+    render(
+      <RequestDetailShell
+        view={view({ status: 'accepted', kickoff: kickoff() })}
+        ctx={ctx()}
+        conversation={conversation()}
+        acceptedWelcome={WELCOME}
+      />
+    );
+    expect(
+      screen.getByRole('heading', { name: /You've accepted Priya's proposal/ })
+    ).toBeInTheDocument();
+  });
+
+  it('renders no welcome card by default', () => {
+    render(
+      <RequestDetailShell
+        view={view({ status: 'accepted', kickoff: kickoff() })}
+        ctx={ctx()}
+        conversation={conversation()}
+      />
+    );
+    expect(screen.queryByText(/You've accepted/)).not.toBeInTheDocument();
+  });
+
+  it('hands the deep-link action to the conversation stage', () => {
+    const node = RequestDetailShell({
+      view: view({ status: 'accepted', kickoff: kickoff() }),
+      ctx: ctx(),
+      conversation: conversation(),
+      initialAction: 'call',
+    });
+    const stage = findStage(node) as React.ReactElement<{ initialAction?: string }> | null;
+    expect(stage?.props.initialAction).toBe('call');
   });
 });

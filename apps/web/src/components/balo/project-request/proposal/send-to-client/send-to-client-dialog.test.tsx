@@ -428,6 +428,8 @@ describe('SendToClientDialog', () => {
     const described = document.getElementById(email.getAttribute('aria-describedby') ?? '');
     expect(described).toHaveTextContent(/already has a member invite to this company/);
 
+    // The refusal can render a commit before the send's transition ends and re-enables the input.
+    await waitFor(() => expect(email).toBeEnabled());
     await user.type(email, 'x');
     expect(email).not.toHaveAttribute('aria-invalid');
   });

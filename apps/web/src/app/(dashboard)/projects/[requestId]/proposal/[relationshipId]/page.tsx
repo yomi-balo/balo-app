@@ -56,7 +56,39 @@ import {
 
 interface ProposalComposerPageProps {
   params: Promise<{ requestId: string; relationshipId: string }>;
-  searchParams: Promise<{ sent?: string | string[]; accept?: string | string[] }>;
+  searchParams: Promise<{
+    sent?: string | string[];
+    accept?: string | string[];
+    changes?: string | string[];
+    share?: string | string[];
+    from?: string | string[];
+  }>;
+}
+
+/** What the review surface opens on arrival, read from the query string. */
+interface ProposalLanding {
+  openAccept: boolean;
+  openChanges: boolean;
+  openShare: boolean;
+  /** Where the accept modal sends the client once the proposal is accepted. */
+  acceptedHref: string | undefined;
+}
+
+/**
+ * Reads the landing hints. Each is a UI hint only: accepting or changing a proposal still
+ * goes through its own modal. `from=contact` marks a visit that began on the emailed link, so
+ * acceptance continues to the welcome card.
+ */
+function parseLanding(
+  query: Awaited<ProposalComposerPageProps['searchParams']>,
+  requestId: string
+): ProposalLanding {
+  return {
+    openAccept: query.accept === '1',
+    openChanges: query.changes === '1',
+    openShare: query.share === '1',
+    acceptedHref: query.from === 'contact' ? `/projects/${requestId}?welcome=accepted` : undefined,
+  };
 }
 
 type Relationship = ProjectRequestWithRelations['relationships'][number];
@@ -570,7 +602,7 @@ async function renderClientReview(
   requestId: string,
   relationshipId: string,
   clientFirstName: string,
-  openAccept: boolean
+  landing: ProposalLanding
 ): Promise<React.JSX.Element | null> {
   if (ctx.lens !== 'client' || !SUBMITTED_RELATIONSHIP_STATUSES.has(relationship.status)) {
     return null;
@@ -628,7 +660,10 @@ async function renderClientReview(
         clientFirstName={clientFirstName}
         sharedLinksByRelationship={sharedLinksByRelationship}
         shareLinksErrored={shareLinksErrored}
-        openAccept={openAccept}
+        openAccept={landing.openAccept}
+        openChanges={landing.openChanges}
+        openShare={landing.openShare}
+        acceptedHref={landing.acceptedHref}
       />
     </ReviewShell>
   );
@@ -713,9 +748,9 @@ export default async function ProposalComposerPage({
   const { requestId, relationshipId } = await params;
   const query = await searchParams;
   const sent = parseSentVersion(query.sent);
-  // `?accept=1` — the conversation nudge's "Accept {name}'s proposal" opens the review
-  // with its accept confirmation up. A UI hint only: accepting still goes through the modal.
-  const openAccept = query.accept === '1';
+  // `?accept=1` (the conversation nudge, or the emailed-link sign-in) opens the review with
+  // its accept confirmation up; `?changes=1` and `?share=1` open the matching dialog.
+  const landing = parseLanding(query, requestId);
 
   const user = await getCurrentUser();
   if (!user) {
@@ -773,7 +808,7 @@ export default async function ProposalComposerPage({
     requestId,
     relationshipId,
     clientFirstName,
-    openAccept
+    landing
   );
   if (client !== null) return client;
 

@@ -139,10 +139,14 @@ export {
 } from './billing';
 export { PARTY_DOMAIN_SERVER_EVENTS, type PartyDomainServerEventMap } from './party-domains';
 export { ADMIN_COMPANY_SERVER_EVENTS, type AdminCompanyServerEventMap } from './admin-company';
-// BAL-694 — server-only: the staff send action and the public shared-proposal page.
+// BAL-694 / BAL-695 — the contact's action click is client-side; the send, open, contact sign-in,
+// company claim and link refresh are server-only.
 export {
+  PROPOSAL_SHARING_EVENTS,
   PROPOSAL_SHARING_SERVER_EVENTS,
+  type ProposalSharingEventMap,
   type ProposalSharingServerEventMap,
+  type ProposalContactSignInMethod,
 } from './proposal-sharing';
 export { CLIENT_SETUP_SERVER_EVENTS, type ClientSetupServerEventMap } from './client-setup';
 export {

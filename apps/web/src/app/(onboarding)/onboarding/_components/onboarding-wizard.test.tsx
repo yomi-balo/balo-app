@@ -460,6 +460,65 @@ describe('OnboardingWizard', () => {
       expect(mockPush).not.toHaveBeenCalledWith('/expert/apply');
     });
 
+    describe('a contact proposal path in ?returnTo', () => {
+      const REQUEST_ID = '11111111-1111-4111-8111-111111111111';
+      const REL_ID = '22222222-2222-4222-8222-222222222222';
+      const CONTACT_PATH = `/projects/${REQUEST_ID}/proposal/${REL_ID}?accept=1&from=contact`;
+
+      it('the CLIENT path lands on it instead of /dashboard', async () => {
+        mockSearchParams = new URLSearchParams({ returnTo: CONTACT_PATH });
+        const user = userEvent.setup();
+        render(<OnboardingWizard firstName="Sarah" authMethod="oauth_google" />);
+
+        await advanceToIntent(user);
+        await user.click(screen.getByRole('button', { name: /find an expert/i }));
+        await user.click(screen.getByRole('button', { name: /^continue$/i }));
+
+        await waitFor(() => expect(mockPush).toHaveBeenCalledWith(CONTACT_PATH));
+        expect(mockPush).not.toHaveBeenCalledWith('/dashboard');
+      });
+
+      it('wins over a fresh home-project marker', async () => {
+        rememberPendingHomeProject();
+        mockSearchParams = new URLSearchParams({ returnTo: CONTACT_PATH });
+        const user = userEvent.setup();
+        render(<OnboardingWizard firstName="Sarah" authMethod="oauth_google" />);
+
+        await advanceToIntent(user);
+        await user.click(screen.getByRole('button', { name: /find an expert/i }));
+        await user.click(screen.getByRole('button', { name: /^continue$/i }));
+
+        await waitFor(() => expect(mockPush).toHaveBeenCalledWith(CONTACT_PATH));
+        expect(mockPush).not.toHaveBeenCalledWith('/');
+      });
+
+      it('is not the expert shortcut: the EXPERT path still asks the consulting question', async () => {
+        mockSearchParams = new URLSearchParams({ returnTo: CONTACT_PATH });
+        const user = userEvent.setup();
+        render(<OnboardingWizard firstName="Sarah" authMethod="oauth_google" />);
+
+        await advanceToIntent(user);
+        await user.click(screen.getByRole('button', { name: /become an expert/i }));
+
+        expect(
+          await screen.findByRole('heading', { name: /will you take on client work yourself/i })
+        ).toBeInTheDocument();
+        expect(mockPush).not.toHaveBeenCalledWith(CONTACT_PATH);
+      });
+
+      it('a near-miss path is dropped', async () => {
+        mockSearchParams = new URLSearchParams({ returnTo: `${CONTACT_PATH}&x=1` });
+        const user = userEvent.setup();
+        render(<OnboardingWizard firstName="Sarah" authMethod="oauth_google" />);
+
+        await advanceToIntent(user);
+        await user.click(screen.getByRole('button', { name: /find an expert/i }));
+        await user.click(screen.getByRole('button', { name: /^continue$/i }));
+
+        await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
+      });
+    });
+
     it('an unrelated returnTo value is NOT treated as a pending apply-intent (narrow exact match only)', async () => {
       mockSearchParams = new URLSearchParams('returnTo=%2Fexperts');
       const user = userEvent.setup();

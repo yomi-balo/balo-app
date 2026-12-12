@@ -244,4 +244,5 @@ export type ProjectRequestEntryPoint =
 
 export * from './proposal-review';
 export * from './proposal-contact-unopened';
+export * from './proposal-contact-link';
 export * from './expert-invitation';

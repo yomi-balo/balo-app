@@ -88,7 +88,10 @@ const SUCCESS: AcceptProposalResult = {
   transitioned: true,
 };
 
-function renderModal(doc: ProposalReviewDoc = fixedDoc()): {
+function renderModal(
+  doc: ProposalReviewDoc = fixedDoc(),
+  acceptedHref?: string
+): {
   onOpenChange: ReturnType<typeof vi.fn<(open: boolean) => void>>;
 } {
   const onOpenChange = vi.fn<(open: boolean) => void>();
@@ -99,6 +102,7 @@ function renderModal(doc: ProposalReviewDoc = fixedDoc()): {
       requestId={REQUEST_ID}
       doc={doc}
       clientCompanyName="Northwind"
+      acceptedHref={acceptedHref}
     />
   );
   return { onOpenChange };
@@ -369,6 +373,19 @@ describe('AcceptConfirmModal', () => {
     expect(mockToast.success).toHaveBeenCalledWith('Proposal accepted');
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(push).toHaveBeenCalledWith(`/projects/${REQUEST_ID}`);
+  });
+
+  it('routes to acceptedHref instead of the request page when one is given', async () => {
+    const user = userEvent.setup();
+    acceptProposalAction.mockResolvedValue(SUCCESS);
+    renderModal(fixedDoc(), `/projects/${REQUEST_ID}?welcome=accepted`);
+
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: /Confirm acceptance/ }));
+
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith(`/projects/${REQUEST_ID}?welcome=accepted`)
+    );
   });
 
   it('does NOT fire the transition event when transitioned is false', async () => {

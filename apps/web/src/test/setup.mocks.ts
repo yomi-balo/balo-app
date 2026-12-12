@@ -201,6 +201,11 @@ vi.mock('@/lib/analytics', async () => {
     // `reference_web_analytics_test_mock_export_list`). ⚠ `CALL_NOW_SERVER_EVENTS` must NEVER join
     // this list — it is server-only.
     CALL_NOW_EVENTS: events.CALL_NOW_EVENTS,
+    // BAL-695 — the contact's action click. ⚠ WITHOUT THIS LINE every test whose module graph
+    // reaches the contact proposal actions throws on an undefined constant (memory
+    // `reference_web_analytics_test_mock_export_list`). ⚠ `PROPOSAL_SHARING_SERVER_EVENTS` must
+    // NEVER join this list — it is server-only.
+    PROPOSAL_SHARING_EVENTS: events.PROPOSAL_SHARING_EVENTS,
     initAnalytics: vi.fn(),
     syncSessionReplayToRoute: vi.fn(),
   };

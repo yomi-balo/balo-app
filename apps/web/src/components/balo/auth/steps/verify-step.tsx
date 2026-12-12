@@ -3,18 +3,20 @@
 import { useState, useRef, useEffect } from 'react';
 import { ArrowLeft, Loader2, Mail } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import { ShimmerButton } from '@/components/magicui/shimmer-button';
 import { AuthHeader } from '../auth-header';
 import { VerificationCodeInput } from '../verification-code-input';
 import { reportAuthActionFailure } from '../report-auth-action-failure';
 import { verifyEmailAction } from '@/lib/auth/actions';
 import { track, AUTH_EVENTS, analytics } from '@/lib/analytics';
-import { buildOnboardingUrl } from '@/lib/auth/onboarding-return-to';
 
 interface VerifyStepProps {
   email: string;
   pendingAuthToken: string;
   formError: string | null;
+  /** The in-app path the visitor is signing in from; the server decides whether it survives onboarding. */
+  returnTo?: string;
   onSuccess: () => void;
   onError: (error: string) => void;
   onBack: () => void;
@@ -24,6 +26,7 @@ export function VerifyStep({
   email,
   pendingAuthToken,
   formError,
+  returnTo,
   onSuccess,
   onError,
   onBack,
@@ -49,6 +52,7 @@ export function VerifyStep({
       const result = await verifyEmailAction({
         pendingAuthToken,
         code: verificationCode,
+        returnTo: returnTo ?? globalThis.location.pathname,
       });
 
       if (result.success) {
@@ -59,10 +63,10 @@ export function VerifyStep({
           active_mode: result.data?.activeMode,
           platform_role: result.data?.platformRole,
         });
-        // HIGH 3 (BAL-502 FIX round) — see the matching comment in
-        // `signup-step.tsx`: threads a pending /expert/apply intent through
-        // onboarding's terminal redirect for the email-verification signup path.
-        router.push(buildOnboardingUrl(globalThis.location.pathname));
+        // The action picks the destination: the company workspace for an account created already
+        // onboarded, else the wizard carrying whichever return path onboarding may keep.
+        if (result.data?.companyName) toast.success(`You've joined ${result.data.companyName}`);
+        router.push(result.data?.redirectTo ?? '/onboarding');
         onSuccess();
       } else {
         track(AUTH_EVENTS.VERIFICATION_CODE_SUBMITTED, { success: false });

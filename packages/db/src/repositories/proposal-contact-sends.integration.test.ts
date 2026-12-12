@@ -3,7 +3,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { partyInviteExpiresAt } from '@balo/shared/parties';
 import { db } from '../client';
-import { auditEvents, companyMembers, partyInvites, proposalShareLinks } from '../schema';
+import {
+  auditEvents,
+  companyMembers,
+  partyInvites,
+  projectRequests,
+  proposalShareLinks,
+} from '../schema';
 import {
   companyFactory,
   projectRequestFactory,
@@ -531,5 +537,312 @@ describe('proposalContactSendsRepository.sendToContact — the contact joins', (
         and(eq(companyMembers.companyId, seeded.companyId), eq(companyMembers.userId, contact.id))
       );
     expect(membership?.role).toBe('owner');
+  });
+});
+
+// ── refreshContactLink (BAL-695) ──────────────────────────────────────────
+
+/** When the link and the invite have both lapsed: one day past their shared 30-day clock. */
+const LAPSED = new Date(NOW.getTime() + 31 * DAY_MS);
+const OPENED_AT = new Date(NOW.getTime() + DAY_MS);
+
+/**
+ * Send the proposal at `NOW`, then pin the contact link to the invite's 30-day clock and record
+ * two opens, so a refresh at {@link LAPSED} finds it expired with an access history to carry.
+ */
+async function sendAndLapse(seeded: Seeded): Promise<typeof proposalShareLinks.$inferSelect> {
+  const sent = await proposalContactSendsRepository.sendToContact(sendInput(seeded), NOW);
+  if (sent.outcome !== 'sent') throw new Error(`expected sent, got ${sent.outcome}`);
+  const [link] = await db
+    .update(proposalShareLinks)
+    .set({
+      expiresAt: new Date(NOW.getTime() + 30 * DAY_MS),
+      accessCount: 2,
+      lastAccessedAt: OPENED_AT,
+    })
+    .where(eq(proposalShareLinks.id, sent.link.id))
+    .returning();
+  if (link === undefined) throw new Error('lapse update returned no row');
+  return link;
+}
+
+function refreshInput(
+  presentedLinkId: string,
+  overrides: Partial<{ tokenHash: string; pdfAttached: boolean }> = {}
+): { presentedLinkId: string; tokenHash: string; pdfAttached: boolean } {
+  return { presentedLinkId, tokenHash: tokenHash(), pdfAttached: false, ...overrides };
+}
+
+describe('proposalContactSendsRepository.refreshContactLink — refreshed', () => {
+  it('re-issues the owner invite, revokes the lapsed link and mints a copy refreshed from it', async () => {
+    const seeded = await seed();
+    const lapsed = await sendAndLapse(seeded);
+    const input = refreshInput(lapsed.id, { pdfAttached: false });
+
+    const result = await proposalContactSendsRepository.refreshContactLink(input, LAPSED);
+
+    if (result.outcome !== 'refreshed')
+      throw new Error(`expected refreshed, got ${result.outcome}`);
+    expect(result.companyId).toBe(seeded.companyId);
+    expect(result.projectRequestId).toBe(seeded.rel.relationship.projectRequestId);
+    expect(result.link).toMatchObject({
+      relationshipId: seeded.relationshipId,
+      recipientEmail: seeded.email,
+      recipientFirstName: 'Dana',
+      tokenHash: input.tokenHash,
+      noteHtml: '<p>Hi <strong>Dana</strong></p>',
+      note: null,
+      pdfAttached: false,
+      isContactLink: true,
+      createdByUserId: seeded.staffId,
+      refreshedFromLinkId: lapsed.id,
+      accessCount: 2,
+      lastAccessedAt: OPENED_AT,
+      revokedAt: null,
+    });
+
+    expect(await linkRow(lapsed.id)).toMatchObject({
+      revokedAt: LAPSED,
+      revokedByUserId: seeded.staffId,
+    });
+    expect(
+      (await auditsFor(lapsed.id)).find((a) => a.action === 'proposal_share_link.revoked')
+    ).toMatchObject({
+      actorUserId: seeded.staffId,
+      metadata: {
+        relationshipId: seeded.relationshipId,
+        reason: 'contact_refreshed',
+        trigger: 'contact_refresh',
+      },
+    });
+    expect(await auditsFor(result.link.id)).toEqual([
+      expect.objectContaining({
+        action: 'proposal_share_link.created',
+        actorUserId: seeded.staffId,
+        metadata: {
+          relationshipId: seeded.relationshipId,
+          recipientEmail: seeded.email,
+          contactLink: true,
+          refreshedFrom: lapsed.id,
+          trigger: 'contact_refresh',
+        },
+      }),
+    ]);
+
+    expect(await inviteRow(seeded.inviteId)).toMatchObject({
+      sendCount: 2,
+      lastSentAt: LAPSED,
+      expiresAt: partyInviteExpiresAt(LAPSED),
+      deletedAt: null,
+      acceptedAt: null,
+    });
+    const resent = (await auditsFor(seeded.inviteId)).filter(
+      (a) => a.action === 'party_invite.resent'
+    );
+    expect(resent).toHaveLength(1);
+    expect(resent[0]).toMatchObject({
+      actorUserId: seeded.staffId,
+      metadata: { via: 'proposal_to_contact', trigger: 'contact_refresh' },
+    });
+
+    expect(
+      (await proposalShareLinksRepository.findLiveContactLink(seeded.relationshipId))?.id
+    ).toBe(result.link.id);
+  });
+
+  it('"Send it again" from the same lapsed page replaces the first refresh, still rooted at the lapsed link', async () => {
+    const seeded = await seed();
+    const lapsed = await sendAndLapse(seeded);
+    const first = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      LAPSED
+    );
+    if (first.outcome !== 'refreshed') throw new Error('expected refreshed');
+    await db
+      .update(proposalShareLinks)
+      .set({ accessCount: 3 })
+      .where(eq(proposalShareLinks.id, first.link.id));
+    const again = new Date(LAPSED.getTime() + 60_000);
+
+    const second = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id, { pdfAttached: true }),
+      again
+    );
+
+    if (second.outcome !== 'refreshed')
+      throw new Error(`expected refreshed, got ${second.outcome}`);
+    expect(second.link).toMatchObject({
+      refreshedFromLinkId: lapsed.id,
+      accessCount: 3,
+      pdfAttached: true,
+    });
+    expect((await linkRow(first.link.id))?.revokedAt).toEqual(again);
+    expect((await inviteRow(seeded.inviteId))?.sendCount).toBe(3);
+    expect(await liveLinks(seeded.relationshipId)).toEqual([
+      expect.objectContaining({ id: second.link.id }),
+    ]);
+  });
+
+  it('repeated resends inside the window all work and never move its start', async () => {
+    const seeded = await seed();
+    const lapsed = await sendAndLapse(seeded);
+    const first = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      LAPSED
+    );
+    if (first.outcome !== 'refreshed') throw new Error('expected refreshed');
+    const lastMoment = new Date(LAPSED.getTime() + DAY_MS);
+
+    const second = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      new Date(LAPSED.getTime() + DAY_MS / 2)
+    );
+    const third = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      lastMoment
+    );
+    const late = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      new Date(lastMoment.getTime() + 1)
+    );
+
+    expect(second.outcome).toBe('refreshed');
+    expect(third.outcome).toBe('refreshed');
+    expect(late.outcome).toBe('not_refreshable');
+    expect((await linkRow(lapsed.id))?.revokedAt).toEqual(LAPSED);
+  });
+
+  it('skips the invite when the bound address is already a live member of the company', async () => {
+    const seeded = await seed();
+    const lapsed = await sendAndLapse(seeded);
+    const contact = await userFactory({ email: seeded.email });
+    const joined = await partyInvitesRepository.acceptForCompany(
+      { inviteId: seeded.inviteId, userId: contact.id, email: seeded.email },
+      OPENED_AT
+    );
+    if (joined.outcome !== 'joined') throw new Error(`expected joined, got ${joined.outcome}`);
+
+    const result = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      LAPSED
+    );
+
+    expect(result.outcome).toBe('refreshed');
+    expect(await inviteRow(seeded.inviteId)).toMatchObject({ sendCount: 1, lastSentAt: NOW });
+  });
+});
+
+describe('proposalContactSendsRepository.refreshContactLink — refusals', () => {
+  it('is not_refreshable when the invite was cancelled and the address is not a member — nothing written', async () => {
+    const seeded = await seed();
+    const lapsed = await sendAndLapse(seeded);
+    await partyInvitesRepository.cancel({ inviteId: seeded.inviteId, actorUserId: seeded.staffId });
+
+    const result = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      LAPSED
+    );
+
+    expect(result).toEqual({ outcome: 'not_refreshable' });
+    expect(await linkRow(lapsed.id)).toMatchObject({ revokedAt: null, accessCount: 2 });
+    expect(await liveLinks(seeded.relationshipId)).toEqual([
+      expect.objectContaining({ id: lapsed.id }),
+    ]);
+    expect((await inviteRow(seeded.inviteId))?.sendCount).toBe(1);
+  });
+
+  it('is not_refreshable for the original link a day after its refresh, and writes nothing', async () => {
+    const seeded = await seed();
+    const lapsed = await sendAndLapse(seeded);
+    const refreshed = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      LAPSED
+    );
+    if (refreshed.outcome !== 'refreshed') throw new Error('expected refreshed');
+    const afterWindow = new Date(LAPSED.getTime() + DAY_MS + 60_000);
+
+    const result = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      afterWindow
+    );
+
+    expect(result.outcome).toBe('not_refreshable');
+    expect(await liveLinks(seeded.relationshipId)).toEqual([
+      expect.objectContaining({ id: refreshed.link.id }),
+    ]);
+    expect((await inviteRow(seeded.inviteId))?.sendCount).toBe(2);
+    expect(
+      await proposalShareLinksRepository.findRefreshableContactLink(lapsed.tokenHash, afterWindow)
+    ).toBeUndefined();
+  });
+
+  it('is not_refreshable for a link that has not lapsed — nothing written', async () => {
+    const seeded = await seed();
+    const lapsed = await sendAndLapse(seeded);
+    const beforeExpiry = new Date(NOW.getTime() + 2 * DAY_MS);
+
+    const result = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      beforeExpiry
+    );
+
+    expect(result).toEqual({ outcome: 'not_refreshable' });
+    expect((await linkRow(lapsed.id))?.revokedAt).toBeNull();
+    expect((await inviteRow(seeded.inviteId))?.sendCount).toBe(1);
+  });
+
+  it('is not_refreshable for a link a staff resend revoked', async () => {
+    const seeded = await seed();
+    const lapsed = await sendAndLapse(seeded);
+    const resent = await proposalContactSendsRepository.sendToContact(sendInput(seeded), LAPSED);
+    if (resent.outcome !== 'sent') throw new Error('expected sent');
+
+    const result = await proposalContactSendsRepository.refreshContactLink(
+      refreshInput(lapsed.id),
+      new Date(LAPSED.getTime() + 60_000)
+    );
+
+    expect(result).toEqual({ outcome: 'not_refreshable' });
+    expect(await liveLinks(seeded.relationshipId)).toEqual([
+      expect.objectContaining({ id: resent.link.id }),
+    ]);
+  });
+
+  it('is not_refreshable for a colleague link, a soft-deleted link, an unknown or a malformed id', async () => {
+    const seeded = await seed();
+    const colleague = await proposalShareLinkFactory({
+      relationship: seeded.rel,
+      createdByUserId: seeded.staffId,
+      values: { expiresAt: NOW },
+    });
+    const deleted = await sendAndLapse(seeded);
+    await db
+      .update(proposalShareLinks)
+      .set({ deletedAt: NOW })
+      .where(eq(proposalShareLinks.id, deleted.id));
+
+    for (const presentedLinkId of [colleague.link.id, deleted.id, randomUUID(), 'nope']) {
+      expect(
+        await proposalContactSendsRepository.refreshContactLink(
+          refreshInput(presentedLinkId),
+          LAPSED
+        )
+      ).toEqual({ outcome: 'not_refreshable' });
+    }
+    expect((await inviteRow(seeded.inviteId))?.sendCount).toBe(1);
+  });
+
+  it('is not_refreshable when the request has been deleted', async () => {
+    const seeded = await seed();
+    const lapsed = await sendAndLapse(seeded);
+    await db
+      .update(projectRequests)
+      .set({ deletedAt: NOW })
+      .where(eq(projectRequests.id, seeded.rel.relationship.projectRequestId));
+
+    expect(
+      await proposalContactSendsRepository.refreshContactLink(refreshInput(lapsed.id), LAPSED)
+    ).toEqual({ outcome: 'not_refreshable' });
+    expect((await linkRow(lapsed.id))?.revokedAt).toBeNull();
   });
 });

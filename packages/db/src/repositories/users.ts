@@ -26,8 +26,10 @@ import {
   type NewUser,
   type Company,
   type CompanyMember,
+  type PartyInvite,
 } from '../schema';
 import { auditEventsRepository } from './audit-events';
+import { joinByInviteInTx, lockClaimableOwnerInviteInTx } from './party-invites';
 import type { DbExecutor } from './_shared/db-executor';
 
 /**
@@ -84,6 +86,61 @@ interface StaffAccessRow {
   readonly status: string;
   readonly deletedAt: Date | null;
 }
+
+/**
+ * The User T&Cs version a new account's insert stores: an empty version is stored as NULL, like
+ * an absent one.
+ */
+function acceptedTermsVersionOf(data: NewUser): string | null {
+  return data.acceptedUserTermsVersion === '' ? null : (data.acceptedUserTermsVersion ?? null);
+}
+
+/**
+ * Audit `user.terms_accepted` for a new account inside its creating transaction (actor and entity
+ * are the new user; metadata names the document and version). No row without a version.
+ */
+async function recordTermsAccepted(
+  tx: DbExecutor,
+  userId: string,
+  version: string | null
+): Promise<void> {
+  if (version === null) return;
+  await auditEventsRepository.record(
+    {
+      actorUserId: userId,
+      action: 'user.terms_accepted',
+      entityType: 'user',
+      entityId: userId,
+      metadata: { document: 'user-terms', version },
+    },
+    tx
+  );
+}
+
+/** The first non-blank of the two names, or null. */
+function firstPresentName(
+  primary: string | null | undefined,
+  fallback: string | null
+): string | null {
+  if (primary !== undefined && primary !== null && primary.trim() !== '') return primary;
+  return fallback;
+}
+
+/** The outcome of creating a new account that claims a company's owner invite. */
+export type CreateWithClaimedOwnerInviteResult =
+  | {
+      outcome: 'claimed';
+      user: User;
+      /** The company the account now owns — its active company. */
+      companyId: string;
+      membership: CompanyMember;
+      /** The `party_membership.invite_joined` audit row — the notification's correlation id. */
+      auditEventId: string;
+      /** The invite as stamped accepted. */
+      invite: PartyInvite;
+    }
+  /** The invite is not a live, sent, unexpired owner invite for this verified address; nothing was written. */
+  | { outcome: 'unclaimable' };
 
 /**
  * Row → the shape every Staff access consumer sees: `role` and a NORMALISED `customList`, never
@@ -699,10 +756,10 @@ export const usersRepository = {
    * audit row is written.
    *
    * Used by (apps/web):
-   * - `app/api/auth/callback/route.ts` (OAuth callback), with the User T&Cs version
+   * - `lib/auth/create-account.ts` (the OAuth callback and email verification), with the User
+   *   T&Cs version, when the account has no claimable owner invite
    * - `lib/auth/actions/sign-in.ts`, with the User T&Cs version
    * - `lib/auth/actions/sign-up.ts`, with the User T&Cs version
-   * - `lib/auth/actions/verify-email.ts`, with the User T&Cs version
    * - `app/api/auth/test-login/route.ts`, with no version
    */
   createWithWorkspace: async (
@@ -713,9 +770,8 @@ export const usersRepository = {
     membership: CompanyMember;
   }> => {
     return db.transaction(async (tx) => {
-      // 1. Create user. An empty version is stored as NULL, like an absent one.
-      const version =
-        data.acceptedUserTermsVersion === '' ? null : (data.acceptedUserTermsVersion ?? null);
+      // 1. Create user.
+      const version = acceptedTermsVersionOf(data);
       const [user] = await tx
         .insert(users)
         .values({ ...data, acceptedUserTermsVersion: version })
@@ -729,18 +785,7 @@ export const usersRepository = {
       });
 
       // 4. Record the accepted User T&Cs version
-      if (version !== null) {
-        await auditEventsRepository.record(
-          {
-            actorUserId: user.id,
-            action: 'user.terms_accepted',
-            entityType: 'user',
-            entityId: user.id,
-            metadata: { document: 'user-terms', version },
-          },
-          tx
-        );
-      }
+      await recordTermsAccepted(tx, user.id, version);
 
       // BAL-369 / ADR-1038: signup no longer claims a corporate domain. The domain
       // claim + org promotion now happen at the onboarding Intent step
@@ -748,6 +793,73 @@ export const usersRepository = {
       // invariant test (invariants/createwithworkspace-no-domain-claim.test.ts)
       // guards this seam against regression.
       return { user, company, membership };
+    });
+  },
+
+  /**
+   * Create a new account that claims the company's owner invite (BAL-695), in ONE transaction,
+   * with NO personal workspace:
+   *
+   * 1. Lock the invite ({@link lockClaimableOwnerInviteInTx}: a live company invite granting
+   *    owner, sent, unaccepted, unexpired, for `data.email`). The address must be verified
+   *    (`data.emailVerified`). Otherwise `unclaimable`, with nothing written.
+   * 2. Insert the user with onboarding complete, `active_mode = 'client'` and the company as the
+   *    active company. A blank first or last name falls back to the invite's. The User T&Cs
+   *    version and its `user.terms_accepted` audit are written as in `createWithWorkspace`.
+   * 3. Join the company through the invite ({@link joinByInviteInTx}): the owner membership, the
+   *    accepted stamp and the `party_membership.invite_joined` audit.
+   *
+   * Like `createWithWorkspace`, it claims no domain. Notifications and analytics are the
+   * caller's, after commit.
+   *
+   * Used by (apps/web): `lib/auth/create-account.ts`.
+   */
+  createWithClaimedOwnerInvite: async (
+    data: NewUser,
+    inviteId: string,
+    now: Date = new Date()
+  ): Promise<CreateWithClaimedOwnerInviteResult> => {
+    if (data.emailVerified !== true) return { outcome: 'unclaimable' };
+    return db.transaction(async (tx): Promise<CreateWithClaimedOwnerInviteResult> => {
+      const invite = await lockClaimableOwnerInviteInTx(tx, { inviteId, email: data.email }, now);
+      if (invite === undefined) return { outcome: 'unclaimable' };
+
+      const version = acceptedTermsVersionOf(data);
+      const [user] = await tx
+        .insert(users)
+        .values({
+          ...data,
+          firstName: firstPresentName(data.firstName, invite.firstName),
+          lastName: firstPresentName(data.lastName, invite.lastName),
+          onboardingCompleted: true,
+          activeMode: 'client',
+          activeCompanyId: invite.partyId,
+          acceptedUserTermsVersion: version,
+        })
+        .returning();
+      if (user === undefined) throw new Error('users insert returned no row');
+
+      await recordTermsAccepted(tx, user.id, version);
+
+      const joined = await joinByInviteInTx(tx, invite, user.id, now);
+      // The account was inserted above, in this transaction, so no membership can exist yet.
+      if (joined.outcome !== 'joined') {
+        throw new Error(`Claimed owner invite did not join: ${joined.outcome}`);
+      }
+      const [membership] = await tx
+        .select()
+        .from(companyMembers)
+        .where(eq(companyMembers.id, joined.membershipId));
+      if (membership === undefined) throw new Error('company_members row missing after join');
+
+      return {
+        outcome: 'claimed',
+        user,
+        companyId: invite.partyId,
+        membership,
+        auditEventId: joined.auditEventId,
+        invite: joined.invite,
+      };
     });
   },
 

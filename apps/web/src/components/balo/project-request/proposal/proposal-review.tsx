@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Check, RotateCcw, Star } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatWholeCurrency } from '@/lib/utils/currency';
 import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
@@ -42,6 +43,34 @@ interface ProposalReviewProps {
    * Honoured only when the proposal for `activeRelationshipId` is still `submitted`.
    */
   openAccept?: boolean;
+  /** Open the request-changes dialog on arrival (`?changes=1`); only for a `submitted` proposal. */
+  openChanges?: boolean;
+  /** Open the share-with-a-colleague dialog on arrival (`?share=1`). */
+  openShare?: boolean;
+  /** Where the accept confirmation sends the client afterwards; defaults to the request page. */
+  acceptedHref?: string;
+}
+
+/** The landing params this surface consumes, dropped from the URL once honoured. */
+const LANDING_PARAMS = ['accept', 'changes', 'share', 'from'] as const;
+
+/**
+ * What to tell a visitor whose `?accept=1` / `?changes=1` landing found the proposal no longer
+ * open to that action; null when the landing can be honoured (or none was asked for).
+ */
+function staleLandingMessage(args: {
+  status: string | undefined;
+  openAccept: boolean;
+  openChanges: boolean;
+}): string | null {
+  if (args.status === undefined || args.status === 'submitted') return null;
+  if (args.openAccept) {
+    return args.status === 'accepted'
+      ? 'This proposal has already been accepted'
+      : 'This proposal is no longer open to accept';
+  }
+  if (args.openChanges) return 'This proposal is no longer open for changes';
+  return null;
 }
 
 /**
@@ -80,6 +109,9 @@ export function ProposalReview({
   sharedLinksByRelationship,
   shareLinksErrored = false,
   openAccept = false,
+  openChanges = false,
+  openShare = false,
+  acceptedHref,
 }: Readonly<ProposalReviewProps>): React.JSX.Element {
   const matched = useMemo(
     () => proposals.find((proposal) => proposal.relationshipId === activeRelationshipId),
@@ -91,14 +123,23 @@ export function ProposalReview({
   // confirmation is binding, so it only pre-opens for the expert the client clicked.
   const [modalOpen, setModalOpen] = useState(openAccept && matched?.status === 'submitted');
 
-  // Drop `?accept=1` once honoured, so a refresh or back-navigation doesn't reopen it.
+  const [changesOpen, setChangesOpen] = useState(openChanges && matched?.status === 'submitted');
+
+  // Drop the landing params once honoured, so a refresh or back-navigation doesn't reopen a
+  // dialog. `acceptedHref` was already derived from `from` on the server.
+  const landed = openAccept || openChanges || openShare;
+  const staleLanding = staleLandingMessage({
+    status: matched?.status,
+    openAccept,
+    openChanges,
+  });
   useEffect(() => {
-    if (!openAccept) return;
+    if (!landed) return;
+    if (staleLanding !== null) toast.info(staleLanding);
     const url = new URL(globalThis.location.href);
-    url.searchParams.delete('accept');
+    for (const param of LANDING_PARAMS) url.searchParams.delete(param);
     globalThis.history.replaceState(globalThis.history.state, '', url);
-  }, [openAccept]);
-  const [changesOpen, setChangesOpen] = useState(false);
+  }, [landed, staleLanding]);
 
   const active = proposals.find((proposal) => proposal.id === activeId) ?? proposals[0];
 
@@ -222,6 +263,7 @@ export function ProposalReview({
               requestId={requestId}
               relationshipId={active.relationshipId}
               version={active.version}
+              defaultModalOpen={openShare}
             />
           </div>
 
@@ -309,6 +351,7 @@ export function ProposalReview({
         requestId={requestId}
         doc={active}
         clientCompanyName={clientCompanyName}
+        acceptedHref={acceptedHref}
       />
 
       <ChangesModal

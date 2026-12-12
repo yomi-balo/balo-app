@@ -8,7 +8,11 @@ import { requireUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import { readConversationAccess } from '@/lib/project-request/resolve-conversation-access';
 import { attachRequestFileCards } from '@/lib/request-files/thread-file-cards';
-import { mapFileRowToView, participantNames } from '@/lib/project-request/conversation-view';
+import {
+  mapFileRowToView,
+  participantNames,
+  resolveConversationClient,
+} from '@/lib/project-request/conversation-view';
 import type {
   ConversationFileView,
   ConversationMessageView,
@@ -110,7 +114,11 @@ export async function fetchThreadAction(
       hasEarlier: page.hasEarlier,
     };
     if (files !== null) {
-      const names = participantNames(access.request, access.relationship);
+      const names = participantNames(
+        access.request,
+        access.relationship,
+        await resolveConversationClient(access.request)
+      );
       // Files panel reads newest-first; the repo returns oldest-first.
       result.files = files.map((file) => mapFileRowToView(file, names)).reverse();
     }

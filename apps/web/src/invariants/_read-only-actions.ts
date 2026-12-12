@@ -258,6 +258,30 @@ export const PUBLIC_ACTION_ALLOWLIST: readonly string[] = [
   // ⚠ It performs NO WRITE: `probe: true` short-circuits the api service before the admission
   // switch — no Daily token minted, no analytics fired, no row touched.
   'app/join/_actions/resolve-guest-exit-reason.ts',
+  // BAL-695 — an anonymous contact holding a LAPSED contact link asks for a fresh one. They may
+  // have no account yet (that is the point of the flow), so there is no actor to resolve.
+  // ⚠ IT CAUSES AN EMAIL TO BE SENT, but only ever to the address ALREADY ON THE LINK'S ROW: the
+  // recipient comes from the row and is never an input, so the caller cannot aim it anywhere, and
+  // the ≥256-bit token is the credential. Only a lapsed contact link is refreshable — a colleague
+  // link, or one revoked by a staff resend, refuses identically.
+  // Authorization: the token hash resolves to a contact link that lapsed rather than was revoked,
+  // behind a per-token window (three an hour) AND a per-IP window. Every refusal — unknown token,
+  // colleague link, revoked link, rate limit, send failure — carries the same copy, so no verdict
+  // can reveal whether a token exists beyond the masked address returned on success.
+  'app/shared/proposals/[token]/_actions/refresh-contact-link.ts',
+  // BAL-695 — an anonymous contact holding a LIVE contact link signs in from it (Google or
+  // Microsoft, or an emailed code). They may have no account yet, so there is no actor to resolve:
+  // the sign-in is what creates one.
+  // ⚠ THE ONLY EMAIL IT CAUSES is WorkOS's own sign-in code, and only to the address ALREADY ON
+  // THE LINK'S ROW: no action takes an address, so the caller cannot aim it anywhere. The ≥256-bit
+  // token is the credential, and a miss reads the same whatever the cause.
+  // Authorization: the token hash must resolve to a live CONTACT link. The code send and the code
+  // verify each sit behind a per-link AND a per-address window on the SHARED counter (five and
+  // twenty in fifteen minutes), so the six-digit code cannot be guessed at speed. Nothing is
+  // accepted or written on the proposal here; the session it seals is for the bound address only,
+  // and the signed-in half (`continue-signed-in-contact.ts`) is a separate module behind
+  // `requireOnboardedUser`.
+  'app/shared/proposals/[token]/_actions/contact-sign-in.ts',
 ];
 
 /**
@@ -438,6 +462,12 @@ export const ROUTE_HANDLER_EXEMPT_ALLOWLIST: readonly {
     reason:
       'A deliberately throwing fixture that exercises Sentry error reporting. It reads no session and resolves no actor.',
     proof: 'SentryExampleAPIError',
+  },
+  {
+    rel: 'app/shared/proposals/[token]/pdf/route.ts',
+    reason:
+      'Serves the proposal PDF to an anonymous contact holding a live contact link, who may have no account yet, so there is no actor to read liveness from. The credential is the ≥256-bit token: a per-address throttle comes first, then the token must resolve to a live contact link, and every miss answers the same empty 404. It reads only the proposal that link names and stamps no access.',
+    proof: 'resolveLiveContactLink(',
   },
 ];
 

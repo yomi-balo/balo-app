@@ -254,16 +254,22 @@ function fileView(id: string, overrides: Record<string, unknown> = {}): Record<s
   };
 }
 
-function renderStage(v: ConversationView, lens: 'client' | 'expert' = 'client'): void {
+function renderStage(
+  v: ConversationView,
+  lens: 'client' | 'expert' = 'client',
+  initialAction?: 'message' | 'call',
+  requestStatus: ProjectRequestStatus = 'eoi_submitted'
+): void {
   render(
     <ConversationStage
       requestId={REQUEST_ID}
       lens={lens}
-      requestStatus="eoi_submitted"
+      requestStatus={requestStatus}
       view={v}
       requestTitle="CPQ implementation"
       clientCompanyName="Northwind Industrial"
       viewerEmailDomain="northwind.example"
+      initialAction={initialAction}
     />
   );
 }
@@ -613,6 +619,49 @@ describe('ConversationStage — realtime ingestion', () => {
       )
     );
     expect(screen.queryByText('Unread activity')).not.toBeInTheDocument();
+  });
+});
+
+describe('ConversationStage — deep-link initial action', () => {
+  beforeEach(() => {
+    globalThis.history.replaceState(null, '', '/projects/req-1?thread=rel-1&open=message&x=2');
+  });
+
+  it('message: focuses the composer and drops ?thread and ?open from the URL', async () => {
+    renderStage(view(), 'client', 'message');
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
+    expect(globalThis.location.search).toBe('?x=2');
+  });
+
+  it('call (client): opens the booking dialog with no server call', async () => {
+    renderStage(view(), 'client', 'call');
+    expect(
+      await screen.findByText('Pick a time — this is a free intro call, no commitment.')
+    ).toBeInTheDocument();
+    expect(mockTrack).toHaveBeenCalledWith(
+      CONVERSATION_EVENTS.CONVERSATION_CALL_CTA_CLICKED,
+      expect.objectContaining({ surface: 'header', lens: 'client' })
+    );
+    expect(mockBookIntroCall).not.toHaveBeenCalled();
+    expect(globalThis.location.search).toBe('?x=2');
+  });
+
+  it('call never shares the expert’s availability from a deep link', () => {
+    renderStage(view(), 'expert', 'call');
+    expect(mockShareAvailability).not.toHaveBeenCalled();
+    expect(screen.queryByText(/free intro call/)).not.toBeInTheDocument();
+  });
+
+  it('tells the visitor a closed request is closed, runs nothing and drops the params', () => {
+    renderStage(view(), 'client', 'message', 'closed');
+    expect(screen.getByRole('textbox')).not.toHaveFocus();
+    expect(vi.mocked(toast).info).toHaveBeenCalledWith('This request is closed');
+    expect(globalThis.location.search).toBe('?x=2');
+  });
+
+  it('does nothing when there is no thread to act on', () => {
+    renderStage(view({ threads: [], defaultThreadId: null }), 'client', 'call');
+    expect(mockTrack).not.toHaveBeenCalled();
   });
 });
 

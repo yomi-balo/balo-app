@@ -20,7 +20,10 @@ import type { ProjectsInboxEventMap } from './events/projects-inbox';
 import type { BillingEventMap, BillingServerEventMap } from './events/billing';
 import type { PartyDomainServerEventMap } from './events/party-domains';
 import type { AdminCompanyServerEventMap } from './events/admin-company';
-import type { ProposalSharingServerEventMap } from './events/proposal-sharing';
+import type {
+  ProposalSharingEventMap,
+  ProposalSharingServerEventMap,
+} from './events/proposal-sharing';
 import type { ClientSetupServerEventMap } from './events/client-setup';
 import type { SignupDomainServerEventMap } from './events/signup-domain';
 import type { OrgIntentServerEventMap } from './events/org-intent';
@@ -171,7 +174,10 @@ export type AllEvents = AuthEventMap &
   RequestFileEventMap &
   // BAL-650 — the Call now funding gate's CLIENT family. `CallNowServerEventMap` stays in
   // `ServerEvents` below; the two must never cross.
-  CallNowEventMap;
+  CallNowEventMap &
+  // BAL-695 — the contact's action click. ⚠ CLIENT family; `ProposalSharingServerEventMap`
+  // stays in `ServerEvents` below.
+  ProposalSharingEventMap;
 
 export type EventName = keyof AllEvents;
 
@@ -188,7 +194,8 @@ export type ServerEvents = ExpertServerEventMap &
   PartyMembersServerEventMap &
   PartyInviteServerEventMap &
   AdminCompanyServerEventMap &
-  // BAL-694 — SERVER-ONLY: deliberately absent from `AllEvents`.
+  // BAL-694 / BAL-695 — SERVER-ONLY: deliberately absent from `AllEvents` (its client
+  // counterpart is `ProposalSharingEventMap`).
   ProposalSharingServerEventMap &
   ClientSetupServerEventMap &
   PartyJoinServerEventMap &

@@ -1,12 +1,38 @@
-// Proposals sent to a client's contact who has not joined Balo (BAL-694). Server-only: the send
-// fires from a staff Server Action after the transaction commits, and the first open from the
-// public `/shared/proposals/[token]` page. No address, domain or name goes in the properties.
-// `distinct_id` is the sending staff user for the send, and `share_{linkId}` for the open (the
-// contact has no Balo identity).
+import type { ContactAction, ContactLanding } from '@balo/shared/project-requests';
+
+// Proposals sent to a client's contact who has not joined Balo (BAL-694, BAL-695). No address,
+// domain, name, token or code goes in the properties.
+//
+// Client: the contact clicking an action on their proposal link (BAL-695).
+//
+// Server: the send fires from a staff Server Action after the transaction commits, and the first
+// open from the public `/shared/proposals/[token]` page (BAL-694). The contact's sign-in, the
+// company claim and the lapsed-link refresh fire after their own writes commit (BAL-695).
+// `distinct_id` is the sending staff user for the send, `share_{linkId}` for the open and the
+// refresh (the contact has no Balo identity yet), and the signed-in user for the sign-in and the
+// claim.
+export const PROPOSAL_SHARING_EVENTS = {
+  CONTACT_ACTION_CLICKED: 'proposal_contact_action_clicked',
+} as const;
+
 export const PROPOSAL_SHARING_SERVER_EVENTS = {
   SENT_TO_CONTACT: 'proposal_sent_to_contact',
   CONTACT_LINK_OPENED: 'proposal_contact_link_opened',
+  CONTACT_SIGNED_IN: 'proposal_contact_signed_in',
+  COMPANY_CLAIMED: 'company_claimed',
+  CONTACT_LINK_REFRESHED: 'proposal_contact_link_refreshed',
 } as const;
+
+/** How the contact signed in from their proposal link. */
+export type ProposalContactSignInMethod = 'google' | 'microsoft' | 'email_code';
+
+export interface ProposalSharingEventMap {
+  [PROPOSAL_SHARING_EVENTS.CONTACT_ACTION_CLICKED]: {
+    action: ContactAction;
+    /** Whether the contact already had a Balo session when they clicked. */
+    signed_in: boolean;
+  };
+}
 
 export interface ProposalSharingServerEventMap {
   [PROPOSAL_SHARING_SERVER_EVENTS.SENT_TO_CONTACT]: {
@@ -20,6 +46,22 @@ export interface ProposalSharingServerEventMap {
     hours_since_sent: number;
     /** Always 1: only the first open is tracked. */
     open_count: number;
+    distinct_id: string;
+  };
+  [PROPOSAL_SHARING_SERVER_EVENTS.CONTACT_SIGNED_IN]: {
+    method: ProposalContactSignInMethod;
+    /** The landing the sign-in returns to: one of the four actions, `share`, or `project`. */
+    action: ContactLanding;
+    /** `true` ⇒ the sign-in created the contact's Balo account. */
+    first_time: boolean;
+    distinct_id: string;
+  };
+  [PROPOSAL_SHARING_SERVER_EVENTS.COMPANY_CLAIMED]: {
+    /** Whole days between staff setting up the company (the owner invite) and the claim. */
+    days_since_setup: number;
+    distinct_id: string;
+  };
+  [PROPOSAL_SHARING_SERVER_EVENTS.CONTACT_LINK_REFRESHED]: {
     distinct_id: string;
   };
 }

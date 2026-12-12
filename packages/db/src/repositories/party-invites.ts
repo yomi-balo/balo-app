@@ -405,7 +405,7 @@ async function holdsLiveCompanyMembership(
  * The company role an accepted invite grants: `owner` for an invite staged with an owner grant
  * (staff client setup, BAL-693), `member` for every other invite.
  */
-function inviteJoinRole(invite: PartyInvite): 'owner' | 'member' {
+function inviteJoinRole(invite: Pick<PartyInvite, 'grantsRole'>): 'owner' | 'member' {
   return invite.grantsRole === 'owner' ? 'owner' : 'member';
 }
 
@@ -487,8 +487,13 @@ async function approvePendingJoinRequest(
   return pending.id;
 }
 
-/** The `ready` arm of `acceptForCompany`: membership, accepted stamp, pending request, audit. */
-async function joinByInvite(
+/**
+ * The `ready` arm of an accept: membership, accepted stamp, pending request, audit. Exported so
+ * `usersRepository.createWithClaimedOwnerInvite` can join a brand-new account to the company in
+ * the same transaction that creates it; the invite must come from a lock-and-classify step
+ * ({@link acceptCompanyInviteInTx} or {@link lockClaimableOwnerInviteInTx}).
+ */
+export async function joinByInviteInTx(
   tx: DbExecutor,
   invite: PartyInvite,
   userId: string,
@@ -656,14 +661,16 @@ async function restartInviteClock(
  * first time and sends an issued one again, so the invite email can go out. Locks the row,
  * restarts its clock (reviving it if expired) and bumps `send_count`, which makes a staged
  * invite {@link issuedInvite}. Audits `party_invite.sent` when the prior `send_count` was 0,
- * else `party_invite.resent`, with `{ via: 'proposal_to_contact' }`. `not_found` for a
+ * else `party_invite.resent`, with `{ via: 'proposal_to_contact' }` plus any `extraMetadata` (the
+ * contact's own link refresh adds `trigger: 'contact_refresh'`). `not_found` for a
  * cancelled, accepted, unknown or malformed invite. Runs on the caller's executor so the
  * proposal send composes it into one transaction.
  */
 export async function issueInviteInTx(
   tx: DbExecutor,
   input: PartyInviteActionInput,
-  now: Date
+  now: Date,
+  extraMetadata: Record<string, unknown> = {}
 ): Promise<IssueInviteResult> {
   if (!isLookupUuid(input.inviteId)) return { outcome: 'not_found' };
   const current = await lockInvite(tx, liveUnacceptedInvite(input.inviteId));
@@ -675,7 +682,7 @@ export async function issueInviteInTx(
     firstSend ? 'party_invite.sent' : 'party_invite.resent',
     input.actorUserId,
     invite,
-    { via: 'proposal_to_contact' }
+    { via: 'proposal_to_contact', ...extraMetadata }
   );
   return { outcome: 'issued', invite, firstSend, auditEventId: audit.id };
 }
@@ -842,6 +849,46 @@ export async function retargetOwnerInviteInTx(
     : { outcome: 'address_taken' };
 }
 
+/**
+ * Accept a COMPANY invite inside the caller's transaction: lock the live row, classify it and,
+ * when it is `ready`, join through {@link joinByInviteInTx}. The body of
+ * {@link partyInvitesRepository.acceptForCompany}, which documents the outcomes.
+ */
+export async function acceptCompanyInviteInTx(
+  tx: DbExecutor,
+  input: AcceptPartyInviteInput,
+  now: Date
+): Promise<AcceptPartyInviteResult> {
+  if (!isLookupUuid(input.inviteId)) return { outcome: 'not_found' };
+  const row = await lockInvite(tx, liveInvite(input.inviteId));
+  const isMember = await holdsLiveCompanyMembership(tx, row, input.userId);
+  const verdict = classifyForAccept(row, input.email, isMember, now);
+  if (verdict.outcome !== 'ready') return verdict;
+  return joinByInviteInTx(tx, verdict.invite, input.userId, now);
+}
+
+/**
+ * Lock invite `inviteId` FOR UPDATE and return it only when a brand-new account for `email` may
+ * claim it (BAL-695): a live company invite that grants `owner` and that the accept rule calls
+ * `ready` — sent (`send_count > 0`), for this address, unaccepted and unexpired. `undefined`
+ * otherwise, including for a malformed id.
+ *
+ * No domain or join-eligibility check: an owner invite is staff-staged for the contact, who may
+ * use a personal address on a company that holds no domain. The account does not exist yet, so
+ * it cannot already be a member.
+ */
+export async function lockClaimableOwnerInviteInTx(
+  tx: DbExecutor,
+  input: { inviteId: string; email: string },
+  now: Date
+): Promise<PartyInvite | undefined> {
+  if (!isLookupUuid(input.inviteId)) return undefined;
+  const row = await lockInvite(tx, liveInvite(input.inviteId));
+  if (row === undefined || inviteJoinRole(row) !== 'owner') return undefined;
+  const verdict = classifyForAccept(row, input.email, false, now);
+  return verdict.outcome === 'ready' ? verdict.invite : undefined;
+}
+
 // ── Public repository ─────────────────────────────────────────────────────
 
 export const partyInvitesRepository = {
@@ -974,15 +1021,19 @@ export const partyInvitesRepository = {
       .orderBy(asc(partyInvites.createdAt));
   },
 
-  /** Live members of the party whose address (case-insensitively) is in `emails`. */
+  /**
+   * Live members of the party whose address (case-insensitively) is in `emails`. `exec` lets a
+   * caller read inside its own transaction.
+   */
   findLiveMemberEmails: async (
     partyType: PartyType,
     partyId: string,
-    emails: readonly string[]
+    emails: readonly string[],
+    exec: DbExecutor = db
   ): Promise<PartyInviteMemberEmail[]> => {
     const lowered = normaliseEmails(emails);
     if (lowered.length === 0) return [];
-    return db
+    return exec
       .select({
         email: sql<string>`lower(${users.email})`,
         firstName: users.firstName,
@@ -1131,12 +1182,16 @@ export const partyInvitesRepository = {
     now: Date = new Date()
   ): Promise<AcceptPartyInviteResult> => {
     if (!isLookupUuid(input.inviteId)) return { outcome: 'not_found' };
-    return db.transaction(async (tx): Promise<AcceptPartyInviteResult> => {
-      const row = await lockInvite(tx, liveInvite(input.inviteId));
-      const isMember = await holdsLiveCompanyMembership(tx, row, input.userId);
-      const verdict = classifyForAccept(row, input.email, isMember, now);
-      if (verdict.outcome !== 'ready') return verdict;
-      return joinByInvite(tx, verdict.invite, input.userId, now);
-    });
+    return db.transaction(
+      (tx): Promise<AcceptPartyInviteResult> => acceptCompanyInviteInTx(tx, input, now)
+    );
   },
+
+  /**
+   * The company role accepting `invite` grants: `owner` for a staff-staged owner invite, else
+   * `member`. The one reading of the invite's grant outside this file, so callers that need to
+   * know whether an invite makes its acceptor the owner never read the grant column themselves.
+   */
+  joinRoleOf: (invite: Pick<PartyInvite, 'grantsRole'>): 'owner' | 'member' =>
+    inviteJoinRole(invite),
 };

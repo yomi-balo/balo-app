@@ -408,9 +408,10 @@ async function runSubmit(
     distinct_id: user.id,
   });
 
-  // 11. Notify the CLIENT (fire-and-forget). The creator is only the CANDIDATE: the request client
-  //     recipient rule (BAL-690) keeps them while they hold `participate` and otherwise addresses
-  //     the company owner, which also covers a staff-raised request. No owner → no notice.
+  // 11. Notify the CLIENT (fire-and-forget). `recipient` for the expert lens is
+  //     `{ role:'client', userId }` with the request's resolved client contact; the request client
+  //     recipient rule re-checks it, keeping them while they hold `participate` and otherwise
+  //     addressing the company owner. No owner → no notice.
   const clientRecipientId =
     access.recipient.role === 'client'
       ? await resolveRequestClientRecipientId({

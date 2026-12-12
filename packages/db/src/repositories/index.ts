@@ -1,6 +1,10 @@
 export { usersRepository } from './users';
 // BAL-561 — the Staff access save's input and discriminated outcome.
-export type { SaveStaffAccessInput, SaveStaffAccessResult } from './users';
+export type {
+  SaveStaffAccessInput,
+  SaveStaffAccessResult,
+  CreateWithClaimedOwnerInviteResult,
+} from './users';
 export { companiesRepository } from './companies';
 export type {
   CompanySummary,
@@ -780,6 +784,7 @@ export type {
   RevokeShareLinkInput,
   ListActiveShareLinksOptions,
   ContactUnopenedCandidateRow,
+  RefreshableContactLink,
 } from './proposal-share-links';
 export type { ProposalShareLink, NewProposalShareLink } from '../schema';
 // BAL-694 — staff send a proposal to a company's pending owner contact.
@@ -787,6 +792,8 @@ export { proposalContactSendsRepository } from './proposal-contact-sends';
 export type {
   SendProposalToContactInput,
   SendProposalToContactResult,
+  RefreshContactLinkInput,
+  RefreshContactLinkResult,
 } from './proposal-contact-sends';
 // ── Promo codes (BAL-384) ─────────────────────────────────────────────────
 export {
