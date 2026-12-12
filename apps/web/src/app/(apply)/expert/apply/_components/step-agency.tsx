@@ -257,6 +257,8 @@ export function StepAgency({ headingRef }: Readonly<StepAgencyProps>): React.JSX
   // ── JOIN — determined by email; informational, not a decision ────
   if (result.kind === 'join') {
     const { name, memberCount } = result.agency;
+    const alone = result.onlyLiveMember === true;
+    const existing = result.existingMembership === true;
     const colleagues =
       memberCount === 1
         ? '1 colleague is already here'
@@ -272,18 +274,35 @@ export function StepAgency({ headingRef }: Readonly<StepAgencyProps>): React.JSX
         reduce={reduce}
         onContinue={onContinue}
       >
-        <p>
-          You signed up with a <strong className="text-foreground">{name}</strong> email, so
-          you&apos;ll join their team on Balo — {colleagues}. Next you&apos;ll set up your own
-          expert profile.
-        </p>
+        {existing ? (
+          <p>
+            You&apos;re already part of <strong className="text-foreground">{name}</strong> on Balo,
+            so your expert profile will join that team, and you keep your role. Next you&apos;ll set
+            up the profile.
+          </p>
+        ) : (
+          <p>
+            You signed up with a <strong className="text-foreground">{name}</strong> email, so
+            you&apos;ll join their team on Balo — {colleagues}. Next you&apos;ll set up your own
+            expert profile.
+          </p>
+        )}
         <InfoNote>
           Earnings from your Balo work go to <strong>{name}</strong>, who handle your payouts.
           You&apos;ll arrange those details with them directly.
         </InfoNote>
-        <p className="text-muted-foreground mx-auto mt-4 max-w-xs text-xs leading-relaxed">
-          Not part of {name}? Sign up with a personal email to work independently instead.
-        </p>
+        {alone && (
+          <InfoNote>
+            You&apos;re the only person at <strong>{name}</strong> so far. Until Balo approves your
+            application you&apos;ll see the client side of Balo, and the {name} view comes back once
+            you&apos;re approved.
+          </InfoNote>
+        )}
+        {!existing && (
+          <p className="text-muted-foreground mx-auto mt-4 max-w-xs text-xs leading-relaxed">
+            Not part of {name}? Sign up with a personal email to work independently instead.
+          </p>
+        )}
       </OutcomeCard>
     );
   }

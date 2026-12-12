@@ -11,6 +11,8 @@ vi.mock('next/navigation', () => ({
 
 import { Breadcrumbs } from './breadcrumbs';
 import { BreadcrumbProvider, EntityCrumb } from './breadcrumb-context';
+import { SidebarProvider } from './sidebar-context';
+import type { NavContext } from './nav-registry';
 
 beforeEach(() => {
   pathname = '/dashboard';
@@ -450,6 +452,40 @@ describe('Breadcrumbs', () => {
       // No parent ⇒ no link, and no mobile back arrow. That IS the cost D5 accepted.
       expect(within(nav).queryAllByRole('link')).toHaveLength(0);
       expect(within(nav).queryByRole('link', { name: /^Back to/ })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("the settings crumb follows the viewer's nav (BAL-699)", () => {
+    function renderInShell(navContext: NavContext): void {
+      render(
+        <SidebarProvider
+          activeMode="expert"
+          userName="Dana Lee"
+          userInitials="DL"
+          userAvatarUrl={null}
+          checklistCompletedCount={0}
+          checklistAllComplete={false}
+          navContext={navContext}
+          workspaces={[]}
+          activeWorkspaceKey={null}
+        >
+          <BreadcrumbProvider>
+            <Breadcrumbs />
+          </BreadcrumbProvider>
+        </SidebarProvider>
+      );
+    }
+
+    it('reads "Agency settings" on the agency side', () => {
+      pathname = '/expert/settings';
+      renderInShell({ workspaceType: 'expert', capabilities: [], agencySide: true });
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Agency settings');
+    });
+
+    it('reads "Expert Settings" on the consulting side', () => {
+      pathname = '/expert/settings';
+      renderInShell({ workspaceType: 'expert', capabilities: [], agencySide: false });
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Expert Settings');
     });
   });
 });

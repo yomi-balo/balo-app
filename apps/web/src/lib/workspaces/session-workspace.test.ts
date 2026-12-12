@@ -78,7 +78,7 @@ describe('applyWorkspaceDerivationToSessionUser', () => {
   it('projects the EXPERT workspace projection correctly', () => {
     const user = baseUser();
     const expertDerived = derivation({
-      activeWorkspace: { type: 'expert', key: 'expert' },
+      activeWorkspace: { type: 'expert', key: 'expert', agencySide: false },
       session: {
         activeMode: 'expert',
         companyId: 'company-personal',

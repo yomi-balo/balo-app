@@ -75,21 +75,24 @@ export function useMemberRoles({ party, partyId, viewer }: Readonly<PartyScope>)
           const canUndo =
             result.changed &&
             memberRowPolicy({ party, viewer, member: { userId, role: toRole } }).mode === 'edit';
-          toast.success(`${member.name} is now ${withArticle(toRole)}`, {
-            action: canUndo
-              ? {
-                  label: 'Undo',
-                  onClick: () => {
-                    // The undo reverses the change: it starts from the new role.
-                    const undoFromRole = toRole;
-                    const undoToRole = fromRole;
-                    run(member, undoFromRole, undoToRole).catch((error: unknown) =>
-                      Sentry.captureException(error)
-                    );
-                  },
-                }
-              : undefined,
-          });
+          toast.success(
+            `${member.name} is now ${withArticle(toRole, member.expert?.kind !== 'not_consulting')}`,
+            {
+              action: canUndo
+                ? {
+                    label: 'Undo',
+                    onClick: () => {
+                      // The undo reverses the change: it starts from the new role.
+                      const undoFromRole = toRole;
+                      const undoToRole = fromRole;
+                      run(member, undoFromRole, undoToRole).catch((error: unknown) =>
+                        Sentry.captureException(error)
+                      );
+                    },
+                  }
+                : undefined,
+            }
+          );
         } catch (error) {
           Sentry.captureException(error);
           clearOverride();

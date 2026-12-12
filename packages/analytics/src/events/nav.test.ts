@@ -38,6 +38,7 @@ describe('NAV_ITEM_KEYS', () => {
       'calendar',
       'messages',
       'expert_settings',
+      'agency_settings',
       'settings',
       'team',
       'account',
@@ -53,9 +54,9 @@ describe('NAV_ITEM_KEYS', () => {
     ]);
   });
 
-  it('has 19 entries with no duplicates', () => {
-    expect(NAV_ITEM_KEYS.length).toBe(19);
-    expect(new Set(NAV_ITEM_KEYS).size).toBe(19);
+  it('has 20 entries with no duplicates', () => {
+    expect(NAV_ITEM_KEYS.length).toBe(20);
+    expect(new Set(NAV_ITEM_KEYS).size).toBe(20);
   });
 
   /**

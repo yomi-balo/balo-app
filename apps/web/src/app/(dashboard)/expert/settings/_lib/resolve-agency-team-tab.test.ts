@@ -4,6 +4,7 @@ import type { TeamMemberView } from '@/lib/team-members/types';
 
 const mocks = vi.hoisted(() => ({
   getSummaryById: vi.fn(),
+  getExpertStanding: vi.fn(),
   listForPartySettings: vi.fn(),
   hasCapability: vi.fn(),
   loadTeamMembers: vi.fn(),
@@ -14,7 +15,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@balo/db', () => ({
-  agenciesRepository: { getSummaryById: mocks.getSummaryById },
+  agenciesRepository: {
+    getSummaryById: mocks.getSummaryById,
+    getExpertStanding: mocks.getExpertStanding,
+  },
   partyDomainsRepository: { listForPartySettings: mocks.listForPartySettings },
 }));
 vi.mock('@/lib/authz', () => ({
@@ -67,6 +71,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.hasCapability.mockResolvedValue(true);
   mocks.getSummaryById.mockResolvedValue({ name: 'Lattice' });
+  mocks.getExpertStanding.mockResolvedValue({ liveMemberCount: 2, consultingMemberCount: 2 });
   mocks.listForPartySettings.mockResolvedValue([DOMAIN]);
   mocks.loadTeamMembers.mockResolvedValue([member('a'), member('b')]);
   mocks.resolveTeamViewer.mockResolvedValue(MANAGER);
@@ -103,11 +108,46 @@ describe('resolveAgencyTeamTab', () => {
       primaryDomain: 'latticeconsulting.com',
       joinMode: null,
       members: [member('a'), member('b')],
+      soloAgency: false,
       viewer: MANAGER,
       invites: INVITES,
       domains: [DOMAIN],
     });
     expect(mocks.loadTeamInvites).toHaveBeenCalledWith('agency', AGENCY_ID, true);
+  });
+
+  describe('the solo verdict', () => {
+    it('is solo for an agency of one whose member consults', async () => {
+      mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+      mocks.getExpertStanding.mockResolvedValue({ liveMemberCount: 1, consultingMemberCount: 1 });
+
+      const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+      expect(mocks.getExpertStanding).toHaveBeenCalledWith(AGENCY_ID);
+      expect(result.agencyTeam?.soloAgency).toBe(true);
+    });
+
+    it('is not solo for a lone owner with an unlinked draft: no profile linked to the agency', async () => {
+      mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+      mocks.getExpertStanding.mockResolvedValue({ liveMemberCount: 1, consultingMemberCount: 0 });
+
+      const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+      expect(result.showTeamTab).toBe(true);
+      expect(result.agencyTeam?.soloAgency).toBe(false);
+    });
+
+    it('hides the tab when the standing read fails, logging it, so a solo consultant never gets the agency view', async () => {
+      mocks.getExpertStanding.mockRejectedValue(new Error('db down'));
+
+      const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+      expect(result).toEqual({ showTeamTab: false, agencyTeam: null });
+      expect(mocks.logError).toHaveBeenCalledWith(
+        'Failed to load agency expert standing for the Team tab',
+        expect.objectContaining({ agencyId: AGENCY_ID, error: 'db down' })
+      );
+    });
   });
 
   it('withholds domains from a non-manager and never reads them', async () => {

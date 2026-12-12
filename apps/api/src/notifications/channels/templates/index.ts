@@ -1,6 +1,6 @@
 import React from 'react';
 import { EXPERT_CALENDAR_SETTINGS_PATH } from '@balo/shared/calendar';
-import { personWithOrgLabel } from '@balo/shared/parties';
+import { personWithOrgLabel, possessive } from '@balo/shared/parties';
 import {
   proposalContactEmailPreviewLine,
   proposalContactEmailSubject,
@@ -84,12 +84,9 @@ import {
   PartyJoinRequestApprovedEmail,
   PartyJoinRequestDeclinedEmail,
 } from './party-domain-join.js';
-import {
-  PartyDomainAddedEmail,
-  PartyDomainRemovedEmail,
-  partyDomainsPath,
-} from './party-domain-ownership.js';
-import { PartyMemberMadeAdminEmail, partyMemberRolePath } from './party-member-role.js';
+import { PartyDomainAddedEmail, PartyDomainRemovedEmail } from './party-domain-ownership.js';
+import { PartyMemberMadeAdminEmail } from './party-member-role.js';
+import { teamSettingsPath } from './team-settings-path.js';
 import { PartyMemberInvitedEmail } from './party-member-invited.js';
 import { AgencyProvisionedEmail } from './agency-provisioned.js';
 import { AgencyPayoutDetailsNeededEmail } from './agency-payout-details-needed.js';
@@ -359,7 +356,7 @@ function agencyPayoutRecordedEmail(data: Record<string, unknown>): TemplateOutpu
       bodyLines: [
         `A ${durationMinutes}-minute session by ${person} on ${recordedOn} wrapped up, and ${amount} in earnings is recorded for ${agency}.`,
         ...(noShowLine === null ? [] : [noShowLine]),
-        `Balo pays ${agency} for all work its experts deliver. It will be included in ${agency}'s next payout.`,
+        `Balo pays ${agency} for all work its experts deliver. It will be included in ${possessive(agency)} next payout.`,
       ],
       ctaLabel: 'View earnings',
       ctaUrl: `${BASE_URL}/settings/earnings`,
@@ -523,7 +520,7 @@ function partyDomainCopyInputs(data: Record<string, unknown>): {
   return {
     partyName: sanitizeSubjectTitle(rawName) || 'your organization',
     domain: sanitizeSubjectTitle(rawDomain) || 'A domain',
-    domainsUrl: `${BASE_URL}${partyDomainsPath(data.partyType)}`,
+    domainsUrl: `${BASE_URL}${teamSettingsPath(data.partyType)}`,
   };
 }
 
@@ -1632,7 +1629,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         firstName: (data.recipientName as string) ?? 'there',
         actorName,
         partyNoun: noun,
-        teamUrl: `${BASE_URL}/settings/team`,
+        teamUrl: `${BASE_URL}${teamSettingsPath(data.partyType)}`,
         baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(actorName)} joined your ${noun}`,
@@ -1648,7 +1645,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         firstName: (data.recipientName as string) ?? 'there',
         actorName,
         partyNoun: noun,
-        teamUrl: `${BASE_URL}/settings/team`,
+        teamUrl: `${BASE_URL}${teamSettingsPath(data.partyType)}`,
         baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(actorName)} requested to join your ${noun}`,
@@ -1734,7 +1731,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         actorLabel: typeof data.actorLabel === 'string' ? data.actorLabel : 'A teammate',
         partyName,
         partyType: data.partyType,
-        teamUrl: `${BASE_URL}${partyMemberRolePath(data.partyType)}`,
+        teamUrl: `${BASE_URL}${teamSettingsPath(data.partyType)}`,
         baseUrl: BASE_URL,
       }),
       subject: `You're now an admin of ${partyName}`,
@@ -1754,7 +1751,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
       component: React.createElement(AgencyProvisionedEmail, {
         firstName: (data.recipientName as string) ?? 'there',
         teamName,
-        teamUrl: `${BASE_URL}/settings/team`,
+        teamUrl: `${BASE_URL}${teamSettingsPath('agency')}`,
         baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(teamName)} is set up on Balo`,
@@ -1779,7 +1776,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         payoutsUrl: `${BASE_URL}/expert/settings?tab=payouts`,
         baseUrl: BASE_URL,
       }),
-      subject: `${sanitizeSubjectTitle(memberName)} is approved — add ${sanitizeSubjectTitle(agencyName)}'s payout details`,
+      subject: `${sanitizeSubjectTitle(memberName)} is approved — add ${possessive(sanitizeSubjectTitle(agencyName))} payout details`,
     };
   },
 

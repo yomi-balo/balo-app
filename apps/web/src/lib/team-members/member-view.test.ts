@@ -19,6 +19,7 @@ function row(over: Partial<PartyMemberForSettings> = {}): PartyMemberForSettings
     approval: null,
     invitedBy: null,
     expert: null,
+    hasExpertProfile: true,
     ...over,
   };
 }
@@ -127,8 +128,18 @@ describe('toTeamMemberView — origin', () => {
 });
 
 describe('toTeamMemberView — expert standing', () => {
-  it('is null with no profile', () => {
-    expect(toTeamMemberView(row({ expert: null })).expert).toBeNull();
+  it('is null when a profile exists but there is nothing to show', () => {
+    expect(toTeamMemberView(row({ expert: null, hasExpertProfile: true })).expert).toBeNull();
+  });
+
+  it('is not_consulting for a member with no expert profile at all', () => {
+    expect(toTeamMemberView(row({ expert: null, hasExpertProfile: false })).expert).toEqual({
+      kind: 'not_consulting',
+    });
+  });
+
+  it('is null for a company member, whose profile fact is not read', () => {
+    expect(toTeamMemberView(row({ expert: null, hasExpertProfile: null })).expert).toBeNull();
   });
 
   it.each(['submitted', 'under_review'] as const)('is applying while %s', (applicationStatus) => {
@@ -137,12 +148,16 @@ describe('toTeamMemberView — expert standing', () => {
   });
 
   it.each(['draft', 'rejected'] as const)(
-    'shows nothing for %s, never revealing a decline',
+    'shows nothing for %s, never revealing a decline or reading as "not consulting"',
     (applicationStatus) => {
       const expert = { ratingAverage: '4.5', ratingCount: 3, applicationStatus };
       expect(toTeamMemberView(row({ expert })).expert).toBeNull();
     }
   );
+
+  it('shows nothing for a profile linked to another agency, not "not consulting"', () => {
+    expect(toTeamMemberView(row({ expert: null, hasExpertProfile: true })).expert).toBeNull();
+  });
 
   it('is rated with a parsed numeric rating and review count', () => {
     const expert = {

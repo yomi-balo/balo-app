@@ -96,6 +96,16 @@ describe('getEmailTemplate — BAL-345 factories', () => {
     expect(result.component).toBeDefined();
   });
 
+  it.each(['party-member-joined-via-domain', 'party-join-request-created'] as const)(
+    '%s → CTA points at the company or agency team page',
+    (template) => {
+      const props = (partyType: string): { teamUrl: string } =>
+        getEmailTemplate(template, { ...data, partyType }).component.props as { teamUrl: string };
+      expect(props('company').teamUrl).toMatch(/\/settings\/team$/);
+      expect(props('agency').teamUrl).toMatch(/\/expert\/settings\?tab=team$/);
+    }
+  );
+
   it('falls back to "A teammate" when the actor has no name', () => {
     const result = getEmailTemplate('party-join-request-created', {
       partyType: 'agency',
@@ -123,6 +133,18 @@ describe('getInAppTemplate — BAL-345 strings', () => {
     expect(out.body).toContain('Jo Iner');
     expect(out.actionUrl).toBe('/settings/team');
   });
+
+  it.each(['party-member-joined-via-domain', 'party-join-request-created'] as const)(
+    '%s → links an agency to the Team tab and a company to its team page',
+    (template) => {
+      expect(getInAppTemplate(template, { ...data, partyType: 'agency' }).actionUrl).toBe(
+        '/expert/settings?tab=team'
+      );
+      expect(getInAppTemplate(template, { ...data, partyType: 'company' }).actionUrl).toBe(
+        '/settings/team'
+      );
+    }
+  );
 
   it('request-created → names the actor', () => {
     const out = getInAppTemplate('party-join-request-created', data);

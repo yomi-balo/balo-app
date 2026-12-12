@@ -32,6 +32,9 @@ function initialsOf(name: string): string {
 }
 
 function ExpertStat({ standing }: Readonly<{ standing: ExpertStanding }>): React.JSX.Element {
+  if (standing.kind === 'not_consulting') {
+    return <span className="text-muted-foreground text-xs">Doesn&apos;t consult</span>;
+  }
   if (standing.kind === 'applying') {
     return <span className="text-muted-foreground text-xs">Application in progress</span>;
   }
@@ -66,6 +69,7 @@ export function MemberRow({
   busy,
   onRoleChange,
 }: Readonly<MemberRowProps>): React.JSX.Element {
+  const consults = member.expert?.kind !== 'not_consulting';
   const handleSelect = useCallback(
     (next: string) => onRoleChange(member, next),
     [onRoleChange, member]
@@ -105,6 +109,7 @@ export function MemberRow({
         party={party}
         name={member.name}
         role={role}
+        consults={consults}
         policy={policy}
         busy={busy}
         onSelect={handleSelect}

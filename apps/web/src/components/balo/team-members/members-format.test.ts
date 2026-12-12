@@ -8,6 +8,7 @@ import {
   cardDescription,
   filterMembers,
   inviteHint,
+  isSoloTeam,
   inviteLines,
   joinLine,
   joinedLines,
@@ -42,6 +43,52 @@ describe('role display', () => {
     expect(withArticle('admin')).toBe('an admin');
     expect(withArticle('member')).toBe('a member');
     expect(withArticle('expert')).toBe('an expert');
+  });
+});
+
+describe('role display for a member who does not consult', () => {
+  it('reads "Member" for the base agency role, and leaves every other role alone', () => {
+    expect(roleLabel('expert', false)).toBe('Member');
+    expect(roleLabel('admin', false)).toBe('Admin');
+    expect(roleLabel('owner', false)).toBe('Owner');
+    expect(roleLabel('guest', false)).toBe('guest');
+  });
+
+  it('keeps "Expert" when the member consults, the default', () => {
+    expect(roleLabel('expert', true)).toBe('Expert');
+    expect(withArticle('expert')).toBe('an expert');
+  });
+
+  it('picks the article from the non-consulting label', () => {
+    expect(withArticle('expert', false)).toBe('a member');
+  });
+});
+
+describe('isSoloTeam', () => {
+  const consulting = member({ name: 'Dana Reyes', expert: { kind: 'new' } });
+  const notConsulting = member({ name: 'Elena Park', expert: { kind: 'not_consulting' } });
+  const unlinkedDraft = member({ name: 'Sam Okafor' });
+
+  it('follows the server verdict for an agency, whatever the rows show', () => {
+    expect(isSoloTeam('agency', [consulting], true)).toBe(true);
+    expect(isSoloTeam('agency', [consulting, notConsulting], false)).toBe(false);
+  });
+
+  it('is not solo for a lone owner who does not consult', () => {
+    expect(isSoloTeam('agency', [notConsulting], false)).toBe(false);
+  });
+
+  it('is not solo for a lone owner with an unlinked draft: no profile anywhere is counted', () => {
+    expect(isSoloTeam('agency', [unlinkedDraft], false)).toBe(false);
+  });
+
+  it('reads an absent verdict as not solo', () => {
+    expect(isSoloTeam('agency', [consulting], undefined)).toBe(false);
+  });
+
+  it('is solo for a company of one, whatever its standing or verdict', () => {
+    expect(isSoloTeam('company', [notConsulting], undefined)).toBe(true);
+    expect(isSoloTeam('company', [consulting, notConsulting], true)).toBe(false);
   });
 });
 

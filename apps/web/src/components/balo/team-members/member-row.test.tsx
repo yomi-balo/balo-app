@@ -60,9 +60,24 @@ describe('MemberRow', () => {
     ['rated', { kind: 'rated', rating: 4.26, reviewCount: 12 } as const, '4.3 (12)'],
     ['new', { kind: 'new' } as const, 'New to Balo'],
     ['applying', { kind: 'applying' } as const, 'Application in progress'],
+    ['not_consulting', { kind: 'not_consulting' } as const, "Doesn't consult"],
   ])('shows the %s expert stat for an agency', (_label, expert, text) => {
     setup({ member: { ...MEMBER, expert } });
     expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('reads the base role as "Member" for a member who does not consult', () => {
+    setup({
+      member: { ...MEMBER, expert: { kind: 'not_consulting' } },
+      policy: { mode: 'read' },
+    });
+    expect(screen.getByText('Member')).toBeInTheDocument();
+    expect(screen.queryByText('Expert')).not.toBeInTheDocument();
+  });
+
+  it('keeps "Expert" for a member who consults', () => {
+    setup({ member: { ...MEMBER, expert: { kind: 'new' } }, policy: { mode: 'read' } });
+    expect(screen.getByText('Expert')).toBeInTheDocument();
   });
 
   it('shows the review count in the stat title, singular for one', () => {

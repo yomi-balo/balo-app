@@ -21,6 +21,7 @@ import type { NavContext } from '@/components/layout/nav-registry';
 
 const mockGetCurrentUser = vi.fn<() => Promise<SessionUser | null>>();
 const mockBuildNavContext = vi.fn<(user: SessionUser | null) => Promise<NavContext>>();
+const mockGetChecklistStatus = vi.fn();
 const mockLoadTopBarWalletData = vi.fn();
 const mockLoadViewerTimezoneContext = vi.fn();
 const { mockRedirect } = vi.hoisted(() => ({ mockRedirect: vi.fn() }));
@@ -39,7 +40,7 @@ vi.mock('@/components/layout/session-sync-redirect', () => ({
 }));
 
 vi.mock('@/lib/actions/expert-checklist', () => ({
-  getChecklistStatus: () => Promise.resolve({ completedCount: 2, allComplete: false }),
+  getChecklistStatus: () => mockGetChecklistStatus(),
 }));
 
 vi.mock('@/lib/navigation/nav-context', () => ({
@@ -87,8 +88,23 @@ vi.mock('@/components/balo/timezone-mismatch/timezone-mismatch-gate', () => ({
   ),
 }));
 
-vi.mock('@/components/layout/sidebar', () => ({
-  Sidebar: () => <div data-testid="sidebar-stub" />,
+// Reads the REAL provider's value, so a test can assert what the layout handed it.
+vi.mock('@/components/layout/sidebar', async () => {
+  const { useSidebar } = await import('@/components/layout/sidebar-context');
+  return {
+    Sidebar: () => (
+      <div
+        data-testid="sidebar-stub"
+        data-payout-needed={String(useSidebar().agencyPayoutDetailsNeeded)}
+      />
+    ),
+  };
+});
+
+const mockResolveAgencyPayoutDetailsNeeded = vi.fn<(user: SessionUser) => Promise<boolean>>();
+vi.mock('@/lib/agency/payout-details-needed', () => ({
+  resolveAgencyPayoutDetailsNeeded: (user: SessionUser) =>
+    mockResolveAgencyPayoutDetailsNeeded(user),
 }));
 
 vi.mock('@/components/layout/mobile-tab-bar', () => ({
@@ -166,6 +182,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockLoadViewerTimezoneContext.mockResolvedValue({ savedTimezone: null, mismatchPrompt: null });
   mockCheckSessionDrift.mockResolvedValue({ action: 'ok' });
+  mockResolveAgencyPayoutDetailsNeeded.mockResolvedValue(false);
+  mockGetChecklistStatus.mockResolvedValue({ completedCount: 2, allComplete: false });
 });
 
 describe('DashboardLayout — session drift', () => {
@@ -191,6 +209,80 @@ describe('DashboardLayout — session drift', () => {
 
     expect(container.querySelector('main')).toContainElement(screen.getByTestId('child-sentinel'));
     expect(screen.queryByTestId('session-sync-redirect')).not.toBeInTheDocument();
+  });
+});
+
+describe('DashboardLayout — the agency payout-details badge (BAL-699)', () => {
+  const AGENCY_USER: SessionUser = {
+    ...EXPERT_USER,
+    id: 'user-agency-1',
+    expertProfileId: undefined,
+  };
+
+  it('passes the resolved nudge to the shell on the agency side', async () => {
+    mockGetCurrentUser.mockResolvedValue(AGENCY_USER);
+    mockBuildNavContext.mockResolvedValue({
+      workspaceType: 'expert',
+      capabilities: [],
+      agencySide: true,
+    });
+    mockResolveAgencyPayoutDetailsNeeded.mockResolvedValue(true);
+
+    render(await DashboardLayout({ children: <div>page body</div> }));
+
+    expect(mockResolveAgencyPayoutDetailsNeeded).toHaveBeenCalledWith(AGENCY_USER);
+    expect(screen.getByTestId('sidebar-stub')).toHaveAttribute('data-payout-needed', 'true');
+  });
+
+  it('never reads it outside the agency side', async () => {
+    mockGetCurrentUser.mockResolvedValue(EXPERT_USER);
+    mockBuildNavContext.mockResolvedValue({
+      workspaceType: 'expert',
+      capabilities: [],
+      agencySide: false,
+    });
+
+    render(await DashboardLayout({ children: <div>page body</div> }));
+
+    expect(mockResolveAgencyPayoutDetailsNeeded).not.toHaveBeenCalled();
+    expect(screen.getByTestId('sidebar-stub')).toHaveAttribute('data-payout-needed', 'false');
+  });
+
+  it('never reads it without a session user', async () => {
+    mockGetCurrentUser.mockResolvedValue(null);
+    mockBuildNavContext.mockResolvedValue({ workspaceType: 'company', capabilities: [] });
+
+    render(await DashboardLayout({ children: <div>page body</div> }));
+
+    expect(mockResolveAgencyPayoutDetailsNeeded).not.toHaveBeenCalled();
+  });
+});
+
+describe('DashboardLayout — the consulting checklist read (BAL-699)', () => {
+  it('skips it on the agency side, even for a holder whose own application is in review', async () => {
+    mockGetCurrentUser.mockResolvedValue({ ...EXPERT_USER, expertProfileId: 'ep-in-review' });
+    mockBuildNavContext.mockResolvedValue({
+      workspaceType: 'expert',
+      capabilities: [],
+      agencySide: true,
+    });
+
+    render(await DashboardLayout({ children: <div>page body</div> }));
+
+    expect(mockGetChecklistStatus).not.toHaveBeenCalled();
+  });
+
+  it('reads it on the consulting side', async () => {
+    mockGetCurrentUser.mockResolvedValue(EXPERT_USER);
+    mockBuildNavContext.mockResolvedValue({
+      workspaceType: 'expert',
+      capabilities: [],
+      agencySide: false,
+    });
+
+    render(await DashboardLayout({ children: <div>page body</div> }));
+
+    expect(mockGetChecklistStatus).toHaveBeenCalledTimes(1);
   });
 });
 

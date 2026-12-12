@@ -110,6 +110,12 @@ export interface PartyMemberForSettings {
     ratingCount: number;
     applicationStatus: ApplicationStatus;
   } | null;
+  /**
+   * Agency only: whether the member has ANY expert profile row, at any agency and in any status.
+   * False means the member does not consult; `expert` stays null for a draft or rejected profile
+   * linked elsewhere, so only this flag tells those two apart. Always null for a company.
+   */
+  hasExpertProfile: boolean | null;
 }
 
 export interface ChangeRoleInput {
@@ -127,7 +133,10 @@ export type ChangeRoleResult =
   | { outcome: 'stale' }
   | { outcome: 'refused_owner' };
 
-type MemberBaseRow = Omit<PartyMemberForSettings, 'approval' | 'expert' | 'invitedBy'> & {
+type MemberBaseRow = Omit<
+  PartyMemberForSettings,
+  'approval' | 'expert' | 'invitedBy' | 'hasExpertProfile'
+> & {
   /** `invited_by_id` — resolved to `invitedBy` for `invite` rows, never returned as-is. */
   invitedById: string | null;
 };
@@ -552,6 +561,16 @@ async function selectExpertFactsByUser(
   return byUser;
 }
 
+/** The ids in `userIds` that own at least one expert profile row, at any agency and in any status. */
+async function selectUserIdsWithExpertProfile(userIds: string[]): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set<string>();
+  const rows = await db
+    .selectDistinct({ userId: expertProfiles.userId })
+    .from(expertProfiles)
+    .where(inArray(expertProfiles.userId, userIds));
+  return new Set(rows.map((row) => row.userId));
+}
+
 /**
  * Compare-and-set the LIVE membership role: only a row still holding `fromRole` is written, so a
  * concurrent change makes this return `undefined` rather than clobber it. `toRole` is validated
@@ -763,7 +782,8 @@ export const partyMembershipsRepository = {
    * BAL-684 — the Settings → Team list: every LIVE member (live `users` row too) with the
    * facts the card shows. Four reads: members, the approvals that admitted `domain_match`
    * members, the inviters of `invite` members (BAL-689), and (agency only) their expert
-   * profiles. Order is unspecified — the caller sorts.
+   * profiles plus which members have any expert profile at all (BAL-699). Order is
+   * unspecified — the caller sorts.
    */
   listForSettings: async (
     partyType: PartyType,
@@ -781,12 +801,14 @@ export const partyMembershipsRepository = {
         )
       ),
     ];
-    const [approvals, inviters, expertFacts] = await Promise.all([
+    const isAgency = partyType === 'agency';
+    const [approvals, inviters, expertFacts, usersWithProfile] = await Promise.all([
       selectApprovals(partyType, partyId, domainMatchIds),
       selectInviterNames(inviterIds),
-      partyType === 'agency'
+      isAgency
         ? selectExpertFactsByUser(partyId, userIds)
         : Promise.resolve(new Map<string, ExpertFacts>()),
+      isAgency ? selectUserIdsWithExpertProfile(userIds) : Promise.resolve(new Set<string>()),
     ]);
     return members.map((member) => {
       // `invitedById` is resolved to a name below and never leaves this repository.
@@ -796,6 +818,7 @@ export const partyMembershipsRepository = {
         approval: approvalForMember(member, approvals),
         invitedBy: invitedByFor(member, inviters),
         expert: expertFacts.get(member.userId) ?? null,
+        hasExpertProfile: isAgency ? usersWithProfile.has(member.userId) : null,
       };
     });
   },
@@ -859,6 +882,21 @@ export const partyMembershipsRepository = {
       .from(agencyMembers)
       .where(and(eq(agencyMembers.agencyId, partyId), isNull(agencyMembers.deletedAt)));
     return rows.map((r) => r.userId);
+  },
+
+  /**
+   * The ids of every agency the user is a LIVE member of, oldest membership first
+   * (`joined_at asc, id asc`). Not capability-filtered and not tied to an expert profile
+   * (BAL-699): a member who does not consult has a membership and no profile. Empty when
+   * the user belongs to no agency.
+   */
+  listLiveAgencyIds: async (userId: string): Promise<string[]> => {
+    const rows = await db
+      .select({ agencyId: agencyMembers.agencyId })
+      .from(agencyMembers)
+      .where(and(eq(agencyMembers.userId, userId), isNull(agencyMembers.deletedAt)))
+      .orderBy(asc(agencyMembers.joinedAt), asc(agencyMembers.id));
+    return rows.map((row) => row.agencyId);
   },
 
   /**

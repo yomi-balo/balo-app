@@ -7,17 +7,17 @@ vi.mock('@/lib/logging', () => ({
   log: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
 
-const mockFindApprovalById = vi.fn();
-const mockFindProfileById = vi.fn();
+const mockResolveViewerAgencyId = vi.fn();
+const mockGetExpertStanding = vi.fn();
 const mockGetSummaryById = vi.fn();
 vi.mock('@balo/db', () => ({
-  expertsRepository: {
-    findApprovalById: (...args: unknown[]) => mockFindApprovalById(...args),
-    findProfileById: (...args: unknown[]) => mockFindProfileById(...args),
-  },
   agenciesRepository: {
+    getExpertStanding: (...args: unknown[]) => mockGetExpertStanding(...args),
     getSummaryById: (...args: unknown[]) => mockGetSummaryById(...args),
   },
+}));
+vi.mock('@/lib/agency/viewer-agency', () => ({
+  resolveViewerAgencyId: (...args: unknown[]) => mockResolveViewerAgencyId(...args),
 }));
 
 const mockHasCapability = vi.fn();
@@ -40,10 +40,6 @@ vi.mock('@/lib/api/balo-api-client', async (importOriginal) => ({
 import { log } from '@/lib/logging';
 import { SESSION_EXPIRED_MESSAGE } from '@/lib/auth/auth-error-copy';
 import { getPayoutFormSchemaAction } from './get-payout-form-schema';
-import {
-  APPROVED_PROFILE_ROW,
-  itEnforcesApprovedExpertGate,
-} from '@/test/fixtures/approved-expert-gate-cases';
 
 const EXPERT_USER = {
   onboardingCompleted: true,
@@ -62,8 +58,8 @@ describe('getPayoutFormSchemaAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSessionObj = { user: EXPERT_USER, accessToken: 'tok' };
-    mockFindApprovalById.mockResolvedValue(APPROVED_PROFILE_ROW);
-    mockFindProfileById.mockResolvedValue({ id: 'profile-1', agencyId: 'agency-1' });
+    mockResolveViewerAgencyId.mockResolvedValue('agency-1');
+    mockGetExpertStanding.mockResolvedValue({ approvedCount: 1 });
     mockGetSummaryById.mockResolvedValue({ id: 'agency-1', name: 'Lattice', memberCount: 3 });
     mockHasCapability.mockResolvedValue(true);
     mockGetBaloApiJson.mockResolvedValue({ ok: true, data: { fields: [], hiddenDefaults: {} } });
@@ -74,25 +70,23 @@ describe('getPayoutFormSchemaAction', () => {
     await expect(getPayoutFormSchemaAction(INPUT)).rejects.toThrow('Unauthorized');
   });
 
-  describe('approved expert guard', () => {
-    itEnforcesApprovedExpertGate({
-      setSessionUser: (u) => {
-        mockSessionObj = {
-          user: { ...EXPERT_USER, ...u, expertProfileId: u.expertProfileId ?? undefined },
-        };
-      },
-      setProfileRow: (row) => mockFindApprovalById.mockResolvedValue(row),
-      findApprovalById: mockFindApprovalById,
-      run: () => getPayoutFormSchemaAction(INPUT),
-      expectAllowed: (result) => expect(result).toEqual(expect.objectContaining({ ok: true })),
-      expectRefused: (result) =>
-        expect(result).toEqual({
-          ok: false,
-          code: 'not_approved_expert',
-          error: 'Expert profile required',
-        }),
-      expectNoSideEffect: () => expect(mockGetBaloApiJson).not.toHaveBeenCalled(),
+  it('refuses an agency with no approved expert before the API hop', async () => {
+    mockGetExpertStanding.mockResolvedValue({ approvedCount: 0 });
+    expect(await getPayoutFormSchemaAction(INPUT)).toEqual({
+      ok: false,
+      code: 'no_approved_expert',
+      error: "Payout details open once one of your agency's experts is approved.",
     });
+    expect(mockGetBaloApiJson).not.toHaveBeenCalled();
+  });
+
+  it('serves an owner with no expert profile once an expert is approved', async () => {
+    mockSessionObj = { user: { ...EXPERT_USER, expertProfileId: undefined } };
+    const result = await getPayoutFormSchemaAction(INPUT);
+    expect(result).toEqual(expect.objectContaining({ ok: true }));
+    expect(mockResolveViewerAgencyId).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'user-1' })
+    );
   });
 
   it('refuses an impersonated session before the API hop', async () => {
@@ -127,8 +121,8 @@ describe('getPayoutFormSchemaAction', () => {
     expect(mockGetBaloApiJson).not.toHaveBeenCalled();
   });
 
-  it('refuses a profile with no agency with the contact-support copy', async () => {
-    mockFindProfileById.mockResolvedValue({ id: 'profile-1', agencyId: null });
+  it('refuses a viewer with no agency with the contact-support copy', async () => {
+    mockResolveViewerAgencyId.mockResolvedValue(null);
     expect(await getPayoutFormSchemaAction(INPUT)).toEqual({
       ok: false,
       code: 'no_agency',
@@ -178,7 +172,7 @@ describe('getPayoutFormSchemaAction', () => {
   it('rejects invalid input without calling the API', async () => {
     const result = await getPayoutFormSchemaAction({ ...INPUT, country: 'AUS' });
     expect(result).toEqual({ ok: false, code: 'invalid_request', error: GENERIC });
-    expect(mockFindApprovalById).not.toHaveBeenCalled();
+    expect(mockResolveViewerAgencyId).not.toHaveBeenCalled();
     expect(mockGetBaloApiJson).not.toHaveBeenCalled();
   });
 
@@ -227,8 +221,8 @@ describe('getPayoutFormSchemaAction', () => {
     });
   });
 
-  it('logs and returns request_failed when the approval read throws', async () => {
-    mockFindApprovalById.mockRejectedValue(new Error('DB down'));
+  it('logs and returns request_failed when the standing read throws', async () => {
+    mockGetExpertStanding.mockRejectedValue(new Error('DB down'));
     expect(await getPayoutFormSchemaAction(INPUT)).toEqual({
       ok: false,
       code: 'request_failed',

@@ -105,6 +105,21 @@ describe('useMemberRoles', () => {
     });
   });
 
+  it('words the toast with "a member" when a member who does not consult returns to the base role', async () => {
+    mocks.changeMemberRole.mockResolvedValue({ success: true, changed: true });
+    const { result } = renderHook(() =>
+      useMemberRoles({ party: 'agency', partyId: PARTY_ID, viewer: OWNER })
+    );
+    const dana: TeamMemberView = { ...member('admin'), expert: { kind: 'not_consulting' } };
+
+    await act(async () => result.current.change(dana, 'expert'));
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      'Sam Okafor is now a member',
+      expect.anything()
+    );
+  });
+
   it('offers no Undo when nothing changed', async () => {
     mocks.changeMemberRole.mockResolvedValue({ success: true, changed: false });
     const { result } = setup(OWNER);

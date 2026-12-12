@@ -23,6 +23,8 @@ const CLIENT_ROLE_SUBTITLES: Record<CompanyMemberRole, string> = {
 };
 
 export const EXPERT_WORKSPACE_SUBTITLE = 'Expert workspace';
+/** BAL-699 — the expert workspace as an agency member without an expert profile holds it. */
+export const AGENCY_WORKSPACE_SUBTITLE = 'Agency';
 export const REPRESENTING_WORKSPACE_SUBTITLE = 'Client · Representing';
 export const PERSONAL_WORKSPACE_SUBTITLE = 'Client · Personal';
 
@@ -38,7 +40,7 @@ export const REPRESENTATION_SWITCH_UNAVAILABLE_NOTE = 'Switching here isn’t av
 
 /**
  * FIRST MATCH WINS, and the order is load-bearing (D3):
- *   1. expert                     → 'Expert workspace'
+ *   1. expert                     → 'Expert workspace' (or 'Agency' on the agency side)
  *   2. via === 'representation'   → 'Client · Representing'
  *   3. isPersonal                 → 'Client · Personal'
  *   4. role owner|admin|member    → 'Client · Owner' | '… Admin' | '… Member'
@@ -52,13 +54,25 @@ export const REPRESENTATION_SWITCH_UNAVAILABLE_NOTE = 'Switching here isn’t av
  * required, so the destructure below can never see `undefined`.
  */
 export function workspaceSubtitle(workspace: Workspace): string {
-  if (workspace.type === 'expert') return EXPERT_WORKSPACE_SUBTITLE;
+  if (workspace.type === 'expert') {
+    return workspace.agencySide ? AGENCY_WORKSPACE_SUBTITLE : EXPERT_WORKSPACE_SUBTITLE;
+  }
   if (workspace.via === 'representation') return REPRESENTING_WORKSPACE_SUBTITLE;
   if (workspace.isPersonal) return PERSONAL_WORKSPACE_SUBTITLE;
   const { role } = workspace; // ⚠ DESTRUCTURED ON PURPOSE — the typed invariant scan
   // (`apps/web/src/invariants/workspace-role-presentation.test.ts`) proves it catches this exact
   // form, not just `workspace.role`. This is the allowlisted, presentation-only read (ADR-1029).
   return CLIENT_ROLE_SUBTITLES[role];
+}
+
+/**
+ * BAL-699 — the user pill's one-word subtitle. Presentation only: it names the view the person is
+ * in, and never decides what they may do. The agency side is the expert workspace without an
+ * expert profile, so it reads 'Agency' rather than 'Expert'.
+ */
+export function modeLabel(activeMode: 'client' | 'expert', agencySide: boolean): string {
+  if (activeMode === 'client') return 'Client';
+  return agencySide ? 'Agency' : 'Expert';
 }
 
 /**

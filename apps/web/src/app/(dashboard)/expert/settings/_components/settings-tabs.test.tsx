@@ -10,6 +10,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import type { ProfileSettingsData } from '@balo/db';
 import type { PayoutsViewer } from '../_types/payouts-viewer';
+import type { PayoutDetailsSummary } from './payouts-tab';
 
 // Router (SettingsTabs replaces the URL on tab change).
 const { mockReplace } = vi.hoisted(() => ({ mockReplace: vi.fn() }));
@@ -63,6 +64,8 @@ interface RenderOptions {
   showTeamTab?: boolean;
   agencyTeam?: AgencyTeamTabData | null;
   payoutsViewer?: PayoutsViewer;
+  initialPayoutDetails?: PayoutDetailsSummary | null;
+  agencyOnly?: boolean;
   profileData?: ProfileSettingsData | null;
   referenceData?: { languages: never[]; industries: never[] } | null;
   certCategories?: never[] | null;
@@ -74,8 +77,9 @@ function tabsElement(over: RenderOptions = {}): React.JSX.Element {
       defaultTab={over.defaultTab ?? 'rate'}
       setupStep={over.setupStep ?? null}
       initialRateCents={null}
-      initialPayoutDetails={null}
+      initialPayoutDetails={over.initialPayoutDetails ?? null}
       payoutsViewer={over.payoutsViewer}
+      agencyOnly={over.agencyOnly}
       profileData={over.profileData ?? null}
       referenceData={over.referenceData ?? null}
       certCategories={over.certCategories ?? null}
@@ -111,7 +115,7 @@ describe('SettingsTabs — payouts viewer', () => {
   it('hands the Payouts tab the viewer the page resolved', () => {
     renderTabs({
       defaultTab: 'payouts',
-      payoutsViewer: { kind: 'manager', agencyName: 'Lattice', agencyRole: 'admin' },
+      payoutsViewer: { kind: 'manager', agencyName: 'Lattice', agencyRole: 'admin', locked: null },
     });
     expect(screen.getByTestId('payouts-tab')).toHaveAttribute('data-viewer', 'manager');
   });
@@ -119,6 +123,103 @@ describe('SettingsTabs — payouts viewer', () => {
   it('defaults to the solo viewer when none is given', () => {
     renderTabs({ defaultTab: 'payouts' });
     expect(screen.getByTestId('payouts-tab')).toHaveAttribute('data-viewer', 'solo');
+  });
+});
+
+const MANAGER_OPEN: PayoutsViewer = {
+  kind: 'manager',
+  agencyName: 'Lattice',
+  agencyRole: 'owner',
+  locked: null,
+};
+const SAVED_DETAILS: PayoutDetailsSummary = {
+  countryCode: 'AU',
+  currency: 'AUD',
+  transferMethod: 'LOCAL',
+  entityType: 'COMPANY',
+  tradingName: null,
+  formValues: {},
+  verifiedAt: null,
+  beneficiaryStatus: null,
+};
+
+describe('SettingsTabs — payouts attention dot', () => {
+  const dot = (): HTMLElement | null =>
+    screen.queryByRole('img', { name: 'Payout details needed' });
+
+  it('marks Payouts while an unlocked manager has no details saved', () => {
+    renderTabs({ payoutsViewer: MANAGER_OPEN });
+    expect(dot()).not.toBeNull();
+    expect(dot()).toHaveClass('bg-warning');
+    expect(mainTablist().getByRole('tab', { name: /Payouts/ })).toContainElement(dot());
+  });
+
+  it('shows no dot once details are saved', () => {
+    renderTabs({ payoutsViewer: MANAGER_OPEN, initialPayoutDetails: SAVED_DETAILS });
+    expect(dot()).toBeNull();
+  });
+
+  it('shows no dot while the tab is locked, since nothing can be added yet', () => {
+    renderTabs({
+      payoutsViewer: { ...MANAGER_OPEN, locked: { inReviewCount: 1 } },
+    });
+    expect(dot()).toBeNull();
+  });
+
+  it.each<[string, PayoutsViewer]>([
+    ['solo', { kind: 'solo', agencyRole: 'owner' }],
+    [
+      'member',
+      {
+        kind: 'member',
+        agencyName: 'Lattice',
+        ownerName: null,
+        soleManager: false,
+        agencyHasDetails: false,
+        hasApprovedExpert: true,
+        consults: true,
+      },
+    ],
+  ])('shows no dot to a %s viewer', (_label, payoutsViewer) => {
+    renderTabs({ payoutsViewer });
+    expect(dot()).toBeNull();
+  });
+});
+
+describe('SettingsTabs — agency-only viewer (no expert profile)', () => {
+  const tabNames = (): Array<string | null> =>
+    mainTablist()
+      .getAllByRole('tab')
+      .map((t) => t.textContent);
+
+  it('lists only Team and Payouts, with no Profile sub-tabs', () => {
+    renderTabs({ agencyOnly: true, showTeamTab: true, agencyTeam: AGENCY, defaultTab: 'team' });
+    expect(tabNames()).toEqual(['Team', 'Payouts']);
+    expect(screen.queryByRole('tablist', { name: 'Profile sections' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('agency-team-tab')).toBeInTheDocument();
+  });
+
+  it('opens Payouts when asked', () => {
+    renderTabs({ agencyOnly: true, showTeamTab: true, agencyTeam: AGENCY, defaultTab: 'payouts' });
+    expect(screen.getByTestId('payouts-tab')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Payouts', selected: true })).toBeInTheDocument();
+  });
+
+  it.each(['profile', 'rate', 'schedule'])('lands a stale ?tab=%s on Team', (defaultTab) => {
+    renderTabs({ agencyOnly: true, showTeamTab: true, agencyTeam: AGENCY, defaultTab });
+    expect(screen.getByRole('tab', { name: 'Team', selected: true })).toBeInTheDocument();
+    expect(screen.queryByTestId('rate-tab')).not.toBeInTheDocument();
+  });
+
+  it('falls back to Payouts alone when the Team tab has nothing to show', () => {
+    renderTabs({ agencyOnly: true, showTeamTab: false, defaultTab: 'team' });
+    expect(tabNames()).toEqual(['Payouts']);
+    expect(screen.getByTestId('payouts-tab')).toBeInTheDocument();
+  });
+
+  it('keeps the consulting tabs for everyone else', () => {
+    renderTabs({ showTeamTab: true, agencyTeam: AGENCY });
+    expect(tabNames()).toEqual(['Profile', 'Rate', 'Schedule', 'Payouts', 'Team']);
   });
 });
 

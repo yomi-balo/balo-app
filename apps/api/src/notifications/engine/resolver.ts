@@ -413,8 +413,9 @@ const AGENCY_BILLING_EVENTS: ReadonlySet<string> = new Set([
  *   never a role list written here. On `agency.payout_details_needed` the approved expert
  *   (`payload.memberUserId`) is excluded; on `payout.recorded` the delivering expert is KEPT when
  *   they hold the capability, so a solo expert (the owner of their agency of one) still gets it.
- * - `data.payeeAgencyName` and `data.payeeAgencyIsSolo` (`isSoloAgency(memberCount)`): the copy
- *   keeps today's solo wording when `payeeAgencyIsSolo` is not `false`.
+ * - `data.payeeAgencyName` and `data.payeeAgencyIsSolo` (`isSoloAgency` over the agency's
+ *   `getExpertStanding`: one live member who consults): the copy keeps today's solo wording when
+ *   `payeeAgencyIsSolo` is not `false`. A lone owner without an expert profile is not solo.
  * - `data.memberName` (the new event only): the approved expert's name.
  *
  * A solo agency on the new event resolves to `[]` (the only holder is the approved expert).
@@ -429,20 +430,21 @@ async function hydrateAgencyBilling(
   if (typeof agencyId !== 'string') return;
 
   const memberUserId = event === 'agency.payout_details_needed' ? payload.memberUserId : undefined;
-  const [holderIds, summary, member] = await Promise.all([
+  const [holderIds, summary, standing, member] = await Promise.all([
     partyMembershipsRepository.listUserIdsWithCapability(
       'agency',
       agencyId,
       CAPABILITIES.MANAGE_BILLING
     ),
     agenciesRepository.getSummaryById(agencyId),
+    agenciesRepository.getExpertStanding(agencyId),
     typeof memberUserId === 'string' ? usersRepository.findById(memberUserId) : undefined,
   ]);
 
   data.agencyBillingUserIds = holderIds.filter((id) => id !== memberUserId);
   if (summary !== undefined) {
     data.payeeAgencyName = summary.name;
-    data.payeeAgencyIsSolo = isSoloAgency(summary.memberCount);
+    data.payeeAgencyIsSolo = isSoloAgency(standing);
   }
   if (typeof memberUserId === 'string') {
     const name = [member?.firstName, member?.lastName].filter(Boolean).join(' ').trim();

@@ -23,6 +23,7 @@ const {
   mockLoadClientPortfolio,
   mockLoadExpertPortfolio,
   mockLoadAdminPortfolio,
+  mockResolveAgencySide,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   // redirect() must THROW so control flow stops, exactly like Next.
@@ -37,9 +38,11 @@ const {
   mockLoadClientPortfolio: vi.fn(),
   mockLoadExpertPortfolio: vi.fn(),
   mockLoadAdminPortfolio: vi.fn(),
+  mockResolveAgencySide: vi.fn(),
 }));
 
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
+vi.mock('@/lib/workspaces/agency-side', () => ({ resolveAgencySide: mockResolveAgencySide }));
 vi.mock('next/navigation', () => ({
   redirect: mockRedirect,
   useRouter: () => ({ push: vi.fn() }),
@@ -163,6 +166,7 @@ async function renderPage(lens?: string, agency?: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockLoadOversightAgencies.mockResolvedValue([]);
+  mockResolveAgencySide.mockResolvedValue(false);
 });
 
 describe('ProjectsPage (RSC) — auth gate', () => {
@@ -191,6 +195,7 @@ describe('ProjectsPage (RSC) — lens → loader dispatch', () => {
     // The raw `?lens=` is forwarded to the resolver untouched.
     expect(mockResolvePortfolioLens).toHaveBeenCalledWith(viewer, undefined, {
       canOverseeAgency: false,
+      agencySide: false,
     });
     expect(mockLoadClientPortfolio).toHaveBeenCalledTimes(1);
     expect(mockLoadClientPortfolio).toHaveBeenCalledWith(viewer, ['client']);
@@ -210,6 +215,7 @@ describe('ProjectsPage (RSC) — lens → loader dispatch', () => {
 
     expect(mockResolvePortfolioLens).toHaveBeenCalledWith(viewer, 'expert', {
       canOverseeAgency: false,
+      agencySide: false,
     });
     expect(mockLoadExpertPortfolio).toHaveBeenCalledTimes(1);
     // The expert loader receives a viewer narrowed to a concrete expertProfileId.
@@ -246,6 +252,7 @@ describe('ProjectsPage (RSC) — lens → loader dispatch', () => {
 
     expect(mockResolvePortfolioLens).toHaveBeenCalledWith(viewer, 'admin', {
       canOverseeAgency: false,
+      agencySide: false,
     });
     expect(mockLoadAdminPortfolio).toHaveBeenCalledTimes(1);
     // The admin loader takes only the allowedLenses (platform-wide; no per-user arg).
@@ -267,6 +274,7 @@ describe('ProjectsPage (RSC) — lens → loader dispatch', () => {
 
     expect(mockResolvePortfolioLens).toHaveBeenCalledWith(viewer, 'admin', {
       canOverseeAgency: false,
+      agencySide: false,
     });
     expect(mockLoadClientPortfolio).toHaveBeenCalledTimes(1);
     expect(mockLoadAdminPortfolio).not.toHaveBeenCalled();
@@ -344,6 +352,7 @@ describe('ProjectsPage (RSC) — agency lens', () => {
 
     expect(mockResolvePortfolioLens).toHaveBeenCalledWith(viewer, 'agency', {
       canOverseeAgency: true,
+      agencySide: false,
     });
     expect(mockLoadAgencyPortfolio).toHaveBeenCalledWith(viewer, AGENCIES, 'ag-1', [
       'client',
@@ -373,6 +382,7 @@ describe('ProjectsPage (RSC) — agency lens', () => {
     );
     expect(mockResolvePortfolioLens).toHaveBeenCalledWith(viewer, 'agency', {
       canOverseeAgency: false,
+      agencySide: false,
     });
     expect(screen.getByTestId('inbox-shell')).toHaveAttribute('data-lens', 'client');
   });

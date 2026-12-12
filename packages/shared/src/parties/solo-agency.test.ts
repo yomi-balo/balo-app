@@ -24,17 +24,20 @@ describe('soloAgencyName', () => {
 });
 
 describe('isSoloAgency', () => {
-  it('is true for an agency with one live member', () => {
-    expect(isSoloAgency(1)).toBe(true);
-  });
-
-  it('is true for an agency with no live members', () => {
-    expect(isSoloAgency(0)).toBe(true);
-  });
-
-  it('is false once a second member joins', () => {
-    expect(isSoloAgency(2)).toBe(false);
-    expect(isSoloAgency(12)).toBe(false);
+  it.each([
+    { liveMemberCount: 1, consultingMemberCount: 1, solo: true, why: 'one member who consults' },
+    {
+      liveMemberCount: 1,
+      consultingMemberCount: 0,
+      solo: false,
+      why: 'one member who does not consult',
+    },
+    { liveMemberCount: 2, consultingMemberCount: 1, solo: false, why: 'two members, one consults' },
+    { liveMemberCount: 2, consultingMemberCount: 2, solo: false, why: 'two members who consult' },
+    { liveMemberCount: 12, consultingMemberCount: 12, solo: false, why: 'a large agency' },
+    { liveMemberCount: 0, consultingMemberCount: 0, solo: true, why: 'no live members' },
+  ])('is $solo for $why', ({ liveMemberCount, consultingMemberCount, solo }) => {
+    expect(isSoloAgency({ liveMemberCount, consultingMemberCount })).toBe(solo);
   });
 });
 

@@ -1,4 +1,5 @@
 import { Building2 } from 'lucide-react';
+import { possessive } from '@balo/shared/parties';
 import { BaloCard } from '@/components/balo/card/balo-card';
 
 /**
@@ -15,7 +16,7 @@ export function AgencyEmptyState({
         <Building2 className="text-success h-6 w-6" aria-hidden="true" />
       </span>
       <h3 className="text-foreground text-lg font-semibold">
-        {agencyName}&apos;s projects will gather here
+        {possessive(agencyName)} projects will gather here
       </h3>
       <p className="text-muted-foreground mx-auto mt-2 max-w-md text-sm leading-relaxed">
         When a client kicks off a project with a {agencyName} expert, it shows up here. You can open

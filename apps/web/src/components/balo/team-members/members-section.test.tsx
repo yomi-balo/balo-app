@@ -271,6 +271,7 @@ describe('MembersSection — one member', () => {
           joinMode: null,
           primaryDomain: 'lattice.co',
           members: [FIVE[1] as TeamMemberView],
+          soloAgency: true,
         })}
       />
     );
@@ -286,6 +287,68 @@ describe('MembersSection — one member', () => {
     );
     expect(screen.getByText(/through Balo support/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Copy sign-up link' })).not.toBeInTheDocument();
+  });
+});
+
+describe('MembersSection — a lone owner who does not consult', () => {
+  const NON_CONSULTING_OWNER = person('jordan', 'Jordan Ellis', 'owner', {
+    origin: { kind: 'founded', at: JOINED },
+    expert: { kind: 'not_consulting' },
+  });
+  const agencyDto = (over: Partial<TeamMembersDto> = {}): TeamMembersDto =>
+    dto({
+      party: 'agency',
+      partyName: 'Lattice',
+      joinMode: null,
+      primaryDomain: 'lattice.co',
+      members: [NON_CONSULTING_OWNER],
+      invites: invitesDto(),
+      ...over,
+    });
+
+  it('lists their own row and offers Invite, with no solo invitation', async () => {
+    const user = userEvent.setup();
+    render(<MembersSection dto={agencyDto()} />);
+
+    expect(screen.getByText('Jordan Ellis')).toBeInTheDocument();
+    expect(screen.getByText("Doesn't consult")).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Bring your team in' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Invite' }));
+    expect(screen.getByLabelText('Work email')).toBeInTheDocument();
+  });
+
+  it('is still the solo invitation for a lone owner who does consult', () => {
+    render(
+      <MembersSection
+        dto={agencyDto({
+          members: [{ ...NON_CONSULTING_OWNER, expert: { kind: 'new' } }],
+          soloAgency: true,
+        })}
+      />
+    );
+    expect(screen.getByRole('heading', { name: 'Bring your team in' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Invite' })).not.toBeInTheDocument();
+  });
+
+  it('gets the list and Invite for a lone owner with an unlinked draft: the server found it not solo', async () => {
+    const user = userEvent.setup();
+    render(
+      <MembersSection
+        dto={agencyDto({
+          members: [{ ...NON_CONSULTING_OWNER, expert: null }],
+          soloAgency: false,
+        })}
+      />
+    );
+
+    expect(screen.queryByRole('heading', { name: 'Bring your team in' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Invite' }));
+    expect(screen.getByLabelText('Work email')).toBeInTheDocument();
+  });
+
+  it('keeps a one-person company on the solo invitation', () => {
+    render(<MembersSection dto={dto({ members: SOLO })} />);
+    expect(screen.getByRole('heading', { name: 'Bring your team in' })).toBeInTheDocument();
   });
 });
 

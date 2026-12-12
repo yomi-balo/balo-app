@@ -55,10 +55,47 @@ const COMPANY_WORKSPACE_POINTER = {
 };
 const EXPERT_WORKSPACE = { type: 'expert' as const, key: 'expert' };
 
+type ExpertFacts = {
+  expertProfile: 'none' | 'unapproved' | 'approved';
+  hasLiveAgencyMembership: boolean;
+  managesNonSoloAgency: boolean;
+};
+
+/** The facts `holdsExpertWorkspace` decides from, one per population the session sync sees. */
+const FACTS = {
+  approvedExpert: {
+    expertProfile: 'approved',
+    hasLiveAgencyMembership: false,
+    managesNonSoloAgency: false,
+  },
+  /** A pending solo applicant, and a pending base member of an agency, look identical here. */
+  pendingApplicant: {
+    expertProfile: 'unapproved',
+    hasLiveAgencyMembership: true,
+    managesNonSoloAgency: false,
+  },
+  /** An owner or admin of a non-solo agency whose own application is in review. */
+  pendingAgencyManager: {
+    expertProfile: 'unapproved',
+    hasLiveAgencyMembership: true,
+    managesNonSoloAgency: true,
+  },
+  agencyMemberNoProfile: {
+    expertProfile: 'none',
+    hasLiveAgencyMembership: true,
+    managesNonSoloAgency: false,
+  },
+  noProfileNoMembership: {
+    expertProfile: 'none',
+    hasLiveAgencyMembership: false,
+    managesNonSoloAgency: false,
+  },
+} satisfies Record<string, ExpertFacts>;
+
 function materials(overrides: Record<string, unknown> = {}) {
   return {
     input: {
-      hasApprovedExpertProfile: false,
+      expertWorkspace: FACTS.noProfileNoMembership,
       memberships: [
         { companyId: PERSONAL_ID, name: 'Test Company', isPersonal: true, role: 'owner' },
       ],
@@ -71,14 +108,14 @@ function materials(overrides: Record<string, unknown> = {}) {
 }
 
 /**
- * Materials for an actor whose DB row still says `active_mode:'expert'`. `approved` decides
+ * Materials for an actor whose DB row still says `active_mode:'expert'`. `facts` decides
  * whether an expert workspace is derivable — i.e. whether the route's narrow repair write
  * fires. Hoisted because three cases need the identical block (Sonar duplication gate).
  */
-function expertModeMaterials(approved: boolean) {
+function expertModeMaterials(facts: ExpertFacts) {
   return materials({
     input: {
-      hasApprovedExpertProfile: approved,
+      expertWorkspace: facts,
       memberships: [
         { companyId: PERSONAL_ID, name: 'Test Company', isPersonal: true, role: 'owner' },
       ],
@@ -380,7 +417,9 @@ describe('GET /api/auth/session-sync', () => {
       );
       // This user genuinely holds an approved expert profile (unlike the beforeEach
       // default), so no BAL-494 repair-demotion fires and activeMode stays 'expert'.
-      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(expertModeMaterials(true));
+      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
+        expertModeMaterials(FACTS.approvedExpert)
+      );
 
       const response = await GET(makeRequest('returnTo=/settings'));
 
@@ -568,7 +607,9 @@ describe('GET /api/auth/session-sync', () => {
       const session = createMockSession();
       mockGetSession.mockResolvedValue(session);
       mockFindForSessionSync.mockResolvedValue(createDbUser({ activeMode: 'expert' }));
-      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(expertModeMaterials(false));
+      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
+        expertModeMaterials(FACTS.noProfileNoMembership)
+      );
 
       await GET(makeRequest('returnTo=/dashboard'));
 
@@ -586,7 +627,9 @@ describe('GET /api/auth/session-sync', () => {
       const session = createMockSession();
       mockGetSession.mockResolvedValue(session);
       mockFindForSessionSync.mockResolvedValue(createDbUser({ activeMode: 'expert' }));
-      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(expertModeMaterials(true));
+      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
+        expertModeMaterials(FACTS.approvedExpert)
+      );
 
       await GET(makeRequest('returnTo=/dashboard'));
 
@@ -595,11 +638,51 @@ describe('GET /api/auth/session-sync', () => {
       expect(session.user.activeWorkspace).toEqual(EXPERT_WORKSPACE);
     });
 
+    describe('BAL-699 — who keeps the expert workspace', () => {
+      async function syncExpertModeWith(
+        facts: ExpertFacts
+      ): Promise<ReturnType<typeof createMockSession>> {
+        const session = createMockSession();
+        mockGetSession.mockResolvedValue(session);
+        mockFindForSessionSync.mockResolvedValue(createDbUser({ activeMode: 'expert' }));
+        mockLoadWorkspaceDerivationMaterials.mockResolvedValue(expertModeMaterials(facts));
+        await GET(makeRequest('returnTo=/dashboard'));
+        return session;
+      }
+
+      it.each([
+        [
+          'an expert-mode member with no profile and a live membership',
+          FACTS.agencyMemberNoProfile,
+        ],
+        ['an owner with a pending application on a non-solo agency', FACTS.pendingAgencyManager],
+      ])('%s is NOT demoted', async (_label, facts) => {
+        const session = await syncExpertModeWith(facts);
+
+        expect(mockUpdate).not.toHaveBeenCalled();
+        expect(session.user.activeMode).toBe('expert');
+        expect(session.user.activeWorkspace).toMatchObject({ type: 'expert', key: 'expert' });
+      });
+
+      it.each([
+        ['a pending solo applicant or a pending base member', FACTS.pendingApplicant],
+        ['a member with no profile and no membership', FACTS.noProfileNoMembership],
+      ])('%s IS demoted, exactly as before', async (_label, facts) => {
+        const session = await syncExpertModeWith(facts);
+
+        expect(mockUpdate).toHaveBeenCalledTimes(1);
+        expect(mockUpdate).toHaveBeenCalledWith(session.user.id, { activeMode: 'client' });
+        expect(session.user.activeMode).toBe('client');
+      });
+    });
+
     it('still redirects to the safe returnTo after a repair write', async () => {
       const session = createMockSession();
       mockGetSession.mockResolvedValue(session);
       mockFindForSessionSync.mockResolvedValue(createDbUser({ activeMode: 'expert' }));
-      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(expertModeMaterials(false));
+      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
+        expertModeMaterials(FACTS.noProfileNoMembership)
+      );
 
       const response = await GET(makeRequest('returnTo=/projects/123'));
 
@@ -633,7 +716,9 @@ describe('GET /api/auth/session-sync', () => {
           expertProfileId: 'ep-789',
         })
       );
-      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(expertModeMaterials(true));
+      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
+        expertModeMaterials(FACTS.approvedExpert)
+      );
 
       await GET(makeRequest('returnTo=/settings'));
 
@@ -664,7 +749,9 @@ describe('GET /api/auth/session-sync', () => {
           expertProfileId: 'ep-789',
         })
       );
-      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(expertModeMaterials(true));
+      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
+        expertModeMaterials(FACTS.approvedExpert)
+      );
 
       await GET(makeRequest('returnTo=/settings'));
 
@@ -681,7 +768,9 @@ describe('GET /api/auth/session-sync', () => {
       });
       mockGetSession.mockResolvedValue(impersonatedSession);
       mockFindForSessionSync.mockResolvedValue(createDbUser({ activeMode: 'expert' }));
-      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(expertModeMaterials(false));
+      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
+        expertModeMaterials(FACTS.noProfileNoMembership)
+      );
 
       await GET(makeRequest('returnTo=/dashboard'));
 
@@ -711,7 +800,9 @@ describe('GET /api/auth/session-sync', () => {
       const normalSession = createMockSession({ activeMode: 'expert' });
       mockGetSession.mockResolvedValue(normalSession);
       mockFindForSessionSync.mockResolvedValue(createDbUser({ activeMode: 'expert' }));
-      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(expertModeMaterials(false));
+      mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
+        expertModeMaterials(FACTS.noProfileNoMembership)
+      );
 
       await GET(makeRequest('returnTo=/dashboard'));
 
@@ -785,7 +876,7 @@ describe('GET /api/auth/session-sync', () => {
       mockLoadWorkspaceDerivationMaterials.mockResolvedValue(
         materials({
           input: {
-            hasApprovedExpertProfile: false,
+            expertWorkspace: FACTS.noProfileNoMembership,
             memberships: [],
             eligibleCompanyIds: [],
             representedCompanies: [],

@@ -12,6 +12,21 @@ vi.mock('@/lib/actions/expert-checklist', () => ({
 const mockGetSession = vi.fn();
 vi.mock('@/lib/auth/session', () => ({ getSession: () => mockGetSession() }));
 
+const mockRedirect = vi.fn((url: string): never => {
+  throw new Error(`NEXT_REDIRECT:${url}`);
+});
+vi.mock('next/navigation', () => ({ redirect: (url: string) => mockRedirect(url) }));
+
+const mockResolveViewerAgencyId = vi.fn();
+vi.mock('@/lib/agency/viewer-agency', () => ({
+  resolveViewerAgencyId: (...a: unknown[]) => mockResolveViewerAgencyId(...a),
+}));
+
+const mockResolveAgencySide = vi.fn();
+vi.mock('@/lib/workspaces/agency-side', () => ({
+  resolveAgencySide: (...a: unknown[]) => mockResolveAgencySide(...a),
+}));
+
 const mockLogWarn = vi.fn();
 vi.mock('@/lib/logging', () => ({ log: { warn: (...a: unknown[]) => mockLogWarn(...a) } }));
 
@@ -100,6 +115,8 @@ beforeEach(() => {
     initialPayoutDetails: null,
   });
   mockFindProfile.mockResolvedValue({ agencyId: null });
+  mockResolveViewerAgencyId.mockResolvedValue(null);
+  mockResolveAgencySide.mockResolvedValue(false);
   mockGetLanguages.mockResolvedValue([
     { id: 'l1', name: 'English', code: 'en', flagEmoji: null, extra: 'dropped' },
   ]);
@@ -161,7 +178,7 @@ describe('ExpertSettingsPage — tab + setup params', () => {
   );
 
   it('coerces ?tab=team back to Profile for a solo agency with no domain', async () => {
-    mockFindProfile.mockResolvedValue({ agencyId: 'a1' });
+    mockResolveViewerAgencyId.mockResolvedValue('a1');
     mockResolveAgencyTeamTab.mockResolvedValue({ showTeamTab: false, agencyTeam: null });
     await renderPage({ tab: 'team' });
 
@@ -171,7 +188,7 @@ describe('ExpertSettingsPage — tab + setup params', () => {
 
   it.each(['team', 'domains'])('renders the Team tab for ?tab=%s when it is shown', async (tab) => {
     const agencyTeam = { partyName: 'Lattice', domains: [] };
-    mockFindProfile.mockResolvedValue({ agencyId: 'a1' });
+    mockResolveViewerAgencyId.mockResolvedValue('a1');
     mockResolveAgencyTeamTab.mockResolvedValue({ showTeamTab: true, agencyTeam });
     await renderPage({ tab });
 
@@ -209,7 +226,7 @@ describe('ExpertSettingsPage — settings data', () => {
       beneficiaryStatus: 'verified',
     };
     mockResolvePayoutsTab.mockResolvedValue({
-      viewer: { kind: 'manager', agencyName: 'Lattice', agencyRole: 'admin' },
+      viewer: { kind: 'manager', agencyName: 'Lattice', agencyRole: 'admin', locked: null },
       initialPayoutDetails: payoutDetails,
     });
     mockFindUser.mockResolvedValue({ phone: '+61400000000', phoneVerifiedAt: verifiedAt });
@@ -218,7 +235,7 @@ describe('ExpertSettingsPage — settings data', () => {
     expect(mockGetCerts).toHaveBeenCalledWith('v-1');
     expect(lastProps(tabsProps)).toMatchObject({
       initialPayoutDetails: payoutDetails,
-      payoutsViewer: { kind: 'manager', agencyName: 'Lattice', agencyRole: 'admin' },
+      payoutsViewer: { kind: 'manager', agencyName: 'Lattice', agencyRole: 'admin', locked: null },
       profileData: { agencyId: null },
       referenceData: {
         languages: [{ id: 'l1', name: 'English', code: 'en', flagEmoji: null }],
@@ -230,16 +247,17 @@ describe('ExpertSettingsPage — settings data', () => {
     });
   });
 
-  it('resolves the payouts tab for the profile’s agency and hands the tabs its viewer', async () => {
-    mockFindProfile.mockResolvedValue({ agencyId: 'agency-1' });
+  it('resolves the payouts tab for the viewer’s agency and hands the tabs its viewer', async () => {
+    mockResolveViewerAgencyId.mockResolvedValue('agency-1');
     await renderPage();
 
+    expect(mockResolveViewerAgencyId).toHaveBeenCalledWith(EXPERT_USER);
     expect(mockResolvePayoutsTab).toHaveBeenCalledWith(EXPERT_USER, 'agency-1');
     expect(mockResolveAgencyTeamTab).toHaveBeenCalledWith(EXPERT_USER, 'agency-1');
   });
 
   it('passes no payout details for an agency member who does not manage billing', async () => {
-    mockFindProfile.mockResolvedValue({ agencyId: 'agency-1' });
+    mockResolveViewerAgencyId.mockResolvedValue('agency-1');
     mockResolvePayoutsTab.mockResolvedValue({
       viewer: {
         kind: 'member',
@@ -247,6 +265,8 @@ describe('ExpertSettingsPage — settings data', () => {
         ownerName: 'Sam Okafor',
         soleManager: false,
         agencyHasDetails: true,
+        hasApprovedExpert: true,
+        consults: true,
       },
       initialPayoutDetails: null,
     });
@@ -258,34 +278,10 @@ describe('ExpertSettingsPage — settings data', () => {
     });
   });
 
-  it('defaults the viewer to solo for a session with no expert profile', async () => {
-    mockGetSession.mockResolvedValue({ user: { id: 'user-1', expertProfileId: null } });
-    await renderPage();
-
-    expect(mockResolvePayoutsTab).not.toHaveBeenCalled();
-    expect(lastProps(tabsProps)).toMatchObject({
-      payoutsViewer: { kind: 'solo', agencyRole: null },
-      initialPayoutDetails: null,
-    });
-  });
-
   it('skips the certification read for an expert with no vertical', async () => {
     mockGetSession.mockResolvedValue({ user: { ...EXPERT_USER, verticalId: null } });
     await renderPage();
     expect(mockGetCerts).not.toHaveBeenCalled();
-  });
-
-  it('hands the tabs empty data for a session with no expert profile', async () => {
-    mockGetSession.mockResolvedValue({ user: { id: 'user-1', expertProfileId: null } });
-    await renderPage();
-
-    expect(mockFindProfile).not.toHaveBeenCalled();
-    expect(lastProps(tabsProps)).toMatchObject({
-      profileData: null,
-      referenceData: null,
-      initialPhone: null,
-      showTeamTab: false,
-    });
   });
 
   it('falls back to empty data when a settings read fails', async () => {
@@ -297,5 +293,125 @@ describe('ExpertSettingsPage — settings data', () => {
     });
     expect(lastProps(tabsProps)).toMatchObject({ defaultTab: 'rate', profileData: null });
     expect(screen.getByTestId('setup-banner')).toBeInTheDocument();
+  });
+});
+
+describe('ExpertSettingsPage — the agency side', () => {
+  const MEMBER_USER = { id: 'user-2', expertProfileId: undefined, verticalId: null };
+  const TEAM = { partyName: 'Cloudline', domains: [] };
+  const MANAGER_LOCKED = {
+    kind: 'manager',
+    agencyName: 'Cloudline',
+    agencyRole: 'owner',
+    locked: { inReviewCount: 0 },
+  };
+
+  beforeEach(() => {
+    mockGetSession.mockResolvedValue({ user: MEMBER_USER });
+    mockResolveAgencySide.mockResolvedValue(true);
+    mockResolveViewerAgencyId.mockResolvedValue('agency-9');
+    mockResolveAgencyTeamTab.mockResolvedValue({ showTeamTab: true, agencyTeam: TEAM });
+    mockResolvePayoutsTab.mockResolvedValue({ viewer: MANAGER_LOCKED, initialPayoutDetails: null });
+  });
+
+  it('loads only the Team and Payouts data for the viewer’s agency', async () => {
+    await renderPage();
+
+    expect(mockResolveAgencyTeamTab).toHaveBeenCalledWith(MEMBER_USER, 'agency-9');
+    expect(mockResolvePayoutsTab).toHaveBeenCalledWith(MEMBER_USER, 'agency-9');
+    expect(mockFindProfile).not.toHaveBeenCalled();
+    expect(mockGetLanguages).not.toHaveBeenCalled();
+    expect(mockFindUser).not.toHaveBeenCalled();
+    expect(lastProps(tabsProps)).toMatchObject({
+      agencyOnly: true,
+      showTeamTab: true,
+      agencyTeam: TEAM,
+      payoutsViewer: MANAGER_LOCKED,
+      profileData: null,
+      referenceData: null,
+    });
+  });
+
+  it('asks the workspace derivation, by user id, whether the viewer is on the agency side', async () => {
+    await renderPage();
+    expect(mockResolveAgencySide).toHaveBeenCalledWith(MEMBER_USER.id);
+  });
+
+  it('limits an owner whose own application is in review (a profile id) to Team and Payouts', async () => {
+    const inReview = { id: 'user-3', expertProfileId: 'ep-review', verticalId: 'v-1' };
+    mockGetSession.mockResolvedValue({ user: inReview });
+
+    await renderPage({ tab: 'rate' });
+
+    expect(mockResolveAgencyTeamTab).toHaveBeenCalledWith(inReview, 'agency-9');
+    expect(mockResolvePayoutsTab).toHaveBeenCalledWith(inReview, 'agency-9');
+    expect(mockGetChecklistStatus).not.toHaveBeenCalled();
+    expect(mockFindProfile).not.toHaveBeenCalled();
+    expect(mockGetLanguages).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument();
+    expect(lastProps(tabsProps)).toMatchObject({
+      agencyOnly: true,
+      defaultTab: 'team',
+      profileData: null,
+      referenceData: null,
+    });
+  });
+
+  it('opens on Team, and skips the checklist and the setup banner', async () => {
+    await renderPage();
+
+    expect(mockGetChecklistStatus).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument();
+    expect(lastProps(tabsProps)).toMatchObject({ defaultTab: 'team', initialRateCents: null });
+  });
+
+  it.each(['rate', 'profile', 'schedule', 'expertise', 'bogus'])(
+    'coerces ?tab=%s to Team',
+    async (tab) => {
+      await renderPage({ tab });
+      expect(lastProps(tabsProps).defaultTab).toBe('team');
+    }
+  );
+
+  it('opens Payouts when asked', async () => {
+    await renderPage({ tab: 'payouts' });
+    expect(lastProps(tabsProps).defaultTab).toBe('payouts');
+  });
+
+  it('opens Payouts when the Team tab has nothing to show', async () => {
+    mockResolveAgencyTeamTab.mockResolvedValue({ showTeamTab: false, agencyTeam: null });
+    await renderPage({ tab: 'team' });
+    expect(lastProps(tabsProps)).toMatchObject({ defaultTab: 'payouts', showTeamTab: false });
+  });
+
+  it('sends a member whose agency is gone to the dashboard', async () => {
+    mockResolveViewerAgencyId.mockResolvedValue(null);
+    mockResolveAgencyTeamTab.mockResolvedValue({ showTeamTab: false, agencyTeam: null });
+    mockResolvePayoutsTab.mockResolvedValue({
+      viewer: { kind: 'solo', agencyRole: null },
+      initialPayoutDetails: null,
+    });
+
+    await expect(renderPage()).rejects.toThrow('NEXT_REDIRECT:/dashboard');
+    expect(mockRedirect).toHaveBeenCalledWith('/dashboard');
+  });
+
+  it('keeps them on the page, Payouts only, when the read fails rather than redirecting', async () => {
+    mockResolveViewerAgencyId.mockRejectedValue(new Error('timeout'));
+    await renderPage();
+
+    expect(mockRedirect).not.toHaveBeenCalled();
+    expect(mockLogWarn).toHaveBeenCalledWith('Failed to fetch settings data', { error: 'timeout' });
+    expect(lastProps(tabsProps)).toMatchObject({ agencyOnly: true, defaultTab: 'payouts' });
+  });
+
+  it('leaves a consultant on the consulting tabs, never agency-only', async () => {
+    mockGetSession.mockResolvedValue({ user: EXPERT_USER });
+    mockResolveAgencySide.mockResolvedValue(false);
+    await renderPage({ tab: 'rate' });
+
+    expect(lastProps(tabsProps)).toMatchObject({ agencyOnly: false, defaultTab: 'rate' });
+    expect(mockRedirect).not.toHaveBeenCalled();
+    expect(mockGetChecklistStatus).toHaveBeenCalledTimes(1);
   });
 });

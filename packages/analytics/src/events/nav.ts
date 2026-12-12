@@ -22,6 +22,7 @@ export const NAV_ITEM_KEYS = [
   'calendar',
   'messages',
   'expert_settings',
+  'agency_settings', // BAL-699 — the agency side's settings, for a member without an expert profile.
   'settings', // BAL-503 — the client counterpart to `expert_settings`.
   'team',
   'account',

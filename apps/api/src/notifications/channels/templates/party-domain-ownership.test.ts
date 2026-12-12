@@ -1,10 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@react-email/render';
-import {
-  PartyDomainAddedEmail,
-  PartyDomainRemovedEmail,
-  partyDomainsPath,
-} from './party-domain-ownership.js';
+import { PartyDomainAddedEmail, PartyDomainRemovedEmail } from './party-domain-ownership.js';
 import { getEmailTemplate } from './index.js';
 import { getInAppTemplate } from './in-app-templates.js';
 
@@ -15,13 +11,6 @@ const data = {
   domain: 'northwind.co.nz',
   recipientName: 'Dana',
 };
-
-describe('partyDomainsPath', () => {
-  it('maps company to team settings and agency to the Team tab', () => {
-    expect(partyDomainsPath('company')).toBe('/settings/team');
-    expect(partyDomainsPath('agency')).toBe('/expert/settings?tab=team');
-  });
-});
 
 describe('party domain ownership emails render', () => {
   const props = {

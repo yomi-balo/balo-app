@@ -34,11 +34,29 @@ describe('AgencyPayoutDetailsNeededEmail component (BAL-688)', () => {
     expect(html).toContain(
       "Balo pays CloudPeak for all work its experts deliver, so Dana Okoro can appear in search once CloudPeak's payout details are added. It only takes a few minutes."
     );
-    expect(html).toContain(
-      "If your own expert application is still being reviewed, you can add them as soon as it's approved."
-    );
+    expect(html).not.toContain('own expert application');
     expect(html).toContain('Add payout details');
     expect(html).toContain('/expert/settings?tab=payouts');
+  });
+});
+
+describe('AgencyPayoutDetailsNeededEmail possessive (BAL-699)', () => {
+  it('uses a bare apostrophe for an agency name ending in "s", in the preview and the body', async () => {
+    const html = clean(
+      await render(
+        AgencyPayoutDetailsNeededEmail({
+          firstName: 'Priya',
+          memberName: 'Dana Okoro',
+          memberLabel: 'Dana Okoro @ Cloudline Partners',
+          agencyName: 'Cloudline Partners',
+          payoutsUrl: `${BASE}/expert/settings?tab=payouts`,
+          baseUrl: BASE,
+        })
+      )
+    );
+    expect(html).toContain("Dana Okoro is approved — add Cloudline Partners' payout details");
+    expect(html).toContain("once Cloudline Partners' payout details are added");
+    expect(html).not.toContain("Partners's");
   });
 });
 
@@ -54,6 +72,14 @@ describe('getEmailTemplate — agency-payout-details-needed (BAL-688)', () => {
     expect(html).toContain('Hi Priya,');
     expect(html).toContain('Dana Okoro @ CloudPeak was approved');
     expect(html).toContain('/expert/settings?tab=payouts');
+  });
+
+  it('uses a bare apostrophe in the subject for an agency name ending in "s"', () => {
+    const out = getEmailTemplate('agency-payout-details-needed', {
+      memberName: 'Dana Okoro',
+      payeeAgencyName: 'Cloudline Partners',
+    });
+    expect(out.subject).toBe("Dana Okoro is approved — add Cloudline Partners' payout details");
   });
 
   it('falls back to "A new expert" and "your agency" when the names are missing', async () => {
@@ -73,15 +99,26 @@ describe('getInAppTemplate — agency-payout-details-needed (BAL-688)', () => {
     });
     expect(out.title).toBe('Payout details needed');
     expect(out.body).toBe(
-      "Dana Okoro was approved. Add CloudPeak's payout details so they can appear in search. If your own expert application is still being reviewed, you can add them as soon as it's approved."
+      "Dana Okoro was approved. Add CloudPeak's payout details so they can appear in search."
     );
+    expect(out.body).not.toContain('own expert application');
     expect(out.actionUrl).toBe('/expert/settings?tab=payouts');
   });
 
   it('falls back to "A new expert" and "your agency" when the names are missing', () => {
     const out = getInAppTemplate('agency-payout-details-needed', {});
     expect(out.body).toBe(
-      "A new expert was approved. Add your agency's payout details so they can appear in search. If your own expert application is still being reviewed, you can add them as soon as it's approved."
+      "A new expert was approved. Add your agency's payout details so they can appear in search."
+    );
+  });
+
+  it('uses a bare apostrophe for an agency name ending in "s"', () => {
+    const out = getInAppTemplate('agency-payout-details-needed', {
+      memberName: 'Dana Okoro',
+      payeeAgencyName: 'Cloudline Partners',
+    });
+    expect(out.body).toBe(
+      "Dana Okoro was approved. Add Cloudline Partners' payout details so they can appear in search."
     );
   });
 });

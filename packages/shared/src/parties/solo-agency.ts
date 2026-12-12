@@ -22,11 +22,22 @@ export function soloAgencyName(firstName: string | null, lastName: string | null
 }
 
 /**
- * True when an agency is an agency of one: it has at most one live member. The one definition of
- * "solo" for the Payouts tab, the payout notice and analytics.
+ * The two facts "solo" is decided from: how many live members the agency has, and how many of
+ * them have an expert profile linked to it.
  */
-export function isSoloAgency(liveMemberCount: number): boolean {
-  return liveMemberCount <= 1;
+export interface SoloAgencyFacts {
+  liveMemberCount: number;
+  consultingMemberCount: number;
+}
+
+/**
+ * True when an agency is an agency of one: at most one live member, and that member consults (has
+ * an expert profile linked to the agency). A lone owner who does not consult is NOT solo: they
+ * run an agency with no consultant in it. An agency with no live members is solo, as before. The
+ * one definition of "solo" for the Payouts tab, the payout notice and the Team list.
+ */
+export function isSoloAgency({ liveMemberCount, consultingMemberCount }: SoloAgencyFacts): boolean {
+  return liveMemberCount <= 1 && consultingMemberCount === liveMemberCount;
 }
 
 /**

@@ -22,6 +22,20 @@ vi.mock('@/lib/navigation/nav-context', () => ({
     user?.activeMode === 'expert' ? 'expert' : 'company',
 }));
 
+const mockResolveViewerAgencyId = vi.fn();
+vi.mock('@/lib/agency/viewer-agency', () => ({
+  resolveViewerAgencyId: (...a: unknown[]) => mockResolveViewerAgencyId(...a),
+}));
+
+const mockAgencyDashboardSlot = vi.fn();
+vi.mock('./_components/agency-dashboard', () => ({
+  AgencyDashboardSlot: (props: unknown) => {
+    mockAgencyDashboardSlot(props);
+    return <div data-testid="agency-dashboard-slot" />;
+  },
+  AgencyDashboardSkeleton: () => <div data-testid="agency-dashboard-skeleton" />,
+}));
+
 const mockResolveUpNextFooterLinks = vi.fn();
 vi.mock('./_lib/up-next-footer-links', () => ({
   resolveUpNextFooterLinks: (...a: unknown[]) => mockResolveUpNextFooterLinks(...a),
@@ -94,6 +108,7 @@ beforeEach(() => {
   walletSuspends = false;
   mockBuildNavContext.mockResolvedValue({ workspaceType: 'company', capabilities: [] });
   mockResolveUpNextFooterLinks.mockReturnValue([]);
+  mockResolveViewerAgencyId.mockResolvedValue(null);
 });
 
 /** `a` precedes `b` in DOM order (a comes before b, not just "is an ancestor"). */
@@ -268,6 +283,76 @@ describe('DashboardPage — company branch', () => {
     render(element);
     expect(screen.queryByTestId('expert-dashboard')).toBeNull();
     expect(screen.getByTestId('company-up-next-slot')).toBeInTheDocument();
+  });
+});
+
+describe('DashboardPage — agency branch (BAL-699)', () => {
+  const AGENCY_SIDE_NAV = { workspaceType: 'expert', capabilities: [], agencySide: true };
+
+  it('the agency side with no expert profile and an agency gets the agency dashboard', async () => {
+    const user = { id: 'u-1', activeMode: 'expert', firstName: 'Elena' };
+    mockGetCurrentUser.mockResolvedValue(user);
+    mockResolveViewerAgencyId.mockResolvedValue('agency-1');
+    mockBuildNavContext.mockResolvedValue(AGENCY_SIDE_NAV);
+
+    render(await DashboardPage());
+
+    expect(screen.getByTestId('agency-dashboard-slot')).toBeInTheDocument();
+    expect(mockAgencyDashboardSlot).toHaveBeenCalledWith({ user, agencyId: 'agency-1' });
+    expect(mockResolveViewerAgencyId).toHaveBeenCalledWith(user);
+    expect(screen.queryByTestId('company-up-next-slot')).toBeNull();
+    expect(screen.queryByTestId('expert-dashboard')).toBeNull();
+  });
+
+  it('an owner whose own application is in review (a profile id, still agency side) gets the agency dashboard', async () => {
+    const user = { id: 'u-1', activeMode: 'expert', expertProfileId: 'profile-1' };
+    mockGetCurrentUser.mockResolvedValue(user);
+    mockResolveViewerAgencyId.mockResolvedValue('agency-1');
+    mockBuildNavContext.mockResolvedValue(AGENCY_SIDE_NAV);
+
+    render(await DashboardPage());
+
+    expect(screen.getByTestId('agency-dashboard-slot')).toBeInTheDocument();
+    expect(mockAgencyDashboardSlot).toHaveBeenCalledWith({ user, agencyId: 'agency-1' });
+    expect(screen.queryByTestId('expert-dashboard')).toBeNull();
+    expect(mockGetChecklistStatus).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the company dashboard when the viewer has no agency', async () => {
+    mockGetCurrentUser.mockResolvedValue({ id: 'u-1', activeMode: 'expert' });
+    mockRequireUser.mockResolvedValue({ id: 'u-1' });
+    mockGetCompanyContext.mockResolvedValue({ companyId: 'co-1', companyName: 'Northwind' });
+    mockResolveViewerAgencyId.mockResolvedValue(null);
+    mockBuildNavContext.mockResolvedValue(AGENCY_SIDE_NAV);
+
+    render(await DashboardPage());
+
+    expect(screen.queryByTestId('agency-dashboard-slot')).toBeNull();
+    expect(screen.getByTestId('company-up-next-slot')).toBeInTheDocument();
+  });
+
+  it('never resolves an agency for an approved expert or a client-mode user', async () => {
+    mockGetCurrentUser.mockResolvedValue({
+      id: 'u-1',
+      activeMode: 'expert',
+      expertProfileId: 'profile-1',
+    });
+    mockBuildNavContext.mockResolvedValue({
+      workspaceType: 'expert',
+      capabilities: [],
+      agencySide: false,
+    });
+    mockGetChecklistStatus.mockResolvedValue({ allComplete: true, calendarNeedsReconnect: false });
+    render(await DashboardPage());
+    expect(screen.getByTestId('expert-dashboard')).toBeInTheDocument();
+
+    mockGetCurrentUser.mockResolvedValue({ id: 'u-2', activeMode: 'client' });
+    mockRequireUser.mockResolvedValue({ id: 'u-2' });
+    mockGetCompanyContext.mockResolvedValue({ companyId: 'co-1', companyName: 'Northwind' });
+    mockBuildNavContext.mockResolvedValue({ workspaceType: 'company', capabilities: [] });
+    render(await DashboardPage());
+
+    expect(mockResolveViewerAgencyId).not.toHaveBeenCalled();
   });
 });
 

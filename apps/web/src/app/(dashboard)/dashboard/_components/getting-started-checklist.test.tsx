@@ -116,6 +116,16 @@ describe('GettingStartedChecklist', () => {
       expect(screen.queryByText('Set up payouts')).not.toBeInTheDocument();
     });
 
+    it('uses the bare apostrophe for an agency name ending in s', () => {
+      render(
+        <GettingStartedChecklist status={waiting({ payoutsWaitingOn: 'Cloudline Partners' })} />
+      );
+
+      expect(
+        screen.getByText("Cloudline Partners' owner or an admin adds these")
+      ).toBeInTheDocument();
+    });
+
     it('shows a neutral Waiting badge, with no Done, no strike-through and no number', () => {
       render(<GettingStartedChecklist status={waiting()} />);
 

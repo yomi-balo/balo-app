@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import Link from 'next/link';
 import { motion } from 'motion/react';
 import { CreditCard, AlertCircle, RefreshCw, Lock, ShieldCheck, Zap, Check } from 'lucide-react';
 import { toast } from 'sonner';
+import { possessive } from '@balo/shared/parties';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,6 +43,7 @@ export interface PayoutDetailsSummary {
 }
 
 type FormViewer = Exclude<PayoutsViewer, { kind: 'member' }>;
+type ManagerViewer = Extract<PayoutsViewer, { kind: 'manager' }>;
 
 interface PayoutsTabProps {
   initialPayoutDetails: PayoutDetailsSummary | null;
@@ -139,19 +142,87 @@ const SOLO_FORM_DESCRIPTION =
 /** The header description: the agency's name for a manager, today's copy for a solo expert. */
 function headerDescription(viewer: FormViewer, saved: boolean): string {
   if (viewer.kind !== 'manager') return saved ? SOLO_SAVED_DESCRIPTION : SOLO_FORM_DESCRIPTION;
+  const owner = possessive(viewer.agencyName);
   return saved
-    ? `${viewer.agencyName}'s bank details are saved and will be used for payout disbursements.`
-    : `Where Balo pays ${viewer.agencyName}'s earnings. Balo admin disburses payouts manually after each payout cycle.`;
+    ? `${owner} bank details are saved and will be used for payout disbursements.`
+    : `Where Balo pays ${owner} earnings. Balo admin disburses payouts manually after each payout cycle.`;
 }
 
 function managerLine(agencyName: string): string {
-  return `These are ${agencyName}'s payout details. Balo pays ${agencyName} for all work its experts deliver.`;
+  return `These are ${possessive(agencyName)} payout details. Balo pays ${agencyName} for all work its experts deliver.`;
+}
+
+const TEAM_TAB_HREF = '/expert/settings?tab=team';
+
+/** The lock note's body and its link: how many applications are waiting, or an invitation. */
+function lockedCopy(
+  agencyName: string,
+  inReviewCount: number
+): { sentence: string; linkLabel: string } {
+  if (inReviewCount === 0) {
+    return {
+      sentence: `Nobody from ${agencyName} has applied yet.`,
+      linkLabel: 'Invite your consultants',
+    };
+  }
+  const inReview =
+    inReviewCount === 1
+      ? `1 application from ${agencyName} is in review now.`
+      : `${inReviewCount} applications from ${agencyName} are in review now.`;
+  return { sentence: inReview, linkLabel: 'See your team' };
+}
+
+/**
+ * A manager on an agency with no approved expert yet sees this in place of the form, under the
+ * same header: Balo reviews every expert before it pays an agency, so the details open once one
+ * is approved.
+ */
+function PayoutsLockedNote({
+  viewer,
+  locked,
+}: Readonly<{ viewer: ManagerViewer; locked: { inReviewCount: number } }>): React.JSX.Element {
+  const { sentence, linkLabel } = lockedCopy(viewer.agencyName, locked.inReviewCount);
+  return (
+    <motion.div variants={containerVariants} initial="hidden" animate="show">
+      <motion.div variants={itemVariants} className="mb-8">
+        <SettingsPageHeader
+          icon={CreditCard}
+          color={PAYOUTS_ACCENT}
+          title="Payout Details"
+          description={headerDescription(viewer, false)}
+        >
+          <AgencyLine text={managerLine(viewer.agencyName)} />
+        </SettingsPageHeader>
+      </motion.div>
+
+      <motion.div variants={itemVariants}>
+        <Card className="flex-row gap-3 px-6 py-5">
+          <Lock className="text-muted-foreground mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden />
+          <div>
+            <p className="text-foreground text-[15px] font-semibold">
+              You can add these once one of your experts is approved
+            </p>
+            <p className="text-muted-foreground mt-1.5 text-sm leading-relaxed">
+              Balo reviews every expert before it pays an agency. {sentence}
+            </p>
+            <Link
+              href={TEAM_TAB_HREF}
+              className="text-primary focus-visible:ring-ring mt-3 inline-flex min-h-11 items-center rounded-sm text-sm font-medium hover:underline focus-visible:ring-2 focus-visible:outline-none"
+            >
+              {linkLabel}
+            </Link>
+          </div>
+        </Card>
+      </motion.div>
+    </motion.div>
+  );
 }
 
 /**
  * The Payouts tab (ADR-1034). Payout details belong to the agency: whoever manages its billing
- * gets the form (a solo expert sees today's tab unchanged), and every other member gets a
- * read-only note naming who is paid and who manages it.
+ * gets the form (a solo expert sees today's tab unchanged) once the agency has an approved expert,
+ * a lock note before that, and every other member gets a read-only note naming who is paid and
+ * who manages it.
  */
 export function PayoutsTab({
   initialPayoutDetails,
@@ -172,6 +243,10 @@ export function PayoutsTab({
 
   if (viewer.kind === 'member') {
     return <PayoutsMemberNote viewer={viewer} />;
+  }
+
+  if (viewer.kind === 'manager' && viewer.locked !== null) {
+    return <PayoutsLockedNote viewer={viewer} locked={viewer.locked} />;
   }
 
   return (

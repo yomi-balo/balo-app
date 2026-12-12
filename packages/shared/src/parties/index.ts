@@ -176,5 +176,7 @@ export {
   airwallexPayeeName,
   isSoloAgency,
   soloAgencyName,
+  type SoloAgencyFacts,
 } from './solo-agency';
+export { possessive } from './possessive';
 export * from './invites';

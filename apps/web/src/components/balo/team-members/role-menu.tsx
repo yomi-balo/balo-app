@@ -18,6 +18,8 @@ interface RoleMenuProps {
   name: string;
   /** The role to show — the optimistic one while a change is in flight. */
   role: string;
+  /** False for a member with no expert profile: their base role then reads "Member". */
+  consults?: boolean;
   policy: RowPolicy;
   busy: boolean;
   onSelect: (role: string) => void;
@@ -33,6 +35,7 @@ export function RoleMenu({
   party,
   name,
   role,
+  consults = true,
   policy,
   busy,
   onSelect,
@@ -45,18 +48,20 @@ export function RoleMenu({
   );
 
   if (policy.mode === 'read') {
-    return <span className="text-foreground text-[13px] font-medium">{roleLabel(role)}</span>;
+    return (
+      <span className="text-foreground text-[13px] font-medium">{roleLabel(role, consults)}</span>
+    );
   }
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-disabled={busy}
-        aria-label={`${roleLabel(role)}. Access for ${name}`}
+        aria-label={`${roleLabel(role, consults)}. Access for ${name}`}
         className="border-border bg-background text-foreground hover:bg-accent focus-visible:ring-ring inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none aria-disabled:opacity-60 sm:min-h-9"
       >
         {policy.mode === 'locked' && <Lock className="h-3.5 w-3.5" aria-hidden="true" />}
-        {roleLabel(role)}
+        {roleLabel(role, consults)}
         <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
@@ -69,7 +74,9 @@ export function RoleMenu({
             {policy.choices.map((choice) => (
               <DropdownMenuRadioItem key={choice} value={choice} className="items-start py-2">
                 <span className="flex flex-col gap-0.5">
-                  <span className="text-foreground text-sm font-semibold">{roleLabel(choice)}</span>
+                  <span className="text-foreground text-sm font-semibold">
+                    {roleLabel(choice, consults)}
+                  </span>
                   <span className="text-muted-foreground text-xs leading-snug">
                     {ROLE_HELP[party][choice]}
                   </span>

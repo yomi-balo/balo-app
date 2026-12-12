@@ -6,6 +6,9 @@ import {
   parseWorkspaceKey,
   companyWorkspaceKey,
   EXPERT_WORKSPACE,
+  AGENCY_SIDE_EXPERT_WORKSPACE,
+  holdsExpertWorkspace,
+  type ExpertWorkspaceFacts,
   type WorkspaceDerivationInput,
   type StoredWorkspaceChoice,
   type CompanyWorkspace,
@@ -39,9 +42,36 @@ function represented(overrides: Partial<RepresentedCompanyInput> = {}): Represen
   };
 }
 
+const APPROVED_EXPERT: ExpertWorkspaceFacts = {
+  expertProfile: 'approved',
+  hasLiveAgencyMembership: true,
+  managesNonSoloAgency: false,
+};
+
+/** A client with an unapproved profile and no agency to manage: holds no expert workspace. */
+const NO_EXPERT_WORKSPACE: ExpertWorkspaceFacts = {
+  expertProfile: 'unapproved',
+  hasLiveAgencyMembership: false,
+  managesNonSoloAgency: false,
+};
+
+/** An agency member with no expert profile: holds the agency side. */
+const AGENCY_SIDE_MEMBER: ExpertWorkspaceFacts = {
+  expertProfile: 'none',
+  hasLiveAgencyMembership: true,
+  managesNonSoloAgency: false,
+};
+
+/** An owner or admin of a non-solo agency whose own expert application is still in review. */
+const IN_REVIEW_AGENCY_MANAGER: ExpertWorkspaceFacts = {
+  expertProfile: 'unapproved',
+  hasLiveAgencyMembership: true,
+  managesNonSoloAgency: true,
+};
+
 function baseInput(overrides: Partial<WorkspaceDerivationInput> = {}): WorkspaceDerivationInput {
   return {
-    hasApprovedExpertProfile: false,
+    expertWorkspace: NO_EXPERT_WORKSPACE,
     memberships: [membership()],
     eligibleCompanyIds: [PERSONAL_ID],
     representedCompanies: [],
@@ -52,7 +82,7 @@ function baseInput(overrides: Partial<WorkspaceDerivationInput> = {}): Workspace
 /** An approved expert who is ALSO a member of two companies (personal first, then Northwind). */
 function approvedExpertWithTwoMemberships(): WorkspaceDerivationInput {
   return baseInput({
-    hasApprovedExpertProfile: true,
+    expertWorkspace: APPROVED_EXPERT,
     memberships: [
       membership(),
       membership({ companyId: ORG_ID, name: 'Northwind', isPersonal: false, role: 'admin' }),
@@ -97,7 +127,7 @@ describe('deriveWorkspaces — matrix', () => {
   it('representation only (no membership at all) — returns null: no default company exists', () => {
     const result = deriveWorkspaces(
       {
-        hasApprovedExpertProfile: false,
+        expertWorkspace: NO_EXPERT_WORKSPACE,
         memberships: [],
         eligibleCompanyIds: [],
         representedCompanies: [represented()],
@@ -130,10 +160,10 @@ describe('deriveWorkspaces — matrix', () => {
   });
 
   it('expert only is impossible: an expert workspace requires a membership to exist too', () => {
-    // hasApprovedExpertProfile true but zero memberships → still null (no default company).
+    // an approved expert but zero memberships → still null (no default company).
     const result = deriveWorkspaces(
       {
-        hasApprovedExpertProfile: true,
+        expertWorkspace: APPROVED_EXPERT,
         memberships: [],
         eligibleCompanyIds: [],
         representedCompanies: [],
@@ -144,14 +174,14 @@ describe('deriveWorkspaces — matrix', () => {
   });
 
   it('expert + company: expert workspace appended LAST', () => {
-    const result = deriveNonNull(baseInput({ hasApprovedExpertProfile: true }), stored());
+    const result = deriveNonNull(baseInput({ expertWorkspace: APPROVED_EXPERT }), stored());
     expect(result.workspaces.at(-1)).toEqual(EXPERT_WORKSPACE);
   });
 
   it('none: no membership, no representation, no expert profile → null', () => {
     const result = deriveWorkspaces(
       {
-        hasApprovedExpertProfile: false,
+        expertWorkspace: NO_EXPERT_WORKSPACE,
         memberships: [],
         eligibleCompanyIds: [],
         representedCompanies: [],
@@ -176,7 +206,7 @@ describe('deriveWorkspaces — representation arm', () => {
   it('eligibility gate: a membership whose id is absent from eligibleCompanyIds is dropped', () => {
     const result = deriveWorkspaces(
       {
-        hasApprovedExpertProfile: false,
+        expertWorkspace: NO_EXPERT_WORKSPACE,
         memberships: [membership(), membership({ companyId: ORG_ID, name: 'Northwind' })],
         eligibleCompanyIds: [PERSONAL_ID], // ORG_ID is NOT eligible
         representedCompanies: [],
@@ -205,7 +235,7 @@ describe('deriveWorkspaces — ordering', () => {
 
     const result = deriveNonNull(
       baseInput({
-        hasApprovedExpertProfile: true,
+        expertWorkspace: APPROVED_EXPERT,
         representedCompanies: [repB, repA],
       }),
       stored()
@@ -235,7 +265,7 @@ describe('deriveWorkspaces — ordering', () => {
 describe('deriveWorkspaces — fallback table', () => {
   it("activeMode='expert' with an expert workspace → EXPERT_WORKSPACE", () => {
     const result = deriveNonNull(
-      baseInput({ hasApprovedExpertProfile: true }),
+      baseInput({ expertWorkspace: APPROVED_EXPERT }),
       stored({ activeMode: 'expert' })
     );
     expect(result.activeWorkspace).toEqual(EXPERT_WORKSPACE);
@@ -243,7 +273,7 @@ describe('deriveWorkspaces — fallback table', () => {
 
   it("activeMode='expert' with NO expert workspace → default company (fail-safe demotion)", () => {
     const result = deriveNonNull(
-      baseInput({ hasApprovedExpertProfile: false }),
+      baseInput({ expertWorkspace: NO_EXPERT_WORKSPACE }),
       stored({ activeMode: 'expert' })
     );
     expect(result.activeWorkspace).toMatchObject({ companyId: PERSONAL_ID });
@@ -278,7 +308,7 @@ describe('deriveWorkspaces — fallback table', () => {
   it('no company workspace at all → null', () => {
     const result = deriveWorkspaces(
       {
-        hasApprovedExpertProfile: true,
+        expertWorkspace: APPROVED_EXPERT,
         memberships: [],
         eligibleCompanyIds: [],
         representedCompanies: [],
@@ -305,7 +335,7 @@ describe('deriveWorkspaces — fallback table', () => {
 describe('deriveWorkspaces — projection', () => {
   it("expert → activeMode:'expert' AND a populated companyId (the default company)", () => {
     const result = deriveNonNull(
-      baseInput({ hasApprovedExpertProfile: true }),
+      baseInput({ expertWorkspace: APPROVED_EXPERT }),
       stored({ activeMode: 'expert' })
     );
     expect(result.session).toEqual({
@@ -347,7 +377,7 @@ describe('deriveWorkspaces — projection', () => {
 
   it('expert with a STALE stored company falls back to the default company', () => {
     const result = deriveNonNull(
-      baseInput({ hasApprovedExpertProfile: true }),
+      baseInput({ expertWorkspace: APPROVED_EXPERT }),
       stored({ activeMode: 'expert', activeCompanyId: ORG_ID }) // not in the derived list
     );
     expect(result.session.companyId).toBe(PERSONAL_ID);
@@ -355,7 +385,7 @@ describe('deriveWorkspaces — projection', () => {
 
   it('R1 — expert never projects a REPRESENTATION company even when it is the stored choice', () => {
     const result = deriveNonNull(
-      baseInput({ hasApprovedExpertProfile: true, representedCompanies: [represented()] }),
+      baseInput({ expertWorkspace: APPROVED_EXPERT, representedCompanies: [represented()] }),
       stored({ activeMode: 'expert', activeCompanyId: REP_ID })
     );
     expect(result.session.companyId).toBe(PERSONAL_ID);
@@ -549,7 +579,7 @@ describe('derivation at scale', () => {
     );
     const result = deriveNonNull(
       {
-        hasApprovedExpertProfile: true,
+        expertWorkspace: APPROVED_EXPERT,
         memberships,
         eligibleCompanyIds: memberships.map((m) => m.companyId),
         representedCompanies: [],
@@ -600,5 +630,107 @@ describe('findActiveWorkspace / liveStatusForActiveWorkspace', () => {
 
   it('keeps a null status null', () => {
     expect(liveStatusForActiveWorkspace([EXPERT_WORKSPACE], 'expert', null)).toBeNull();
+  });
+});
+
+describe('holdsExpertWorkspace (D3)', () => {
+  it.each<{ why: string; facts: ExpertWorkspaceFacts; holds: boolean }>([
+    {
+      why: 'an approved profile, whatever else holds',
+      facts: {
+        expertProfile: 'approved',
+        hasLiveAgencyMembership: false,
+        managesNonSoloAgency: false,
+      },
+      holds: true,
+    },
+    {
+      why: 'no profile and a live agency membership',
+      facts: { expertProfile: 'none', hasLiveAgencyMembership: true, managesNonSoloAgency: false },
+      holds: true,
+    },
+    {
+      why: 'no profile and no agency membership',
+      facts: { expertProfile: 'none', hasLiveAgencyMembership: false, managesNonSoloAgency: false },
+      holds: false,
+    },
+    {
+      why: 'a pending profile whose owner manages a non-solo agency',
+      facts: {
+        expertProfile: 'unapproved',
+        hasLiveAgencyMembership: true,
+        managesNonSoloAgency: true,
+      },
+      holds: true,
+    },
+    {
+      why: 'a pending profile with a live membership that manages no non-solo agency (a solo applicant, or a base member of a non-solo agency)',
+      facts: {
+        expertProfile: 'unapproved',
+        hasLiveAgencyMembership: true,
+        managesNonSoloAgency: false,
+      },
+      holds: false,
+    },
+    {
+      why: 'a pending profile and no agency at all',
+      facts: {
+        expertProfile: 'unapproved',
+        hasLiveAgencyMembership: false,
+        managesNonSoloAgency: false,
+      },
+      holds: false,
+    },
+  ])('is $holds for $why', ({ facts, holds }) => {
+    expect(holdsExpertWorkspace(facts)).toBe(holds);
+  });
+});
+
+describe('deriveWorkspaces — the agency side (BAL-699)', () => {
+  it('emits the agency-side expert workspace for a member without a profile', () => {
+    const result = deriveNonNull(baseInput({ expertWorkspace: AGENCY_SIDE_MEMBER }), stored());
+    expect(result.workspaces.at(-1)).toEqual(AGENCY_SIDE_EXPERT_WORKSPACE);
+    expect(AGENCY_SIDE_EXPERT_WORKSPACE).toMatchObject({ key: 'expert', agencySide: true });
+  });
+
+  it('emits the agency-side workspace for an owner or admin whose own application is in review', () => {
+    const result = deriveNonNull(
+      baseInput({ expertWorkspace: IN_REVIEW_AGENCY_MANAGER }),
+      stored({ activeMode: 'expert' })
+    );
+    expect(result.workspaces.at(-1)).toBe(AGENCY_SIDE_EXPERT_WORKSPACE);
+    expect(result.activeWorkspace).toBe(AGENCY_SIDE_EXPERT_WORKSPACE);
+  });
+
+  it('keeps an approved expert on the full workspace even when they also manage an agency', () => {
+    const result = deriveNonNull(
+      baseInput({ expertWorkspace: { ...APPROVED_EXPERT, managesNonSoloAgency: true } }),
+      stored({ activeMode: 'expert' })
+    );
+    expect(result.activeWorkspace).toBe(EXPERT_WORKSPACE);
+  });
+
+  it('emits the full expert workspace for an approved expert', () => {
+    const result = deriveNonNull(baseInput({ expertWorkspace: APPROVED_EXPERT }), stored());
+    expect(result.workspaces.at(-1)).toBe(EXPERT_WORKSPACE);
+    expect(EXPERT_WORKSPACE.agencySide).toBe(false);
+  });
+
+  it('resolves expert mode to the agency side and keeps the stored company projection', () => {
+    const result = deriveNonNull(
+      baseInput({ expertWorkspace: AGENCY_SIDE_MEMBER }),
+      stored({ activeMode: 'expert' })
+    );
+    expect(result.activeWorkspace).toBe(AGENCY_SIDE_EXPERT_WORKSPACE);
+    expect(result.session.activeMode).toBe('expert');
+  });
+
+  it('demotes expert mode to the company workspace when the predicate fails', () => {
+    const result = deriveNonNull(
+      baseInput({ expertWorkspace: NO_EXPERT_WORKSPACE }),
+      stored({ activeMode: 'expert' })
+    );
+    expect(result.activeWorkspace.type).toBe('company');
+    expect(result.session.activeMode).toBe('client');
   });
 });

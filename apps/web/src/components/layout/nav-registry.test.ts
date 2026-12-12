@@ -52,6 +52,24 @@ const EXPERT_STAFF: NavContext = {
   capabilities: [PLATFORM_CAPABILITIES.VIEW_PLATFORM_ADMIN],
 };
 
+/**
+ * BAL-699 — the expert workspace as an agency member with no expert profile: with and without
+ * BAL-631's agency-oversight gate.
+ */
+const AGENCY_SIDE: NavContext = {
+  workspaceType: 'expert',
+  capabilities: [],
+  agencySide: true,
+  agencyOversight: false,
+};
+const AGENCY_SIDE_OVERSIGHT: NavContext = { ...AGENCY_SIDE, agencyOversight: true };
+
+const SECTIONS = ['primary', 'secondary', 'admin'] as const;
+
+function agencyKeys(context: NavContext): string[] {
+  return SECTIONS.flatMap((section) => resolveNavItems(context, section).map((e) => e.key));
+}
+
 const ALL_CONTEXTS = [
   COMPANY_NO_MANAGE,
   COMPANY_MANAGE,
@@ -166,11 +184,12 @@ describe('NAV_ENTRIES / resolveNavItems (BAL-495)', () => {
     }
   });
 
-  it('badgeSource: exactly one entry has one, and it is expert_settings → expertChecklist', () => {
+  it('badgeSource: exactly expert_settings → expertChecklist and agency_settings → agencyPayoutDetails', () => {
     const withBadge = NAV_ENTRIES.filter((e) => e.badgeSource !== undefined);
-    expect(withBadge).toHaveLength(1);
-    expect(withBadge[0]?.key).toBe('expert_settings');
-    expect(withBadge[0]?.badgeSource).toBe('expertChecklist');
+    expect(withBadge.map((e) => [e.key, e.badgeSource])).toEqual([
+      ['expert_settings', 'expertChecklist'],
+      ['agency_settings', 'agencyPayoutDetails'],
+    ]);
   });
 
   it('jumpOut: exactly find_experts and help have it, and only help names its destination', () => {
@@ -306,9 +325,9 @@ describe('NAV_ENTRIES / resolveNavItems (BAL-495)', () => {
     expect(NO_CAPABILITY_REQUIRED({ workspaceType: 'company', capabilities: [] })).toBe(true);
   });
 
-  it('non-vacuity: 19 declared entries, all enabled', () => {
-    expect(NAV_ENTRIES).toHaveLength(19);
-    expect(NAV_ENTRIES.filter((e) => e.enabled)).toHaveLength(19);
+  it('non-vacuity: 20 declared entries, all enabled', () => {
+    expect(NAV_ENTRIES).toHaveLength(20);
+    expect(NAV_ENTRIES.filter((e) => e.enabled)).toHaveLength(20);
   });
 
   /**
@@ -695,6 +714,85 @@ describe('resolveBreadcrumbTrail (BAL-499)', () => {
     for (const route of supplementalRoutes) {
       expect(registryHrefs.has(route)).toBe(false);
     }
+  });
+});
+
+describe('the agency side (BAL-699)', () => {
+  it('shows Dashboard, Agency settings, Account and Help — and no consulting entry', () => {
+    expect(agencyKeys(AGENCY_SIDE)).toEqual(['dashboard', 'agency_settings', 'account', 'help']);
+  });
+
+  it('adds Projects, right after Dashboard, only when the agency-oversight gate holds', () => {
+    expect(agencyKeys(AGENCY_SIDE_OVERSIGHT)).toEqual([
+      'dashboard',
+      'projects',
+      'agency_settings',
+      'account',
+      'help',
+    ]);
+  });
+
+  it('Agency settings reaches the shared settings page and carries the payout-details badge', () => {
+    const [entry] = resolveNavItems(AGENCY_SIDE, 'secondary');
+    expect(entry).toMatchObject({
+      key: 'agency_settings',
+      label: 'Agency settings',
+      href: '/expert/settings',
+      badgeSource: 'agencyPayoutDetails',
+    });
+  });
+
+  it('the consulting side never sees Agency settings, and still sees every consulting entry', () => {
+    expect(agencyKeys(EXPERT_NO_MANAGE)).toEqual([
+      'dashboard',
+      'cases',
+      'projects',
+      'calendar',
+      'messages',
+      'expert_settings',
+      'account',
+      'help',
+    ]);
+    expect(agencyKeys({ ...EXPERT_NO_MANAGE, agencySide: false, agencyOversight: true })).toEqual(
+      agencyKeys(EXPERT_NO_MANAGE)
+    );
+  });
+
+  it('a company workspace is unaffected by the agency flags', () => {
+    expect(agencyKeys({ ...COMPANY_NO_MANAGE, agencySide: false })).toEqual(
+      agencyKeys(COMPANY_NO_MANAGE)
+    );
+  });
+
+  it('the mobile bar and More sheet follow the same lists', () => {
+    expect(resolveMobileTabs(AGENCY_SIDE).map((e) => e.key)).toEqual(['dashboard']);
+    expect(resolveMoreItems(AGENCY_SIDE).map((e) => e.key)).toEqual([
+      'agency_settings',
+      'account',
+      'help',
+    ]);
+    expect(resolveMoreItems(AGENCY_SIDE_OVERSIGHT).map((e) => e.key)).toEqual([
+      'projects',
+      'agency_settings',
+      'account',
+      'help',
+    ]);
+  });
+
+  it('the settings crumb is "Agency settings" for the agency side and "Expert Settings" otherwise', () => {
+    expect(resolveBreadcrumbTrail('/expert/settings', AGENCY_SIDE)).toEqual([
+      { label: 'Agency settings', href: null },
+    ]);
+    expect(resolveBreadcrumbTrail('/expert/settings', EXPERT_NO_MANAGE)).toEqual([
+      { label: 'Expert Settings', href: null },
+    ]);
+    expect(resolveBreadcrumbTrail('/expert/settings')).toEqual([
+      { label: 'Expert Settings', href: null },
+    ]);
+  });
+
+  it('a context-scoped crumb lookup still resolves routes no entry shows this viewer', () => {
+    expect(resolveBreadcrumbTrail('/cases', AGENCY_SIDE)).toEqual([{ label: 'Cases', href: null }]);
   });
 });
 

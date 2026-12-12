@@ -76,6 +76,42 @@ function renderProbe(props: {
   return render(<Harness {...props} />);
 }
 
+function PayoutProbe(): React.JSX.Element {
+  const { agencyPayoutDetailsNeeded } = useSidebar();
+  return <span data-testid="payout-needed">{String(agencyPayoutDetailsNeeded)}</span>;
+}
+
+function renderPayoutProbe(needed?: boolean): ReturnType<typeof render> {
+  return render(
+    <SidebarProvider
+      activeMode="expert"
+      userName="Dana Lee"
+      userInitials="DL"
+      userAvatarUrl={null}
+      checklistCompletedCount={0}
+      checklistAllComplete={false}
+      agencyPayoutDetailsNeeded={needed}
+      navContext={NAV_CONTEXT}
+      workspaces={[]}
+      activeWorkspaceKey={null}
+    >
+      <PayoutProbe />
+    </SidebarProvider>
+  );
+}
+
+describe('SidebarProvider — agency payout details (BAL-699)', () => {
+  it('defaults to false', () => {
+    renderPayoutProbe();
+    expect(screen.getByTestId('payout-needed')).toHaveTextContent('false');
+  });
+
+  it('exposes the resolved value', () => {
+    renderPayoutProbe(true);
+    expect(screen.getByTestId('payout-needed')).toHaveTextContent('true');
+  });
+});
+
 describe('SidebarProvider — workspaces round-trip (BAL-496)', () => {
   it('exposes the supplied workspaces and activeWorkspaceKey via useSidebar()', () => {
     renderProbe({ workspaces: [COMPANY], activeWorkspaceKey: COMPANY.key });

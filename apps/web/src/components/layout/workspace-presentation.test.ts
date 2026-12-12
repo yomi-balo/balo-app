@@ -4,12 +4,14 @@ import type {
   MembershipCompanyWorkspace,
   RepresentationCompanyWorkspace,
 } from '@balo/shared/workspaces';
-import { EXPERT_WORKSPACE } from '@balo/shared/workspaces';
+import { EXPERT_WORKSPACE, AGENCY_SIDE_EXPERT_WORKSPACE } from '@balo/shared/workspaces';
 import {
   workspaceSubtitle,
   workspaceDisplayName,
   workspaceInitials,
   EXPERT_WORKSPACE_SUBTITLE,
+  AGENCY_WORKSPACE_SUBTITLE,
+  modeLabel,
   REPRESENTING_WORKSPACE_SUBTITLE,
   PERSONAL_WORKSPACE_SUBTITLE,
   REPRESENTATION_SWITCH_UNAVAILABLE_NOTE,
@@ -52,6 +54,11 @@ function representationCompany(
 const expert: ExpertWorkspace = EXPERT_WORKSPACE;
 
 describe('workspaceSubtitle', () => {
+  it('the agency-side expert workspace → "Agency"', () => {
+    expect(workspaceSubtitle(AGENCY_SIDE_EXPERT_WORKSPACE)).toBe(AGENCY_WORKSPACE_SUBTITLE);
+    expect(AGENCY_WORKSPACE_SUBTITLE).toBe('Agency');
+  });
+
   it('expert → "Expert workspace"', () => {
     expect(workspaceSubtitle(expert)).toBe(EXPERT_WORKSPACE_SUBTITLE);
   });
@@ -123,5 +130,16 @@ describe('workspaceInitials', () => {
 describe('REPRESENTATION_SWITCH_UNAVAILABLE_NOTE', () => {
   it('is the exact shipped switcher string, byte-for-byte (incl. the U+2019 apostrophe)', () => {
     expect(REPRESENTATION_SWITCH_UNAVAILABLE_NOTE).toBe('Switching here isn’t available yet');
+  });
+});
+
+describe('modeLabel (BAL-699)', () => {
+  it.each([
+    ['client', false, 'Client'],
+    ['client', true, 'Client'],
+    ['expert', false, 'Expert'],
+    ['expert', true, 'Agency'],
+  ] as const)('%s, agency side %s → %s', (mode, agencySide, expected) => {
+    expect(modeLabel(mode, agencySide)).toBe(expected);
   });
 });

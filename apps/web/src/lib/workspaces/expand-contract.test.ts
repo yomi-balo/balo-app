@@ -26,6 +26,7 @@ vi.mock('@balo/db', () => ({
   companiesRepository: { findSummariesByIds: vi.fn().mockResolvedValue([]) },
   partyMembershipsRepository: {
     listCapabilityEligibleCompanies: vi.fn(),
+    listLiveAgencyIds: vi.fn().mockResolvedValue([]),
   },
   representationsRepository: { findActiveForActor: vi.fn().mockResolvedValue([]) },
 }));
@@ -156,7 +157,7 @@ describe('expand/contract — a STORED company choice survives a trip through ex
 
     const result = await deriveWorkspacesForUser(USER_ID);
 
-    expect(result?.activeWorkspace).toEqual({ type: 'expert', key: 'expert' });
+    expect(result?.activeWorkspace).toEqual({ type: 'expert', key: 'expert', agencySide: false });
     expect(result?.session).toEqual({
       activeMode: 'expert',
       companyId: 'company-2',

@@ -162,6 +162,35 @@ describe('StepAgency', () => {
     expect(screen.getByText(/4 colleagues are already here/i)).toBeInTheDocument();
   });
 
+  it('renders an existing membership as already part of the agency, with no personal-email aside', async () => {
+    mockResolve.mockResolvedValue({
+      kind: 'join',
+      agency: { id: 'agency-1', name: 'Cloudline Partners', memberCount: 3 },
+      existingMembership: true,
+      onlyLiveMember: false,
+    });
+    renderStep();
+
+    expect(await screen.findByText(/you're already part of/i)).toBeInTheDocument();
+    expect(screen.queryByText(/you signed up with a/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sign up with a personal email/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/only person at/i)).not.toBeInTheDocument();
+  });
+
+  it('tells a lone member they see the client side until approval, naming the agency', async () => {
+    mockResolve.mockResolvedValue({
+      kind: 'join',
+      agency: { id: 'agency-1', name: 'Cloudline Partners', memberCount: 1 },
+      existingMembership: true,
+      onlyLiveMember: true,
+    });
+    renderStep();
+
+    expect(await screen.findByText(/only person at/i)).toHaveTextContent(
+      /Cloudline Partners.*client side of Balo.*the Cloudline Partners view comes back once you're approved/s
+    );
+  });
+
   it('renders the PROVISION outcome with the owner-framed earnings note', async () => {
     mockResolve.mockResolvedValue({ kind: 'provision', name: 'Acme' });
     renderStep();

@@ -62,10 +62,12 @@ const COMPANY_B_REPRESENTATION: CompanyWorkspace = {
 function navContextFor(
   workspaceType: 'company' | 'expert',
   canManage: boolean,
-  isStaff = false
+  isStaff = false,
+  agencySide = false
 ): NavContext {
   return {
     workspaceType,
+    agencySide,
     capabilities: [
       ...(canManage ? [CAPABILITIES.MANAGE_MEMBERS] : []),
       ...(isStaff ? [PLATFORM_CAPABILITIES.VIEW_PLATFORM_ADMIN] : []),
@@ -81,14 +83,18 @@ function buildSidebarValue(opts: {
   activeWorkspaceKey?: string | null;
   checklistCompletedCount?: number;
   checklistAllComplete?: boolean;
+  agencySide?: boolean;
+  agencyPayoutDetailsNeeded?: boolean;
   liveStatus?: LiveStatusView | null;
 }): Record<string, unknown> {
   return {
     navContext: navContextFor(
       opts.workspaceType ?? 'company',
       opts.canManage ?? false,
-      opts.isStaff ?? false
+      opts.isStaff ?? false,
+      opts.agencySide ?? false
     ),
+    agencyPayoutDetailsNeeded: opts.agencyPayoutDetailsNeeded ?? false,
     checklistCompletedCount: opts.checklistCompletedCount ?? 0,
     checklistAllComplete: opts.checklistAllComplete ?? false,
     workspaces: opts.workspaces ?? [SINGLE_COMPANY_WORKSPACE],
@@ -163,6 +169,22 @@ describe('MobileMoreSheet (BAL-501)', () => {
     );
     const expertSettingsLink = screen.getByRole('link', { name: /Expert Settings/ });
     expect(within(expertSettingsLink).getByText('3/6')).toBeInTheDocument();
+  });
+
+  it('agency side: lists Agency settings, Account and Help, with the payout-details dot when needed', () => {
+    renderSheet(
+      buildSidebarValue({
+        workspaceType: 'expert',
+        agencySide: true,
+        agencyPayoutDetailsNeeded: true,
+      })
+    );
+    const hrefs = screen.getAllByRole('link').map((l) => l.textContent?.trim());
+    expect(hrefs).toEqual(['Agency settings', 'Account', 'Help']);
+    const agencyLink = screen.getByRole('link', { name: /Agency settings/ });
+    expect(
+      within(agencyLink).getByRole('img', { name: 'Payout details needed' })
+    ).toBeInTheDocument();
   });
 
   it('row click closes the sheet and tracks nav_item_clicked with surface "more_sheet"', async () => {

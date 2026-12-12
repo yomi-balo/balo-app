@@ -22,6 +22,11 @@ vi.mock('next/navigation', () => ({
 const mockGetCurrentUser = vi.fn();
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: () => mockGetCurrentUser() }));
 
+const mockResolveAgencySide = vi.fn();
+vi.mock('@/lib/workspaces/agency-side', () => ({
+  resolveAgencySide: (...a: unknown[]) => mockResolveAgencySide(...a),
+}));
+
 const mockBuildNavContext = vi.fn();
 vi.mock('@/lib/navigation/nav-context', () => ({
   buildNavContext: (...a: unknown[]) => mockBuildNavContext(...a),
@@ -62,6 +67,7 @@ const ERROR_DATA = { kind: 'error' as const };
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetCurrentUser.mockResolvedValue(USER);
+  mockResolveAgencySide.mockResolvedValue(false);
   mockBuildNavContext.mockResolvedValue({ workspaceType: 'company', capabilities: [] });
   mockResolveEntityListNavEntry.mockReturnValue({ key: 'cases', label: 'Cases', href: '/cases' });
   mockResolveNavItems.mockReturnValue([
@@ -87,6 +93,15 @@ describe('CasesPage — the gates', () => {
   it('sends an expert-mode session with no profile to /dashboard', async () => {
     mockResolveCasesIndexRequest.mockReturnValue(null);
     await expect(CasesPage()).rejects.toThrow(redirectError);
+    expect(mockRedirect).toHaveBeenCalledWith('/dashboard');
+    expect(mockReadCasesIndexData).not.toHaveBeenCalled();
+  });
+
+  it('sends an agency-side viewer to /dashboard, and reads NOTHING', async () => {
+    mockResolveCasesIndexRequest.mockReturnValue(EXPERT_REQUEST);
+    mockResolveAgencySide.mockResolvedValue(true);
+    await expect(CasesPage()).rejects.toThrow(redirectError);
+    expect(mockResolveAgencySide).toHaveBeenCalledWith('user-1');
     expect(mockRedirect).toHaveBeenCalledWith('/dashboard');
     expect(mockReadCasesIndexData).not.toHaveBeenCalled();
   });

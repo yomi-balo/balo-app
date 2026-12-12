@@ -713,7 +713,11 @@ describe('bubbleMigrationAccountsRepository.upsertCompanyWithMembers', () => {
     const withCompany = await usersRepository.findWithCompany(memberUserId);
     if (withCompany === undefined) throw new Error('expected the loaded user');
     const input = {
-      hasApprovedExpertProfile: false,
+      expertWorkspace: {
+        expertProfile: 'none' as const,
+        hasLiveAgencyMembership: false,
+        managesNonSoloAgency: false,
+      },
       memberships: withCompany.companyMemberships.map((m) => ({
         companyId: m.company.id,
         name: m.company.name,

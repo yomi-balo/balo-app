@@ -6,11 +6,6 @@ import { PartyJoinEmail } from './party-domain-join.js';
  * "@ party" on first mention (`actorLabel`, hydrated by the resolver).
  */
 
-/** Where the team list lives, per party type. */
-export function partyMemberRolePath(partyType: unknown): string {
-  return partyType === 'agency' ? '/expert/settings?tab=team' : '/settings/team';
-}
-
 /** What an admin can do, in the party's own terms. */
 export function adminCapabilityLine(partyType: unknown): string {
   return partyType === 'agency'

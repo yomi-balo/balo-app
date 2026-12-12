@@ -17,3 +17,5 @@ export { joinMatchedCompanyAction } from './join-matched-company';
 export { joinInvitedCompanyAction } from './join-invited-company';
 export { requestJoinCompanyAction } from './request-join-company';
 export { switchWorkspaceAction } from './switch-workspace';
+export { resolveAgencySetupAction } from './resolve-agency-setup';
+export { setUpAgencyAndCompleteAction } from './set-up-agency-and-complete';

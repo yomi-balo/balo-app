@@ -6,14 +6,6 @@ import { PartyJoinEmail } from './party-domain-join.js';
  */
 
 /**
- * Where a party's team and domains are shown, per party type. An agency's domains live on the
- * Team tab; a settings page whose Team tab is hidden falls back to Profile on its own.
- */
-export function partyDomainsPath(partyType: unknown): string {
-  return partyType === 'agency' ? '/expert/settings?tab=team' : '/settings/team';
-}
-
-/**
  * The "domain added" body shared by the email and the in-app notice. A company's join setting
  * decides whether a matching signup actually joins, so its copy says so; an agency auto-joins.
  */
