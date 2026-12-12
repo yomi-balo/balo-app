@@ -1,5 +1,11 @@
 import { htmlToPlainText } from '../rich-text';
 
+/**
+ * The longest sanitised note HTML the `proposal.sent_to_contact` payload accepts. The API's event
+ * schema and the web send action both read it; the action checks it before saving anything.
+ */
+export const CONTACT_NOTE_MAX_HTML_CHARS = 20000;
+
 const ATTACHED_SUFFIX = ' Full PDF attached.';
 const NO_NOTE_PREVIEW = 'Your proposal is ready to review.';
 // Anchored and bounded: the negated class cannot overlap the terminator, so the scan is linear.

@@ -21,6 +21,7 @@ import { ProposalDoc } from '@/components/balo/project-request/proposal/proposal
 import { checkMemoryLimit } from '@/lib/rate-limit/memory-window';
 import { formatUtcLongDate } from '@/lib/format/local-date';
 import { shareDisplayName } from '@/lib/project-request/proposal/share-view-types';
+import { ownerIdentityOf } from '@/lib/project-request/proposal/contact-send/owner-identity';
 import { reportContactLinkOpen } from '@/lib/project-request/proposal/contact-send/report-contact-open';
 import { trackServerAndFlush, PROJECT_SERVER_EVENTS } from '@/lib/analytics/server';
 import { LinkNotActive } from './link-not-active';
@@ -67,6 +68,25 @@ function hashesMatch(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);
   return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Who the strip says sent the proposal. A colleague's share names the person at the client
+ * company; the contact's own link comes from a Balo staffer (the link's creator), so it names
+ * them "@ Balo", never the client company, whose people did not send it.
+ */
+function provenanceLineOf(
+  isContactLink: boolean,
+  sender: Awaited<ReturnType<typeof usersRepository.findById>>,
+  clientCompany: string
+): string {
+  if (isContactLink) {
+    return sender === undefined
+      ? 'Balo sent you this proposal'
+      : `${ownerIdentityOf(sender).name} @ Balo sent you this proposal`;
+  }
+  const sharerName = sender === undefined ? 'a colleague' : shareDisplayName(sender);
+  return `Shared with you by ${sharerName} at ${clientCompany}`;
 }
 
 /**
@@ -125,7 +145,7 @@ export default async function SharedProposalPage({
   // pairs with this stamp.
   const accessCount = await proposalShareLinksRepository.recordAccess(row.id);
   const firstOpen = accessCount === 1;
-  await reportContactLinkOpen({ link: row, accessCount, request });
+  reportContactLinkOpen({ link: row, accessCount, request });
 
   const [milestones, installments, documents, clauses, sharer, expertOrgName] = await Promise.all([
     proposalMilestonesRepository.listByProposal(proposal.id),
@@ -145,7 +165,7 @@ export default async function SharedProposalPage({
     clientCompanyName: request.company?.name ?? 'the client',
   });
   const clientCompany = request.company?.name ?? 'their team';
-  const sharerName = sharer === undefined ? 'a colleague' : shareDisplayName(sharer);
+  const provenance = provenanceLineOf(row.isContactLink, sharer, clientCompany);
 
   // Join CTA gate (ADR-1031): recipient domain must match the client company's
   // active party domain, and the proposal must not be withdrawn.
@@ -168,7 +188,7 @@ export default async function SharedProposalPage({
   return (
     <BaloCard className="overflow-hidden">
       <SharedProposalReveal index={0}>
-        <SharedProposalHeader sharerName={sharerName} clientCompany={clientCompany} />
+        <SharedProposalHeader provenance={provenance} />
         <SharedProposalBanner
           status={proposal.status}
           clientCompany={clientCompany}

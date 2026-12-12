@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { render, screen } from '@/test/utils';
+import { render, screen, waitFor } from '@/test/utils';
+import { renderToString } from 'react-dom/server';
 import type { SendToClientCardView } from '@/lib/project-request/proposal/contact-send/types';
 
 const dialogProps = vi.hoisted(() => vi.fn());
@@ -25,6 +26,9 @@ function view(overrides: Partial<SendToClientCardView> = {}): SendToClientCardVi
     totalLine: 'A$78,000 · Fixed price',
     contact: { firstName: 'Dana', lastName: 'Cole', email: 'dana@northwind.example' },
     owner: { name: 'Alex Rivera', firstName: 'Alex' },
+    viewerIsOwner: true,
+    companyName: 'Northwind Industrial',
+    companyDomains: ['northwind.example'],
     canSend: true,
     sent: null,
     previewSummary: { total: 'A$78,000, fixed price', timeline: '12 weeks', payment: '30/70' },
@@ -115,7 +119,24 @@ describe('SendToClientCard', () => {
     const message = screen.getByText(
       'Assign a Balo owner to this request before sending. The email goes out from them, and replies go to them.'
     );
-    expect(button).toHaveAttribute('aria-describedby', message.id);
+    expect(button).toHaveAttribute('aria-describedby', message.closest('div')?.id);
+  });
+
+  it('blocks Send and says why for a company with no live domain', () => {
+    render(<SendToClientCard view={view({ companyDomains: [] })} />);
+    const button = screen.getByRole('button', { name: 'Send to client' });
+    expect(button).toBeDisabled();
+    const message = screen.getByText(
+      "Northwind Industrial was set up with a personal address, so Dana couldn't join it. Set the client up with their work address before sending."
+    );
+    expect(button).toHaveAttribute('aria-describedby', message.closest('div')?.id);
+    expect(screen.queryByTestId('dialog-stub')).not.toBeInTheDocument();
+  });
+
+  it('shows both blocks when the owner is gone and the company has no domain', () => {
+    render(<SendToClientCard view={view({ owner: null, companyDomains: [] })} />);
+    expect(screen.getByText(/Assign a Balo owner/)).toBeInTheDocument();
+    expect(screen.getByText(/was set up with a personal address/)).toBeInTheDocument();
   });
 
   it('shows no buttons without the capability, but still shows the status', () => {
@@ -137,6 +158,39 @@ describe('SendToClientCard', () => {
     const region = screen.getByRole('region', { name: 'Send to client' });
     expect(region.className).toMatch(/border/);
     expect(region.className).not.toMatch(/shadow/);
+  });
+});
+
+describe('SendToClientCard — reminder audience', () => {
+  it('says "you" to the request\'s Balo owner', () => {
+    render(<SendToClientCard view={view({ sent: SENT })} />);
+    expect(screen.getByText(/Balo reminds you\./)).toBeInTheDocument();
+  });
+
+  it('names the owner for another staff member', () => {
+    render(<SendToClientCard view={view({ sent: SENT, viewerIsOwner: false })} />);
+    expect(screen.getByText(/Balo reminds Alex\./)).toBeInTheDocument();
+    expect(screen.queryByText(/reminds you/)).not.toBeInTheDocument();
+  });
+});
+
+describe('SendToClientCard — times render after mount', () => {
+  it('server-renders a line with no dates, then shows the dated line in the browser clock', async () => {
+    const html = renderToString(<SendToClientCard view={view({ sent: SENT })} />);
+    expect(html).toContain('Sent to dana@northwind.example. Not opened on Balo yet.');
+    expect(html).not.toContain('10 December');
+
+    render(<SendToClientCard view={view({ sent: SENT })} />);
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Sent to dana@northwind\.example on 10 December\./)
+      ).toBeInTheDocument()
+    );
+  });
+
+  it('does not exempt the line from hydration checks', () => {
+    const { container } = render(<SendToClientCard view={view({ sent: SENT })} />);
+    expect(container.querySelector('[suppresshydrationwarning]')).toBeNull();
   });
 });
 

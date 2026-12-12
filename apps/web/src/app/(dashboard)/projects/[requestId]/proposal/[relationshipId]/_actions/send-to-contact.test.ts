@@ -16,6 +16,7 @@ const mockOrgName = vi.fn();
 const mockFindUser = vi.fn();
 const mockFindPending = vi.fn();
 const mockSendToContact = vi.fn();
+const mockRevokeLink = vi.fn();
 vi.mock('@balo/db', () => ({
   projectRequestsRepository: { findByIdWithRelations: (...a: unknown[]) => mockFindRequest(...a) },
   proposalsRepository: {
@@ -25,6 +26,12 @@ vi.mock('@balo/db', () => ({
   usersRepository: { findById: (...a: unknown[]) => mockFindUser(...a) },
   partyInvitesRepository: { findPendingOwnerInvite: (...a: unknown[]) => mockFindPending(...a) },
   proposalContactSendsRepository: { sendToContact: (...a: unknown[]) => mockSendToContact(...a) },
+  proposalShareLinksRepository: { revoke: (...a: unknown[]) => mockRevokeLink(...a) },
+}));
+
+const mockEligibility = vi.fn();
+vi.mock('@/lib/party-invites/eligibility', () => ({
+  loadInviteEligibility: (...a: unknown[]) => mockEligibility(...a),
 }));
 
 const mockRequireOnboardedUser = vi.fn();
@@ -34,7 +41,9 @@ vi.mock('@/lib/auth/session', () => ({
 
 const mockCanSend = vi.fn();
 const mockCanChange = vi.fn();
+const mockOwnerLive = vi.fn();
 vi.mock('@/lib/authz/send-proposal-to-client', () => ({
+  userMayReceiveContactAlerts: (...a: unknown[]) => mockOwnerLive(...a),
   canSendProposalToClient: (...a: unknown[]) => mockCanSend(...a),
   canChangeContactEmail: (...a: unknown[]) => mockCanChange(...a),
 }));
@@ -112,6 +121,13 @@ beforeEach(() => {
   mockRequireOnboardedUser.mockResolvedValue(STAFF);
   mockCanSend.mockResolvedValue(true);
   mockCanChange.mockResolvedValue(true);
+  mockOwnerLive.mockResolvedValue(true);
+  mockEligibility.mockResolvedValue({
+    eligible: true,
+    domains: ['northwind.test'],
+    joinMode: 'auto',
+  });
+  mockRevokeLink.mockResolvedValue({ id: LINK_ID });
   mockFindRequest.mockResolvedValue(REQUEST);
   mockFindProposal.mockResolvedValue(PROPOSAL);
   mockFindUser.mockResolvedValue(OWNER);
@@ -177,6 +193,23 @@ describe('sendProposalToContact — validation and context', () => {
     expect(mockSendToContact).not.toHaveBeenCalled();
   });
 
+  it('returns note_too_long when the sanitised markup outgrows the event schema, before any write', async () => {
+    // Passes the 20,000-character input cap and the 1,000-character text cap, but every `&` in an
+    // href is re-encoded as `&amp;`, so the sanitised HTML is ~5x longer than what was typed.
+    const link = `<a href="https://x.test/?${'&'.repeat(1500)}">hi</a>`;
+    const noteHtml = `<p>${link.repeat(10)}</p>`;
+    expect(noteHtml.length).toBeLessThanOrEqual(20000);
+    const { sanitizeContactNoteHtml } = await import('@/lib/sanitize/contact-note-html');
+    expect(sanitizeContactNoteHtml(noteHtml).length).toBeGreaterThan(20000);
+
+    expect(await sendProposalToContact({ ...INPUT, noteHtml })).toEqual({
+      ok: false,
+      error: 'note_too_long',
+    });
+    expect(mockSendToContact).not.toHaveBeenCalled();
+    expect(mockPrepareKey).not.toHaveBeenCalled();
+  });
+
   it('refuses a changed address without the set-up-clients capability', async () => {
     mockCanChange.mockResolvedValue(false);
     const result = await sendProposalToContact(INPUT);
@@ -228,6 +261,68 @@ describe('sendProposalToContact — validation and context', () => {
   it('returns no_owner when the owner user is gone', async () => {
     mockFindUser.mockResolvedValue(undefined);
     expect(await sendProposalToContact(INPUT)).toEqual({ ok: false, error: 'no_owner' });
+  });
+
+  it('returns no_owner when the owner is no longer live staff', async () => {
+    mockOwnerLive.mockResolvedValue(false);
+    expect(await sendProposalToContact(INPUT)).toEqual({ ok: false, error: 'no_owner' });
+    expect(mockOwnerLive).toHaveBeenCalledWith(OWNER_ID);
+    expect(mockSendToContact).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('returns no_domain when the company has no live domain, and writes nothing', async () => {
+    mockEligibility.mockResolvedValue({ eligible: false });
+    expect(await sendProposalToContact(INPUT)).toEqual({ ok: false, error: 'no_domain' });
+    expect(mockEligibility).toHaveBeenCalledWith('company', 'company-1');
+    expect(mockSendToContact).not.toHaveBeenCalled();
+    expect(mockPrepareKey).not.toHaveBeenCalled();
+  });
+
+  it('returns no_domain even for an unchanged address', async () => {
+    mockEligibility.mockResolvedValue({ eligible: false });
+    mockFindPending.mockResolvedValue({ inviteId: 'inv-1', email: 'dana@northwind.test' });
+    expect(await sendProposalToContact(INPUT)).toEqual({ ok: false, error: 'no_domain' });
+  });
+
+  it('refuses a changed address off the company domains before any write', async () => {
+    const result = await sendProposalToContact({
+      ...INPUT,
+      contact: { ...INPUT.contact, email: 'dana@gmail.example' },
+    });
+    expect(result).toEqual({ ok: false, error: 'domain_mismatch' });
+    expect(mockSendToContact).not.toHaveBeenCalled();
+    expect(mockPrepareKey).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('refuses a look-alike domain (a subdomain or a suffix is not the company domain)', async () => {
+    for (const email of ['dana@mail.northwind.test', 'dana@notnorthwind.test']) {
+      const result = await sendProposalToContact({
+        ...INPUT,
+        contact: { ...INPUT.contact, email },
+      });
+      expect(result).toEqual({ ok: false, error: 'domain_mismatch' });
+    }
+    expect(mockSendToContact).not.toHaveBeenCalled();
+  });
+
+  it('accepts a changed address on any one of several company domains', async () => {
+    mockEligibility.mockResolvedValue({
+      eligible: true,
+      domains: ['northwind.example', 'northwind.test'],
+      joinMode: 'auto',
+    });
+    expect(await sendProposalToContact(INPUT)).toEqual({ ok: true, contactFirstName: 'Dana' });
+  });
+
+  it('checks the email-change capability before the domain', async () => {
+    mockCanChange.mockResolvedValue(false);
+    const result = await sendProposalToContact({
+      ...INPUT,
+      contact: { ...INPUT.contact, email: 'dana@gmail.example' },
+    });
+    expect(result).toEqual({ ok: false, error: 'email_change_forbidden' });
   });
 
   it('returns no_pending_contact when nobody is pending as the owner', async () => {
@@ -391,6 +486,34 @@ describe('sendProposalToContact — send', () => {
       expect.objectContaining({ relationshipId: REL_ID, error: 'render exploded' })
     );
     expect(JSON.stringify(mockLogError.mock.calls)).not.toContain('northwind.test');
+  });
+
+  it('revokes the minted link and returns send_failed when the publish throws', async () => {
+    mockPublish.mockRejectedValue(new Error('queue down'));
+    expect(await sendProposalToContact(INPUT)).toEqual({ ok: false, error: 'send_failed' });
+    expect(mockRevokeLink).toHaveBeenCalledWith({ id: LINK_ID, actorUserId: STAFF_ID });
+    expect(mockLogError).toHaveBeenCalledWith(
+      'Proposal send to contact failed',
+      expect.objectContaining({ error: 'queue down' })
+    );
+    expect(mockTrack).not.toHaveBeenCalled();
+    expect(mockRevalidate).not.toHaveBeenCalled();
+  });
+
+  it('still returns send_failed, and logs, when revoking the link also fails', async () => {
+    mockPublish.mockRejectedValue(new Error('queue down'));
+    mockRevokeLink.mockRejectedValue(new Error('db down'));
+    expect(await sendProposalToContact(INPUT)).toEqual({ ok: false, error: 'send_failed' });
+    expect(mockLogError).toHaveBeenCalledWith(
+      'Revoking the contact link after a failed publish failed',
+      expect.objectContaining({ shareLinkId: LINK_ID, error: 'db down' })
+    );
+    expect(JSON.stringify(mockLogError.mock.calls)).not.toContain('northwind.test');
+  });
+
+  it('does not revoke anything when the publish succeeds', async () => {
+    await sendProposalToContact(INPUT);
+    expect(mockRevokeLink).not.toHaveBeenCalled();
   });
 
   it('returns send_failed when the transaction throws', async () => {

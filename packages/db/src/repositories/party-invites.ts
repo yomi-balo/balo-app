@@ -751,6 +751,23 @@ export async function retargetOwnerInviteInTx(
         .update(partyInvites)
         .set({ firstName, lastName, updatedAt: now })
         .where(eq(partyInvites.id, invite.id));
+      await auditEventsRepository.record(
+        {
+          actorUserId: input.actorUserId,
+          action: 'party_invite.updated',
+          entityType: 'party_invite',
+          entityId: invite.id,
+          metadata: {
+            partyType: invite.partyType,
+            partyId: invite.partyId,
+            fieldsChanged: [
+              ...(invite.firstName === firstName ? [] : ['firstName']),
+              ...(invite.lastName === lastName ? [] : ['lastName']),
+            ],
+          },
+        },
+        tx
+      );
     }
     return { outcome: 'ready', inviteId: invite.id };
   }

@@ -7,6 +7,7 @@ import {
   partyInvitesRepository,
   projectRequestsRepository,
   proposalContactSendsRepository,
+  proposalShareLinksRepository,
   proposalsRepository,
   usersRepository,
   type PendingOwnerInvite,
@@ -17,17 +18,23 @@ import {
 import { htmlToPlainText } from '@balo/shared/rich-text';
 import type { EmailAttachmentSpec } from '@balo/shared/notifications';
 import { requireOnboardedUser, type SessionUser } from '@/lib/auth/session';
+import { extractEmailDomain } from '@balo/shared/domains';
 import {
   canChangeContactEmail,
   canSendProposalToClient,
+  userMayReceiveContactAlerts,
 } from '@/lib/authz/send-proposal-to-client';
+import { loadInviteEligibility } from '@/lib/party-invites/eligibility';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { PROPOSAL_SHARING_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 import { sanitizeContactNoteHtml } from '@/lib/sanitize/contact-note-html';
 import { proposalPdfFileName } from '@/lib/project-request/proposal/pdf/ensure-client-pdf';
 import { prepareProposalAttachmentKey } from '@/lib/project-request/proposal/pdf/attachment-key';
-import { CONTACT_NOTE_MAX_TEXT_CHARS } from '@/lib/project-request/proposal/contact-send/note-limit';
+import {
+  CONTACT_NOTE_MAX_HTML_CHARS,
+  CONTACT_NOTE_MAX_TEXT_CHARS,
+} from '@/lib/project-request/proposal/contact-send/note-limit';
 import { buildContactEmailSummary } from '@/lib/project-request/proposal/contact-send/email-summary';
 import { loadClientReviewDoc } from '@/lib/project-request/proposal/contact-send/load-client-doc';
 import { ownerIdentityOf } from '@/lib/project-request/proposal/contact-send/owner-identity';
@@ -41,6 +48,8 @@ export type SendProposalToContactError =
   | 'email_change_forbidden'
   | 'note_too_long'
   | 'no_owner'
+  | 'no_domain'
+  | 'domain_mismatch'
   | 'no_pending_contact'
   | 'address_taken'
   | 'send_failed';
@@ -74,6 +83,8 @@ interface SendContext {
   proposal: Proposal;
   owner: User;
   pendingInvite: PendingOwnerInvite;
+  /** The company's live domains a contact address must be on; never empty in a loaded context. */
+  companyDomains: string[];
 }
 
 type ContextResult =
@@ -97,9 +108,10 @@ async function authorizeSender(): Promise<SessionUser | null> {
 
 /**
  * Load what a send needs and refuse when any of it is gone: the request, a relationship on it,
- * its current `submitted` proposal, a live Balo owner (the From, Reply-To, reminder and open
- * alert all need one) and the company's pending owner invite. The action compares no lens or
- * role (`action-authz-no-view-gate`); the capability gate is the authority.
+ * its current `submitted` proposal, a Balo owner who is still live staff (the From, Reply-To,
+ * reminder and open alert all need one), the company's pending owner invite, and at least one
+ * live company domain (without one the contact's owner invite can never be accepted). The action
+ * compares no lens or role (`action-authz-no-view-gate`); the capability gate is the authority.
  */
 async function loadSendContext(input: SendInput): Promise<ContextResult> {
   const request = await projectRequestsRepository.findByIdWithRelations(input.requestId);
@@ -111,24 +123,69 @@ async function loadSendContext(input: SendInput): Promise<ContextResult> {
   const proposal = await proposalsRepository.findCurrentByRelationship(relationship.id);
   if (proposal?.status !== 'submitted') return { ok: false, error: 'not_found' };
 
-  const owner =
-    request.baloOwnerUserId === null
-      ? undefined
-      : await usersRepository.findById(request.baloOwnerUserId);
-  if (owner === undefined) return { ok: false, error: 'no_owner' };
+  const ownerId = request.baloOwnerUserId;
+  const [owner, ownerIsLive] =
+    ownerId === null
+      ? [undefined, false]
+      : await Promise.all([
+          usersRepository.findById(ownerId),
+          userMayReceiveContactAlerts(ownerId),
+        ]);
+  if (owner === undefined || !ownerIsLive) return { ok: false, error: 'no_owner' };
 
-  const pendingInvite = await partyInvitesRepository.findPendingOwnerInvite(request.companyId);
+  const [pendingInvite, eligibility] = await Promise.all([
+    partyInvitesRepository.findPendingOwnerInvite(request.companyId),
+    loadInviteEligibility('company', request.companyId),
+  ]);
   if (pendingInvite === undefined) return { ok: false, error: 'no_pending_contact' };
+  if (!eligibility.eligible) return { ok: false, error: 'no_domain' };
 
-  return { ok: true, context: { request, relationship, proposal, owner, pendingInvite } };
+  return {
+    ok: true,
+    context: {
+      request,
+      relationship,
+      proposal,
+      owner,
+      pendingInvite,
+      companyDomains: eligibility.domains,
+    },
+  };
 }
 
-/** The sanitised note (null when empty), or `null` result when its text is over the limit. */
+/**
+ * The sanitised note (null when empty), or `null` result when its text, or its markup, is over
+ * the limit. The markup limit is the event schema's: a note past it would save and then never
+ * send.
+ */
 function prepareNote(noteHtml: string | undefined): { noteHtml: string | null } | null {
   const sanitised = sanitizeContactNoteHtml(noteHtml ?? '');
   if (sanitised === '') return { noteHtml: null };
+  if (sanitised.length > CONTACT_NOTE_MAX_HTML_CHARS) return null;
   if (htmlToPlainText(sanitised).length > CONTACT_NOTE_MAX_TEXT_CHARS) return null;
   return { noteHtml: sanitised };
+}
+
+/**
+ * Whether the address a sender typed may replace the staged contact's: only an address on one of
+ * the company's live domains can accept the owner invite (the accept path's own rule).
+ */
+function isOnCompanyDomain(email: string, domains: readonly string[]): boolean {
+  const domain = extractEmailDomain(email);
+  return domain !== null && domains.includes(domain);
+}
+
+/** Revoke the link a failed publish left behind. Best effort: a failure is logged, not thrown. */
+async function revokeUnsentLink(linkId: string, actorUserId: string): Promise<void> {
+  try {
+    await proposalShareLinksRepository.revoke({ id: linkId, actorUserId });
+  } catch (error) {
+    log.error('Revoking the contact link after a failed publish failed', {
+      shareLinkId: linkId,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+  }
 }
 
 /** `${owner} via Balo`: control characters dropped and the name bounded so the payload parses. */
@@ -169,12 +226,14 @@ export async function sendProposalToContact(input: {
   const note = prepareNote(data.noteHtml);
   if (note === null) return { ok: false, error: 'note_too_long' };
 
-  const { pendingInvite, request } = loaded.context;
-  if (
-    pendingInvite.email.trim().toLowerCase() !== data.contact.email &&
-    !(await canChangeContactEmail(user, request.companyId))
-  ) {
-    return { ok: false, error: 'email_change_forbidden' };
+  const { pendingInvite, request, companyDomains } = loaded.context;
+  if (pendingInvite.email.trim().toLowerCase() !== data.contact.email) {
+    if (!(await canChangeContactEmail(user, request.companyId))) {
+      return { ok: false, error: 'email_change_forbidden' };
+    }
+    if (!isOnCompanyDomain(data.contact.email, companyDomains)) {
+      return { ok: false, error: 'domain_mismatch' };
+    }
   }
 
   try {
@@ -230,22 +289,32 @@ async function sendAndPublish(
   if (sent.outcome === 'invite_gone') return { ok: false, error: 'no_pending_contact' };
   if (sent.outcome === 'address_taken') return { ok: false, error: 'address_taken' };
 
-  const ownerIdentity = ownerIdentityOf(owner);
-  await publishNotificationEvent('proposal.sent_to_contact', {
-    correlationId: sent.link.id,
-    recipientEmail: contact.email,
-    shareToken: rawToken,
-    contactFirstName: contact.firstName,
-    ownerName: ownerIdentity.name,
-    ownerFirstName: ownerIdentity.firstName,
-    senderIdentity: { displayName: senderDisplayName(ownerIdentity.name), replyToUserId: owner.id },
-    proposalTitle: request.title,
-    expertName: clientDoc.expert.name,
-    expertOrgName,
-    summary: buildContactEmailSummary(clientDoc),
-    noteHtml: noteHtml ?? undefined,
-    attachments,
-  });
+  try {
+    const ownerIdentity = ownerIdentityOf(owner);
+    await publishNotificationEvent('proposal.sent_to_contact', {
+      correlationId: sent.link.id,
+      recipientEmail: contact.email,
+      shareToken: rawToken,
+      contactFirstName: contact.firstName,
+      ownerName: ownerIdentity.name,
+      ownerFirstName: ownerIdentity.firstName,
+      senderIdentity: {
+        displayName: senderDisplayName(ownerIdentity.name),
+        replyToUserId: owner.id,
+      },
+      proposalTitle: request.title,
+      expertName: clientDoc.expert.name,
+      expertOrgName,
+      summary: buildContactEmailSummary(clientDoc),
+      noteHtml: noteHtml ?? undefined,
+      attachments,
+    });
+  } catch (error) {
+    // The save committed but the email never left: take the link back so the card reads
+    // "Ready to send" again instead of claiming a send that did not happen.
+    await revokeUnsentLink(sent.link.id, user.id);
+    throw error;
+  }
 
   trackServerAndFlush(PROPOSAL_SHARING_SERVER_EVENTS.SENT_TO_CONTACT, {
     has_note: noteHtml !== null,

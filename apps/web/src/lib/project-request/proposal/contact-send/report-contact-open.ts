@@ -1,9 +1,10 @@
 import 'server-only';
 
 import type { ProjectRequestWithRelations, ProposalShareLink } from '@balo/db';
+import { runAfterResponse } from '@/lib/after-response';
 import { userMayReceiveContactAlerts } from '@/lib/authz/send-proposal-to-client';
 import { log } from '@/lib/logging';
-import { publishNotificationEvent } from '@/lib/notifications/publish';
+import { publishNotificationEventNow } from '@/lib/notifications/publish';
 import { PROPOSAL_SHARING_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 
 const MS_PER_HOUR = 3_600_000;
@@ -25,20 +26,31 @@ interface ReportContactLinkOpenInput {
  * Fires ONLY for the first open (`accessCount === 1`, from the atomic `recordAccess` increment,
  * so exactly one of two concurrent opens sees it) of a link flagged `is_contact_link`. A
  * colleague link, a repeat open, or a request with no Balo owner does nothing, and an owner who
- * is deleted or no longer holds staff access is not alerted (the open is still tracked). Never throws:
- * a failure here must not break the page the contact is looking at.
+ * is deleted or no longer holds staff access is not alerted (the open is still tracked).
+ *
+ * ⚠ ONLY THE DECISION IS SYNCHRONOUS. The staff-liveness read, the publish and the analytics run
+ * in `runAfterResponse`, after the contact's page has flushed, so a slow owner lookup never holds
+ * the render. Never throws: a failure there must not break the page the contact is looking at.
  */
-export async function reportContactLinkOpen({
+export function reportContactLinkOpen({
   link,
   accessCount,
   request,
-}: Readonly<ReportContactLinkOpenInput>): Promise<void> {
+}: Readonly<ReportContactLinkOpenInput>): void {
   const ownerId = request.baloOwnerUserId;
   if (!link.isContactLink || accessCount !== 1 || ownerId === null) return;
 
+  runAfterResponse('contact link open report', () => announceFirstOpen(link, ownerId, request));
+}
+
+async function announceFirstOpen(
+  link: ReportContactLinkOpenInput['link'],
+  ownerId: string,
+  request: ReportContactLinkOpenInput['request']
+): Promise<void> {
   try {
     if (await userMayReceiveContactAlerts(ownerId)) {
-      await publishNotificationEvent('proposal.contact_opened', {
+      await publishNotificationEventNow('proposal.contact_opened', {
         correlationId: link.id,
         recipientUserId: ownerId,
         contactFirstName: link.recipientFirstName ?? 'Your contact',

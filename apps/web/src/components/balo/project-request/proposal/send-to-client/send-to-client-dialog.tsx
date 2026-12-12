@@ -27,7 +27,13 @@ import type {
 } from '@/lib/project-request/proposal/contact-send/types';
 import { CONTACT_NOTE_MAX_TEXT_CHARS } from '@/lib/project-request/proposal/contact-send/note-limit';
 import { SendToClientEmailPreview } from './send-to-client-email-preview';
-import { contactNameOf, firstWordOf } from './send-to-client-status';
+import {
+  contactNameOf,
+  firstWordOf,
+  formatDomainList,
+  noDomainMessageOf,
+  ownerReferenceOf,
+} from './send-to-client-status';
 
 interface SendToClientDialogProps {
   open: boolean;
@@ -39,8 +45,15 @@ interface SendToClientDialogProps {
   isResend: boolean;
 }
 
-/** What the toast says for each refusal. `not_found` and `no_pending_contact` also refresh. */
-const ERROR_COPY: Record<SendProposalToContactError, string> = {
+/**
+ * What the toast says for each refusal that needs no context. `not_found` and
+ * `no_pending_contact` also refresh. `domain_mismatch` and `no_domain` name the company and the
+ * contact, so {@link errorMessageOf} words them.
+ */
+const ERROR_COPY: Record<
+  Exclude<SendProposalToContactError, 'domain_mismatch' | 'no_domain'>,
+  string
+> = {
   validation: 'Check the name, email address and note, then try again.',
   not_found: 'This proposal has changed since the page loaded, so it was not sent. Refreshing.',
   forbidden: "You don't have permission to send proposals to clients.",
@@ -50,9 +63,26 @@ const ERROR_COPY: Record<SendProposalToContactError, string> = {
   no_owner: 'Assign a Balo owner to this request before sending.',
   no_pending_contact:
     'This company no longer has a pending contact, so there is nobody to send to. Refreshing.',
-  address_taken: 'That email address is already in use on Balo. Try a different address.',
+  address_taken:
+    'That address already has a member invite to this company. Use a different address, or cancel that invite first.',
   send_failed: "We couldn't send the proposal just now. Try again.",
 };
+
+function errorMessageOf(
+  error: SendProposalToContactError,
+  view: Pick<SendToClientCardView, 'companyName' | 'companyDomains' | 'contact'>
+): string {
+  if (error === 'domain_mismatch') {
+    return `That address isn't on ${view.companyName}'s domain, so they couldn't join. Use their work address on ${formatDomainList(view.companyDomains)}.`;
+  }
+  if (error === 'no_domain') return noDomainMessageOf(view);
+  return ERROR_COPY[error];
+}
+
+const ADDRESS_REFUSALS: ReadonlySet<SendProposalToContactError> = new Set([
+  'address_taken',
+  'domain_mismatch',
+]);
 
 const REFRESH_ON: ReadonlySet<SendProposalToContactError> = new Set([
   'not_found',
@@ -112,19 +142,19 @@ interface ContactFieldsProps {
   contact: SendToClientContact;
   pending: boolean;
   touched: ReadonlySet<ContactKey>;
-  addressTaken: boolean;
+  addressError: string | null;
   onChange: (key: ContactKey, value: string) => void;
   onBlur: (key: ContactKey) => void;
 }
 
-/** What the field shows: the server's address refusal, else its validation once it was left. */
+/** What the field shows: the server's address refusal (taken, or off the company's domain), else its validation once it was left. */
 function fieldErrorOf(
   key: ContactKey,
   contact: SendToClientContact,
   touched: ReadonlySet<ContactKey>,
-  addressTaken: boolean
+  addressError: string | null
 ): string | null {
-  if (key === 'email' && addressTaken) return ERROR_COPY.address_taken;
+  if (key === 'email' && addressError !== null) return addressError;
   if (touched.has(key) && !isFieldValid(key, contact[key])) return FIELD_ERRORS[key];
   return null;
 }
@@ -134,14 +164,14 @@ function ContactFields({
   contact,
   pending,
   touched,
-  addressTaken,
+  addressError,
   onChange,
   onBlur,
 }: Readonly<ContactFieldsProps>): React.JSX.Element {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {FIELD_ROWS.map((field) => {
-        const fieldError = fieldErrorOf(field.key, contact, touched, addressTaken);
+        const fieldError = fieldErrorOf(field.key, contact, touched, addressError);
         const inputId = `send-contact-${field.key}`;
         const errorId = `${inputId}-error`;
         return (
@@ -248,7 +278,7 @@ export function SendToClientDialog({
   const [previewing, setPreviewing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [touched, setTouched] = useState<ReadonlySet<keyof SendToClientContact>>(new Set());
-  const [addressTaken, setAddressTaken] = useState(false);
+  const [addressError, setAddressError] = useState<string | null>(null);
 
   const handleOpenChange = useCallback(
     (next: boolean): void => {
@@ -272,7 +302,7 @@ export function SendToClientDialog({
   );
 
   const handleFieldChange = useCallback((key: keyof SendToClientContact, value: string): void => {
-    if (key === 'email') setAddressTaken(false);
+    if (key === 'email') setAddressError(null);
     setContact((current) => ({ ...current, [key]: value }));
   }, []);
 
@@ -288,11 +318,12 @@ export function SendToClientDialog({
   const canSend = !pending && isContactValid(contact) && !noteTooLong;
   const contactFirst = contactNameOf(contact.firstName, 'the client');
   const expertFirst = firstWordOf(view.expertName);
+  const audience = ownerReferenceOf(view);
 
   const handleSend = useCallback((): void => {
     if (!canSend) return;
     setErrorMessage(null);
-    setAddressTaken(false);
+    setAddressError(null);
     // React 19 async transition: `pending` stays true for the whole in-flight action.
     startTransition(async (): Promise<void> => {
       try {
@@ -313,9 +344,9 @@ export function SendToClientDialog({
           router.refresh();
           return;
         }
-        const message = ERROR_COPY[result.error];
+        const message = errorMessageOf(result.error, view);
         setErrorMessage(message);
-        setAddressTaken(result.error === 'address_taken');
+        setAddressError(ADDRESS_REFUSALS.has(result.error) ? message : null);
         toast.error(message);
         if (REFRESH_ON.has(result.error)) router.refresh();
       } catch {
@@ -323,17 +354,7 @@ export function SendToClientDialog({
         toast.error(ERROR_COPY.send_failed);
       }
     });
-  }, [
-    canSend,
-    view.requestId,
-    view.relationshipId,
-    contact,
-    noteEmpty,
-    noteHtml,
-    attachPdf,
-    onOpenChange,
-    router,
-  ]);
+  }, [canSend, view, contact, noteEmpty, noteHtml, attachPdf, onOpenChange, router]);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -377,7 +398,7 @@ export function SendToClientDialog({
                     contact={contact}
                     pending={pending}
                     touched={touched}
-                    addressTaken={addressTaken}
+                    addressError={addressError}
                     onChange={handleFieldChange}
                     onBlur={handleFieldBlur}
                   />
@@ -443,8 +464,8 @@ export function SendToClientDialog({
             <div className="text-muted-foreground flex items-start gap-2 text-sm">
               <Clock className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
               <span>
-                Balo tells you when {contactFirst} opens it on Balo, and reminds you if it sits
-                unopened for 3 days.
+                Balo tells {audience} when {contactFirst} opens it on Balo, and reminds {audience}{' '}
+                if it sits unopened for 3 days.
                 {isResend ? ' The fresh link replaces the old one.' : ''}
               </span>
             </div>

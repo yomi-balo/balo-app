@@ -1,13 +1,18 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Eye, MailCheck, Send } from 'lucide-react';
 import { BaloCard } from '@/components/balo/card/balo-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { SendToClientCardView } from '@/lib/project-request/proposal/contact-send/types';
 import { SendToClientDialog } from './send-to-client-dialog';
-import { readyLineOf, sentStatusOf } from './send-to-client-status';
+import {
+  noDomainMessageOf,
+  ownerReferenceOf,
+  readyLineOf,
+  sentStatusOf,
+} from './send-to-client-status';
 
 interface SendToClientCardProps {
   view: SendToClientCardView;
@@ -22,25 +27,40 @@ function headingOf(view: SendToClientCardView): string {
   return `Proposal v${view.proposalVersion} from ${view.expertName}${org}`;
 }
 
+/** Why Send is disabled, in the order staff fix them: no live owner, then no company domain. */
+function blockedMessagesOf(view: SendToClientCardView): string[] {
+  const messages: string[] = [];
+  if (view.owner === null) messages.push(NO_OWNER_MESSAGE);
+  if (view.companyDomains.length === 0) messages.push(noDomainMessageOf(view));
+  return messages;
+}
+
 /**
  * The staff "Send to client" card (BAL-694, design ref screen 2). Before a send it reads
  * "{total} · Ready to send" with the primary button; afterwards the status line, a Sent or
  * Opened pill, and Resend, which opens the same dialog. With no Balo owner the button is
- * disabled and says why. Without the capability there are no buttons, but the status still
- * shows. `canSend` is only a render hint: the action re-resolves the capability live.
+ * disabled and says why, and so is a company with no live domain (its contact could never accept
+ * the owner invite). Without the capability there are no buttons, but the status still shows. `canSend` is only a render hint: the action re-resolves the capability live.
  */
 export function SendToClientCard({ view }: Readonly<SendToClientCardProps>): React.JSX.Element {
   const [dialogOpen, setDialogOpen] = useState(false);
   // Remounts the dialog on each open, so its form starts fresh without an effect.
   const [session, setSession] = useState(0);
-  // The browser's own zone; the server render may differ by a few hours, so the text is exempt
-  // from the hydration check rather than flashing a wrong time.
-  const now = useMemo(() => new Date(), []);
+  // `null` on the server pass and the first client pass, so both render the same untimed line;
+  // after mount the dates and the expiry test use the browser's own zone and clock.
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+  }, []);
 
   const sentStatus =
-    view.sent === null ? null : sentStatusOf(view.sent, view.contact.firstName, now);
+    view.sent === null
+      ? null
+      : sentStatusOf(view.sent, view.contact.firstName, now, ownerReferenceOf(view));
   const isResend = view.sent !== null;
   const { owner } = view;
+  const blockedMessages = blockedMessagesOf(view);
+  const blocked = blockedMessages.length > 0;
   const sendLabel = isResend ? 'Resend' : 'Send to client';
 
   const handleOpen = useCallback((): void => {
@@ -60,7 +80,7 @@ export function SendToClientCard({ view }: Readonly<SendToClientCardProps>): Rea
           ) : (
             <div className="text-muted-foreground mt-1 flex items-start gap-2 text-sm">
               <StatusIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              <span suppressHydrationWarning>{sentStatus.line}</span>
+              <span>{sentStatus.line}</span>
             </div>
           )}
         </div>
@@ -73,8 +93,8 @@ export function SendToClientCard({ view }: Readonly<SendToClientCardProps>): Rea
             <Button
               type="button"
               variant={isResend ? 'outline' : 'default'}
-              disabled={owner === null}
-              aria-describedby={owner === null ? 'send-to-client-no-owner' : undefined}
+              disabled={blocked}
+              aria-describedby={blocked ? 'send-to-client-blocked' : undefined}
               onClick={handleOpen}
             >
               {isResend ? null : <Send className="size-4" aria-hidden="true" />}
@@ -84,17 +104,18 @@ export function SendToClientCard({ view }: Readonly<SendToClientCardProps>): Rea
         </div>
       </div>
 
-      {owner === null && view.canSend ? (
-        <p
-          id="send-to-client-no-owner"
-          className="text-warning-strong mt-3 flex items-start gap-2 text-sm"
-        >
-          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {NO_OWNER_MESSAGE}
-        </p>
+      {blocked && view.canSend ? (
+        <div id="send-to-client-blocked" className="text-warning-strong mt-3 flex flex-col gap-2">
+          {blockedMessages.map((message) => (
+            <p key={message} className="flex items-start gap-2 text-sm">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              {message}
+            </p>
+          ))}
+        </div>
       ) : null}
 
-      {owner === null ? null : (
+      {owner === null || blocked ? null : (
         <SendToClientDialog
           key={session}
           open={dialogOpen}

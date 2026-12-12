@@ -9,7 +9,11 @@ import {
 } from '@balo/db';
 import type { ProposalReviewDoc } from '@/components/balo/project-request/proposal/proposal-review-types';
 import { pricingMethodLabel } from '@/components/balo/project-request/proposal/proposal-summary-cells';
-import { sessionMaySendProposals } from '@/lib/authz/send-proposal-to-client';
+import {
+  sessionMaySendProposals,
+  userMayReceiveContactAlerts,
+} from '@/lib/authz/send-proposal-to-client';
+import { loadInviteEligibility } from '@/lib/party-invites/eligibility';
 import type { SessionUser } from '@/lib/auth/session';
 import { formatWholeCurrency } from '@/lib/utils/currency';
 import { buildContactEmailSummary } from './email-summary';
@@ -38,6 +42,8 @@ function totalLineOf(doc: ProposalReviewDoc, clientPriceCents: number): string {
  * company must still have a pending owner invite (nobody has joined) and the relationship's
  * current proposal must be `submitted`. `sent` comes from the live contact link; `openedAtIso`
  * is `lastAccessedAt` once the contact has opened it on Balo. `canSend` is only a render hint.
+ * `owner` is null unless the assignee is still live staff, and `companyDomains` is empty when the
+ * company cannot honour an own-domain invite: both block Send.
  */
 export async function loadSendToClientCard({
   request,
@@ -54,12 +60,15 @@ export async function loadSendToClientCard({
   if (pending === undefined || proposal?.status !== 'submitted') return null;
 
   const ownerId = request.baloOwnerUserId;
-  const [owner, contactLink, expertOrgName, clientDoc] = await Promise.all([
-    ownerId === null ? Promise.resolve(undefined) : usersRepository.findById(ownerId),
-    proposalShareLinksRepository.findLiveContactLink(relationship.id),
-    proposalsRepository.findExpertOrgName(proposal.id),
-    loadClientReviewDoc(proposal, relationship, request.company?.name ?? 'the client'),
-  ]);
+  const [owner, ownerIsLive, contactLink, expertOrgName, clientDoc, eligibility] =
+    await Promise.all([
+      ownerId === null ? Promise.resolve(undefined) : usersRepository.findById(ownerId),
+      ownerId === null ? Promise.resolve(false) : userMayReceiveContactAlerts(ownerId),
+      proposalShareLinksRepository.findLiveContactLink(relationship.id),
+      proposalsRepository.findExpertOrgName(proposal.id),
+      loadClientReviewDoc(proposal, relationship, request.company?.name ?? 'the client'),
+      loadInviteEligibility('company', request.companyId),
+    ]);
 
   const opened = contactLink !== undefined && contactLink.accessCount > 0;
   return {
@@ -78,7 +87,10 @@ export async function loadSendToClientCard({
       lastName: pending.lastName ?? '',
       email: pending.email,
     },
-    owner: owner === undefined ? null : ownerIdentityOf(owner),
+    owner: owner === undefined || !ownerIsLive ? null : ownerIdentityOf(owner),
+    viewerIsOwner: ownerId !== null && ownerId === actor.id,
+    companyName: request.company?.name ?? 'the client',
+    companyDomains: eligibility.eligible ? eligibility.domains : [],
     canSend: sessionMaySendProposals(actor),
     sent:
       contactLink === undefined

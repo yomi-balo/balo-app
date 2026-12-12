@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-const { mockPublish, mockTrack, mockLogInfo, mockLogError } = vi.hoisted(() => ({
+const { mockPublish, mockTrack, mockLogInfo, mockLogError, mockAfter } = vi.hoisted(() => ({
+  mockAfter: vi.fn(),
   mockPublish: vi.fn(),
   mockTrack: vi.fn(),
   mockLogInfo: vi.fn(),
@@ -14,7 +15,10 @@ vi.mock('@/lib/authz/send-proposal-to-client', () => ({
   userMayReceiveContactAlerts: (...a: unknown[]) => mockMayAlert(...a),
 }));
 vi.mock('@/lib/notifications/publish', () => ({
-  publishNotificationEvent: (...a: unknown[]) => mockPublish(...a),
+  publishNotificationEventNow: (...a: unknown[]) => mockPublish(...a),
+}));
+vi.mock('@/lib/after-response', () => ({
+  runAfterResponse: (...a: unknown[]) => mockAfter(...a),
 }));
 vi.mock('@/lib/analytics/server', async () => {
   const events = await import('@balo/analytics/events');
@@ -30,7 +34,17 @@ vi.mock('@/lib/logging', () => ({
   },
 }));
 
-import { reportContactLinkOpen } from './report-contact-open';
+import { reportContactLinkOpen as scheduleContactLinkOpenReport } from './report-contact-open';
+
+/** Report, then run whatever the report deferred to after the response, as Next's `after()` would. */
+async function reportContactLinkOpen(
+  input: Parameters<typeof scheduleContactLinkOpenReport>[0]
+): Promise<void> {
+  scheduleContactLinkOpenReport(input);
+  for (const [, work] of mockAfter.mock.calls as Array<[string, () => Promise<void>]>) {
+    await work();
+  }
+}
 
 const NOW = new Date('2026-12-12T10:00:00.000Z');
 
@@ -53,6 +67,32 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('reportContactLinkOpen — after the response', () => {
+  it('only schedules on the first open of a contact link, and reads and publishes nothing before the callback runs', () => {
+    scheduleContactLinkOpenReport({ link, accessCount: 1, request });
+
+    expect(mockAfter).toHaveBeenCalledTimes(1);
+    expect(mockAfter).toHaveBeenCalledWith('contact link open report', expect.any(Function));
+    expect(mockMayAlert).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(mockTrack).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a repeat open', { link, accessCount: 2, request }],
+    ['no increment', { link, accessCount: undefined, request }],
+    ['a colleague link', { link: { ...link, isContactLink: false }, accessCount: 1, request }],
+    ['no owner', { link, accessCount: 1, request: { ...request, baloOwnerUserId: null } }],
+  ])('schedules nothing for %s', (_label, input) => {
+    scheduleContactLinkOpenReport(input);
+    expect(mockAfter).not.toHaveBeenCalled();
+  });
+
+  it('returns synchronously (not a promise)', () => {
+    expect(scheduleContactLinkOpenReport({ link, accessCount: 1, request })).toBeUndefined();
+  });
 });
 
 describe('reportContactLinkOpen', () => {

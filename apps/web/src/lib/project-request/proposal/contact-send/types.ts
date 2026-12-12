@@ -21,8 +21,21 @@ export interface SendToClientCardView {
   expertOrgName: string | null;
   totalLine: string;
   contact: SendToClientContact;
-  /** The request's Balo owner, or null when none is assigned (Send is then blocked). */
+  /**
+   * The request's Balo owner, or null when none is assigned or the assignee is no longer live
+   * staff (Send is then blocked).
+   */
   owner: { name: string; firstName: string } | null;
+  /** True when the viewing staff member IS the owner, so copy can say "you" instead of a name. */
+  viewerIsOwner: boolean;
+  /** The company's name, for the address-refusal copy. */
+  companyName: string;
+  /**
+   * The company's live domains the contact's address must be on, empty when it has none (a
+   * company set up from a personal address): Send is then blocked, since the owner invite can
+   * never be accepted.
+   */
+  companyDomains: string[];
   /** A session-only render hint; the send action re-resolves the capability server-side. */
   canSend: boolean;
   /** The live contact link, or null before the first send (and after a revoke). */

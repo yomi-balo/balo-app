@@ -58,14 +58,68 @@ export interface SentStatus {
 }
 
 /**
+ * Who the reminder and the open alert go to, as the card words it: "you" for the request's Balo
+ * owner looking at their own card, else the owner's first name. A card whose owner has gone
+ * (nobody is live to remind) says "the Balo owner".
+ */
+export function ownerReferenceOf(
+  view: Pick<SendToClientCardView, 'viewerIsOwner' | 'owner'>
+): string {
+  if (view.viewerIsOwner) return 'you';
+  return view.owner?.firstName ?? 'the Balo owner';
+}
+
+/**
+ * The no-domain block: a company set up from a personal address has no domain its contact's
+ * address can be on, so the owner invite could never be accepted.
+ */
+export function noDomainMessageOf(
+  view: Pick<SendToClientCardView, 'companyName' | 'contact'>
+): string {
+  const contact = contactNameOf(view.contact.firstName, 'the contact');
+  return `${view.companyName} was set up with a personal address, so ${contact} couldn't join it. Set the client up with their work address before sending.`;
+}
+
+/** `acme.com`, `acme.com or acme.io`, `a.com, b.com or c.com`. */
+export function formatDomainList(domains: readonly string[]): string {
+  const last = domains.at(-1);
+  if (last === undefined) return '';
+  if (domains.length === 1) return last;
+  return `${domains.slice(0, -1).join(', ')} or ${last}`;
+}
+
+/**
+ * The status line before the browser has a zone to format in. Dates and the expiry test both
+ * depend on the viewer's clock, so the server pass (and the first client pass, which must match
+ * it) says neither; the real line replaces this one after mount.
+ */
+function untimedStatusOf(sent: SentView, name: string): SentStatus {
+  const sentLine = `Sent to ${sent.recipientEmail}.`;
+  if (sent.openedAtIso !== null) {
+    return {
+      pill: { label: 'Opened', tone: 'success' },
+      line: `${sentLine} ${name} opened it on Balo.`,
+    };
+  }
+  return { pill: { label: 'Sent', tone: 'info' }, line: `${sentLine} Not opened on Balo yet.` };
+}
+
+/**
  * The staff card's status once a proposal has gone to the contact. Not opened:
  * "Sent to {email} on {d Month}. Not opened on Balo yet. … If it stays unopened for 3 days, Balo
- * reminds you." Opened: "Sent to {email} on {d Month}. {First} opened it on Balo {when}."
+ * reminds {you|owner}." Opened: "Sent to {email} on {d Month}. {First} opened it on Balo {when}."
  * A link past its expiry reads Expired instead (no reminder is promised; Resend mints a fresh
- * one). Pure: the caller passes `now` so the "today" branch is testable.
+ * one). Pure: the caller passes `now` so the "today" branch is testable, or `null` before mount
+ * (the server render has no viewer zone), which yields the untimed line.
  */
-export function sentStatusOf(sent: SentView, contactFirstName: string, now: Date): SentStatus {
+export function sentStatusOf(
+  sent: SentView,
+  contactFirstName: string,
+  now: Date | null,
+  reminderAudience: string
+): SentStatus {
   const name = contactNameOf(contactFirstName, 'The contact');
+  if (now === null) return untimedStatusOf(sent, name);
   const sentLine = `Sent to ${sent.recipientEmail} on ${formatDayMonth(new Date(sent.sentAtIso))}.`;
 
   if (new Date(sent.expiresAtIso).getTime() <= now.getTime()) {
@@ -90,7 +144,7 @@ export function sentStatusOf(sent: SentView, contactFirstName: string, now: Date
   const pdfNote = sent.pdfAttached ? ` ${name} may have read the attached PDF.` : '';
   return {
     pill: { label: 'Sent', tone: 'info' },
-    line: `${sentLine} Not opened on Balo yet.${pdfNote} If it stays unopened for 3 days, Balo reminds you.`,
+    line: `${sentLine} Not opened on Balo yet.${pdfNote} If it stays unopened for 3 days, Balo reminds ${reminderAudience}.`,
   };
 }
 

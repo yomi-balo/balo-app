@@ -2,16 +2,27 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-const { mockPending, mockProposal, mockOwner, mockContactLink, mockOrg, mockClientDoc, mockMay } =
-  vi.hoisted(() => ({
-    mockPending: vi.fn(),
-    mockProposal: vi.fn(),
-    mockOwner: vi.fn(),
-    mockContactLink: vi.fn(),
-    mockOrg: vi.fn(),
-    mockClientDoc: vi.fn(),
-    mockMay: vi.fn(),
-  }));
+const {
+  mockPending,
+  mockProposal,
+  mockOwner,
+  mockContactLink,
+  mockOrg,
+  mockClientDoc,
+  mockMay,
+  mockAlerts,
+  mockEligibility,
+} = vi.hoisted(() => ({
+  mockPending: vi.fn(),
+  mockProposal: vi.fn(),
+  mockOwner: vi.fn(),
+  mockContactLink: vi.fn(),
+  mockOrg: vi.fn(),
+  mockClientDoc: vi.fn(),
+  mockMay: vi.fn(),
+  mockAlerts: vi.fn(),
+  mockEligibility: vi.fn(),
+}));
 
 vi.mock('@balo/db', () => ({
   partyInvitesRepository: { findPendingOwnerInvite: (...a: unknown[]) => mockPending(...a) },
@@ -27,6 +38,10 @@ vi.mock('./load-client-doc', () => ({
 }));
 vi.mock('@/lib/authz/send-proposal-to-client', () => ({
   sessionMaySendProposals: (...a: unknown[]) => mockMay(...a),
+  userMayReceiveContactAlerts: (...a: unknown[]) => mockAlerts(...a),
+}));
+vi.mock('@/lib/party-invites/eligibility', () => ({
+  loadInviteEligibility: (...a: unknown[]) => mockEligibility(...a),
 }));
 
 import type { ProjectRequestWithRelations } from '@balo/db';
@@ -106,6 +121,12 @@ beforeEach(() => {
   mockOrg.mockResolvedValue('CloudPeak');
   mockClientDoc.mockResolvedValue(CLIENT_DOC);
   mockMay.mockReturnValue(true);
+  mockAlerts.mockResolvedValue(true);
+  mockEligibility.mockResolvedValue({
+    eligible: true,
+    domains: ['northwind.test'],
+    joinMode: 'auto',
+  });
 });
 
 describe('loadSendToClientCard', () => {
@@ -140,6 +161,9 @@ describe('loadSendToClientCard', () => {
       totalLine: 'A$78,000 · Fixed price',
       contact: { firstName: 'Dana', lastName: 'Reyes', email: 'dana@northwind.test' },
       owner: { name: 'Sam Lee', firstName: 'Sam' },
+      viewerIsOwner: false,
+      companyName: 'Northwind',
+      companyDomains: ['northwind.test'],
       canSend: true,
       sent: null,
       previewSummary: {
@@ -180,6 +204,27 @@ describe('loadSendToClientCard', () => {
   it('has no owner when the assigned user is gone', async () => {
     mockOwner.mockResolvedValue(undefined);
     expect((await load())?.owner).toBeNull();
+  });
+
+  it('has no owner when the assignee is no longer live staff', async () => {
+    mockAlerts.mockResolvedValue(false);
+    const view = await load();
+    expect(view?.owner).toBeNull();
+    expect(mockAlerts).toHaveBeenCalledWith('owner-1');
+  });
+
+  it("flags the viewer as the owner only when they are the request's Balo owner", async () => {
+    expect((await load())?.viewerIsOwner).toBe(false);
+    const owned = await load({ request: makeRequest({ baloOwnerUserId: ACTOR.id }) });
+    expect(owned?.viewerIsOwner).toBe(true);
+    const unowned = await load({ request: makeRequest({ baloOwnerUserId: null }) });
+    expect(unowned?.viewerIsOwner).toBe(false);
+  });
+
+  it("lists the company's live domains, and none when it cannot honour an own-domain invite", async () => {
+    mockEligibility.mockResolvedValue({ eligible: false });
+    expect((await load())?.companyDomains).toEqual([]);
+    expect(mockEligibility).toHaveBeenCalledWith('company', 'co-1');
   });
 
   it('reports the sent state with no open yet', async () => {

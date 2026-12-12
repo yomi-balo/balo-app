@@ -232,6 +232,27 @@ describe('proposalContactSendsRepository.sendToContact — first send', () => {
       jobTitle: 'Head of Ops',
     });
     expect(result.link.recipientFirstName).toBe('Danielle');
+
+    const updated = (await auditsFor(seeded.inviteId)).filter(
+      (a) => a.action === 'party_invite.updated'
+    );
+    expect(updated).toHaveLength(1);
+    expect(updated[0]).toMatchObject({
+      actorUserId: seeded.staffId,
+      metadata: { partyId: seeded.companyId, fieldsChanged: ['firstName', 'lastName'] },
+    });
+    expect(JSON.stringify(updated[0]?.metadata)).not.toContain(seeded.email);
+  });
+
+  it('writes no party_invite.updated audit when the names did not change', async () => {
+    const seeded = await seed();
+
+    await proposalContactSendsRepository.sendToContact(sendInput(seeded), NOW);
+
+    const updated = (await auditsFor(seeded.inviteId)).filter(
+      (a) => a.action === 'party_invite.updated'
+    );
+    expect(updated).toHaveLength(0);
   });
 
   it('supersedes a live colleague link to the same address, and leaves other colleague links alone', async () => {

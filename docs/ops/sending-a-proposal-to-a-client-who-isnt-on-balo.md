@@ -15,9 +15,17 @@ join, they become the company's owner.
   one used in [Set up a client who isn't on Balo](setting-up-a-client-who-isnt-on-balo.md)).
   Without it the send is refused with "You can't change the contact's email. Ask someone who
   can set up clients." Sending to the address already on file needs only the first permission.
-- The request needs a **Balo owner**. The email goes out as "{Owner} via Balo", replies go to
-  the owner, and the owner gets the alerts. With no owner, Send is blocked and the card says
-  so. Assign one on the request page, then come back.
+- The request needs a **Balo owner** who is still live Balo staff. The email goes out as
+  "{Owner} via Balo", replies go to the owner, and the owner gets the alerts and the 3-day
+  reminder. They may not be the person sending, and the card says "you" only to the owner (it
+  names the owner for anyone else). With no owner, or one who has left or lost staff access,
+  Send is blocked and the card says so. Assign one on the request page, then come back.
+- The company needs a **work domain**. The contact can only join from an address on the
+  company's domain, so a company that was set up from a personal address (Gmail and the like)
+  has none and the contact could never accept the invite. Send is blocked and the card says
+  "{Company} was set up with a personal address, so {first name} couldn't join it. Set the
+  client up with their work address before sending." Set the client up again with their work
+  address, then come back.
 - The proposal must be submitted by the expert, and the company must still have a pending
   owner invite for its contact. The card shows only while that invite is pending. Once the
   contact has joined and taken it, the card goes away and the client reviews the proposal on
@@ -53,10 +61,10 @@ each send.
   Balo can't see whether the email itself was opened, so a contact who read only the
   attached PDF still shows as Sent. The card says so when a PDF went out.
 
-You get an in-app alert the first time the contact opens the proposal. Later opens don't
-alert.
+The request's Balo owner gets an in-app alert the first time the contact opens the
+proposal. Later opens don't alert.
 
-If the proposal is still unopened after 3 days, you get one in-app reminder. It doesn't
+If the proposal is still unopened after 3 days, the Balo owner gets one in-app reminder. It doesn't
 count toward the daily limit on follow-ups. After an open, or once the proposal is no longer
 awaiting review, no reminder comes. You can see the reminder under **Proposals not opened
 yet** on the request's Follow-ups tab in Lookup.
@@ -69,7 +77,12 @@ Select **Resend** on the card. It opens the same dialog.
   working. The 3-day reminder starts again from the resend, and the card goes back to Sent.
 - Change the email address to correct a typo. Balo cancels the invite to the old address,
   turns off its link and invites the new one, so only the new address can open the proposal
-  and join.
+  and join. The new address has to be on the company's domain. Otherwise the send is refused
+  ("That address isn't on {Company}'s domain, so they couldn't join. Use their work address
+  on {domain}.") and nothing changes.
+- A changed address also turns off the old address's links on the company's **other**
+  proposals. Those proposals' cards go back to **Ready to send**, and each needs a **Resend**
+  to reach the new address.
 
 Use Resend if the contact says they can't find the email, the link has lapsed, or you need
 to change the note or the PDF.
@@ -84,8 +97,15 @@ The dialog shows these as a message and a toast.
 - **"The note is over 1,000 characters. Shorten it and try again."** — trim the note.
 - **"Check the name, email address and note, then try again."** — a name or the email address
   is missing or not valid.
-- **"That email address is already in use on Balo. Try a different address."** — that address
-  already has an account or invite. Nothing was changed.
+- **"That address already has a member invite to {Company}. Use a different address, or cancel
+  that invite first."** — that address already holds an invite to join as a member, not as the
+  owner. Nothing was changed.
+- **"That address isn't on {Company}'s domain, so they couldn't join. Use their work address
+  on {domain}."** — you changed the address to one that isn't on the company's domain.
+  Use an address on the domain named, or **Undo changes**.
+- **"{Company} was set up with a personal address, so {first name} couldn't join it. Set the
+  client up with their work address before sending."** — the company has no work domain.
+  See "Before you start".
 - **"You don't have permission to send proposals to clients."** — you no longer hold the
   permission.
 - **"Assign a Balo owner to this request before sending."** — assign an owner on the request
@@ -96,7 +116,9 @@ The dialog shows these as a message and a toast.
 - **"This proposal has changed since the page loaded, so it was not sent. Refreshing."** —
   the expert withdrew or replaced it. Check the new version, then send again.
 - **"We couldn't send the proposal just now. Try again."** — nothing was sent (this includes
-  a PDF that couldn't be prepared). Try again, or send without the PDF.
+  a PDF that couldn't be prepared). If the failure came after the proposal was saved, Balo
+  turns the new link off again, so the card goes back to **Ready to send** instead of
+  showing a send that didn't happen. Try again, or send without the PDF.
 - **The email shows as Sent but the contact never got it** — ask them to check spam, then
   Resend. If the address was wrong, change it in the dialog.
 - **No alert after the contact says they opened it** — opening an old link doesn't count if

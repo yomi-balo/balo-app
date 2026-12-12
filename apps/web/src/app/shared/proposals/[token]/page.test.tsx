@@ -84,7 +84,12 @@ function makeParams(token = TOKEN): { params: Promise<{ token: string }> } {
 }
 
 function primeHappyPath(
-  overrides: { status?: string; accessCount?: number; acceptedAt?: Date | null } = {}
+  overrides: {
+    status?: string;
+    accessCount?: number;
+    acceptedAt?: Date | null;
+    isContactLink?: boolean;
+  } = {}
 ): void {
   mockCheckLimit.mockReturnValue(true);
   mockHeaders.mockResolvedValue(new Headers({ 'x-forwarded-for': '1.2.3.4' }));
@@ -95,6 +100,7 @@ function primeHappyPath(
     recipientEmail: 'alex@northwind.com',
     tokenHash: TOKEN_HASH,
     accessCount: overrides.accessCount ?? 0,
+    isContactLink: overrides.isContactLink ?? false,
     expiresAt: new Date('2026-08-13T00:00:00Z'),
   });
   // `recordAccess` returns the NEW count: the stored count plus this open.
@@ -160,6 +166,34 @@ describe('SharedProposalPage', () => {
       accessCount: 1,
       request: expect.objectContaining({ id: REQUEST_ID }),
     });
+  });
+
+  it('does not hold the render on the open report', async () => {
+    primeHappyPath();
+    mockReportContactOpen.mockReturnValue(new Promise(() => undefined));
+    await renderPage();
+    expect(screen.getByTestId('proposal-doc')).toBeInTheDocument();
+  });
+
+  it('says a Balo staffer sent the contact link, never a colleague at the client company', async () => {
+    primeHappyPath({ isContactLink: true });
+    mockFindUser.mockResolvedValue({
+      firstName: 'Alex',
+      lastName: 'Rivera',
+      email: 'alex@balo.expert',
+    });
+    await renderPage();
+
+    expect(screen.getByText('Alex Rivera @ Balo sent you this proposal')).toBeInTheDocument();
+    expect(screen.queryByText(/Shared with you by/)).not.toBeInTheDocument();
+    expect(screen.getByText(/sent you this proposal/).textContent).not.toContain('Acme');
+  });
+
+  it("falls back to Balo when the contact link's sender row is gone", async () => {
+    primeHappyPath({ isContactLink: true });
+    mockFindUser.mockResolvedValue(undefined);
+    await renderPage();
+    expect(screen.getByText('Balo sent you this proposal')).toBeInTheDocument();
   });
 
   it('passes a repeat open through with its higher count', async () => {

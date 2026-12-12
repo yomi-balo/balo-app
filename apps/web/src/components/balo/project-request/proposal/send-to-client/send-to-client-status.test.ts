@@ -4,6 +4,9 @@ import {
   firstWordOf,
   formatClockTime,
   formatDayMonth,
+  formatDomainList,
+  noDomainMessageOf,
+  ownerReferenceOf,
   readyLineOf,
   sentStatusOf,
 } from './send-to-client-status';
@@ -47,7 +50,7 @@ describe('sentStatusOf — expired link', () => {
   const EXPIRED = { ...SENT, expiresAtIso: '2026-12-11T09:00:00.000Z' };
 
   it('says the link expired unopened, promises no reminder and points to Resend', () => {
-    const status = sentStatusOf(EXPIRED, 'Dana', NOW);
+    const status = sentStatusOf(EXPIRED, 'Dana', NOW, 'you');
     expect(status.pill).toEqual({ label: 'Expired', tone: 'warning' });
     expect(status.line).toBe(
       'Sent to dana@northwind.example on 10 December. The link expired before Dana opened it on Balo. Resend to send a fresh link.'
@@ -59,7 +62,8 @@ describe('sentStatusOf — expired link', () => {
     const status = sentStatusOf(
       { ...EXPIRED, openedAtIso: '2026-12-10T12:00:00.000Z' },
       'Dana',
-      NOW
+      NOW,
+      'you'
     );
     expect(status.pill.label).toBe('Expired');
     expect(status.line).toContain('Dana opened it on Balo on 10 December at');
@@ -67,14 +71,19 @@ describe('sentStatusOf — expired link', () => {
   });
 
   it('is not expired at one millisecond before the expiry', () => {
-    const status = sentStatusOf({ ...SENT, expiresAtIso: '2026-12-12T09:00:00.001Z' }, 'Dana', NOW);
+    const status = sentStatusOf(
+      { ...SENT, expiresAtIso: '2026-12-12T09:00:00.001Z' },
+      'Dana',
+      NOW,
+      'you'
+    );
     expect(status.pill.label).toBe('Sent');
   });
 });
 
 describe('sentStatusOf', () => {
   it('reads Sent, not opened on Balo, with the PDF note and the 3-day reminder', () => {
-    const status = sentStatusOf(SENT, 'Dana', NOW);
+    const status = sentStatusOf(SENT, 'Dana', NOW, 'you');
     expect(status.pill).toEqual({ label: 'Sent', tone: 'info' });
     expect(status.line).toBe(
       'Sent to dana@northwind.example on 10 December. Not opened on Balo yet. Dana may have read the attached PDF. If it stays unopened for 3 days, Balo reminds you.'
@@ -82,7 +91,7 @@ describe('sentStatusOf', () => {
   });
 
   it('drops the PDF sentence when no PDF went out', () => {
-    const status = sentStatusOf({ ...SENT, pdfAttached: false }, 'Dana', NOW);
+    const status = sentStatusOf({ ...SENT, pdfAttached: false }, 'Dana', NOW, 'you');
     expect(status.line).not.toContain('attached PDF');
     expect(status.line).toContain('Not opened on Balo yet.');
   });
@@ -90,7 +99,7 @@ describe('sentStatusOf', () => {
   it('reads Opened with "today at" when the open was today', () => {
     const opened = new Date(NOW);
     opened.setHours(14, 14, 0, 0);
-    const status = sentStatusOf({ ...SENT, openedAtIso: opened.toISOString() }, 'Dana', NOW);
+    const status = sentStatusOf({ ...SENT, openedAtIso: opened.toISOString() }, 'Dana', NOW, 'you');
     expect(status.pill).toEqual({ label: 'Opened', tone: 'success' });
     expect(status.line).toBe(
       'Sent to dana@northwind.example on 10 December. Dana opened it on Balo today at 2:14 pm.'
@@ -99,12 +108,12 @@ describe('sentStatusOf', () => {
 
   it('dates the open once the day has passed', () => {
     const opened = new Date(2026, 11, 11, 8, 5);
-    const status = sentStatusOf({ ...SENT, openedAtIso: opened.toISOString() }, 'Dana', NOW);
+    const status = sentStatusOf({ ...SENT, openedAtIso: opened.toISOString() }, 'Dana', NOW, 'you');
     expect(status.line).toContain('Dana opened it on Balo on 11 December at 8:05 am.');
   });
 
   it('names the contact generically when there is no first name', () => {
-    expect(sentStatusOf({ ...SENT, pdfAttached: true }, '', NOW).line).toContain(
+    expect(sentStatusOf({ ...SENT, pdfAttached: true }, '', NOW, 'you').line).toContain(
       'The contact may have read'
     );
   });
@@ -113,11 +122,79 @@ describe('sentStatusOf', () => {
     ['not opened', SENT],
     ['opened', { ...SENT, openedAtIso: '2026-12-11T01:00:00.000Z' }],
   ])('never claims the email was opened (%s)', (_label, sent) => {
-    const { line } = sentStatusOf(sent, 'Dana', NOW);
+    const { line } = sentStatusOf(sent, 'Dana', NOW, 'you');
     expect(line).not.toMatch(/opened (the|your) email/i);
     for (const match of line.matchAll(/opened it/gi)) {
       expect(line.slice(match.index)).toMatch(/^opened it on Balo/i);
     }
+  });
+});
+
+describe('sentStatusOf — reminder audience', () => {
+  it('says "you" to the owner and the owner\'s first name to anyone else', () => {
+    expect(sentStatusOf(SENT, 'Dana', NOW, 'you').line).toContain('Balo reminds you.');
+    const other = sentStatusOf(SENT, 'Dana', NOW, 'Alex').line;
+    expect(other).toContain('Balo reminds Alex.');
+    expect(other).not.toContain('reminds you');
+  });
+});
+
+describe('sentStatusOf — before mount (no clock)', () => {
+  it('carries no date, time or expiry test, so the server and first client pass match', () => {
+    const status = sentStatusOf(SENT, 'Dana', null, 'you');
+    expect(status.pill).toEqual({ label: 'Sent', tone: 'info' });
+    expect(status.line).toBe('Sent to dana@northwind.example. Not opened on Balo yet.');
+    expect(status.line).not.toMatch(/\d/);
+  });
+
+  it('keeps Opened without a date, and never reads Expired without a clock', () => {
+    const opened = sentStatusOf(
+      {
+        ...SENT,
+        openedAtIso: '2026-12-11T01:00:00.000Z',
+        expiresAtIso: '2020-01-01T00:00:00.000Z',
+      },
+      'Dana',
+      null,
+      'you'
+    );
+    expect(opened.pill).toEqual({ label: 'Opened', tone: 'success' });
+    expect(opened.line).toBe('Sent to dana@northwind.example. Dana opened it on Balo.');
+  });
+});
+
+describe('ownerReferenceOf', () => {
+  const owner = { name: 'Alex Rivera', firstName: 'Alex' };
+
+  it('is "you" for the owner, the first name for another viewer', () => {
+    expect(ownerReferenceOf({ viewerIsOwner: true, owner })).toBe('you');
+    expect(ownerReferenceOf({ viewerIsOwner: false, owner })).toBe('Alex');
+  });
+
+  it('falls back when the owner is gone', () => {
+    expect(ownerReferenceOf({ viewerIsOwner: false, owner: null })).toBe('the Balo owner');
+  });
+});
+
+describe('formatDomainList / noDomainMessageOf', () => {
+  it.each([
+    [[], ''],
+    [['northwind.example'], 'northwind.example'],
+    [['a.example', 'b.example'], 'a.example or b.example'],
+    [['a.example', 'b.example', 'c.example'], 'a.example, b.example or c.example'],
+  ])('formats %j as %j', (domains, expected) => {
+    expect(formatDomainList(domains)).toBe(expected);
+  });
+
+  it('words the no-domain block with the company and the contact', () => {
+    expect(
+      noDomainMessageOf({
+        companyName: 'Northwind Industrial',
+        contact: { firstName: 'Dana', lastName: 'Cole', email: 'dana@gmail.example' },
+      })
+    ).toBe(
+      "Northwind Industrial was set up with a personal address, so Dana couldn't join it. Set the client up with their work address before sending."
+    );
   });
 });
 

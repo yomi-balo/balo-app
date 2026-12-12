@@ -5,7 +5,11 @@ import {
   EXPERT_DECLINE_REASONS,
   EXPERT_APPLICATION_EDIT_SECTIONS,
 } from '@balo/shared/experts';
-import { CALL_KINDS, MILESTONE_CHANGE_KINDS } from '@balo/shared/notifications';
+import {
+  CALL_KINDS,
+  CONTACT_NOTE_MAX_HTML_CHARS,
+  MILESTONE_CHANGE_KINDS,
+} from '@balo/shared/notifications';
 import {
   DECLINABLE_RELATIONSHIP_STATUSES,
   PASSABLE_RELATIONSHIP_STATUSES,
@@ -376,7 +380,7 @@ const proposalSentToContactPayload = z.object({
     timeline: z.string().min(1).max(200),
     payment: z.string().min(1).max(200),
   }),
-  noteHtml: z.string().max(20000).optional(),
+  noteHtml: z.string().max(CONTACT_NOTE_MAX_HTML_CHARS).optional(),
   attachments: z.array(emailAttachmentSpecSchema).max(1),
 });
 

@@ -60,6 +60,9 @@ function view(overrides: Partial<SendToClientCardView> = {}): SendToClientCardVi
     totalLine: 'A$78,000 · Fixed price',
     contact: { firstName: 'Dana', lastName: 'Cole', email: 'dana@northwind.example' },
     owner: { name: 'Alex Rivera', firstName: 'Alex' },
+    viewerIsOwner: true,
+    companyName: 'Northwind Industrial',
+    companyDomains: ['northwind.example'],
     canSend: true,
     sent: null,
     previewSummary: { total: 'A$78,000, fixed price', timeline: '12 weeks', payment: '30/70' },
@@ -293,7 +296,21 @@ describe('SendToClientDialog', () => {
     ['forbidden', /You don't have permission to send proposals to clients/, false],
     ['no_owner', /Assign a Balo owner to this request before sending/, false],
     ['no_pending_contact', /no longer has a pending contact/, true],
-    ['address_taken', /already in use on Balo/, false],
+    [
+      'address_taken',
+      /That address already has a member invite to this company\. Use a different address, or cancel that invite first\./,
+      false,
+    ],
+    [
+      'domain_mismatch',
+      /That address isn't on Northwind Industrial's domain, so they couldn't join\. Use their work address on northwind\.example\./,
+      false,
+    ],
+    [
+      'no_domain',
+      /Northwind Industrial was set up with a personal address, so Dana couldn't join it\. Set the client up with their work address before sending\./,
+      false,
+    ],
     [
       'email_change_forbidden',
       /You can't change the contact's email\. Ask someone who can set up clients\./,
@@ -409,10 +426,45 @@ describe('SendToClientDialog', () => {
 
     await waitFor(() => expect(email).toHaveAttribute('aria-invalid', 'true'));
     const described = document.getElementById(email.getAttribute('aria-describedby') ?? '');
-    expect(described).toHaveTextContent(/already in use on Balo/);
+    expect(described).toHaveTextContent(/already has a member invite to this company/);
 
     await user.type(email, 'x');
     expect(email).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('marks the email field invalid next to the domain_mismatch message, listing every company domain', async () => {
+    mockSend.mockResolvedValue({ ok: false, error: 'domain_mismatch' });
+    const { user } = renderDialog({
+      view: view({ companyDomains: ['northwind.example', 'northwind.io'] }),
+    });
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    const email = screen.getByLabelText('Email address');
+    await user.clear(email);
+    await user.type(email, 'dana@gmail.example');
+    await user.click(sendButton());
+
+    await waitFor(() => expect(email).toHaveAttribute('aria-invalid', 'true'));
+    const described = document.getElementById(email.getAttribute('aria-describedby') ?? '');
+    expect(described).toHaveTextContent(
+      "That address isn't on Northwind Industrial's domain, so they couldn't join. Use their work address on northwind.example or northwind.io."
+    );
+  });
+
+  it('says "you" to the owner and the owner\'s first name to another staff member', () => {
+    const { unmount } = render(
+      <SendToClientDialog
+        open
+        onOpenChange={vi.fn()}
+        view={view({ viewerIsOwner: false })}
+        owner={{ name: 'Alex Rivera', firstName: 'Alex' }}
+        isResend={false}
+      />
+    );
+    expect(
+      screen.getByText(/Balo tells Alex when Dana opens it on Balo, and reminds Alex if it sits/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/reminds you/)).not.toBeInTheDocument();
+    unmount();
   });
 
   it('gives the link buttons a 44px touch target on mobile', async () => {
