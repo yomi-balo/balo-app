@@ -78,9 +78,9 @@ export const agencyMembers = pgTable(
       { onDelete: 'set null' }
     ),
   },
-  (table) => ({
+  (table) => [
     // PARTIAL on `deleted_at IS NULL` (BAL-345), symmetric with company_user_idx.
-    agencyUserIdx: uniqueIndex('agency_user_idx')
+    uniqueIndex('agency_user_idx')
       .on(table.agencyId, table.userId)
       .where(sql`${table.deletedAt} IS NULL`),
     // BAL-356: exactly one LIVE owner per agency. Ownership is derived from the
@@ -90,14 +90,14 @@ export const agencyMembers = pgTable(
     // enum value → no ADD-VALUE/same-tx cast hazard; nothing writes role 'owner'
     // today (findOrCreateDomainMembership hardcodes 'expert'), so no live agency has
     // ≥2 owners — safe on a populated table.
-    agencyOwnerIdx: uniqueIndex('agency_owner_unique_idx')
+    uniqueIndex('agency_owner_unique_idx')
       .on(table.agencyId)
       .where(sql`${table.role} = 'owner' AND ${table.deletedAt} IS NULL`),
     // Serves the band's departed-proposal lookup and the ON DELETE SET NULL scan.
-    departedExpertProfileIdx: index('agency_members_departed_expert_profile_idx')
+    index('agency_members_departed_expert_profile_idx')
       .on(table.departedExpertProfileId)
       .where(sql`${table.departedExpertProfileId} IS NOT NULL`),
-  })
+  ]
 );
 
 // Relations
