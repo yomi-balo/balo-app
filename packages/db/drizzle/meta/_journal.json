@@ -971,8 +971,15 @@
     {
       "idx": 138,
       "version": "7",
-      "when": 1797080405762,
-      "tag": "0138_bal695_proposal_contact_link_refresh",
+      "when": 1797085758518,
+      "tag": "0138_bal685_expert_profile_agency_departed_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1797117328254,
+      "tag": "0139_bal695_proposal_contact_link_refresh",
       "breakpoints": true
     }
   ]

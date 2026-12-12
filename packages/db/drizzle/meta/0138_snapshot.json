@@ -1,5 +1,5 @@
 {
-  "id": "c383da19-a797-45d1-923b-db449f6a2126",
+  "id": "8f3773cf-2faf-4a1e-bcf1-8d940572dcd1",
   "prevId": "dc09fdcc-7a38-4c6e-8e74-db6d9cdaa809",
   "version": "7",
   "dialect": "postgresql",
@@ -779,6 +779,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "departed_expert_profile_id": {
+          "name": "departed_expert_profile_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -819,6 +825,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "agency_members_departed_expert_profile_idx": {
+          "name": "agency_members_departed_expert_profile_idx",
+          "columns": [
+            {
+              "expression": "departed_expert_profile_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"agency_members\".\"departed_expert_profile_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -856,6 +878,15 @@
           "columnsFrom": ["deleted_by_user_id"],
           "columnsTo": ["id"],
           "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "agency_members_departed_expert_profile_id_expert_profiles_id_fk": {
+          "name": "agency_members_departed_expert_profile_id_expert_profiles_id_fk",
+          "tableFrom": "agency_members",
+          "tableTo": "expert_profiles",
+          "columnsFrom": ["departed_expert_profile_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -2266,6 +2297,12 @@
         },
         "live_celebration_seen_at": {
           "name": "live_celebration_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agency_departed_at": {
+          "name": "agency_departed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -16106,12 +16143,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "refreshed_from_link_id": {
-          "name": "refreshed_from_link_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16216,21 +16247,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "proposal_share_link_refreshed_from_idx": {
-          "name": "proposal_share_link_refreshed_from_idx",
-          "columns": [
-            {
-              "expression": "refreshed_from_link_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -16259,15 +16275,6 @@
           "columnsFrom": ["revoked_by_user_id"],
           "columnsTo": ["id"],
           "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "proposal_share_links_refreshed_from_link_id_proposal_share_links_id_fk": {
-          "name": "proposal_share_links_refreshed_from_link_id_proposal_share_links_id_fk",
-          "tableFrom": "proposal_share_links",
-          "tableTo": "proposal_share_links",
-          "columnsFrom": ["refreshed_from_link_id"],
-          "columnsTo": ["id"],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

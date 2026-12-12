@@ -55,7 +55,7 @@ import { timestamps, softDelete } from './helpers';
  * "Send it again" from the same lapsed page presents that same link, so every refresh in a
  * chain points at the original lapsed link. NULL on every staff-minted and colleague link.
  * SET NULL on delete: the chain is a hint for the refresh rule, never attribution. Additive
- * (0138): a build that predates it never reads or writes it.
+ * (0139): a build that predates it never reads or writes it.
  *
  * NO RLS: matches the prevailing convention of every table in this package
  * (credit-ledger BAL-376/ADR-1040, party-domains, request-origination) — Balo auths
