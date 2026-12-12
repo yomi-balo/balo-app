@@ -5,10 +5,12 @@ import 'server-only';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import {
+  clientPartyRecipientsRepository,
   projectRequestsRepository,
   requestExpertRelationshipsRepository,
   conversationsRepository,
   InvalidRelationshipTransitionError,
+  type ProjectRequestWithRelations,
   type RelationshipStatus,
 } from '@balo/db';
 import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
@@ -140,6 +142,32 @@ function precheckRelationshipStatus(
  * row — via `requireRequestStaffCapability` (BAL-558). IDOR-safe: the relationship must belong
  * to the request (else `NOT_ON_REQUEST`).
  */
+/**
+ * Fire-and-forget — notification failure must not block the commit. The expert arm is the reused
+ * BAL-272 notification; `initiatedBy: 'admin'` + `recipientId` fan out the in-app client
+ * heads-up, which is left off while the request has no client contact to address.
+ */
+async function publishProposalRequested(
+  request: ProjectRequestWithRelations,
+  relationship: ProjectRequestWithRelations['relationships'][number]
+): Promise<void> {
+  const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+    companyId: request.companyId,
+    createdByUserId: request.createdByUserId,
+  });
+  publishNotificationEvent('project.proposal_requested', {
+    correlationId: relationship.id,
+    projectRequestId: request.id,
+    relationshipId: relationship.id,
+    expertProfileId: relationship.expertProfileId,
+    title: request.title,
+    initiatedBy: 'admin',
+    ...(clientRecipientId === undefined ? {} : { recipientId: clientRecipientId }),
+  }).catch(() => {
+    // publishNotificationEvent logs internally.
+  });
+}
+
 export async function requestProposalAsAdmin(
   input: z.infer<typeof inputSchema>
 ): Promise<RequestProposalAsAdminResult> {
@@ -207,20 +235,7 @@ export async function requestProposalAsAdmin(
       transitioned,
     });
 
-    // Fire-and-forget — notification failure must not block the commit. The
-    // expert arm is the reused BAL-272 notification; `initiatedBy: 'admin'` +
-    // `recipientId` fan out the in-app client heads-up.
-    publishNotificationEvent('project.proposal_requested', {
-      correlationId: relationshipId,
-      projectRequestId: requestId,
-      relationshipId,
-      expertProfileId: relationship.expertProfileId,
-      title: request.title,
-      initiatedBy: 'admin',
-      recipientId: request.createdByUserId,
-    }).catch(() => {
-      // publishNotificationEvent logs internally.
-    });
+    await publishProposalRequested(request, relationship);
 
     revalidatePath(`/projects/${requestId}`);
 

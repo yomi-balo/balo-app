@@ -1,5 +1,8 @@
 import { and, asc, desc, eq, gt, inArray, isNull, sql, type SQL } from 'drizzle-orm';
-import type { ContactLinkUnopenedRow } from '@balo/shared/project-requests';
+import {
+  isRefreshableContactLink,
+  type ContactLinkUnopenedRow,
+} from '@balo/shared/project-requests';
 import { isLookupUuid } from '@balo/shared/lookup';
 import { db } from '../client';
 import {
@@ -9,6 +12,7 @@ import {
   requestExpertRelationships,
   type ProposalShareLink,
 } from '../schema';
+import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
 import { pendingOwnerInviteExists } from './party-invites';
 
@@ -17,6 +21,47 @@ const ENTITY_TYPE = 'proposal_share_link';
 /** A link that is live: not soft-deleted and not revoked (expiry is a separate question). */
 function liveLink(): SQL | undefined {
   return and(isNull(proposalShareLinks.deletedAt), isNull(proposalShareLinks.revokedAt));
+}
+
+/**
+ * The relationship's live contact link (not revoked, not soft-deleted, any expiry) on `exec`,
+ * locked FOR UPDATE when `lock` is set. At most one exists (`proposal_share_link_contact_live_idx`,
+ * which serves this read).
+ */
+export async function selectLiveContactLink(
+  exec: DbExecutor,
+  relationshipId: string,
+  lock: boolean
+): Promise<ProposalShareLink | undefined> {
+  const query = exec
+    .select()
+    .from(proposalShareLinks)
+    .where(
+      and(
+        eq(proposalShareLinks.relationshipId, relationshipId),
+        eq(proposalShareLinks.isContactLink, true),
+        liveLink()
+      )
+    )
+    .limit(1);
+  const [row] = lock ? await query.for('update') : await query;
+  return row;
+}
+
+/**
+ * A lapsed contact link the contact may refresh to their bound address (BAL-695), with the facts
+ * the refresh needs. `presentedLinkId` is the link the visitor presented, which a refresh records
+ * as `refreshed_from_link_id` on the new link.
+ */
+export interface RefreshableContactLink {
+  presentedLinkId: string;
+  relationshipId: string;
+  /** The bound address, lowercased at mint. The only address a fresh link may go to. */
+  recipientEmail: string;
+  recipientFirstName: string | null;
+  /** The staff sender: the refreshed link's `created_by_user_id`. */
+  createdByUserId: string;
+  pdfAttached: boolean | null;
 }
 
 export interface CreateShareLinkInput {
@@ -217,18 +262,40 @@ export const proposalShareLinksRepository = {
    * which serves this read).
    */
   findLiveContactLink: async (relationshipId: string): Promise<ProposalShareLink | undefined> => {
-    const [row] = await db
+    return selectLiveContactLink(db, relationshipId, false);
+  },
+
+  /**
+   * Resolve a token whose link is NOT live to the lapsed contact link it names, when the
+   * contact may refresh it (BAL-695). Reads the row by `token_hash` in any revoked or expired
+   * state (a soft-deleted row is never found), then the relationship's live contact link, and
+   * applies the shared `isRefreshableContactLink` rule at `now`. Undefined for an unknown token,
+   * a colleague link, a live unexpired link, and a link revoked by anything other than the
+   * contact's own refresh — the caller cannot tell these apart, by design.
+   */
+  findRefreshableContactLink: async (
+    tokenHash: string,
+    now: Date = new Date()
+  ): Promise<RefreshableContactLink | undefined> => {
+    const [presented] = await db
       .select()
       .from(proposalShareLinks)
       .where(
-        and(
-          eq(proposalShareLinks.relationshipId, relationshipId),
-          eq(proposalShareLinks.isContactLink, true),
-          liveLink()
-        )
-      )
-      .limit(1);
-    return row;
+        and(eq(proposalShareLinks.tokenHash, tokenHash), isNull(proposalShareLinks.deletedAt))
+      );
+    if (presented?.isContactLink !== true) return undefined;
+
+    const live = await selectLiveContactLink(db, presented.relationshipId, false);
+    if (!isRefreshableContactLink(presented, live ?? null, now)) return undefined;
+
+    return {
+      presentedLinkId: presented.id,
+      relationshipId: presented.relationshipId,
+      recipientEmail: presented.recipientEmail,
+      recipientFirstName: presented.recipientFirstName,
+      createdByUserId: presented.createdByUserId,
+      pdfAttached: presented.pdfAttached,
+    };
   },
 
   /**

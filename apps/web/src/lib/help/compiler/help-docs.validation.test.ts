@@ -9,6 +9,7 @@ import { validateHelpDocs } from './validate';
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../../..');
 
 const EXPECTED_FILES = [
+  'accepting-a-proposal-you-were-emailed.md',
   'agency-projects.md',
   'applying-to-become-an-expert.md',
   'approving-a-change-to-your-project.md',
@@ -50,6 +51,7 @@ const EXPECTED_FILES = [
 
 /** Publishing is a reviewed decision: flipping a guide means adding it here too. */
 const PUBLISHED_FILES = [
+  'accepting-a-proposal-you-were-emailed.md',
   'agency-projects.md',
   'applying-to-become-an-expert.md',
   'approving-a-change-to-your-project.md',

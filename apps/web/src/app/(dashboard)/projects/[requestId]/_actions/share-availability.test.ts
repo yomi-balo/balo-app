@@ -38,7 +38,11 @@ vi.mock('@/lib/authz/engagement', () => ({
 vi.mock('@/lib/booking/load-booking-context', () => ({
   resolveBookingExpertDisplay: (...args: unknown[]) => mockResolveBookingExpertDisplay(...args),
 }));
+const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
+  clientPartyRecipientsRepository: {
+    resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
+  },
   requestExpertRelationshipsRepository: {
     stampAvailabilityShared: (...args: unknown[]) => mockStampAvailabilityShared(...args),
   },
@@ -61,6 +65,7 @@ const ACCESS_OK = {
   ctx: { lens: 'expert' as const, archetype: 'participant' as const },
   request: {
     title: 'Salesforce CPQ rollout',
+    companyId: 'company-1',
     createdByUserId: CLIENT_USER_ID,
     company: { name: 'Northwind Industrial' },
   },
@@ -90,7 +95,7 @@ const EXPECTED_PAYLOAD = {
   requestId: REQUEST_ID,
   requestTitle: 'Salesforce CPQ rollout',
   relationshipId: RELATIONSHIP_ID,
-  recipientId: CLIENT_USER_ID,
+  recipientId: 'claimed-owner',
   expertProfileId: EXPERT_PROFILE_ID,
   expertPersonName: 'Dana Okoro',
   expertPartyLabel: 'CloudPeak',
@@ -100,6 +105,7 @@ const EXPECTED_PAYLOAD = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockResolveClientRecipient.mockResolvedValue('claimed-owner');
   mockPublishNotificationEvent.mockResolvedValue(undefined);
   mockRequireOnboardedUser.mockResolvedValue(USER);
   mockResolveConversationAccess.mockResolvedValue(ACCESS_OK);
@@ -132,6 +138,26 @@ describe('shareAvailabilityAction', () => {
       'conversation.availability_shared',
       EXPECTED_PAYLOAD
     );
+  });
+
+  it('addresses the resolved client contact of the request company', async () => {
+    await shareAvailabilityAction(input());
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      companyId: 'company-1',
+      createdByUserId: CLIENT_USER_ID,
+    });
+  });
+
+  it('still shares, but sends no notice, while the request has no client contact', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await shareAvailabilityAction(input());
+    expect(result).toEqual({
+      ok: true,
+      isReshare: false,
+      calendarConnected: true,
+      sharedAtIso: '2026-08-25T00:00:00.000Z',
+    });
+    expect(mockPublishNotificationEvent).not.toHaveBeenCalled();
   });
 
   it('re-share: carries the previous instant, returns isReshare:true', async () => {

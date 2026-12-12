@@ -5,6 +5,7 @@ import 'server-only';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import {
+  clientPartyRecipientsRepository,
   projectRequestsRepository,
   requestExpertRelationshipsRepository,
   InvalidRelationshipTransitionError,
@@ -50,6 +51,35 @@ export type PassOnRequestActionResult =
  * Deliberately does NOT cancel the track's meetings or revoke file grants (decline precedent:
  * the file audience flips to historical-read off the columns this write stamps).
  */
+/** The same direct-leg fact the request page reads (`deriveOnDirectLeg`). */
+function isOnDirectLeg(
+  request: { sendTo: string; expertProfileId: string | null },
+  relationship: { expertProfileId: string }
+): boolean {
+  return request.sendTo === 'direct' && relationship.expertProfileId === request.expertProfileId;
+}
+
+/**
+ * The `project.track_passed` client arm: addressed to the request's client contact, and only when
+ * the track had been opened to them AND there is someone to address. `recipientId` falls back to
+ * the creator solely to satisfy the payload shape: `clientSawTrack` is what gates the client arm.
+ * `openedAt` survives the decline, so the post-pass row still answers whether the client could
+ * see this track.
+ */
+async function resolveClientArm(
+  request: { companyId: string; createdByUserId: string },
+  passed: Parameters<typeof relationshipIsOpened>[0]
+): Promise<{ clientSawTrack: boolean; recipientId: string }> {
+  const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+    companyId: request.companyId,
+    createdByUserId: request.createdByUserId,
+  });
+  return {
+    clientSawTrack: clientRecipientId !== undefined && relationshipIsOpened(passed),
+    recipientId: clientRecipientId ?? request.createdByUserId,
+  };
+}
+
 export async function passOnRequestAction(
   input: z.infer<typeof inputSchema>
 ): Promise<PassOnRequestActionResult> {
@@ -112,9 +142,7 @@ export async function passOnRequestAction(
       distinct_id: user.id,
     });
 
-    // The same direct-leg fact the request page reads (`deriveOnDirectLeg`).
-    const onDirectLeg =
-      request.sendTo === 'direct' && relationship.expertProfileId === request.expertProfileId;
+    const clientArm = await resolveClientArm(request, result.relationship);
 
     // Deferred, not fire-and-forget: an un-awaited publish is at-most-once on Vercel and the pass
     // is already committed, so nothing would ever retry it. The publish helper logs its own
@@ -128,11 +156,8 @@ export async function passOnRequestAction(
         clientCompanyName: request.company.name,
         expertName: expertDisplayName(relationship),
         fromStatus: result.previousStatus,
-        onDirectLeg,
-        // `openedAt` survives the decline, so the post-pass row still answers whether the client
-        // could see this track.
-        clientSawTrack: relationshipIsOpened(result.relationship),
-        recipientId: request.createdByUserId,
+        onDirectLeg: isOnDirectLeg(request, relationship),
+        ...clientArm,
         baloOwnerUserId: request.baloOwnerUserId,
       });
     });

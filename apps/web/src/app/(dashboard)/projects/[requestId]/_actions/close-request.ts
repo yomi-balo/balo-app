@@ -113,7 +113,6 @@ export async function closeRequestAction(
     runCloseRequestFanout(result, {
       title: request.title,
       clientCompanyName: request.company.name,
-      createdByUserId: request.createdByUserId,
       closedBy: 'client',
       reason: 'withdrawn',
     });

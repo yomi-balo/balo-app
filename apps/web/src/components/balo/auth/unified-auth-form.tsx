@@ -93,6 +93,7 @@ export function UnifiedAuthForm({
             email={email}
             pendingAuthToken={pendingAuthToken}
             formError={formError}
+            returnTo={returnTo}
             onSuccess={onSuccess}
             onError={setFormError}
             onBack={() => goToStep('signup')}

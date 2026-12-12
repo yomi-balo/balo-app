@@ -1,0 +1,3 @@
+ALTER TABLE "proposal_share_links" ADD COLUMN "refreshed_from_link_id" uuid;--> statement-breakpoint
+ALTER TABLE "proposal_share_links" ADD CONSTRAINT "proposal_share_links_refreshed_from_link_id_proposal_share_links_id_fk" FOREIGN KEY ("refreshed_from_link_id") REFERENCES "public"."proposal_share_links"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "proposal_share_link_refreshed_from_idx" ON "proposal_share_links" USING btree ("refreshed_from_link_id");

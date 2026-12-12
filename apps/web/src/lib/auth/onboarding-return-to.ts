@@ -18,6 +18,8 @@
  * `api/auth/callback/route.ts`) but is a plain query param, since the
  * email/password path never leaves the tab (no cookie round-trip needed).
  */
+import { isContactLandingPath } from '@/lib/proposal-contact/return-to';
+
 const PENDING_APPLY_PATH = '/expert/apply';
 
 /**
@@ -41,6 +43,29 @@ export function buildOnboardingUrl(pathname: string): string {
  */
 export function hasPendingApplyIntent(returnToParam: string | null | undefined): boolean {
   return returnToParam === PENDING_APPLY_PATH;
+}
+
+/**
+ * The return path onboarding may carry: the pending expert application, or one of the exact
+ * in-app paths a contact signs in to from their proposal link (BAL-695). Anything else, whatever
+ * its shape, is dropped, so the carried value is never an open redirect.
+ */
+export function resolveOnboardingReturnTo(returnToParam: string | null | undefined): string | null {
+  if (hasPendingApplyIntent(returnToParam)) return PENDING_APPLY_PATH;
+  if (typeof returnToParam === 'string' && isContactLandingPath(returnToParam)) {
+    return returnToParam;
+  }
+  return null;
+}
+
+/**
+ * The `/onboarding` URL for a sign-in that carries `returnTo`: the callback uses it for a new or
+ * un-onboarded account, so the destination survives onboarding. A value `resolveOnboardingReturnTo`
+ * does not accept is dropped.
+ */
+export function onboardingUrlFor(returnTo: string | null): string {
+  const carried = resolveOnboardingReturnTo(returnTo);
+  return carried === null ? '/onboarding' : `/onboarding?returnTo=${encodeURIComponent(carried)}`;
 }
 
 export { PENDING_APPLY_PATH };

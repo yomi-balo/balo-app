@@ -276,6 +276,179 @@ describe('proposalShareLinksRepository.findLiveContactLink', () => {
   });
 });
 
+describe('proposalShareLinksRepository.findRefreshableContactLink', () => {
+  const NOW = new Date();
+  const PAST = new Date(NOW.getTime() - 60_000);
+  const FUTURE = new Date(NOW.getTime() + 24 * 60 * 60 * 1000);
+
+  it('finds an expired, unrevoked contact link with the facts the refresh needs', async () => {
+    const sender = await userFactory({ platformRole: 'admin' });
+    const { link, relationshipId } = await proposalShareLinkFactory({
+      createdByUserId: sender.id,
+      contact: { recipientFirstName: 'Dana', pdfAttached: true },
+      values: { recipientEmail: 'dana@northwind.example', expiresAt: PAST },
+    });
+
+    const found = await proposalShareLinksRepository.findRefreshableContactLink(
+      link.tokenHash,
+      NOW
+    );
+
+    expect(found).toEqual({
+      presentedLinkId: link.id,
+      relationshipId,
+      recipientEmail: 'dana@northwind.example',
+      recipientFirstName: 'Dana',
+      createdByUserId: sender.id,
+      pdfAttached: true,
+    });
+  });
+
+  it('judges expiry at the injected now, not the database clock', async () => {
+    const { link } = await proposalShareLinkFactory({ contact: {}, values: { expiresAt: FUTURE } });
+    const later = new Date(FUTURE.getTime() + 1000);
+
+    expect(await proposalShareLinksRepository.findRefreshableContactLink(link.tokenHash, NOW)).toBe(
+      undefined
+    );
+    expect(
+      (await proposalShareLinksRepository.findRefreshableContactLink(link.tokenHash, later))
+        ?.presentedLinkId
+    ).toBe(link.id);
+  });
+
+  it('finds a revoked link whose live contact link was refreshed from it', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    const presented = await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { tokenHash: tokenHash(), expiresAt: PAST, revokedAt: PAST },
+    });
+    await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { tokenHash: tokenHash(), refreshedFromLinkId: presented.link.id },
+    });
+
+    const found = await proposalShareLinksRepository.findRefreshableContactLink(
+      presented.link.tokenHash,
+      NOW
+    );
+
+    expect(found?.presentedLinkId).toBe(presented.link.id);
+  });
+
+  it('is undefined for a refreshed-from link once its resend window has passed', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    const revokedAt = new Date(NOW.getTime() - 25 * 60 * 60 * 1000);
+    const presented = await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { tokenHash: tokenHash(), expiresAt: revokedAt, revokedAt },
+    });
+    await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { tokenHash: tokenHash(), refreshedFromLinkId: presented.link.id },
+    });
+
+    expect(
+      await proposalShareLinksRepository.findRefreshableContactLink(presented.link.tokenHash, NOW)
+    ).toBeUndefined();
+  });
+
+  it('is undefined for a link revoked by a staff resend (its live successor has no refresh link)', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    const presented = await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { tokenHash: tokenHash(), revokedAt: PAST },
+    });
+    await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { tokenHash: tokenHash() },
+    });
+
+    expect(
+      await proposalShareLinksRepository.findRefreshableContactLink(presented.link.tokenHash, NOW)
+    ).toBeUndefined();
+  });
+
+  it('is undefined for a revoked link with no live contact link at all', async () => {
+    const { link } = await proposalShareLinkFactory({
+      contact: {},
+      values: { expiresAt: PAST, revokedAt: PAST },
+    });
+
+    expect(
+      await proposalShareLinksRepository.findRefreshableContactLink(link.tokenHash, NOW)
+    ).toBeUndefined();
+  });
+
+  it('is undefined for a live, unexpired contact link', async () => {
+    const { link } = await proposalShareLinkFactory({ contact: {}, values: { expiresAt: FUTURE } });
+
+    expect(
+      await proposalShareLinksRepository.findRefreshableContactLink(link.tokenHash, NOW)
+    ).toBeUndefined();
+  });
+
+  it('is undefined for an expired colleague link', async () => {
+    const { link } = await proposalShareLinkFactory({ values: { expiresAt: PAST } });
+
+    expect(
+      await proposalShareLinksRepository.findRefreshableContactLink(link.tokenHash, NOW)
+    ).toBeUndefined();
+  });
+
+  it('is undefined for a soft-deleted contact link and for an unknown token', async () => {
+    const { link } = await proposalShareLinkFactory({
+      contact: {},
+      values: { expiresAt: PAST, deletedAt: PAST },
+    });
+
+    expect(
+      await proposalShareLinksRepository.findRefreshableContactLink(link.tokenHash, NOW)
+    ).toBeUndefined();
+    expect(
+      await proposalShareLinksRepository.findRefreshableContactLink(tokenHash(), NOW)
+    ).toBeUndefined();
+  });
+});
+
+describe('proposal_share_links.refreshed_from_link_id', () => {
+  it('is set null when the link it names is deleted', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    const parent = await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { tokenHash: tokenHash(), revokedAt: new Date() },
+    });
+    const child = await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { tokenHash: tokenHash(), refreshedFromLinkId: parent.link.id },
+    });
+
+    await db.delete(proposalShareLinks).where(eq(proposalShareLinks.id, parent.link.id));
+
+    const [row] = await db
+      .select({ refreshedFromLinkId: proposalShareLinks.refreshedFromLinkId })
+      .from(proposalShareLinks)
+      .where(eq(proposalShareLinks.id, child.link.id));
+    expect(row?.refreshedFromLinkId).toBeNull();
+  });
+});
+
 describe('proposal_share_link_contact_live_idx', () => {
   it('rejects a second live contact link on one relationship, even to another address', async () => {
     const rel = await requestExpertRelationshipFactory({

@@ -83,4 +83,36 @@ export const WEB_RATE_LIMIT_BUCKET_CONFIGS: Record<RateLimitBucket, RateLimitCon
     maxRequests: 30,
     windowSeconds: 60,
   },
+  // The anonymous contact's sign-in code and link refresh (BAL-695). The subject is a link id or
+  // a hash of the client address, never a person, so these are per-link and per-address pairs.
+  'contact-code-send-link': {
+    keyPrefix: 'ratelimit:web:contact-code-send-link:user',
+    maxRequests: 5,
+    windowSeconds: 900,
+  },
+  'contact-code-send-ip': {
+    keyPrefix: 'ratelimit:web:contact-code-send-ip:user',
+    maxRequests: 20,
+    windowSeconds: 900,
+  },
+  'contact-code-verify-link': {
+    keyPrefix: 'ratelimit:web:contact-code-verify-link:user',
+    maxRequests: 5,
+    windowSeconds: 900,
+  },
+  'contact-code-verify-ip': {
+    keyPrefix: 'ratelimit:web:contact-code-verify-ip:user',
+    maxRequests: 20,
+    windowSeconds: 900,
+  },
+  'contact-refresh-link': {
+    keyPrefix: 'ratelimit:web:contact-refresh-link:user',
+    maxRequests: 3,
+    windowSeconds: 3600,
+  },
+  'contact-refresh-ip': {
+    keyPrefix: 'ratelimit:web:contact-refresh-ip:user',
+    maxRequests: 10,
+    windowSeconds: 3600,
+  },
 };

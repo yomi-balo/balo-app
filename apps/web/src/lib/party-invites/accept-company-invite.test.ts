@@ -6,9 +6,19 @@ const mocks = vi.hoisted(() => ({
   accept: vi.fn(),
   publish: vi.fn(),
   emitAccepted: vi.fn(),
+  track: vi.fn(),
 }));
 
-vi.mock('@balo/db', () => ({ partyInvitesRepository: { acceptForCompany: mocks.accept } }));
+vi.mock('@balo/db', () => ({
+  partyInvitesRepository: {
+    acceptForCompany: mocks.accept,
+    joinRoleOf: (row: { grantsRole?: string }) => (row.grantsRole === 'owner' ? 'owner' : 'member'),
+  },
+}));
+vi.mock('@/lib/analytics/server', () => ({
+  trackServerAndFlush: (...a: unknown[]) => mocks.track(...a),
+  PROPOSAL_SHARING_SERVER_EVENTS: { COMPANY_CLAIMED: 'company_claimed' },
+}));
 vi.mock('./evaluate-invite', () => ({ evaluateInvite: mocks.evaluate }));
 vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...a: unknown[]) => mocks.publish(...a),
@@ -32,6 +42,7 @@ function evaluation(state: string): Record<string, unknown> {
       id: INVITE_ID,
       partyId: PARTY_ID,
       lastSentAt: new Date(Date.now() - 3 * DAY_MS - 1000),
+      createdAt: new Date(Date.now() - 5 * DAY_MS - 1000),
       inviterFirstName: 'Riley',
       inviterLastName: 'Chen',
     },
@@ -219,6 +230,37 @@ describe('acceptCompanyInvite — a join', () => {
     await acceptCompanyInvite(actor, INVITE_ID, 'onboarding');
 
     expect(mocks.emitAccepted).toHaveBeenCalledWith(expect.objectContaining({ hadAccount: false }));
+  });
+
+  it('reports had_account false from the account-creation path', async () => {
+    await acceptCompanyInvite(actor, INVITE_ID, 'account_creation');
+
+    expect(mocks.emitAccepted).toHaveBeenCalledWith(expect.objectContaining({ hadAccount: false }));
+  });
+
+  it('does not report a company claim for a member invite', async () => {
+    await acceptCompanyInvite(actor, INVITE_ID, 'accept_screen');
+
+    expect(mocks.track).not.toHaveBeenCalled();
+  });
+
+  it('reports a company claim, with whole days since setup, for an owner invite', async () => {
+    const base = evaluation('ready');
+    mocks.evaluate.mockResolvedValue({
+      ...base,
+      invite: { ...(base.invite as object), grantsRole: 'owner' },
+    });
+
+    await acceptCompanyInvite(actor, INVITE_ID, 'accept_screen');
+
+    expect(mocks.track).toHaveBeenCalledWith('company_claimed', {
+      days_since_setup: 5,
+      distinct_id: USER_ID,
+    });
+    expect(log.info).toHaveBeenCalledWith('Company claimed', {
+      companyId: PARTY_ID,
+      userId: USER_ID,
+    });
   });
 
   it('logs the join without the address', async () => {

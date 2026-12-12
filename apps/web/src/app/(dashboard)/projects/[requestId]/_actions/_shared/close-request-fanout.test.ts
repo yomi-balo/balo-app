@@ -82,7 +82,7 @@ function closeResult(overrides: Partial<CloseRequestResult> = {}): CloseRequestR
 const BASE_CONTEXT = {
   title: 'CPQ implementation',
   clientCompanyName: 'Acme Corp',
-  createdByUserId: 'owner-1',
+  clientRecipientId: 'owner-1',
   closedBy: 'client' as const,
   reason: 'withdrawn' as const,
 };
@@ -207,6 +207,19 @@ describe('runCloseRequestFanout', () => {
       recipientUserIds: [],
       recipientId: 'owner-1',
     });
+  });
+
+  it('leaves recipientId off when Balo closed it and there is no client contact', async () => {
+    runCloseRequestFanout(closeResult(), {
+      ...BASE_CONTEXT,
+      clientRecipientId: undefined,
+      closedBy: 'balo',
+      reason: 'unfilled',
+    });
+    await getScheduled()?.();
+
+    const [, payload] = mockPublishNow.mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload).not.toHaveProperty('recipientId');
   });
 
   it('skips the publish entirely on a client-closed, zero-track close (nobody to tell)', async () => {

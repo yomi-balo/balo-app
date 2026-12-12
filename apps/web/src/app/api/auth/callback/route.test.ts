@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { NextRequest } from 'next/server';
 import { log as mockLog } from '@/lib/logging';
 
@@ -21,6 +21,7 @@ const {
   mockFindByEmail,
   mockRelinkWorkosId,
   mockCreateWithWorkspace,
+  mockCreateClaimed,
   mockUpdate,
   mockFindWithCompany,
   mockExpertFindFirst,
@@ -30,6 +31,7 @@ const {
   mockFindByEmail: vi.fn(),
   mockRelinkWorkosId: vi.fn(),
   mockCreateWithWorkspace: vi.fn(),
+  mockCreateClaimed: vi.fn(),
   mockUpdate: vi.fn(),
   mockFindWithCompany: vi.fn(),
   mockExpertFindFirst: vi.fn(),
@@ -41,6 +43,7 @@ vi.mock('@balo/db', () => ({
     findByEmail: mockFindByEmail,
     relinkWorkosId: mockRelinkWorkosId,
     createWithWorkspace: mockCreateWithWorkspace,
+    createWithClaimedOwnerInvite: mockCreateClaimed,
     update: mockUpdate,
     findWithCompany: mockFindWithCompany,
   },
@@ -131,6 +134,30 @@ async function runCapturedAfterCallbacks(): Promise<void> {
     await cb();
   }
 }
+
+// The account-creation seams: no claimable owner invite by default, so the create path is the
+// ordinary personal-workspace one; the contact seams are mocked so this suite stays on the route.
+const mockFindClaimable = vi.fn<(...a: unknown[]) => Promise<unknown>>(() => Promise.resolve(null));
+vi.mock('@/lib/party-invites/claimable-contact-invite', () => ({
+  findClaimableContactInvite: (...a: unknown[]) => mockFindClaimable(...a),
+}));
+vi.mock('@/lib/party-invites/accept-company-invite', () => ({
+  runInviteAcceptedEffects: vi.fn(() => Promise.resolve()),
+}));
+
+const mockReadContactIntent = vi.fn<(...a: unknown[]) => Promise<unknown>>(() =>
+  Promise.resolve(undefined)
+);
+vi.mock('@/lib/proposal-contact/contact-intent', () => ({
+  CONTACT_INTENT_COOKIE: 'balo_contact_intent',
+  readContactIntent: (...a: unknown[]) => mockReadContactIntent(...a),
+}));
+const mockApplyContactIntent = vi.fn<(...a: unknown[]) => Promise<string>>(() =>
+  Promise.resolve('/landing')
+);
+vi.mock('@/lib/proposal-contact/complete-contact-sign-in', () => ({
+  applyContactIntent: (...a: unknown[]) => mockApplyContactIntent(...a),
+}));
 
 import { GET } from './route';
 
@@ -722,5 +749,228 @@ describe('OAuth callback — HIGH 3 (BAL-502 FIX round): pending apply-intent th
     // Returning user: the raw returnTo wins directly, no /onboarding wrapping.
     expect(redirectedTo).toContain('/expert/apply');
     expect(redirectedTo).not.toContain('/onboarding');
+  });
+});
+
+describe('OAuth callback — a contact signing in from a proposal link (BAL-695)', () => {
+  const REQUEST_ID = '11111111-1111-4111-8111-111111111111';
+  const REL_ID = '22222222-2222-4222-8222-222222222222';
+  const CONTACT_PATH = `/projects/${REQUEST_ID}/proposal/${REL_ID}?accept=1&from=contact`;
+  const INTENT = {
+    v: 1,
+    linkId: '33333333-3333-4333-8333-333333333333',
+    requestId: REQUEST_ID,
+    relationshipId: REL_ID,
+    companyId: '44444444-4444-4444-8444-444444444444',
+    recipientEmail: 'jane@corp.io',
+    action: 'accept',
+    timezone: 'Australia/Sydney',
+  };
+  const CLAIMABLE = {
+    invite: { id: 'invite-1', partyId: 'co-9' },
+    companyName: 'Northwind',
+    joinMode: 'off',
+  };
+
+  function setupClaimedNewUser(): void {
+    setupNewUser();
+    mockFindClaimable.mockResolvedValue(CLAIMABLE);
+    mockCreateClaimed.mockResolvedValue({
+      outcome: 'claimed',
+      user: { ...newUserCreateResult().user, onboardingCompleted: true },
+      companyId: 'co-9',
+      membership: { role: 'owner' },
+      auditEventId: 'audit-1',
+      invite: CLAIMABLE.invite,
+    });
+  }
+
+  afterEach(() => {
+    mockFindClaimable.mockResolvedValue(null);
+    mockReadContactIntent.mockResolvedValue(undefined);
+  });
+
+  it('a new account that claims its owner invite skips the domain join and the personal workspace', async () => {
+    setupClaimedNewUser();
+
+    await GET(makeReq('auth-code'));
+
+    expect(mockCreateClaimed).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'jane@corp.io', emailVerified: true }),
+      'invite-1',
+      expect.any(Date)
+    );
+    expect(mockCreateWithWorkspace).not.toHaveBeenCalled();
+    expect(mockRunDomainJoinAndEmit).not.toHaveBeenCalled();
+    // The welcome email and the guest linkage still run.
+    expect(capturedAfter).toHaveLength(1);
+  });
+
+  it('a claimed new account skips onboarding and follows the stored return path', async () => {
+    setupClaimedNewUser();
+    mockIsValidReturnTo.mockReturnValue(true);
+
+    await GET(makeReq('auth-code', { auth_return_to: CONTACT_PATH }));
+
+    expect(mockRedirect.mock.calls.at(-1)?.[0].toString()).toBe(`https://app.test${CONTACT_PATH}`);
+  });
+
+  it('a new account that did not claim carries a contact path through onboarding', async () => {
+    setupNewUser();
+    mockIsValidReturnTo.mockReturnValue(true);
+
+    await GET(makeReq('auth-code', { auth_return_to: CONTACT_PATH }));
+
+    const redirectedTo = mockRedirect.mock.calls.at(-1)?.[0].toString() ?? '';
+    expect(redirectedTo).toContain(`/onboarding?returnTo=${encodeURIComponent(CONTACT_PATH)}`);
+  });
+
+  it('an unverified address never claims: it gets the personal workspace and onboarding', async () => {
+    setupNewUser({ emailVerified: false });
+    mockFindClaimable.mockResolvedValue(CLAIMABLE);
+
+    await GET(makeReq('auth-code'));
+
+    expect(mockCreateClaimed).not.toHaveBeenCalled();
+    expect(mockCreateWithWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('an invite that stops being claimable falls back to the personal workspace', async () => {
+    setupNewUser();
+    mockFindClaimable.mockResolvedValue(CLAIMABLE);
+    mockCreateClaimed.mockResolvedValue({ outcome: 'unclaimable' });
+
+    await GET(makeReq('auth-code'));
+
+    expect(mockCreateWithWorkspace).toHaveBeenCalledTimes(1);
+    expect(mockRunDomainJoinAndEmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies the sealed intent and redirects to the path it returns, clearing both cookies', async () => {
+    setupClaimedNewUser();
+    mockAuthenticateWithCode.mockResolvedValue({
+      user: workosUser(),
+      accessToken: 'at',
+      refreshToken: 'rt',
+      authenticationMethod: 'GoogleOAuth',
+    });
+    mockReadContactIntent.mockResolvedValue(INTENT);
+    mockApplyContactIntent.mockResolvedValue(CONTACT_PATH);
+
+    await GET(makeReq('auth-code'));
+
+    expect(mockApplyContactIntent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        intent: INTENT,
+        method: 'google',
+        firstTime: true,
+        user: expect.objectContaining({ id: 'user-1', email: 'jane@corp.io' }),
+      })
+    );
+    expect(mockRedirect.mock.calls.at(-1)?.[0].toString()).toBe(`https://app.test${CONTACT_PATH}`);
+    const response = mockRedirect.mock.results.at(-1)?.value as {
+      cookies: { delete: ReturnType<typeof vi.fn> };
+    };
+    expect(response.cookies.delete).toHaveBeenCalledWith('auth_return_to');
+    expect(response.cookies.delete).toHaveBeenCalledWith('balo_contact_intent');
+  });
+
+  it('reports a Microsoft sign-in as such', async () => {
+    setupNewUser();
+    mockAuthenticateWithCode.mockResolvedValue({
+      user: workosUser(),
+      accessToken: 'at',
+      refreshToken: 'rt',
+      authenticationMethod: 'MicrosoftOAuth',
+    });
+    mockReadContactIntent.mockResolvedValue(INTENT);
+
+    await GET(makeReq('auth-code'));
+
+    expect(mockApplyContactIntent).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'microsoft' })
+    );
+  });
+
+  it('records no sign-in method for a provider a contact cannot start from the link', async () => {
+    setupNewUser();
+    mockAuthenticateWithCode.mockResolvedValue({
+      user: workosUser(),
+      accessToken: 'at',
+      refreshToken: 'rt',
+      authenticationMethod: 'Password',
+    });
+    mockReadContactIntent.mockResolvedValue(INTENT);
+
+    await GET(makeReq('auth-code'));
+
+    expect(mockApplyContactIntent).toHaveBeenCalledWith(
+      expect.objectContaining({ method: undefined })
+    );
+  });
+
+  it('claims the intent company only when the sign-in names one', async () => {
+    setupClaimedNewUser();
+    mockReadContactIntent.mockResolvedValue(INTENT);
+
+    await GET(makeReq('auth-code'));
+
+    expect(mockFindClaimable).toHaveBeenCalledWith('jane@corp.io', expect.any(Date), {
+      companyId: INTENT.companyId,
+    });
+  });
+
+  it.each([
+    ['a missing code', null, 'no_code'],
+    ['a failed exchange', 'auth-code', 'auth_failed'],
+  ] as const)('drops the contact intent cookie on %s', async (_label, code, error) => {
+    mockAuthenticateWithCode.mockRejectedValue(new Error('workos down'));
+
+    await GET(makeReq(code));
+
+    expect(mockRedirect.mock.calls.at(-1)?.[0].toString()).toContain(`error=${error}`);
+    const response = mockRedirect.mock.results.at(-1)?.value as {
+      cookies: { delete: ReturnType<typeof vi.fn> };
+    };
+    expect(response.cookies.delete).toHaveBeenCalledWith('balo_contact_intent');
+  });
+
+  it('drops the contact intent cookie when the address belongs to another identity', async () => {
+    mockAuthenticateWithCode.mockResolvedValue({
+      user: workosUser({ emailVerified: false }),
+      accessToken: 'at',
+      refreshToken: 'rt',
+    });
+    mockFindByWorkosId.mockResolvedValue(null);
+    mockFindByEmail.mockResolvedValue({ id: 'user-9', workosId: 'W1', email: 'jane@corp.io' });
+
+    await GET(makeReq('auth-code'));
+
+    const response = mockRedirect.mock.results.at(-1)?.value as {
+      cookies: { delete: ReturnType<typeof vi.fn> };
+    };
+    expect(mockRedirect.mock.calls.at(-1)?.[0].toString()).toContain('error=account_exists');
+    expect(response.cookies.delete).toHaveBeenCalledWith('balo_contact_intent');
+  });
+
+  it('passes the intent time zone to account creation', async () => {
+    setupClaimedNewUser();
+    mockReadContactIntent.mockResolvedValue(INTENT);
+
+    await GET(makeReq('auth-code'));
+
+    expect(mockCreateClaimed).toHaveBeenCalledWith(
+      expect.objectContaining({ timezone: 'Australia/Sydney' }),
+      'invite-1',
+      expect.any(Date)
+    );
+  });
+
+  it('does not apply an intent when there is none', async () => {
+    setupNewUser();
+
+    await GET(makeReq('auth-code'));
+
+    expect(mockApplyContactIntent).not.toHaveBeenCalled();
   });
 });

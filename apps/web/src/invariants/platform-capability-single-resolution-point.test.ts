@@ -291,7 +291,7 @@ const SESSION_USER_CONSTRUCTION_TOKENS: readonly string[] = [
 
 /** Seal points backed by a real DB row — each MUST spread the one encoder. */
 const SEAL_POINTS_ROW_BACKED: readonly string[] = [
-  'apps/web/src/app/api/auth/callback/route.ts',
+  'apps/web/src/lib/auth/establish-session.ts',
   'apps/web/src/lib/auth/actions/sign-in.ts',
   'apps/web/src/lib/auth/impersonation-target.ts',
 ];
@@ -301,7 +301,7 @@ const SEAL_POINTS_ROW_BACKED: readonly string[] = [
  *
  * The row-backed check used to assert only that each of the three files CONTAINS
  * `sealedPlatformCapabilities(` somewhere. A SECOND `SessionUser` construction added to any of
- * them — a new branch in `callback/route.ts` for a different WorkOS flow, a second literal in
+ * them — a new branch in `establish-session.ts` for a different WorkOS flow, a second literal in
  * `sign-in.ts` — would seal nothing and still pass, because the file's first construction keeps
  * the needle present. That is the D9 failure this whole pin exists to prevent, wearing the one
  * disguise the pin could not see: an override failing OPEN to the role bundle on exactly one
@@ -316,7 +316,7 @@ const SEAL_POINTS_ROW_BACKED: readonly string[] = [
  * `0 === 0` passing for a file that builds nothing at all.
  */
 const SEAL_POINT_BUILD_COUNTS: readonly { readonly file: string; readonly count: number }[] = [
-  { file: 'apps/web/src/app/api/auth/callback/route.ts', count: 1 },
+  { file: 'apps/web/src/lib/auth/establish-session.ts', count: 1 },
   { file: 'apps/web/src/lib/auth/actions/sign-in.ts', count: 1 },
   { file: 'apps/web/src/lib/auth/impersonation-target.ts', count: 1 },
 ];

@@ -4,7 +4,11 @@ import 'server-only';
 
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
-import { projectRequestsRepository, InvalidStatusTransitionError } from '@balo/db';
+import {
+  clientPartyRecipientsRepository,
+  projectRequestsRepository,
+  InvalidStatusTransitionError,
+} from '@balo/db';
 import { BALO_CLOSE_REASONS, type BaloCloseReason } from '@balo/shared/project-requests';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
@@ -51,7 +55,7 @@ export type CloseRequestAsAdminActionResult =
  * `PLATFORM_CAPABILITIES`), NOT a platform-role set read (the since-deleted `requireAdmin()`,
  * which `request-proposal-as-admin.ts` used until BAL-558).
  *
- * The fan-out sets `recipientId = request.createdByUserId` — the client arm of the
+ * The fan-out sets `recipientId` to the request's client contact — the client arm of the
  * `project.request_closed` rule is conditioned on it, so a Balo-initiated close is the ONLY
  * case that emails the client (a client closing their own request gets a toast, not an email).
  */
@@ -113,10 +117,14 @@ export async function closeRequestAsAdminAction(
       meetingsCancelled: result.cancelledMeetings.length,
     });
 
+    const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId(
+      { companyId: request.companyId, createdByUserId: request.createdByUserId }
+    );
+
     runCloseRequestFanout(result, {
       title: request.title,
       clientCompanyName: request.company.name,
-      createdByUserId: request.createdByUserId,
+      clientRecipientId,
       closedBy: 'balo',
       reason,
     });

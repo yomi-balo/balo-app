@@ -5,6 +5,7 @@ import 'server-only';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import {
+  clientPartyRecipientsRepository,
   proposalsRepository,
   projectRequestsRepository,
   projectEngagementsRepository,
@@ -239,12 +240,15 @@ export async function approveKickoffAction(
       request.createdByUser.lastName,
       'The client'
     );
+    const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId(
+      { companyId: request.companyId, createdByUserId: request.createdByUserId }
+    );
     publishNotificationEvent('project.kickoff_approved', {
       correlationId: requestId,
       projectRequestId: requestId,
       relationshipId: rel.id,
       expertProfileId: rel.expertProfileId,
-      recipientId: request.createdByUserId,
+      ...(clientRecipientId === undefined ? {} : { recipientId: clientRecipientId }),
       title: request.title,
       expertName,
       clientName,

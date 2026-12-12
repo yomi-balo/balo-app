@@ -164,7 +164,7 @@ export interface ProjectKickoffApprovedPayload {
   projectRequestId: string;
   relationshipId: string; // the kicked-off relationship
   expertProfileId: string; // delivering expert's profile id → resolver hydrates data.expert
-  recipientId: string; // = client user id → resolves recipient:'client'
+  recipientId?: string; // client user id → resolves recipient:'client'; absent when the request has no client contact
   title: string; // request title — email/in-app body
   expertName: string; // delivering expert's display name — email/in-app body
   clientName: string; // approving client's display name — email/in-app body

@@ -10,15 +10,9 @@ import { log } from '@/lib/logging';
 import { checkSharedRateLimit } from '@/lib/rate-limit/shared-counter';
 import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import {
-  getProposalPdfFromR2,
-  putProposalPdfToR2,
-  proposalPdfKey,
-} from '@/lib/storage/proposal-pdf';
-import {
-  freezeAcceptedProposalPdf,
-  generateClientProposalPdf,
-  proposalPdfFileName,
-} from '@/lib/project-request/proposal/pdf/ensure-client-pdf';
+  clientProposalPdfBytes,
+  pdfResponse,
+} from '@/lib/project-request/proposal/pdf/client-pdf-response';
 import { trackServerAndFlush, PROJECT_SERVER_EVENTS } from '@/lib/analytics/server';
 
 // react-pdf + the R2 (S3) client need Node, not Edge.
@@ -86,68 +80,6 @@ async function loadAuthorizedProposal(
 }
 
 /**
- * Read-through cache: return the stored bytes on a hit; otherwise generate,
- * best-effort upload (failure is logged, never blocks the response), and return
- * the freshly-rendered bytes. A non-not-found cache READ error is a transient
- * blip — log + regenerate rather than 500.
- */
-async function resolveBytes(
-  target: AuthorizedProposal,
-  key: string,
-  userId: string
-): Promise<Uint8Array> {
-  const { proposal, relationship } = target;
-  let cached: Uint8Array | null = null;
-  try {
-    cached = await getProposalPdfFromR2(key);
-  } catch (error) {
-    log.warn('Proposal client PDF cache read failed; regenerating', {
-      proposalId: proposal.id,
-      key,
-      ...errorFields(error),
-    });
-  }
-  if (cached !== null) {
-    return cached;
-  }
-
-  const generated = await generateClientProposalPdf(target);
-  log.info('Proposal client PDF generated', {
-    proposalId: proposal.id,
-    relationshipId: relationship.id,
-    version: proposal.version,
-    audience: 'client',
-    userId,
-  });
-  try {
-    await putProposalPdfToR2(key, generated);
-  } catch (error) {
-    log.error('Proposal client PDF upload to R2 failed', {
-      proposalId: proposal.id,
-      key,
-      ...errorFields(error),
-    });
-  }
-  return generated;
-}
-
-function pdfResponse(body: Uint8Array, title: string, version: number): Response {
-  // Copy into a fresh ArrayBuffer-backed view so the bytes satisfy `BodyInit`
-  // (a Node Buffer / R2 `Uint8Array<ArrayBufferLike>` is not directly assignable).
-  const bytes = new Uint8Array(body);
-  return new Response(bytes, {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${proposalPdfFileName(title, version)}"`,
-      'Content-Length': String(bytes.byteLength),
-      // Authorized private content — never shared/proxy-cached; R2 is the server cache.
-      'Cache-Control': 'private, no-store',
-    },
-  });
-}
-
-/**
  * GET the Balo-branded, client-facing proposal PDF. Auth → shared rate limit →
  * lens/status gate → R2 → stream. An `accepted` proposal serves its frozen copy
  * (BAL-668, written once and never re-rendered); every other status uses the
@@ -208,18 +140,15 @@ export async function GET(
   }
 
   const { proposal, request, lens } = target;
-  const acceptedCopy = proposal.status === 'accepted';
-  let body: Uint8Array;
+  let rendered: Awaited<ReturnType<typeof clientProposalPdfBytes>>;
   try {
-    body = acceptedCopy
-      ? (await freezeAcceptedProposalPdf(target)).bytes
-      : await resolveBytes(target, proposalPdfKey(proposal.id), user.id);
+    rendered = await clientProposalPdfBytes(target, user.id);
   } catch (error) {
     log.error('Proposal client PDF generation failed', {
       proposalId: proposal.id,
       relationshipId,
       userId: user.id,
-      acceptedCopy,
+      acceptedCopy: proposal.status === 'accepted',
       ...errorFields(error),
     });
     return new Response('Failed to generate proposal PDF', { status: 500 });
@@ -229,9 +158,9 @@ export async function GET(
     proposal_id: proposal.id,
     version: proposal.version,
     audience: lens === 'admin' ? 'admin' : 'client',
-    accepted_copy: acceptedCopy,
+    accepted_copy: rendered.acceptedCopy,
     distinct_id: user.id,
   });
 
-  return pdfResponse(body, request.title, proposal.version);
+  return pdfResponse(rendered.bytes, request.title, proposal.version);
 }

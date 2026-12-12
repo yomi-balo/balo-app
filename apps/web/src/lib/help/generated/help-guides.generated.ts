@@ -3,6 +3,103 @@ import type { HelpGuide } from '../types';
 
 export const HELP_GUIDES: readonly HelpGuide[] = [
   {
+    "slug": "accepting-a-proposal-you-were-emailed",
+    "title": "Accepting a proposal you were emailed",
+    "summary": "Read a proposal from your email with no account, then sign in once to accept, ask for changes, message or book a call.",
+    "audience": [
+      "client"
+    ],
+    "category": {
+      "client": "cases-projects"
+    },
+    "order": 4,
+    "updated": "2026-12-13",
+    "related": [
+      "reviewing-a-proposal"
+    ],
+    "intro": [
+      {
+        "kind": "html",
+        "html": "<p>When a Balo contact emails you a proposal, the link opens it straight away. You can read all of it\nwithout an account. You only sign in when you want to do something with it. This guide covers\nreading it, signing in once, what each choice does and what to do if the link stops working.</p>",
+        "id": "intro-b0"
+      }
+    ],
+    "sections": [
+      {
+        "n": 1,
+        "title": "Reading without an account",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Choose the link in the email and the proposal opens in your browser. There's nothing to sign in to\nand nothing to agree to while you read.</p>\n<p>The page shows the latest version of the proposal, even if you open an older email. While you're\nnot signed in, a note at the bottom tells you which version you're reading. Your Balo contact's\nname is beside the proposal, and replying to their email reaches them any time.</p>\n<p>Two tools sit in the header. <strong>Download PDF</strong> saves the proposal as a file without signing in.\n<strong>Share with a colleague</strong> asks you to sign in first, then opens the share dialog.</p>\n<p>The actions beside the proposal only appear while it's waiting for your decision. Once it has\nbeen accepted, or the expert has withdrawn it, the page says so and the actions go away.</p>",
+            "id": "s1-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 2,
+        "title": "Signing in once",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Choose an action and a sign-in card opens. You can continue with Google, continue with Microsoft or\nchoose <strong>Email me a code</strong>. A code goes to the address the proposal was sent to. Type the six\ndigits to continue. There's no password to set. Next time, sign in the same way.</p>\n<p>Sign in with the address the proposal was sent to. Your first sign-in makes you the owner of your\ncompany's workspace on Balo, so you land inside it and don't have to set anything else up. If you\nalready have a Balo account with that address, you're added to the company's workspace and moved\ninto it, and your own workspace stays as it was. Signing in with a different address doesn't add\nyou to the company's workspace.</p>",
+            "id": "s2-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 3,
+        "title": "Accepting the proposal",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Choose <strong>Accept proposal</strong>. The sign-in card asks you to tick a box first. It says you agree, for\nyour company, to the Balo Project T&amp;Cs and, when the expert added any, their additional terms. The\nsign-in buttons stay switched off until the box is ticked.</p>\n<p>After you sign in you land on the proposal with the accept dialog already open. Nothing has been\naccepted yet. Read the terms, tick the box to confirm and choose <strong>Confirm acceptance</strong>. The\nguide <a href=\"/help/reviewing-a-proposal\">Reviewing a proposal</a> explains exactly what you're agreeing to.</p>\n<p>Once it's accepted, a welcome page shows what happens next. Balo sends the first invoice, you\nbook the kickoff call with your expert and you can bring in your team. Calls in a project are\nfree. <strong>Book kickoff call</strong> opens booking, and <strong>Go to the project</strong> closes the welcome and\nleaves you in the project.</p>",
+            "id": "s3-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 4,
+        "title": "Asking for changes, messaging and booking a call",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>These three need a sign-in too, but there's no box to tick. They don't commit you to anything.</p>\n<ul>\n<li><strong>Ask for changes</strong> takes you to the proposal with the request changes dialog open. Say what\nyou'd like different and the expert sends back a new version.</li>\n<li><strong>Message</strong> takes you to the project conversation with the message box ready to type in.</li>\n<li><strong>Book a free call</strong> takes you to the conversation with the booking dialog open, so you can pick\na time that suits you both.</li>\n</ul>",
+            "id": "s4-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 5,
+        "title": "A link that stopped working",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Links to a proposal stop working after a while. The page then says <strong>This link has stopped\nworking</strong> and shows a masked version of the address the proposal was sent to. Choose <strong>Email me a\nfresh link</strong> and a new link arrives at that address. It opens the latest version. If the email\ndoesn't turn up, choose <strong>Send it again</strong>. That works for 24 hours after you asked, so it's best\nto use it soon. After that, use the link in the newest email, or ask for another fresh one from it.</p>\n<p>A fresh link only ever goes to the address the proposal was sent to. If you've asked for several in\na row, the page asks you to check your inbox or try again in an hour.</p>",
+            "id": "s5-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 6,
+        "title": "A link that isn't active",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>If you open an older email after a newer one has arrived, the page says <strong>This link isn't\nactive</strong>. That means your Balo contact or a fresh link has replaced it. Open the link in the newest\nemail instead. If the page can't send you a link, ask whoever sent you the proposal to send it\nagain.</p>",
+            "id": "s6-b0"
+          }
+        ],
+        "screenshot": null
+      }
+    ]
+  },
+  {
     "slug": "agency-projects",
     "title": "Keeping an eye on your agency projects",
     "summary": "See every project your agency experts are delivering, and hear about the moments that need you.",

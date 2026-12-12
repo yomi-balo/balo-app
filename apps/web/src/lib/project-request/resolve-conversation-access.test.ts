@@ -5,7 +5,11 @@ vi.mock('server-only', () => ({}));
 const mockFindByIdWithRelations = vi.fn();
 const mockEnsureForContext = vi.fn();
 const mockFindByContext = vi.fn();
+const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
+  clientPartyRecipientsRepository: {
+    resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+  },
   projectRequestsRepository: {
     findByIdWithRelations: (...args: unknown[]) => mockFindByIdWithRelations(...args),
   },
@@ -82,6 +86,7 @@ const EXPERT_USER = user({
 describe('resolveConversationAccess', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockResolveClientRecipient.mockResolvedValue(CLIENT_USER_ID);
     mockFindByIdWithRelations.mockResolvedValue(requestGraph());
     mockEnsureForContext.mockResolvedValue({
       conversation: { id: CONVERSATION_ID },
@@ -182,6 +187,27 @@ describe('resolveConversationAccess', () => {
     }
   });
 
+  it('expert sender → the resolved client contact, resolved against the request company', async () => {
+    mockResolveClientRecipient.mockResolvedValue('user-claimed-owner');
+    const result = await resolveConversationAccess(EXPERT_USER, REQUEST_ID, REL_ID);
+    expect(result.ok && result.recipient).toEqual({ role: 'client', userId: 'user-claimed-owner' });
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      companyId: 'company-1',
+      createdByUserId: CLIENT_USER_ID,
+    });
+  });
+
+  it('expert sender with no resolvable client contact falls back to the creator', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await resolveConversationAccess(EXPERT_USER, REQUEST_ID, REL_ID);
+    expect(result.ok && result.recipient).toEqual({ role: 'client', userId: CLIENT_USER_ID });
+  });
+
+  it('client sender never resolves a client contact', async () => {
+    await resolveConversationAccess(user(), REQUEST_ID, REL_ID);
+    expect(mockResolveClientRecipient).not.toHaveBeenCalled();
+  });
+
   // ── BAL-424: the conversation seam ────────────────────────────────────
   describe('conversationId (BAL-424)', () => {
     it('returns the relationship-anchored conversation id on the ok path', async () => {
@@ -249,6 +275,7 @@ describe('resolveConversationAccess', () => {
 describe('readConversationAccess', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockResolveClientRecipient.mockResolvedValue(CLIENT_USER_ID);
     mockFindByIdWithRelations.mockResolvedValue(requestGraph());
     mockFindByContext.mockResolvedValue({ id: CONVERSATION_ID });
     mockEnsureForContext.mockResolvedValue({

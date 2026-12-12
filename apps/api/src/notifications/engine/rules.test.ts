@@ -12,7 +12,11 @@ import { getEmailTemplate } from '../channels/templates/index.js';
  * event.
  */
 function expectEmailAndInAppPair(
-  event: 'booking.confirmed' | 'booking.rescheduled' | 'booking.cancelled',
+  event:
+    | 'booking.confirmed'
+    | 'booking.rescheduled'
+    | 'booking.cancelled'
+    | 'project.kickoff_approved',
   clientTemplate: string,
   expertTemplate: string,
   // BAL-410 — `booking.cancelled` adds a THIRD recipient arm (the client-side party fan-out),
@@ -46,7 +50,11 @@ function expectEmailAndInAppPair(
 
 /** N13 — the gating half: client rules require `recipientId`, expert rules are unconditioned. */
 function expectClientRulesGatedOnRecipientId(
-  event: 'booking.confirmed' | 'booking.rescheduled' | 'booking.cancelled'
+  event:
+    | 'booking.confirmed'
+    | 'booking.rescheduled'
+    | 'booking.cancelled'
+    | 'project.kickoff_approved'
 ): void {
   const rules = notificationRules[event]!;
   const clientRules = rules.filter((r) => r.recipient === 'client');
@@ -145,6 +153,18 @@ describe('notificationRules', () => {
 
   it('booking.confirmed: the client rules are gated on recipientId; the expert rules are unconditioned', () => {
     expectClientRulesGatedOnRecipientId('booking.confirmed');
+  });
+
+  it('project.kickoff_approved: client + expert each get email + in-app — 4 rules, no SMS, no admin fan-out', () => {
+    expectEmailAndInAppPair(
+      'project.kickoff_approved',
+      'project-kickoff-approved-client',
+      'project-kickoff-approved-expert'
+    );
+  });
+
+  it('project.kickoff_approved: the client rules are gated on recipientId; the expert rules always fire', () => {
+    expectClientRulesGatedOnRecipientId('project.kickoff_approved');
   });
 
   it('booking.rescheduled: client + expert each get email + in-app — 4 rules, no SMS, no admin fan-out', () => {

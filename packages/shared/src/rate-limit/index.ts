@@ -33,6 +33,12 @@ export const RATE_LIMIT_BUCKETS = [
   'meeting-realtime-token',
   'typing-signal',
   'proposal-pdf',
+  'contact-code-send-link',
+  'contact-code-send-ip',
+  'contact-code-verify-link',
+  'contact-code-verify-ip',
+  'contact-refresh-link',
+  'contact-refresh-ip',
 ] as const;
 
 export type RateLimitBucket = (typeof RATE_LIMIT_BUCKETS)[number];

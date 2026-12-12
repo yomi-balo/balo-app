@@ -26,8 +26,12 @@ import { postCancelledTeardown } from '@/lib/meetings/cancelled-teardown-api-cli
 export interface CloseRequestFanoutContext {
   title: string;
   clientCompanyName: string;
-  /** The request owner's user id — used as `recipientId` ONLY when Balo closed it. */
-  createdByUserId: string;
+  /**
+   * The request's client contact (`resolveRequestClientRecipientId`), resolved by the caller
+   * before the fan-out is deferred. Used as `recipientId` ONLY when Balo closed it, and left
+   * off the payload when there is no client contact to address.
+   */
+  clientRecipientId?: string;
   closedBy: 'client' | 'balo';
   reason: ProjectRequestCloseReason;
 }
@@ -73,7 +77,9 @@ export function runCloseRequestFanout(
         reason: context.reason,
         // Copied, not aliased: the payload type is mutable and the result's is `readonly`.
         recipientUserIds: [...result.declinedTrackUserIds],
-        ...(context.closedBy === 'balo' ? { recipientId: context.createdByUserId } : {}),
+        ...(context.closedBy === 'balo' && context.clientRecipientId !== undefined
+          ? { recipientId: context.clientRecipientId }
+          : {}),
       });
     }
 

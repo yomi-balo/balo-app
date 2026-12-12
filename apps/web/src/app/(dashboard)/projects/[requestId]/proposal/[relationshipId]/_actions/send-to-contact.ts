@@ -16,7 +16,6 @@ import {
   type User,
 } from '@balo/db';
 import { htmlToPlainText } from '@balo/shared/rich-text';
-import type { EmailAttachmentSpec } from '@balo/shared/notifications';
 import { requireOnboardedUser, type SessionUser } from '@/lib/auth/session';
 import { extractEmailDomain } from '@balo/shared/domains';
 import {
@@ -26,18 +25,16 @@ import {
 } from '@/lib/authz/send-proposal-to-client';
 import { loadInviteEligibility } from '@/lib/party-invites/eligibility';
 import { log } from '@/lib/logging';
-import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { PROPOSAL_SHARING_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 import { sanitizeContactNoteHtml } from '@/lib/sanitize/contact-note-html';
-import { proposalPdfFileName } from '@/lib/project-request/proposal/pdf/ensure-client-pdf';
-import { prepareProposalAttachmentKey } from '@/lib/project-request/proposal/pdf/attachment-key';
 import {
   CONTACT_NOTE_MAX_HTML_CHARS,
   CONTACT_NOTE_MAX_TEXT_CHARS,
 } from '@/lib/project-request/proposal/contact-send/note-limit';
-import { buildContactEmailSummary } from '@/lib/project-request/proposal/contact-send/email-summary';
-import { loadClientReviewDoc } from '@/lib/project-request/proposal/contact-send/load-client-doc';
-import { ownerIdentityOf } from '@/lib/project-request/proposal/contact-send/owner-identity';
+import {
+  prepareContactProposalEmail,
+  publishContactProposalEmail,
+} from '@/lib/project-request/proposal/contact-send/publish-contact-email';
 
 type Relationship = ProjectRequestWithRelations['relationships'][number];
 
@@ -57,9 +54,6 @@ export type SendProposalToContactError =
 export type SendProposalToContactResult =
   | { ok: true; contactFirstName: string }
   | { ok: false; error: SendProposalToContactError };
-
-/** The From display name is `{owner} via Balo`; the payload schema caps it at 120 characters. */
-const OWNER_NAME_MAX_CHARS = 100;
 
 const nameSchema = z.string().trim().min(1).max(80);
 
@@ -188,15 +182,6 @@ async function revokeUnsentLink(linkId: string, actorUserId: string): Promise<vo
   }
 }
 
-/** `${owner} via Balo`: control characters dropped and the name bounded so the payload parses. */
-function senderDisplayName(ownerName: string): string {
-  const safe = ownerName
-    .replaceAll(/[\p{Cc}\p{Cf}]/gu, '')
-    .slice(0, OWNER_NAME_MAX_CHARS)
-    .trim();
-  return `${safe} via Balo`;
-}
-
 /**
  * Email the submitted proposal to the pending owner contact of a company nobody has joined
  * (BAL-694), or resend it. One call issues the staged owner invite, mints the contact's share
@@ -257,21 +242,13 @@ async function sendAndPublish(
   const { request, relationship, proposal, owner, pendingInvite } = context;
   const { contact } = data;
 
-  const attachments: EmailAttachmentSpec[] = [];
-  if (data.attachPdf) {
-    const key = await prepareProposalAttachmentKey({ request, relationship, proposal });
-    attachments.push({
-      source: 'r2',
-      key,
-      filename: proposalPdfFileName(request.title, proposal.version),
-    });
-  }
-
-  // Client price only: the summary comes from the `'client'`-audience doc, read before the write.
-  const [clientDoc, expertOrgName] = await Promise.all([
-    loadClientReviewDoc(proposal, relationship, request.company?.name ?? 'the client'),
-    proposalsRepository.findExpertOrgName(proposal.id),
-  ]);
+  // The PDF render and the client-price read happen BEFORE the write, so a failure persists nothing.
+  const prepared = await prepareContactProposalEmail({
+    request,
+    relationship,
+    proposal,
+    attachPdf: data.attachPdf,
+  });
 
   const rawToken = randomBytes(32).toString('base64url');
   const tokenHash = createHash('sha256').update(rawToken).digest('hex');
@@ -290,24 +267,15 @@ async function sendAndPublish(
   if (sent.outcome === 'address_taken') return { ok: false, error: 'address_taken' };
 
   try {
-    const ownerIdentity = ownerIdentityOf(owner);
-    await publishNotificationEvent('proposal.sent_to_contact', {
-      correlationId: sent.link.id,
+    await publishContactProposalEmail({
+      prepared,
+      request,
+      owner,
+      linkId: sent.link.id,
       recipientEmail: contact.email,
-      shareToken: rawToken,
       contactFirstName: contact.firstName,
-      ownerName: ownerIdentity.name,
-      ownerFirstName: ownerIdentity.firstName,
-      senderIdentity: {
-        displayName: senderDisplayName(ownerIdentity.name),
-        replyToUserId: owner.id,
-      },
-      proposalTitle: request.title,
-      expertName: clientDoc.expert.name,
-      expertOrgName,
-      summary: buildContactEmailSummary(clientDoc),
-      noteHtml: noteHtml ?? undefined,
-      attachments,
+      rawToken,
+      noteHtml,
     });
   } catch (error) {
     // The save committed but the email never left: take the link back so the card reads

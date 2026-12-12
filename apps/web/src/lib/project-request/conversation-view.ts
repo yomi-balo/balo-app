@@ -1,6 +1,7 @@
 import 'server-only';
 
 import {
+  clientPartyRecipientsRepository,
   conversationContextKey,
   conversationsRepository,
   expertsRepository,
@@ -106,15 +107,53 @@ export interface ConversationParticipantNames {
   expertName: string;
 }
 
+/** The client-side participant uploads are attributed to. */
+export interface ConversationClientIdentity {
+  userId: string;
+  firstName: string | null;
+  lastName: string | null;
+}
+
+/**
+ * The client-side participant of a request: the company's resolved recipient (the creator while
+ * they still participate, else the earliest live owner), falling back to the creator. A staff
+ * member who raised the request on a client's behalf is therefore never named as the client once
+ * an owner has claimed the company.
+ */
+export async function resolveConversationClient(
+  request: ProjectRequestWithRelations
+): Promise<ConversationClientIdentity> {
+  const { createdByUser } = request;
+  const creator: ConversationClientIdentity = {
+    userId: request.createdByUserId,
+    firstName: createdByUser.firstName,
+    lastName: createdByUser.lastName,
+  };
+  const recipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+    companyId: request.companyId,
+    createdByUserId: request.createdByUserId,
+  });
+  if (recipientId === undefined || recipientId === request.createdByUserId) return creator;
+  const recipient = await usersRepository.findById(recipientId);
+  if (recipient === undefined) return creator;
+  return { userId: recipient.id, firstName: recipient.firstName, lastName: recipient.lastName };
+}
+
 export function participantNames(
   request: ProjectRequestWithRelations,
-  relationship: Relationship
+  relationship: Relationship,
+  client?: ConversationClientIdentity
 ): ConversationParticipantNames {
   const { createdByUser } = request;
+  const clientIdentity = client ?? {
+    userId: request.createdByUserId,
+    firstName: createdByUser.firstName,
+    lastName: createdByUser.lastName,
+  };
   const expertUser = relationship.expertProfile.user;
   return {
-    clientUserId: request.createdByUserId,
-    clientName: fullName(createdByUser.firstName, createdByUser.lastName, 'Client'),
+    clientUserId: clientIdentity.userId,
+    clientName: fullName(clientIdentity.firstName, clientIdentity.lastName, 'Client'),
     expertUserId: expertUser.id,
     expertName: fullName(expertUser.firstName, expertUser.lastName, 'Invited expert'),
   };
@@ -227,6 +266,14 @@ async function loadChangeRequests(
   }
 }
 
+export interface LoadConversationViewOptions {
+  /**
+   * A relationship id the viewer arrived for (a deep link). It opens first when it is among the
+   * visible threads; anything else falls back to the smart default.
+   */
+  preferredThreadId?: string;
+}
+
 /**
  * Build the full `ConversationView` for a participant viewer. Listed threads = the
  * relationships `threadAdmits(…, 'records')` admits: the open statuses on a live request, and
@@ -238,7 +285,8 @@ export async function loadConversationView(
   request: ProjectRequestWithRelations,
   ctx: RequestViewerContext,
   user: SessionUser,
-  deliveryEngagementId: string | null
+  deliveryEngagementId: string | null,
+  options: LoadConversationViewOptions = {}
 ): Promise<ConversationView> {
   const candidateRelationships = request.relationships
     .filter((r) => threadAdmits(r, request.status, 'records'))
@@ -345,7 +393,11 @@ export async function loadConversationView(
     };
   });
 
-  const defaultThreadId = pickDefaultThread(threads);
+  const { preferredThreadId } = options;
+  const defaultThreadId =
+    preferredThreadId !== undefined && threads.some((t) => t.relationshipId === preferredThreadId)
+      ? preferredThreadId
+      : pickDefaultThread(threads);
 
   let initialMessages: ConversationMessageView[] = [];
   let initialHasEarlier = false;
@@ -367,7 +419,11 @@ export async function loadConversationView(
       }),
       conversationsRepository.listFiles(defaultThread.conversationId, { kind: 'full' }),
     ]);
-    const names = participantNames(request, defaultThread.relationship);
+    const names = participantNames(
+      request,
+      defaultThread.relationship,
+      await resolveConversationClient(request)
+    );
     initialMessages = await attachRequestFileCards(user, request.id, page.messages);
     initialHasEarlier = page.hasEarlier;
     // Repo returns oldest-first; the Files panel reads newest-first.

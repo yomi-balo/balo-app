@@ -109,7 +109,18 @@ interface ConversationStageProps {
    * routes to the expert's profile instead of the in-place dialog.
    */
   deliveryActive?: boolean;
+  /**
+   * A deep-link action to run once on arrival (`?open=message|call` from a sign-in landing):
+   * `message` focuses the composer, `call` opens the booking dialog (client lens only).
+   */
+  initialAction?: InitialStageAction;
 }
+
+/** What a deep link asks the stage to do on arrival. */
+export type InitialStageAction = 'message' | 'call';
+
+/** The query params a deep link carries, dropped once the action has run. */
+const INITIAL_ACTION_PARAMS = ['thread', 'open'] as const;
 
 interface ThreadData {
   state: ThreadDataState;
@@ -536,6 +547,7 @@ export function ConversationStage({
   canDecline = false,
   deliveryEngagementId = null,
   deliveryActive = true,
+  initialAction,
 }: Readonly<ConversationStageProps>): React.JSX.Element {
   const { viewerUserId } = view;
   const router = useRouter();
@@ -1532,6 +1544,22 @@ export function ConversationStage({
     setIntroCallDialogOpen(false);
     focusComposer();
   }, [focusComposer]);
+
+  // Runs a deep link's action once, after the first paint has mounted the composer. A closed
+  // request is read-only, so there is nothing to type into or book: the visitor is told so
+  // rather than left on a page where the click they made did nothing.
+  const initialActionDone = useRef(false);
+  useEffect(() => {
+    if (initialAction === undefined || initialActionDone.current) return;
+    if (!readOnly && !hasLiveComposer) return;
+    initialActionDone.current = true;
+    if (readOnly) toast.info('This request is closed');
+    else if (initialAction === 'message') focusComposer();
+    else if (lens === 'client') handleCall('header');
+    const url = new URL(globalThis.location.href);
+    for (const param of INITIAL_ACTION_PARAMS) url.searchParams.delete(param);
+    globalThis.history.replaceState(globalThis.history.state, '', url);
+  }, [initialAction, hasLiveComposer, readOnly, lens, focusComposer, handleCall]);
 
   // ── Zero open threads — invitation, never a blank panel ────────────────
   if (!hasLiveComposer) {

@@ -155,7 +155,7 @@ describe('invariant: every Server Action reaches a live-checked seam, or is allo
 
   it('B7: exact set equality, both directions, with a size', () => {
     expect([...unresolved].sort(REL_COMPARATOR)).toEqual([...UNION].sort(REL_COMPARATOR));
-    // ⚠⚠ 12. THE NUMBER HAS MOVED TWICE, AND NEITHER MOVE WAS A TUNE — each one was a real change
+    // ⚠⚠ 12. THE NUMBER HAS MOVED SEVERAL TIMES, AND NO MOVE WAS A TUNE — each one was a real change
     // to the set, re-measured after the change landed:
     //   · 12 → 11 (fix round 1, F6, 2026-09-18): `app/review/_actions/submit-token-review.ts` was
     //     GATED rather than allowlisted, so it LEFT the unresolved set.
@@ -167,6 +167,14 @@ describe('invariant: every Server Action reaches a live-checked seam, or is allo
     //     BAL-568 commit that wrote the 12) merged 23 SECONDS APART, so neither one's CI saw the
     //     other's half. A count pinned in one PR against a set another PR grows is a semantic
     //     conflict two green checks cannot catch between them.
+    //   · 13 → 14 (2026-12-13): `app/shared/proposals/[token]/_actions/refresh-contact-link.ts`
+    //     ARRIVED with BAL-695 — an anonymous contact asks for a fresh link to the address already
+    //     on the row; its written reason sits on `PUBLIC_ACTION_ALLOWLIST`.
+    //   · 14 → 15 (2026-12-13, re-measured by running this file): `continueSignedInContact` moved
+    //     into its own `'use server'` module behind `requireOnboardedUser`, which left
+    //     `app/shared/proposals/[token]/_actions/contact-sign-in.ts` with no live-checked seam: it
+    //     is anonymous by design (the sign-in creates the account). It joined
+    //     `PUBLIC_ACTION_ALLOWLIST` with a written reason; the new module is gated and adds nothing.
     //
     // ⚠ WHAT ACTUALLY HAPPENED ON THAT SECOND MOVE, because an earlier version of this comment
     // (and of `onboarding-mutation-gate.test.ts`'s note) got it wrong (fix round 3, H5): BAL-442
@@ -179,8 +187,8 @@ describe('invariant: every Server Action reaches a live-checked seam, or is allo
     //
     // ⚠ IF THIS GOES RED, THE ANSWER IS ALMOST NEVER TO CHANGE THE NUMBER. B5 names the new file;
     // gate it, or give it an allowlist entry with a reason that survives being read out loud.
-    expect(unresolved).toHaveLength(13);
-    expect(UNION).toHaveLength(13);
+    expect(unresolved).toHaveLength(15);
+    expect(UNION).toHaveLength(15);
   });
 
   it('B8: each allowlist reason is backed by source', () => {

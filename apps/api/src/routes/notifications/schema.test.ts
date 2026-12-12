@@ -595,11 +595,19 @@ describe('publishBodySchema', () => {
       expect(result.success).toBe(true);
     });
 
-    it('rejects a missing recipientId', () => {
+    it('accepts a missing recipientId — the expert arm still fires', () => {
       const { recipientId: _recipientId, ...rest } = validPayload;
       const result = publishBodySchema.safeParse({
         event: 'project.kickoff_approved',
         payload: rest,
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects a non-UUID recipientId', () => {
+      const result = publishBodySchema.safeParse({
+        event: 'project.kickoff_approved',
+        payload: { ...validPayload, recipientId: 'not-a-uuid' },
       });
       expect(result.success).toBe(false);
     });

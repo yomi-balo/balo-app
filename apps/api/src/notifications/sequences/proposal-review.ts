@@ -57,9 +57,10 @@ function freshAwaitingCount(entity: SequenceEntity): number {
 }
 
 /**
- * The proposal-review follow-up: the client's request creator is reminded while a proposal
- * still awaits their review. The recipient is the person `project.proposal_submitted` notifies,
- * and only while they still hold `participate` on the company.
+ * The proposal-review follow-up: the request's client contact is reminded while a proposal
+ * still awaits their review. The recipient is the person `project.proposal_submitted` notifies:
+ * the creator while they still hold `participate` on the company, else the company's owner, and
+ * nobody when neither exists (a staff-raised request no one has claimed).
  */
 export const proposalReviewSequence: ReminderSequence<'project.proposal_review_reminder'> = {
   id: 'proposal_review',
@@ -80,12 +81,15 @@ export const proposalReviewSequence: ReminderSequence<'project.proposal_review_r
   },
 
   async resolveRecipients(entity) {
-    const participates = await Promise.all(
-      entity.candidateUserIds.map((userId) =>
-        clientPartyRecipientsRepository.bookerStillParticipatesInCompany(entity.companyId, userId)
+    const resolved = await Promise.all(
+      entity.candidateUserIds.map((createdByUserId) =>
+        clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+          companyId: entity.companyId,
+          createdByUserId,
+        })
       )
     );
-    return entity.candidateUserIds.filter((_, index) => participates[index] === true);
+    return [...new Set(resolved.filter((userId): userId is string => userId !== undefined))];
   },
 
   payloadMatchesEntity(payload, entityId) {

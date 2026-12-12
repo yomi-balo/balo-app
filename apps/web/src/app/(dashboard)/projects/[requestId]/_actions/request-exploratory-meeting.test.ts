@@ -22,7 +22,11 @@ const { InvalidStatusTransitionError } = vi.hoisted(() => {
 });
 
 const mockTransitionStatus = vi.fn();
+const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
+  clientPartyRecipientsRepository: {
+    resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
+  },
   projectRequestsRepository: {
     transitionStatus: (...args: unknown[]) => mockTransitionStatus(...args),
   },
@@ -61,10 +65,12 @@ const PERMISSION_DENIED = 'You do not have permission to do this.';
 describe('requestExploratoryMeetingAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockResolveClientRecipient.mockResolvedValue('claimed-owner');
     mockGetCurrentUser.mockResolvedValue(ADMIN);
     mockActorHoldsLive.mockImplementation(async () => true);
     mockTransitionStatus.mockResolvedValue({
       id: REQUEST_ID,
+      companyId: 'company-1',
       createdByUserId: 'user-client',
       title: 'CPQ implementation',
       createdAt: new Date(Date.now() - 60_000),
@@ -132,10 +138,21 @@ describe('requestExploratoryMeetingAction', () => {
     await requestExploratoryMeetingAction({ requestId: REQUEST_ID });
     expect(mockPublish).toHaveBeenCalledWith('project.exploratory_requested', {
       correlationId: REQUEST_ID,
-      recipientId: 'user-client',
+      recipientId: 'claimed-owner',
       projectRequestId: REQUEST_ID,
       title: 'CPQ implementation',
     });
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      companyId: expect.any(String),
+      createdByUserId: 'user-client',
+    });
+  });
+
+  it('skips the notice, and still succeeds, while the request has no client contact', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await requestExploratoryMeetingAction({ requestId: REQUEST_ID });
+    expect(result.success).toBe(true);
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('revalidates the request path and returns the transition tuple + firstAdminActionMs', async () => {

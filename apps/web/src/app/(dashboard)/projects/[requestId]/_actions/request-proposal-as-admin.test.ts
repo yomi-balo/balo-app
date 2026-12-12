@@ -31,7 +31,11 @@ const mockFindById = vi.fn();
 const mockTransition = vi.fn();
 const mockCountThreadActivity = vi.fn();
 const mockFindByContext = vi.fn();
+const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
+  clientPartyRecipientsRepository: {
+    resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
+  },
   projectRequestsRepository: {
     findByIdWithRelations: (...args: unknown[]) => mockFindByIdWithRelations(...args),
     // The request rollup is derived inside the relationship transition; the action
@@ -104,6 +108,7 @@ function buildRequest(opts: RequestOptions = {}): Record<string, unknown> {
     id: REQUEST_ID,
     status: requestStatus,
     title: 'CPQ implementation',
+    companyId: 'company-1',
     createdByUserId: CREATED_BY_USER_ID,
     relationships: [relationship, ...otherRelationships],
   };
@@ -112,6 +117,7 @@ function buildRequest(opts: RequestOptions = {}): Record<string, unknown> {
 describe('requestProposalAsAdmin', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockResolveClientRecipient.mockResolvedValue('claimed-owner');
     mockGetCurrentUser.mockResolvedValue(ADMIN);
     mockActorHoldsLive.mockImplementation(async () => true);
     mockFindByIdWithRelations.mockResolvedValue(buildRequest());
@@ -290,7 +296,7 @@ describe('requestProposalAsAdmin', () => {
     expect(result.success).toBe(true);
   });
 
-  it('publishes project.proposal_requested with initiatedBy:admin and recipientId = createdByUserId', async () => {
+  it('publishes project.proposal_requested with initiatedBy:admin and the resolved client contact', async () => {
     await requestProposalAsAdmin(VALID_INPUT);
     expect(mockPublish).toHaveBeenCalledWith('project.proposal_requested', {
       correlationId: RELATIONSHIP_ID,
@@ -299,7 +305,24 @@ describe('requestProposalAsAdmin', () => {
       expertProfileId: EXPERT_PROFILE_ID,
       title: 'CPQ implementation',
       initiatedBy: 'admin',
-      recipientId: CREATED_BY_USER_ID,
+      recipientId: 'claimed-owner',
+    });
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      companyId: 'company-1',
+      createdByUserId: CREATED_BY_USER_ID,
+    });
+  });
+
+  it('leaves recipientId off the expert notice while the request has no client contact', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    await requestProposalAsAdmin(VALID_INPUT);
+    expect(mockPublish).toHaveBeenCalledWith('project.proposal_requested', {
+      correlationId: RELATIONSHIP_ID,
+      projectRequestId: REQUEST_ID,
+      relationshipId: RELATIONSHIP_ID,
+      expertProfileId: EXPERT_PROFILE_ID,
+      title: 'CPQ implementation',
+      initiatedBy: 'admin',
     });
   });
 

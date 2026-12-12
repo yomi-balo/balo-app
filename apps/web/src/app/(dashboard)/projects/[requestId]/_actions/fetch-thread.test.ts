@@ -9,7 +9,13 @@ vi.mock('server-only', () => ({}));
 
 const mockListMessagesPage = vi.fn();
 const mockListFiles = vi.fn();
+const mockResolveClientRecipient = vi.fn();
+const mockFindUserById = vi.fn();
 vi.mock('@balo/db', () => ({
+  clientPartyRecipientsRepository: {
+    resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+  },
+  usersRepository: { findById: (...args: unknown[]) => mockFindUserById(...args) },
   conversationsRepository: {
     listMessagesPage: (...args: unknown[]) => mockListMessagesPage(...args),
     listFiles: (...args: unknown[]) => mockListFiles(...args),
@@ -51,6 +57,7 @@ const ACCESS_OK = {
   ctx: { lens: 'client' },
   request: {
     id: REQUEST_ID,
+    companyId: 'company-1',
     createdByUserId: 'user-client',
     createdByUser: { id: 'user-client', firstName: 'Dana', lastName: 'Whitfield' },
   },
@@ -87,6 +94,7 @@ describe('fetchThreadAction', () => {
     mockResolveAccess.mockResolvedValue(ACCESS_OK);
     mockListMessagesPage.mockResolvedValue({ messages: [messageRow()], hasEarlier: false });
     mockListFiles.mockResolvedValue([]);
+    mockResolveClientRecipient.mockResolvedValue('user-client');
     mockAttachCards.mockImplementation(async (_user: unknown, _requestId: unknown, rows: unknown) =>
       (rows as Array<Record<string, unknown>>).map((row) => ({
         id: row.id,
@@ -248,6 +256,40 @@ describe('fetchThreadAction', () => {
     }
     // BAL-424: files are read on the CONVERSATION, with the scope stated explicitly.
     expect(mockListFiles).toHaveBeenCalledWith(CONVERSATION_ID, { kind: 'full' });
+  });
+
+  it('attributes a claimed owner’s upload to the owner, not the staff creator', async () => {
+    mockResolveClientRecipient.mockResolvedValue('user-owner');
+    mockFindUserById.mockResolvedValue({ id: 'user-owner', firstName: 'Sam', lastName: 'Okafor' });
+    mockListFiles.mockResolvedValue([
+      {
+        id: 'f-1',
+        conversationId: CONVERSATION_ID,
+        uploadedByUserId: 'user-owner',
+        r2Key: 'k1',
+        fileName: 'brief.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 100,
+        createdAt: new Date('2026-06-07T00:00:00Z'),
+        updatedAt: new Date('2026-06-07T00:00:00Z'),
+        deletedAt: null,
+      },
+    ]);
+    const result = await fetchThreadAction({
+      requestId: REQUEST_ID,
+      relationshipId: REL_ID,
+      includeFiles: true,
+    });
+    expect(result.success && result.files?.[0]?.uploadedByName).toBe('Sam Okafor');
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      companyId: 'company-1',
+      createdByUserId: 'user-client',
+    });
+  });
+
+  it('reads no recipient when files are not requested', async () => {
+    await fetchThreadAction({ requestId: REQUEST_ID, relationshipId: REL_ID, includeFiles: false });
+    expect(mockResolveClientRecipient).not.toHaveBeenCalled();
   });
 
   /**

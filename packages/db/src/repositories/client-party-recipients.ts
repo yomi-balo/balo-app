@@ -1,5 +1,6 @@
 import { CAPABILITIES, roleHasCapability } from '@balo/shared/authz';
 import { auditEventsRepository } from './audit-events';
+import { companiesRepository } from './companies';
 import { partyMembershipsRepository } from './party-memberships';
 import type { MeetingAuditAction } from './_shared/meeting-audit';
 
@@ -23,6 +24,9 @@ import type { MeetingAuditAction } from './_shared/meeting-audit';
  * contained, so a consumer can measure how much the widening reaches.
  *
  * The role→capability meaning comes from `@balo/shared/authz`; no role string is read here.
+ *
+ * {@link resolveRequestClientRecipientId} is the request-grain counterpart: one client
+ * recipient for a project request, not a meeting's party.
  */
 
 const MEETING_BOOKED_ACTION: MeetingAuditAction = 'meeting.booked';
@@ -97,8 +101,29 @@ async function resolveClientPartyRecipients(input: {
   };
 }
 
+/**
+ * THE one definition of "the request's client" for a single-recipient notification or display
+ * (BAL-695): the request's creator while they still participate in its company, else the
+ * company's earliest live owner, else `undefined` (nobody on the client side to address).
+ *
+ * A staff-raised request (BAL-693) is created by a Balo staff member who holds no membership of
+ * the company, so it resolves to the owner once the contact has claimed the company, and to
+ * `undefined` before then. A client-created request resolves to its creator until they leave
+ * the company.
+ */
+async function resolveRequestClientRecipientId(input: {
+  readonly companyId: string;
+  readonly createdByUserId: string;
+}): Promise<string | undefined> {
+  if (await bookerStillParticipatesInCompany(input.companyId, input.createdByUserId)) {
+    return input.createdByUserId;
+  }
+  return companiesRepository.findOwnerUserIdByCompanyId(input.companyId);
+}
+
 export const clientPartyRecipientsRepository = {
   findMeetingBookerUserId,
   bookerStillParticipatesInCompany,
   resolveClientPartyRecipients,
+  resolveRequestClientRecipientId,
 };

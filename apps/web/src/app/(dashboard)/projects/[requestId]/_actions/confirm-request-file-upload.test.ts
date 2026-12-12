@@ -37,7 +37,11 @@ const { MockTrackNotLiveError } = vi.hoisted(() => {
   }
   return { MockTrackNotLiveError: MockTrackNotLiveErrorImpl };
 });
+const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
+  clientPartyRecipientsRepository: {
+    resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
+  },
   requestSharedFilesRepository: { share: (...args: unknown[]) => mockShare(...args) },
   RequestFileTrackNotLiveError: MockTrackNotLiveError,
 }));
@@ -125,6 +129,7 @@ const EXPERT_SCOPE = {
   request: {
     id: REQUEST_ID,
     title: 'CPQ rollout',
+    companyId: 'company-1',
     createdByUserId: 'client-user',
     company: { name: 'Acme Corp' },
     relationships: [{ id: REL_ID, invitedAt: new Date('2026-08-01T00:00:00Z') }],
@@ -205,6 +210,7 @@ function clientShareResult(threadBody: string | null): Record<string, unknown> {
 describe('confirmRequestFileUploadAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockResolveClientRecipient.mockResolvedValue('claimed-owner');
     mockRequireUser.mockResolvedValue(USER);
     mockSend.mockResolvedValue({ ContentLength: 1234, ContentType: 'application/pdf' });
     mockLoadTrackDisplays.mockResolvedValue([]);
@@ -357,7 +363,22 @@ describe('confirmRequestFileUploadAction', () => {
     );
     expect(mockPublish).toHaveBeenCalledWith(
       'request_file.shared_with_client',
-      expect.objectContaining({ recipientId: 'client-user' })
+      expect.objectContaining({ recipientId: 'claimed-owner' })
+    );
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      companyId: 'company-1',
+      createdByUserId: 'client-user',
+    });
+  });
+
+  it('shares the file but sends no client notice while the request has no client contact', async () => {
+    mockAuthorizeScope.mockResolvedValue(EXPERT_SCOPE);
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await confirmRequestFileUploadAction(VALID_CLIENT_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockPublish).not.toHaveBeenCalledWith(
+      'request_file.shared_with_client',
+      expect.anything()
     );
   });
 

@@ -25,7 +25,11 @@ const { InvalidRelationshipTransitionError } = vi.hoisted(() => {
 
 const mockFindByIdWithRelations = vi.fn();
 const mockPassTrack = vi.fn();
+const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
+  clientPartyRecipientsRepository: {
+    resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
+  },
   projectRequestsRepository: {
     findByIdWithRelations: (...a: unknown[]) => mockFindByIdWithRelations(...a),
   },
@@ -96,6 +100,7 @@ function requestRow(overrides: Record<string, unknown> = {}): Record<string, unk
   return {
     id: REQUEST_ID,
     title: 'CPQ implementation',
+    companyId: 'company-1',
     createdByUserId: 'creator-1',
     baloOwnerUserId: OWNER_ID,
     sendTo: 'match',
@@ -123,6 +128,7 @@ function passResult(overrides: Record<string, unknown> = {}): Record<string, unk
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockResolveClientRecipient.mockResolvedValue('claimed-owner');
   resetScheduled();
   mockPublishNow.mockResolvedValue(undefined);
   mockRequireOnboardedUser.mockResolvedValue(EXPERT_USER);
@@ -281,9 +287,27 @@ describe('passOnRequestAction', () => {
       fromStatus: 'eoi_submitted',
       onDirectLeg: false,
       clientSawTrack: true,
-      recipientId: 'creator-1',
+      recipientId: 'claimed-owner',
       baloOwnerUserId: OWNER_ID,
     });
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      companyId: expect.any(String),
+      createdByUserId: 'creator-1',
+    });
+  });
+
+  it('keeps the admin arm and closes the client arm while the request has no client contact', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    await passOnRequestAction(VALID_INPUT);
+    await getScheduled()?.();
+    expect(mockPublishNow).toHaveBeenCalledWith(
+      'project.track_passed',
+      expect.objectContaining({
+        clientSawTrack: false,
+        recipientId: 'creator-1',
+        baloOwnerUserId: OWNER_ID,
+      })
+    );
   });
 
   it("publishes onDirectLeg:true when the caller is the direct request's chosen expert", async () => {

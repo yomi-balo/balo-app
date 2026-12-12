@@ -101,11 +101,11 @@ describe('invariant: every Route Handler is liveness-gated, or allowlisted (BAL-
 
   it('R6: exact set equality, both directions, with a size', () => {
     expect([...unresolved].sort(REL_COMPARATOR)).toEqual([...ALLOWLIST_RELS].sort(REL_COMPARATOR));
-    expect(unresolved).toHaveLength(5);
+    expect(unresolved).toHaveLength(6);
   });
 
   it('R7: each allowlist reason is backed by source', () => {
-    expect(ROUTE_HANDLER_EXEMPT_ALLOWLIST).toHaveLength(5);
+    expect(ROUTE_HANDLER_EXEMPT_ALLOWLIST).toHaveLength(6);
     for (const entry of ROUTE_HANDLER_EXEMPT_ALLOWLIST) {
       const file = routes.find((candidate) => candidate.rel === entry.rel);
       expect(file, `${entry.rel} must be in the Route Handler scan set`).toBeDefined();

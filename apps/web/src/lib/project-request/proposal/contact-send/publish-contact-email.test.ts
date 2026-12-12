@@ -1,0 +1,159 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  publish: vi.fn(),
+  prepareKey: vi.fn(),
+  loadDoc: vi.fn(),
+  expertOrg: vi.fn(),
+}));
+
+vi.mock('@balo/db', () => ({ proposalsRepository: { findExpertOrgName: mocks.expertOrg } }));
+vi.mock('@/lib/notifications/publish', () => ({ publishNotificationEvent: mocks.publish }));
+vi.mock('@/lib/project-request/proposal/pdf/attachment-key', () => ({
+  prepareProposalAttachmentKey: mocks.prepareKey,
+}));
+vi.mock('@/lib/project-request/proposal/pdf/ensure-client-pdf', () => ({
+  proposalPdfFileName: (title: string, version: number) => `${title}-v${version}.pdf`,
+}));
+vi.mock('./load-client-doc', () => ({ loadClientReviewDoc: mocks.loadDoc }));
+vi.mock('./email-summary', () => ({ buildContactEmailSummary: () => ({ summary: true }) }));
+
+import {
+  prepareContactProposalEmail,
+  publishContactProposalEmail,
+  type PreparedContactEmail,
+} from './publish-contact-email';
+
+const request = { id: 'req-1', title: 'CPQ rollout', company: { name: 'Northwind' } };
+const relationship = { id: 'rel-1' };
+const proposal = { id: 'prop-1', version: 3 };
+const CLIENT_DOC = { expert: { name: 'Sam Lee' } };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.prepareKey.mockResolvedValue('r2/key.pdf');
+  mocks.loadDoc.mockResolvedValue(CLIENT_DOC);
+  mocks.expertOrg.mockResolvedValue('CloudPeak');
+  mocks.publish.mockResolvedValue(undefined);
+});
+
+function prepare(attachPdf: boolean): ReturnType<typeof prepareContactProposalEmail> {
+  return prepareContactProposalEmail({
+    request,
+    relationship,
+    proposal,
+    attachPdf,
+  } as unknown as Parameters<typeof prepareContactProposalEmail>[0]);
+}
+
+describe('prepareContactProposalEmail', () => {
+  it('renders the PDF attachment when asked', async () => {
+    const prepared = await prepare(true);
+
+    expect(prepared.attachments).toEqual([
+      { source: 'r2', key: 'r2/key.pdf', filename: 'CPQ rollout-v3.pdf' },
+    ]);
+    expect(prepared.clientDoc).toBe(CLIENT_DOC);
+    expect(prepared.expertOrgName).toBe('CloudPeak');
+    expect(mocks.loadDoc).toHaveBeenCalledWith(proposal, relationship, 'Northwind');
+  });
+
+  it('renders nothing when no PDF is asked for', async () => {
+    const prepared = await prepare(false);
+
+    expect(prepared.attachments).toEqual([]);
+    expect(mocks.prepareKey).not.toHaveBeenCalled();
+  });
+
+  it('names the client generically when the request has no company', async () => {
+    await prepareContactProposalEmail({
+      request: { ...request, company: null },
+      relationship,
+      proposal,
+      attachPdf: false,
+    } as unknown as Parameters<typeof prepareContactProposalEmail>[0]);
+
+    expect(mocks.loadDoc).toHaveBeenCalledWith(proposal, relationship, 'the client');
+  });
+
+  it('propagates a render failure', async () => {
+    mocks.prepareKey.mockRejectedValue(new Error('render failed'));
+
+    await expect(prepare(true)).rejects.toThrow('render failed');
+  });
+});
+
+describe('publishContactProposalEmail', () => {
+  const prepared = {
+    attachments: [{ source: 'r2', key: 'k', filename: 'f.pdf' }],
+    clientDoc: CLIENT_DOC,
+    expertOrgName: 'CloudPeak',
+  } as unknown as PreparedContactEmail;
+
+  function publish(
+    over: { owner?: Record<string, unknown>; noteHtml?: string | null } = {}
+  ): Promise<void> {
+    return publishContactProposalEmail({
+      prepared,
+      request,
+      owner: {
+        id: 'owner-1',
+        firstName: 'Riley',
+        lastName: 'Chen',
+        email: 'riley@getbalo.com',
+        ...over.owner,
+      },
+      linkId: 'link-1',
+      recipientEmail: 'dana@gmail.com',
+      contactFirstName: 'Dana',
+      rawToken: 'raw-token',
+      noteHtml: over.noteHtml === undefined ? null : over.noteHtml,
+    } as unknown as Parameters<typeof publishContactProposalEmail>[0]);
+  }
+
+  it('publishes the proposal email to the bound address with the sender identity', async () => {
+    await publish({ noteHtml: '<p>Hi</p>' });
+
+    expect(mocks.publish).toHaveBeenCalledWith('proposal.sent_to_contact', {
+      correlationId: 'link-1',
+      recipientEmail: 'dana@gmail.com',
+      shareToken: 'raw-token',
+      contactFirstName: 'Dana',
+      ownerName: 'Riley Chen',
+      ownerFirstName: 'Riley',
+      senderIdentity: { displayName: 'Riley Chen via Balo', replyToUserId: 'owner-1' },
+      proposalTitle: 'CPQ rollout',
+      expertName: 'Sam Lee',
+      expertOrgName: 'CloudPeak',
+      summary: { summary: true },
+      noteHtml: '<p>Hi</p>',
+      attachments: prepared.attachments,
+    });
+  });
+
+  it('omits the note when there is none', async () => {
+    await publish();
+
+    expect(mocks.publish).toHaveBeenCalledWith(
+      'proposal.sent_to_contact',
+      expect.objectContaining({ noteHtml: undefined })
+    );
+  });
+
+  it('strips control characters and bounds the From name', async () => {
+    await publish({ owner: { firstName: `Ri\u0000ley${'x'.repeat(200)}`, lastName: null } });
+
+    const payload = mocks.publish.mock.calls[0]?.[1] as {
+      senderIdentity: { displayName: string };
+    };
+    expect(payload.senderIdentity.displayName).not.toContain('\u0000');
+    expect(payload.senderIdentity.displayName.length).toBeLessThanOrEqual(120);
+    expect(payload.senderIdentity.displayName.endsWith(' via Balo')).toBe(true);
+  });
+
+  it('propagates a publish failure so the caller can take the link back', async () => {
+    mocks.publish.mockRejectedValue(new Error('queue down'));
+
+    await expect(publish()).rejects.toThrow('queue down');
+  });
+});

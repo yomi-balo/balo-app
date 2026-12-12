@@ -8,6 +8,7 @@ import {
   index,
   uniqueIndex,
   check,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import { requestExpertRelationships } from './request-origination';
@@ -48,6 +49,13 @@ import { timestamps, softDelete } from './helpers';
  * `recipient_first_name` are recorded on contact links only (NULL on colleague links).
  * All four columns are additive (0137): a build that predates them inserts
  * `is_contact_link = false` by default and never matches the contact index.
+ *
+ * REFRESH CHAIN (BAL-695): `refreshed_from_link_id` is set only on a link minted by the
+ * contact's own refresh of a lapsed contact link, and names the link the contact presented.
+ * "Send it again" from the same lapsed page presents that same link, so every refresh in a
+ * chain points at the original lapsed link. NULL on every staff-minted and colleague link.
+ * SET NULL on delete: the chain is a hint for the refresh rule, never attribution. Additive
+ * (0138): a build that predates it never reads or writes it.
  *
  * NO RLS: matches the prevailing convention of every table in this package
  * (credit-ledger BAL-376/ADR-1040, party-domains, request-origination) — Balo auths
@@ -114,6 +122,14 @@ export const proposalShareLinks = pgTable(
     // reminder and the staff card. NULL on colleague links.
     recipientFirstName: text('recipient_first_name'),
 
+    // BAL-695 — the lapsed contact link this one was minted to replace by the contact's own
+    // refresh. NULL on every other link. The `: AnyPgColumn` annotation breaks the
+    // self-reference's circular type inference.
+    refreshedFromLinkId: uuid('refreshed_from_link_id').references(
+      (): AnyPgColumn => proposalShareLinks.id,
+      { onDelete: 'set null' }
+    ),
+
     ...timestamps,
     ...softDelete,
   },
@@ -144,6 +160,8 @@ export const proposalShareLinks = pgTable(
     // FK / list read paths.
     index('proposal_share_link_relationship_idx').on(t.relationshipId),
     index('proposal_share_link_created_by_idx').on(t.createdByUserId),
+    // BAL-695 — FK index; also serves the ON DELETE SET NULL scan.
+    index('proposal_share_link_refreshed_from_idx').on(t.refreshedFromLinkId),
 
     check('proposal_share_link_access_count_nonneg', sql`${t.accessCount} >= 0`),
   ]

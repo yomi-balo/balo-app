@@ -2,7 +2,11 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { calendarRepository, requestExpertRelationshipsRepository } from '@balo/db';
+import {
+  calendarRepository,
+  clientPartyRecipientsRepository,
+  requestExpertRelationshipsRepository,
+} from '@balo/db';
 // ⚠ `@balo/analytics/events` — the PURE constants subpath, never `/client`.
 import { CONVERSATION_CALL_SURFACES } from '@balo/analytics/events';
 import { ENGAGEMENT_CAPABILITIES } from '@balo/shared/authz';
@@ -163,6 +167,19 @@ export async function shareAvailabilityAction(
       [expertDisplay.firstName, expertDisplay.lastName].filter(Boolean).join(' ') || 'An expert';
 
     const sharedAtIso = sharedAt.toISOString();
+    const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId(
+      {
+        companyId: access.request.companyId,
+        createdByUserId: access.request.createdByUserId,
+      }
+    );
+    if (clientRecipientId === undefined) {
+      log.info('Availability notice skipped — request has no client contact', {
+        requestId,
+        relationshipId,
+      });
+      return { ok: true, isReshare, calendarConnected, sharedAtIso };
+    }
     publishNotificationEvent('conversation.availability_shared', {
       /**
        * Per WRITE, never per relationship — see the payload's own docblock.
@@ -178,7 +195,7 @@ export async function shareAvailabilityAction(
       requestId,
       requestTitle: access.request.title,
       relationshipId,
-      recipientId: access.request.createdByUserId,
+      recipientId: clientRecipientId,
       expertProfileId,
       expertPersonName,
       expertPartyLabel: expertDisplay.partyLabel,

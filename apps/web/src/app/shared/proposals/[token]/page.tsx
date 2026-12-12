@@ -14,8 +14,12 @@ import {
   proposalDocumentsRepository,
   proposalClausesRepository,
 } from '@balo/db';
+import { maskInviteEmail } from '@balo/shared/parties';
 import { cn } from '@/lib/utils';
 import { log } from '@/lib/logging';
+import { getCurrentUser } from '@/lib/auth/session';
+import { formatWholeCurrency } from '@/lib/utils/currency';
+import { pricingMethodLabel } from '@/components/balo/project-request/proposal/proposal-summary-cells';
 import { hydrateReviewDoc } from '@/lib/project-request/proposal-audience-view';
 import { ProposalDoc } from '@/components/balo/project-request/proposal/proposal-doc';
 import { checkMemoryLimit } from '@/lib/rate-limit/memory-window';
@@ -30,6 +34,9 @@ import { SharedProposalBanner } from './_components/shared-proposal-banner';
 import { SharedProposalJoinCta } from './_components/shared-proposal-join-cta';
 import { SharedProposalFooter } from './_components/shared-proposal-footer';
 import { SharedProposalReveal } from './_components/shared-proposal-reveal';
+import { ContactProposalView } from './_components/contact-proposal-view';
+import { ContactLinkLapsed } from './_components/contact-link-lapsed';
+import { expertFirstNameOf, type ContactViewSummary } from './_components/contact-copy';
 
 // crypto (token hashing) + Drizzle need Node, not Edge.
 export const runtime = 'nodejs';
@@ -90,6 +97,81 @@ function provenanceLineOf(
 }
 
 /**
+ * What the page shows when the presented token is not live. A lapsed contact link offers a fresh
+ * one to its bound address; every other miss reads the same generic card, so nothing about the
+ * token's state leaks. A failed lookup degrades to the generic card.
+ */
+async function inactiveView(tokenHash: string, token: string): Promise<React.JSX.Element> {
+  try {
+    const refreshable = await proposalShareLinksRepository.findRefreshableContactLink(tokenHash);
+    if (refreshable !== undefined) {
+      return (
+        <ContactLinkLapsed
+          token={token}
+          maskedEmail={maskInviteEmail(refreshable.recipientEmail)}
+        />
+      );
+    }
+  } catch (error) {
+    log.error('Shared proposal lapsed-link lookup failed', {
+      tokenHashPrefix: tokenHash.slice(0, 8),
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+  }
+  return <LinkNotActive />;
+}
+
+/**
+ * Join CTA gate (ADR-1031): the recipient's domain must match the client company's active party
+ * domain, and the proposal must not be withdrawn. The contact's own link never shows it: they
+ * sign in to act, which claims the company.
+ */
+async function joinCtaGate(input: {
+  isContactLink: boolean;
+  recipientEmail: string;
+  withdrawn: boolean;
+  companyId: string;
+}): Promise<boolean> {
+  if (input.isContactLink || input.withdrawn) return false;
+  const domain = input.recipientEmail.split('@')[1];
+  if (domain === undefined || domain.length === 0) return false;
+  const partyDomain = await partyDomainsRepository.findActiveByDomain(domain);
+  return partyDomain?.partyType === 'company' && partyDomain.partyId === input.companyId;
+}
+
+interface ContactSummaryInput {
+  token: string;
+  doc: ReturnType<typeof hydrateReviewDoc>;
+  status: string;
+  companyName: string;
+  recipientEmail: string;
+  sharer: Awaited<ReturnType<typeof usersRepository.findById>>;
+}
+
+/** The serialisable facts the contact view's actions and dialogs word themselves from. */
+function contactSummaryOf(input: ContactSummaryInput): ContactViewSummary {
+  const { doc, sharer } = input;
+  const owner = sharer === undefined ? null : ownerIdentityOf(sharer);
+  const total = formatWholeCurrency(doc.priceCents, doc.currency);
+  return {
+    token: input.token,
+    version: doc.version,
+    status: input.status,
+    expertName: doc.expert.name,
+    expertFirstName: expertFirstNameOf(doc.expert.name),
+    expertOrg: doc.expert.company,
+    additionalTermCount: doc.additionalTerms.length,
+    totalLabel: doc.pricingMethod === 'tm' ? `${total} est.` : total,
+    pricingLabel: pricingMethodLabel(doc.pricingMethod),
+    companyName: input.companyName,
+    recipientEmail: input.recipientEmail,
+    baloContactName: owner?.name ?? null,
+    baloContactFirstName: owner?.firstName ?? null,
+  };
+}
+
+/**
  * The public, no-auth, noindex shared-proposal view (BAL-386, Surface 2). Resolves a
  * live link by SHA-256 hash of the presented token, renders the LIVE current
  * client-priced proposal read-only (BAL-357 serializer + existing {@link ProposalDoc}),
@@ -113,7 +195,7 @@ export default async function SharedProposalPage({
   const row = await proposalShareLinksRepository.findLiveByTokenHash(tokenHash);
   if (row === undefined || !hashesMatch(tokenHash, row.tokenHash)) {
     log.info('Shared proposal link not active', { tokenHashPrefix: tokenHash.slice(0, 8) });
-    return <LinkNotActive />;
+    return row === undefined ? inactiveView(tokenHash, token) : <LinkNotActive />;
   }
 
   const proposal = await proposalsRepository.findCurrentByRelationship(row.relationshipId);
@@ -147,14 +229,16 @@ export default async function SharedProposalPage({
   const firstOpen = accessCount === 1;
   reportContactLinkOpen({ link: row, accessCount, request });
 
-  const [milestones, installments, documents, clauses, sharer, expertOrgName] = await Promise.all([
-    proposalMilestonesRepository.listByProposal(proposal.id),
-    proposalPaymentInstallmentsRepository.listByProposal(proposal.id),
-    proposalDocumentsRepository.listByProposal(proposal.id),
-    proposalClausesRepository.listByProposal(proposal.id),
-    usersRepository.findById(row.createdByUserId),
-    proposalsRepository.findExpertOrgName(proposal.id),
-  ]);
+  const [milestones, installments, documents, clauses, sharer, expertOrgName, viewer] =
+    await Promise.all([
+      proposalMilestonesRepository.listByProposal(proposal.id),
+      proposalPaymentInstallmentsRepository.listByProposal(proposal.id),
+      proposalDocumentsRepository.listByProposal(proposal.id),
+      proposalClausesRepository.listByProposal(proposal.id),
+      usersRepository.findById(row.createdByUserId),
+      proposalsRepository.findExpertOrgName(proposal.id),
+      getCurrentUser(),
+    ]);
 
   const doc = hydrateReviewDoc(proposal, relationship, {
     audience: 'client',
@@ -167,14 +251,12 @@ export default async function SharedProposalPage({
   const clientCompany = request.company?.name ?? 'their team';
   const provenance = provenanceLineOf(row.isContactLink, sharer, clientCompany);
 
-  // Join CTA gate (ADR-1031): recipient domain must match the client company's
-  // active party domain, and the proposal must not be withdrawn.
-  const domain = row.recipientEmail.split('@')[1];
-  let showJoinCta = false;
-  if (domain !== undefined && domain.length > 0 && proposal.status !== 'withdrawn') {
-    const partyDomain = await partyDomainsRepository.findActiveByDomain(domain);
-    showJoinCta = partyDomain?.partyType === 'company' && partyDomain.partyId === request.companyId;
-  }
+  const showJoinCta = await joinCtaGate({
+    isContactLink: row.isContactLink,
+    recipientEmail: row.recipientEmail,
+    withdrawn: proposal.status === 'withdrawn',
+    companyId: request.companyId,
+  });
 
   trackServerAndFlush(PROJECT_SERVER_EVENTS.PROPOSAL_SHARE_OPENED, {
     share_link_id: row.id,
@@ -182,6 +264,27 @@ export default async function SharedProposalPage({
     distinct_id: `share_${row.id}`,
   });
   log.info('Shared proposal opened', { shareLinkId: row.id, firstOpen });
+
+  if (row.isContactLink) {
+    return (
+      <ContactProposalView
+        summary={contactSummaryOf({
+          token,
+          doc,
+          status: proposal.status,
+          companyName: clientCompany,
+          recipientEmail: row.recipientEmail,
+          sharer,
+        })}
+        signedIn={viewer !== null}
+        doc={doc}
+        provenance={provenance}
+        expiresOn={formatUtcLongDate(row.expiresAt)}
+        acceptedOnIso={proposal.acceptedAt === null ? null : proposal.acceptedAt.toISOString()}
+        expertOrgName={expertOrgName ?? null}
+      />
+    );
+  }
 
   const isWithdrawn = proposal.status === 'withdrawn';
 

@@ -36,7 +36,11 @@ const { InvalidStatusTransitionError } = vi.hoisted(() => {
 
 const mockFindByIdWithRelations = vi.fn();
 const mockClose = vi.fn();
+const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
+  clientPartyRecipientsRepository: {
+    resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
+  },
   projectRequestsRepository: {
     findByIdWithRelations: (...a: unknown[]) => mockFindByIdWithRelations(...a),
     close: (...a: unknown[]) => mockClose(...a),
@@ -89,6 +93,7 @@ function closeResult(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockResolveClientRecipient.mockResolvedValue('claimed-owner');
   mockRequireOnboardedUser.mockResolvedValue(ADMIN);
   mockFindByIdWithRelations.mockResolvedValue(requestRow());
   mockClose.mockResolvedValue(closeResult());
@@ -202,7 +207,7 @@ describe('closeRequestAsAdminAction', () => {
     expect(JSON.stringify(fields)).not.toContain('closed by ops');
   });
 
-  it('runs the fan-out with closedBy: balo and the request owner as recipient context', async () => {
+  it('runs the fan-out with closedBy: balo and the resolved client contact as recipient context', async () => {
     const result = closeResult();
     mockClose.mockResolvedValue(result);
 
@@ -211,10 +216,26 @@ describe('closeRequestAsAdminAction', () => {
     expect(mockRunCloseRequestFanout).toHaveBeenCalledWith(result, {
       title: 'CPQ implementation',
       clientCompanyName: 'Acme Corp',
-      createdByUserId: 'owner-1',
+      clientRecipientId: 'claimed-owner',
       closedBy: 'balo',
       reason: 'unfilled',
     });
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      companyId: 'company-1',
+      createdByUserId: 'owner-1',
+    });
+  });
+
+  it('passes no recipient context while the request has no client contact', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    mockClose.mockResolvedValue(closeResult());
+
+    await closeRequestAsAdminAction(VALID_INPUT);
+
+    expect(mockRunCloseRequestFanout).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ clientRecipientId: undefined, closedBy: 'balo' })
+    );
   });
 
   it('revalidates both the detail and inbox paths', async () => {

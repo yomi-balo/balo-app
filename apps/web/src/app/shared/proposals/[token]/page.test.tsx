@@ -11,6 +11,7 @@ const PROPOSAL_ID = 'c0000000-0000-4000-8000-000000000003';
 const LINK_ID = 'd0000000-0000-4000-8000-000000000004';
 
 const mockFindLive = vi.fn();
+const mockFindRefreshable = vi.fn();
 const mockRecordAccess = vi.fn();
 const mockFindProposal = vi.fn();
 const mockFindRelationship = vi.fn();
@@ -22,6 +23,7 @@ const mockOrgName = vi.fn();
 vi.mock('@balo/db', () => ({
   proposalShareLinksRepository: {
     findLiveByTokenHash: (...a: unknown[]) => mockFindLive(...a),
+    findRefreshableContactLink: (...a: unknown[]) => mockFindRefreshable(...a),
     recordAccess: (...a: unknown[]) => mockRecordAccess(...a),
   },
   proposalsRepository: {
@@ -49,8 +51,30 @@ vi.mock('@/lib/rate-limit/memory-window', () => ({
 }));
 
 vi.mock('@/lib/project-request/proposal-audience-view', () => ({
-  hydrateReviewDoc: () => ({ id: PROPOSAL_ID, version: 3 }),
+  hydrateReviewDoc: () => ({
+    id: PROPOSAL_ID,
+    version: 3,
+    pricingMethod: 'fixed',
+    priceCents: 300_000,
+    currency: 'aud',
+    additionalTerms: ['One round of revisions'],
+    expert: { name: 'Priya Nair', company: 'Meridian Consulting' },
+  }),
 }));
+
+const mockGetCurrentUser = vi.fn();
+vi.mock('@/lib/auth/session', () => ({ getCurrentUser: () => mockGetCurrentUser() }));
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('./_actions/contact-sign-in', () => ({
+  continueSignedInContact: vi.fn(),
+  startContactOAuth: vi.fn(),
+  sendContactSignInCode: vi.fn(),
+  verifyContactSignInCode: vi.fn(),
+}));
+vi.mock('./_actions/refresh-contact-link', () => ({ requestFreshContactLink: vi.fn() }));
 
 // Prop-capturing (BAL-392): the recipient route is a CLIENT-audience surface, so it must
 // opt into the summary cells. Capturing is how that is asserted without rendering the doc.
@@ -92,6 +116,8 @@ function primeHappyPath(
   } = {}
 ): void {
   mockCheckLimit.mockReturnValue(true);
+  mockGetCurrentUser.mockResolvedValue(null);
+  mockFindRefreshable.mockResolvedValue(undefined);
   mockHeaders.mockResolvedValue(new Headers({ 'x-forwarded-for': '1.2.3.4' }));
   mockFindLive.mockResolvedValue({
     id: LINK_ID,
@@ -293,5 +319,111 @@ describe('SharedProposalPage', () => {
     await renderPage();
     expect(screen.getByText("This link isn't active")).toBeInTheDocument();
     expect(mockFindLive).not.toHaveBeenCalled();
+  });
+
+  describe('contact link (BAL-695)', () => {
+    it('renders the document and the four actions with no session', async () => {
+      primeHappyPath({ isContactLink: true });
+      await renderPage();
+
+      expect(screen.getByTestId('proposal-doc')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Accept proposal' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Ask for changes' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Message Priya' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Book a free call with Priya' })
+      ).toBeInTheDocument();
+      expect(screen.getByText("You're reading version 3 without signing in.")).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Download PDF' })).toHaveAttribute(
+        'href',
+        `/shared/proposals/${TOKEN}/pdf`
+      );
+    });
+
+    it('does not show the colleague Join CTA, nor look up the domain', async () => {
+      primeHappyPath({ isContactLink: true });
+      await renderPage();
+      expect(screen.queryByRole('link', { name: /Join/ })).not.toBeInTheDocument();
+      expect(mockFindDomain).not.toHaveBeenCalled();
+    });
+
+    it('drops the signed-out footer line once the contact has a session', async () => {
+      primeHappyPath({ isContactLink: true });
+      mockGetCurrentUser.mockResolvedValue({ id: USER_ID });
+      await renderPage();
+      expect(screen.queryByText(/without signing in/)).not.toBeInTheDocument();
+      expect(screen.getByText(/This link works until 13 August 2026/)).toBeInTheDocument();
+    });
+
+    it('offers no actions once the proposal is accepted', async () => {
+      primeHappyPath({ isContactLink: true, status: 'accepted', acceptedAt: new Date() });
+      await renderPage();
+      expect(screen.queryByRole('button', { name: 'Accept proposal' })).not.toBeInTheDocument();
+      expect(screen.getByText(/This proposal was accepted by Acme Industrial/)).toBeInTheDocument();
+    });
+
+    it('stamps access and reports the open as for any link', async () => {
+      primeHappyPath({ isContactLink: true });
+      await renderPage();
+      expect(mockRecordAccess).toHaveBeenCalledWith(LINK_ID);
+      expect(mockReportContactOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the colleague view unchanged: no actions, the old footer', async () => {
+      primeHappyPath({ isContactLink: false });
+      await renderPage();
+      expect(screen.queryByRole('button', { name: 'Accept proposal' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Download PDF' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('lapsed contact link', () => {
+    it('offers a fresh link, showing only the masked address', async () => {
+      primeHappyPath();
+      mockFindLive.mockResolvedValue(undefined);
+      mockFindRefreshable.mockResolvedValue({ recipientEmail: 'sam@harbourline.com' });
+      await renderPage();
+
+      expect(
+        screen.getByRole('heading', { name: 'This link has stopped working' })
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Email me a fresh link' })).toBeInTheDocument();
+      expect(screen.queryByText(/sam@harbourline\.com/)).not.toBeInTheDocument();
+      expect(mockFindRefreshable).toHaveBeenCalledWith(TOKEN_HASH);
+      expect(mockRecordAccess).not.toHaveBeenCalled();
+    });
+
+    it('shows the plain inactive card when the link is not refreshable', async () => {
+      primeHappyPath();
+      mockFindLive.mockResolvedValue(undefined);
+      await renderPage();
+      expect(screen.getByText("This link isn't active")).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Email me a fresh link' })
+      ).not.toBeInTheDocument();
+    });
+
+    it('degrades to the plain inactive card when the lapsed lookup fails', async () => {
+      primeHappyPath();
+      mockFindLive.mockResolvedValue(undefined);
+      mockFindRefreshable.mockRejectedValue(new Error('db down'));
+      await renderPage();
+      expect(screen.getByText("This link isn't active")).toBeInTheDocument();
+    });
+
+    it('does not look up a lapsed link on a hash mismatch', async () => {
+      primeHappyPath();
+      mockFindLive.mockResolvedValue({
+        id: LINK_ID,
+        relationshipId: REL_ID,
+        createdByUserId: USER_ID,
+        recipientEmail: 'alex@northwind.com',
+        tokenHash: createHash('sha256').update('different').digest('hex'),
+        accessCount: 0,
+        expiresAt: new Date('2026-08-13T00:00:00Z'),
+      });
+      await renderPage();
+      expect(mockFindRefreshable).not.toHaveBeenCalled();
+    });
   });
 });

@@ -278,7 +278,7 @@ const projectKickoffApprovedPayload = z.object({
   projectRequestId: z.uuid(),
   relationshipId: z.uuid(),
   expertProfileId: z.uuid(),
-  recipientId: z.uuid(),
+  recipientId: z.uuid().optional(),
   title: z.string().min(1).max(200),
   expertName: z.string().min(1).max(120),
   clientName: z.string().min(1).max(120),

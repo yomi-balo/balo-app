@@ -432,7 +432,7 @@ async function runSubmit(
   });
 
   // 11. Notify the CLIENT (fire-and-forget). `recipient` for the expert lens is
-  //     `{ role:'client', userId: request.createdByUserId }`.
+  //     `{ role:'client', userId }` with the request's resolved client contact.
   const recipientId = access.recipient.role === 'client' ? access.recipient.userId : undefined;
   if (recipientId !== undefined) {
     // BAL-693 — a staff-raised request's creator is Balo staff, not a company member. The

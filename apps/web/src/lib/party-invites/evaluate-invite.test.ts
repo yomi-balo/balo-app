@@ -6,13 +6,20 @@ const mocks = vi.hoisted(() => ({
   findUser: vi.fn(),
   getMemberRole: vi.fn(),
   loadEligibility: vi.fn(),
+  getJoinSettings: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
-  partyInvitesRepository: { findById: mocks.findInvite },
+  partyInvitesRepository: {
+    findById: mocks.findInvite,
+    joinRoleOf: (row: { grantsRole?: string }) => (row.grantsRole === 'owner' ? 'owner' : 'member'),
+  },
   companiesRepository: { findNameById: mocks.findCompanyName },
   usersRepository: { findById: mocks.findUser },
-  partyMembershipsRepository: { getMemberRole: mocks.getMemberRole },
+  partyMembershipsRepository: {
+    getMemberRole: mocks.getMemberRole,
+    getPartyJoinSettings: mocks.getJoinSettings,
+  },
 }));
 vi.mock('./eligibility', () => ({ loadInviteEligibility: mocks.loadEligibility }));
 
@@ -49,6 +56,7 @@ beforeEach(() => {
   mocks.findCompanyName.mockResolvedValue({ id: PARTY_ID, name: 'Northwind' });
   mocks.findUser.mockResolvedValue(user());
   mocks.getMemberRole.mockResolvedValue(undefined);
+  mocks.getJoinSettings.mockResolvedValue(undefined);
   mocks.loadEligibility.mockResolvedValue({
     eligible: true,
     domains: ['northwind.com'],
@@ -152,6 +160,44 @@ describe('evaluateInvite — outcomes', () => {
   it('still matches a case-variant stored address', async () => {
     mocks.findUser.mockResolvedValue(user({ email: 'Dana@Northwind.COM' }));
     expect((await evaluateInvite(USER_ID, INVITE_ID, NOW)).state).toBe('ready');
+  });
+});
+
+describe('evaluateInvite — owner invite', () => {
+  const OWNER_INVITE = { grantsRole: 'owner', email: 'dana@gmail.com' };
+
+  beforeEach(() => {
+    mocks.loadEligibility.mockResolvedValue({ eligible: false });
+    mocks.findUser.mockResolvedValue(user({ email: 'dana@gmail.com' }));
+  });
+
+  it('is ready for a personal address on a company that holds no domain', async () => {
+    mocks.findInvite.mockResolvedValue(invite(OWNER_INVITE));
+    const result = await evaluateInvite(USER_ID, INVITE_ID, NOW);
+    expect(result).toMatchObject({ state: 'ready', companyName: 'Northwind', joinMode: 'off' });
+    expect(mocks.loadEligibility).not.toHaveBeenCalled();
+  });
+
+  it("uses the company's join mode when it has settings", async () => {
+    mocks.findInvite.mockResolvedValue(invite(OWNER_INVITE));
+    mocks.getJoinSettings.mockResolvedValue({ domainJoinMode: 'request' });
+    expect((await evaluateInvite(USER_ID, INVITE_ID, NOW)).joinMode).toBe('request');
+  });
+
+  it('is closed for a staged owner invite (sendCount 0)', async () => {
+    mocks.findInvite.mockResolvedValue(invite({ ...OWNER_INVITE, sendCount: 0 }));
+    expect((await evaluateInvite(USER_ID, INVITE_ID, NOW)).state).toBe('closed');
+  });
+
+  it('is closed when the company row is gone', async () => {
+    mocks.findInvite.mockResolvedValue(invite(OWNER_INVITE));
+    mocks.findCompanyName.mockResolvedValue(undefined);
+    expect((await evaluateInvite(USER_ID, INVITE_ID, NOW)).state).toBe('closed');
+  });
+
+  it('still reads a member invite on a domain-less company as closed', async () => {
+    mocks.findInvite.mockResolvedValue(invite({ grantsRole: null, email: 'dana@gmail.com' }));
+    expect((await evaluateInvite(USER_ID, INVITE_ID, NOW)).state).toBe('closed');
   });
 });
 

@@ -12,7 +12,11 @@ const mockFindByIdWithRelations = vi.fn();
 const mockFindById = vi.fn();
 const mockSubmit = vi.fn();
 const mockResubmit = vi.fn();
+const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
+  clientPartyRecipientsRepository: {
+    resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
+  },
   projectRequestsRepository: {
     findByIdWithRelations: (...args: unknown[]) => mockFindByIdWithRelations(...args),
     // BAL-295: the request rollup is derived inside submit()/resubmit(); the action
@@ -101,6 +105,7 @@ const VALID_INPUT = { requestId: REQUEST_ID, message: '<p>I have led 5 CPQ migra
 describe('submitEoiAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockResolveClientRecipient.mockResolvedValue('claimed-owner');
     mockRequireUser.mockResolvedValue(EXPERT_USER);
     mockIsDescriptionEmpty.mockReturnValue(false);
     mockFindByIdWithRelations.mockResolvedValue(requestGraph());
@@ -244,11 +249,22 @@ describe('submitEoiAction', () => {
     await submitEoiAction(VALID_INPUT);
     expect(mockPublish).toHaveBeenCalledWith('project.eoi_submitted', {
       correlationId: EOI_ID,
-      recipientId: 'user-client',
+      recipientId: 'claimed-owner',
       projectRequestId: REQUEST_ID,
       title: 'CPQ implementation',
       expertName: 'Priya Nair',
     });
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      companyId: expect.any(String),
+      createdByUserId: 'user-client',
+    });
+  });
+
+  it('skips the eoi notice, and still succeeds, while the request has no client contact', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await submitEoiAction(VALID_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('re-read snapshot race (request advanced further by another expert) → still success; transitioned reflects the stored column', async () => {

@@ -13,6 +13,7 @@ const {
   mockFindCurrentProposalByRelationship,
   mockListChangeRequestsByProposal,
   mockFindUserById,
+  mockResolveClientRecipient,
 } = vi.hoisted(() => ({
   mockListThreadSummaries: vi.fn(),
   mockListMessagesPage: vi.fn(),
@@ -24,9 +25,13 @@ const {
   mockFindCurrentProposalByRelationship: vi.fn(),
   mockListChangeRequestsByProposal: vi.fn(),
   mockFindUserById: vi.fn(),
+  mockResolveClientRecipient: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
+  clientPartyRecipientsRepository: {
+    resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+  },
   conversationContextKey: (ref: { contextType: string; contextId: string }) =>
     `${ref.contextType}:${ref.contextId}`,
   conversationsRepository: {
@@ -75,7 +80,12 @@ vi.mock('@/lib/request-files/thread-file-cards', async () => {
   };
 });
 
-import { loadConversationView, mapFileRowToView, participantNames } from './conversation-view';
+import {
+  loadConversationView,
+  mapFileRowToView,
+  participantNames,
+  resolveConversationClient,
+} from './conversation-view';
 import type { RequestViewerContext } from './resolve-request-lens';
 
 const VIEWER_ID = 'user-client';
@@ -179,6 +189,7 @@ describe('loadConversationView', () => {
     mockFindPublicUsernamesByProfileIds.mockResolvedValue(new Map([['exp-1', 'priya-nair']]));
     mockListActiveMeetingsForContexts.mockResolvedValue(new Map());
     mockListProposalsByRequest.mockResolvedValue([]);
+    mockResolveClientRecipient.mockResolvedValue(VIEWER_ID);
   });
 
   it('builds one thread per OPEN relationship and skips invited/declined ones', async () => {
@@ -223,6 +234,41 @@ describe('loadConversationView', () => {
     expect(view.threads.map((t) => t.relationshipId)).toEqual(['rel-old', 'rel-new']);
     // …but selection DOES react to activity.
     expect(view.defaultThreadId).toBe('rel-new');
+  });
+
+  it('opens the preferred thread first when it is among the visible threads', async () => {
+    mockListThreadSummaries.mockResolvedValue([
+      summary({ conversationId: convIdFor('rel-old') }),
+      summary({
+        conversationId: convIdFor('rel-new'),
+        latestMessage: {
+          id: 'm-9',
+          body: '<p>hot thread</p>',
+          createdAt: new Date('2026-06-09T00:00:00Z'),
+          requestSharedFileId: null,
+          senderUserId: EXPERT_USER_ID,
+        },
+      }),
+    ]);
+    const req = request([
+      relationship({ id: 'rel-new', invitedAt: new Date('2026-06-05T00:00:00Z') }),
+      relationship({ id: 'rel-old', invitedAt: new Date('2026-06-01T00:00:00Z') }),
+    ]);
+    const view = await loadConversationView(req as never, CLIENT_CTX, USER, null, {
+      preferredThreadId: 'rel-old',
+    });
+    expect(view.defaultThreadId).toBe('rel-old');
+    expect(mockListMessagesPage).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: convIdFor('rel-old') })
+    );
+  });
+
+  it('ignores a preferred thread that is not visible and falls back to the smart default', async () => {
+    const req = request([relationship()]);
+    const view = await loadConversationView(req as never, CLIENT_CTX, USER, null, {
+      preferredThreadId: 'rel-not-here',
+    });
+    expect(view.defaultThreadId).toBe('rel-1');
   });
 
   it('expert lens sees ONLY their own thread and never EOI html', async () => {
@@ -955,5 +1001,53 @@ describe('mapFileRowToView / participantNames', () => {
       deletedAt: null,
     };
     expect(mapFileRowToView(row as never, names).uploadedByName).toBe('Participant');
+  });
+
+  it('names the resolved client when one is given', () => {
+    const req = request([relationship()]);
+    const names = participantNames(
+      req as never,
+      (req.relationships as Record<string, unknown>[])[0] as never,
+      { userId: 'user-owner', firstName: 'Sam', lastName: 'Okafor' }
+    );
+    expect(names.clientUserId).toBe('user-owner');
+    expect(names.clientName).toBe('Sam Okafor');
+  });
+});
+
+describe('resolveConversationClient', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns the creator while they remain the recipient', async () => {
+    mockResolveClientRecipient.mockResolvedValue(VIEWER_ID);
+    const client = await resolveConversationClient(request([relationship()]) as never);
+    expect(client).toEqual({ userId: VIEWER_ID, firstName: 'Dana', lastName: 'Whitfield' });
+    expect(mockFindUserById).not.toHaveBeenCalled();
+  });
+
+  it('returns the creator when nobody resolves', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const client = await resolveConversationClient(request([relationship()]) as never);
+    expect(client.userId).toBe(VIEWER_ID);
+  });
+
+  it('returns the claimed owner when the creator no longer participates', async () => {
+    mockResolveClientRecipient.mockResolvedValue('user-owner');
+    mockFindUserById.mockResolvedValue({ id: 'user-owner', firstName: 'Sam', lastName: 'Okafor' });
+    const client = await resolveConversationClient(request([relationship()]) as never);
+    expect(client).toEqual({ userId: 'user-owner', firstName: 'Sam', lastName: 'Okafor' });
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      companyId: 'company-1',
+      createdByUserId: VIEWER_ID,
+    });
+  });
+
+  it('falls back to the creator when the owner row cannot be read', async () => {
+    mockResolveClientRecipient.mockResolvedValue('user-owner');
+    mockFindUserById.mockResolvedValue(undefined);
+    const client = await resolveConversationClient(request([relationship()]) as never);
+    expect(client.userId).toBe(VIEWER_ID);
   });
 });

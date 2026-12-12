@@ -3,6 +3,7 @@ import 'server-only';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import {
+  clientPartyRecipientsRepository,
   projectRequestsRepository,
   expressionsOfInterestRepository,
   type ProjectRequestWithRelations,
@@ -108,6 +109,34 @@ async function findViewerRelationship(
   return request.relationships.find((r) => r.id === ctx.relationshipId);
 }
 
+/**
+ * Fire-and-forget — notification failure must not block the expert's submit. The notice is the
+ * client's to read, so it is skipped while the request has no client contact to address.
+ */
+async function publishEoiSubmitted(
+  request: ProjectRequestWithRelations,
+  rel: Relationship,
+  eoiId: string
+): Promise<void> {
+  const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+    companyId: request.companyId,
+    createdByUserId: request.createdByUserId,
+  });
+  if (clientRecipientId === undefined) {
+    log.info('EOI notice skipped — request has no client contact', { requestId: request.id });
+    return;
+  }
+  publishNotificationEvent('project.eoi_submitted', {
+    correlationId: eoiId,
+    recipientId: clientRecipientId,
+    projectRequestId: request.id,
+    title: request.title,
+    expertName: expertDisplayName(rel),
+  }).catch(() => {
+    // publishNotificationEvent logs internally.
+  });
+}
+
 export async function runSubmitEoi(
   user: SessionUser,
   input: SubmitEoiInput
@@ -163,16 +192,7 @@ export async function runSubmitEoi(
       transitioned,
     });
 
-    // Fire-and-forget — notification failure must not block the expert's submit.
-    publishNotificationEvent('project.eoi_submitted', {
-      correlationId: eoiId,
-      recipientId: request.createdByUserId,
-      projectRequestId: requestId,
-      title: request.title,
-      expertName: expertDisplayName(rel),
-    }).catch(() => {
-      // publishNotificationEvent logs internally.
-    });
+    await publishEoiSubmitted(request, rel, eoiId);
 
     revalidatePath(`/projects/${requestId}`);
 

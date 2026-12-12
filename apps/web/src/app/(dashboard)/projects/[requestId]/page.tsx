@@ -49,11 +49,65 @@ import {
   type KickoffBillingCapture,
 } from '@/lib/billing/billing-capture';
 import { RequestDetailShell } from '@/components/balo/project-request/request-detail-shell';
+import type {
+  AcceptedWelcomeView,
+  WelcomeSignInMethod,
+} from '@/components/balo/project-request/accepted-welcome-card';
+import type { InitialStageAction } from '@/components/balo/project-request/conversation/conversation-stage';
+import { formatProposalAmount } from '@/components/balo/project-request/proposal/proposal-format';
+import type { AuthMethodSignal } from '@/lib/auth/auth-method';
 import { ExpertEndedTrackView } from '@/components/balo/project-request/close/expert-ended-track-view';
 import { EntityCrumb } from '@/components/layout/breadcrumb-context';
 
 interface RequestDetailPageProps {
   params: Promise<{ requestId: string }>;
+  searchParams: Promise<{
+    thread?: string | string[];
+    open?: string | string[];
+    welcome?: string | string[];
+  }>;
+}
+
+const WELCOME_SIGN_IN_METHOD: Partial<Record<AuthMethodSignal, WelcomeSignInMethod>> = {
+  oauth_google: 'google',
+  oauth_microsoft: 'microsoft',
+};
+
+const INITIAL_ACTIONS: readonly InitialStageAction[] = ['message', 'call'];
+
+/** The deep-link action a sign-in landing asks for; anything else is ignored. */
+function parseInitialAction(raw: string | string[] | undefined): InitialStageAction | undefined {
+  return INITIAL_ACTIONS.find((action) => action === raw);
+}
+
+/**
+ * The accepted-welcome card's facts, or `null` when the landing does not ask for it, the viewer
+ * is not the client, or no accepted proposal backs it. The method line is shown only for the
+ * methods Balo can name: an emailed-code session carries none.
+ */
+function buildAcceptedWelcome(
+  welcome: string | string[] | undefined,
+  ctx: RequestViewerContext,
+  view: RequestDetailView,
+  kickoffUpfront: KickoffUpfront | null,
+  user: SessionUser
+): AcceptedWelcomeView | null {
+  if (welcome !== 'accepted' || ctx.lens !== 'client' || !view.kickoff) return null;
+  const expertName = view.kickoff.expertName;
+  const [firstWord] = expertName.split(' ');
+  const amountCents = kickoffUpfront?.amountCents ?? null;
+  return {
+    expertName,
+    expertFirstName: firstWord ?? expertName,
+    projectTitle: view.title,
+    companyName: view.companyName,
+    invoiceAmount:
+      kickoffUpfront === null || amountCents === null
+        ? null
+        : formatProposalAmount(amountCents, kickoffUpfront.currency),
+    signInMethod:
+      user.authMethod === undefined ? null : (WELCOME_SIGN_IN_METHOD[user.authMethod] ?? null),
+  };
 }
 
 /**
@@ -327,7 +381,7 @@ async function redirectOrDenyRequestAccess(
 
 export async function generateMetadata({
   params,
-}: Readonly<RequestDetailPageProps>): Promise<Metadata> {
+}: Readonly<Pick<RequestDetailPageProps, 'params'>>): Promise<Metadata> {
   const { requestId } = await params;
 
   // Mirror the page body's gating BEFORE specialising the title: Next.js streams
@@ -357,8 +411,10 @@ export async function generateMetadata({
 
 export default async function RequestDetailPage({
   params,
+  searchParams,
 }: Readonly<RequestDetailPageProps>): Promise<React.JSX.Element> {
   const { requestId } = await params;
+  const query = await searchParams;
 
   // The (dashboard) layout gates onboarding/drift; guard the unauthenticated
   // case explicitly so a missing session redirects rather than 500s.
@@ -431,7 +487,9 @@ export default async function RequestDetailPage({
   if (ctx.archetype === 'participant' && (phase === 'phase2' || phase === 'closed')) {
     // BAL-616 — the engagement id also routes the won thread's `project_call` calls into
     // its `upcomingCalls`, so it is resolved above and passed in.
-    conversation = await loadConversationView(request, ctx, user, deliveryEngagementId);
+    conversation = await loadConversationView(request, ctx, user, deliveryEngagementId, {
+      preferredThreadId: typeof query.thread === 'string' ? query.thread : undefined,
+    });
   }
 
   const adminBilling = await loadAdminBilling(ctx, view, request.companyId);
@@ -485,6 +543,8 @@ export default async function RequestDetailPage({
         canCloseAsAdmin={canCloseAsAdmin}
         canDecline={canDecline}
         baloPanel={baloPanel}
+        initialAction={parseInitialAction(query.open)}
+        acceptedWelcome={buildAcceptedWelcome(query.welcome, ctx, view, kickoffUpfront, user)}
       />
     </>
   );

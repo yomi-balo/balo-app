@@ -16,6 +16,7 @@ import {
   type ProposalMilestoneInput,
   type ProposalPaymentInstallmentInput,
 } from '@balo/db';
+import { mapWithConcurrency } from '@balo/shared/async';
 import { groupClauseBodies } from '@balo/shared/project-requests';
 import { requireOnboardedUser, type SessionUser } from '@/lib/auth/session';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
@@ -230,27 +231,36 @@ function coherenceFailure(args: {
  */
 async function carryOverDocuments(fromProposalId: string, toProposalId: string): Promise<void> {
   const v1Docs = await proposalDocumentsRepository.listByProposal(fromProposalId);
-  for (const doc of v1Docs) {
-    try {
-      const destKey = generateProposalDocumentKey(toProposalId, doc.uploadedByUserId);
-      await copyProposalDocumentObject(doc.r2Key, destKey);
-      await proposalDocumentsRepository.addDocument({
-        proposalId: toProposalId,
-        r2Key: destKey,
-        fileName: doc.fileName,
-        contentType: doc.contentType,
-        sizeBytes: doc.sizeBytes,
-        kind: 'ref',
-        uploadedByUserId: doc.uploadedByUserId,
-      });
-    } catch (error) {
-      log.warn('Proposal document carryover failed (skipped)', {
-        fromProposalId,
-        toProposalId,
-        sourceDocumentId: doc.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
+  await mapWithConcurrency(v1Docs, 1, (doc) =>
+    carryOverDocument(doc, fromProposalId, toProposalId)
+  );
+}
+
+/** Copies one v1 document onto v2; a failure is warn-logged and skipped, never thrown. */
+async function carryOverDocument(
+  doc: Awaited<ReturnType<typeof proposalDocumentsRepository.listByProposal>>[number],
+  fromProposalId: string,
+  toProposalId: string
+): Promise<void> {
+  try {
+    const destKey = generateProposalDocumentKey(toProposalId, doc.uploadedByUserId);
+    await copyProposalDocumentObject(doc.r2Key, destKey);
+    await proposalDocumentsRepository.addDocument({
+      proposalId: toProposalId,
+      r2Key: destKey,
+      fileName: doc.fileName,
+      contentType: doc.contentType,
+      sizeBytes: doc.sizeBytes,
+      kind: 'ref',
+      uploadedByUserId: doc.uploadedByUserId,
+    });
+  } catch (error) {
+    log.warn('Proposal document carryover failed (skipped)', {
+      fromProposalId,
+      toProposalId,
+      sourceDocumentId: doc.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 
@@ -286,7 +296,7 @@ async function finishResubmit(args: {
   });
 
   // Notify the CLIENT (fire-and-forget) — AFTER the commit. `recipient` for the expert lens is
-  // `{ role:'client', userId: request.createdByUserId }`.
+  // `{ role:'client', userId }` with the request's resolved client contact.
   if (access.recipient.role === 'client') {
     publishNotificationEvent('project.proposal_resubmitted', {
       correlationId: `${v2.id}--v${v2.version}`,

@@ -311,6 +311,9 @@ async function renderPage(
     relationshipId?: string;
     sent?: string | string[];
     accept?: string | string[];
+    changes?: string | string[];
+    share?: string | string[];
+    from?: string | string[];
   } = {}
 ): Promise<void> {
   const ui = await ProposalComposerPage({
@@ -321,6 +324,9 @@ async function renderPage(
     searchParams: Promise.resolve({
       ...(ids.sent === undefined ? {} : { sent: ids.sent }),
       ...(ids.accept === undefined ? {} : { accept: ids.accept }),
+      ...(ids.changes === undefined ? {} : { changes: ids.changes }),
+      ...(ids.share === undefined ? {} : { share: ids.share }),
+      ...(ids.from === undefined ? {} : { from: ids.from }),
     }),
   });
   render(ui);
@@ -1153,6 +1159,40 @@ describe('ProposalSurfacePage (RSC) — client review branch', () => {
 
     const props = mockReview.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(props.openAccept).toBe(expected);
+  });
+
+  it.each([
+    [{ changes: '1' }, { openChanges: true, openShare: false, acceptedHref: undefined }],
+    [{ share: '1' }, { openChanges: false, openShare: true, acceptedHref: undefined }],
+    [
+      { changes: 'yes', share: '0' },
+      { openChanges: false, openShare: false },
+    ],
+    [
+      { accept: '1', from: 'contact' },
+      { openAccept: true, acceptedHref: `/projects/${REQUEST_ID}?welcome=accepted` },
+    ],
+    [
+      { accept: '1', from: 'elsewhere' },
+      { openAccept: true, acceptedHref: undefined },
+    ],
+  ] as const)('passes the landing hints for %j', async (query, expected) => {
+    mockGetCurrentUser.mockResolvedValue(user({ expertProfileId: undefined }));
+    mockFindByIdWithRelations.mockResolvedValue(
+      request({
+        relationships: [
+          relationship({ status: 'proposal_submitted' }),
+        ] as ProjectRequestWithRelations['relationships'],
+      })
+    );
+    mockResolveRequestLens.mockReturnValue(clientCtx());
+    mockFindCurrentByRelationship.mockResolvedValue(draft({ status: 'submitted' }));
+    seedChildren();
+
+    await renderPage(query);
+
+    const props = mockReview.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(props).toMatchObject(expected);
   });
 
   it('filters out relationships with no reviewable current proposal', async () => {

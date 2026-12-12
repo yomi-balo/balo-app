@@ -206,3 +206,105 @@ describe('clientPartyRecipientsRepository.bookerStillParticipatesInCompany', () 
     ).toBe(false);
   });
 });
+
+describe('clientPartyRecipientsRepository.resolveRequestClientRecipientId (BAL-695)', () => {
+  it('is the creator while they still participate in the company', async () => {
+    const { companyId } = await seedCompany();
+    const creator = await userFactory();
+    await companyMemberFactory({ companyId, userId: creator.id, role: 'member' });
+
+    expect(
+      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+        companyId,
+        createdByUserId: creator.id,
+      })
+    ).toBe(creator.id);
+  });
+
+  it('is the earliest live owner when a staff member raised the request', async () => {
+    const company = await companyFactory();
+    const staff = await userFactory({ platformRole: 'admin' });
+    const claimedOwner = await userFactory();
+    const laterOwner = await userFactory();
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: claimedOwner.id,
+      role: 'owner',
+      joinMethod: 'invite',
+      joinedAt: T0,
+    });
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: laterOwner.id,
+      role: 'owner',
+      joinedAt: T1,
+    });
+
+    expect(
+      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+        companyId: company.id,
+        createdByUserId: staff.id,
+      })
+    ).toBe(claimedOwner.id);
+  });
+
+  it('is the owner once a client creator has left the company', async () => {
+    const { companyId, ownerId } = await seedCompany();
+    const creator = await userFactory();
+    await companyMemberFactory({
+      companyId,
+      userId: creator.id,
+      role: 'member',
+      deletedAt: new Date(),
+    });
+
+    expect(
+      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+        companyId,
+        createdByUserId: creator.id,
+      })
+    ).toBe(ownerId);
+  });
+
+  it('is undefined before anyone has claimed a staff-raised request’s company', async () => {
+    const company = await companyFactory();
+    const staff = await userFactory({ platformRole: 'admin' });
+
+    expect(
+      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+        companyId: company.id,
+        createdByUserId: staff.id,
+      })
+    ).toBeUndefined();
+  });
+
+  it('skips a soft-removed owner', async () => {
+    const company = await companyFactory();
+    const staff = await userFactory({ platformRole: 'admin' });
+    const removed = await userFactory();
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: removed.id,
+      role: 'owner',
+      deletedAt: new Date(),
+    });
+
+    expect(
+      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+        companyId: company.id,
+        createdByUserId: staff.id,
+      })
+    ).toBeUndefined();
+  });
+
+  it('ignores an unknown creator id', async () => {
+    const { companyId, ownerId } = await seedCompany();
+
+    expect(
+      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+        companyId,
+        createdByUserId: randomUUID(),
+      })
+    ).toBe(ownerId);
+  });
+});

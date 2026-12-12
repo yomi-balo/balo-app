@@ -126,6 +126,8 @@ export {
   CASE_BRIEF_EVENTS,
   /** BAL-650 — the Call now funding gate's CLIENT event constant. */
   CALL_NOW_EVENTS,
+  /** BAL-695 — the contact's action click. `PROPOSAL_SHARING_SERVER_EVENTS` is server-only. */
+  PROPOSAL_SHARING_EVENTS,
 } from '@balo/analytics/client';
 
 export type {

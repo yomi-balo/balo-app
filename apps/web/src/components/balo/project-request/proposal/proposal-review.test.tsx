@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@/test/utils';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { getProposalDocumentDownloadAction } from '@/app/(dashboard)/projects/[requestId]/_actions/get-proposal-document-download';
 import { ProposalReview, presentSections } from './proposal-review';
 import type { ProposalReviewDoc } from './proposal-review-types';
@@ -114,7 +115,8 @@ function marcus(overrides: Partial<ProposalReviewDoc> = {}): ProposalReviewDoc {
 function renderReview(
   proposals: ProposalReviewDoc[],
   activeRelationshipId = 'rel-priya',
-  openAccept = false
+  openAccept = false,
+  landing: { openChanges?: boolean; openShare?: boolean; acceptedHref?: string } = {}
 ): void {
   render(
     <ProposalReview
@@ -124,6 +126,7 @@ function renderReview(
       clientCompanyName="Northwind"
       clientFirstName="Dana"
       openAccept={openAccept}
+      {...landing}
     />
   );
 }
@@ -346,6 +349,56 @@ describe('ProposalReview', () => {
   it('openAccept never opens the confirmation for a proposal that is not submitted', () => {
     renderReview([doc({ status: 'changes_requested' })], 'rel-priya', true);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('openChanges opens the request-changes dialog on arrival and drops ?changes=1', () => {
+    globalThis.history.replaceState(null, '', '/projects/req-1/proposal/rel-priya?changes=1');
+    renderReview([doc()], 'rel-priya', false, { openChanges: true });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByText(/Accept .*proposal\?/)).not.toBeInTheDocument();
+    expect(globalThis.location.search).toBe('');
+  });
+
+  it('openChanges never opens for a proposal that is not submitted', () => {
+    renderReview([doc({ status: 'accepted' })], 'rel-priya', false, { openChanges: true });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['accepted', 'openAccept', 'This proposal has already been accepted'],
+    ['accepted', 'openChanges', 'This proposal is no longer open for changes'],
+    ['changes_requested', 'openChanges', 'This proposal is no longer open for changes'],
+  ] as const)(
+    'a %s proposal reached with %s toasts that it is no longer open, then drops the param',
+    (status, landing, message) => {
+      globalThis.history.replaceState(null, '', '/projects/req-1/proposal/rel-priya?x=1');
+      renderReview([doc({ status })], 'rel-priya', landing === 'openAccept', {
+        openChanges: landing === 'openChanges',
+      });
+      expect(vi.mocked(toast).info).toHaveBeenCalledWith(message);
+    }
+  );
+
+  it('a landing the proposal can honour raises no toast', () => {
+    renderReview([doc()], 'rel-priya', true);
+    expect(vi.mocked(toast).info).not.toHaveBeenCalled();
+  });
+
+  it('openShare opens the share dialog on arrival and drops ?share=1', () => {
+    globalThis.history.replaceState(null, '', '/projects/req-1/proposal/rel-priya?share=1');
+    renderReview([doc()], 'rel-priya', false, { openShare: true });
+    expect(screen.getByText('Share this proposal')).toBeInTheDocument();
+    expect(globalThis.location.search).toBe('');
+  });
+
+  it('drops ?from alongside ?accept once honoured', () => {
+    globalThis.history.replaceState(
+      null,
+      '',
+      '/projects/req-1/proposal/rel-priya?accept=1&from=contact'
+    );
+    renderReview([doc()], 'rel-priya', true, { acceptedHref: '/projects/req-1?welcome=accepted' });
+    expect(globalThis.location.search).toBe('');
   });
 
   it('wires attachment download to the proposal document action on both doc renders', async () => {
