@@ -72,6 +72,11 @@ export const expertProfiles = pgTable(
     // (shown only while NULL) and keeps the sidebar live-status badge visible after a post-live
     // regression of the setup checklist.
     liveCelebrationSeenAt: timestamp('live_celebration_seen_at', { withTimezone: true }),
+    // BAL-685 / ADR-1062 — set by `expertsRepository.detachFromAgencyOnDeparture` when an agency
+    // membership ends on the retire path (the login's email is on one of the agency's domains).
+    // The checklist treats any non-null value as not complete, so no other trigger can make the
+    // profile searchable again. Cleared only by a future re-attach (BAL-692).
+    agencyDepartedAt: timestamp('agency_departed_at', { withTimezone: true }),
     skillsLocked: boolean('skills_locked').default(false).notNull(),
 
     // Experience metrics
@@ -229,14 +234,14 @@ export const expertProfiles = pgTable(
       sql`setweight(to_tsvector('english', coalesce(headline, '')), 'A') || setweight(to_tsvector('english', coalesce(bio, '')), 'B')`
     ),
   },
-  (table) => ({
-    userVerticalIdx: uniqueIndex('expert_user_vertical_idx').on(table.userId, table.verticalId),
-    usernameIdx: uniqueIndex('expert_profiles_username_idx').on(table.username),
-    searchVectorIdx: index('expert_profiles_search_vector_idx').using('gin', table.searchVector),
+  (table) => [
+    uniqueIndex('expert_user_vertical_idx').on(table.userId, table.verticalId),
+    uniqueIndex('expert_profiles_username_idx').on(table.username),
+    index('expert_profiles_search_vector_idx').using('gin', table.searchVector),
     // BAL-356: FK index on the payout-agency link (index-all-FKs) — powers the
     // "experts by agency" / payout-entity lookups. `agencyId` is set by
     // expertsRepository.linkAgency for all three agency-resolution outcomes.
-    agencyIdx: index('expert_profiles_agency_id_idx').on(table.agencyId),
+    index('expert_profiles_agency_id_idx').on(table.agencyId),
     /**
      * BAL-548 / ADR-1055 — the `expert.application_pending` finder's index. Applications
      * awaiting a decision, OLDEST SUBMISSION FIRST, which is exactly the read
@@ -255,7 +260,7 @@ export const expertProfiles = pgTable(
      * adds all carry that clause; this one cannot, and its absence is the table's shape, not
      * an omission. Do not "make it consistent" by adding a soft-delete column for it.
      */
-    pendingApplicationIdx: index('expert_profiles_pending_application_idx')
+    index('expert_profiles_pending_application_idx')
       .on(table.submittedAt)
       .where(sql`${table.applicationStatus} IN ('submitted', 'under_review')`),
     /**
@@ -266,26 +271,26 @@ export const expertProfiles = pgTable(
      * ⚠ NOT PARTIAL — the scan Postgres runs on a user delete ignores any predicate we would
      * add, and `expert_profiles` has no `deleted_at` to filter on regardless.
      */
-    decidedByIdx: index('expert_profiles_decided_by_idx').on(table.decidedByUserId),
+    index('expert_profiles_decided_by_idx').on(table.decidedByUserId),
     /**
      * BAL-549 — the `/admin/applications` "recently decided" arm: decisions in the last 30 days,
      * NEWEST FIRST. PARTIAL on `decided_at IS NOT NULL`, which is a COLUMN-ONLY predicate — no
      * enum literal, so the `ALTER TYPE … ADD VALUE` same-transaction hazard cannot apply (and
      * 0090 adds no enum value anyway). Keeps the index to the decided minority of rows.
      */
-    decidedAtIdx: index('expert_profiles_decided_at_idx')
+    index('expert_profiles_decided_at_idx')
       .on(table.decidedAt)
       .where(sql`${table.decidedAt} IS NOT NULL`),
     // Booking-rule bounds (BAL-234) — mirrored by Zod in the schedule route/action.
-    bookingBufferBeforeCheck: check(
+    check(
       'expert_profiles_booking_buffer_before_check',
       sql`${table.bookingBufferBeforeMinutes} BETWEEN 0 AND 120`
     ),
-    bookingBufferAfterCheck: check(
+    check(
       'expert_profiles_booking_buffer_after_check',
       sql`${table.bookingBufferAfterMinutes} BETWEEN 0 AND 120`
     ),
-    bookingMinimumNoticeCheck: check(
+    check(
       'expert_profiles_booking_minimum_notice_check',
       sql`${table.bookingMinimumNoticeMinutes} BETWEEN 0 AND 20160`
     ),
@@ -298,15 +303,12 @@ export const expertProfiles = pgTable(
     // [1,5] and passes. Only the `4.3 vs 4.4 vs 4.5` fixture in
     // `reviews.integration.test.ts` catches that. What it DOES catch is a sum/count
     // transposition or a divide-by-the-wrong-denominator, which escapes the range fast.
-    ratingAverageRangeCheck: check(
+    check(
       'expert_profiles_rating_average_range',
       sql`${table.ratingAverage} IS NULL OR (${table.ratingAverage} >= 1.0 AND ${table.ratingAverage} <= 5.0)`
     ),
-    ratingCountNonNegativeCheck: check(
-      'expert_profiles_rating_count_non_negative',
-      sql`${table.ratingCount} >= 0`
-    ),
-  })
+    check('expert_profiles_rating_count_non_negative', sql`${table.ratingCount} >= 0`),
+  ]
 );
 
 export const expertCompetency = pgTable(
@@ -333,13 +335,13 @@ export const expertCompetency = pgTable(
 
     ...timestamps,
   },
-  (table) => ({
-    uniqueCompetencyIdx: uniqueIndex('expert_competency_unique_idx').on(
+  (table) => [
+    uniqueIndex('expert_competency_unique_idx').on(
       table.expertProfileId,
       table.productId,
       table.supportTypeId
     ),
-  })
+  ]
 );
 
 export const expertCertifications = pgTable(
@@ -359,12 +361,9 @@ export const expertCertifications = pgTable(
 
     ...timestamps,
   },
-  (table) => ({
-    expertCertIdx: uniqueIndex('expert_cert_unique_idx').on(
-      table.expertProfileId,
-      table.certificationId
-    ),
-  })
+  (table) => [
+    uniqueIndex('expert_cert_unique_idx').on(table.expertProfileId, table.certificationId),
+  ]
 );
 
 export const expertLanguages = pgTable(
@@ -382,14 +381,11 @@ export const expertLanguages = pgTable(
 
     ...timestamps,
   },
-  (table) => ({
-    expertLangUniqueIdx: uniqueIndex('expert_lang_unique_idx').on(
-      table.expertProfileId,
-      table.languageId
-    ),
-    expertProfileIdx: index('expert_lang_profile_idx').on(table.expertProfileId),
-    languageIdx: index('expert_lang_language_idx').on(table.languageId),
-  })
+  (table) => [
+    uniqueIndex('expert_lang_unique_idx').on(table.expertProfileId, table.languageId),
+    index('expert_lang_profile_idx').on(table.expertProfileId),
+    index('expert_lang_language_idx').on(table.languageId),
+  ]
 );
 
 export const expertIndustries = pgTable(
@@ -405,14 +401,11 @@ export const expertIndustries = pgTable(
 
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => ({
-    expertIndustryUniqueIdx: uniqueIndex('expert_industry_unique_idx').on(
-      table.expertProfileId,
-      table.industryId
-    ),
-    expertProfileIdx: index('expert_industry_profile_idx').on(table.expertProfileId),
-    industryIdx: index('expert_industry_industry_idx').on(table.industryId),
-  })
+  (table) => [
+    uniqueIndex('expert_industry_unique_idx').on(table.expertProfileId, table.industryId),
+    index('expert_industry_profile_idx').on(table.expertProfileId),
+    index('expert_industry_industry_idx').on(table.industryId),
+  ]
 );
 
 export const workHistory = pgTable(
@@ -434,10 +427,10 @@ export const workHistory = pgTable(
 
     ...timestamps,
   },
-  (table) => ({
-    expertProfileIdx: index('work_history_profile_idx').on(table.expertProfileId),
-    sortIdx: index('work_history_sort_idx').on(table.expertProfileId, table.sortOrder),
-  })
+  (table) => [
+    index('work_history_profile_idx').on(table.expertProfileId),
+    index('work_history_sort_idx').on(table.expertProfileId, table.sortOrder),
+  ]
 );
 
 // Relations

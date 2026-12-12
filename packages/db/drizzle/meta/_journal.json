@@ -967,6 +967,13 @@
       "when": 1797001300487,
       "tag": "0137_bal694_proposal_contact_links",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1797085758518,
+      "tag": "0138_bal685_expert_profile_agency_departed_at",
+      "breakpoints": true
     }
   ]
 }

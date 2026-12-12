@@ -647,6 +647,8 @@ export interface ApplicationAgency {
  *  - `liveCelebrationSeenAt` — a UI acknowledgement for the post-approval go-live card (BAL-603),
  *    read only through `expertSearchabilityRepository.loadInputs`; no application surface
  *    renders it.
+ *  - `agencyDepartedAt` — the agency-departure marker (ADR-1062), a checklist input read only
+ *    through `expertSearchabilityRepository.loadInputs`; no application surface renders it.
  *
  * KEPT, AND WHY (each decision column earns its place on an applicant-facing read):
  *  - `applicationStatus` — `/expert/apply/page.tsx` routes on it; the staff page gates its
@@ -662,7 +664,7 @@ export interface ApplicationAgency {
  */
 export type ApplicationProfile = Omit<
   ExpertProfile,
-  'declineNote' | 'stripeConnectId' | 'searchVector' | 'liveCelebrationSeenAt'
+  'declineNote' | 'stripeConnectId' | 'searchVector' | 'liveCelebrationSeenAt' | 'agencyDepartedAt'
 >;
 
 /**
