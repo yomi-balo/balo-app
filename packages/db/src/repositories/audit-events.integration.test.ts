@@ -1177,3 +1177,75 @@ describe('auditEventsRepository.listTrailForEntity — party-domain arm', () => 
     expect(page.rows.map((r) => r.relatedPartyName)).toEqual([null]);
   });
 });
+
+describe('auditEventsRepository.findLatestActorsByEntityIds (BAL-690)', () => {
+  it("returns each entity's latest actor for the action, omitting NULL actors and other actions", async () => {
+    const early = await userFactory();
+    const late = await userFactory();
+    const rebooked = randomUUID();
+    const single = randomUUID();
+    const nullActor = randomUUID();
+    const otherAction = randomUUID();
+    const write = (
+      entityId: string,
+      actorUserId: string | null,
+      action: string,
+      createdAt: string
+    ): Promise<unknown> =>
+      db.insert(auditEvents).values({
+        actorUserId,
+        action,
+        entityType: 'meeting',
+        entityId,
+        createdAt: new Date(createdAt),
+      });
+    await write(rebooked, early.id, 'meeting.booked', '2026-01-01T00:00:00.000Z');
+    await write(rebooked, late.id, 'meeting.booked', '2026-01-02T00:00:00.000Z');
+    await write(single, early.id, 'meeting.booked', '2026-01-01T00:00:00.000Z');
+    await write(nullActor, null, 'meeting.booked', '2026-01-01T00:00:00.000Z');
+    await write(otherAction, early.id, 'meeting.cancelled', '2026-01-01T00:00:00.000Z');
+
+    const result = await auditEventsRepository.findLatestActorsByEntityIds({
+      entityType: 'meeting',
+      entityIds: [rebooked, single, nullActor, otherAction, randomUUID()],
+      action: 'meeting.booked',
+    });
+
+    expect(Object.fromEntries(result)).toEqual({ [rebooked]: late.id, [single]: early.id });
+  });
+
+  it('breaks a created_at tie by seq, newest write first', async () => {
+    const first = await userFactory();
+    const second = await userFactory();
+    const entityId = randomUUID();
+    const createdAt = new Date('2026-01-01T00:00:00.000Z');
+    for (const actorUserId of [first.id, second.id]) {
+      // Serial on purpose: `seq` follows write order, which is what the tie-break reads.
+      await db.insert(auditEvents).values({
+        actorUserId,
+        action: 'meeting.booked',
+        entityType: 'meeting',
+        entityId,
+        createdAt,
+      });
+    }
+
+    const result = await auditEventsRepository.findLatestActorsByEntityIds({
+      entityType: 'meeting',
+      entityIds: [entityId],
+      action: 'meeting.booked',
+    });
+
+    expect(result.get(entityId)).toBe(second.id);
+  });
+
+  it('returns an empty map for no ids', async () => {
+    await expect(
+      auditEventsRepository.findLatestActorsByEntityIds({
+        entityType: 'meeting',
+        entityIds: [],
+        action: 'meeting.booked',
+      })
+    ).resolves.toEqual(new Map());
+  });
+});

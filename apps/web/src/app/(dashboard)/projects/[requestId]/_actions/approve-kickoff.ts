@@ -5,7 +5,6 @@ import 'server-only';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import {
-  clientPartyRecipientsRepository,
   proposalsRepository,
   projectRequestsRepository,
   projectEngagementsRepository,
@@ -19,6 +18,7 @@ import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { upfrontForProposal } from '@/lib/project-request/kickoff-upfront';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { lockContentionFailure } from './_shared/deadlock';
 import { requireRequestStaffCapability } from './_shared/require-request-staff-capability';
 
@@ -240,15 +240,17 @@ export async function approveKickoffAction(
       request.createdByUser.lastName,
       'The client'
     );
-    const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId(
-      { companyId: request.companyId, createdByUserId: request.createdByUserId }
-    );
+    // This one event also tells the delivering expert, and `recipientId` is required by its
+    // payload, so an ownerless company falls back to the creator rather than dropping the
+    // expert's notice with the client's.
+    const clientRecipientId =
+      (await resolveRequestClientRecipientId(request)) ?? request.createdByUserId;
     publishNotificationEvent('project.kickoff_approved', {
       correlationId: requestId,
       projectRequestId: requestId,
       relationshipId: rel.id,
       expertProfileId: rel.expertProfileId,
-      ...(clientRecipientId === undefined ? {} : { recipientId: clientRecipientId }),
+      recipientId: clientRecipientId,
       title: request.title,
       expertName,
       clientName,

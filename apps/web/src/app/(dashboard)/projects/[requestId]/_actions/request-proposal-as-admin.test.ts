@@ -31,11 +31,7 @@ const mockFindById = vi.fn();
 const mockTransition = vi.fn();
 const mockCountThreadActivity = vi.fn();
 const mockFindByContext = vi.fn();
-const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
-  clientPartyRecipientsRepository: {
-    resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
-  },
   projectRequestsRepository: {
     findByIdWithRelations: (...args: unknown[]) => mockFindByIdWithRelations(...args),
     // The request rollup is derived inside the relationship transition; the action
@@ -75,6 +71,11 @@ vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...args: unknown[]) => mockPublish(...args),
 }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
+
 import { requestProposalAsAdmin } from './request-proposal-as-admin';
 import { revalidatePath } from 'next/cache';
 import { log } from '@/lib/logging';
@@ -108,8 +109,8 @@ function buildRequest(opts: RequestOptions = {}): Record<string, unknown> {
     id: REQUEST_ID,
     status: requestStatus,
     title: 'CPQ implementation',
-    companyId: 'company-1',
     createdByUserId: CREATED_BY_USER_ID,
+    companyId: 'company-1',
     relationships: [relationship, ...otherRelationships],
   };
 }
@@ -117,7 +118,6 @@ function buildRequest(opts: RequestOptions = {}): Record<string, unknown> {
 describe('requestProposalAsAdmin', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockResolveClientRecipient.mockResolvedValue('claimed-owner');
     mockGetCurrentUser.mockResolvedValue(ADMIN);
     mockActorHoldsLive.mockImplementation(async () => true);
     mockFindByIdWithRelations.mockResolvedValue(buildRequest());
@@ -127,6 +127,7 @@ describe('requestProposalAsAdmin', () => {
     mockFindByContext.mockResolvedValue({ id: CONVERSATION_ID });
     mockCountThreadActivity.mockResolvedValue({ messageCount: 4, fileCount: 1 });
     mockPublish.mockResolvedValue(undefined);
+    mockResolveClientRecipient.mockResolvedValue(CREATED_BY_USER_ID);
   });
 
   it('denies an unauthenticated caller before touching the graph', async () => {
@@ -296,7 +297,7 @@ describe('requestProposalAsAdmin', () => {
     expect(result.success).toBe(true);
   });
 
-  it('publishes project.proposal_requested with initiatedBy:admin and the resolved client contact', async () => {
+  it('publishes project.proposal_requested with initiatedBy:admin and recipientId = createdByUserId', async () => {
     await requestProposalAsAdmin(VALID_INPUT);
     expect(mockPublish).toHaveBeenCalledWith('project.proposal_requested', {
       correlationId: RELATIONSHIP_ID,
@@ -305,25 +306,30 @@ describe('requestProposalAsAdmin', () => {
       expertProfileId: EXPERT_PROFILE_ID,
       title: 'CPQ implementation',
       initiatedBy: 'admin',
-      recipientId: 'claimed-owner',
-    });
-    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
-      companyId: 'company-1',
-      createdByUserId: CREATED_BY_USER_ID,
+      recipientId: CREATED_BY_USER_ID,
     });
   });
 
-  it('leaves recipientId off the expert notice while the request has no client contact', async () => {
-    mockResolveClientRecipient.mockResolvedValue(undefined);
+  it('addresses the client heads-up to the resolved recipient (the owner when the creator left)', async () => {
+    mockResolveClientRecipient.mockResolvedValue('owner-user');
     await requestProposalAsAdmin(VALID_INPUT);
-    expect(mockPublish).toHaveBeenCalledWith('project.proposal_requested', {
-      correlationId: RELATIONSHIP_ID,
-      projectRequestId: REQUEST_ID,
-      relationshipId: RELATIONSHIP_ID,
-      expertProfileId: EXPERT_PROFILE_ID,
-      title: 'CPQ implementation',
-      initiatedBy: 'admin',
-    });
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith(
+      expect.objectContaining({ companyId: 'company-1', createdByUserId: CREATED_BY_USER_ID })
+    );
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.proposal_requested',
+      expect.objectContaining({ recipientId: 'owner-user' })
+    );
+  });
+
+  it('still tells the expert, omitting recipientId, when no client recipient resolves', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await requestProposalAsAdmin(VALID_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    const [, payload] = mockPublish.mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload).toMatchObject({ expertProfileId: EXPERT_PROFILE_ID, initiatedBy: 'admin' });
+    expect('recipientId' in payload).toBe(false);
   });
 
   it('counts existing proposal-phase relationships into proposal_request_count (incl. this one)', async () => {

@@ -1337,6 +1337,39 @@ describe('resolveContext', () => {
     });
   });
 
+  describe('party.member_removed hydration (BAL-690)', () => {
+    const payload = {
+      correlationId: 'audit-1',
+      partyType: 'company',
+      partyId: 'party-1',
+      partyName: 'Northwind Industrial',
+      userId: 'target-1',
+      actorUserId: 'actor-1',
+      removedName: 'Sam Lee',
+      actorName: 'Dana Okoro',
+    };
+
+    it('fans out to the party admins excluding the actor, and hydrates the removed person', async () => {
+      mockListAdminUserIds.mockResolvedValue(['owner-1', 'actor-1', 'admin-2']);
+      mockFindById.mockResolvedValue({ id: 'target-1', firstName: 'Sam' });
+
+      const context = await resolveContext('party.member_removed', payload);
+
+      expect(mockListAdminUserIds).toHaveBeenCalledWith('company', 'party-1');
+      expect(context.data.partyAdminUserIds).toEqual(['owner-1', 'admin-2']);
+      expect(context.data.user).toEqual({ id: 'target-1', firstName: 'Sam' });
+    });
+
+    it('keeps the other five party-admin events unfiltered even when the actor is an admin', async () => {
+      mockListAdminUserIds.mockResolvedValue(['owner-1', 'actor-1']);
+      mockFindById.mockResolvedValue({ id: 'target-1', firstName: 'Sam' });
+
+      const context = await resolveContext('party.domain_added', payload);
+
+      expect(context.data.partyAdminUserIds).toEqual(['owner-1', 'actor-1']);
+    });
+  });
+
   describe('party.member_role_changed hydration (BAL-684)', () => {
     const payload = {
       correlationId: 'audit-1',

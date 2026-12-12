@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull } from 'drizzle-orm';
 // BAL-541 — the ONE place a platform role string may be interpreted (ADR-1029). `assignOwner`
 // asks it whether a CANDIDATE owner is Balo staff; it never spells the role set itself.
 import { platformRoleIsStaff } from '@balo/shared/authz';
@@ -7,6 +7,7 @@ import { db } from '../client';
 import {
   expertProfiles,
   expressionsOfInterest,
+  projectRequestStatusEnum,
   projectRequests,
   projectRequestTags,
   projectRequestProducts,
@@ -82,6 +83,13 @@ export const STATUS_TRANSITIONS: Record<ProjectRequestStatus, readonly ProjectRe
 export function isAllowedTransition(from: ProjectRequestStatus, to: ProjectRequestStatus): boolean {
   return STATUS_TRANSITIONS[from].includes(to);
 }
+
+/**
+ * The statuses a request can still be closed from (BAL-690's "open requests"): derived from
+ * {@link STATUS_TRANSITIONS}, so a status that gains or loses `closed` moves in step.
+ */
+export const OPEN_REQUEST_STATUSES: readonly ProjectRequestStatus[] =
+  projectRequestStatusEnum.enumValues.filter((status) => isAllowedTransition(status, 'closed'));
 
 export class InvalidStatusTransitionError extends Error {
   constructor(
@@ -470,6 +478,25 @@ export async function assignOwnerInTx(
 }
 
 export const projectRequestsRepository = {
+  /**
+   * BAL-690 — how many live, still-open ({@link OPEN_REQUEST_STATUSES}) requests of `companyId`
+   * were created by `createdByUserId`. Feeds the removal analytics event.
+   */
+  async countOpenCreatedBy(input: { companyId: string; createdByUserId: string }): Promise<number> {
+    const [row] = await db
+      .select({ total: count() })
+      .from(projectRequests)
+      .where(
+        and(
+          eq(projectRequests.companyId, input.companyId),
+          eq(projectRequests.createdByUserId, input.createdByUserId),
+          inArray(projectRequests.status, [...OPEN_REQUEST_STATUSES]),
+          isNull(projectRequests.deletedAt)
+        )
+      );
+    return row?.total ?? 0;
+  },
+
   /**
    * Insert a submitted (or draft) project request together with its tag,
    * product, and document rows in ONE transaction. Returns the created request

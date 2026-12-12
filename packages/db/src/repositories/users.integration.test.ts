@@ -33,7 +33,7 @@ import {
   issueInviteInTx,
   partyInvitesRepository,
 } from './party-invites';
-import { usersRepository } from './users';
+import { insertPersonalWorkspaceInTx, usersRepository } from './users';
 
 describe('usersRepository.setPhoneVerified', () => {
   it('writes phone and phoneVerifiedAt atomically', async () => {
@@ -2123,5 +2123,37 @@ describe('usersRepository client SMS consent (BAL-655)', () => {
       phoneVerifiedAt: newVerifiedAt,
       clientSmsOptedInAt: consentedAt,
     });
+  });
+});
+
+describe('insertPersonalWorkspaceInTx (BAL-690)', () => {
+  it.each([
+    ['Dana', "Dana's Workspace"],
+    [null, 'My Workspace'],
+  ])('creates a personal workspace and owner row for first name %s', async (firstName, name) => {
+    const user = await userFactory();
+
+    const { company, membership } = await insertPersonalWorkspaceInTx(db, {
+      userId: user.id,
+      firstName,
+    });
+
+    expect(company).toMatchObject({ name, isPersonal: true });
+    expect(membership).toMatchObject({
+      companyId: company.id,
+      userId: user.id,
+      role: 'owner',
+      joinMethod: 'personal_workspace',
+      deletedAt: null,
+    });
+  });
+
+  it('never writes users.active_company_id', async () => {
+    const user = await userFactory();
+
+    await insertPersonalWorkspaceInTx(db, { userId: user.id, firstName: 'Dana' });
+
+    const [after] = await db.select().from(users).where(eq(users.id, user.id));
+    expect(after?.activeCompanyId).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ const mockFindByContext = vi.fn();
 const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
   clientPartyRecipientsRepository: {
-    resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+    resolveRequestClientRecipient: (...args: unknown[]) => mockResolveClientRecipient(...args),
   },
   projectRequestsRepository: {
     findByIdWithRelations: (...args: unknown[]) => mockFindByIdWithRelations(...args),
@@ -86,7 +86,7 @@ const EXPERT_USER = user({
 describe('resolveConversationAccess', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockResolveClientRecipient.mockResolvedValue(CLIENT_USER_ID);
+    mockResolveClientRecipient.mockResolvedValue({ userId: CLIENT_USER_ID, via: 'creator' });
     mockFindByIdWithRelations.mockResolvedValue(requestGraph());
     mockEnsureForContext.mockResolvedValue({
       conversation: { id: CONVERSATION_ID },
@@ -188,7 +188,7 @@ describe('resolveConversationAccess', () => {
   });
 
   it('expert sender → the resolved client contact, resolved against the request company', async () => {
-    mockResolveClientRecipient.mockResolvedValue('user-claimed-owner');
+    mockResolveClientRecipient.mockResolvedValue({ userId: 'user-claimed-owner', via: 'owner' });
     const result = await resolveConversationAccess(EXPERT_USER, REQUEST_ID, REL_ID);
     expect(result.ok && result.recipient).toEqual({ role: 'client', userId: 'user-claimed-owner' });
     expect(mockResolveClientRecipient).toHaveBeenCalledWith({
@@ -198,7 +198,7 @@ describe('resolveConversationAccess', () => {
   });
 
   it('expert sender with no resolvable client contact falls back to the creator', async () => {
-    mockResolveClientRecipient.mockResolvedValue(undefined);
+    mockResolveClientRecipient.mockResolvedValue(null);
     const result = await resolveConversationAccess(EXPERT_USER, REQUEST_ID, REL_ID);
     expect(result.ok && result.recipient).toEqual({ role: 'client', userId: CLIENT_USER_ID });
   });
@@ -275,7 +275,7 @@ describe('resolveConversationAccess', () => {
 describe('readConversationAccess', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockResolveClientRecipient.mockResolvedValue(CLIENT_USER_ID);
+    mockResolveClientRecipient.mockResolvedValue({ userId: CLIENT_USER_ID, via: 'creator' });
     mockFindByIdWithRelations.mockResolvedValue(requestGraph());
     mockFindByContext.mockResolvedValue({ id: CONVERSATION_ID });
     mockEnsureForContext.mockResolvedValue({

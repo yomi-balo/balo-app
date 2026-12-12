@@ -13,7 +13,7 @@ const mockResolveClientRecipient = vi.fn();
 const mockFindUserById = vi.fn();
 vi.mock('@balo/db', () => ({
   clientPartyRecipientsRepository: {
-    resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+    resolveRequestClientRecipient: (...args: unknown[]) => mockResolveClientRecipient(...args),
   },
   usersRepository: { findById: (...args: unknown[]) => mockFindUserById(...args) },
   conversationsRepository: {
@@ -94,7 +94,7 @@ describe('fetchThreadAction', () => {
     mockResolveAccess.mockResolvedValue(ACCESS_OK);
     mockListMessagesPage.mockResolvedValue({ messages: [messageRow()], hasEarlier: false });
     mockListFiles.mockResolvedValue([]);
-    mockResolveClientRecipient.mockResolvedValue('user-client');
+    mockResolveClientRecipient.mockResolvedValue({ userId: 'user-client', via: 'creator' });
     mockAttachCards.mockImplementation(async (_user: unknown, _requestId: unknown, rows: unknown) =>
       (rows as Array<Record<string, unknown>>).map((row) => ({
         id: row.id,
@@ -259,7 +259,7 @@ describe('fetchThreadAction', () => {
   });
 
   it('attributes a claimed owner’s upload to the owner, not the staff creator', async () => {
-    mockResolveClientRecipient.mockResolvedValue('user-owner');
+    mockResolveClientRecipient.mockResolvedValue({ userId: 'user-owner', via: 'owner' });
     mockFindUserById.mockResolvedValue({ id: 'user-owner', firstName: 'Sam', lastName: 'Okafor' });
     mockListFiles.mockResolvedValue([
       {

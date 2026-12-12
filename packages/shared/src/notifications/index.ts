@@ -2102,6 +2102,26 @@ export interface PartyMemberRoleChangedPayload {
 }
 
 /**
+ * BAL-690 — a company owner/admin removed a member (the membership ended; the account stays).
+ * Recipients: the removed person (`self`, driven by `userId`) and the party's other
+ * owner/admins excluding the actor (`party_admins`).
+ *
+ * `correlationId` is the `party_membership.removed` `audit_events` row id written by the removal
+ * transaction (a uuid, COLON-FREE, unique per removal), so a later re-add and re-removal never
+ * collide. Names are snapshotted so the copy is stable if anyone is renamed.
+ */
+export interface PartyMemberRemovedPayload {
+  correlationId: string;
+  partyType: 'company' | 'agency';
+  partyId: string;
+  partyName: string;
+  userId: string;
+  actorUserId: string;
+  removedName: string;
+  actorName: string;
+}
+
+/**
  * BAL-689 — a party owner/admin invited an address on one of the party's own domains. Fires on
  * every send and every resend. The email goes to `recipientEmail` (an `email_address` recipient —
  * a deliberate PII-in-payload, as `expert.referral_invited`); the in-app copy goes to `userId`

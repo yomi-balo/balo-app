@@ -78,4 +78,10 @@ export interface TeamMembersDto {
    * invite (a personal workspace, directory authority, no live domain), or that read failed.
    */
   invites?: TeamInvitesDto | null;
+  /**
+   * Company managers only (BAL-690): user id → consultations that person booked for the next 15
+   * days, for the removal confirm's caution line. Absent or null (including a failed read) means
+   * no caution line; a person with none is absent from the record.
+   */
+  upcomingConsultations?: Readonly<Record<string, number>> | null;
 }

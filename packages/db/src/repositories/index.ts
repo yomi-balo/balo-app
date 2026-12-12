@@ -560,6 +560,8 @@ export type {
   PartyMemberForSettings,
   ChangeRoleInput,
   ChangeRoleResult,
+  EndCompanyMembershipInput,
+  EndCompanyMembershipResult,
 } from './party-memberships';
 export {
   clientPartyRecipientsRepository,

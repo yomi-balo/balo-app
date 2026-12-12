@@ -371,6 +371,32 @@ describe('checkSessionDrift — BAL-494 workspace drift', () => {
     expect(result).toEqual({ action: 'sync-needed' });
   });
 
+  // BAL-690 — a removed member's `company_members` row is soft-deleted and `active_company_id`
+  //     cleared, so derivation no longer lists the company they were acting as. Their stale
+  //     cookie must fail CLOSED to a re-derive, and the re-derived active workspace must not be
+  //     the removed company.
+  it('returns sync-needed for a user whose active company membership was removed', async () => {
+    const session = createMockSession();
+    mockGetSession.mockResolvedValue(session);
+    mockFindForSessionSync.mockResolvedValue(createDbUser());
+    const PERSONAL_WORKSPACE = {
+      ...COMPANY_WORKSPACE,
+      key: 'company:personal-1',
+      companyId: 'personal-1',
+      name: 'Personal',
+      isPersonal: true,
+    };
+    const derived = derivedWorkspaces({
+      workspaces: [PERSONAL_WORKSPACE],
+      activeWorkspace: PERSONAL_WORKSPACE,
+    });
+    mockDeriveWorkspacesForUser.mockResolvedValue(derived);
+
+    const result = await checkSessionDrift();
+
+    expect(result).toEqual({ action: 'sync-needed' });
+  });
+
   // 3. ⚠ THE DELETED CHECK. An earlier cut compared the session's cached workspace KEY SET
   //    against the freshly derived one. That existed only to keep a COOKIE-CACHED list fresh,
   //    and the list is no longer in the cookie — it overran the browser's 4096-byte limit at

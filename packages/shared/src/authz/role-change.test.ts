@@ -3,6 +3,7 @@ import { CAPABILITIES } from './index';
 import {
   MEMBERSHIP_ROLES,
   assignableRoles,
+  evaluateMemberRemoval,
   evaluateRoleChange,
   memberRoleRank,
   requiredCapabilityForRoleChange,
@@ -91,6 +92,35 @@ describe('evaluateRoleChange — every (party, from, to) pair', () => {
       kind: 'refused',
       reason: 'not_assignable',
     });
+  });
+});
+
+describe('evaluateMemberRemoval', () => {
+  it.each(MEMBERSHIP_ROLES.company)('decides removal of a company %s', (role) => {
+    const verdict = evaluateMemberRemoval(role);
+    if (roleIsOwner(role)) {
+      expect(verdict).toEqual({ kind: 'refused', reason: 'owner_role' });
+      return;
+    }
+    expect(verdict).toEqual({
+      kind: 'requires',
+      capability: requiredCapabilityForRoleChange(role),
+    });
+  });
+
+  it('requires MANAGE_ORG for an admin and MANAGE_MEMBERS for a member', () => {
+    expect(evaluateMemberRemoval('admin')).toEqual({
+      kind: 'requires',
+      capability: CAPABILITIES.MANAGE_ORG,
+    });
+    expect(evaluateMemberRemoval('member')).toEqual({
+      kind: 'requires',
+      capability: CAPABILITIES.MANAGE_MEMBERS,
+    });
+  });
+
+  it('refuses the owner', () => {
+    expect(evaluateMemberRemoval('owner')).toEqual({ kind: 'refused', reason: 'owner_role' });
   });
 });
 

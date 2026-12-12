@@ -12,6 +12,7 @@ import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { log } from '@/lib/logging';
 import { loadTeamInvites } from '@/lib/team-members/load-team-invites';
 import { loadTeamMembers, resolveTeamViewer } from '@/lib/team-members/load-team-members';
+import { loadUpcomingBookingCounts } from '@/lib/team-members/upcoming-bookings';
 import { MembersAccessClient, type MembersAdminDto } from './_components/members-access-client';
 
 /**
@@ -72,13 +73,24 @@ async function loadAdminData(
   };
 }
 
+function onlyLiveMembers(
+  counts: Record<string, number> | null,
+  members: ReadonlyArray<{ userId: string }> | null
+): Record<string, number> | null {
+  if (counts === null) return null;
+  const live = new Set((members ?? []).map((member) => member.userId));
+  return Object.fromEntries(Object.entries(counts).filter(([userId]) => live.has(userId)));
+}
+
 /**
  * Company Team (BAL-347, reshaped by BAL-684). Gating order: sign-in → `PARTICIPATE` on the
  * session company (every live member sees the list) → `notFound()` for a PERSONAL workspace
  * (only a company promoted to a shared organization at the onboarding Intent step reaches this
  * surface). The viewer's `MANAGE_MEMBERS` / `MANAGE_ORG` are read live, in parallel with the
  * member list; only a manager then triggers the domains / join-mode / request-queue / invite
- * reads, and the client DTO carries `admin: null` and `invites: null` for everyone else.
+ * reads, and the client DTO carries `admin: null` and `invites: null` for everyone else. The same
+ * manager-only batch reads each person's upcoming-consultation count for the removal confirm
+ * (BAL-690); a failed count read is `null` and only drops that caution line.
  */
 export default async function MembersAccessPage(): Promise<React.JSX.Element> {
   const user = await getCurrentUser();
@@ -106,12 +118,16 @@ export default async function MembersAccessPage(): Promise<React.JSX.Element> {
       loadTeamMembers('company', companyId),
     ]);
     const manages = viewer.capabilities.includes(CAPABILITIES.MANAGE_MEMBERS);
-    const [admin, invites] = manages
+    const [admin, invites, allUpcomingCounts] = manages
       ? await Promise.all([
           loadAdminData(companyId, company.domainJoinMode),
           loadTeamInvites('company', companyId, true),
+          loadUpcomingBookingCounts(companyId),
         ])
-      : [null, null];
+      : [null, null, null];
+    // The counts carry every meeting booker (staff, former members). The client only needs the
+    // people on the list, so drop every other id before it crosses the serialization boundary.
+    const upcomingConsultations = onlyLiveMembers(allUpcomingCounts, members);
 
     return (
       <MembersAccessClient
@@ -127,6 +143,7 @@ export default async function MembersAccessPage(): Promise<React.JSX.Element> {
             members,
             viewer,
             invites,
+            upcomingConsultations,
           },
           admin,
         }}

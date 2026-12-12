@@ -16,20 +16,23 @@ const MEMBER: TeamMemberView = {
 
 function setup(over: Partial<React.ComponentProps<typeof MemberRow>> = {}) {
   const onRoleChange = vi.fn();
+  const onAskRemove = vi.fn();
   render(
     <MemberRow
       party="agency"
+      partyName="Lattice"
       member={MEMBER}
       role="expert"
       isViewer={false}
       joined={{ lead: 'Joined', iso: '2026-07-03T00:00:00Z' }}
-      policy={{ mode: 'edit', choices: ['admin', 'expert'] }}
+      policy={{ mode: 'edit', choices: ['admin', 'expert'], removable: false }}
       busy={false}
       onRoleChange={onRoleChange}
+      onAskRemove={onAskRemove}
       {...over}
     />
   );
-  return { onRoleChange };
+  return { onRoleChange, onAskRemove };
 }
 
 describe('MemberRow', () => {
@@ -54,6 +57,25 @@ describe('MemberRow', () => {
     await user.click(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' }));
     await user.click(screen.getByRole('menuitemradio', { name: /Admin/ }));
     expect(onRoleChange).toHaveBeenCalledWith(MEMBER, 'admin');
+  });
+
+  it('asks to remove this member from the role menu of a removable company row', async () => {
+    const user = userEvent.setup();
+    const { onAskRemove } = setup({
+      party: 'company',
+      partyName: 'Northwind',
+      role: 'member',
+      member: { ...MEMBER, role: 'member' },
+      policy: { mode: 'edit', choices: ['admin', 'member'], removable: true },
+    });
+    await user.click(screen.getByRole('button', { name: 'Member. Access for Sam Okafor' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove from Northwind' }));
+    expect(onAskRemove).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-1' }));
+  });
+
+  it('focuses the role control when it returns after "Keep"', () => {
+    setup({ focusRoleOnMount: true });
+    expect(screen.getByRole('button', { name: 'Expert. Access for Sam Okafor' })).toHaveFocus();
   });
 
   it.each([

@@ -24,3 +24,26 @@ export function emitMemberRoleChanged(input: {
     distinct_id: input.actorUserId,
   });
 }
+
+/**
+ * BAL-690 — a company owner/admin removed a member. A SERVER event, fired from the
+ * `removeCompanyMember` Server Action AFTER the removal transaction commits and only for a
+ * `removed` outcome (a repeat is a no-op and emits nothing). `distinct_id` is the ACTOR.
+ */
+export function emitMemberRemoved(input: {
+  partyType: PartyType;
+  role: string;
+  joinMethod: string;
+  openRequestCount: number;
+  upcomingConsultationCount: number;
+  actorUserId: string;
+}): void {
+  trackServerAndFlush(PARTY_MEMBERS_SERVER_EVENTS.MEMBER_REMOVED, {
+    party_type: input.partyType,
+    role: input.role,
+    join_method: input.joinMethod,
+    open_request_count: input.openRequestCount,
+    upcoming_consultation_count: input.upcomingConsultationCount,
+    distinct_id: input.actorUserId,
+  });
+}

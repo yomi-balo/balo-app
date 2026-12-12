@@ -194,6 +194,7 @@ describe('closeRequestAction', () => {
     expect(mockRunCloseRequestFanout).toHaveBeenCalledWith(result, {
       title: 'CPQ implementation',
       clientCompanyName: 'Acme Corp',
+      createdByUserId: 'owner-1',
       closedBy: 'client',
       reason: 'withdrawn',
     });

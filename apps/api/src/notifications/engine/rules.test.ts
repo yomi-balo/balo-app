@@ -12,11 +12,7 @@ import { getEmailTemplate } from '../channels/templates/index.js';
  * event.
  */
 function expectEmailAndInAppPair(
-  event:
-    | 'booking.confirmed'
-    | 'booking.rescheduled'
-    | 'booking.cancelled'
-    | 'project.kickoff_approved',
+  event: 'booking.confirmed' | 'booking.rescheduled' | 'booking.cancelled',
   clientTemplate: string,
   expertTemplate: string,
   // BAL-410 — `booking.cancelled` adds a THIRD recipient arm (the client-side party fan-out),
@@ -50,11 +46,7 @@ function expectEmailAndInAppPair(
 
 /** N13 — the gating half: client rules require `recipientId`, expert rules are unconditioned. */
 function expectClientRulesGatedOnRecipientId(
-  event:
-    | 'booking.confirmed'
-    | 'booking.rescheduled'
-    | 'booking.cancelled'
-    | 'project.kickoff_approved'
+  event: 'booking.confirmed' | 'booking.rescheduled' | 'booking.cancelled'
 ): void {
   const rules = notificationRules[event]!;
   const clientRules = rules.filter((r) => r.recipient === 'client');
@@ -153,18 +145,6 @@ describe('notificationRules', () => {
 
   it('booking.confirmed: the client rules are gated on recipientId; the expert rules are unconditioned', () => {
     expectClientRulesGatedOnRecipientId('booking.confirmed');
-  });
-
-  it('project.kickoff_approved: client + expert each get email + in-app — 4 rules, no SMS, no admin fan-out', () => {
-    expectEmailAndInAppPair(
-      'project.kickoff_approved',
-      'project-kickoff-approved-client',
-      'project-kickoff-approved-expert'
-    );
-  });
-
-  it('project.kickoff_approved: the client rules are gated on recipientId; the expert rules always fire', () => {
-    expectClientRulesGatedOnRecipientId('project.kickoff_approved');
   });
 
   it('booking.rescheduled: client + expert each get email + in-app — 4 rules, no SMS, no admin fan-out', () => {
@@ -880,6 +860,36 @@ describe('notificationRules', () => {
         'party-member-made-base': 'self',
         'party-member-made-admin-owner': 'owner',
       });
+    });
+  });
+
+  describe('BAL-690 member removal', () => {
+    const rules = notificationRules['party.member_removed'] ?? [];
+    const ctx = (partyType: string): RuleContext => ({
+      event: 'party.member_removed',
+      payload: { partyType },
+      data: {},
+    });
+    const firing = (partyType: string): string[] =>
+      rules
+        .filter((r) => r.condition?.(ctx(partyType)) ?? true)
+        .map((r) => `${r.recipient}:${r.channel}:${r.template}`)
+        .sort((a, b) => a.localeCompare(b));
+
+    it('a company removal tells the member by email + in-app and the admins in-app', () => {
+      expect(firing('company')).toEqual([
+        'party_admins:in-app:party-member-removed-admins',
+        'self:email:party-member-removed',
+        'self:in-app:party-member-removed',
+      ]);
+    });
+
+    it('an agency removal fires nothing until BAL-685', () => {
+      expect(firing('agency')).toEqual([]);
+    });
+
+    it('has no SMS rule', () => {
+      expect(rules.some((r) => r.channel === 'sms')).toBe(false);
     });
   });
 

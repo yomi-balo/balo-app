@@ -1,7 +1,6 @@
 import 'server-only';
 
 import {
-  clientPartyRecipientsRepository,
   conversationContextKey,
   conversationsRepository,
   expertsRepository,
@@ -13,6 +12,7 @@ import {
   type ProjectRequestWithRelations,
   type Proposal,
 } from '@balo/db';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import type { SessionUser } from '@/lib/auth/session';
 import { mapMessageRowToView } from '@/lib/conversations/conversation-view';
 import { attachRequestFileCards } from '@/lib/request-files/thread-file-cards';
@@ -129,10 +129,7 @@ export async function resolveConversationClient(
     firstName: createdByUser.firstName,
     lastName: createdByUser.lastName,
   };
-  const recipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
-    companyId: request.companyId,
-    createdByUserId: request.createdByUserId,
-  });
+  const recipientId = await resolveRequestClientRecipientId(request);
   if (recipientId === undefined || recipientId === request.createdByUserId) return creator;
   const recipient = await usersRepository.findById(recipientId);
   if (recipient === undefined) return creator;

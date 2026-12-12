@@ -3,7 +3,6 @@ import 'server-only';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import {
-  clientPartyRecipientsRepository,
   projectRequestsRepository,
   expressionsOfInterestRepository,
   type ProjectRequestWithRelations,
@@ -14,6 +13,7 @@ import { sanitizeProjectHtml } from '@/lib/sanitize/project-html';
 import { isDescriptionEmpty } from '@/components/balo/rich-text/plain-text';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { lockContentionFailure } from './deadlock';
 import { expertDisplayName } from './expert-display-name';
 
@@ -110,28 +110,23 @@ async function findViewerRelationship(
 }
 
 /**
- * Fire-and-forget — notification failure must not block the expert's submit. The notice is the
- * client's to read, so it is skipped while the request has no client contact to address.
+ * Tells the client (the request client recipient, BAL-690) that an expert expressed interest.
+ * Fire-and-forget — a notification failure must not block the expert's submit — and skipped when
+ * the company has no recipient.
  */
-async function publishEoiSubmitted(
+async function notifyClientOfEoi(
   request: ProjectRequestWithRelations,
-  rel: Relationship,
-  eoiId: string
+  eoiId: string,
+  expertName: string
 ): Promise<void> {
-  const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
-    companyId: request.companyId,
-    createdByUserId: request.createdByUserId,
-  });
-  if (clientRecipientId === undefined) {
-    log.info('EOI notice skipped — request has no client contact', { requestId: request.id });
-    return;
-  }
+  const clientRecipientId = await resolveRequestClientRecipientId(request);
+  if (clientRecipientId === undefined) return;
   publishNotificationEvent('project.eoi_submitted', {
     correlationId: eoiId,
     recipientId: clientRecipientId,
     projectRequestId: request.id,
     title: request.title,
-    expertName: expertDisplayName(rel),
+    expertName,
   }).catch(() => {
     // publishNotificationEvent logs internally.
   });
@@ -192,7 +187,7 @@ export async function runSubmitEoi(
       transitioned,
     });
 
-    await publishEoiSubmitted(request, rel, eoiId);
+    await notifyClientOfEoi(request, eoiId, expertDisplayName(rel));
 
     revalidatePath(`/projects/${requestId}`);
 

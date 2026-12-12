@@ -11,6 +11,7 @@ import type { RowPolicy } from './row-policy';
 
 interface MemberRowProps {
   party: TeamMembersDto['party'];
+  partyName: string;
   member: TeamMemberView;
   /** The role to show — the optimistic one while a change is in flight. */
   role: string;
@@ -19,6 +20,10 @@ interface MemberRowProps {
   policy: RowPolicy;
   busy: boolean;
   onRoleChange: (member: TeamMemberView, role: string) => void;
+  /** Opens the removal confirm for this member (company rows only). */
+  onAskRemove: (member: TeamMemberView) => void;
+  /** Focus the role control on mount — this row returning after "Keep". */
+  focusRoleOnMount?: boolean;
 }
 
 function initialsOf(name: string): string {
@@ -61,6 +66,7 @@ function ExpertStat({ standing }: Readonly<{ standing: ExpertStanding }>): React
 /** One member: avatar, name, email · joined line, an agency expert stat, and the role control. */
 export function MemberRow({
   party,
+  partyName,
   member,
   role,
   isViewer,
@@ -68,12 +74,15 @@ export function MemberRow({
   policy,
   busy,
   onRoleChange,
+  onAskRemove,
+  focusRoleOnMount,
 }: Readonly<MemberRowProps>): React.JSX.Element {
   const consults = member.expert?.kind !== 'not_consulting';
   const handleSelect = useCallback(
     (next: string) => onRoleChange(member, next),
     [onRoleChange, member]
   );
+  const handleRemove = useCallback(() => onAskRemove(member), [onAskRemove, member]);
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
@@ -108,11 +117,14 @@ export function MemberRow({
       <RoleMenu
         party={party}
         name={member.name}
+        partyName={partyName}
         role={role}
         consults={consults}
         policy={policy}
         busy={busy}
         onSelect={handleSelect}
+        onRemove={handleRemove}
+        focusOnMount={focusRoleOnMount}
       />
     </div>
   );

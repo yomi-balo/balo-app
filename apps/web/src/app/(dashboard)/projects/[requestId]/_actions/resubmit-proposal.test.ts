@@ -26,6 +26,11 @@ vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...args: unknown[]) => mockPublish(...args),
 }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
+
 const mockSanitizeOverview = vi.fn();
 const mockSanitizeProject = vi.fn();
 vi.mock('@/lib/sanitize/project-html', () => ({
@@ -153,7 +158,7 @@ function accessOk(overrides: Record<string, unknown> = {}) {
     ok: true,
     ctx: { lens: 'expert' },
     relationship: { expertProfileId: EXPERT_PROFILE_ID, status: 'proposal_submitted' },
-    request: { status: 'proposal_submitted', title: 'CPQ implementation' },
+    request: { status: 'proposal_submitted', title: 'CPQ implementation', companyId: 'company-1' },
     recipient: { role: 'client', userId: CLIENT_USER_ID },
     ...overrides,
   };
@@ -178,6 +183,7 @@ describe('resubmitProposalAction', () => {
     mockAddDocument.mockResolvedValue({ id: 'doc-2' });
     mockTransitionRequest.mockResolvedValue({ id: REQUEST_ID });
     mockPublish.mockResolvedValue(undefined);
+    mockResolveClientRecipient.mockResolvedValue(CLIENT_USER_ID);
   });
 
   it('rejects when not signed in', async () => {
@@ -561,6 +567,31 @@ describe('resubmitProposalAction', () => {
       priceCents: 500000,
       currency: 'aud',
     });
+  });
+
+  it('passes the request and the creator candidate to the client recipient rule', async () => {
+    await resubmitProposalAction(VALID_INPUT);
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      id: REQUEST_ID,
+      companyId: 'company-1',
+      createdByUserId: CLIENT_USER_ID,
+    });
+  });
+
+  it('addresses the notice to the company owner when the creator left (BAL-690)', async () => {
+    mockResolveClientRecipient.mockResolvedValue('owner-user');
+    await resubmitProposalAction(VALID_INPUT);
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.proposal_resubmitted',
+      expect.objectContaining({ recipientId: 'owner-user' })
+    );
+  });
+
+  it('commits the resubmit but publishes nothing when no client recipient resolves', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await resubmitProposalAction(VALID_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('does NOT advance the relationship or the request aggregate', async () => {

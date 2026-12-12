@@ -278,7 +278,7 @@ const projectKickoffApprovedPayload = z.object({
   projectRequestId: z.uuid(),
   relationshipId: z.uuid(),
   expertProfileId: z.uuid(),
-  recipientId: z.uuid().optional(),
+  recipientId: z.uuid(),
   title: z.string().min(1).max(200),
   expertName: z.string().min(1).max(120),
   clientName: z.string().min(1).max(120),
@@ -728,6 +728,19 @@ const partyMemberRoleChangedPayload = z.strictObject({
   actorUserId: z.uuid(),
   change: z.enum(['made_admin', 'made_base']),
   ownerUserId: z.uuid().optional(),
+});
+
+// BAL-690 member removed. `correlationId` = the `party_membership.removed` audit_events row id.
+// `userId` is the removed person (`self` + data.user hydration); names are publisher snapshots.
+const partyMemberRemovedPayload = z.strictObject({
+  correlationId: z.uuid(),
+  partyType: z.enum(['company', 'agency']),
+  partyId: z.uuid(),
+  partyName: z.string().min(1).max(200),
+  userId: z.uuid(),
+  actorUserId: z.uuid(),
+  removedName: z.string().min(1).max(200),
+  actorName: z.string().min(1).max(200),
 });
 
 // BAL-689 own-domain invite sent or resent. `correlationId` = the audit_events row id of that
@@ -1323,6 +1336,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('party.member_role_changed'),
     payload: partyMemberRoleChangedPayload,
+  }),
+  z.object({
+    event: z.literal('party.member_removed'),
+    payload: partyMemberRemovedPayload,
   }),
   z.object({
     event: z.literal('party.member_invited'),

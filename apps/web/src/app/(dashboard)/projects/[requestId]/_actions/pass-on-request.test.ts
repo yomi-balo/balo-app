@@ -25,11 +25,7 @@ const { InvalidRelationshipTransitionError } = vi.hoisted(() => {
 
 const mockFindByIdWithRelations = vi.fn();
 const mockPassTrack = vi.fn();
-const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
-  clientPartyRecipientsRepository: {
-    resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
-  },
   projectRequestsRepository: {
     findByIdWithRelations: (...a: unknown[]) => mockFindByIdWithRelations(...a),
   },
@@ -74,6 +70,11 @@ const { runAfterResponseMock, getScheduled, resetScheduled } = vi.hoisted(() => 
 });
 vi.mock('@/lib/after-response', () => ({ runAfterResponse: runAfterResponseMock }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
+
 import { passOnRequestAction } from './pass-on-request';
 import { revalidatePath } from 'next/cache';
 import { log } from '@/lib/logging';
@@ -100,8 +101,8 @@ function requestRow(overrides: Record<string, unknown> = {}): Record<string, unk
   return {
     id: REQUEST_ID,
     title: 'CPQ implementation',
-    companyId: 'company-1',
     createdByUserId: 'creator-1',
+    companyId: 'company-1',
     baloOwnerUserId: OWNER_ID,
     sendTo: 'match',
     expertProfileId: null,
@@ -128,13 +129,13 @@ function passResult(overrides: Record<string, unknown> = {}): Record<string, unk
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockResolveClientRecipient.mockResolvedValue('claimed-owner');
   resetScheduled();
   mockPublishNow.mockResolvedValue(undefined);
   mockRequireOnboardedUser.mockResolvedValue(EXPERT_USER);
   mockResolveApprovedExpert.mockResolvedValue({ ok: true, expertProfileId: EXPERT_PROFILE_ID });
   mockFindByIdWithRelations.mockResolvedValue(requestRow());
   mockPassTrack.mockResolvedValue(passResult());
+  mockResolveClientRecipient.mockResolvedValue('creator-1');
 });
 
 describe('passOnRequestAction', () => {
@@ -287,16 +288,29 @@ describe('passOnRequestAction', () => {
       fromStatus: 'eoi_submitted',
       onDirectLeg: false,
       clientSawTrack: true,
-      recipientId: 'claimed-owner',
+      recipientId: 'creator-1',
       baloOwnerUserId: OWNER_ID,
-    });
-    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
-      companyId: expect.any(String),
-      createdByUserId: 'creator-1',
     });
   });
 
-  it('keeps the admin arm and closes the client arm while the request has no client contact', async () => {
+  it('addresses the client arm to the resolved recipient (the owner when the creator left)', async () => {
+    mockResolveClientRecipient.mockResolvedValue('client-owner');
+    await passOnRequestAction(VALID_INPUT);
+    await getScheduled()?.();
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: REQUEST_ID,
+        companyId: 'company-1',
+        createdByUserId: 'creator-1',
+      })
+    );
+    expect(mockPublishNow).toHaveBeenCalledWith(
+      'project.track_passed',
+      expect.objectContaining({ recipientId: 'client-owner', clientSawTrack: true })
+    );
+  });
+
+  it('still tells the Balo admins, with the client arm off, when no client recipient resolves', async () => {
     mockResolveClientRecipient.mockResolvedValue(undefined);
     await passOnRequestAction(VALID_INPUT);
     await getScheduled()?.();

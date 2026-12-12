@@ -30,7 +30,7 @@ const {
 
 vi.mock('@balo/db', () => ({
   clientPartyRecipientsRepository: {
-    resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+    resolveRequestClientRecipient: (...args: unknown[]) => mockResolveClientRecipient(...args),
   },
   conversationContextKey: (ref: { contextType: string; contextId: string }) =>
     `${ref.contextType}:${ref.contextId}`,
@@ -189,7 +189,7 @@ describe('loadConversationView', () => {
     mockFindPublicUsernamesByProfileIds.mockResolvedValue(new Map([['exp-1', 'priya-nair']]));
     mockListActiveMeetingsForContexts.mockResolvedValue(new Map());
     mockListProposalsByRequest.mockResolvedValue([]);
-    mockResolveClientRecipient.mockResolvedValue(VIEWER_ID);
+    mockResolveClientRecipient.mockResolvedValue({ userId: VIEWER_ID, via: 'creator' });
   });
 
   it('builds one thread per OPEN relationship and skips invited/declined ones', async () => {
@@ -1021,20 +1021,20 @@ describe('resolveConversationClient', () => {
   });
 
   it('returns the creator while they remain the recipient', async () => {
-    mockResolveClientRecipient.mockResolvedValue(VIEWER_ID);
+    mockResolveClientRecipient.mockResolvedValue({ userId: VIEWER_ID, via: 'creator' });
     const client = await resolveConversationClient(request([relationship()]) as never);
     expect(client).toEqual({ userId: VIEWER_ID, firstName: 'Dana', lastName: 'Whitfield' });
     expect(mockFindUserById).not.toHaveBeenCalled();
   });
 
   it('returns the creator when nobody resolves', async () => {
-    mockResolveClientRecipient.mockResolvedValue(undefined);
+    mockResolveClientRecipient.mockResolvedValue(null);
     const client = await resolveConversationClient(request([relationship()]) as never);
     expect(client.userId).toBe(VIEWER_ID);
   });
 
   it('returns the claimed owner when the creator no longer participates', async () => {
-    mockResolveClientRecipient.mockResolvedValue('user-owner');
+    mockResolveClientRecipient.mockResolvedValue({ userId: 'user-owner', via: 'owner' });
     mockFindUserById.mockResolvedValue({ id: 'user-owner', firstName: 'Sam', lastName: 'Okafor' });
     const client = await resolveConversationClient(request([relationship()]) as never);
     expect(client).toEqual({ userId: 'user-owner', firstName: 'Sam', lastName: 'Okafor' });
@@ -1045,7 +1045,7 @@ describe('resolveConversationClient', () => {
   });
 
   it('falls back to the creator when the owner row cannot be read', async () => {
-    mockResolveClientRecipient.mockResolvedValue('user-owner');
+    mockResolveClientRecipient.mockResolvedValue({ userId: 'user-owner', via: 'owner' });
     mockFindUserById.mockResolvedValue(undefined);
     const client = await resolveConversationClient(request([relationship()]) as never);
     expect(client.userId).toBe(VIEWER_ID);

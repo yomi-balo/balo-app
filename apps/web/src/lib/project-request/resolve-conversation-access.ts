@@ -1,11 +1,11 @@
 import 'server-only';
 
 import {
-  clientPartyRecipientsRepository,
   conversationsRepository,
   projectRequestsRepository,
   type ProjectRequestWithRelations,
 } from '@balo/db';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import type { SessionUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import type { RequestViewerContext } from './resolve-request-lens';
@@ -124,11 +124,8 @@ async function resolveRecipient(
   if (ctx.lens === 'client') {
     return { role: 'expert', expertProfileId: relationship.expertProfileId };
   }
-  const clientUserId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
-    companyId: request.companyId,
-    createdByUserId: request.createdByUserId,
-  });
-  return { role: 'client', userId: clientUserId ?? request.createdByUserId };
+  const clientRecipientId = await resolveRequestClientRecipientId(request);
+  return { role: 'client', userId: clientRecipientId ?? request.createdByUserId };
 }
 
 /**

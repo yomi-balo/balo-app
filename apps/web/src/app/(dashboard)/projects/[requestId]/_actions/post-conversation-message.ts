@@ -14,6 +14,7 @@ import { plainMessageToHtml } from '@/lib/sanitize/plain-message-html';
 import { htmlToPlainText } from '@/components/balo/rich-text/plain-text';
 import { findKickoffEngagementId } from '@/lib/project-request/request-delivery';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import {
   MESSAGE_MAX_TEXT,
   previewOfPlainText,
@@ -52,6 +53,66 @@ async function kickoffEngagementField(
     });
     return {};
   }
+}
+
+type GrantedAccess = Extract<Awaited<ReturnType<typeof resolveConversationAccess>>, { ok: true }>;
+
+interface MessageNoticeInput {
+  access: GrantedAccess;
+  messageId: string;
+  conversationId: string;
+  requestId: string;
+  relationshipId: string;
+  senderUserId: string;
+  senderName: string;
+  plainText: string;
+}
+
+/**
+ * Publishes `conversation.message_posted` for a message that is already persisted.
+ *
+ * BAL-424: the anchor is the seam, so this same event serves a Case with no request. This is the
+ * RELATIONSHIP arm, hence `projectRequestId` is set. `engagementId` is set only once the request
+ * has been kicked off and a delivery engagement exists (BAL-687), so the engine can drop a
+ * delivering expert whose membership ended; it never changes the link, which follows
+ * `contextType`.
+ *
+ * BAL-690: a client-bound notice goes to the request client recipient (the creator while they hold
+ * `participate`, else the company owner), not the raw creator. With no such recipient the notice
+ * is skipped. An expert-bound notice needs none.
+ */
+async function publishMessageNotice(input: MessageNoticeInput): Promise<void> {
+  const { access, requestId } = input;
+  const engagementField = await kickoffEngagementField(access.request, input.senderUserId);
+  const clientRecipient = access.recipient.role === 'client' ? access.recipient : undefined;
+  const clientRecipientId = clientRecipient
+    ? await resolveRequestClientRecipientId({
+        id: requestId,
+        companyId: access.request.companyId,
+        createdByUserId: clientRecipient.userId,
+      })
+    : undefined;
+  if (clientRecipient && clientRecipientId === undefined) return;
+
+  publishNotificationEvent('conversation.message_posted', {
+    correlationId: input.messageId,
+    conversationId: input.conversationId,
+    contextType: 'relationship',
+    contextId: input.relationshipId,
+    projectRequestId: requestId,
+    ...engagementField,
+    title: access.request.title,
+    senderName: input.senderName,
+    recipientRole: access.recipient.role,
+    recipientId: clientRecipientId,
+    expertProfileId:
+      access.recipient.role === 'expert' ? access.recipient.expertProfileId : undefined,
+    preview: previewOfPlainText(input.plainText),
+    // This composer is the project-request stage, never the in-call panel (BAL-132).
+    sentDuringMeeting: false,
+  }).catch(() => {
+    // publishNotificationEvent logs internally.
+  });
 }
 
 /**
@@ -149,31 +210,15 @@ export async function postConversationMessageAction(
     // is cut short, and neither adds latency to this action. Both never throw.
     void publishConversationEvent(conversationId, CONVERSATION_EVENT_MESSAGE, messageView);
 
-    // BAL-424: `conversation.message_posted` (was `project.message_posted`) — the anchor is
-    // the seam, so this same event serves a Case with no request. This is the RELATIONSHIP
-    // arm, hence `projectRequestId` is set. `engagementId` is set only once the request has
-    // been kicked off and a delivery engagement exists (BAL-687), so the engine can drop a
-    // delivering expert whose membership ended; it never changes the link, which follows
-    // `contextType`.
-    const engagementField = await kickoffEngagementField(access.request, user.id);
-    publishNotificationEvent('conversation.message_posted', {
-      correlationId: row.id,
+    await publishMessageNotice({
+      access,
+      messageId: row.id,
       conversationId,
-      contextType: 'relationship',
-      contextId: relationshipId,
-      projectRequestId: requestId,
-      ...engagementField,
-      title: access.request.title,
+      requestId,
+      relationshipId,
+      senderUserId: user.id,
       senderName,
-      recipientRole: access.recipient.role,
-      recipientId: access.recipient.role === 'client' ? access.recipient.userId : undefined,
-      expertProfileId:
-        access.recipient.role === 'expert' ? access.recipient.expertProfileId : undefined,
-      preview: previewOfPlainText(plainText),
-      // This composer is the project-request stage, never the in-call panel (BAL-132).
-      sentDuringMeeting: false,
-    }).catch(() => {
-      // publishNotificationEvent logs internally.
+      plainText,
     });
 
     log.info('Conversation message posted', {

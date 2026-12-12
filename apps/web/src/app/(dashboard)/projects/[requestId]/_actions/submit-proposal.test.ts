@@ -54,7 +54,7 @@ const {
   mockFindRequestById,
   mockHasSucceededDraft,
   mockInstallmentsSumTo100,
-  mockBookerParticipates,
+  mockResolveClientRecipient,
   InvalidProposalTransitionError,
   InvalidRelationshipTransitionError,
   ProposalNotDraftError,
@@ -88,7 +88,7 @@ const {
     mockFindRequestById: vi.fn(),
     mockHasSucceededDraft: vi.fn(),
     mockInstallmentsSumTo100: vi.fn(),
-    mockBookerParticipates: vi.fn(),
+    mockResolveClientRecipient: vi.fn(),
     InvalidProposalTransitionError,
     InvalidRelationshipTransitionError,
     ProposalNotDraftError,
@@ -121,14 +121,15 @@ vi.mock('@balo/db', () => ({
   proposalDraftGenerationsRepository: {
     hasSucceededForRelationship: (...a: unknown[]) => mockHasSucceededDraft(...a),
   },
-  clientPartyRecipientsRepository: {
-    bookerStillParticipatesInCompany: (...a: unknown[]) => mockBookerParticipates(...a),
-  },
   installmentsSumTo100: (...a: unknown[]) => mockInstallmentsSumTo100(...a),
   InvalidProposalTransitionError,
   InvalidRelationshipTransitionError,
   ProposalNotDraftError,
   ProposalCoherenceError,
+}));
+
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
 }));
 
 import { submitProposalAction } from './submit-proposal';
@@ -196,7 +197,7 @@ describe('submitProposalAction', () => {
     // (the access pre-op floor is `proposal_requested`), so `transitioned` is true.
     mockFindRequestById.mockResolvedValue({ id: REQUEST_ID, status: 'proposal_submitted' });
     mockPublish.mockResolvedValue(undefined);
-    mockBookerParticipates.mockResolvedValue(true);
+    mockResolveClientRecipient.mockResolvedValue(CLIENT_USER_ID);
     mockHasSucceededDraft.mockResolvedValue(false);
   });
 
@@ -582,34 +583,30 @@ describe('submitProposalAction', () => {
     });
   });
 
-  it('skips the client notification when the request creator is not a company member (BAL-693)', async () => {
-    mockBookerParticipates.mockResolvedValue(false);
-    const result = await submitProposalAction(VALID_INPUT);
-    expect(result.success).toBe(true);
-    expect(mockBookerParticipates).toHaveBeenCalledWith(COMPANY_ID, CLIENT_USER_ID);
-    expect(mockPublish).not.toHaveBeenCalled();
-    expect(log.info).toHaveBeenCalledWith(
-      'Proposal notice skipped — request creator is not a company member',
-      { requestId: REQUEST_ID, recipientUserId: CLIENT_USER_ID }
-    );
+  it('passes the request and the creator to the client recipient rule', async () => {
+    await submitProposalAction(VALID_INPUT);
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith({
+      id: REQUEST_ID,
+      companyId: COMPANY_ID,
+      createdByUserId: CLIENT_USER_ID,
+    });
   });
 
-  it('fails open and still publishes when the membership read fails', async () => {
-    mockBookerParticipates.mockRejectedValue(new Error('db down'));
+  it('notifies the resolved recipient (the company owner) when the creator was removed (BAL-690)', async () => {
+    mockResolveClientRecipient.mockResolvedValue('owner-user');
     const result = await submitProposalAction(VALID_INPUT);
     expect(result.success).toBe(true);
     expect(mockPublish).toHaveBeenCalledWith(
       'project.proposal_submitted',
-      expect.objectContaining({ recipientId: CLIENT_USER_ID })
+      expect.objectContaining({ recipientId: 'owner-user' })
     );
-    expect(log.warn).toHaveBeenCalledWith(
-      'Proposal notice recipient check failed — publishing the notice',
-      expect.objectContaining({ companyId: COMPANY_ID, userId: CLIENT_USER_ID })
-    );
-    expect(log.error).not.toHaveBeenCalledWith(
-      expect.stringContaining('recipient check failed'),
-      expect.anything()
-    );
+  });
+
+  it('skips the client notification when no client recipient resolves', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await submitProposalAction(VALID_INPUT);
+    expect(result.success).toBe(true);
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('rejects when the overview is emptied by the sanitiser', async () => {

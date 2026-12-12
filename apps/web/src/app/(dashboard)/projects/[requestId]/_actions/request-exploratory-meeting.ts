@@ -4,14 +4,11 @@ import 'server-only';
 
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
-import {
-  clientPartyRecipientsRepository,
-  projectRequestsRepository,
-  InvalidStatusTransitionError,
-} from '@balo/db';
+import { projectRequestsRepository, InvalidStatusTransitionError } from '@balo/db';
 import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { requireRequestStaffCapability } from './_shared/require-request-staff-capability';
 
 const inputSchema = z.object({ requestId: z.uuid() });
@@ -60,14 +57,9 @@ export async function requestExploratoryMeetingAction(
 
     log.info('Exploratory meeting requested', { requestId, adminUserId: admin.id });
 
-    // Fire-and-forget — notification failure must not block the admin action. The notice is the
-    // client's to read, so it is skipped while the request has no client contact to address.
-    const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId(
-      { companyId: updated.companyId, createdByUserId: updated.createdByUserId }
-    );
-    if (clientRecipientId === undefined) {
-      log.info('Exploratory notice skipped — request has no client contact', { requestId });
-    } else {
+    // Fire-and-forget — notification failure must not block the admin action.
+    const clientRecipientId = await resolveRequestClientRecipientId(updated);
+    if (clientRecipientId !== undefined) {
       publishNotificationEvent('project.exploratory_requested', {
         correlationId: requestId,
         recipientId: clientRecipientId,

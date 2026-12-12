@@ -5,7 +5,6 @@ import 'server-only';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import {
-  clientPartyRecipientsRepository,
   projectRequestsRepository,
   requestExpertRelationshipsRepository,
   InvalidRelationshipTransitionError,
@@ -19,6 +18,7 @@ import { resolveApprovedExpert } from '@/lib/auth/approved-expert';
 import { log } from '@/lib/logging';
 import { publishNotificationEventNow } from '@/lib/notifications/publish';
 import { runAfterResponse } from '@/lib/after-response';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { PROJECT_TRACK_PASS_SURFACES } from '@balo/analytics/events';
 import { trackServerAndFlush, PROJECT_SERVER_EVENTS } from '@/lib/analytics/server';
 import { lockContentionFailure } from './_shared/deadlock';
@@ -39,6 +39,81 @@ export type PassOnRequestActionResult =
   | { success: true }
   | { success: false; error: string; code?: 'denied' | 'not_passable' };
 
+type PassRequest = NonNullable<
+  Awaited<ReturnType<typeof projectRequestsRepository.findByIdWithRelations>>
+>;
+
+interface TrackPassedFanoutInput {
+  request: PassRequest;
+  relationship: PassRequest['relationships'][number];
+  result: Awaited<ReturnType<typeof requestExpertRelationshipsRepository.passTrack>>;
+  onDirectLeg: boolean;
+}
+
+/**
+ * The post-commit `project.track_passed` publish. It also tells the Balo admins, so an ownerless
+ * company (BAL-690) switches the CLIENT arm off (`clientSawTrack: false`) instead of dropping the
+ * publish.
+ */
+async function publishTrackPassed(input: TrackPassedFanoutInput): Promise<void> {
+  const { request, relationship, result, onDirectLeg } = input;
+  const clientRecipientId = await resolveRequestClientRecipientId(request);
+  await publishNotificationEventNow('project.track_passed', {
+    correlationId: result.auditId,
+    projectRequestId: request.id,
+    relationshipId: relationship.id,
+    title: request.title,
+    clientCompanyName: request.company.name,
+    expertName: expertDisplayName(relationship),
+    fromStatus: result.previousStatus,
+    onDirectLeg,
+    // `openedAt` survives the decline, so the post-pass row still answers whether the client
+    // could see this track.
+    clientSawTrack: clientRecipientId !== undefined && relationshipIsOpened(result.relationship),
+    recipientId: clientRecipientId ?? request.createdByUserId,
+    baloOwnerUserId: request.baloOwnerUserId,
+  });
+}
+
+type PassGate =
+  | { ok: true; request: PassRequest; relationship: PassRequest['relationships'][number] }
+  | { ok: false; failure: { success: false; error: string; code: 'denied' | 'not_passable' } };
+
+const DENIED_GATE: PassGate = {
+  ok: false,
+  failure: { success: false, error: PERMISSION_DENIED, code: 'denied' },
+};
+
+/**
+ * The caller's own passable track on the request. "Missing request", "not an expert" and "not your
+ * track" all leave as one opaque denial so the wire cannot be used as an existence oracle. One live
+ * row per expert per request, so `expertProfileId` alone finds the track; a row that is no longer
+ * passable (including `declined`) is a stale page, not a denial.
+ */
+async function resolvePassableTrack(
+  user: Parameters<typeof resolveApprovedExpert>[0],
+  requestId: string
+): Promise<PassGate> {
+  const request = await projectRequestsRepository.findByIdWithRelations(requestId);
+  if (request === undefined) return DENIED_GATE;
+
+  const resolved = await resolveApprovedExpert(user);
+  if (!resolved.ok) return DENIED_GATE;
+
+  const relationship = request.relationships.find(
+    (r) => r.expertProfileId === resolved.expertProfileId
+  );
+  if (relationship === undefined) return DENIED_GATE;
+
+  if (narrowToPassableRelationshipStatus(relationship.status) === null) {
+    return {
+      ok: false,
+      failure: { success: false, error: NOT_PASSABLE, code: 'not_passable' },
+    };
+  }
+  return { ok: true, request, relationship };
+}
+
 /**
  * An expert passes on a project request (BAL-604): their own live track ends as
  * `declined` / `expert_declined`, an open draft proposal is withdrawn, and the request status is
@@ -51,35 +126,6 @@ export type PassOnRequestActionResult =
  * Deliberately does NOT cancel the track's meetings or revoke file grants (decline precedent:
  * the file audience flips to historical-read off the columns this write stamps).
  */
-/** The same direct-leg fact the request page reads (`deriveOnDirectLeg`). */
-function isOnDirectLeg(
-  request: { sendTo: string; expertProfileId: string | null },
-  relationship: { expertProfileId: string }
-): boolean {
-  return request.sendTo === 'direct' && relationship.expertProfileId === request.expertProfileId;
-}
-
-/**
- * The `project.track_passed` client arm: addressed to the request's client contact, and only when
- * the track had been opened to them AND there is someone to address. `recipientId` falls back to
- * the creator solely to satisfy the payload shape: `clientSawTrack` is what gates the client arm.
- * `openedAt` survives the decline, so the post-pass row still answers whether the client could
- * see this track.
- */
-async function resolveClientArm(
-  request: { companyId: string; createdByUserId: string },
-  passed: Parameters<typeof relationshipIsOpened>[0]
-): Promise<{ clientSawTrack: boolean; recipientId: string }> {
-  const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
-    companyId: request.companyId,
-    createdByUserId: request.createdByUserId,
-  });
-  return {
-    clientSawTrack: clientRecipientId !== undefined && relationshipIsOpened(passed),
-    recipientId: clientRecipientId ?? request.createdByUserId,
-  };
-}
-
 export async function passOnRequestAction(
   input: z.infer<typeof inputSchema>
 ): Promise<PassOnRequestActionResult> {
@@ -97,28 +143,11 @@ export async function passOnRequestAction(
   const { requestId, surface } = parsed.data;
 
   try {
-    const request = await projectRequestsRepository.findByIdWithRelations(requestId);
-    if (request === undefined) {
-      return { success: false, error: PERMISSION_DENIED, code: 'denied' };
+    const gate = await resolvePassableTrack(user, requestId);
+    if (!gate.ok) {
+      return gate.failure;
     }
-
-    const resolved = await resolveApprovedExpert(user);
-    if (!resolved.ok) {
-      return { success: false, error: PERMISSION_DENIED, code: 'denied' };
-    }
-
-    // One live row per expert per request, so `expertProfileId` alone finds the caller's track. A
-    // row that is no longer passable (including `declined`) is a stale page, not a denial.
-    const relationship = request.relationships.find(
-      (r) => r.expertProfileId === resolved.expertProfileId
-    );
-    if (relationship === undefined) {
-      return { success: false, error: PERMISSION_DENIED, code: 'denied' };
-    }
-
-    if (narrowToPassableRelationshipStatus(relationship.status) === null) {
-      return { success: false, error: NOT_PASSABLE, code: 'not_passable' };
-    }
+    const { request, relationship } = gate;
 
     const relationshipId = relationship.id;
     const result = await requestExpertRelationshipsRepository.passTrack({
@@ -142,25 +171,16 @@ export async function passOnRequestAction(
       distinct_id: user.id,
     });
 
-    const clientArm = await resolveClientArm(request, result.relationship);
+    // The same direct-leg fact the request page reads (`deriveOnDirectLeg`).
+    const onDirectLeg =
+      request.sendTo === 'direct' && relationship.expertProfileId === request.expertProfileId;
 
     // Deferred, not fire-and-forget: an un-awaited publish is at-most-once on Vercel and the pass
     // is already committed, so nothing would ever retry it. The publish helper logs its own
     // failures, so no `.catch` is needed.
-    runAfterResponse('track pass fan-out', async () => {
-      await publishNotificationEventNow('project.track_passed', {
-        correlationId: result.auditId,
-        projectRequestId: requestId,
-        relationshipId,
-        title: request.title,
-        clientCompanyName: request.company.name,
-        expertName: expertDisplayName(relationship),
-        fromStatus: result.previousStatus,
-        onDirectLeg: isOnDirectLeg(request, relationship),
-        ...clientArm,
-        baloOwnerUserId: request.baloOwnerUserId,
-      });
-    });
+    runAfterResponse('track pass fan-out', () =>
+      publishTrackPassed({ request, relationship, result, onDirectLeg })
+    );
 
     revalidatePath(`/projects/${requestId}`);
     revalidatePath('/projects');

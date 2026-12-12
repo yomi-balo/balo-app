@@ -4,14 +4,11 @@ import 'server-only';
 
 import { z } from 'zod';
 import { HeadObjectCommand } from '@aws-sdk/client-s3';
-import {
-  clientPartyRecipientsRepository,
-  requestSharedFilesRepository,
-  RequestFileTrackNotLiveError,
-} from '@balo/db';
+import { requestSharedFilesRepository, RequestFileTrackNotLiveError } from '@balo/db';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
+import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { publishConversationEvent } from '@/lib/realtime/ably-server';
 import { CONVERSATION_EVENT_FILE_SHARED } from '@/lib/realtime/channels';
 import type { ConversationFileSharedPayload } from '@/lib/realtime/message-payload';
@@ -197,15 +194,8 @@ async function publishShareNotifications(
   // recipient the share already reaches, so it is added only when there is one.
   const excerpt = noteExcerpt === undefined ? {} : { noteExcerpt };
   if (scope.side === 'expert') {
-    const clientRecipientId = await clientPartyRecipientsRepository.resolveRequestClientRecipientId(
-      { companyId: scope.request.companyId, createdByUserId: scope.request.createdByUserId }
-    );
-    if (clientRecipientId === undefined) {
-      log.info('File notice skipped — request has no client contact', {
-        requestId: scope.request.id,
-      });
-      return;
-    }
+    const clientRecipientId = await resolveRequestClientRecipientId(scope.request);
+    if (clientRecipientId === undefined) return;
     publishNotificationEvent('request_file.shared_with_client', {
       correlationId: shareResult.file.id,
       fileId: shareResult.file.id,
@@ -239,11 +229,11 @@ async function publishShareNotifications(
 }
 
 /**
- * The content-free ping, once per posted card, after commit. Deferred inside the publisher;
- * never throws. The receiving islands refetch through the lens-correct read.
+ * The content-free ping, once per posted card, after commit. Deferred inside the publisher; never
+ * throws. The receiving islands refetch through the lens-correct read.
  */
-function publishFileSharedPings(shareResult: ShareRequestFileResult): void {
-  for (const { conversationId, message } of shareResult.threadMessages) {
+function publishFileSharedPings(threadMessages: ShareRequestFileResult['threadMessages']): void {
+  for (const { conversationId, message } of threadMessages) {
     const ping: ConversationFileSharedPayload = {
       conversationId,
       messageId: message.id,
@@ -427,7 +417,7 @@ export async function confirmRequestFileUploadAction(
       hasNote ? previewOfPlainText(note.plainText) : undefined
     );
 
-    publishFileSharedPings(shareResult);
+    publishFileSharedPings(shareResult.threadMessages);
 
     log.info('Request file shared', {
       requestId: scope.request.id,

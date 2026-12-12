@@ -273,6 +273,13 @@ function roleChangeActorName(data: Record<string, unknown>): string {
     : 'A teammate';
 }
 
+/** BAL-690 — the removed person's snapshotted name, degrading to "A teammate". */
+function removedMemberName(data: Record<string, unknown>): string {
+  return typeof data.removedName === 'string' && data.removedName.length > 0
+    ? data.removedName
+    : 'A teammate';
+}
+
 /** BAL-684 — the snapshotted party name from the payload. */
 function roleChangePartyName(data: Record<string, unknown>): string {
   const name = typeof data.partyName === 'string' ? data.partyName.trim() : '';
@@ -986,6 +993,19 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
   'party-member-made-admin-owner': (data) => ({
     title: 'New admin on your team',
     body: `${roleChangeActorName(data)} made ${partyMemberName(data)} an admin of ${roleChangePartyName(data)}`,
+    actionUrl: teamSettingsPath(data.partyType),
+  }),
+
+  // BAL-690 — member removal. Payload snapshots (`actorName`, `removedName`, `partyName`) drive
+  // the copy. The removed person has no team page to open any more, so no actionUrl for them.
+  'party-member-removed': (data) => ({
+    title: `Removed from ${roleChangePartyName(data)}`,
+    body: `${roleChangeActorName(data)} @ ${roleChangePartyName(data)} removed you. Your Balo account stays open.`,
+  }),
+
+  'party-member-removed-admins': (data) => ({
+    title: `${removedMemberName(data)} was removed from ${roleChangePartyName(data)}`,
+    body: `Removed by ${roleChangeActorName(data)}.`,
     actionUrl: teamSettingsPath(data.partyType),
   }),
 

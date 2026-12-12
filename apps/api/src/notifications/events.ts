@@ -29,6 +29,7 @@ import type {
   PartyDomainAddedPayload,
   PartyDomainRemovedPayload,
   PartyMemberRoleChangedPayload,
+  PartyMemberRemovedPayload,
   PartyMemberInvitedPayload,
   PartyInviteAcceptedPayload,
   OnboardingReminderPayload,
@@ -308,7 +309,7 @@ export interface ProjectKickoffApprovedPayload {
   projectRequestId: string;
   relationshipId: string; // the kicked-off relationship
   expertProfileId: string; // delivering expert's profile id → resolver hydrates data.expert
-  recipientId?: string; // client user id → resolves recipient:'client'; absent when the request has no client contact
+  recipientId: string; // = client user id → resolves recipient:'client'
   title: string; // request title — email/in-app body
   expertName: string; // delivering expert's display name — email/in-app body
   clientName: string; // approving client's display name — email/in-app body
@@ -701,6 +702,7 @@ export type NotificationEvent =
   | 'party.domain_added'
   | 'party.domain_removed'
   | 'party.member_role_changed'
+  | 'party.member_removed'
   | 'party.member_invited'
   | 'party.invite_accepted'
   | 'agency.provisioned'
@@ -1118,6 +1120,7 @@ export interface EventPayloadMap {
   'party.domain_added': PartyDomainAddedPayload;
   'party.domain_removed': PartyDomainRemovedPayload;
   'party.member_role_changed': PartyMemberRoleChangedPayload;
+  'party.member_removed': PartyMemberRemovedPayload;
   'party.member_invited': PartyMemberInvitedPayload;
   'party.invite_accepted': PartyInviteAcceptedPayload;
   'agency.provisioned': AgencyProvisionedPayload;

@@ -64,11 +64,7 @@ const {
   };
 });
 
-const mockResolveClientRecipient = vi.fn();
 vi.mock('@balo/db', () => ({
-  clientPartyRecipientsRepository: {
-    resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
-  },
   proposalsRepository: {
     findCurrentByRelationship: (...a: unknown[]) => mockFindCurrentByRelationship(...a),
   },
@@ -86,6 +82,10 @@ vi.mock('@balo/db', () => ({
   EngagementTermsCoherenceError,
 }));
 
+const mockResolveClientRecipient = vi.fn();
+vi.mock('@/lib/project-request/request-client-recipient', () => ({
+  resolveRequestClientRecipientId: (...args: unknown[]) => mockResolveClientRecipient(...args),
+}));
 import { approveKickoffAction } from './approve-kickoff';
 import { revalidatePath } from 'next/cache';
 import { log } from '@/lib/logging';
@@ -136,7 +136,6 @@ function requestGraph(overrides: Record<string, unknown> = {}) {
 describe('approveKickoffAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockResolveClientRecipient.mockResolvedValue('claimed-owner');
     mockGetCurrentUser.mockResolvedValue(ADMIN);
     mockActorHoldsLive.mockImplementation(async () => true);
     mockFindByIdWithRelations.mockResolvedValue(requestGraph());
@@ -152,6 +151,7 @@ describe('approveKickoffAction', () => {
       reanchoredMeetingIds: ['meeting-1', 'meeting-2'],
     });
     mockPublish.mockResolvedValue(undefined);
+    mockResolveClientRecipient.mockResolvedValue(CLIENT_USER_ID);
   });
 
   it('denies an unauthenticated caller; no repo/publish/revalidate call', async () => {
@@ -339,7 +339,7 @@ describe('approveKickoffAction', () => {
       projectRequestId: REQUEST_ID,
       relationshipId: REL_ID,
       expertProfileId: EXPERT_PROFILE_ID,
-      recipientId: 'claimed-owner',
+      recipientId: CLIENT_USER_ID,
       title: 'CPQ implementation',
       expertName: 'Ada Lovelace',
       clientName: 'Grace Hopper',
@@ -353,16 +353,6 @@ describe('approveKickoffAction', () => {
 
     expect(revalidatePath).toHaveBeenCalledWith(`/projects/${REQUEST_ID}`);
     expect(revalidatePath).toHaveBeenCalledWith(`/projects/${REQUEST_ID}/proposal/${REL_ID}`);
-  });
-
-  it('still publishes the kickoff notice, without a client recipient, when the request has no client contact', async () => {
-    mockResolveClientRecipient.mockResolvedValue(undefined);
-    await approveKickoffAction(VALID_INPUT);
-    expect(mockPublish).toHaveBeenCalledTimes(1);
-    const [event, payload] = mockPublish.mock.calls[0] ?? [];
-    expect(event).toBe('project.kickoff_approved');
-    expect(payload).toEqual(expect.objectContaining({ expertProfileId: EXPERT_PROFILE_ID }));
-    expect(payload).not.toHaveProperty('recipientId');
   });
 
   it('falls back to name placeholders when the graph has no names', async () => {
@@ -471,6 +461,28 @@ describe('approveKickoffAction', () => {
       expect.objectContaining({ requestId: REQUEST_ID, relationshipId: REL_ID, userId: ADMIN.id })
     );
     expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it('addresses the client arm to the resolved recipient (the owner when the creator left)', async () => {
+    mockResolveClientRecipient.mockResolvedValue('user-owner');
+    await approveKickoffAction(VALID_INPUT);
+    expect(mockResolveClientRecipient).toHaveBeenCalledWith(
+      expect.objectContaining({ companyId: 'company-1', createdByUserId: CLIENT_USER_ID })
+    );
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.kickoff_approved',
+      expect.objectContaining({ recipientId: 'user-owner' })
+    );
+  });
+
+  it('still publishes (the expert is told too) when no client recipient resolves, falling back to the creator', async () => {
+    mockResolveClientRecipient.mockResolvedValue(undefined);
+    const result = await approveKickoffAction(VALID_INPUT);
+    expect(result).toEqual({ success: true, engagementId: ENGAGEMENT_ID });
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.kickoff_approved',
+      expect.objectContaining({ recipientId: CLIENT_USER_ID, expertProfileId: EXPERT_PROFILE_ID })
+    );
   });
 
   it('does not fail the action when the notification publish rejects', async () => {

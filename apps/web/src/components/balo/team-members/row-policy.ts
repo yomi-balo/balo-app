@@ -14,12 +14,13 @@ export const ADMIN_LOCK_REASON = 'Only the owner can change or remove an admin.'
 export type RowPolicy =
   | { mode: 'read' }
   | { mode: 'locked'; reason: string }
-  | { mode: 'edit'; choices: readonly string[] };
+  | { mode: 'edit'; choices: readonly string[]; removable: boolean };
 
 /**
  * What the viewer may do to one member's role. Every branch resolves through the shared
  * capability map (ADR-1029): there is no role literal here. Mirrors `changeMemberRole`, which
- * re-checks all of it live on the server — this only decides what the menu offers.
+ * re-checks all of it live on the server — this only decides what the menu offers (including
+ * "Remove from {company}").
  */
 export function memberRowPolicy(input: {
   party: TeamMembersDto['party'];
@@ -33,5 +34,8 @@ export function memberRowPolicy(input: {
   if (!viewer.capabilities.includes(requiredCapabilityForRoleChange(member.role))) {
     return { mode: 'locked', reason: ADMIN_LOCK_REASON };
   }
-  return { mode: 'edit', choices: assignableRoles(party) };
+  // Reaching edit mode already implies the capability to remove this person:
+  // `requiredCapabilityForRoleChange` is the rule `evaluateMemberRemoval` applies. Removal is
+  // company-only (BAL-690); an agency member leaves through their own departure flow.
+  return { mode: 'edit', choices: assignableRoles(party), removable: party === 'company' };
 }

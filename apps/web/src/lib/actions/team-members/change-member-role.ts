@@ -11,6 +11,12 @@ import { CAPABILITIES, hasCapability, type Capability } from '@/lib/authz';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { emitMemberRoleChanged } from '@/lib/analytics/party-members';
 import { partyNameOf, revalidateTeamSurface, scopeOf } from './party-scope';
+import {
+  NO_PERMISSION_ERROR,
+  OWNER_ONLY_ERROR,
+  OWNER_ROLE_ERROR,
+  STALE_ERROR,
+} from './member-action-errors';
 
 export type ChangeMemberRoleResult =
   | { success: true; changed: boolean }
@@ -22,12 +28,6 @@ const inputSchema = z.object({
   userId: z.uuid(),
   toRole: z.enum([...MEMBERSHIP_ROLES.company, ...MEMBERSHIP_ROLES.agency]),
 });
-
-const OWNER_ROLE_ERROR =
-  'Every team keeps one owner. To hand ownership to someone else, contact Balo support.';
-const OWNER_ONLY_ERROR = 'Only the owner can change or remove an admin.';
-const NO_PERMISSION_ERROR = 'You do not have permission to do this.';
-const STALE_ERROR = 'Their access just changed. Refresh to see the latest.';
 
 function fail(error: string): ChangeMemberRoleResult {
   return { success: false, error };

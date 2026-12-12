@@ -434,6 +434,39 @@ export const auditEventsRepository = {
   },
 
   /**
+   * BAL-690 — the batch form of {@link findLatestByEntityAndAction}'s actor: entity id → the
+   * `actor_user_id` of that entity's latest `action` row, same `created_at DESC, seq DESC`
+   * tie-break. An entity with no such row, or whose latest row has a NULL actor, is absent from
+   * the map. Empty input returns an empty map without querying.
+   */
+  findLatestActorsByEntityIds: async (input: {
+    entityType: string;
+    entityIds: readonly string[];
+    action: string;
+  }): Promise<Map<string, string>> => {
+    const actors = new Map<string, string>();
+    if (input.entityIds.length === 0) return actors;
+    const rows = await db
+      .selectDistinctOn([auditEvents.entityId], {
+        entityId: auditEvents.entityId,
+        actorUserId: auditEvents.actorUserId,
+      })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.entityType, input.entityType),
+          inArray(auditEvents.entityId, [...input.entityIds]),
+          eq(auditEvents.action, input.action)
+        )
+      )
+      .orderBy(auditEvents.entityId, desc(auditEvents.createdAt), desc(auditEvents.seq));
+    for (const row of rows) {
+      if (row.actorUserId !== null) actors.set(row.entityId, row.actorUserId);
+    }
+    return actors;
+  },
+
+  /**
    * BAL-555 — the Lookup Timeline reader: one entity's `audit_events` rows, keyset-paginated
    * BACKWARDS from newest, batched with the actor facts a retrospective attribution needs.
    *

@@ -25,7 +25,7 @@ import type { MeetingAuditAction } from './_shared/meeting-audit';
  *
  * The role→capability meaning comes from `@balo/shared/authz`; no role string is read here.
  *
- * {@link resolveRequestClientRecipientId} is the request-grain counterpart: one client
+ * {@link resolveRequestClientRecipient} is the request-grain counterpart: one client
  * recipient for a project request, not a meeting's party.
  */
 
@@ -51,6 +51,20 @@ async function findMeetingBookerUserId(meetingId: string): Promise<string | null
     action: MEETING_BOOKED_ACTION,
   });
   return row?.actorUserId ?? null;
+}
+
+/**
+ * The batch form of {@link findMeetingBookerUserId}, over the same audit definition: meeting id →
+ * booker user id. A meeting with no `meeting.booked` row, or a NULL actor, is absent.
+ */
+async function findMeetingBookerUserIds(
+  meetingIds: readonly string[]
+): Promise<Map<string, string>> {
+  return auditEventsRepository.findLatestActorsByEntityIds({
+    entityType: 'meeting',
+    entityIds: meetingIds,
+    action: MEETING_BOOKED_ACTION,
+  });
 }
 
 /**
@@ -102,28 +116,26 @@ async function resolveClientPartyRecipients(input: {
 }
 
 /**
- * THE one definition of "the request's client" for a single-recipient notification or display
- * (BAL-695): the request's creator while they still participate in its company, else the
- * company's earliest live owner, else `undefined` (nobody on the client side to address).
- *
- * A staff-raised request (BAL-693) is created by a Balo staff member who holds no membership of
- * the company, so it resolves to the owner once the contact has claimed the company, and to
- * `undefined` before then. A client-created request resolves to its creator until they leave
- * the company.
+ * BAL-690 — the ONE rule for "the client recipient of a request-stage notice": the request's
+ * creator while they still hold `PARTICIPATE` on the company, otherwise the company's owner
+ * (so a removed creator, or a staff-raised request, reaches the owner). `null` when neither
+ * resolves. A database error propagates; the caller decides how to fail.
  */
-async function resolveRequestClientRecipientId(input: {
+async function resolveRequestClientRecipient(input: {
   readonly companyId: string;
   readonly createdByUserId: string;
-}): Promise<string | undefined> {
+}): Promise<{ userId: string; via: 'creator' | 'owner' } | null> {
   if (await bookerStillParticipatesInCompany(input.companyId, input.createdByUserId)) {
-    return input.createdByUserId;
+    return { userId: input.createdByUserId, via: 'creator' };
   }
-  return companiesRepository.findOwnerUserIdByCompanyId(input.companyId);
+  const ownerUserId = await companiesRepository.findOwnerUserIdByCompanyId(input.companyId);
+  return ownerUserId === undefined ? null : { userId: ownerUserId, via: 'owner' };
 }
 
 export const clientPartyRecipientsRepository = {
   findMeetingBookerUserId,
+  findMeetingBookerUserIds,
   bookerStillParticipatesInCompany,
   resolveClientPartyRecipients,
-  resolveRequestClientRecipientId,
+  resolveRequestClientRecipient,
 };

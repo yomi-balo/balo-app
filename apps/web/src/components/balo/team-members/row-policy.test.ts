@@ -58,14 +58,14 @@ describe('memberRowPolicy', () => {
         viewer: ADMIN_VIEWER,
         member: { userId: 'u-2', role: 'member' },
       })
-    ).toEqual({ mode: 'edit', choices: ['admin', 'member'] });
+    ).toEqual({ mode: 'edit', choices: ['admin', 'member'], removable: true });
     expect(
       memberRowPolicy({
         party: 'agency',
         viewer: ADMIN_VIEWER,
         member: { userId: 'u-2', role: 'expert' },
       })
-    ).toEqual({ mode: 'edit', choices: ['admin', 'expert'] });
+    ).toEqual({ mode: 'edit', choices: ['admin', 'expert'], removable: false });
   });
 
   it('locks an admin row for an admin viewer with the owner-only reason', () => {
@@ -85,6 +85,59 @@ describe('memberRowPolicy', () => {
         viewer: OWNER_VIEWER,
         member: { userId: 'u-3', role: 'admin' },
       })
-    ).toEqual({ mode: 'edit', choices: ['admin', 'expert'] });
+    ).toEqual({ mode: 'edit', choices: ['admin', 'expert'], removable: false });
+  });
+
+  it('lets the owner remove an admin, and an admin remove a member, in a company', () => {
+    expect(
+      memberRowPolicy({
+        party: 'company',
+        viewer: OWNER_VIEWER,
+        member: { userId: 'u-3', role: 'admin' },
+      })
+    ).toMatchObject({ mode: 'edit', removable: true });
+    expect(
+      memberRowPolicy({
+        party: 'company',
+        viewer: ADMIN_VIEWER,
+        member: { userId: 'u-2', role: 'member' },
+      })
+    ).toMatchObject({ mode: 'edit', removable: true });
+  });
+
+  it('never offers removal on an agency row', () => {
+    expect(
+      memberRowPolicy({
+        party: 'agency',
+        viewer: OWNER_VIEWER,
+        member: { userId: 'u-3', role: 'admin' },
+      })
+    ).toMatchObject({ mode: 'edit', removable: false });
+  });
+
+  it('offers no removal on a locked or read-only row', () => {
+    const locked = [
+      memberRowPolicy({
+        party: 'company',
+        viewer: ADMIN_VIEWER,
+        member: { userId: 'u-3', role: 'admin' },
+      }),
+      memberRowPolicy({
+        party: 'company',
+        viewer: ADMIN_VIEWER,
+        member: { userId: 'admin-1', role: 'admin' },
+      }),
+      memberRowPolicy({
+        party: 'company',
+        viewer: OWNER_VIEWER,
+        member: { userId: 'someone', role: 'owner' },
+      }),
+      memberRowPolicy({
+        party: 'company',
+        viewer: PLAIN_VIEWER,
+        member: { userId: 'u-2', role: 'member' },
+      }),
+    ];
+    for (const policy of locked) expect(policy).not.toHaveProperty('removable');
   });
 });

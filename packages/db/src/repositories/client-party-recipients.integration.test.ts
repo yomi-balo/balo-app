@@ -207,48 +207,53 @@ describe('clientPartyRecipientsRepository.bookerStillParticipatesInCompany', () 
   });
 });
 
-describe('clientPartyRecipientsRepository.resolveRequestClientRecipientId (BAL-695)', () => {
-  it('is the creator while they still participate in the company', async () => {
+describe('clientPartyRecipientsRepository.findMeetingBookerUserIds (BAL-690)', () => {
+  it('maps each meeting to the actor of its latest meeting.booked row, omitting NULL actors', async () => {
+    const first = await userFactory();
+    const rebooker = await userFactory();
+    const rebooked = await seedBookedMeeting(first.id);
+    await meetingAuditEventFactory({
+      meetingId: rebooked,
+      action: 'meeting.booked',
+      createdAt: T1,
+      actorUserId: rebooker.id,
+    });
+    const single = await seedBookedMeeting(first.id);
+    const systemBooked = await seedBookedMeeting(null);
+    const unbooked = (await meetingFactory()).meeting.id;
+
+    const result = await clientPartyRecipientsRepository.findMeetingBookerUserIds([
+      rebooked,
+      single,
+      systemBooked,
+      unbooked,
+    ]);
+
+    expect(Object.fromEntries(result)).toEqual({ [rebooked]: rebooker.id, [single]: first.id });
+  });
+
+  it('returns an empty map for no ids', async () => {
+    await expect(clientPartyRecipientsRepository.findMeetingBookerUserIds([])).resolves.toEqual(
+      new Map()
+    );
+  });
+});
+
+describe('clientPartyRecipientsRepository.resolveRequestClientRecipient (BAL-690)', () => {
+  it('returns the creator while they still hold participate', async () => {
     const { companyId } = await seedCompany();
     const creator = await userFactory();
     await companyMemberFactory({ companyId, userId: creator.id, role: 'member' });
 
-    expect(
-      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+    await expect(
+      clientPartyRecipientsRepository.resolveRequestClientRecipient({
         companyId,
         createdByUserId: creator.id,
       })
-    ).toBe(creator.id);
+    ).resolves.toEqual({ userId: creator.id, via: 'creator' });
   });
 
-  it('is the earliest live owner when a staff member raised the request', async () => {
-    const company = await companyFactory();
-    const staff = await userFactory({ platformRole: 'admin' });
-    const claimedOwner = await userFactory();
-    const laterOwner = await userFactory();
-    await companyMemberFactory({
-      companyId: company.id,
-      userId: claimedOwner.id,
-      role: 'owner',
-      joinMethod: 'invite',
-      joinedAt: T0,
-    });
-    await companyMemberFactory({
-      companyId: company.id,
-      userId: laterOwner.id,
-      role: 'owner',
-      joinedAt: T1,
-    });
-
-    expect(
-      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
-        companyId: company.id,
-        createdByUserId: staff.id,
-      })
-    ).toBe(claimedOwner.id);
-  });
-
-  it('is the owner once a client creator has left the company', async () => {
+  it('falls back to the owner for a removed creator', async () => {
     const { companyId, ownerId } = await seedCompany();
     const creator = await userFactory();
     await companyMemberFactory({
@@ -258,53 +263,35 @@ describe('clientPartyRecipientsRepository.resolveRequestClientRecipientId (BAL-6
       deletedAt: new Date(),
     });
 
-    expect(
-      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+    await expect(
+      clientPartyRecipientsRepository.resolveRequestClientRecipient({
         companyId,
         createdByUserId: creator.id,
       })
-    ).toBe(ownerId);
+    ).resolves.toEqual({ userId: ownerId, via: 'owner' });
   });
 
-  it('is undefined before anyone has claimed a staff-raised request’s company', async () => {
-    const company = await companyFactory();
-    const staff = await userFactory({ platformRole: 'admin' });
-
-    expect(
-      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
-        companyId: company.id,
-        createdByUserId: staff.id,
-      })
-    ).toBeUndefined();
-  });
-
-  it('skips a soft-removed owner', async () => {
-    const company = await companyFactory();
-    const staff = await userFactory({ platformRole: 'admin' });
-    const removed = await userFactory();
-    await companyMemberFactory({
-      companyId: company.id,
-      userId: removed.id,
-      role: 'owner',
-      deletedAt: new Date(),
-    });
-
-    expect(
-      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
-        companyId: company.id,
-        createdByUserId: staff.id,
-      })
-    ).toBeUndefined();
-  });
-
-  it('ignores an unknown creator id', async () => {
+  it('falls back to the owner for a staff creator who never joined the company', async () => {
     const { companyId, ownerId } = await seedCompany();
+    const staff = await userFactory({ platformRole: 'admin' });
 
-    expect(
-      await clientPartyRecipientsRepository.resolveRequestClientRecipientId({
+    await expect(
+      clientPartyRecipientsRepository.resolveRequestClientRecipient({
         companyId,
-        createdByUserId: randomUUID(),
+        createdByUserId: staff.id,
       })
-    ).toBe(ownerId);
+    ).resolves.toEqual({ userId: ownerId, via: 'owner' });
+  });
+
+  it('is null when the creator is gone and the company has no owner', async () => {
+    const company = await companyFactory();
+    const creator = await userFactory();
+
+    await expect(
+      clientPartyRecipientsRepository.resolveRequestClientRecipient({
+        companyId: company.id,
+        createdByUserId: creator.id,
+      })
+    ).resolves.toBeNull();
   });
 });
