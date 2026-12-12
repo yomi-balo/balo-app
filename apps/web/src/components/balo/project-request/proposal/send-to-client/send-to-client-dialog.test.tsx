@@ -331,7 +331,8 @@ describe('SendToClientDialog', () => {
       expect(toast.success).not.toHaveBeenCalled();
       expect(onOpenChange).not.toHaveBeenCalled();
       expect(screen.getByLabelText('Note to Dana')).toHaveValue('Keep me');
-      expect(sendButton()).toBeEnabled();
+      // The alert renders inside the transition; the button re-enables when it settles.
+      await waitFor(() => expect(sendButton()).toBeEnabled());
       expect(mockRefresh.mock.calls.length > 0).toBe(refreshes);
     }
   );
