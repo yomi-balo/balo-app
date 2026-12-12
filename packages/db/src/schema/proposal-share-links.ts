@@ -3,6 +3,7 @@ import {
   uuid,
   text,
   integer,
+  boolean,
   timestamp,
   index,
   uniqueIndex,
@@ -36,6 +37,17 @@ import { timestamps, softDelete } from './helpers';
  *
  * SECURITY: only `token_hash` (SHA-256 hex, 64 chars) is ever persisted — the raw
  * token is returned to the caller ONCE at mint time and NEVER stored or logged.
+ *
+ * CONTACT LINKS (BAL-694): staff sending a proposal to the pending owner contact of a
+ * company nobody has joined mint a link with `is_contact_link = true`. A link is the
+ * contact's ONLY when that flag is set; `created_by_user_id` is then the staff sender.
+ * At most one LIVE contact link per relationship (`proposal_share_link_contact_live_idx`);
+ * a resend revokes it before inserting the next. The contact link carries its own
+ * sanitised-HTML note in `note_html` — plain-text `note` stays NULL on it, so the
+ * colleague-sharing surfaces that render `note` never show raw tags. `pdf_attached` and
+ * `recipient_first_name` are recorded on contact links only (NULL on colleague links).
+ * All four columns are additive (0137): a build that predates them inserts
+ * `is_contact_link = false` by default and never matches the contact index.
  *
  * NO RLS: matches the prevailing convention of every table in this package
  * (credit-ledger BAL-376/ADR-1040, party-domains, request-origination) — Balo auths
@@ -87,6 +99,21 @@ export const proposalShareLinks = pgTable(
     // Monotonic access counter (bumped by `recordAccess`). CHECK >= 0 below.
     accessCount: integer('access_count').notNull().default(0),
 
+    // BAL-694 — true ⇔ staff sent this link to the company's pending owner contact.
+    isContactLink: boolean('is_contact_link').notNull().default(false),
+
+    // BAL-694 — whether the contact email carried the proposal PDF. NULL on colleague
+    // links, where it is not recorded.
+    pdfAttached: boolean('pdf_attached'),
+
+    // BAL-694 — the contact email's note as SANITISED HTML (the web layer sanitises; this
+    // package never does). Length-capped in the app Zod, not DB.
+    noteHtml: text('note_html'),
+
+    // BAL-694 — the contact's first name, for the owner's open alert, the unopened
+    // reminder and the staff card. NULL on colleague links.
+    recipientFirstName: text('recipient_first_name'),
+
     ...timestamps,
     ...softDelete,
   },
@@ -99,6 +126,14 @@ export const proposalShareLinks = pgTable(
     uniqueIndex('proposal_share_link_relationship_recipient_live_idx')
       .on(t.relationshipId, t.recipientEmail)
       .where(sql`${t.deletedAt} IS NULL AND ${t.revokedAt} IS NULL`),
+
+    // BAL-694 — at most ONE live contact link per relationship. Partial on live contact
+    // rows only, so a revoked/soft-deleted prior frees the slot (the send revokes the prior
+    // live contact link BEFORE inserting the next) and colleague links never count. Also
+    // serves `findLiveContactLink` and the unopened-reminder candidate read.
+    uniqueIndex('proposal_share_link_contact_live_idx')
+      .on(t.relationshipId)
+      .where(sql`${t.isContactLink} AND ${t.deletedAt} IS NULL AND ${t.revokedAt} IS NULL`),
 
     // Token lookup — UNIQUE and INTENTIONALLY NON-PARTIAL. Tokens are random per
     // issue and never re-created, so there is no soft-delete-recreate collision to

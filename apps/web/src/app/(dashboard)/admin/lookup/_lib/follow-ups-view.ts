@@ -145,6 +145,8 @@ export interface SequenceMeta {
   readonly sinceStopped: string;
   /** True when the wait closes by itself, so a finished wait has nothing to hand off. */
   readonly endsAutomatically: boolean;
+  /** The line under the sequence when it is exempt from the daily limit; falls back to `EXEMPT_NOTE`. */
+  readonly exemptNote?: string;
 }
 
 export const SEQUENCE_META: Readonly<Record<ReminderSequenceId, SequenceMeta>> = {
@@ -172,6 +174,15 @@ export const SEQUENCE_META: Readonly<Record<ReminderSequenceId, SequenceMeta>> =
     sinceStopped: 'invited',
     endsAutomatically: false,
   },
+  proposal_contact_unopened: {
+    title: 'Proposals not opened yet',
+    aboutType: 'Proposal',
+    untitled: 'A proposal',
+    sinceLive: 'sent',
+    sinceStopped: 'sent',
+    endsAutomatically: false,
+    exemptNote: 'A staff reminder. Not counted in the daily limit.',
+  },
 };
 
 const CHANNEL_WORDS: Readonly<Record<ReminderChannel, string>> = {
@@ -195,7 +206,7 @@ export const EXEMPT_NOTE =
   'A deadline warning. Sent at its exact time and not counted in the daily limit.';
 
 /** Appended to the daily-limit strip when any sequence is exempt from the limit. */
-export const LIMIT_EXEMPT_TAIL = 'Deadline warnings do not count.';
+export const LIMIT_EXEMPT_TAIL = 'Deadline warnings and staff reminders do not count.';
 
 /** True when at least one sequence is not counted in the daily limit, so the strip says so. */
 export const ANY_SEQUENCE_EXEMPT: boolean = Object.values(

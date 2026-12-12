@@ -2869,7 +2869,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "projects"
     },
     "order": 2,
-    "updated": "2026-11-23",
+    "updated": "2026-12-12",
     "related": [
       "project-requests-for-experts"
     ],
@@ -3000,7 +3000,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>In the preview, the amounts are the figures you typed, and the preview says so: \"Amounts are what\nyou receive.\" The client sees the price with Balo's service added, so the numbers on their screen\nare higher than the ones on your page. You never need to work that out yourself.</p>\n<p>If a milestone has no amount, none is shown for it.</p>\n<p>The client reads your assumptions, exclusions and additional terms as numbered lists on the\nproposal, in the PDF and on a shared link. They agree to your additional terms when they accept.\nYour attachments open as files from the proposal page.</p>\n<p>Once you send, you'll see a confirmation. The client gets an email and a notification, and from\nthere it's their call.</p>",
+            "html": "<p>In the preview, the amounts are the figures you typed, and the preview says so: \"Amounts are what\nyou receive.\" The client sees the price with Balo's service added, so the numbers on their screen\nare higher than the ones on your page. You never need to work that out yourself.</p>\n<p>If a milestone has no amount, none is shown for it.</p>\n<p>The client reads your assumptions, exclusions and additional terms as numbered lists on the\nproposal, in the PDF and on a shared link. They agree to your additional terms when they accept.\nYour attachments open as files from the proposal page.</p>\n<p>Once you send, you'll see a confirmation. The client gets an email and a notification, and from\nthere it's their call. If the client isn't on Balo yet, Balo staff send the proposal to the client's\ncontact by email instead.</p>",
             "id": "s7-b0"
           }
         ],

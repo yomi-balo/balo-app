@@ -598,6 +598,11 @@ export type {
   PartyInviteActionInput,
   ResendPartyInviteResult,
   CancelPartyInviteResult,
+  PartyInviteCancelReason,
+  CancelInviteInTxInput,
+  IssueInviteResult,
+  OwnerInviteContact,
+  RetargetOwnerInviteResult,
   AcceptPartyInviteInput,
   AcceptPartyInviteRefusal,
   AcceptPartyInviteResult,
@@ -767,8 +772,16 @@ export type {
   CreateShareLinkInput,
   CreateShareLinkResult,
   RevokeShareLinkInput,
+  ListActiveShareLinksOptions,
+  ContactUnopenedCandidateRow,
 } from './proposal-share-links';
 export type { ProposalShareLink, NewProposalShareLink } from '../schema';
+// BAL-694 — staff send a proposal to a company's pending owner contact.
+export { proposalContactSendsRepository } from './proposal-contact-sends';
+export type {
+  SendProposalToContactInput,
+  SendProposalToContactResult,
+} from './proposal-contact-sends';
 // ── Promo codes (BAL-384) ─────────────────────────────────────────────────
 export {
   promoCodesRepository,

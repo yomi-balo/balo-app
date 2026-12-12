@@ -71,6 +71,11 @@ vi.mock('@/lib/analytics/server', async () => {
   };
 });
 
+const mockReportContactOpen = vi.fn();
+vi.mock('@/lib/project-request/proposal/contact-send/report-contact-open', () => ({
+  reportContactLinkOpen: (...a: unknown[]) => mockReportContactOpen(...a),
+}));
+
 import SharedProposalPage from './page';
 
 function makeParams(token = TOKEN): { params: Promise<{ token: string }> } {
@@ -79,7 +84,12 @@ function makeParams(token = TOKEN): { params: Promise<{ token: string }> } {
 }
 
 function primeHappyPath(
-  overrides: { status?: string; accessCount?: number; acceptedAt?: Date | null } = {}
+  overrides: {
+    status?: string;
+    accessCount?: number;
+    acceptedAt?: Date | null;
+    isContactLink?: boolean;
+  } = {}
 ): void {
   mockCheckLimit.mockReturnValue(true);
   mockHeaders.mockResolvedValue(new Headers({ 'x-forwarded-for': '1.2.3.4' }));
@@ -90,9 +100,11 @@ function primeHappyPath(
     recipientEmail: 'alex@northwind.com',
     tokenHash: TOKEN_HASH,
     accessCount: overrides.accessCount ?? 0,
+    isContactLink: overrides.isContactLink ?? false,
     expiresAt: new Date('2026-08-13T00:00:00Z'),
   });
-  mockRecordAccess.mockResolvedValue(undefined);
+  // `recordAccess` returns the NEW count: the stored count plus this open.
+  mockRecordAccess.mockResolvedValue((overrides.accessCount ?? 0) + 1);
   mockFindProposal.mockResolvedValue({
     id: PROPOSAL_ID,
     status: overrides.status ?? 'submitted',
@@ -143,6 +155,51 @@ describe('SharedProposalPage', () => {
     );
     // Access is stamped once the proposal is confirmed renderable.
     expect(mockRecordAccess).toHaveBeenCalledWith(LINK_ID);
+  });
+
+  it('reports the open to the contact-open alert with the new count, the link row and the request', async () => {
+    primeHappyPath();
+    await renderPage();
+    expect(mockReportContactOpen).toHaveBeenCalledTimes(1);
+    expect(mockReportContactOpen).toHaveBeenCalledWith({
+      link: expect.objectContaining({ id: LINK_ID, relationshipId: REL_ID }),
+      accessCount: 1,
+      request: expect.objectContaining({ id: REQUEST_ID }),
+    });
+  });
+
+  it('does not hold the render on the open report', async () => {
+    primeHappyPath();
+    mockReportContactOpen.mockReturnValue(new Promise(() => undefined));
+    await renderPage();
+    expect(screen.getByTestId('proposal-doc')).toBeInTheDocument();
+  });
+
+  it('says a Balo staffer sent the contact link, never a colleague at the client company', async () => {
+    primeHappyPath({ isContactLink: true });
+    mockFindUser.mockResolvedValue({
+      firstName: 'Alex',
+      lastName: 'Rivera',
+      email: 'alex@balo.expert',
+    });
+    await renderPage();
+
+    expect(screen.getByText('Alex Rivera @ Balo sent you this proposal')).toBeInTheDocument();
+    expect(screen.queryByText(/Shared with you by/)).not.toBeInTheDocument();
+    expect(screen.getByText(/sent you this proposal/).textContent).not.toContain('Acme');
+  });
+
+  it("falls back to Balo when the contact link's sender row is gone", async () => {
+    primeHappyPath({ isContactLink: true });
+    mockFindUser.mockResolvedValue(undefined);
+    await renderPage();
+    expect(screen.getByText('Balo sent you this proposal')).toBeInTheDocument();
+  });
+
+  it('passes a repeat open through with its higher count', async () => {
+    primeHappyPath({ accessCount: 4 });
+    await renderPage();
+    expect(mockReportContactOpen).toHaveBeenCalledWith(expect.objectContaining({ accessCount: 5 }));
   });
 
   it('shows the accepted banner', async () => {
@@ -215,6 +272,7 @@ describe('SharedProposalPage', () => {
     // access is stamped only after the renderability guard (BAL-386 S3).
     expect(mockRecordAccess).not.toHaveBeenCalled();
     expect(mockTrack).not.toHaveBeenCalled();
+    expect(mockReportContactOpen).not.toHaveBeenCalled();
   });
 
   it('does NOT stamp access or emit the opened event when a post-guard lookup is anomalous', async () => {

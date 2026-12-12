@@ -2,17 +2,16 @@ import { Eye } from 'lucide-react';
 import { Logo } from '@/components/layout/logo';
 
 interface SharedProposalHeaderProps {
-  sharerName: string;
-  clientCompany: string;
+  provenance: string;
 }
 
 /**
  * Dark gradient provenance strip atop the public shared proposal (BAL-386). States
- * who shared it (retrospective person "@ company") and that the view is read-only.
+ * who sent it (retrospective person "@ company") and that the view is read-only. The caller
+ * words the line: a colleague's share and a Balo staffer's send name different parties.
  */
 export function SharedProposalHeader({
-  sharerName,
-  clientCompany,
+  provenance,
 }: Readonly<SharedProposalHeaderProps>): React.JSX.Element {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-br from-slate-900 to-slate-800 px-5 py-3.5 sm:px-6">
@@ -26,9 +25,7 @@ export function SharedProposalHeader({
         </span>
         <div className="min-w-0">
           <p className="text-[13.5px] font-semibold text-white">Shared proposal</p>
-          <p className="truncate text-xs text-white/60">
-            Shared with you by {sharerName} at {clientCompany}
-          </p>
+          <p className="truncate text-xs text-white/60">{provenance}</p>
         </div>
       </div>
       <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/85">

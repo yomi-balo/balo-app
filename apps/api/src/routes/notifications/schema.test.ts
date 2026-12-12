@@ -1594,6 +1594,104 @@ describe('publishBodySchema', () => {
     });
   });
 
+  describe('proposal.sent_to_contact (BAL-694)', () => {
+    const valid = {
+      correlationId: '550e8400-e29b-41d4-a716-446655440000',
+      recipientEmail: 'contact@northwind.com',
+      shareToken: 'raw-token-abcdef0123456789',
+      contactFirstName: 'Casey',
+      ownerName: 'Jordan Lee',
+      ownerFirstName: 'Jordan',
+      senderIdentity: {
+        displayName: 'Jordan Lee via Balo',
+        replyToUserId: '550e8400-e29b-41d4-a716-446655440001',
+      },
+      proposalTitle: 'CPQ implementation',
+      expertName: 'Dana Okafor',
+      expertOrgName: null,
+      summary: { total: '$10,000, fixed price', timeline: 'About 4 weeks', payment: 'Due in full' },
+      noteHtml: '<p>Take a <strong>look</strong>.</p>',
+      attachments: [{ source: 'r2', key: 'proposals/p1/client.pdf', filename: 'proposal.pdf' }],
+    };
+
+    function parse(payload: unknown): boolean {
+      return publishBodySchema.safeParse({ event: 'proposal.sent_to_contact', payload }).success;
+    }
+
+    it('accepts a valid payload, with or without a note and with an org name', () => {
+      expect(parse(valid)).toBe(true);
+      const { noteHtml: _noteHtml, ...withoutNote } = valid;
+      expect(parse(withoutNote)).toBe(true);
+      expect(parse({ ...valid, expertOrgName: 'CloudPeak' })).toBe(true);
+      expect(parse({ ...valid, attachments: [] })).toBe(true);
+    });
+
+    it.each([
+      ['a non-UUID correlationId', { correlationId: 'nope' }],
+      ['an invalid recipientEmail', { recipientEmail: 'nope' }],
+      ['a too-short shareToken', { shareToken: 'short' }],
+      ['an over-long noteHtml', { noteHtml: 'x'.repeat(20001) }],
+      ['an over-long summary string', { summary: { ...valid.summary, total: 'x'.repeat(201) } }],
+      ['more than one attachment', { attachments: [valid.attachments[0], valid.attachments[0]] }],
+      [
+        'a display name with a control character',
+        { senderIdentity: { ...valid.senderIdentity, displayName: 'Jordan\nLee via Balo' } },
+      ],
+      [
+        'a display name with an invisible format character',
+        { senderIdentity: { ...valid.senderIdentity, displayName: 'Jordan\u202ELee via Balo' } },
+      ],
+      [
+        'an over-long display name',
+        { senderIdentity: { ...valid.senderIdentity, displayName: 'x'.repeat(121) } },
+      ],
+      [
+        'a non-UUID replyToUserId',
+        { senderIdentity: { ...valid.senderIdentity, replyToUserId: 'nope' } },
+      ],
+    ])('rejects %s', (_label, override) => {
+      expect(parse({ ...valid, ...override })).toBe(false);
+    });
+  });
+
+  describe('proposal.contact_opened (BAL-694)', () => {
+    const valid = {
+      correlationId: '550e8400-e29b-41d4-a716-446655440000',
+      recipientUserId: '550e8400-e29b-41d4-a716-446655440001',
+      contactFirstName: 'Casey',
+      proposalTitle: 'CPQ implementation',
+      projectRequestId: '550e8400-e29b-41d4-a716-446655440002',
+      relationshipId: '550e8400-e29b-41d4-a716-446655440003',
+    };
+
+    function parse(payload: unknown): boolean {
+      return publishBodySchema.safeParse({ event: 'proposal.contact_opened', payload }).success;
+    }
+
+    it('accepts a valid payload', () => {
+      expect(parse(valid)).toBe(true);
+    });
+
+    it.each(['correlationId', 'recipientUserId', 'projectRequestId', 'relationshipId'] as const)(
+      'rejects a non-UUID %s',
+      (field) => {
+        expect(parse({ ...valid, [field]: 'nope' })).toBe(false);
+      }
+    );
+
+    it('rejects an empty contact first name', () => {
+      expect(parse({ ...valid, contactFirstName: '' })).toBe(false);
+    });
+  });
+
+  it('has no publish arm for the server-only contact reminder', () => {
+    const result = publishBodySchema.safeParse({
+      event: 'proposal.contact_unopened_reminder',
+      payload: {},
+    });
+    expect(result.success).toBe(false);
+  });
+
   describe('credit.topup.requested (BAL-377 / BAL-381)', () => {
     const valid = {
       // Hour-bucketed anti-abuse key — NOT a uuid. The schema MUST accept this exact shape

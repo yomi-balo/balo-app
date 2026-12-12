@@ -396,6 +396,56 @@ describe('dispatch', () => {
     expect(deliveryPayload.recipientId).toBe('client-002');
   });
 
+  // ── BAL-694 sender identity forwarded to the email adapter ──
+  describe('senderIdentity forwarding', () => {
+    const contactRule: NotificationRule = {
+      channel: 'email',
+      recipient: 'email_address',
+      template: 'proposal-sent-to-contact',
+      timing: 'immediate',
+      priority: 'normal',
+    };
+
+    function contextWith(senderIdentity: unknown): RuleContext {
+      return {
+        event: 'proposal.sent_to_contact',
+        payload: {
+          correlationId: 'link-1',
+          recipientEmail: 'contact@example.com',
+          senderIdentity,
+        },
+        data: {},
+      };
+    }
+
+    it('forwards a well-formed identity onto the delivery payload', async () => {
+      await dispatch(
+        contactRule,
+        contextWith({ displayName: 'Jordan Lee via Balo', replyToUserId: 'owner-1' })
+      );
+
+      const [, deliveryPayload] = mockAdd.mock.calls[0] as [string, Record<string, unknown>];
+      expect(deliveryPayload.senderIdentity).toEqual({
+        displayName: 'Jordan Lee via Balo',
+        replyToUserId: 'owner-1',
+      });
+    });
+
+    it.each([
+      ['a string', 'Jordan'],
+      ['null', null],
+      ['a missing display name', { replyToUserId: 'owner-1' }],
+      ['an empty display name', { displayName: '', replyToUserId: 'owner-1' }],
+      ['a missing reply-to user', { displayName: 'Jordan Lee via Balo' }],
+      ['an empty reply-to user', { displayName: 'Jordan Lee via Balo', replyToUserId: '' }],
+    ])('drops a malformed identity (%s)', async (_label, senderIdentity) => {
+      await dispatch(contactRule, contextWith(senderIdentity));
+
+      const [, deliveryPayload] = mockAdd.mock.calls[0] as [string, Record<string, unknown>];
+      expect(deliveryPayload.senderIdentity).toBeUndefined();
+    });
+  });
+
   // ── BAL-325 email_address: external non-user recipient from the payload ──
   describe('email_address recipient', () => {
     const referralRule: NotificationRule = {

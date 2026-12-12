@@ -778,6 +778,55 @@ describe('buildLookupFollowUps — invitation (decision 16)', () => {
   });
 });
 
+describe('buildLookupFollowUps — proposal not opened yet (BAL-694)', () => {
+  const SENT_ISO = '2026-11-17T03:00:00.000Z';
+  const unopened = (over: Partial<FollowUpSourceRow> = {}): FollowUpSourceRow =>
+    seqRow('proposal_contact_unopened', RELATIONSHIP_ID, 'day_3', SENT_ISO, {
+      status: 'published',
+      publishedAt: new Date('2026-11-20T00:00:00.000Z'),
+      recipient: TOM,
+      entity: {
+        title: 'Field Service rollout',
+        companyName: 'Bright Foods',
+        agencyName: 'CloudPeak',
+      },
+      ...over,
+    });
+  const liveUnopened = liveFor('proposal_contact_unopened', RELATIONSHIP_ID, SENT_ISO, {
+    title: 'Field Service rollout',
+  });
+
+  it('names the company beside the owner on an entity lens, with the staff exempt note', () => {
+    const [wait] = build({
+      lens: 'entity',
+      subject: null,
+      rows: [unopened()],
+      live: liveUnopened,
+    }).now;
+    expect(wait?.title).toBe('Proposals not opened yet');
+    expect(wait?.headline).toBe('Tom Okafor @ Bright Foods');
+    expect(wait?.context).toEqual(['sent Tue 17 Nov']);
+    expect(wait?.note).toBe('A staff reminder. Not counted in the daily limit.');
+    expect(wait?.steps[0]?.channel).toBe('In-app');
+  });
+
+  it('shows the proposal title and its type on a person lens', () => {
+    const [wait] = build({ rows: [unopened()], live: liveUnopened }).now;
+    expect(wait?.headline).toBe('Field Service rollout');
+    expect(wait?.context).toEqual(['Proposal', 'sent Tue 17 Nov']);
+  });
+
+  it('leaves the party off when the entity is gone', () => {
+    const [wait] = build({
+      lens: 'entity',
+      subject: null,
+      rows: [unopened({ entity: null })],
+      live: liveUnopened,
+    }).now;
+    expect(wait?.headline).toBe('Tom Okafor');
+  });
+});
+
 describe('buildLookupFollowUps — send times agree with the planner', () => {
   /** Thu 19 Nov 2026, 3:00 pm in Melbourne. */
   const THURSDAY_ISO = '2026-11-19T04:00:00.000Z';
@@ -829,6 +878,7 @@ describe('follow-up wording tables', () => {
     expect(Object.keys(SEQUENCE_META).sort()).toEqual([
       'delivery_review',
       'invitation',
+      'proposal_contact_unopened',
       'proposal_review',
     ]);
   });

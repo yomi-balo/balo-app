@@ -4,6 +4,7 @@ import {
   conversationsRepository,
   expertsRepository,
   proposalsRepository,
+  proposalShareLinksRepository,
   reminderWaitsRepository,
   REQUEST_RELATIONSHIP_IDS_LIMIT,
   requestExpertRelationshipsRepository,
@@ -11,7 +12,11 @@ import {
 } from '@balo/db';
 import { deliveryReviewWait } from '@balo/shared/engagements';
 import { isLookupUuid } from '@balo/shared/lookup';
-import { invitationReminderWait, proposalReviewWait } from '@balo/shared/project-requests';
+import {
+  contactLinkUnopenedWait,
+  invitationReminderWait,
+  proposalReviewWait,
+} from '@balo/shared/project-requests';
 import {
   REMINDER_SEQUENCE_IDS,
   parseReminderSequenceKey,
@@ -63,7 +68,10 @@ type Subject =
       readonly relationshipsTruncated: boolean;
     };
 
-type LiveLoader = (entityIds: readonly string[]) => Promise<ReadonlyMap<string, LiveWait>>;
+type LiveLoader = (
+  entityIds: readonly string[],
+  now: Date
+) => Promise<ReadonlyMap<string, LiveWait>>;
 
 async function liveProposalReviewWaits(
   entityIds: readonly string[]
@@ -136,16 +144,39 @@ async function liveInvitationWaits(
   return map;
 }
 
+async function liveContactUnopenedWaits(
+  entityIds: readonly string[],
+  now: Date
+): Promise<ReadonlyMap<string, LiveWait>> {
+  const candidates = await proposalShareLinksRepository.listContactUnopenedCandidates({
+    relationshipIds: entityIds,
+  });
+  const map = new Map<string, LiveWait>();
+  for (const candidate of candidates) {
+    const wait = contactLinkUnopenedWait(candidate, now);
+    if (wait !== null) {
+      map.set(candidate.relationshipId, {
+        anchorIso: wait.anchor.toISOString(),
+        awaitingCount: null,
+        title: candidate.proposalTitle,
+      });
+    }
+  }
+  return map;
+}
+
 /** One live-wait source per sequence: whether each entity is still waiting, and since when. */
 const WAIT_LIVENESS: Readonly<Record<ReminderSequenceId, LiveLoader>> = {
   proposal_review: liveProposalReviewWaits,
   delivery_review: liveDeliveryReviewWaits,
   invitation: liveInvitationWaits,
+  proposal_contact_unopened: liveContactUnopenedWaits,
 };
 
 /** Asks each sequence's own source about its own entities; a sequence with none makes no call. */
 async function loadLiveWaits(
-  idsBySequence: ReadonlyMap<ReminderSequenceId, readonly string[]>
+  idsBySequence: ReadonlyMap<ReminderSequenceId, readonly string[]>,
+  now: Date
 ): Promise<ReadonlyMap<string, LiveWait>> {
   const perSequence = await Promise.all(
     REMINDER_SEQUENCE_IDS.map(async (sequenceId) => {
@@ -154,7 +185,9 @@ async function loadLiveWaits(
       return {
         sequenceId,
         waits:
-          ids.length === 0 ? new Map<string, LiveWait>() : await WAIT_LIVENESS[sequenceId](ids),
+          ids.length === 0
+            ? new Map<string, LiveWait>()
+            : await WAIT_LIVENESS[sequenceId](ids, now),
       };
     })
   );
@@ -187,6 +220,7 @@ async function resolveSubject(input: {
       scopes: [
         { sequenceId: 'proposal_review', entityIds: [input.id] },
         { sequenceId: 'invitation', entityIds: relationshipIds },
+        { sequenceId: 'proposal_contact_unopened', entityIds: relationshipIds },
       ],
       originTitle: null,
       relationshipsTruncated,
@@ -281,7 +315,7 @@ export async function loadLookupFollowUps(
   );
 
   const [live, person, outcomes] = await Promise.all([
-    loadLiveWaits(idsBySequence),
+    loadLiveWaits(idsBySequence, now),
     subject.lens === 'person' ? usersRepository.findById(subject.userId) : Promise.resolve(null),
     reminderWaitsRepository.listDeliveryOutcomes({ correlationIds }),
   ]);

@@ -298,6 +298,7 @@ export const REMINDER_SEQUENCE_LABELS: Readonly<Record<ReminderSequenceId, strin
   proposal_review: 'Proposal review follow-up',
   delivery_review: 'Delivery review follow-up',
   invitation: 'Invitation follow-up',
+  proposal_contact_unopened: 'Unopened proposal reminder',
 };
 
 /**

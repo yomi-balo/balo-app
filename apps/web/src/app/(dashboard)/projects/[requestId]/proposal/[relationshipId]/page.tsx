@@ -22,7 +22,7 @@ import {
 } from '@balo/db';
 import { groupClauseBodies } from '@balo/shared/project-requests';
 import { log } from '@/lib/logging';
-import { getCurrentUser } from '@/lib/auth/session';
+import { getCurrentUser, type SessionUser } from '@/lib/auth/session';
 import type { RequestViewerContext } from '@/lib/project-request/resolve-request-lens';
 import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import { RichText } from '@/components/balo/project-request/rich-text';
@@ -47,6 +47,12 @@ import {
 import type { ProposalDocumentView } from '@/app/(dashboard)/projects/[requestId]/_actions/confirm-proposal-document-upload';
 import type { SharedLinkView } from '@/lib/project-request/proposal/share-view-types';
 import { loadProposalDraftGenerationView } from '@/lib/project-request/proposal/proposal-draft-view';
+import { loadSendToClientCard } from '@/lib/project-request/proposal/contact-send/load-send-to-client-card';
+import type { SendToClientCardView } from '@/lib/project-request/proposal/contact-send/types';
+import {
+  SendToClientCard,
+  SendToClientCardUnavailable,
+} from '@/components/balo/project-request/proposal/send-to-client/send-to-client-card';
 
 interface ProposalComposerPageProps {
   params: Promise<{ requestId: string; relationshipId: string }>;
@@ -595,7 +601,8 @@ async function renderClientReview(
     const entries = await Promise.all(
       reviewableDocs.map(async (doc) => {
         const rows = await proposalShareLinksRepository.listActiveByRelationship(
-          doc.relationshipId
+          doc.relationshipId,
+          { includeContactLinks: false }
         );
         return [doc.relationshipId, rows.map(toSharedLinkView)] as const;
       })
@@ -628,11 +635,38 @@ async function renderClientReview(
 }
 
 /**
+ * The staff "Send to client" card (BAL-694), or `null` when the company has nobody pending to
+ * send to. A load failure degrades to an inline notice rather than failing the whole page.
+ */
+async function renderSendToClientCard(
+  actor: SessionUser,
+  request: ProjectRequestWithRelations,
+  relationship: Relationship,
+  adminDoc: ProposalReviewDoc
+): Promise<React.JSX.Element | null> {
+  let view: SendToClientCardView | null;
+  try {
+    view = await loadSendToClientCard({ request, relationship, adminDoc, actor });
+  } catch (error) {
+    log.error('Failed to load send-to-client card', {
+      requestId: request.id,
+      relationshipId: relationship.id,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+    return <SendToClientCardUnavailable />;
+  }
+  return view === null ? null : <SendToClientCard view={view} />;
+}
+
+/**
  * ADMIN lens surface (observer). Returns the read-only SubmittedView (admin
- * framing) once a proposal exists, or `null` (no match).
+ * framing) once a proposal exists, or `null` (no match). Staff also get the
+ * "Send to client" card above it when the company's owner contact is still pending.
  */
 async function renderAdminSurface(
   ctx: RequestViewerContext,
+  actor: SessionUser,
   relationship: Relationship,
   request: ProjectRequestWithRelations,
   requestId: string,
@@ -644,8 +678,10 @@ async function renderAdminSurface(
   }
   const doc = await loadReviewDoc(relationship, 'admin', companyNameOf(request));
   if (doc !== null) {
+    const sendCard = await renderSendToClientCard(actor, request, relationship, doc);
     return (
       <ReviewShell requestId={requestId} title={request.title}>
+        {sendCard === null ? null : <div className="mb-5">{sendCard}</div>}
         <SubmittedView
           lens="admin"
           requestId={requestId}
@@ -743,6 +779,7 @@ export default async function ProposalComposerPage({
 
   const admin = await renderAdminSurface(
     ctx,
+    user,
     relationship,
     request,
     requestId,

@@ -85,7 +85,7 @@ export interface ReminderServerEventMap {
     sequence: string;
     step: string;
     channel: 'email' | 'sms' | 'in_app';
-    audience: 'client' | 'expert';
+    audience: 'client' | 'expert' | 'staff';
     distinct_id: string;
   };
   [REMINDER_SERVER_EVENTS.SKIPPED]: {

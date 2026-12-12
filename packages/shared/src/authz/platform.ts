@@ -426,6 +426,20 @@ export const PLATFORM_CAPABILITIES = {
    * Granted to BOTH staff roles via `PLATFORM_STAFF_BUNDLE`.
    */
   PROVISION_CLIENT_COMPANY: 'provision_client_company',
+  /**
+   * BAL-694 — email a submitted proposal to the pending owner contact of a company nobody has
+   * joined yet (send and resend): issues the staged owner invite, mints the contact's share link
+   * and publishes `proposal.sent_to_contact`.
+   *
+   * ⚠ A NEW TOKEN RATHER THAN A REUSED ONE, DELIBERATELY — the MANAGE_PARTY_DOMAINS argument.
+   * It is NOT `PROVISION_CLIENT_COMPANY` (that mints the party; this one mails a proposal to a
+   * party that already exists) and NOT a client-side share right (`participate` on the
+   * membership axis shares with colleagues, never with a contact who has not joined).
+   *
+   * Granted to BOTH staff roles via `PLATFORM_STAFF_BUNDLE`; every send action resolves this
+   * token itself, live, through `canSendProposalToClient`.
+   */
+  SEND_PROPOSAL_TO_CLIENT: 'send_proposal_to_client',
 } as const;
 
 export type PlatformCapability = (typeof PLATFORM_CAPABILITIES)[keyof typeof PLATFORM_CAPABILITIES];
@@ -553,6 +567,10 @@ export const PLATFORM_CAPABILITY_LABELS: Readonly<
     name: 'Set up a client company before anyone signs in',
     group: 'platform',
   },
+  [PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT]: {
+    name: "Email a proposal to a client who isn't on Balo",
+    group: 'project_requests',
+  },
   [PLATFORM_CAPABILITIES.REDRIVE_JOB]: {
     name: 'Re-run a stuck recording or transcript job',
     group: 'platform',
@@ -637,6 +655,7 @@ const PLATFORM_STAFF_BUNDLE: readonly PlatformCapability[] = [
   PLATFORM_CAPABILITIES.MANAGE_PARTY_DOMAINS,
   PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS,
   PLATFORM_CAPABILITIES.PROVISION_CLIENT_COMPANY,
+  PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT,
 ];
 
 /**
@@ -841,6 +860,7 @@ export const PLATFORM_CAPABILITY_SEAL_ORDER: readonly PlatformCapability[] = Obj
   PLATFORM_CAPABILITIES.MANAGE_PARTY_DOMAINS, //                19 (BAL-594)
   PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS, //              20 (BAL-630)
   PLATFORM_CAPABILITIES.PROVISION_CLIENT_COMPANY, //            21 (BAL-693)
+  PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT, //             22 (BAL-694)
 ]);
 
 export type SealedPlatformCapabilityIndexes = number[];

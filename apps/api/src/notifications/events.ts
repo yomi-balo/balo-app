@@ -41,6 +41,8 @@ import type {
   CreditTopupRequestedPayload,
   PromoRedeemedPayload,
   ProposalSharedPayload,
+  ProposalSentToContactPayload,
+  ProposalContactOpenedPayload,
   ActionItemAssignedPayload,
   SessionLowBalancePayload,
   SessionGraceEnteredPayload,
@@ -254,6 +256,30 @@ export interface InvitationReminderPayload extends ReminderStepFields {
 export type StoredInvitationReminderPayload = Omit<InvitationReminderPayload, 'companyName'>;
 
 /**
+ * BAL-694 — the staff follow-up while a contact has not opened their proposal link. Armed by the
+ * reminder-sequence sweep; the `reminder_sequence` recheck refreshes `contactFirstName`,
+ * `proposalTitle` and `pdfAttached` at fire time. Names no price or email address.
+ */
+export interface ProposalContactUnopenedReminderPayload extends ReminderStepFields {
+  // `entityId` is the relationship id; `anchorIso` is the contact link's `created_at`;
+  // `recipientUserId` = the Balo owner → resolves recipient:'self'.
+  relationshipId: string; // equals `entityId`
+  projectRequestId: string; // → the in-app action URL
+  contactFirstName: string; // the contact the proposal went to — in-app body
+  proposalTitle: string; // request title — in-app body
+  pdfAttached: boolean; // the contact may have read the attached PDF — in-app body
+}
+
+/**
+ * What the contact-unopened sequence stores on a scheduled row: no `contactFirstName`,
+ * `proposalTitle` or `pdfAttached`, which the recheck merges in from live state at fire time.
+ */
+export type StoredProposalContactUnopenedReminderPayload = Omit<
+  ProposalContactUnopenedReminderPayload,
+  'contactFirstName' | 'proposalTitle' | 'pdfAttached'
+>;
+
+/**
  * The payload each reminder sequence stores on its scheduled row, which is narrower than the
  * published `EventPayloadMap` entry where a field names a party: the recheck merges those in at
  * fire time.
@@ -261,6 +287,7 @@ export type StoredInvitationReminderPayload = Omit<InvitationReminderPayload, 'c
 export interface StoredReminderPayloadMap {
   'project.proposal_review_reminder': ProposalReviewReminderPayload;
   'project.invitation_reminder': StoredInvitationReminderPayload;
+  'proposal.contact_unopened_reminder': StoredProposalContactUnopenedReminderPayload;
   'engagement.review_reminder': StoredEngagementReviewReminderPayload;
 }
 
@@ -630,6 +657,14 @@ export type NotificationEvent =
   // owner alone; no event on clear.
   | 'project.request_owner_assigned'
   | 'proposal.shared'
+  // BAL-694: staff sent (or resent) a submitted proposal to the pending owner contact of a company
+  // nobody has joined (email + PDF, external recipient), and the contact's first open of that link
+  // (in-app alert to the Balo owner). Both are published by web Server Actions / pages.
+  | 'proposal.sent_to_contact'
+  | 'proposal.contact_opened'
+  // BAL-694: the day-3 staff follow-up while the contact link is still unopened. SERVER-ONLY (see
+  // `ServerOnlyNotificationEvent` below).
+  | 'proposal.contact_unopened_reminder'
   | 'billing.details_confirmed'
   | 'engagement.milestone_completed'
   | 'engagement.milestone_estimate_exceeded'
@@ -928,6 +963,9 @@ export type ServerOnlyNotificationEvent =
   // BAL-664: scheduled by the reminder-sequence sweep and published by the dispatch tick only —
   // no `publishBodySchema` arm; adding one would be a `StraySchemaArm` and fail `tsc`.
   | 'project.invitation_reminder'
+  // BAL-694: scheduled by the reminder-sequence sweep and published by the dispatch tick only —
+  // no `publishBodySchema` arm; adding one would be a `StraySchemaArm` and fail `tsc`.
+  | 'proposal.contact_unopened_reminder'
   // BAL-521 §3: published from BOTH doors in apps/api — the Stripe webhook applier
   // (`services/stripe/dispatch.ts`) and `detachSavedCard` (`services/stripe/mandate.ts`) —
   // never from apps/web, so it has NO `publishBodySchema` arm; adding one would be a
@@ -1049,6 +1087,9 @@ export interface EventPayloadMap {
   'project.track_passed': ProjectTrackPassedPayload;
   'project.request_owner_assigned': ProjectRequestOwnerAssignedPayload;
   'proposal.shared': ProposalSharedPayload;
+  'proposal.sent_to_contact': ProposalSentToContactPayload;
+  'proposal.contact_opened': ProposalContactOpenedPayload;
+  'proposal.contact_unopened_reminder': ProposalContactUnopenedReminderPayload;
   'billing.details_confirmed': BillingDetailsConfirmedPayload;
   'engagement.milestone_completed': EngagementMilestoneCompletedPayload;
   'engagement.milestone_estimate_exceeded': EngagementMilestoneEstimateExceededPayload;

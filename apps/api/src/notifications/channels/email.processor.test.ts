@@ -12,6 +12,7 @@ const {
   mockCreateTransport,
   mockCaptureException,
   mockCaptureMessage,
+  mockLogWarn,
 } = vi.hoisted(() => ({
   mockFindById: vi.fn(),
   mockInsert: vi.fn().mockResolvedValue({}),
@@ -21,6 +22,7 @@ const {
   mockCreateTransport: vi.fn(() => ({ sendMail: vi.fn() })),
   mockCaptureException: vi.fn(),
   mockCaptureMessage: vi.fn(),
+  mockLogWarn: vi.fn(),
 }));
 
 vi.mock('@sentry/node', () => ({
@@ -73,7 +75,7 @@ vi.mock('@balo/shared/logging', () => ({
   createLogger: vi.fn(() => ({
     debug: vi.fn(),
     info: vi.fn(),
-    warn: vi.fn(),
+    warn: mockLogWarn,
     error: vi.fn(),
   })),
 }));
@@ -281,6 +283,127 @@ describe('processEmailJob', () => {
     expect(mockGetR2ObjectBytes).not.toHaveBeenCalled();
     const sentArgs = mockSendTransacEmail.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(sentArgs).not.toHaveProperty('attachment');
+  });
+
+  // -- BAL-694 sender identity + Reply-To ------------------------------------
+
+  const contactPayload: DeliveryPayload = {
+    recipientId: 'share-link-2',
+    recipientEmail: 'contact@northwind.com',
+    template: 'proposal-sent-to-contact',
+    event: 'proposal.sent_to_contact',
+    data: {},
+    payload: {
+      correlationId: 'share-link-2',
+      shareToken: 'raw-token-abcdef0123456789',
+      contactFirstName: 'Casey',
+      ownerName: 'Jordan Lee',
+      ownerFirstName: 'Jordan',
+      proposalTitle: 'CPQ implementation',
+      expertName: 'Dana Okafor',
+      expertOrgName: null,
+      summary: { total: '$10,000, fixed price', timeline: 'About 4 weeks', payment: 'Due in full' },
+    },
+    senderIdentity: { displayName: 'Jordan Lee via Balo', replyToUserId: 'owner-1' },
+  };
+
+  it('with a sender identity: uses the display name, keeps the From address, sets Reply-To to the owner', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'owner-1',
+      email: 'jordan@balo.expert',
+      firstName: 'Jordan',
+      lastName: 'Lee',
+    });
+
+    await processEmailJob(makeJob(contactPayload));
+
+    expect(mockFindById).toHaveBeenCalledWith('owner-1');
+    const sent = mockSendTransacEmail.mock.calls[0]?.[0] as {
+      sender: { email: string; name: string };
+      replyTo: unknown;
+    };
+    expect(sent.sender.name).toBe('Jordan Lee via Balo');
+    expect(sent.sender.email).toBe('notifications@balo.expert');
+    expect(sent.replyTo).toEqual({ email: 'jordan@balo.expert', name: 'Jordan Lee' });
+  });
+
+  it('with a sender identity and an owner with no name: Reply-To carries the address only', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'owner-1',
+      email: 'jordan@balo.expert',
+      firstName: null,
+      lastName: null,
+    });
+
+    await processEmailJob(makeJob(contactPayload));
+
+    const sent = mockSendTransacEmail.mock.calls[0]?.[0] as { replyTo: unknown };
+    expect(sent.replyTo).toEqual({ email: 'jordan@balo.expert' });
+  });
+
+  it.each([
+    ['is missing', undefined],
+    ['has no email', { id: 'owner-1', email: null, firstName: 'Jordan' }],
+  ])(
+    'with a sender identity whose owner %s: sends without Reply-To and warns without the address',
+    async (_label, owner) => {
+      mockFindById.mockResolvedValue(owner);
+
+      await processEmailJob(makeJob(contactPayload));
+
+      const sent = mockSendTransacEmail.mock.calls[0]?.[0] as Record<string, unknown> & {
+        sender: { name: string };
+      };
+      expect(sent.sender.name).toBe('Jordan Lee via Balo');
+      expect(sent).not.toHaveProperty('replyTo');
+      expect(mockLogWarn).toHaveBeenCalledWith(
+        { template: 'proposal-sent-to-contact', recipientId: 'owner-1' },
+        'Reply-To user not found — sent without Reply-To'
+      );
+      expect(JSON.stringify(mockLogWarn.mock.calls)).not.toContain('@');
+    }
+  );
+
+  it('strips control and invisible format characters from the From name and the Reply-To name', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'owner-1',
+      email: 'jordan@balo.expert',
+      firstName: 'Jor\u202Edan',
+      lastName: 'Lee\u200B\r\nBcc: x',
+    });
+
+    await processEmailJob(
+      makeJob({
+        ...contactPayload,
+        senderIdentity: {
+          displayName: 'Jor\u202Edan Lee\u200B via Balo',
+          replyToUserId: 'owner-1',
+        },
+      })
+    );
+
+    const sent = mockSendTransacEmail.mock.calls[0]?.[0] as {
+      sender: { name: string };
+      replyTo: { name: string };
+    };
+    expect(sent.sender.name).toBe('Jordan Lee via Balo');
+    expect(sent.replyTo.name).toBe('Jordan LeeBcc: x');
+  });
+
+  it('without a sender identity: sender stays "Balo" and there is no replyTo key', async () => {
+    mockFindById.mockResolvedValue({
+      id: 'user-1',
+      email: 'alice@example.com',
+      firstName: 'Alice',
+    });
+
+    await processEmailJob(makeJob(basePayload));
+
+    const sent = mockSendTransacEmail.mock.calls[0]?.[0] as Record<string, unknown> & {
+      sender: { name: string };
+    };
+    expect(sent.sender.name).toBe('Balo');
+    expect(sent).not.toHaveProperty('replyTo');
   });
 
   // -- BAL-275 (D6) dev email send guard ---------------------------------------

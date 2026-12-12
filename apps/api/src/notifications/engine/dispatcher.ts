@@ -1,5 +1,5 @@
 import { createLogger } from '@balo/shared/logging';
-import type { EmailAttachmentSpec } from '@balo/shared/notifications';
+import type { EmailAttachmentSpec, ProposalSenderIdentity } from '@balo/shared/notifications';
 import { buildJobId, getQueue } from '../../lib/queue.js';
 import { calendarInviteRecipientId, readCalendarInviteSpec } from '../calendar-invite-spec.js';
 import type { DeliveryPayload } from '../channels/types.js';
@@ -59,6 +59,19 @@ function extractAttachments(value: unknown): EmailAttachmentSpec[] | undefined {
 }
 
 /**
+ * BAL-694: narrow an untyped `payload.senderIdentity` to a well-formed `ProposalSenderIdentity`.
+ * Returns `undefined` unless both fields are non-empty strings, so every other email keeps the
+ * plain "Balo" sender and no Reply-To (the publish-route Zod schema is the real gate).
+ */
+function extractSenderIdentity(value: unknown): ProposalSenderIdentity | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { displayName, replyToUserId } = value as Record<string, unknown>;
+  if (typeof displayName !== 'string' || displayName === '') return undefined;
+  if (typeof replyToUserId !== 'string' || replyToUserId === '') return undefined;
+  return { displayName, replyToUserId };
+}
+
+/**
  * Build the delivery payload + job options and enqueue one channel job for a
  * single resolved recipient. Shared by both the single-recipient path and the
  * fan-out branch so dedup keys, retry policy, and logging stay identical.
@@ -101,6 +114,8 @@ async function enqueueDelivery(
           // BAL-386: forward any email attachments carried on the event payload so the
           // email adapter can resolve their bytes (from R2) at send time.
           attachments: extractAttachments(context.payload.attachments),
+          // BAL-694: the From display name + Reply-To user, undefined unless well-formed.
+          senderIdentity: extractSenderIdentity(context.payload.senderIdentity),
         }
       : { ...base, calendarInvite };
 

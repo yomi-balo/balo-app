@@ -262,6 +262,18 @@ describe('REMINDER_SEQUENCE_SHARED_RULES', () => {
   });
 });
 
+describe('proposal_contact_unopened registry', () => {
+  it('is one exact day_3 step, exempt from the daily limit', () => {
+    expect(REMINDER_SEQUENCE_STEPS.proposal_contact_unopened).toEqual([
+      { key: 'day_3', offsetMinutes: 4320, timing: 'exact' },
+    ]);
+    expect(REMINDER_SEQUENCE_EXEMPT_FROM_DAILY_LIMIT.proposal_contact_unopened).toBe(true);
+    expect(REMINDER_SEQUENCE_SHARED_RULES.proposal_contact_unopened).toEqual([
+      'contactLinkUnopenedWait',
+    ]);
+  });
+});
+
 describe('REMINDER_SEQUENCE_SHARED_RULES for invitation', () => {
   it('names the move rule beside the wait rule', () => {
     expect(REMINDER_SEQUENCE_SHARED_RULES.invitation).toEqual([
@@ -281,20 +293,22 @@ describe('REMINDER_SEQUENCE_CHANNELS', () => {
       proposal_review: ['email'],
       delivery_review: ['email', 'in_app'],
       invitation: ['email'],
+      proposal_contact_unopened: ['in_app'],
     });
   });
 });
 
 describe('REMINDER_SEQUENCE_AUDIENCE', () => {
   it.each(REMINDER_SEQUENCE_IDS)('%s has an audience', (id) => {
-    expect(['client', 'expert']).toContain(REMINDER_SEQUENCE_AUDIENCE[id]);
+    expect(['client', 'expert', 'staff']).toContain(REMINDER_SEQUENCE_AUDIENCE[id]);
   });
 
-  it('reminds the expert only on invitation', () => {
+  it('reminds the expert only on invitation and staff only on the unopened contact link', () => {
     expect(REMINDER_SEQUENCE_AUDIENCE).toEqual({
       proposal_review: 'client',
       delivery_review: 'client',
       invitation: 'expert',
+      proposal_contact_unopened: 'staff',
     });
   });
 });
