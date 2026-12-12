@@ -25,6 +25,7 @@ const {
   mockAcquireLock,
   mockAdvanceRelationship,
   mockRecord,
+  mockAssertExpertLive,
 } = vi.hoisted(() => ({
   mockTransaction: vi.fn(),
   mockSelectFor: vi.fn(),
@@ -33,6 +34,7 @@ const {
   mockAcquireLock: vi.fn(),
   mockAdvanceRelationship: vi.fn(),
   mockRecord: vi.fn(),
+  mockAssertExpertLive: vi.fn(),
 }));
 
 // The base client — `accept` opens its transaction through this.
@@ -60,12 +62,17 @@ vi.mock('./proposal-payment-installments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./proposal-payment-installments')>()),
   listByProposalTx: vi.fn(async () => []),
 }));
+vi.mock('./_shared/expert-owner-live', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./_shared/expert-owner-live')>()),
+  assertExpertOwnerLiveTx: mockAssertExpertLive,
+}));
 vi.mock('./proposal-coherence', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./proposal-coherence')>()),
   assertProposalCoherent: vi.fn(),
 }));
 
 import { proposalsRepository, ProposalAcceptanceRequiresActorError } from './proposals';
+import { ExpertNoLongerAvailableError } from './_shared/expert-owner-live';
 
 const PROPOSAL_ID = '11111111-1111-4111-8111-111111111111';
 const REL_ID = '22222222-2222-4222-8222-222222222222';
@@ -116,6 +123,9 @@ beforeEach(() => {
 
   mockAcquireLock.mockImplementation(async () => {
     callOrder.push('lock');
+  });
+  mockAssertExpertLive.mockImplementation(async () => {
+    callOrder.push('expertLive');
   });
   mockAdvanceRelationship.mockImplementation(async () => {
     callOrder.push('relationship');
@@ -222,14 +232,38 @@ describe('proposalsRepository.accept — the proposal.accepted audit row (BAL-43
     expect(metadata.proposalVersion).toBe(7);
   });
 
-  it('T1.5 orders lock → relationship → statusUpdate → stampUpdate → audit', async () => {
+  it('T1.5 orders lock → expertLive → relationship → statusUpdate → stampUpdate → audit', async () => {
     await proposalsRepository.accept({
       id: PROPOSAL_ID,
       actorUserId: ACTOR_ID,
       termsVersion: TERMS_VERSION,
     });
 
-    expect(callOrder).toEqual(['lock', 'relationship', 'statusUpdate', 'stampUpdate', 'audit']);
+    expect(callOrder).toEqual([
+      'lock',
+      'expertLive',
+      'relationship',
+      'statusUpdate',
+      'stampUpdate',
+      'audit',
+    ]);
+  });
+
+  it("T1.9 (ADR-1062) checks the proposal's own expert on the accept transaction, and a refusal stops before any write", async () => {
+    mockAssertExpertLive.mockRejectedValue(new ExpertNoLongerAvailableError('profile'));
+
+    await expect(
+      proposalsRepository.accept({
+        id: PROPOSAL_ID,
+        actorUserId: ACTOR_ID,
+        termsVersion: TERMS_VERSION,
+      })
+    ).rejects.toBeInstanceOf(ExpertNoLongerAvailableError);
+
+    expect(mockAssertExpertLive).toHaveBeenCalledWith(capturedTx, CURRENT_ROW.expertProfileId);
+    expect(mockAdvanceRelationship).not.toHaveBeenCalled();
+    expect(mockRecord).not.toHaveBeenCalled();
+    expect(callOrder).toEqual(['lock']);
   });
 
   it('T1.6 the local stamp update payload is EXACTLY { acceptedByUserId, acceptedTermsVersion }, no spread', async () => {
