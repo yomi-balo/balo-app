@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import type { HandoverCandidateView } from '@/lib/team-members/types';
-import { standingLine } from './members-format';
+import { candidateLine } from './members-format';
 
 interface AssignMenuProps {
   /** The work's title, for the trigger and menu names. */
@@ -18,6 +18,15 @@ interface AssignMenuProps {
   candidates: readonly HandoverCandidateView[];
   /** User id → active engagements, for the standing line ("2 active"). */
   activeCounts: Readonly<Record<string, number>>;
+  /**
+   * Cases only: user id → client per-minute rate (minor units), shown after each standing line.
+   * Absent on a project, which shows no rate.
+   */
+  rates?: Readonly<Record<string, number>>;
+  /** The menu's note when there is nobody to offer; defaults to the invitation to add an expert. */
+  emptyLabel?: string;
+  /** The menu has closed; call `preventDefault` to keep focus off the trigger. */
+  onCloseAutoFocus?: (event: Event) => void;
   /** A handover is in flight; the trigger is disabled until it settles. */
   busy: boolean;
   /** This row's handover is the one in flight; its trigger reads "Assigning…". */
@@ -27,13 +36,17 @@ interface AssignMenuProps {
   onAssign: (candidate: HandoverCandidateView) => void;
 }
 
+const EMPTY_LABEL = 'Invite an approved expert to your team to hand this over';
+
 function CandidateItem({
   candidate,
   activeCount,
+  rateMinor,
   onAssign,
 }: Readonly<{
   candidate: HandoverCandidateView;
   activeCount: number;
+  rateMinor?: number;
   onAssign: (candidate: HandoverCandidateView) => void;
 }>): React.JSX.Element {
   const handleSelect = useCallback(() => onAssign(candidate), [candidate, onAssign]);
@@ -49,7 +62,7 @@ function CandidateItem({
           )}
         </span>
         <span className="text-muted-foreground text-xs leading-snug">
-          {standingLine(candidate.standing, activeCount)}
+          {candidateLine(candidate.standing, activeCount, rateMinor)}
         </span>
       </span>
     </DropdownMenuItem>
@@ -66,6 +79,9 @@ export function AssignMenu({
   title,
   candidates,
   activeCounts,
+  rates,
+  emptyLabel = EMPTY_LABEL,
+  onCloseAutoFocus,
   busy,
   pending = false,
   triggerId,
@@ -89,13 +105,14 @@ export function AssignMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
+        onCloseAutoFocus={onCloseAutoFocus}
         aria-label={`Who takes over ${title}`}
         aria-labelledby={undefined}
         className="max-h-72 w-72 overflow-y-auto"
       >
         {candidates.length === 0 ? (
           <DropdownMenuItem disabled className="text-[13px]">
-            Invite an approved expert to your team to hand this over
+            {emptyLabel}
           </DropdownMenuItem>
         ) : (
           <>
@@ -104,6 +121,7 @@ export function AssignMenu({
                 key={candidate.userId}
                 candidate={candidate}
                 activeCount={activeCounts[candidate.userId] ?? 0}
+                rateMinor={rates?.[candidate.userId]}
                 onAssign={onAssign}
               />
             ))}

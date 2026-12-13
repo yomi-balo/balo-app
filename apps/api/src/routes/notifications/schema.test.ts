@@ -207,6 +207,13 @@ describe('publishBodySchema — engagement.expert_reassigned', () => {
     expect(parse({ ...payload, hoursToNextConsultation: undefined })).toBe(true);
   });
 
+  it('accepts a positive integer client rate and rejects zero, a fraction or a string', () => {
+    expect(parse({ ...payload, clientRatePerMinuteMinor: 1250 })).toBe(true);
+    expect(parse({ ...payload, clientRatePerMinuteMinor: 0 })).toBe(false);
+    expect(parse({ ...payload, clientRatePerMinuteMinor: 12.5 })).toBe(false);
+    expect(parse({ ...payload, clientRatePerMinuteMinor: '1250' })).toBe(false);
+  });
+
   it('bounds the recipient list at 100', () => {
     const ids = (n: number): string[] =>
       Array.from({ length: n }, (_, i) => `550e8400-e29b-41d4-a716-${String(i).padStart(12, '0')}`);

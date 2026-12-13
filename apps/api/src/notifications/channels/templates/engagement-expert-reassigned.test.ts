@@ -28,6 +28,26 @@ describe('engagement-expert-reassigned-client', () => {
     expect(html).toContain(`/cases/${ENGAGEMENT_ID}`);
   });
 
+  it('states the new client rate in the email body for a case', async () => {
+    const { component } = getEmailTemplate('engagement-expert-reassigned-client', {
+      ...data,
+      clientRatePerMinuteMinor: 1250,
+    });
+    const html = await render(component);
+    expect(html).toContain('Their rate is A$12.50/min from your next consultation.');
+  });
+
+  it('shows no rate for a project or when none was sent', async () => {
+    const project = getEmailTemplate('engagement-expert-reassigned-client', {
+      ...data,
+      engagementType: 'project',
+      clientRatePerMinuteMinor: 1250,
+    });
+    expect(await render(project.component)).not.toContain('Their rate');
+    const none = getEmailTemplate('engagement-expert-reassigned-client', data);
+    expect(await render(none.component)).not.toContain('Their rate');
+  });
+
   it('strips control characters from the subject', () => {
     const { subject } = getEmailTemplate('engagement-expert-reassigned-client', {
       ...data,
@@ -50,10 +70,32 @@ describe('engagement-expert-reassigned-client', () => {
   });
 });
 
+describe('engagement-expert-reassigned-client in-app rate', () => {
+  it('adds the rate sentence for a case with a rate', () => {
+    expect(
+      getInAppTemplate('engagement-expert-reassigned-client', {
+        ...data,
+        clientRatePerMinuteMinor: 1250,
+      }).body
+    ).toBe(
+      'Priya Nair will host your upcoming calls and carry the work on from here. Their rate is A$12.50/min from your next consultation.'
+    );
+  });
+
+  it('omits the rate for a project, a zero rate and a non-numeric rate', () => {
+    const plain = 'Priya Nair will host your upcoming calls and carry the work on from here.';
+    const body = (extra: Record<string, unknown>): string =>
+      getInAppTemplate('engagement-expert-reassigned-client', { ...data, ...extra }).body;
+    expect(body({ engagementType: 'project', clientRatePerMinuteMinor: 1250 })).toBe(plain);
+    expect(body({ clientRatePerMinuteMinor: 0 })).toBe(plain);
+    expect(body({ clientRatePerMinuteMinor: '1250' })).toBe(plain);
+  });
+});
+
 describe('engagement-expert-reassigned-expert', () => {
   it('tells the new expert what they took on and for whom', async () => {
     const { component, subject } = getEmailTemplate('engagement-expert-reassigned-expert', data);
-    expect(subject).toBe('CloudPeak assigned you Sales Cloud rollout');
+    expect(subject).toBe('CloudPeak assigned you to Sales Cloud rollout');
     const html = await render(component);
     expect(html).toContain(
       'This work is for Northwind Industrial. You can host its calls and log time from now on.'
@@ -67,10 +109,25 @@ describe('engagement-expert-reassigned-expert', () => {
         engagementType: 'project',
       })
     ).toEqual({
-      title: 'CloudPeak assigned you Sales Cloud rollout',
+      title: 'CloudPeak assigned you to Sales Cloud rollout',
       body: 'This work is for Northwind Industrial. You can host its calls and log time from now on.',
       actionUrl: `/engagements/${ENGAGEMENT_ID}`,
     });
+  });
+
+  it('never shows a rate to the expert', async () => {
+    const { component } = getEmailTemplate('engagement-expert-reassigned-expert', {
+      ...data,
+      clientRatePerMinuteMinor: 1250,
+    });
+    const html = await render(component);
+    expect(html).not.toContain('rate');
+    expect(html).not.toContain('A$');
+    const inApp = getInAppTemplate('engagement-expert-reassigned-expert', {
+      ...data,
+      clientRatePerMinuteMinor: 1250,
+    });
+    expect(inApp.body).not.toContain('A$');
   });
 
   it('carries no pronoun for the expert or the client', async () => {
@@ -85,6 +142,36 @@ describe('engagement-expert-reassigned-sms', () => {
     expect(getSmsTemplate('engagement-expert-reassigned-sms', data)).toBe(
       'Balo: CloudPeak has assigned Priya Nair to Sales Cloud rollout. Your next call is with them.'
     );
+  });
+
+  it('states the new rate for a case and keeps the "next call" variant without one', () => {
+    expect(
+      getSmsTemplate('engagement-expert-reassigned-sms', {
+        ...data,
+        clientRatePerMinuteMinor: 1250,
+      })
+    ).toBe(
+      'Balo: CloudPeak has assigned Priya Nair to Sales Cloud rollout. Their rate is A$12.50/min from your next call.'
+    );
+    expect(
+      getSmsTemplate('engagement-expert-reassigned-sms', {
+        ...data,
+        engagementType: 'project',
+        clientRatePerMinuteMinor: 1250,
+      })
+    ).toContain('Your next call is with them.');
+  });
+
+  it('stays inside one SMS with the rate for long names and a large rate', () => {
+    const body = getSmsTemplate('engagement-expert-reassigned-sms', {
+      engagementType: 'case',
+      agencyName: 'x'.repeat(100),
+      expertName: 'y'.repeat(100),
+      title: 'z'.repeat(200),
+      clientRatePerMinuteMinor: 123456789,
+    });
+    expect(body.length).toBeLessThanOrEqual(160);
+    expect(body).toContain('/min from your next call.');
   });
 
   it('stays inside one SMS and plain GSM text for long and non-GSM names', () => {

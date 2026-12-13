@@ -821,6 +821,7 @@ const engagementExpertReassignedPayload = z.strictObject({
   recipientUserIds: z.array(z.uuid()).max(100),
   assignedToSelf: z.boolean(),
   hoursToNextConsultation: z.number().optional(),
+  clientRatePerMinuteMinor: z.number().int().positive().optional(),
   actorUserId: z.uuid(),
 });
 

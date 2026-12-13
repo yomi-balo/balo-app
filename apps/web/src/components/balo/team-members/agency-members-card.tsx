@@ -81,11 +81,14 @@ export function AgencyMembersCard({ dto }: Readonly<{ dto: TeamMembersDto }>): R
 
   useEffect(() => {
     // Triggers are disabled while a handover runs, so focus waits for it to settle. A row that
-    // is still listed means the handover did not take, and focus stays where it is.
+    // is still listed means the handover did not take, and focus returns to its Assign trigger.
     const target = focusTarget.current;
     if (target === null || isBusy) return;
     focusTarget.current = null;
-    if (unassigned.some((item) => item.id === target.removedId)) return;
+    if (unassigned.some((item) => item.id === target.removedId)) {
+      document.getElementById(assignTriggerId(target.removedId))?.focus();
+      return;
+    }
     if (target.kind === 'row') {
       document.getElementById(assignTriggerId(target.nextId))?.focus();
     } else if (target.kind === 'band') {
@@ -103,6 +106,7 @@ export function AgencyMembersCard({ dto }: Readonly<{ dto: TeamMembersDto }>): R
         items={unassigned}
         candidates={candidates}
         activeCounts={countsForMenu}
+        clientRates={dto.clientRates}
         isBusy={isBusy}
         pendingId={pendingId}
         headingRef={bandHeadingRef}

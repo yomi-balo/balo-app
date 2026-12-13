@@ -1,5 +1,7 @@
 import { canonicalTimezone } from '@balo/shared/timezone';
 import { resolveAppUrl } from '../../../lib/app-url.js';
+import { formatAudMinor } from './credit-format.js';
+import { reassignedClientRateMinor } from './engagement-expert-reassigned-copy.js';
 
 /** One SMS is 160 GSM-7 characters; past that it splits and bills as several. */
 const SMS_MAX_LENGTH = 160;
@@ -193,15 +195,21 @@ function waitingPartySms(nameFallback: string, data: Record<string, unknown>): s
 }
 
 /**
- * "Balo: {agency} has assigned {expert} to {title}. Your next call is with them." The three
- * user-authored names are sanitised and capped so the body stays inside one SMS: the fixed text
- * is 54 characters, leaving 106 for the three values.
+ * "Balo: {agency} has assigned {expert} to {title}. Your next call is with them." On a case with a
+ * new client rate: "... Their rate is A$X.XX/min from your next call." The user-authored names are
+ * sanitised and capped so the body stays inside one SMS. Without a rate the fixed text is 54
+ * characters (caps 28/28/40); with one it is 65 plus a rate of up to 10, so the caps tighten to
+ * 24/24/30.
  */
 function expertReassignedSms(data: Record<string, unknown>): string {
-  const agency = capCaller(sanitizedOr(data.agencyName, "Your expert's agency"), 28);
-  const expert = capCaller(sanitizedOr(data.expertName, 'another expert'), 28);
-  const title = capCaller(sanitizedOr(data.title, 'your work'), 40);
-  return `Balo: ${agency} has assigned ${expert} to ${title}. Your next call is with them.`;
+  const rateMinor = reassignedClientRateMinor(data);
+  const [agencyCap, expertCap, titleCap] = rateMinor === null ? [28, 28, 40] : [24, 24, 30];
+  const agency = capCaller(sanitizedOr(data.agencyName, "Your expert's agency"), agencyCap);
+  const expert = capCaller(sanitizedOr(data.expertName, 'another expert'), expertCap);
+  const title = capCaller(sanitizedOr(data.title, 'your work'), titleCap);
+  const lead = `Balo: ${agency} has assigned ${expert} to ${title}.`;
+  if (rateMinor === null) return `${lead} Your next call is with them.`;
+  return `${lead} Their rate is ${formatAudMinor(rateMinor)}/min from your next call.`;
 }
 
 const templates: Record<string, (data: Record<string, unknown>) => string> = {

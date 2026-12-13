@@ -126,8 +126,12 @@ Owners and admins can give work under **Needs an expert** to a teammate.
 1. Go to **Expert Settings → Team**.
 2. On the work's row under **Needs an expert**, choose **Assign**.
 3. Pick an approved expert on your team. You can pick yourself if you're an approved expert.
+4. Confirm. A confirmation shows first, naming the work and the person, and nothing changes until
+   you choose **Hand over**.
 
-It takes effect at once, and the client is told who has taken over. The new expert hosts the work's
+On a case, only teammates who have a rate are offered, and the client sees the new rate.
+
+Once you confirm it takes effect at once, and the client is told who has taken over. The new expert hosts the work's
 upcoming calls, and can log time on it, from then on. They're told too, unless they assigned
 themselves.
 

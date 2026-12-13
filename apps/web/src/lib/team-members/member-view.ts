@@ -1,4 +1,5 @@
 import { roleIsOwner } from '@balo/shared/authz';
+import { applyBaloFee, DEFAULT_BALO_FEE_BPS } from '@balo/shared/pricing';
 import { parseRatingAverage } from '@balo/shared/reviews';
 import type { PartyMemberForSettings } from '@balo/db';
 import type { ExpertStanding, MemberOrigin, TeamMemberView } from './types';
@@ -72,4 +73,20 @@ export function toTeamMemberView(row: PartyMemberForSettings): TeamMemberView {
     origin: originOf(row),
     expert: standingOf(row),
   };
+}
+
+/**
+ * Each approved teammate's client per-minute rate (AUD minor units, the Balo fee applied here on
+ * the server), keyed by user id. A teammate whose profile is not approved, or who has set no
+ * positive rate, is absent. Pure; the raw expert rate stays in this function.
+ */
+export function toClientRates(rows: readonly PartyMemberForSettings[]): Record<string, number> {
+  const rates: Record<string, number> = {};
+  for (const row of rows) {
+    const expert = row.expert;
+    if (expert?.applicationStatus !== 'approved') continue;
+    if (expert.rateCents === null || expert.rateCents <= 0) continue;
+    rates[row.userId] = applyBaloFee(expert.rateCents, DEFAULT_BALO_FEE_BPS);
+  }
+  return rates;
 }

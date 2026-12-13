@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '../client';
-import { agencyMembers } from '../schema';
+import { agencyMembers, expertProfiles } from '../schema';
 import {
   agencyFactory,
   agencyMemberFactory,
@@ -41,7 +41,8 @@ function minutesFromNow(minutes: number): Date {
  */
 async function seedConsultant(
   agencyId: string,
-  name: { firstName: string; lastName: string }
+  name: { firstName: string; lastName: string },
+  rateCents: number | null = null
 ): Promise<{ userId: string; profileId: string }> {
   const user = await userFactory({ ...name, email: `${randomUUID()}@own.dev` });
   await agencyMemberFactory({
@@ -52,6 +53,7 @@ async function seedConsultant(
   });
   const profile = await expertDraftFactory({ userId: user.id });
   await expertsRepository.linkAgency(profile.id, agencyId);
+  await db.update(expertProfiles).set({ rateCents }).where(eq(expertProfiles.id, profile.id));
   return { userId: user.id, profileId: profile.id };
 }
 
@@ -88,8 +90,12 @@ describe('agencyWorkRepository — live versus awaiting', () => {
   it("splits an agency's work by whether its expert is still a live member", async () => {
     const agency = await agencyFactory();
     const client = await companyFactory({ name: 'Northwind' });
-    const stays = await seedConsultant(agency.id, { firstName: 'Sam', lastName: 'Lee' });
-    const leaves = await seedConsultant(agency.id, { firstName: 'Dana', lastName: 'Okoro' });
+    const stays = await seedConsultant(agency.id, { firstName: 'Sam', lastName: 'Lee' }, 18_000);
+    const leaves = await seedConsultant(
+      agency.id,
+      { firstName: 'Dana', lastName: 'Okoro' },
+      22_000
+    );
 
     const staysCase = await caseEngagementFactory({
       companyId: client.id,
@@ -117,6 +123,7 @@ describe('agencyWorkRepository — live versus awaiting', () => {
         expertUserId: stays.userId,
         expertFirstName: 'Sam',
         expertLastName: 'Lee',
+        expertRateCents: 18_000,
         createdAt: expect.any(Date),
       },
     ]);
@@ -128,8 +135,20 @@ describe('agencyWorkRepository — live versus awaiting', () => {
         clientName: 'Northwind',
         expertUserId: leaves.userId,
         expertFirstName: 'Dana',
+        expertRateCents: 22_000,
       }),
     ]);
+  });
+
+  it('reports no rate for an expert who never set one', async () => {
+    const agency = await agencyFactory();
+    const leaves = await seedConsultant(agency.id, { firstName: 'Dana', lastName: 'Okoro' });
+    await caseEngagementFactory({ expertProfileId: leaves.profileId });
+    await leave(agency.id, leaves.userId);
+
+    const awaiting = await agencyWorkRepository.listAwaitingExpert(agency.id);
+
+    expect(awaiting).toEqual([expect.objectContaining({ expertRateCents: null })]);
   });
 
   it('counts only active cases and projects', async () => {

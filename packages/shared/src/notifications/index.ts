@@ -1141,7 +1141,8 @@ export interface EngagementCaseClosedPayload {
  * publisher-resolved `recipientUserIds`) and the NEW expert (`expertProfileId` → `data.expert`).
  * The new expert is skipped when they assigned themselves (`assignedToSelf`). The urgent SMS arm
  * keys on `hoursToNextConsultation`, which is fractional and never rounded; it is omitted when
- * no consultation is upcoming.
+ * no consultation is upcoming. `clientRatePerMinuteMinor` is the new expert's marked-up client
+ * rate, sent only for a case, and only the client-side copy shows it.
  */
 export interface EngagementExpertReassignedPayload {
   correlationId: string; // the handover audit id → BullMQ jobId dedup
@@ -1155,6 +1156,7 @@ export interface EngagementExpertReassignedPayload {
   recipientUserIds: string[]; // client side, publisher-resolved → 'meeting_party_participants'
   assignedToSelf: boolean; // the actor assigned themselves → no notice to the new expert
   hoursToNextConsultation?: number;
+  clientRatePerMinuteMinor?: number; // AUD minor units, client-facing; present only on a case
   actorUserId: string;
 }
 

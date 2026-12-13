@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { PartyMemberForSettings } from '@balo/db';
-import { toTeamMemberView } from './member-view';
+import { toClientRates, toTeamMemberView } from './member-view';
 
 const JOINED = new Date('2026-03-01T00:00:00.000Z');
 const APPROVED = new Date('2026-03-02T00:00:00.000Z');
@@ -143,14 +143,14 @@ describe('toTeamMemberView — expert standing', () => {
   });
 
   it.each(['submitted', 'under_review'] as const)('is applying while %s', (applicationStatus) => {
-    const expert = { ratingAverage: '4.5', ratingCount: 3, applicationStatus };
+    const expert = { ratingAverage: '4.5', ratingCount: 3, applicationStatus, rateCents: null };
     expect(toTeamMemberView(row({ expert })).expert).toEqual({ kind: 'applying' });
   });
 
   it.each(['draft', 'rejected'] as const)(
     'shows nothing for %s, never revealing a decline or reading as "not consulting"',
     (applicationStatus) => {
-      const expert = { ratingAverage: '4.5', ratingCount: 3, applicationStatus };
+      const expert = { ratingAverage: '4.5', ratingCount: 3, applicationStatus, rateCents: null };
       expect(toTeamMemberView(row({ expert })).expert).toBeNull();
     }
   );
@@ -164,6 +164,7 @@ describe('toTeamMemberView — expert standing', () => {
       ratingAverage: '4.3',
       ratingCount: 12,
       applicationStatus: 'approved' as const,
+      rateCents: null,
     };
     expect(toTeamMemberView(row({ expert })).expert).toEqual({
       kind: 'rated',
@@ -173,12 +174,55 @@ describe('toTeamMemberView — expert standing', () => {
   });
 
   it('is new when approved with no reviews', () => {
-    const expert = { ratingAverage: null, ratingCount: 0, applicationStatus: 'approved' as const };
+    const expert = {
+      ratingAverage: null,
+      ratingCount: 0,
+      applicationStatus: 'approved' as const,
+      rateCents: null,
+    };
     expect(toTeamMemberView(row({ expert })).expert).toEqual({ kind: 'new' });
   });
 
   it('is new when there is an average but a zero count', () => {
-    const expert = { ratingAverage: '5.0', ratingCount: 0, applicationStatus: 'approved' as const };
+    const expert = {
+      ratingAverage: '5.0',
+      ratingCount: 0,
+      applicationStatus: 'approved' as const,
+      rateCents: null,
+    };
     expect(toTeamMemberView(row({ expert })).expert).toEqual({ kind: 'new' });
+  });
+});
+
+describe('toClientRates', () => {
+  function rated(
+    userId: string,
+    applicationStatus: 'approved' | 'draft',
+    rateCents: number | null
+  ): PartyMemberForSettings {
+    return row({
+      userId,
+      expert: { ratingAverage: null, ratingCount: 0, applicationStatus, rateCents },
+    });
+  }
+
+  it('applies the 25% Balo fee to an approved teammate’s rate, keyed by user id', () => {
+    expect(toClientRates([rated('u-1', 'approved', 1000), rated('u-2', 'approved', 1001)])).toEqual(
+      {
+        'u-1': 1250,
+        'u-2': 1251,
+      }
+    );
+  });
+
+  it('leaves out a teammate with no rate, a zero rate, or a profile that is not approved', () => {
+    expect(
+      toClientRates([
+        rated('u-1', 'approved', null),
+        rated('u-2', 'approved', 0),
+        rated('u-3', 'draft', 1000),
+        row({ userId: 'u-4', expert: null }),
+      ])
+    ).toEqual({});
   });
 });

@@ -227,8 +227,9 @@ export const engagements = pgTable(
     //
     // ⚠ SIDE EFFECT, AND IT IS THE CORRECT ONE: `engagements.expert_profile_id` can no
     // longer be UPDATEd while any review references the row (ON UPDATE NO ACTION).
-    // Silently re-pointing one expert's reviews at another must fail loudly. No
-    // repository updates that column today (verified).
+    // Silently re-pointing one expert's reviews at another must fail loudly.
+    // `engagementHandoversRepository.reassignDeliveringExpert` is the only writer of
+    // that column, and it refuses (`has_reviews`) when any review exists.
     unique('engagement_id_expert_uq').on(t.id, t.expertProfileId),
     // Serves three readers with one index: the D5 type filters on the two list graphs
     // (leading `engagement_type`), any type-scoped supertype read

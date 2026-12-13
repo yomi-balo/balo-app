@@ -52,6 +52,7 @@ const AWAITING: NonNullable<TeamMembersDto['awaitingExpert']> = [
     clientName: 'Northwind',
     href: '/engagements/eng-1',
     fromName: 'Dana',
+    clientRatePerMinuteMinor: null,
   },
   {
     id: 'eng-2',
@@ -60,6 +61,7 @@ const AWAITING: NonNullable<TeamMembersDto['awaitingExpert']> = [
     clientName: 'Contoso',
     href: '/engagements/eng-2',
     fromName: 'Dana',
+    clientRatePerMinuteMinor: null,
   },
 ];
 
@@ -74,6 +76,7 @@ function dto(over: Partial<TeamMembersDto> = {}): TeamMembersDto {
     viewer: { userId: 'sam', capabilities: ['manage_members', 'manage_org'] },
     activeCounts: { sam: 2 },
     awaitingExpert: AWAITING,
+    clientRates: { sam: 1250, ana: 1000 },
     ...over,
   };
 }
@@ -116,8 +119,10 @@ describe('AgencyMembersCard', () => {
 
     const menu = screen.getByRole('menu', { name: 'Who takes over Flow audit' });
     expect(within(menu).getByText('You')).toBeInTheDocument();
-    expect(within(menu).getByText('4.8 from 12 reviews, 2 active')).toBeInTheDocument();
-    expect(within(menu).getByText('New to Balo')).toBeInTheDocument();
+    expect(
+      within(menu).getByText('4.8 from 12 reviews, 2 active · A$12.50/min')
+    ).toBeInTheDocument();
+    expect(within(menu).getByText('New to Balo · A$10.00/min')).toBeInTheDocument();
   });
 
   it('hides the assigned row and adds one to that teammate’s active count', async () => {
@@ -128,6 +133,7 @@ describe('AgencyMembersCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
     await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
 
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Assign Flow audit' })).not.toBeInTheDocument()
@@ -147,6 +153,7 @@ describe('AgencyMembersCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
     await user.click(screen.getByRole('menuitem', { name: /Sam Okafor/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
 
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: 'Needs an expert' })).not.toBeInTheDocument()
@@ -160,6 +167,7 @@ describe('AgencyMembersCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
     await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
 
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
     expect(screen.getByRole('button', { name: 'Assign Flow audit' })).toBeInTheDocument();
@@ -185,6 +193,7 @@ describe('AgencyMembersCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
     await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
 
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Assign Flow audit' })).not.toBeInTheDocument()
@@ -199,6 +208,7 @@ describe('AgencyMembersCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
     await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
     await waitFor(() =>
       expect(within(rowOf('Ana Ruiz')).getByText(/1 active/)).toBeInTheDocument()
     );
@@ -225,6 +235,7 @@ describe('AgencyMembersCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
     await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
 
     const acting = screen.getByRole('button', { name: 'Assign Flow audit' });
     expect(acting).toHaveTextContent('Assigning…');
@@ -249,6 +260,7 @@ describe('AgencyMembersCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
     await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Assign Data cloud migration' })).toHaveFocus()
@@ -262,6 +274,7 @@ describe('AgencyMembersCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Assign Data cloud migration' }));
     await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
 
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Needs an expert' })).toHaveFocus()
@@ -275,21 +288,39 @@ describe('AgencyMembersCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
     await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
 
     await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
   });
 
-  it('leaves focus alone when the handover is refused', async () => {
+  it('returns focus to the row’s Assign trigger when the handover is refused', async () => {
     const user = userEvent.setup();
     mocks.assignAwaitingWork.mockResolvedValue({ success: false, error: 'Nope.' });
     render(<AgencyMembersCard dto={dto()} />);
 
     await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
     await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
 
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Assign Flow audit' })).toHaveFocus()
+    );
     expect(screen.getByRole('heading', { name: 'Needs an expert' })).not.toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Assign Data cloud migration' })).not.toHaveFocus();
+  });
+
+  it('returns focus to the row’s Assign trigger when the handover throws', async () => {
+    const user = userEvent.setup();
+    mocks.assignAwaitingWork.mockRejectedValue(new Error('network'));
+    render(<AgencyMembersCard dto={dto()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
+    await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Assign Flow audit' })).toHaveFocus()
+    );
   });
 
   it('says the client is told who takes over in the menu footer', async () => {
@@ -299,5 +330,68 @@ describe('AgencyMembersCard', () => {
     await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
 
     expect(screen.getByText('The client is told who takes over.')).toBeInTheDocument();
+  });
+
+  it('asks before handing over, and Cancel saves nothing', async () => {
+    const user = userEvent.setup();
+    render(<AgencyMembersCard dto={dto()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
+    await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+
+    expect(screen.getByText('Hand Flow audit to Ana Ruiz?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(mocks.assignAwaitingWork).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(mocks.assignAwaitingWork).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Assign Flow audit' })).toBeInTheDocument();
+  });
+
+  it('calls the action exactly once on Hand over', async () => {
+    const user = userEvent.setup();
+    mocks.assignAwaitingWork.mockResolvedValue({ success: true, assigned: true });
+    render(<AgencyMembersCard dto={dto()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
+    await user.click(screen.getByRole('menuitem', { name: /Ana Ruiz/ }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
+
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    expect(mocks.assignAwaitingWork).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the new client rate in a case’s confirm, and none in a project’s', async () => {
+    const user = userEvent.setup();
+    render(
+      <AgencyMembersCard
+        dto={dto({
+          awaitingExpert: [{ ...AWAITING[0]!, clientRatePerMinuteMinor: 1000 }, AWAITING[1]!],
+        })}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
+    await user.click(screen.getByRole('menuitem', { name: /Sam Okafor/ }));
+    expect(
+      screen.getByText(
+        /Sam’s rate is A\$12\.50\/min from the next consultation \(was A\$10\.00\/min\)\./
+      )
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: 'Assign Data cloud migration' }));
+    await user.click(screen.getByRole('menuitem', { name: /Sam Okafor/ }));
+    expect(screen.queryByText(/’s rate is/)).not.toBeInTheDocument();
+  });
+
+  it('offers no one on a case when no teammate has a client rate', async () => {
+    const user = userEvent.setup();
+    render(<AgencyMembersCard dto={dto({ clientRates: {} })} />);
+
+    await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
+
+    expect(screen.queryByRole('menuitem', { name: /Ana Ruiz/ })).not.toBeInTheDocument();
   });
 });

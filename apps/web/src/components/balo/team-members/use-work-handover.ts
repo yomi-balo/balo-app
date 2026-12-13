@@ -32,13 +32,13 @@ interface WorkHandover {
 
 function handedOverMessage(item: AwaitingWorkItemView, candidate: HandoverCandidateView): string {
   const who = candidate.isViewer ? 'You take' : `${candidate.name} takes`;
-  return `${who} over ${item.title}. ${item.clientName} has been told.`;
+  return `${who} over ${item.title}. We’ll let ${item.clientName} know.`;
 }
 
 /**
  * Handing awaiting work to a teammate from the "Needs an expert" band (BAL-686). On success the
- * row is hidden, the teammate's active count goes up by one and a toast names who has told the
- * client, then the route refreshes to the truth. When the refreshed `server` view arrives (a new
+ * row is hidden, the teammate's active count goes up by one and a toast names who takes over,
+ * then the route refreshes to the truth. When the refreshed `server` view arrives (a new
  * `awaitingExpert` or `activeCounts` identity) the counts are dropped, because the server's
  * already include the move, and so are hidden ids whose rows it no longer lists. A repeat reads
  * "already handed over"; a refusal or a throw toasts the error and keeps the row. A ref guards a

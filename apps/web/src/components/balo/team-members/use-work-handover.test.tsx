@@ -22,6 +22,7 @@ const ITEM: AwaitingWorkItemView = {
   clientName: 'Northwind',
   href: '/engagements/eng-1',
   fromName: 'Dana',
+  clientRatePerMinuteMinor: null,
 };
 const ANA: HandoverCandidateView = {
   userId: 'ana',
@@ -59,7 +60,7 @@ describe('useWorkHandover', () => {
     });
     expect(result.current.countDeltas).toEqual({ ana: 1 });
     expect(toast.success).toHaveBeenCalledWith(
-      'Ana Ruiz takes over Flow audit. Northwind has been told.'
+      'Ana Ruiz takes over Flow audit. We’ll let Northwind know.'
     );
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(result.current.isBusy).toBe(false));
@@ -73,7 +74,7 @@ describe('useWorkHandover', () => {
 
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
-        'You take over Flow audit. Northwind has been told.'
+        'You take over Flow audit. We’ll let Northwind know.'
       )
     );
   });

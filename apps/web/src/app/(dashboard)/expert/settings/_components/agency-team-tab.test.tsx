@@ -101,6 +101,7 @@ describe('AgencyTeamTab', () => {
               clientName: 'Northwind',
               href: '/engagements/w-1',
               fromName: 'Dana',
+              clientRatePerMinuteMinor: null,
             },
           ],
         })}

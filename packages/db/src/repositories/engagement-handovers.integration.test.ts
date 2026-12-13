@@ -8,6 +8,8 @@ import {
   consultations,
   creditSessions,
   engagements,
+  expertProfiles,
+  projectRequests,
   reviews,
   users,
 } from '../schema';
@@ -20,6 +22,7 @@ import {
   expertDraftFactory,
   expertFactory,
   meetingFactory,
+  projectRequestFactory,
   reviewFactory,
   userFactory,
 } from '../test/factories';
@@ -38,6 +41,7 @@ import { expertsRepository } from './experts';
 
 const HOUR_MS = 3_600_000;
 const HANDOVER_ACTION = 'engagement.expert_reassigned';
+const NEW_EXPERT_RATE_CENTS = 20_000;
 
 interface Seeded {
   agencyId: string;
@@ -51,15 +55,20 @@ interface Seeded {
   departedAt: Date;
 }
 
-/** A user with a live membership of the agency and an approved profile linked to it. */
+/**
+ * A user with a live membership of the agency and an approved profile linked to it, priced at
+ * `rateCents` (null for a profile that never set a rate).
+ */
 async function seedTeammate(
   agencyId: string,
-  role: 'owner' | 'admin' | 'expert' = 'expert'
+  role: 'owner' | 'admin' | 'expert' = 'expert',
+  rateCents: number | null = NEW_EXPERT_RATE_CENTS
 ): Promise<{ userId: string; profileId: string }> {
   const user = await userFactory();
   await agencyMemberFactory({ agencyId, userId: user.id, role });
   const profile = await expertFactory({ userId: user.id });
   await expertsRepository.linkAgency(profile.id, agencyId);
+  await db.update(expertProfiles).set({ rateCents }).where(eq(expertProfiles.id, profile.id));
   return { userId: user.id, profileId: profile.id };
 }
 
@@ -67,17 +76,23 @@ async function seedTeammate(
  * An agency whose delivering expert has left: an admin (the actor), a departed expert who still
  * delivers one engagement pinned to the agency, and a live teammate who can take it over.
  */
-async function seedHandover(kind: 'case' | 'project' = 'case'): Promise<Seeded> {
+async function seedHandover(
+  kind: 'case' | 'project' = 'case',
+  options: { toRateCents?: number | null; projectRequestId?: string } = {}
+): Promise<Seeded> {
   const agency = await agencyFactory();
   const admin = await userFactory();
   await agencyMemberFactory({ agencyId: agency.id, userId: admin.id, role: 'admin' });
   const from = await seedTeammate(agency.id);
-  const to = await seedTeammate(agency.id);
+  const to = await seedTeammate(agency.id, 'expert', options.toRateCents);
 
   const seeded =
     kind === 'case'
       ? await caseEngagementFactory({ expertProfileId: from.profileId })
-      : await engagementFactory({ expertProfileId: from.profileId });
+      : await engagementFactory({
+          expertProfileId: from.profileId,
+          projectValues: { projectRequestId: options.projectRequestId },
+        });
   const engagementId = seeded.engagement.id;
 
   const departedAt = new Date(Date.now() - 3 * HOUR_MS);
@@ -211,6 +226,9 @@ describe('engagementHandoversRepository.reassignDeliveringExpert', () => {
         title: 'Salesforce flow debugging',
         fromExpertProfileId: seed.fromProfileId,
         toExpertProfileId: seed.toProfileId,
+        toExpertRateCents: NEW_EXPERT_RATE_CENTS,
+        requesterUserId: null,
+        latestMeetingId: null,
         upcomingMeetings: [],
       });
       if (result.outcome !== 'reassigned') throw new Error('expected reassigned');
@@ -244,6 +262,20 @@ describe('engagementHandoversRepository.reassignDeliveringExpert', () => {
         outcome: 'reassigned',
         engagementType: 'project',
         title: null,
+      });
+      expect((await readEngagement(seed.engagementId)).expertProfileId).toBe(seed.toProfileId);
+    });
+
+    it('hands a project to a teammate with no rate, and reports no rate', async () => {
+      const seed = await seedHandover('project', { toRateCents: null });
+
+      const result = await reassign(seed);
+
+      expect(result).toMatchObject({
+        outcome: 'reassigned',
+        engagementType: 'project',
+        toExpertProfileId: seed.toProfileId,
+        toExpertRateCents: null,
       });
       expect((await readEngagement(seed.engagementId)).expertProfileId).toBe(seed.toProfileId);
     });
@@ -292,6 +324,8 @@ describe('engagementHandoversRepository.reassignDeliveringExpert', () => {
         laterMeeting.meeting.id,
       ]);
       expect(result.upcomingMeetings[0]?.scheduledStart.getTime()).toBe(sooner.getTime());
+      expect(result.upcomingMeetings[0]?.scheduledEnd.getTime()).toBe(sooner.getTime() + HOUR_MS);
+      expect(result.upcomingMeetings[1]?.scheduledEnd.getTime()).toBe(later.getTime() + HOUR_MS);
       expect(await consultationExpertOf(laterMeeting.meeting.id)).toBe(seed.toProfileId);
       expect(await consultationExpertOf(soonerMeeting.meeting.id)).toBe(seed.toProfileId);
       expect(await consultationExpertOf(pastMeeting.meeting.id)).toBe(seed.fromProfileId);
@@ -325,6 +359,83 @@ describe('engagementHandoversRepository.reassignDeliveringExpert', () => {
         .from(creditSessions)
         .where(eq(creditSessions.id, sessionId));
       expect(session?.expertProfileId).toBe(seed.fromProfileId);
+    });
+  });
+
+  describe('the requester', () => {
+    it("is a project's request creator", async () => {
+      const request = await projectRequestFactory();
+      const seed = await seedHandover('project', { projectRequestId: request.id });
+
+      const result = await reassign(seed);
+
+      expect(result).toMatchObject({
+        outcome: 'reassigned',
+        requesterUserId: request.createdByUserId,
+      });
+    });
+
+    it('is null when the project request was soft-deleted', async () => {
+      const request = await projectRequestFactory();
+      await db
+        .update(projectRequests)
+        .set({ deletedAt: new Date() })
+        .where(eq(projectRequests.id, request.id));
+      const seed = await seedHandover('project', { projectRequestId: request.id });
+
+      const result = await reassign(seed);
+
+      expect(result).toMatchObject({ outcome: 'reassigned', requesterUserId: null });
+    });
+
+    it('is null for a project that came from no request', async () => {
+      const seed = await seedHandover('project');
+
+      const result = await reassign(seed);
+
+      expect(result).toMatchObject({ outcome: 'reassigned', requesterUserId: null });
+    });
+
+    it("is a case's most recent meeting, left for the caller to resolve the booker", async () => {
+      const seed = await seedHandover();
+      const context = [{ contextType: 'case' as const, contextId: seed.engagementId }];
+      const earlierStart = new Date(Date.now() - 48 * HOUR_MS);
+      const laterStart = new Date(Date.now() + 5 * HOUR_MS);
+      await meetingFactory({
+        contexts: context,
+        values: {
+          status: 'ended',
+          outcome: 'completed',
+          scheduledStart: earlierStart,
+          scheduledEnd: new Date(earlierStart.getTime() + HOUR_MS),
+        },
+      });
+      const later = await meetingFactory({
+        contexts: context,
+        values: {
+          scheduledStart: laterStart,
+          scheduledEnd: new Date(laterStart.getTime() + HOUR_MS),
+        },
+      });
+
+      const result = await reassign(seed);
+
+      expect(result).toMatchObject({
+        outcome: 'reassigned',
+        requesterUserId: null,
+        latestMeetingId: later.meeting.id,
+      });
+    });
+
+    it('names no meeting for a project', async () => {
+      const seed = await seedHandover('project');
+      await meetingFactory({
+        contexts: [{ contextType: 'project_call', contextId: seed.engagementId }],
+      });
+
+      const result = await reassign(seed);
+
+      expect(result).toMatchObject({ outcome: 'reassigned', latestMeetingId: null });
     });
   });
 
@@ -515,6 +626,18 @@ describe('engagementHandoversRepository.reassignDeliveringExpert', () => {
       );
     });
 
+    it('ineligible_expert on a case for a teammate with no rate, and writes nothing', async () => {
+      const seed = await seedHandover('case', { toRateCents: null });
+
+      await expectRefused(seed, await reassign(seed), 'ineligible_expert');
+    });
+
+    it('ineligible_expert on a case for a teammate with a zero rate, and writes nothing', async () => {
+      const seed = await seedHandover('case', { toRateCents: 0 });
+
+      await expectRefused(seed, await reassign(seed), 'ineligible_expert');
+    });
+
     it('has_reviews for a reviewed engagement, and writes nothing', async () => {
       const seed = await seedHandover('project');
       const engagement = await engagementFactory({
@@ -566,6 +689,16 @@ describe('engagementHandoversRepository.reassignDeliveringExpert', () => {
         await expectRefused(seed, await reassign(seed), 'call_in_progress');
       }
     );
+
+    it('call_in_progress for a project with a meeting in progress and no credit session', async () => {
+      const seed = await seedHandover('project');
+      await meetingFactory({
+        contexts: [{ contextType: 'project_call', contextId: seed.engagementId }],
+        values: { status: 'in_progress' },
+      });
+
+      await expectRefused(seed, await reassign(seed), 'call_in_progress');
+    });
 
     it('is not blocked by an ended credit session or a call on another engagement', async () => {
       const seed = await seedHandover();

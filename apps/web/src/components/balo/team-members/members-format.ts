@@ -1,4 +1,5 @@
 import { CAPABILITIES, memberRoleRank, roleHasCapability } from '@balo/shared/authz';
+import { formatCurrency } from '@/lib/utils/currency';
 import type {
   ExpertStanding,
   HandoverCandidateView,
@@ -319,4 +320,34 @@ export function standingLine(
   const base =
     standing.kind === 'rated' ? ratedLine(standing.rating, standing.reviewCount) : 'New to Balo';
   return activeCount > 0 ? `${base}, ${activeCount} active` : base;
+}
+
+/** A client per-minute rate in AUD minor units as "A$12.50/min". */
+export function ratePerMinute(rateMinor: number): string {
+  return `${formatCurrency(rateMinor)}/min`;
+}
+
+/** The Assign menu's line for a case candidate: their standing, then the client rate they would bill. */
+export function candidateLine(
+  standing: Extract<ExpertStanding, { kind: 'rated' | 'new' }>,
+  activeCount: number,
+  rateMinor?: number
+): string {
+  const base = standingLine(standing, activeCount);
+  return rateMinor === undefined ? base : `${base} · ${ratePerMinute(rateMinor)}`;
+}
+
+/**
+ * The confirm's rate sentence for a case, naming the teammate (the sentence follows "{client} will
+ * be told.", so a pronoun would read as the client), with the former figure when it is known and
+ * differs. Call with the new expert's client rate.
+ */
+export function handoverRateLine(
+  name: string,
+  newRateMinor: number,
+  previousRateMinor: number | null
+): string {
+  const lead = `${firstNameOf(name)}’s rate is ${ratePerMinute(newRateMinor)} from the next consultation`;
+  if (previousRateMinor === null || previousRateMinor === newRateMinor) return `${lead}.`;
+  return `${lead} (was ${ratePerMinute(previousRateMinor)}).`;
 }

@@ -91,13 +91,31 @@ export type ReassignDeliveringExpertResult =
       title: string | null;
       fromExpertProfileId: string;
       toExpertProfileId: string;
+      /** The new expert's `rate_cents` (their own rate, before any fee); null when they set none. */
+      toExpertRateCents: number | null;
+      /**
+       * A project's request creator, not yet checked for a live membership. Null for a case, or
+       * for a project that came from no request.
+       */
+      requesterUserId: string | null;
+      /**
+       * A case's most recent meeting, whose booker the caller resolves through
+       * `clientPartyRecipientsRepository`. Null for a project, or for a case with no meeting.
+       */
+      latestMeetingId: string | null;
       /** When the former expert's membership last ended, or null when it cannot be found. */
       departedAt: Date | null;
       /** The meetings whose consultation moved to the new expert, earliest first. */
-      upcomingMeetings: { meetingId: string; scheduledStart: Date }[];
+      upcomingMeetings: UpcomingMeeting[];
     }
   | { outcome: 'already_assigned' }
   | { outcome: HandoverRefusal };
+
+export interface UpcomingMeeting {
+  meetingId: string;
+  scheduledStart: Date;
+  scheduledEnd: Date;
+}
 
 const HANDOVER_AUDIT_ACTION = 'engagement.expert_reassigned';
 
@@ -116,7 +134,14 @@ interface LockedEngagement {
   deliveringAgencyId: string;
 }
 
-type GateResult = { ok: true; toExpertProfileId: string } | { ok: false; outcome: HandoverRefusal };
+interface EligibleProfile {
+  id: string;
+  rateCents: number | null;
+}
+
+type GateResult =
+  | { ok: true; toExpertProfileId: string; toExpertRateCents: number | null }
+  | { ok: false; outcome: HandoverRefusal };
 
 const refuse = (outcome: HandoverRefusal): GateResult => ({ ok: false, outcome });
 
@@ -213,15 +238,15 @@ async function currentExpertStillStands(tx: DbTx, engagementId: string): Promise
 }
 
 /**
- * The new expert's profile id, or undefined when they are not eligible: a live membership of the
- * pinned agency, an approved profile linked to it, and a login that is live. Locks the
- * membership, the login and the profile `FOR SHARE`.
+ * The new expert's profile (id and rate), or undefined when they are not eligible: a live
+ * membership of the pinned agency, an approved profile linked to it, and a login that is live.
+ * Locks the membership, the login and the profile `FOR SHARE`.
  */
 async function lockEligibleProfile(
   tx: DbTx,
   agencyId: string,
   toUserId: string
-): Promise<string | undefined> {
+): Promise<EligibleProfile | undefined> {
   if ((await lockLiveRole(tx, agencyId, toUserId)) === undefined) return undefined;
   const eligible = and(
     eq(expertProfiles.userId, toUserId),
@@ -242,11 +267,11 @@ async function lockEligibleProfile(
     throw error;
   }
   const [locked] = await tx
-    .select({ id: expertProfiles.id })
+    .select({ id: expertProfiles.id, rateCents: expertProfiles.rateCents })
     .from(expertProfiles)
     .where(and(eq(expertProfiles.id, candidate.id), eligible))
     .for('share');
-  return locked?.id;
+  return locked;
 }
 
 async function engagementHasReview(tx: DbTx, engagementId: string): Promise<boolean> {
@@ -263,9 +288,13 @@ async function selectEngagementMeetings(
   tx: DbTx,
   engagementId: string,
   statuses: readonly ('scheduled' | 'waiting_for_participants' | 'in_progress')[]
-): Promise<{ meetingId: string; scheduledStart: Date }[]> {
+): Promise<UpcomingMeeting[]> {
   const rows = await tx
-    .selectDistinct({ meetingId: meetings.id, scheduledStart: meetings.scheduledStart })
+    .selectDistinct({
+      meetingId: meetings.id,
+      scheduledStart: meetings.scheduledStart,
+      scheduledEnd: meetings.scheduledEnd,
+    })
     .from(meetingContexts)
     .innerJoin(meetings, eq(meetings.id, meetingContexts.meetingId))
     .where(
@@ -318,15 +347,16 @@ async function gateHandover(
 ): Promise<GateResult> {
   if (await currentExpertStillStands(tx, locked.id)) return refuse('expert_still_on_team');
 
-  const toExpertProfileId = await lockEligibleProfile(
-    tx,
-    locked.deliveringAgencyId,
-    input.toUserId
-  );
-  if (toExpertProfileId === undefined) return refuse('ineligible_expert');
+  const profile = await lockEligibleProfile(tx, locked.deliveringAgencyId, input.toUserId);
+  if (profile === undefined) return refuse('ineligible_expert');
+  // A case bills at the new expert's rate from the next session, so a profile with no rate, or a
+  // zero or negative one, cannot take one.
+  if (locked.engagementType === 'case' && (profile.rateCents === null || profile.rateCents <= 0)) {
+    return refuse('ineligible_expert');
+  }
   if (await engagementHasReview(tx, locked.id)) return refuse('has_reviews');
   if (await hasRunningCall(tx, locked.id)) return refuse('call_in_progress');
-  return { ok: true, toExpertProfileId };
+  return { ok: true, toExpertProfileId: profile.id, toExpertRateCents: profile.rateCents };
 }
 
 /** The current expert differs from the one the caller gated on: a repeat, or someone else's change. */
@@ -369,7 +399,7 @@ async function reprojectUpcomingConsultations(
   tx: DbTx,
   engagementId: string,
   toExpertProfileId: string
-): Promise<{ meetingId: string; scheduledStart: Date }[]> {
+): Promise<UpcomingMeeting[]> {
   const upcoming = await selectEngagementMeetings(tx, engagementId, ['scheduled']);
   if (upcoming.length === 0) return [];
   const moved = await tx
@@ -438,6 +468,43 @@ async function findWorkTitle(tx: DbTx, engagementId: string): Promise<string | n
   return row?.caseTitle ?? row?.requestTitle ?? null;
 }
 
+/** A project's requester: the creator of the request the engagement came from; null when unlinked. */
+async function findProjectRequesterUserId(tx: DbTx, engagementId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ createdByUserId: projectRequests.createdByUserId })
+    .from(projectEngagements)
+    .innerJoin(
+      projectRequests,
+      and(
+        eq(projectRequests.id, projectEngagements.projectRequestId),
+        isNull(projectRequests.deletedAt)
+      )
+    )
+    .where(
+      and(eq(projectEngagements.engagementId, engagementId), isNull(projectEngagements.deletedAt))
+    );
+  return row?.createdByUserId ?? null;
+}
+
+/** A case's most recent meeting by scheduled start; null when it has none. */
+async function findLatestMeetingId(tx: DbTx, engagementId: string): Promise<string | null> {
+  const [latest] = await tx
+    .selectDistinct({ meetingId: meetings.id, scheduledStart: meetings.scheduledStart })
+    .from(meetingContexts)
+    .innerJoin(meetings, eq(meetings.id, meetingContexts.meetingId))
+    .where(
+      and(
+        eq(meetingContexts.contextId, engagementId),
+        inArray(meetingContexts.contextType, engagementGrainLabels()),
+        isNull(meetingContexts.deletedAt),
+        isNull(meetings.deletedAt)
+      )
+    )
+    .orderBy(desc(meetings.scheduledStart), desc(meetings.id))
+    .limit(1);
+  return latest?.meetingId ?? null;
+}
+
 async function reassign(
   tx: DbTx,
   input: ReassignDeliveringExpertInput
@@ -470,6 +537,9 @@ async function reassign(
   );
   const departedAt = await findDepartedAt(tx, locked.deliveringAgencyId, locked.expertProfileId);
   const title = await findWorkTitle(tx, locked.id);
+  const isProject = locked.engagementType === 'project';
+  const requesterUserId = isProject ? await findProjectRequesterUserId(tx, locked.id) : null;
+  const latestMeetingId = isProject ? null : await findLatestMeetingId(tx, locked.id);
   const audit = await auditEventsRepository.record(
     {
       actorUserId: input.actorUserId,
@@ -495,6 +565,9 @@ async function reassign(
     title,
     fromExpertProfileId: locked.expertProfileId,
     toExpertProfileId: gate.toExpertProfileId,
+    toExpertRateCents: gate.toExpertRateCents,
+    requesterUserId,
+    latestMeetingId,
     departedAt,
     upcomingMeetings,
   };
@@ -512,7 +585,7 @@ export const engagementHandoversRepository = {
    *     that is the new expert's profile, else `stale`
    *   · the current expert still holds a live membership → `expert_still_on_team`
    *   · the new expert lacks a live membership, an approved profile linked to the agency, or a
-   *     live login → `ineligible_expert`
+   *     live login, or (on a case) has a null or non-positive `rate_cents` → `ineligible_expert`
    *   · any review → `has_reviews`; a running call → `call_in_progress`
    *
    * Otherwise it moves the engagement and its upcoming consultations to the new expert and writes

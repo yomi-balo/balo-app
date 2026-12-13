@@ -3,18 +3,21 @@ import type { PartyInviteView, TeamMemberView } from '@/lib/team-members/types';
 import {
   FILTER_FROM,
   askLine,
+  candidateLine,
   bringTeamBody,
   joiningByDomainIsOn,
   cardDescription,
   filterMembers,
   firstNameOf,
   handoverCandidates,
+  handoverRateLine,
   inviteHint,
   isSoloTeam,
   inviteLines,
   joinLine,
   joinedLines,
   pickVisible,
+  ratePerMinute,
   removeConfirmBody,
   roleLabel,
   sortMembers,
@@ -457,5 +460,46 @@ describe('standingLine', () => {
     [{ kind: 'new' } as const, 3, 'New to Balo, 3 active'],
   ])('%j with %i active reads %s', (standing, active, expected) => {
     expect(standingLine(standing, active)).toBe(expected);
+  });
+});
+
+describe('ratePerMinute', () => {
+  it('formats minor units as dollars per minute', () => {
+    expect(ratePerMinute(1250)).toBe('A$12.50/min');
+  });
+});
+
+describe('candidateLine', () => {
+  const standing = { kind: 'new' } as const;
+
+  it('is the standing line alone with no rate', () => {
+    expect(candidateLine(standing, 2)).toBe('New to Balo, 2 active');
+  });
+
+  it('appends the client rate after the standing line', () => {
+    expect(candidateLine(standing, 2, 1250)).toBe('New to Balo, 2 active · A$12.50/min');
+  });
+});
+
+describe('handoverRateLine', () => {
+  it('states the new rate and the former one when they differ', () => {
+    expect(handoverRateLine('Ana Ruiz', 1250, 1000)).toBe(
+      'Ana’s rate is A$12.50/min from the next consultation (was A$10.00/min).'
+    );
+  });
+
+  it.each([
+    ['unknown', null],
+    ['unchanged', 1250],
+  ])('leaves out the former rate when it is %s', (_label, previous) => {
+    expect(handoverRateLine('Ana Ruiz', 1250, previous)).toBe(
+      'Ana’s rate is A$12.50/min from the next consultation.'
+    );
+  });
+
+  it('uses a single-word name whole', () => {
+    expect(handoverRateLine('Ana', 1250, null)).toBe(
+      'Ana’s rate is A$12.50/min from the next consultation.'
+    );
   });
 });

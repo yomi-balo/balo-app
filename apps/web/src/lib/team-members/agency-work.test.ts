@@ -30,6 +30,7 @@ function row(over: Partial<AgencyWorkRow>): AgencyWorkRow {
     expertUserId: 'user-a',
     expertFirstName: 'Sam',
     expertLastName: 'Lee',
+    expertRateCents: 1000,
     createdAt: new Date('2026-01-01T00:00:00Z'),
     ...over,
   };
@@ -60,6 +61,37 @@ describe('toWorkItemView', () => {
       title: 'Untitled work',
       clientName: 'a client',
     });
+  });
+});
+
+describe('loadAgencyWork — the awaiting band’s client rate', () => {
+  it('derives a case’s client rate from the departed expert’s rate with the fee applied', async () => {
+    mocks.listAwaitingExpert.mockResolvedValue([row({ kind: 'case', expertRateCents: 1000 })]);
+
+    const data = await loadAgencyWork(AGENCY_ID, { userId: 'user-b', manages: true });
+
+    expect(data.awaitingExpert?.[0]?.clientRatePerMinuteMinor).toBe(1250);
+  });
+
+  it('never carries the raw expert rate to the browser', async () => {
+    mocks.listAwaitingExpert.mockResolvedValue([row({ kind: 'case', expertRateCents: 1000 })]);
+
+    const data = await loadAgencyWork(AGENCY_ID, { userId: 'user-b', manages: true });
+
+    expect(JSON.stringify(data.awaitingExpert)).not.toContain('1000');
+    expect(data.awaitingExpert?.[0]).not.toHaveProperty('expertRateCents');
+  });
+
+  it.each([
+    ['a project', { kind: 'project' as const, expertRateCents: 1000 }],
+    ['a case with no rate', { kind: 'case' as const, expertRateCents: null }],
+    ['a case with a zero rate', { kind: 'case' as const, expertRateCents: 0 }],
+  ])('is null for %s', async (_label, over) => {
+    mocks.listAwaitingExpert.mockResolvedValue([row(over)]);
+
+    const data = await loadAgencyWork(AGENCY_ID, { userId: 'user-b', manages: true });
+
+    expect(data.awaitingExpert?.[0]?.clientRatePerMinuteMinor).toBeNull();
   });
 });
 

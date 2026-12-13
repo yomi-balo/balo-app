@@ -38,6 +38,8 @@ export interface AgencyWorkRow {
   /** Null when the expert's `users` row is soft-deleted. */
   expertFirstName: string | null;
   expertLastName: string | null;
+  /** The expert profile's own per-minute rate before any fee; null when none is set. Server-side only. */
+  expertRateCents: number | null;
   createdAt: Date;
 }
 
@@ -89,6 +91,7 @@ async function selectEngagementWork(agencyId: string, scope: WorkScope): Promise
       expertUserId: expertProfiles.userId,
       expertFirstName: users.firstName,
       expertLastName: users.lastName,
+      expertRateCents: expertProfiles.rateCents,
       createdAt: engagements.createdAt,
     })
     .from(engagements)
@@ -133,6 +136,7 @@ async function selectEngagementWork(agencyId: string, scope: WorkScope): Promise
             expertUserId: row.expertUserId,
             expertFirstName: row.expertFirstName,
             expertLastName: row.expertLastName,
+            expertRateCents: row.expertRateCents,
             createdAt: row.createdAt,
           },
         ]

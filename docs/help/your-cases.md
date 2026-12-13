@@ -72,7 +72,8 @@ Everything in a resolved case stays readable. **Book again** starts a new case w
 expert, as long as they're still listed on Balo — the closed one stays as it is.
 
 If your expert works with an agency, the agency may assign a different expert to your work.
-You'll be told when it does.
+You'll be told when it does. From your next consultation the case bills at the new expert's
+rate, which the notice shows.
 
 Nothing here yet? **Book a consultation** takes you to expert search.
 

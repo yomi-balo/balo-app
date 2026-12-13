@@ -7,6 +7,7 @@ import {
   type ReassignDeliveringExpertResult,
 } from '@balo/db';
 import { mapWithConcurrency } from '@balo/shared/async';
+import { applyBaloFee, DEFAULT_BALO_FEE_BPS } from '@balo/shared/pricing';
 import { log } from '@/lib/logging';
 import { ENGAGEMENT_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 import { postExpertHandover } from '@/lib/meetings/expert-handover-api-client';
@@ -27,7 +28,7 @@ export interface HandoverEffectsContext {
 
 const MS_PER_HOUR = 3_600_000;
 const RECIPIENT_LOOKUP_CONCURRENCY = 4;
-const AGENCY_NAME_FALLBACK = 'Your agency';
+const AGENCY_NAME_FALLBACK = 'The agency';
 const COMPANY_NAME_FALLBACK = 'your client';
 const TITLE_FALLBACK = 'this work';
 
@@ -58,32 +59,70 @@ async function redeliverCalendars(ctx: HandoverEffectsContext): Promise<void> {
   }
 }
 
-/**
- * The client side's recipients: the owners/admins plus each upcoming meeting's live booker,
- * deduplicated. With nothing upcoming it is the company's owners/admins.
- */
-async function resolveClientRecipients(reassigned: ReassignedHandover): Promise<string[]> {
-  const { companyId, upcomingMeetings } = reassigned;
-  if (upcomingMeetings.length === 0) {
+/** The most recipients one notice carries (the API schema's cap). */
+const MAX_RECIPIENTS = 100;
+
+/** The person who raised a project, when they still hold a live membership of the company. */
+async function liveRequester(reassigned: ReassignedHandover): Promise<string[]> {
+  const { requesterUserId, companyId } = reassigned;
+  if (requesterUserId === null) return [];
+  const stillMember = await clientPartyRecipientsRepository.bookerStillParticipatesInCompany(
+    companyId,
+    requesterUserId
+  );
+  return stillMember ? [requesterUserId] : [];
+}
+
+/** The company's owners/admins, plus the live booker of each of the given meetings. */
+async function adminsAndBookers(
+  companyId: string,
+  meetingIds: readonly string[]
+): Promise<string[]> {
+  if (meetingIds.length === 0) {
     return partyMembershipsRepository.listAdminUserIds('company', companyId);
   }
   const perMeeting = await mapWithConcurrency(
-    upcomingMeetings,
+    meetingIds,
     RECIPIENT_LOOKUP_CONCURRENCY,
-    (meeting) =>
-      clientPartyRecipientsRepository.resolveClientPartyRecipients({
-        meetingId: meeting.meetingId,
-        companyId,
-      })
+    (meetingId) =>
+      clientPartyRecipientsRepository.resolveClientPartyRecipients({ meetingId, companyId })
   );
-  return [...new Set(perMeeting.flatMap((recipients) => recipients.recipientUserIds))];
+  return perMeeting.flatMap((recipients) => recipients.recipientUserIds);
 }
 
-/** Fractional hours until the earliest upcoming consultation; undefined when none is upcoming. */
+/**
+ * The client side's recipients: the owners/admins, each upcoming meeting's live booker, and the
+ * person who raised the work while they are still a member (a project's request creator, or the
+ * booker of a case's most recent meeting). Deduplicated, at most {@link MAX_RECIPIENTS}.
+ */
+async function resolveClientRecipients(reassigned: ReassignedHandover): Promise<string[]> {
+  const { companyId, upcomingMeetings, latestMeetingId } = reassigned;
+  const meetingIds = new Set(upcomingMeetings.map((meeting) => meeting.meetingId));
+  if (latestMeetingId !== null) meetingIds.add(latestMeetingId);
+  const [base, requester] = await Promise.all([
+    adminsAndBookers(companyId, [...meetingIds]),
+    liveRequester(reassigned),
+  ]);
+  return [...new Set([...base, ...requester])].slice(0, MAX_RECIPIENTS);
+}
+
+/**
+ * Fractional hours until the earliest consultation that has not yet ended; undefined when none
+ * is. A call whose start has passed but not its end counts as 0, so the urgent notice still goes.
+ */
 function hoursToNextConsultation(reassigned: ReassignedHandover, now: number): number | undefined {
-  const starts = reassigned.upcomingMeetings.map((meeting) => meeting.scheduledStart.getTime());
+  const starts = reassigned.upcomingMeetings
+    .filter((meeting) => meeting.scheduledEnd.getTime() > now)
+    .map((meeting) => meeting.scheduledStart.getTime());
   if (starts.length === 0) return undefined;
-  return (Math.min(...starts) - now) / MS_PER_HOUR;
+  return Math.max(0, Math.min(...starts) - now) / MS_PER_HOUR;
+}
+
+/** A case's new client per-minute rate (fee applied); undefined for a project or a rate-less expert. */
+function clientRatePerMinuteMinor(reassigned: ReassignedHandover): number | undefined {
+  const rate = reassigned.toExpertRateCents;
+  if (reassigned.engagementType !== 'case' || rate === null || rate <= 0) return undefined;
+  return applyBaloFee(rate, DEFAULT_BALO_FEE_BPS);
 }
 
 async function publishReassigned(ctx: HandoverEffectsContext): Promise<void> {
@@ -97,6 +136,7 @@ async function publishReassigned(ctx: HandoverEffectsContext): Promise<void> {
     ]);
     const expertName = await displayNameOf(toUserId, names, { emailFallback: false });
     const hours = hoursToNextConsultation(reassigned, Date.now());
+    const clientRate = clientRatePerMinuteMinor(reassigned);
 
     await publishNotificationEvent('engagement.expert_reassigned', {
       correlationId: reassigned.auditEventId,
@@ -110,6 +150,7 @@ async function publishReassigned(ctx: HandoverEffectsContext): Promise<void> {
       recipientUserIds,
       assignedToSelf: toUserId === actorUserId,
       ...(hours === undefined ? {} : { hoursToNextConsultation: hours }),
+      ...(clientRate === undefined ? {} : { clientRatePerMinuteMinor: clientRate }),
       actorUserId,
     });
   } catch (error) {

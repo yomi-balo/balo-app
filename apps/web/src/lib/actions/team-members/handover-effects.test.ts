@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   publish: vi.fn(),
   track: vi.fn(),
   resolveRecipients: vi.fn(),
+  stillParticipates: vi.fn(),
   listAdminUserIds: vi.fn(),
   findNamesByIds: vi.fn(),
   findEmailById: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@balo/db', () => ({
   clientPartyRecipientsRepository: {
     resolveClientPartyRecipients: (...a: unknown[]) => mocks.resolveRecipients(...a),
+    bookerStillParticipatesInCompany: (...a: unknown[]) => mocks.stillParticipates(...a),
   },
   partyMembershipsRepository: {
     listAdminUserIds: (...a: unknown[]) => mocks.listAdminUserIds(...a),
@@ -65,10 +67,21 @@ function ctx(over: Partial<HandoverEffectsContext['reassigned']> = {}, toUserId 
       title: 'Flow audit',
       fromExpertProfileId: 'profile-from',
       toExpertProfileId: 'profile-to',
+      toExpertRateCents: 1000 as number | null,
+      requesterUserId: null as string | null,
+      latestMeetingId: null as string | null,
       departedAt: new Date('2026-12-13T06:30:00Z'),
       upcomingMeetings: [
-        { meetingId: 'm-late', scheduledStart: new Date('2026-12-15T12:00:00Z') },
-        { meetingId: 'm-soon', scheduledStart: new Date('2026-12-13T13:30:00Z') },
+        {
+          meetingId: 'm-late',
+          scheduledStart: new Date('2026-12-15T12:00:00Z'),
+          scheduledEnd: new Date('2026-12-15T12:30:00Z'),
+        },
+        {
+          meetingId: 'm-soon',
+          scheduledStart: new Date('2026-12-13T13:30:00Z'),
+          scheduledEnd: new Date('2026-12-13T14:00:00Z'),
+        },
       ],
       ...over,
     },
@@ -88,6 +101,7 @@ beforeEach(() => {
     recipientUserIds: meetingId === 'm-late' ? ['admin-1', 'booker-1'] : ['admin-1'],
   }));
   mocks.listAdminUserIds.mockResolvedValue(['admin-1', 'admin-2']);
+  mocks.stillParticipates.mockResolvedValue(true);
 });
 
 describe('runHandoverEffects', () => {
@@ -123,6 +137,7 @@ describe('runHandoverEffects', () => {
       recipientUserIds: ['admin-1', 'booker-1'],
       assignedToSelf: false,
       hoursToNextConsultation: 1.5,
+      clientRatePerMinuteMinor: 1250,
       actorUserId: ACTOR,
     });
     expect(mocks.listAdminUserIds).not.toHaveBeenCalled();
@@ -142,6 +157,7 @@ describe('runHandoverEffects', () => {
     const upcomingMeetings = Array.from({ length: 9 }, (_unused, index) => ({
       meetingId: `m-${index}`,
       scheduledStart: new Date('2026-12-15T12:00:00Z'),
+      scheduledEnd: new Date('2026-12-15T12:30:00Z'),
     }));
 
     await runHandoverEffects(ctx({ upcomingMeetings }));
@@ -171,11 +187,153 @@ describe('runHandoverEffects', () => {
       expect.objectContaining({
         assignedToSelf: true,
         title: 'this work',
-        agencyName: 'Your agency',
+        agencyName: 'The agency',
         clientCompanyName: 'your client',
         expertName: 'A teammate',
       })
     );
+  });
+
+  it('publishes the marked-up client rate for a case', async () => {
+    await runHandoverEffects(ctx({ toExpertRateCents: 1001 }));
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload.clientRatePerMinuteMinor).toBe(1251);
+  });
+
+  it('never publishes a rate for a project', async () => {
+    await runHandoverEffects(ctx({ engagementType: 'project', toExpertRateCents: 1000 }));
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, Record<string, unknown>];
+    expect('clientRatePerMinuteMinor' in payload).toBe(false);
+  });
+
+  it('omits the rate when the new expert has none', async () => {
+    await runHandoverEffects(ctx({ toExpertRateCents: null }));
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, Record<string, unknown>];
+    expect('clientRatePerMinuteMinor' in payload).toBe(false);
+  });
+
+  it('omits a zero rate, which the notification schema would refuse', async () => {
+    await runHandoverEffects(ctx({ toExpertRateCents: 0 }));
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, Record<string, unknown>];
+    expect('clientRatePerMinuteMinor' in payload).toBe(false);
+  });
+
+  it('counts a call that started but has not ended as 0 hours away', async () => {
+    await runHandoverEffects(
+      ctx({
+        upcomingMeetings: [
+          {
+            meetingId: 'm-now',
+            scheduledStart: new Date('2026-12-13T11:55:00Z'),
+            scheduledEnd: new Date('2026-12-13T12:25:00Z'),
+          },
+        ],
+      })
+    );
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload.hoursToNextConsultation).toBe(0);
+  });
+
+  it('ignores a meeting whose end has passed when working out the next call', async () => {
+    await runHandoverEffects(
+      ctx({
+        upcomingMeetings: [
+          {
+            meetingId: 'm-over',
+            scheduledStart: new Date('2026-12-13T10:00:00Z'),
+            scheduledEnd: new Date('2026-12-13T10:30:00Z'),
+          },
+          {
+            meetingId: 'm-soon',
+            scheduledStart: new Date('2026-12-13T13:30:00Z'),
+            scheduledEnd: new Date('2026-12-13T14:00:00Z'),
+          },
+        ],
+      })
+    );
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload.hoursToNextConsultation).toBe(1.5);
+  });
+
+  it('omits the hours when every meeting has ended', async () => {
+    await runHandoverEffects(
+      ctx({
+        upcomingMeetings: [
+          {
+            meetingId: 'm-over',
+            scheduledStart: new Date('2026-12-13T10:00:00Z'),
+            scheduledEnd: new Date('2026-12-13T10:30:00Z'),
+          },
+        ],
+      })
+    );
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, Record<string, unknown>];
+    expect('hoursToNextConsultation' in payload).toBe(false);
+  });
+
+  it('adds a project requester who is still a company member', async () => {
+    await runHandoverEffects(
+      ctx({ engagementType: 'project', requesterUserId: 'requester-1', upcomingMeetings: [] })
+    );
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, Record<string, unknown>];
+    expect(mocks.stillParticipates).toHaveBeenCalledWith('company-1', 'requester-1');
+    expect(payload.recipientUserIds).toEqual(['admin-1', 'admin-2', 'requester-1']);
+  });
+
+  it('leaves out a project requester who has left the company', async () => {
+    mocks.stillParticipates.mockResolvedValue(false);
+
+    await runHandoverEffects(
+      ctx({ engagementType: 'project', requesterUserId: 'requester-1', upcomingMeetings: [] })
+    );
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, Record<string, unknown>];
+    expect(payload.recipientUserIds).toEqual(['admin-1', 'admin-2']);
+  });
+
+  it('does not look up a requester when there is none', async () => {
+    await runHandoverEffects(ctx());
+
+    expect(mocks.stillParticipates).not.toHaveBeenCalled();
+  });
+
+  it("resolves a case's latest meeting booker even when nothing is upcoming", async () => {
+    mocks.resolveRecipients.mockResolvedValue({ recipientUserIds: ['admin-1', 'booker-9'] });
+
+    await runHandoverEffects(ctx({ upcomingMeetings: [], latestMeetingId: 'm-last' }));
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, Record<string, unknown>];
+    expect(mocks.resolveRecipients).toHaveBeenCalledWith({
+      meetingId: 'm-last',
+      companyId: 'company-1',
+    });
+    expect(mocks.listAdminUserIds).not.toHaveBeenCalled();
+    expect(payload.recipientUserIds).toEqual(['admin-1', 'booker-9']);
+  });
+
+  it('resolves a meeting once when the latest one is also upcoming', async () => {
+    await runHandoverEffects(ctx({ latestMeetingId: 'm-late' }));
+
+    expect(mocks.resolveRecipients).toHaveBeenCalledTimes(2);
+  });
+
+  it('carries at most 100 recipients', async () => {
+    mocks.resolveRecipients.mockResolvedValue({
+      recipientUserIds: Array.from({ length: 130 }, (_unused, index) => `user-${index}`),
+    });
+
+    await runHandoverEffects(ctx());
+
+    const [, payload] = mocks.publish.mock.calls[0] as [string, { recipientUserIds: string[] }];
+    expect(payload.recipientUserIds).toHaveLength(100);
   });
 
   it('tracks whole hours waited with the actor as distinct id', async () => {

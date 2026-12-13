@@ -6,7 +6,11 @@ import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { log } from '@/lib/logging';
 import { loadAgencyWork, type AgencyWorkData } from '@/lib/team-members/agency-work';
 import { loadTeamInvites } from '@/lib/team-members/load-team-invites';
-import { loadTeamMembers, resolveTeamViewer } from '@/lib/team-members/load-team-members';
+import {
+  loadAgencyTeamMembers,
+  resolveTeamViewer,
+  type AgencyTeamMembers,
+} from '@/lib/team-members/load-team-members';
 import type { TeamInvitesDto, TeamMemberView, TeamViewer } from '@/lib/team-members/types';
 import type { AgencyTeamTabData } from '../_components/settings-tabs';
 import { getAgencyExpertStanding } from '@/lib/agency/expert-standing';
@@ -112,7 +116,7 @@ export async function resolveAgencyTeamTab(
   ] = await Promise.allSettled([
     agenciesRepository.getSummaryById(agencyId),
     getAgencyExpertStanding(agencyId),
-    loadTeamMembers('agency', agencyId),
+    loadAgencyTeamMembers(agencyId),
     manages ? partyDomainsRepository.listForPartySettings('agency', agencyId) : undefined,
     manages ? loadTeamInvites('agency', agencyId, true) : null,
     loadAgencyWork(agencyId, { userId: user.id, manages }),
@@ -131,7 +135,13 @@ export async function resolveAgencyTeamTab(
     'Failed to load agency expert standing for the Team tab',
     ctx
   );
-  const members = settledOr(membersResult, null, 'Failed to load agency team members', ctx);
+  const team = settledOr<AgencyTeamMembers | null>(
+    membersResult,
+    null,
+    'Failed to load agency team members',
+    ctx
+  );
+  const members = team?.members ?? null;
   const domains = manages
     ? settledOr<PartyDomainForSettings[] | null | undefined>(
         domainsResult,
@@ -196,6 +206,7 @@ export async function resolveAgencyTeamTab(
       liveWork: work.liveWork,
       loginRetiringUserIds: loginRetiringUserIds(members, liveDomains),
       awaitingExpert: work.awaitingExpert,
+      ...(manages ? { clientRates: team?.clientRates ?? null } : {}),
     },
   };
 }

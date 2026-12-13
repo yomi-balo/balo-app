@@ -876,7 +876,7 @@ describe('partyMembershipsRepository.listForSettings (BAL-684)', () => {
     const declinedProfile = await expertFactory({ userId: declined.id });
     await db
       .update(expertProfiles)
-      .set({ agencyId: agency.id, ratingAverage: '4.6', ratingCount: 12 })
+      .set({ agencyId: agency.id, ratingAverage: '4.6', ratingCount: 12, rateCents: 15_000 })
       .where(eq(expertProfiles.id, ratedProfile.id));
     await db
       .update(expertProfiles)
@@ -898,21 +898,25 @@ describe('partyMembershipsRepository.listForSettings (BAL-684)', () => {
       ratingAverage: '4.6',
       ratingCount: 12,
       applicationStatus: 'approved',
+      rateCents: 15_000,
     });
     expect(byUser.get(unrated.id)).toEqual({
       ratingAverage: null,
       ratingCount: 0,
       applicationStatus: 'approved',
+      rateCents: null,
     });
     expect(byUser.get(applying.id)).toEqual({
       ratingAverage: null,
       ratingCount: 0,
       applicationStatus: 'under_review',
+      rateCents: null,
     });
     expect(byUser.get(declined.id)).toEqual({
       ratingAverage: null,
       ratingCount: 0,
       applicationStatus: 'rejected',
+      rateCents: null,
     });
     expect(byUser.get(noProfile.id)).toBeNull();
     expect(byUser.get(owner.id)).toBeNull();

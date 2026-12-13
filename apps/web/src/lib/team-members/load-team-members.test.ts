@@ -18,7 +18,7 @@ vi.mock('@/lib/logging', () => ({
   log: { error: mockLogError, info: vi.fn(), warn: vi.fn() },
 }));
 
-import { loadTeamMembers, resolveTeamViewer } from './load-team-members';
+import { loadAgencyTeamMembers, loadTeamMembers, resolveTeamViewer } from './load-team-members';
 
 const ACTOR = { id: 'user-1' };
 const SCOPE = { companyId: 'company-1' };
@@ -73,6 +73,45 @@ describe('loadTeamMembers', () => {
   it('returns null and logs when the read fails', async () => {
     mockListForSettings.mockRejectedValue(new Error('db down'));
     await expect(loadTeamMembers('agency', 'agency-1')).resolves.toBeNull();
+    expect(mockLogError).toHaveBeenCalledWith(
+      'Failed to load team members',
+      expect.objectContaining({ partyType: 'agency', partyId: 'agency-1', error: 'db down' })
+    );
+  });
+});
+
+describe('loadAgencyTeamMembers', () => {
+  const approvedRow = {
+    membershipId: 'm-1',
+    userId: 'u-1',
+    firstName: 'Ana',
+    lastName: 'Ruiz',
+    email: 'ana@x.example',
+    avatarUrl: null,
+    role: 'expert',
+    joinMethod: 'invite',
+    joinedAt: new Date('2026-07-03T12:00:00Z'),
+    approval: null,
+    invitedBy: null,
+    hasExpertProfile: true,
+    expert: { ratingAverage: null, ratingCount: 0, applicationStatus: 'approved', rateCents: 1000 },
+  };
+
+  it('returns the members and their client rates from one repository read', async () => {
+    mockListForSettings.mockResolvedValue([approvedRow]);
+
+    const team = await loadAgencyTeamMembers('agency-1');
+
+    expect(mockListForSettings).toHaveBeenCalledTimes(1);
+    expect(mockListForSettings).toHaveBeenCalledWith('agency', 'agency-1');
+    expect(team?.members.map((member) => member.userId)).toEqual(['u-1']);
+    expect(team?.clientRates).toEqual({ 'u-1': 1250 });
+  });
+
+  it('is null, and logged, when the read fails', async () => {
+    mockListForSettings.mockRejectedValue(new Error('db down'));
+
+    expect(await loadAgencyTeamMembers('agency-1')).toBeNull();
     expect(mockLogError).toHaveBeenCalledWith(
       'Failed to load team members',
       expect.objectContaining({ partyType: 'agency', partyId: 'agency-1', error: 'db down' })

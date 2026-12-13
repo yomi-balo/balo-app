@@ -112,4 +112,43 @@ describe('AssignMenu', () => {
     const { container } = setup();
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('appends each candidate’s client rate to their standing line when rates are given', async () => {
+    const user = userEvent.setup();
+    setup({ rates: { sam: 1250, ana: 1000 } });
+
+    await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
+
+    expect(screen.getByText('4.8 from 12 reviews, 2 active · A$12.50/min')).toBeInTheDocument();
+    expect(screen.getByText('New to Balo · A$10.00/min')).toBeInTheDocument();
+  });
+
+  it('shows no rate for a candidate missing from the rates', async () => {
+    const user = userEvent.setup();
+    setup({ rates: { sam: 1250 } });
+
+    await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
+
+    expect(screen.getByText('New to Balo')).toBeInTheDocument();
+  });
+
+  it('shows the given note instead of the invitation when there is nobody to offer', async () => {
+    const user = userEvent.setup();
+    setup({ candidates: [], emptyLabel: 'Set a rate first' });
+
+    await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
+
+    expect(screen.getByRole('menuitem', { name: 'Set a rate first' })).toBeInTheDocument();
+  });
+
+  it('tells the caller when the menu closes', async () => {
+    const user = userEvent.setup();
+    const onCloseAutoFocus = vi.fn();
+    setup({ onCloseAutoFocus });
+
+    await user.click(screen.getByRole('button', { name: 'Assign Flow audit' }));
+    await user.keyboard('{Escape}');
+
+    expect(onCloseAutoFocus).toHaveBeenCalledTimes(1);
+  });
 });
