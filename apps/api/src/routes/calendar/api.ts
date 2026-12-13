@@ -12,7 +12,10 @@ import { pickBookingWriteTarget } from '../../services/calendar/booking-write-ta
 import { enqueueAvailabilityCacheRebuild } from '../../jobs/availability-cache.js';
 import { enqueueCalendarDisconnectAll } from '../../jobs/calendar-disconnect-all.js';
 import { enqueueSubscriptionReconcile } from '../../jobs/calendar-subscription-reconcile.js';
-import { reconcileAfterDisconnect } from '../../services/calendar/disconnect-all-calendars.js';
+import {
+  disconnectAllExpertCalendars,
+  reconcileAfterDisconnect,
+} from '../../services/calendar/disconnect-all-calendars.js';
 import { trackServer, CALENDAR_SERVER_EVENTS } from '@balo/analytics/server';
 import { isConsideredForBusyRead } from '@balo/shared/calendar';
 import type { CalendarProvider, SubCalendar, CalendarConnection } from './types.js';
@@ -28,6 +31,8 @@ const disconnectBodySchema = z.object({
   provider: z.enum(['google', 'microsoft']).optional(),
   /** Idempotency handle for the all-providers arm; absent from an older web build. */
   requestKey: z.uuid().optional(),
+  /** All-providers arm only: disconnect inline and reply once done, instead of queueing. */
+  wait: z.boolean().optional(),
 });
 
 const toggleConflictCheckSchema = z.object({
@@ -195,7 +200,8 @@ export async function calendarApiRoutes(fastify: FastifyInstance): Promise<void>
   /**
    * POST /api/calendar/disconnect
    * `provider` present → disconnect that provider only. Absent → hand the all-providers
-   * disconnect to a retried BullMQ job and reply `queued`.
+   * disconnect to a retried BullMQ job and reply `queued`, or, with `wait`, run it inline and
+   * reply once every connection is gone (a staff carry-over retries straight after, BAL-692).
    *
    * The `provider`-absent arm backs the agency departure (BAL-685): when a member's login is
    * retired, the web `disconnectAllCalendars` helper (`lib/api/calendar-disconnect.ts`) posts
@@ -219,9 +225,13 @@ export async function calendarApiRoutes(fastify: FastifyInstance): Promise<void>
         });
       }
 
-      const { expertProfileId, provider, requestKey } = parsed.data;
+      const { expertProfileId, provider, requestKey, wait } = parsed.data;
 
       try {
+        if (provider === undefined && wait === true) {
+          await disconnectAllExpertCalendars(expertProfileId, request.log);
+          return reply.send({ success: true });
+        }
         if (provider === undefined) {
           await enqueueCalendarDisconnectAll(expertProfileId, requestKey ?? randomUUID());
           return reply.send({ success: true, queued: true });

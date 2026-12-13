@@ -8,7 +8,7 @@ import {
   usersRepository,
   type ReattachRefusal,
 } from '@balo/db';
-import { disconnectAllCalendars } from '@/lib/api/calendar-disconnect';
+import { disconnectAllCalendarsNow } from '@/lib/api/calendar-disconnect';
 import { log } from '@/lib/logging';
 import {
   REASON_REQUIRED_ERROR,
@@ -52,7 +52,7 @@ async function reattachWithCalendarRetry(request: CarryRequest): Promise<Reattac
   const first = await expertIdentityRepository.reattachProfile(request);
   if (first.ok || first.reason !== 'calendar_connected') return first;
   try {
-    await disconnectAllCalendars(request.expertProfileId);
+    await disconnectAllCalendarsNow(request.expertProfileId);
   } catch (error) {
     log.warn('Calendar disconnect failed before a carry-over retry', {
       expertProfileId: request.expertProfileId,

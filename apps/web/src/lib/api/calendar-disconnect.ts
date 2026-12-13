@@ -18,3 +18,17 @@ export async function disconnectAllCalendars(
     'calendar-api'
   );
 }
+
+/**
+ * Disconnect every calendar connection an expert profile holds, and return once they're gone.
+ * The API runs the whole-account disconnect inline (`wait`) rather than queueing it, for a caller
+ * that acts on the result straight away: the staff carry-over retries its move after this.
+ * Throws when the disconnect fails.
+ */
+export async function disconnectAllCalendarsNow(expertProfileId: string): Promise<void> {
+  await internalApiFetch<{ success: boolean }>(
+    '/api/calendar/disconnect',
+    { method: 'POST', body: JSON.stringify({ expertProfileId, wait: true }) },
+    'calendar-api'
+  );
+}

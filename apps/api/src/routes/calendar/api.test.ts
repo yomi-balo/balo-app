@@ -459,6 +459,42 @@ describe('calendar API routes (BAL-396)', () => {
       expect(trackServer).not.toHaveBeenCalled();
     });
 
+    it('without provider, with wait: disconnects every connection inline and queues nothing', async () => {
+      mockListConnectionsByExpertProfileId.mockResolvedValue([
+        { provider: 'google' },
+        { provider: 'microsoft' },
+      ]);
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/calendar/disconnect',
+        headers: AUTH_HEADERS,
+        payload: { expertProfileId: EXPERT_UUID, wait: true },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ success: true });
+      expect(mockEnqueueCalendarDisconnectAll).not.toHaveBeenCalled();
+      expect(mockDisconnectProvider).toHaveBeenCalledWith(EXPERT_UUID, 'google');
+      expect(mockDisconnectProvider).toHaveBeenCalledWith(EXPERT_UUID, 'microsoft');
+      expect(mockSoftDeleteConnection).toHaveBeenCalledWith(EXPERT_UUID);
+    });
+
+    it('without provider, with wait: a failed disconnect is a 500, so the caller knows', async () => {
+      mockListConnectionsByExpertProfileId.mockResolvedValue([{ provider: 'google' }]);
+      mockDisconnectProvider.mockRejectedValueOnce(new Error('vendor down'));
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/calendar/disconnect',
+        headers: AUTH_HEADERS,
+        payload: { expertProfileId: EXPERT_UUID, wait: true },
+      });
+
+      expect(res.statusCode).toBe(500);
+      expect(mockSoftDeleteConnection).not.toHaveBeenCalled();
+    });
+
     it('without provider or requestKey: queues under a generated key (old web build)', async () => {
       const res = await app.inject({
         method: 'POST',
