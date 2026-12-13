@@ -1663,6 +1663,21 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     };
   },
 
+  // BAL-697: a client's emailed reply was filed on the request. The title says only that it
+  // arrived (and from where); the reply itself is read on the request, never in the bell.
+  'request-email-reply-received': (data) => {
+    const requestTitle = (data.requestTitle as string) ?? 'a project request';
+    const projectRequestId = data.projectRequestId as string | undefined;
+    return {
+      title:
+        data.held === true
+          ? 'An email reply came from an outside address'
+          : 'A client replied by email',
+      body: requestTitle,
+      actionUrl: projectRequestId ? `/projects/${projectRequestId}` : undefined,
+    };
+  },
+
   // BAL-694: the day-3 staff follow-up while the contact link is still unopened.
   'proposal-contact-unopened-reminder': (data) => {
     const firstName = contactFirstNameOrFallback(data);

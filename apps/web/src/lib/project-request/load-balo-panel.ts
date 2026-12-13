@@ -10,6 +10,7 @@ import { personDisplayName } from '@balo/shared/parties';
 import type { SessionUser } from '@/lib/auth/session';
 import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { deriveInitials } from '@/lib/format/initials';
+import { loadEmailReplies, type EmailReplyView } from './email-replies/load-email-replies';
 
 /** Rendered "who wrote this note" name, plus everything the trash-icon gate needs. */
 export interface InternalNoteView {
@@ -32,6 +33,8 @@ export interface BaloPanelView {
   canAssignOwner: boolean;
   canWriteNotes: boolean;
   canDeleteAnyNote: boolean;
+  /** `null` when the viewer lacks `VIEW_REQUEST_EMAIL_REPLIES`; `[]` when there are none yet. */
+  emailReplies: EmailReplyView[] | null;
 }
 
 const UNKNOWN_STAFF_NAME = 'A team member';
@@ -40,7 +43,7 @@ type StaffRow = Awaited<ReturnType<typeof usersRepository.listPlatformStaff>>[nu
 
 /**
  * Server loader for the "Balo" staff panel (BAL-541) — who owns this request, and the
- * staff-internal notebook. Returns `null` when the viewer holds NEITHER surface token: the
+ * staff-internal notebook. Returns `null` when the viewer holds NONE of the three surface tokens: the
  * panel does not exist for them, not merely "empty" — `RequestDetailShell` keys its layout off
  * this null-ness, never off lens/archetype (D5).
  *
@@ -67,11 +70,16 @@ export async function loadBaloPanel(
     PLATFORM_CAPABILITIES.DELETE_ANY_INTERNAL_NOTE
   );
 
-  if (!canAssignOwner && !canWriteNotes) return null;
+  const canViewEmailReplies = hasPlatformCapability(
+    user,
+    PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES
+  );
+
+  if (!canAssignOwner && !canWriteNotes && !canViewEmailReplies) return null;
 
   const ownerUserId = request.baloOwnerUserId;
 
-  const [notes, staffRows, ownerNames] = await Promise.all([
+  const [notes, staffRows, ownerNames, emailReplies] = await Promise.all([
     canWriteNotes
       ? internalNotesRepository.listForEntity({
           entityType: 'project_request',
@@ -81,6 +89,8 @@ export async function loadBaloPanel(
     canAssignOwner ? usersRepository.listPlatformStaff() : Promise.resolve<StaffRow[]>([]),
     // `findNamesByIds` short-circuits to `[]` on empty input — no query when unassigned.
     usersRepository.findNamesByIds(ownerUserId === null ? [] : [ownerUserId]),
+    // The loader gates on its own capability and answers `null` before any read.
+    loadEmailReplies(user, request.id),
   ]);
 
   const [ownerRow] = ownerNames;
@@ -120,5 +130,6 @@ export async function loadBaloPanel(
     canAssignOwner,
     canWriteNotes,
     canDeleteAnyNote,
+    emailReplies,
   };
 }

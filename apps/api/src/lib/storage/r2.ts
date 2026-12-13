@@ -1,14 +1,15 @@
 import { GetObjectCommand, HeadObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
-// BAL-386 — read-only R2/S3 client for apps/api (the notification worker reads a
-// client-facing proposal PDF by key at email-delivery time). Mirrors the apps/web
-// wrapper's endpoint/credentials shape but WITHOUT `server-only` (that package is
-// Next.js-only; apps/api is a Fastify service) and READ-ONLY (GetObject + HeadObject;
-// BAL-254 fix round F1 added the HEAD — the same `Object Read` R2 token permission
-// covers both, so no credential change is implied). R2 env vars must
-// be provisioned on Railway (they are currently Vercel-only) for this to work in
-// prod — see OQ-1.
-const r2Client = new S3Client({
+// R2/S3 client for apps/api. Mirrors the apps/web wrapper's endpoint/credentials shape but
+// WITHOUT `server-only` (that package is Next.js-only; apps/api is a Fastify service).
+//
+// The helpers in THIS file only read (GetObject + HeadObject, both covered by the `Object Read`
+// R2 token permission): the notification worker reads a client-facing proposal PDF by key at
+// email-delivery time. The client is exported so a feature-scoped, prefix-guarded writer can
+// share it — `inbound-email-attachment.ts` writes the inbound-email attachments, and that is the
+// only write path: the Railway R2 token needs `Object Write` for it. R2 env vars must be
+// provisioned on Railway for any of this to work in prod.
+export const r2Client = new S3Client({
   region: 'auto',
   endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
   credentials: {
@@ -17,7 +18,7 @@ const r2Client = new S3Client({
   },
 });
 
-const R2_BUCKET = process.env.R2_BUCKET_NAME ?? '';
+export const R2_BUCKET = process.env.R2_BUCKET_NAME ?? '';
 
 /**
  * Read an R2 object's bytes by key. Throws when the object is missing or the body

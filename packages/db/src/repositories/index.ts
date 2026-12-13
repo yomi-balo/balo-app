@@ -253,6 +253,33 @@ export { internalNotesRepository } from './internal-notes';
 export type { InternalNoteWithAuthor, SoftDeleteInternalNoteResult } from './internal-notes';
 export type { InternalNote, NewInternalNote, InternalNoteEntityType } from '../schema';
 
+// BAL-697 / ADR-1064 — client email replies filed on a request. The route repository serves the
+// contact-send path (mint) and the inbound webhook (resolve). The reply repository is staff-only:
+// its readers sit behind the platform token `view_request_email_replies`, its writers in the
+// inbound webhook and its attachment job.
+export { emailReplyRoutesRepository } from './email-reply-routes';
+export type { CreateEmailReplyRouteInput, ResolvedReplyRoute } from './email-reply-routes';
+export { inboundEmailRepliesRepository } from './inbound-email-replies';
+export type {
+  NewInboundEmailReplyInput,
+  NewInboundAttachmentInput,
+  FileInboundReplyResult,
+  InboundEmailReplyWithAttachments,
+  InboundEmailReplyAttachmentSummary,
+  PendingInboundAttachment,
+} from './inbound-email-replies';
+export type {
+  EmailReplyRoute,
+  NewEmailReplyRoute,
+  InboundEmailReply,
+  NewInboundEmailReply,
+  InboundEmailAttachment,
+  NewInboundEmailAttachment,
+  InboundEmailSenderClass,
+  InboundEmailReplyStatus,
+  InboundEmailAttachmentStatus,
+} from '../schema';
+
 export { requestExpertRelationshipsRepository } from './request-expert-relationships';
 export { expertReferralInvitesRepository } from './expert-referral-invites';
 export {

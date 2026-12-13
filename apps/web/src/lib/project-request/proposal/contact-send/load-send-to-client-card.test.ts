@@ -164,6 +164,7 @@ describe('loadSendToClientCard', () => {
       viewerIsOwner: false,
       companyName: 'Northwind',
       companyDomains: ['northwind.test'],
+      repliesFiled: false,
       canSend: true,
       sent: null,
       previewSummary: {
@@ -250,6 +251,15 @@ describe('loadSendToClientCard', () => {
   it('treats a link without a recorded PDF choice as no attachment', async () => {
     mockContactLink.mockResolvedValue({ ...LINK, pdfAttached: null });
     expect((await load())?.sent?.pdfAttached).toBe(false);
+  });
+
+  it('says replies are filed once the receiving domain is configured', async () => {
+    vi.stubEnv('INBOUND_EMAIL_DOMAIN', 'reply.getbalo.com');
+    try {
+      expect((await load())?.repliesFiled).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('passes the session render hint through', async () => {

@@ -431,8 +431,33 @@ describe('dispatch', () => {
       });
     });
 
+    it('forwards a well-formed reply-address identity onto the delivery payload', async () => {
+      await dispatch(
+        contactRule,
+        contextWith({
+          displayName: 'Jordan Lee via Balo',
+          replyToAddress: 'r+token@reply.balo.expert',
+        })
+      );
+
+      const [, deliveryPayload] = mockAdd.mock.calls[0] as [string, Record<string, unknown>];
+      expect(deliveryPayload.senderIdentity).toEqual({
+        displayName: 'Jordan Lee via Balo',
+        replyToAddress: 'r+token@reply.balo.expert',
+      });
+    });
+
     it.each([
       ['a string', 'Jordan'],
+      [
+        'both reply-to fields',
+        {
+          displayName: 'Jordan Lee via Balo',
+          replyToUserId: 'owner-1',
+          replyToAddress: 'r+token@reply.balo.expert',
+        },
+      ],
+      ['an empty reply-to address', { displayName: 'Jordan Lee via Balo', replyToAddress: '' }],
       ['null', null],
       ['a missing display name', { replyToUserId: 'owner-1' }],
       ['an empty display name', { displayName: '', replyToUserId: 'owner-1' }],

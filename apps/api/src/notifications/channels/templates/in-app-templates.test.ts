@@ -45,6 +45,33 @@ describe('getInAppTemplate', () => {
     });
   });
 
+  describe('request-email-reply-received (BAL-697)', () => {
+    const data = { requestTitle: 'CPQ rollout', projectRequestId: 'req-1' };
+
+    it('says a client replied by email and deep-links to the request', () => {
+      expect(getInAppTemplate('request-email-reply-received', { ...data, held: false })).toEqual({
+        title: 'A client replied by email',
+        body: 'CPQ rollout',
+        actionUrl: '/projects/req-1',
+      });
+    });
+
+    it('says the reply came from an outside address when it is held', () => {
+      expect(getInAppTemplate('request-email-reply-received', { ...data, held: true }).title).toBe(
+        'An email reply came from an outside address'
+      );
+    });
+
+    it('never carries reply content, and degrades without a title or request id', () => {
+      const bare = getInAppTemplate('request-email-reply-received', {});
+      expect(bare).toEqual({
+        title: 'A client replied by email',
+        body: 'a project request',
+        actionUrl: undefined,
+      });
+    });
+  });
+
   describe('proposal contact alerts (BAL-694)', () => {
     const ids = {
       contactFirstName: 'Casey',

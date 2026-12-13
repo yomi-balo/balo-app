@@ -35,6 +35,12 @@ import {
   ownerReferenceOf,
 } from './send-to-client-status';
 
+/** The From line: who the email goes out as, and where a reply lands. */
+function fromLineOf(owner: { name: string; firstName: string }, repliesFiled: boolean): string {
+  const saved = repliesFiled ? ' and are saved with the request' : '';
+  return `${owner.name} via Balo. Replies go to ${owner.firstName}${saved}.`;
+}
+
 interface SendToClientDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -367,6 +373,7 @@ export function SendToClientDialog({
             contactFirstName={contactFirst}
             ownerName={owner.name}
             ownerFirstName={owner.firstName}
+            repliesFiled={view.repliesFiled}
             proposalTitle={view.proposalTitle}
             proposalVersion={view.proposalVersion}
             expertName={view.expertName}
@@ -431,9 +438,7 @@ export function SendToClientDialog({
               </div>
               <div className="flex flex-col gap-0.5 px-4 py-3">
                 <span className="text-muted-foreground text-sm">From</span>
-                <span className="font-medium">
-                  {owner.name} via Balo. Replies go to {owner.firstName}.
-                </span>
+                <span className="font-medium">{fromLineOf(owner, view.repliesFiled)}</span>
               </div>
             </div>
 

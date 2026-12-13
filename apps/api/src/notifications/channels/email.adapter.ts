@@ -158,13 +158,19 @@ interface ResolvedSender {
 /**
  * BAL-694 — the From display name and Reply-To for one email. Without a `senderIdentity` this is
  * the plain "Balo" sender and no Reply-To, so every other email is unchanged. With one, the
- * display name is used (the From ADDRESS never changes) and Reply-To is the identity's user,
- * looked up at send time so no address rides in the queue. A missing or deleted user sends
- * without Reply-To rather than failing the email. Never logs the address.
+ * display name is used (the From ADDRESS never changes) and Reply-To is either the identity's
+ * user, looked up at send time so no address rides in the queue (a missing or deleted user sends
+ * without Reply-To rather than failing the email), or, BAL-697, the exact per-send reply address
+ * the publisher minted (no lookup). Never logs an address: a reply address carries its token.
  */
 async function resolveSender(payload: DeliveryPayload): Promise<ResolvedSender> {
   const identity = payload.senderIdentity;
   if (identity === undefined) return { name: DEFAULT_SENDER_NAME };
+
+  const displayName = toHeaderName(identity.displayName) || DEFAULT_SENDER_NAME;
+  if (identity.replyToAddress !== undefined) {
+    return { name: displayName, replyTo: { email: identity.replyToAddress, name: displayName } };
+  }
 
   const user = await usersRepository.findById(identity.replyToUserId);
   if (!user?.email) {
@@ -172,11 +178,11 @@ async function resolveSender(payload: DeliveryPayload): Promise<ResolvedSender> 
       { template: payload.template, recipientId: identity.replyToUserId },
       'Reply-To user not found — sent without Reply-To'
     );
-    return { name: toHeaderName(identity.displayName) || DEFAULT_SENDER_NAME };
+    return { name: displayName };
   }
   const name = toHeaderName([user.firstName, user.lastName].filter(Boolean).join(' '));
   return {
-    name: toHeaderName(identity.displayName) || DEFAULT_SENDER_NAME,
+    name: displayName,
     replyTo: name === '' ? { email: user.email } : { email: user.email, name },
   };
 }

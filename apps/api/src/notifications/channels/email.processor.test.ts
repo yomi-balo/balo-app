@@ -327,6 +327,30 @@ describe('processEmailJob', () => {
     expect(sent.replyTo).toEqual({ email: 'jordan@balo.expert', name: 'Jordan Lee' });
   });
 
+  it('with a reply-address identity: Reply-To is that exact address, with no user lookup', async () => {
+    await processEmailJob(
+      makeJob({
+        ...contactPayload,
+        senderIdentity: {
+          displayName: 'Jordan Lee via Balo',
+          replyToAddress: 'r+token@reply.balo.expert',
+        },
+      })
+    );
+
+    expect(mockFindById).not.toHaveBeenCalled();
+    const sent = mockSendTransacEmail.mock.calls[0]?.[0] as {
+      sender: { email: string; name: string };
+      replyTo: unknown;
+    };
+    expect(sent.sender.name).toBe('Jordan Lee via Balo');
+    expect(sent.sender.email).toBe('notifications@balo.expert');
+    expect(sent.replyTo).toEqual({
+      email: 'r+token@reply.balo.expert',
+      name: 'Jordan Lee via Balo',
+    });
+  });
+
   it('with a sender identity and an owner with no name: Reply-To carries the address only', async () => {
     mockFindById.mockResolvedValue({
       id: 'owner-1',
