@@ -21,6 +21,11 @@ vi.mock('@/app/(dashboard)/projects/[requestId]/_actions/create-internal-note', 
 }));
 
 const mockDeleteInternalNote = vi.fn();
+vi.mock(
+  '@/app/(dashboard)/projects/[requestId]/_actions/get-email-reply-attachment-download',
+  () => ({ getEmailReplyAttachmentDownloadAction: vi.fn() })
+);
+
 vi.mock('@/app/(dashboard)/projects/[requestId]/_actions/delete-internal-note', () => ({
   deleteInternalNoteAction: (...a: unknown[]) => mockDeleteInternalNote(...a),
 }));
@@ -51,6 +56,7 @@ function view(overrides: Partial<BaloPanelView> = {}): BaloPanelView {
     canAssignOwner: true,
     canWriteNotes: true,
     canDeleteAnyNote: false,
+    emailReplies: null,
     ...overrides,
   };
 }
@@ -139,6 +145,40 @@ describe('BaloPanel', () => {
       />
     );
     expect(screen.getByRole('button', { name: 'Delete note' })).toBeInTheDocument();
+  });
+
+  it('BAL-697: hides the Email replies section when emailReplies is null', () => {
+    render(<BaloPanel requestId={REQUEST_ID} view={view({ emailReplies: null })} />);
+    expect(screen.queryByText('Email replies')).not.toBeInTheDocument();
+  });
+
+  it('BAL-697: hides the Email replies section when there are no replies yet', () => {
+    render(<BaloPanel requestId={REQUEST_ID} view={view({ emailReplies: [] })} />);
+    expect(screen.queryByText('Email replies')).not.toBeInTheDocument();
+  });
+
+  it('BAL-697: shows the Email replies section when replies exist', () => {
+    render(
+      <BaloPanel
+        requestId={REQUEST_ID}
+        view={view({
+          emailReplies: [
+            {
+              id: 'reply-1',
+              senderName: 'Dana Lee',
+              senderAddress: 'dana@northwind.test',
+              held: false,
+              subject: null,
+              body: 'Looks good to us.',
+              receivedAtIso: new Date().toISOString(),
+              attachments: [],
+            },
+          ],
+        })}
+      />
+    );
+    expect(screen.getByText('Email replies')).toBeInTheDocument();
+    expect(screen.getByText('Looks good to us.')).toBeInTheDocument();
   });
 
   it('hides the entire notes section — label, empty state, and composer — when canWriteNotes is false', () => {

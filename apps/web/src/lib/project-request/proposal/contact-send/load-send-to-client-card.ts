@@ -19,6 +19,7 @@ import { formatWholeCurrency } from '@/lib/utils/currency';
 import { buildContactEmailSummary } from './email-summary';
 import { loadClientReviewDoc } from './load-client-doc';
 import { ownerIdentityOf } from './owner-identity';
+import { inboundReplyDomain } from './reply-route';
 import type { SendToClientCardView } from './types';
 
 type Relationship = ProjectRequestWithRelations['relationships'][number];
@@ -91,6 +92,7 @@ export async function loadSendToClientCard({
     viewerIsOwner: ownerId !== null && ownerId === actor.id,
     companyName: request.company?.name ?? 'the client',
     companyDomains: eligibility.eligible ? eligibility.domains : [],
+    repliesFiled: inboundReplyDomain() !== null,
     canSend: sessionMaySendProposals(actor),
     sent:
       contactLink === undefined

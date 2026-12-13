@@ -21,7 +21,7 @@ import { resolveRouteDir, scanRouteSources, type ScannedFile } from './_source-s
  * needs to appear in feature code.
  *
  * Scan set (§13.4): the three Server Actions, their shared post-commit fan-out, and the panel's
- * server loader. NOT `balo-panel.tsx` (a `'use client'` component with no authorization logic of
+ * server loader. BAL-697 adds the email-replies loader and its attachment-download action. NOT `balo-panel.tsx` (a `'use client'` component with no authorization logic of
  * its own — it only renders what the server already gated) and NOT `resolve-request-lens.ts` (the
  * RESOLVER, which legitimately reads the platform capability to PRODUCE `canSeeBaloPanel` —
  * scanning it would be the category error `request-file-no-lens-gate`'s docblock warns against).
@@ -43,17 +43,24 @@ const BALO_PANEL_ACTION_FILES: ReadonlySet<string> = new Set([
   'delete-internal-note.ts',
 ]);
 
+/** BAL-697's staff-only reader action: the panel's fourth action, same platform-axis gate. */
+const EMAIL_REPLY_ACTION_FILE = 'get-email-reply-attachment-download.ts';
+
 /** The one shared helper those actions reach (server-only, not a `'use server'` module). */
 const SHARED_FILES: ReadonlySet<string> = new Set(['_shared/assign-owner-fanout.ts']);
 
 /** `lib/project-request` files this invariant polices. */
-const PROJECT_REQUEST_FILES: ReadonlySet<string> = new Set(['load-balo-panel.ts']);
+const PROJECT_REQUEST_FILES: ReadonlySet<string> = new Set([
+  'load-balo-panel.ts',
+  'email-replies/load-email-replies.ts',
+]);
 
 function scanTree(): ScannedFile[] {
   return [
     ...scanRouteSources(ACTIONS_DIR, 'actions', []).filter(
       (file) =>
         BALO_PANEL_ACTION_FILES.has(file.rel.slice('actions/'.length)) ||
+        file.rel === `actions/${EMAIL_REPLY_ACTION_FILE}` ||
         SHARED_FILES.has(file.rel.slice('actions/'.length))
     ),
     ...scanRouteSources(PROJECT_REQUEST_LIB_DIR, 'lib', []).filter((file) =>
@@ -71,7 +78,9 @@ const PINNED_FILES: readonly string[] = [
   'actions/create-internal-note.ts',
   'actions/delete-internal-note.ts',
   'actions/_shared/assign-owner-fanout.ts',
+  `actions/${EMAIL_REPLY_ACTION_FILE}`,
   'lib/load-balo-panel.ts',
+  'lib/email-replies/load-email-replies.ts',
 ];
 
 /**
@@ -146,6 +155,29 @@ describe('invariant: BAL-541 Balo-panel modules never gate on lens/role/platform
         `${file.rel} must never call requireAdmin() (no new requireAdmin sites)`
       ).not.toContain('requireAdmin(');
     }
+  });
+
+  it('BAL-697: the email-reply download action gates on the platform axis, never membership, never requireAdmin', () => {
+    const file = scanned.find((f) => f.rel === `actions/${EMAIL_REPLY_ACTION_FILE}`);
+    expect(file, `${EMAIL_REPLY_ACTION_FILE} must be in the scan set`).toBeDefined();
+    const code = file?.code ?? '';
+    expect(code).toContain('hasPlatformCapability(');
+    expect(code).toContain('VIEW_REQUEST_EMAIL_REPLIES');
+    expect(code).not.toContain('hasCapability(');
+    expect(code).not.toContain('requireAdmin(');
+  });
+
+  it('BAL-697: the email-reply loader gates on the platform axis before reading', () => {
+    const file = scanned.find((f) => f.rel === 'lib/email-replies/load-email-replies.ts');
+    expect(file, 'load-email-replies.ts must be in the scan set').toBeDefined();
+    const code = file?.code ?? '';
+    expect(code).toContain('hasPlatformCapability(');
+    expect(code).toContain('VIEW_REQUEST_EMAIL_REPLIES');
+    expect(code).not.toContain('hasCapability(');
+    expect(code).not.toContain('requireAdmin(');
+    expect(code.indexOf('hasPlatformCapability(')).toBeLessThan(
+      code.indexOf('inboundEmailRepliesRepository.listForRequest(')
+    );
   });
 
   it('delete-internal-note.ts is the one file calling hasPlatformCapability TWICE, and says why', () => {

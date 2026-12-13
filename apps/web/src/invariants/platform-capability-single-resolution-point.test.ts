@@ -132,6 +132,11 @@ const OVERRIDE_TOUCHERS: readonly string[] = [
   // carries a non-NULL override, the same two-sided NULL check as test-login above, so it never
   // re-dresses an elevated row as Priya. A refusal read, never a resolution or a write.
   'packages/db/src/help-seed/fixture.ts',
+  // BAL-697: `resolveByTokenHash` projects the request owner's stored override alongside the role
+  // and returns both raw, so the inbound-email filer resolves `VIEW_REQUEST_EMAIL_REPLIES` through
+  // the api seam instead of the repository interpreting a role. A projection read only: it never
+  // asks what the override grants.
+  'packages/db/src/repositories/email-reply-routes.ts',
 ];
 
 /**
@@ -521,7 +526,7 @@ describe('invariant: the platform capability axis has ONE resolution point (BAL-
   it('PIN C: the column / session field is touched by exactly the one writer and the readers (both directions + length)', () => {
     const found = filesNaming(OVERRIDE_FIELD).sort();
     expect(found).toEqual([...OVERRIDE_TOUCHERS].sort());
-    expect(found).toHaveLength(9);
+    expect(found).toHaveLength(10);
   });
 
   it('PIN C2: the snake_case COLUMN name is written by exactly the schema that declares it (+ the argued audit-action namer)', () => {

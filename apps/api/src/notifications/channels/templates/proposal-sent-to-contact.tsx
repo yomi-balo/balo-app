@@ -24,6 +24,8 @@ interface ProposalSentToContactEmailProps {
   readonly noteHtml?: string;
   /** The attached PDF's file name; the tile shows only when this is set. */
   readonly attachmentFileName?: string;
+  /** True when the Reply-To is a per-send address, so replies are saved with the proposal. */
+  readonly repliesFiled?: boolean;
   readonly viewUrl: string;
   readonly baseUrl: string;
 }
@@ -45,18 +47,19 @@ export function ProposalSentToContactEmail({
   summary,
   noteHtml,
   attachmentFileName,
+  repliesFiled,
   viewUrl,
   baseUrl,
 }: Readonly<ProposalSentToContactEmailProps>) {
   const preparedBy = expertOrgName === null ? expertName : `${expertName} @ ${expertOrgName}`;
   const hasNote = typeof noteHtml === 'string' && noteHtml.trim().length > 0;
+  const supportLine =
+    repliesFiled === true
+      ? `Questions? Reply to this email. It goes to ${ownerFirstName} and is saved with your proposal on Balo.`
+      : `Questions? Reply to this email. It goes to ${ownerFirstName}.`;
 
   return (
-    <EmailShell
-      previewText={previewText}
-      baseUrl={baseUrl}
-      supportLine={`Questions? Reply to this email. It goes to ${ownerFirstName}.`}
-    >
+    <EmailShell previewText={previewText} baseUrl={baseUrl} supportLine={supportLine}>
       <Title>Your proposal is ready to review</Title>
       <Lead>{ownerName} @ Balo sent it.</Lead>
       <Greeting firstName={contactFirstName} />

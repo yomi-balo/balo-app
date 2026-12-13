@@ -981,6 +981,13 @@
       "when": 1797117328254,
       "tag": "0139_bal695_proposal_contact_link_refresh",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1797121259334,
+      "tag": "0140_bal697_inbound_email_replies",
+      "breakpoints": true
     }
   ]
 }

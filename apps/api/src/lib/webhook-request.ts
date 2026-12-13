@@ -69,8 +69,11 @@ export function decodeJsonBody(rawBody: Buffer): unknown {
 
 /**
  * Consume one rate-limit token for `ip` against `config`. `true` ⇒ the reply has ALREADY been
- * sent (either `503 rate_limited` or `503 rate_limit_unavailable`) and the caller must return
- * immediately without doing anything else. `false` ⇒ proceed.
+ * sent (`rate_limited` or `rate_limit_unavailable`, both with `options.refusalStatus`, default
+ * `503`) and the caller must return immediately without doing anything else. `false` ⇒ proceed.
+ *
+ * `refusalStatus: 429` is for a vendor that retries ONLY a timeout or a 429 and discards the
+ * delivery on any other 4xx/5xx (Brevo inbound parsing); Daily and Mux keep the `503` default.
  *
  * ⚠ FAILS CLOSED. Each vendor's OWN retry policy decides whether this `503` is ever
  * redelivered — Daily: see `routes/daily/webhook.ts`'s module docblock for the exact contract. A
@@ -84,8 +87,10 @@ export async function enforceWebhookIpRateLimit(
   config: RateLimitConfig,
   ip: string,
   reply: FastifyReply,
-  log: ReturnType<typeof createLogger>
+  log: ReturnType<typeof createLogger>,
+  options: { refusalStatus?: 429 | 503 } = {}
 ): Promise<boolean> {
+  const refusalStatus = options.refusalStatus ?? 503;
   try {
     const result = await withDeadline(() => checkRateLimit(getRedis(), config, ip), {
       deadlineMs: RATE_LIMIT_DEADLINE_MS,
@@ -94,10 +99,10 @@ export async function enforceWebhookIpRateLimit(
     if (result.allowed) {
       return false;
     }
-    // ⚠ NO `Retry-After` HEADER AND A `503`, NOT A `429` — the vendor's own retry policy
-    // governs whether this is ever redelivered; a `503` is simply the honest "not now" answer.
+    // ⚠ NO `Retry-After` HEADER. The status is the caller's `refusalStatus` (default `503`): the
+    // vendor's own retry policy governs whether the refusal is ever redelivered.
     log.warn({ ip }, 'Webhook rate-limited — refusing before signature verification');
-    reply.code(503).send({ error: 'rate_limited' });
+    reply.code(refusalStatus).send({ error: 'rate_limited' });
     return true;
   } catch (error) {
     log.error(
@@ -109,7 +114,7 @@ export async function enforceWebhookIpRateLimit(
       `Webhook rate limit unavailable for ${config.keyPrefix} — failing closed with 503 until Redis recovers`,
       RATE_LIMIT_UNAVAILABLE_ALERT_INTERVAL_MS
     );
-    reply.code(503).send({ error: 'rate_limit_unavailable' });
+    reply.code(refusalStatus).send({ error: 'rate_limit_unavailable' });
     return true;
   }
 }

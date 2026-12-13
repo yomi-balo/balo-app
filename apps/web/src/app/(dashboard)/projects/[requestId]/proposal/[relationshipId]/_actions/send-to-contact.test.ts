@@ -61,6 +61,11 @@ vi.mock('@/lib/project-request/proposal/contact-send/load-client-doc', () => ({
   loadClientReviewDoc: (...a: unknown[]) => mockLoadClientDoc(...a),
 }));
 
+const mockMint = vi.fn();
+vi.mock('@/lib/project-request/proposal/contact-send/reply-route', () => ({
+  mintReplyAddress: (...a: unknown[]) => mockMint(...a),
+}));
+
 const mockPublish = vi.fn();
 vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...a: unknown[]) => mockPublish(...a),
@@ -142,6 +147,7 @@ beforeEach(() => {
     isResend: false,
   });
   mockPublish.mockResolvedValue(undefined);
+  mockMint.mockResolvedValue(null);
 });
 
 describe('sendProposalToContact — gate', () => {
@@ -375,6 +381,27 @@ describe('sendProposalToContact — send', () => {
     });
     expect(mockLoadClientDoc).toHaveBeenCalledWith(PROPOSAL, RELATIONSHIP, 'Northwind');
     expect(JSON.stringify(payload)).not.toMatch(/payout|margin|expertPrice/i);
+  });
+
+  it('mints a reply route for the new link, recorded against the sending staff member', async () => {
+    mockMint.mockResolvedValue('r+abc@reply.getbalo.com');
+
+    await sendProposalToContact(INPUT);
+
+    expect(mockMint).toHaveBeenCalledWith({
+      projectRequestId: REQUEST_ID,
+      proposalShareLinkId: LINK_ID,
+      createdByUserId: STAFF_ID,
+    });
+    const [, payload] = mockPublish.mock.calls[0] ?? [];
+    expect(payload).toMatchObject({
+      senderIdentity: {
+        displayName: 'Sam Lee via Balo',
+        replyToAddress: 'r+abc@reply.getbalo.com',
+      },
+      repliesFiled: true,
+    });
+    expect(payload.senderIdentity).not.toHaveProperty('replyToUserId');
   });
 
   it('the raw token is emailed but only its hash is stored', async () => {

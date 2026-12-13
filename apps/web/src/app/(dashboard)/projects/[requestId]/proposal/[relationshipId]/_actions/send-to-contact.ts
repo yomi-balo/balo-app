@@ -276,6 +276,7 @@ async function sendAndPublish(
       contactFirstName: contact.firstName,
       rawToken,
       noteHtml,
+      routeCreatedByUserId: user.id,
     });
   } catch (error) {
     // The save committed but the email never left: take the link back so the card reads

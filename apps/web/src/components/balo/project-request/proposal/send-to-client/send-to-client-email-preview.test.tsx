@@ -26,6 +26,7 @@ function renderPreview(
           contactFirstName="Dana"
           ownerName="Alex Rivera"
           ownerFirstName="Alex"
+          repliesFiled={false}
           proposalTitle="CPQ implementation"
           proposalVersion={2}
           expertName="Priya Nair"
@@ -68,6 +69,18 @@ describe('SendToClientEmailPreview', () => {
     expect(
       screen.getByText('Questions? Reply to this email. It goes to Alex.')
     ).toBeInTheDocument();
+  });
+
+  it('says a reply is saved with the proposal once replies are filed', () => {
+    renderPreview({ repliesFiled: true });
+    expect(
+      screen.getByText(
+        'Questions? Reply to this email. It goes to Alex and is saved with your proposal on Balo.'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Questions? Reply to this email. It goes to Alex.')
+    ).not.toBeInTheDocument();
   });
 
   it('names an independent expert without an agency', () => {

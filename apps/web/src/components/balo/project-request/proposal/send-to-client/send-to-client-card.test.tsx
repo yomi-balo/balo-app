@@ -29,6 +29,7 @@ function view(overrides: Partial<SendToClientCardView> = {}): SendToClientCardVi
     viewerIsOwner: true,
     companyName: 'Northwind Industrial',
     companyDomains: ['northwind.example'],
+    repliesFiled: false,
     canSend: true,
     sent: null,
     previewSummary: { total: 'A$78,000, fixed price', timeline: '12 weeks', payment: '30/70' },
