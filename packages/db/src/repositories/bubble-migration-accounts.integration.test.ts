@@ -9,6 +9,7 @@ import { userFactory } from '../test/factories';
 import {
   bubbleMigrationAccountsRepository as repo,
   type MigratedCompanyInput,
+  type MigratedMemberInput,
   type MigratedUserInput,
 } from './bubble-migration-accounts';
 import { partyMembershipsRepository } from './party-memberships';
@@ -62,6 +63,10 @@ function companyInput(overrides: Partial<MigratedCompanyInput> = {}): MigratedCo
     claimDomain: null,
     ...overrides,
   };
+}
+
+function memberEntry(userId: string, role: MigratedMemberInput['role']): MigratedMemberInput {
+  return { userId, role, joinMethod: 'invite', joinedAt: PAST, setActiveWhenUnset: false };
 }
 
 async function userRow(id: string): Promise<typeof users.$inferSelect> {
@@ -456,6 +461,48 @@ describe('bubbleMigrationAccountsRepository.upsertCompanyWithMembers', () => {
     await repo.upsertCompanyWithMembers({ ...input, members: [ownerEntry] });
 
     expect((await liveMembership(first.companyId, member.id)).role).toBe('member');
+  });
+
+  it.each(['admin', 'member'] as const)(
+    'hands ownership to a new owner listed first, and the old owner becomes %s',
+    async (oldOwnerRole) => {
+      await repo.ensureIdMap();
+      const oldOwner = await userFactory();
+      const newOwner = await userFactory();
+      const input = companyInput({
+        members: [memberEntry(newOwner.id, 'member'), memberEntry(oldOwner.id, 'owner')],
+      });
+      const first = await repo.upsertCompanyWithMembers(input);
+
+      // The new owner's row is written first, so one statement would hold two owners.
+      const second = await repo.upsertCompanyWithMembers({
+        ...input,
+        members: [memberEntry(newOwner.id, 'owner'), memberEntry(oldOwner.id, oldOwnerRole)],
+      });
+
+      expect(second.memberships).toEqual({ created: 0, updated: 2, unchanged: 0 });
+      expect((await liveMembership(first.companyId, newOwner.id)).role).toBe('owner');
+      expect((await liveMembership(first.companyId, oldOwner.id)).role).toBe(oldOwnerRole);
+    }
+  );
+
+  it('demotes an old owner who has dropped out of the input to admin', async () => {
+    await repo.ensureIdMap();
+    const oldOwner = await userFactory();
+    const newOwner = await userFactory();
+    const input = companyInput({
+      members: [memberEntry(oldOwner.id, 'owner'), memberEntry(newOwner.id, 'member')],
+    });
+    const first = await repo.upsertCompanyWithMembers(input);
+
+    const second = await repo.upsertCompanyWithMembers({
+      ...input,
+      members: [memberEntry(newOwner.id, 'owner')],
+    });
+
+    expect(second.memberships).toEqual({ created: 0, updated: 2, unchanged: 0 });
+    expect((await liveMembership(first.companyId, newOwner.id)).role).toBe('owner');
+    expect((await liveMembership(first.companyId, oldOwner.id)).role).toBe('admin');
   });
 
   it('sets active_company_id only while it is NULL, and only for flagged live members', async () => {
