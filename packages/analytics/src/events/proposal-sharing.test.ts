@@ -17,10 +17,12 @@ describe('PROPOSAL_SHARING_EVENTS', () => {
 describe('PROPOSAL_SHARING_SERVER_EVENTS', () => {
   it('has exactly the expected server keys', () => {
     expect(sortedKeys(PROPOSAL_SHARING_SERVER_EVENTS)).toEqual([
+      'COLLEAGUE_JOINED',
       'COMPANY_CLAIMED',
       'CONTACT_LINK_OPENED',
       'CONTACT_LINK_REFRESHED',
       'CONTACT_SIGNED_IN',
+      'OUTSIDER_BLOCKED',
       'SENT_TO_CONTACT',
     ]);
   });
@@ -33,6 +35,8 @@ describe('PROPOSAL_SHARING_SERVER_EVENTS', () => {
     expect(PROPOSAL_SHARING_SERVER_EVENTS.CONTACT_LINK_REFRESHED).toBe(
       'proposal_contact_link_refreshed'
     );
+    expect(PROPOSAL_SHARING_SERVER_EVENTS.COLLEAGUE_JOINED).toBe('proposal_colleague_joined');
+    expect(PROPOSAL_SHARING_SERVER_EVENTS.OUTSIDER_BLOCKED).toBe('proposal_outsider_blocked');
   });
 
   it('prefixes every proposal event with the feature name in snake_case', () => {

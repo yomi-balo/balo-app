@@ -87,6 +87,7 @@ describe('startContactOAuth', () => {
       recipientEmail: 'dana@gmail.com',
       action: 'accept',
       timezone: 'Australia/Sydney',
+      token: TOKEN,
     });
     expect(mocks.initGoogle).toHaveBeenCalledWith(ACCEPT_PATH);
     expect(mocks.initMicrosoft).not.toHaveBeenCalled();

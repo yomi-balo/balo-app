@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { CONTACT_LANDINGS } from '@balo/shared/project-requests';
-import { contactLandingPath, isContactLandingPath } from './return-to';
+import {
+  contactLandingPath,
+  contactStandingPath,
+  isContactLandingPath,
+  isContactStandingPath,
+  proposalPagePath,
+} from './return-to';
 import { isValidReturnTo } from '@/lib/auth/route-config';
 
 const REQUEST_ID = '11111111-1111-4111-8111-111111111111';
@@ -24,6 +30,28 @@ describe('contactLandingPath', () => {
       expect(isContactLandingPath(path)).toBe(true);
       expect(isValidReturnTo(path)).toBe(true);
     }
+  });
+});
+
+describe('proposalPagePath', () => {
+  it('builds the proposal page path and is not itself a landing path', () => {
+    const path = proposalPagePath(REQUEST_ID, REL_ID);
+    expect(path).toBe(`/projects/${REQUEST_ID}/proposal/${REL_ID}`);
+    expect(isContactLandingPath(path)).toBe(false);
+  });
+});
+
+describe('contactStandingPath', () => {
+  it('builds the shared page path for each action', () => {
+    for (const action of CONTACT_LANDINGS) {
+      expect(contactStandingPath('tok', action)).toBe(`/shared/proposals/tok?continue=${action}`);
+    }
+  });
+
+  it('encodes the token and is never a landing path', () => {
+    const path = contactStandingPath('a/b?c#d', 'accept');
+    expect(path).toBe('/shared/proposals/a%2Fb%3Fc%23d?continue=accept');
+    expect(isContactLandingPath(path)).toBe(false);
   });
 });
 
@@ -53,5 +81,36 @@ describe('isContactLandingPath', () => {
     ['an empty string', ''],
   ])('rejects %s', (_label, path) => {
     expect(isContactLandingPath(path)).toBe(false);
+  });
+});
+
+describe('isContactStandingPath', () => {
+  const TOKEN = 'A1_b-'.repeat(9);
+
+  it('accepts the standing path for every landing', () => {
+    for (const action of CONTACT_LANDINGS) {
+      expect(isContactStandingPath(contactStandingPath(TOKEN, action))).toBe(true);
+    }
+  });
+
+  it('is not a landing path, and a landing path is not a standing path', () => {
+    expect(isContactLandingPath(contactStandingPath(TOKEN, 'accept'))).toBe(false);
+    expect(isContactStandingPath(contactLandingPath('accept', REQUEST_ID, REL_ID))).toBe(false);
+  });
+
+  it.each([
+    ['a token that is too short', `/shared/proposals/${'a'.repeat(31)}?continue=accept`],
+    ['a token that is too long', `/shared/proposals/${'a'.repeat(129)}?continue=accept`],
+    ['an encoded token', `/shared/proposals/${'a'.repeat(31)}%2F?continue=accept`],
+    ['an unknown landing', `/shared/proposals/${TOKEN}?continue=admin`],
+    ['an extra query parameter', `/shared/proposals/${TOKEN}?continue=accept&x=1`],
+    ['no landing', `/shared/proposals/${TOKEN}`],
+    ['an extra segment', `/shared/proposals/${TOKEN}/pdf?continue=accept`],
+    ['a protocol-relative url', `//evil.example/shared/proposals/${TOKEN}?continue=accept`],
+    ['an absolute url', `https://evil.example/shared/proposals/${TOKEN}?continue=accept`],
+    ['a trailing newline', `/shared/proposals/${TOKEN}?continue=accept\n`],
+    ['an empty string', ''],
+  ])('rejects %s', (_label, path) => {
+    expect(isContactStandingPath(path)).toBe(false);
   });
 });

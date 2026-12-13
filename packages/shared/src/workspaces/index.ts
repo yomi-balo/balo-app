@@ -219,7 +219,11 @@ export function parseWorkspaceKey(raw: unknown): ParsedWorkspaceKey | null {
   return { kind: 'company', companyId };
 }
 
-export type WorkspaceSwitchTrigger = 'switcher' | 'deep_link_auto' | 'invite_accepted';
+export type WorkspaceSwitchTrigger =
+  | 'switcher'
+  | 'deep_link_auto'
+  | 'invite_accepted'
+  | 'domain_joined';
 
 // ── Derivation input ──────────────────────────────────────────────────────────────────────
 

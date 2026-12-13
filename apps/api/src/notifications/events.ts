@@ -46,6 +46,7 @@ import type {
   ProposalSharedPayload,
   ProposalSentToContactPayload,
   ProposalContactOpenedPayload,
+  ProposalAcceptedByColleaguePayload,
   ActionItemAssignedPayload,
   SessionLowBalancePayload,
   SessionGraceEnteredPayload,
@@ -683,6 +684,8 @@ export type NotificationEvent =
   // (in-app alert to the Balo owner). Both are published by web Server Actions / pages.
   | 'proposal.sent_to_contact'
   | 'proposal.contact_opened'
+  // BAL-696: someone other than the contact accepted the proposal; the contact and the Balo owner are told.
+  | 'proposal.accepted_by_colleague'
   // BAL-694: the day-3 staff follow-up while the contact link is still unopened. SERVER-ONLY (see
   // `ServerOnlyNotificationEvent` below).
   | 'proposal.contact_unopened_reminder'
@@ -1119,6 +1122,7 @@ export interface EventPayloadMap {
   'proposal.shared': ProposalSharedPayload;
   'proposal.sent_to_contact': ProposalSentToContactPayload;
   'proposal.contact_opened': ProposalContactOpenedPayload;
+  'proposal.accepted_by_colleague': ProposalAcceptedByColleaguePayload;
   'proposal.contact_unopened_reminder': ProposalContactUnopenedReminderPayload;
   'request.email_reply_received': RequestEmailReplyReceivedPayload;
   'billing.details_confirmed': BillingDetailsConfirmedPayload;

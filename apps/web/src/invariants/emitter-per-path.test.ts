@@ -66,10 +66,13 @@ const HAND_GATED: readonly string[] = [
   'lib/auth/actions/resolve-agency-setup.ts',
   'lib/auth/actions/set-up-agency-and-complete.ts',
   'app/review/_actions/submit-token-review.ts',
+  // BAL-696: the colleague's join-from-proposal action, hand-gated like `join-matched-company.ts`
+  // (it resolves its own actor and has no chokepoint to fold into).
+  'app/shared/proposals/[token]/_actions/join-from-proposal.ts',
 ];
 
 /**
- * ⚠⚠ EVERY MODULE PERMITTED TO PASS `emit: true` — `assertAccountLive`'s home plus the eleven
+ * ⚠⚠ EVERY MODULE PERMITTED TO PASS `emit: true` — `assertAccountLive`'s home plus the twelve
  * hand-gated actions. Asserted by EXACT SET EQUALITY in both directions (E7), because the
  * one-emitter-per-path property is otherwise only half-enforced: E2 counts modules naming the
  * event CONSTANT, and `accountRefusalFor` names it nowhere at its call sites — so before fix
@@ -210,9 +213,9 @@ describe('invariant: one emitter per path for auth_session_invalidated (BAL-568 
   it('E7: ⚠⚠ the set of `emit: true` call sites is EXACTLY the allowed set, both directions', () => {
     const optIn = scanned.filter((f) => f.code.includes(EMIT_OPT_IN)).map((f) => f.rel);
     expect([...optIn].sort(REL_COMPARATOR)).toEqual([...EMIT_OPT_IN_SITES].sort(REL_COMPARATOR));
-    expect(optIn).toHaveLength(12);
-    expect(EMIT_OPT_IN_SITES).toHaveLength(12);
-    expect(HAND_GATED).toHaveLength(11);
+    expect(optIn).toHaveLength(13);
+    expect(EMIT_OPT_IN_SITES).toHaveLength(13);
+    expect(HAND_GATED).toHaveLength(12);
   });
 
   /**
@@ -223,7 +226,7 @@ describe('invariant: one emitter per path for auth_session_invalidated (BAL-568 
    * what makes every opt-in prove its path.
    */
   it("E8: ⚠ every `emit: true` is paired with `path: 'action'`", () => {
-    expect(EMIT_OPT_IN_SITES).toHaveLength(12);
+    expect(EMIT_OPT_IN_SITES).toHaveLength(13);
     let total = 0;
     for (const rel of EMIT_OPT_IN_SITES) {
       const file = fileOf(rel);

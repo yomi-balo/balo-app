@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import { render, screen } from '@/test/utils';
 
-const TOKEN = 'testtoken-abc';
+const TOKEN = 'testtoken-abc-0123456789-ABCDEFGHIJKLMNOPQ';
 const TOKEN_HASH = createHash('sha256').update(TOKEN).digest('hex');
 const REQUEST_ID = 'a0000000-0000-4000-8000-000000000001';
 const REL_ID = 'b0000000-0000-4000-8000-000000000002';
@@ -67,7 +67,23 @@ vi.mock('@/lib/auth/session', () => ({ getCurrentUser: () => mockGetCurrentUser(
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const mockRedirect = vi.fn((path: string) => {
+  throw new Error(`NEXT_REDIRECT:${path}`);
+});
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  redirect: (path: string) => mockRedirect(path),
+}));
+vi.mock('@/components/layout/use-logout', () => ({ useLogout: () => vi.fn() }));
+vi.mock('./_actions/join-from-proposal', () => ({
+  joinCompanyFromProposal: vi.fn(),
+  requestToJoinFromProposal: vi.fn(),
+}));
+vi.mock('./_actions/switch-contact-account', () => ({ switchContactAccount: vi.fn() }));
+const mockResolveStanding = vi.fn();
+vi.mock('@/lib/proposal-contact/viewer-standing', () => ({
+  resolveProposalViewerStanding: (...a: unknown[]) => mockResolveStanding(...a),
+}));
 vi.mock('./_actions/contact-sign-in', () => ({
   continueSignedInContact: vi.fn(),
   startContactOAuth: vi.fn(),
@@ -102,9 +118,15 @@ vi.mock('@/lib/project-request/proposal/contact-send/report-contact-open', () =>
 
 import SharedProposalPage from './page';
 
-function makeParams(token = TOKEN): { params: Promise<{ token: string }> } {
-  // params is a PROMISE (Next 16) — the page MUST await it.
-  return { params: Promise.resolve({ token }) };
+function makeParams(
+  token = TOKEN,
+  search: { continue?: string | string[] } = {}
+): {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ continue?: string | string[] }>;
+} {
+  // params and searchParams are PROMISES (Next 16) — the page MUST await them.
+  return { params: Promise.resolve({ token }), searchParams: Promise.resolve(search) };
 }
 
 function primeHappyPath(
@@ -124,6 +146,7 @@ function primeHappyPath(
     relationshipId: REL_ID,
     createdByUserId: USER_ID,
     recipientEmail: 'alex@northwind.com',
+    recipientFirstName: 'Alex',
     tokenHash: TOKEN_HASH,
     accessCount: overrides.accessCount ?? 0,
     isContactLink: overrides.isContactLink ?? false,
@@ -150,8 +173,21 @@ function primeHappyPath(
   mockFindDomain.mockResolvedValue({ partyType: 'company', partyId: 'company-1' });
 }
 
+type ServerComponent = (props: Record<string, unknown>) => Promise<React.JSX.Element>;
+
+/** React cannot render an async server component in jsdom, so await it the way the server does. */
+async function resolveAsyncRoot(element: React.JSX.Element): Promise<React.JSX.Element> {
+  const type = element.type as unknown;
+  if (typeof type === 'function' && type.constructor.name === 'AsyncFunction') {
+    return resolveAsyncRoot(
+      await (type as ServerComponent)(element.props as Record<string, unknown>)
+    );
+  }
+  return element;
+}
+
 async function renderPage(params = makeParams()): Promise<void> {
-  render(await SharedProposalPage(params));
+  render(await resolveAsyncRoot(await SharedProposalPage(params)));
 }
 
 describe('SharedProposalPage', () => {
@@ -374,6 +410,95 @@ describe('SharedProposalPage', () => {
       await renderPage();
       expect(screen.queryByRole('button', { name: 'Accept proposal' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Download PDF' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('standing screens (BAL-696)', () => {
+    const VIEWER = {
+      id: USER_ID,
+      email: 'jo@acme.com',
+      onboardingCompleted: true,
+    };
+
+    function primeViewer(standing: unknown): void {
+      primeHappyPath({ isContactLink: true });
+      mockGetCurrentUser.mockResolvedValue(VIEWER);
+      mockResolveStanding.mockResolvedValue(standing);
+    }
+
+    it('shows the outsider screen for a signed-in non-colleague who came to act', async () => {
+      primeViewer({ kind: 'outsider' });
+      await renderPage(makeParams(TOKEN, { continue: 'accept' }));
+
+      expect(
+        screen.getByRole('heading', { name: 'This proposal is for Acme Industrial' })
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId('proposal-doc')).not.toBeInTheDocument();
+      expect(mockResolveStanding).toHaveBeenCalledWith(VIEWER, {
+        recipientEmail: 'alex@northwind.com',
+        companyId: 'company-1',
+      });
+    });
+
+    it('shows the colleague screen with the contact first name from the link', async () => {
+      primeViewer({ kind: 'colleague', mode: 'auto', pendingRequest: false });
+      await renderPage(makeParams(TOKEN, { continue: 'accept' }));
+
+      expect(
+        screen.getByRole('heading', { name: 'Join Acme Industrial to accept' })
+      ).toBeInTheDocument();
+      expect(screen.getAllByText(/Alex/).length).toBeGreaterThan(0);
+    });
+
+    it('renders the proposal without ?continue, whoever is signed in', async () => {
+      primeViewer({ kind: 'outsider' });
+      await renderPage();
+
+      expect(screen.getByTestId('proposal-doc')).toBeInTheDocument();
+      expect(mockResolveStanding).not.toHaveBeenCalled();
+    });
+
+    it('ignores a ?continue that is not a landing', async () => {
+      primeViewer({ kind: 'outsider' });
+      await renderPage(makeParams(TOKEN, { continue: 'steal' }));
+
+      expect(screen.getByTestId('proposal-doc')).toBeInTheDocument();
+      expect(mockResolveStanding).not.toHaveBeenCalled();
+    });
+
+    it('renders the proposal for the bound address or a member', async () => {
+      primeViewer({ kind: 'contact' });
+      await renderPage(makeParams(TOKEN, { continue: 'accept' }));
+
+      expect(screen.getByTestId('proposal-doc')).toBeInTheDocument();
+    });
+
+    it('sends a colleague who has not onboarded through onboarding, carrying the action', async () => {
+      primeViewer({ kind: 'needs_onboarding' });
+
+      await expect(renderPage(makeParams(TOKEN, { continue: 'accept' }))).rejects.toThrow(
+        /NEXT_REDIRECT:\/onboarding\?returnTo=/
+      );
+      expect(mockRedirect.mock.calls[0]?.[0]).toContain(
+        encodeURIComponent(`/shared/proposals/${TOKEN}?continue=accept`)
+      );
+    });
+
+    it('falls back to the proposal when the standing cannot be read', async () => {
+      primeHappyPath({ isContactLink: true });
+      mockGetCurrentUser.mockResolvedValue(VIEWER);
+      mockResolveStanding.mockRejectedValue(new Error('db down'));
+      await renderPage(makeParams(TOKEN, { continue: 'accept' }));
+
+      expect(screen.getByTestId('proposal-doc')).toBeInTheDocument();
+    });
+
+    it('opens the sign-in for the chosen action when signed out', async () => {
+      primeHappyPath({ isContactLink: true });
+      await renderPage(makeParams(TOKEN, { continue: 'accept' }));
+
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(mockResolveStanding).not.toHaveBeenCalled();
     });
   });
 

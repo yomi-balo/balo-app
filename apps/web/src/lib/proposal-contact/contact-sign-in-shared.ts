@@ -14,6 +14,8 @@ export type ContactSignInError =
   | 'invalid_code'
   | 'account_exists'
   | 'sign_in_required'
+  | 'not_allowed'
+  | 'join_unavailable'
   | 'failed';
 
 export interface ContactSignInRefusal {
@@ -31,6 +33,8 @@ const MESSAGES: Record<ContactSignInError, string> = {
   invalid_code: "That code didn't work. Check it, or send a new one.",
   account_exists: 'An account with this email already exists. Sign in with your original method.',
   sign_in_required: 'Sign in to continue.',
+  not_allowed: "This proposal is for the company's team. You can still read it.",
+  join_unavailable: "You've joined, but we couldn't open that workspace just now. Try again.",
   failed: 'We could not sign you in. Try again.',
 };
 
@@ -61,6 +65,7 @@ export function acceptRefusal(
 /** The intent a contact sign-in for `action` on the resolved link carries. */
 export function intentFor(
   resolved: ResolvedContactLink,
+  token: string,
   action: ContactLanding,
   timezone: string | null | undefined
 ): ContactIntent {
@@ -73,6 +78,7 @@ export function intentFor(
     recipientEmail: resolved.link.recipientEmail.toLowerCase(),
     action,
     timezone: timezone ?? null,
+    token,
   };
 }
 

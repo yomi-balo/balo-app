@@ -400,6 +400,23 @@ const proposalContactOpenedPayload = z.object({
   relationshipId: z.uuid(),
 });
 
+// BAL-696 someone other than the contact accepted the proposal. `correlationId` is the proposal id.
+// Mirrors packages/shared/src/notifications/index.ts. `recipientEmail` is the same deliberate
+// PII-in-queue exception as `proposal.sent_to_contact`, set only while the contact has no account.
+const proposalAcceptedByColleaguePayload = z.object({
+  correlationId: z.uuid(),
+  projectRequestId: z.uuid(),
+  relationshipId: z.uuid(),
+  proposalTitle: z.string().min(1).max(300),
+  companyName: z.string().min(1).max(160),
+  expertName: z.string().min(1).max(160),
+  acceptorName: z.string().min(1).max(160),
+  contactFirstName: z.string().min(1).max(160),
+  recipientEmail: z.email().max(254).optional(),
+  ownerUserId: z.uuid().optional(),
+  recipientUserId: z.uuid().optional(),
+});
+
 // BAL-323 billing details confirmed (client → admins). `correlationId` = companyId
 // (once-ever-per-company dedup). Mirrors apps/web/src/lib/notifications/types.ts.
 const billingDetailsConfirmedPayload = z.object({
@@ -1272,6 +1289,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('proposal.contact_opened'),
     payload: proposalContactOpenedPayload,
+  }),
+  z.object({
+    event: z.literal('proposal.accepted_by_colleague'),
+    payload: proposalAcceptedByColleaguePayload,
   }),
   z.object({
     event: z.literal('billing.details_confirmed'),

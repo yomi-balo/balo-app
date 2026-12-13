@@ -1566,6 +1566,35 @@ describe('acceptForCompany honours grants_role (BAL-694)', () => {
   });
 });
 
+describe('a colleague joining first does not block the contact owner invite (BAL-696)', () => {
+  it('lets the contact claim the issued owner invite and become owner after a domain_match membership', async () => {
+    const { companyId, inviterId } = await seedCompany();
+    const now = new Date();
+    const contactEmail = address('dana', 'gmail.example');
+    const inviteId = await stageOwnerInvite(companyId, inviterId, contactEmail, now);
+    await issueInviteInTx(db, { inviteId, actorUserId: inviterId }, now);
+    const colleague = await userFactory({ email: address('sam') });
+    await companyMemberFactory({
+      companyId,
+      userId: colleague.id,
+      role: 'member',
+      joinMethod: 'domain_match',
+    });
+    const contact = await userFactory({ email: contactEmail });
+
+    const result = await partyInvitesRepository.acceptForCompany(
+      { inviteId, userId: contact.id, email: contactEmail },
+      now
+    );
+
+    if (result.outcome !== 'joined') throw new Error(`expected joined, got ${result.outcome}`);
+    const [contactMembership] = await liveCompanyMembership(companyId, contact.id);
+    expect(contactMembership).toMatchObject({ role: 'owner', joinMethod: 'invite' });
+    const [colleagueMembership] = await liveCompanyMembership(companyId, colleague.id);
+    expect(colleagueMembership).toMatchObject({ role: 'member', joinMethod: 'domain_match' });
+  });
+});
+
 describe('acceptCompanyInviteInTx (BAL-695)', () => {
   it("joins inside the caller's transaction, and rolls back with it", async () => {
     const { companyId, inviterId } = await seedCompany();

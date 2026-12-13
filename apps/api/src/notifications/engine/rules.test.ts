@@ -2516,6 +2516,67 @@ describe('project.invitation_reminder rules (BAL-664)', () => {
   });
 });
 
+describe('proposal.accepted_by_colleague rules (BAL-696)', () => {
+  const rules = notificationRules['proposal.accepted_by_colleague'] ?? [];
+  const ctx = (payload: Record<string, unknown>): RuleContext => ({
+    event: 'proposal.accepted_by_colleague',
+    payload,
+    data: {},
+  });
+
+  it('has exactly three rules and no SMS', () => {
+    expect(rules).toHaveLength(3);
+    expect(rules.some((rule) => rule.channel === 'sms')).toBe(false);
+  });
+
+  it('emails the contact at their address only while they hold no account', () => {
+    const [rule] = rules;
+    expect(rule).toMatchObject({
+      channel: 'email',
+      recipient: 'email_address',
+      template: 'proposal-accepted-by-colleague',
+      timing: 'immediate',
+    });
+    expect(rule?.condition?.(ctx({ recipientEmail: 'casey@northwind.example' }))).toBe(true);
+    expect(rule?.condition?.(ctx({ recipientEmail: '' }))).toBe(false);
+    expect(rule?.condition?.(ctx({ ownerUserId: 'u1' }))).toBe(false);
+  });
+
+  it('notifies the contact in-app only once they hold the company, with no email', () => {
+    const rule = rules[1];
+    expect(rule).toMatchObject({
+      channel: 'in-app',
+      recipient: 'owner',
+      template: 'proposal-accepted-by-colleague',
+    });
+    expect(rule?.condition?.(ctx({ ownerUserId: 'u1' }))).toBe(true);
+    expect(rule?.condition?.(ctx({ recipientEmail: 'casey@northwind.example' }))).toBe(false);
+  });
+
+  it('notifies the Balo owner in-app only when the request has one', () => {
+    const rule = rules[2];
+    expect(rule).toMatchObject({
+      channel: 'in-app',
+      recipient: 'self',
+      template: 'proposal-accepted-by-colleague-balo-owner',
+    });
+    expect(rule?.condition?.(ctx({ recipientUserId: 'u2' }))).toBe(true);
+    expect(rule?.condition?.(ctx({}))).toBe(false);
+  });
+
+  it('names templates the registries render', () => {
+    expect(
+      getEmailTemplate('proposal-accepted-by-colleague', { acceptorName: 'Dana' }).subject
+    ).toContain('Dana accepted');
+    for (const template of [
+      'proposal-accepted-by-colleague',
+      'proposal-accepted-by-colleague-balo-owner',
+    ]) {
+      expect(getInAppTemplate(template, { acceptorName: 'Dana' }).title).toContain('Dana');
+    }
+  });
+});
+
 describe('proposal contact rules (BAL-694)', () => {
   it('proposal.sent_to_contact: one immediate email to the external address, nothing else', () => {
     expect(notificationRules['proposal.sent_to_contact']).toEqual([

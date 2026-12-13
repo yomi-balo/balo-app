@@ -17,7 +17,10 @@ vi.mock('@balo/db', () => ({
   usersRepository: { findById: mockUsersFindById },
 }));
 
-import { resolveActionableCompanyForSession } from './resolve-actionable-company';
+import {
+  resolveActionableCompanyForSession,
+  resolveCompanyDomainStanding,
+} from './resolve-actionable-company';
 
 // ── Helpers ─────────────────────────────────────────────────────
 
@@ -112,5 +115,46 @@ describe('resolveActionableCompanyForSession', () => {
     mockGetPartyJoinSettings.mockResolvedValue(actionableSettings({ domainJoinMode: 'request' }));
     const result = await resolveActionableCompanyForSession(USER_ID, 'founder@acme.io');
     expect(result).toEqual({ partyId: 'company-2', mode: 'request' });
+  });
+});
+
+describe('resolveCompanyDomainStanding', () => {
+  it('returns null for an unverified user (fails closed, no owner lookup)', async () => {
+    mockUsersFindById.mockResolvedValue({ id: USER_ID, emailVerified: false });
+    expect(await resolveCompanyDomainStanding(USER_ID, 'founder@acme.io')).toBeNull();
+    expect(mockFindActiveByDomain).not.toHaveBeenCalled();
+  });
+
+  it('returns null for a freemail address and for a missing email', async () => {
+    expect(await resolveCompanyDomainStanding(USER_ID, 'someone@gmail.com')).toBeNull();
+    expect(await resolveCompanyDomainStanding(USER_ID, undefined)).toBeNull();
+  });
+
+  it('returns null when the domain has no company owner or no settings row', async () => {
+    mockFindActiveByDomain.mockResolvedValueOnce(undefined);
+    expect(await resolveCompanyDomainStanding(USER_ID, 'founder@acme.io')).toBeNull();
+    mockFindActiveByDomain.mockResolvedValueOnce({ partyType: 'company', partyId: 'company-1' });
+    mockGetPartyJoinSettings.mockResolvedValueOnce(undefined);
+    expect(await resolveCompanyDomainStanding(USER_ID, 'founder@acme.io')).toBeNull();
+  });
+
+  it('carries the stand-down reason instead of dropping the company', async () => {
+    mockFindActiveByDomain.mockResolvedValue({ partyType: 'company', partyId: 'company-1' });
+    mockGetPartyJoinSettings.mockResolvedValue(actionableSettings({ domainJoinMode: 'off' }));
+    expect(await resolveCompanyDomainStanding(USER_ID, 'founder@acme.io')).toEqual({
+      partyId: 'company-1',
+      mode: 'auto',
+      standDown: 'mode_off',
+    });
+  });
+
+  it('reports a null stand-down and the request mode for an actionable request company', async () => {
+    mockFindActiveByDomain.mockResolvedValue({ partyType: 'company', partyId: 'company-2' });
+    mockGetPartyJoinSettings.mockResolvedValue(actionableSettings({ domainJoinMode: 'request' }));
+    expect(await resolveCompanyDomainStanding(USER_ID, 'founder@acme.io')).toEqual({
+      partyId: 'company-2',
+      mode: 'request',
+      standDown: null,
+    });
   });
 });

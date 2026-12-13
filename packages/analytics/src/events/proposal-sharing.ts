@@ -10,7 +10,8 @@ import type { ContactAction, ContactLanding } from '@balo/shared/project-request
 // company claim and the lapsed-link refresh fire after their own writes commit (BAL-695).
 // `distinct_id` is the sending staff user for the send, `share_{linkId}` for the open and the
 // refresh (the contact has no Balo identity yet), and the signed-in user for the sign-in and the
-// claim.
+// claim. A colleague joining from the link and an outsider being refused fire after their own
+// write or check, with the signed-in viewer as `distinct_id` (BAL-696).
 export const PROPOSAL_SHARING_EVENTS = {
   CONTACT_ACTION_CLICKED: 'proposal_contact_action_clicked',
 } as const;
@@ -21,6 +22,8 @@ export const PROPOSAL_SHARING_SERVER_EVENTS = {
   CONTACT_SIGNED_IN: 'proposal_contact_signed_in',
   COMPANY_CLAIMED: 'company_claimed',
   CONTACT_LINK_REFRESHED: 'proposal_contact_link_refreshed',
+  COLLEAGUE_JOINED: 'proposal_colleague_joined',
+  OUTSIDER_BLOCKED: 'proposal_outsider_blocked',
 } as const;
 
 /** How the contact signed in from their proposal link. */
@@ -62,6 +65,18 @@ export interface ProposalSharingServerEventMap {
     distinct_id: string;
   };
   [PROPOSAL_SHARING_SERVER_EVENTS.CONTACT_LINK_REFRESHED]: {
+    distinct_id: string;
+  };
+  [PROPOSAL_SHARING_SERVER_EVENTS.COLLEAGUE_JOINED]: {
+    /** `auto` ⇒ a membership was written; `request` ⇒ a pending join request was filed. */
+    join_mode: 'auto' | 'request';
+    /** Whether the same click also accepted the proposal. */
+    then_accepted: boolean;
+    distinct_id: string;
+  };
+  [PROPOSAL_SHARING_SERVER_EVENTS.OUTSIDER_BLOCKED]: {
+    /** The landing the outsider tried to act on from the emailed link. */
+    action: ContactLanding;
     distinct_id: string;
   };
 }

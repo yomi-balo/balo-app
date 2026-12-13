@@ -412,6 +412,12 @@ export const LIVE_CHECK_EXEMPT_ALLOWLIST: readonly {
       'Public reference data shown on the UNAUTHENTICATED expert profile — its own docblock says gating it would break anonymous browse. It reads a taxonomy that degrades to empty on error, writes nothing, and exposes nothing account-specific.',
     proof: 'loadProjectRequestTaxonomies()',
   },
+  {
+    rel: 'app/shared/proposals/[token]/_actions/switch-contact-account.ts',
+    reason:
+      'Only DESTROYS the caller\'s own session, so the standing screen can offer "sign out and switch account". It resolves no actor, reads no users row and writes nothing: a suspended or deleted account must be able to leave exactly as it can through logout, and the destination (the shared page for the same action) is built from the validated token and action alone, never from the session.',
+    proof: 'session.destroy()',
+  },
 ];
 
 /**

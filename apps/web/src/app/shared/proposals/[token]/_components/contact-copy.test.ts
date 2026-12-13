@@ -27,6 +27,7 @@ const SUMMARY: ContactViewSummary = {
   recipientEmail: 'sam@harbourline.com',
   baloContactName: 'Alex Rivera',
   baloContactFirstName: 'Alex',
+  contactFirstName: 'Sam',
 };
 
 describe('contact copy', () => {

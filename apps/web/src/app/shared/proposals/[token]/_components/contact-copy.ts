@@ -23,6 +23,8 @@ export interface ContactViewSummary {
   /** The Balo contact's full and first name; null when the sender's row is gone. */
   baloContactName: string | null;
   baloContactFirstName: string | null;
+  /** The first name the link was sent to; null when the link names nobody. */
+  contactFirstName: string | null;
 }
 
 /** The sign-in dialog's three variants. */

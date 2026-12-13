@@ -175,6 +175,10 @@ describe('invariant: every Server Action reaches a live-checked seam, or is allo
     //     `app/shared/proposals/[token]/_actions/contact-sign-in.ts` with no live-checked seam: it
     //     is anonymous by design (the sign-in creates the account). It joined
     //     `PUBLIC_ACTION_ALLOWLIST` with a written reason; the new module is gated and adds nothing.
+    //   · 15 → 16 (2026-12-13, BAL-696 fix round 1): `app/shared/proposals/[token]/_actions/
+    //     switch-contact-account.ts` only destroys the caller's own session ("sign out and switch
+    //     account"), so it reaches no live-checked seam. It joined `LIVE_CHECK_EXEMPT_ALLOWLIST`
+    //     beside `logout.ts`, with a written reason; the join action beside it is gated.
     //
     // ⚠ WHAT ACTUALLY HAPPENED ON THAT SECOND MOVE, because an earlier version of this comment
     // (and of `onboarding-mutation-gate.test.ts`'s note) got it wrong (fix round 3, H5): BAL-442
@@ -187,13 +191,13 @@ describe('invariant: every Server Action reaches a live-checked seam, or is allo
     //
     // ⚠ IF THIS GOES RED, THE ANSWER IS ALMOST NEVER TO CHANGE THE NUMBER. B5 names the new file;
     // gate it, or give it an allowlist entry with a reason that survives being read out loud.
-    expect(unresolved).toHaveLength(15);
-    expect(UNION).toHaveLength(15);
+    expect(unresolved).toHaveLength(16);
+    expect(UNION).toHaveLength(16);
   });
 
   it('B8: each allowlist reason is backed by source', () => {
-    // ⚠ 9, DOWN FROM 10 — see B7. The entry removed was the one whose stated reason was FALSE.
-    expect(LIVE_CHECK_EXEMPT_ALLOWLIST).toHaveLength(9);
+    // ⚠ 10 — see B7: 9 after the false-reason entry left, plus `switch-contact-account.ts`.
+    expect(LIVE_CHECK_EXEMPT_ALLOWLIST).toHaveLength(10);
     for (const entry of LIVE_CHECK_EXEMPT_ALLOWLIST) {
       const file = scanned.find((candidate) => candidate.rel === entry.rel);
       expect(file, `${entry.rel} must be in the scan set`).toBeDefined();

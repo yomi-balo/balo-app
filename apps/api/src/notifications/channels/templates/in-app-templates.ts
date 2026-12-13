@@ -1662,6 +1662,31 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     };
   },
 
+  // BAL-696: someone other than the contact accepted the proposal. The contact, once they hold
+  // the company, lands on the project; the Balo owner lands on the staff proposal page and sees
+  // which company the acceptor sits in.
+  'proposal-accepted-by-colleague': (data) => {
+    const acceptorName = (data.acceptorName as string) ?? 'A colleague';
+    const projectRequestId = data.projectRequestId as string | undefined;
+    const relationshipId = data.relationshipId as string | undefined;
+    const hasIds = typeof projectRequestId === 'string' && typeof relationshipId === 'string';
+    return {
+      title: `${acceptorName} accepted the proposal`,
+      body: (data.proposalTitle as string) ?? 'a proposal',
+      actionUrl: hasIds ? `/projects/${projectRequestId}?thread=${relationshipId}` : undefined,
+    };
+  },
+
+  'proposal-accepted-by-colleague-balo-owner': (data) => {
+    const acceptorName = (data.acceptorName as string) ?? 'A colleague';
+    const companyName = (data.companyName as string) ?? 'the client';
+    return {
+      title: `${acceptorName} @ ${companyName} accepted the proposal`,
+      body: (data.proposalTitle as string) ?? 'a proposal',
+      actionUrl: proposalContactActionUrl(data),
+    };
+  },
+
   // BAL-697: a client's emailed reply was filed on the request. The title says only that it
   // arrived (and from where); the reply itself is read on the request, never in the bell.
   'request-email-reply-received': (data) => {

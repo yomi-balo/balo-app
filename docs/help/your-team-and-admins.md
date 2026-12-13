@@ -31,6 +31,9 @@ Owners and admins manage the team. They can:
 - invite colleagues by email, resend an invite that is still waiting, or cancel it,
 - decide how people with your company's email domain join, and approve or decline their requests.
 
+Companies Balo sets up for you start with auto-join on, so a colleague on your domain who's been
+forwarded a proposal can join and accept straight from the email. An owner or admin can change this.
+
 Your company's email domains are shown here but can't be edited in the app. To change them,
 contact Balo support.
 
