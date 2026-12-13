@@ -43,10 +43,18 @@ import { ClosedBanner } from './close/closed-banner';
 import { ClosedTrackList } from './close/closed-track-list';
 import { BaloPanel } from './balo-panel';
 import type { BaloPanelView } from '@/lib/project-request/load-balo-panel';
+import type { BookableStepsView } from '@/lib/expert/bookable-steps';
 
 interface RequestDetailShellProps {
   view: RequestDetailView;
   ctx: RequestViewerContext;
+  /** The signed-in viewer's id; scopes the expert's stored EOI draft. */
+  viewerUserId: string;
+  /**
+   * BAL-706 — the expert lens's live "Before you send" steps for the EOI card, loaded by the page
+   * (only for an expert with a live relationship and no EOI yet). `null` leaves the card as it was.
+   */
+  bookableSteps?: BookableStepsView | null;
   /**
    * Phase-2 participant payload (loaded by the page). Optional/null-safe —
    * a missing payload renders the zero-thread invitation stage, never a crash.
@@ -323,6 +331,8 @@ function ExpertGatedCard(): React.JSX.Element {
 export function RequestDetailShell({
   view,
   ctx,
+  viewerUserId,
+  bookableSteps = null,
   conversation = null,
   adminBilling = null,
   billingCapture = null,
@@ -383,17 +393,24 @@ export function RequestDetailShell({
   // JSX at both call sites. key={view.id}: App Router preserves client state across
   // dynamic-param navigation (/projects/A → /projects/B); keying by request remounts the
   // card so A's in-progress EOI draft never bleeds into B (mirrors ConversationStage).
-  const expertCompactEoi = view.viewerEoi ? (
-    <EoiEntry
-      key={view.id}
-      requestId={view.id}
-      relationshipId={ctx.relationshipId}
-      initialHasEoi={view.viewerEoi.hasLiveEoi}
-      initialMessageHtml={view.viewerEoi.messageHtml}
-      isInvitedExpert={ctx.isInvitedExpert}
-      compact
-    />
-  ) : null;
+  // Mounted twice (mobile sheet + desktop column, one CSS-hidden), so each instance names its
+  // placement and only the one matching the viewport runs the "Before you send" steps.
+  const expertCompactEoi = (placement: 'mobile' | 'desktop'): React.JSX.Element | null =>
+    view.viewerEoi ? (
+      <EoiEntry
+        key={view.id}
+        requestId={view.id}
+        viewerUserId={viewerUserId}
+        relationshipId={ctx.relationshipId}
+        initialHasEoi={view.viewerEoi.hasLiveEoi}
+        initialMessageHtml={view.viewerEoi.messageHtml}
+        isInvitedExpert={ctx.isInvitedExpert}
+        companyName={view.companyName}
+        bookableSteps={bookableSteps}
+        stepsPlacement={placement}
+        compact
+      />
+    ) : null;
 
   // Mounted below the expert's main action; keyed by request (with a prefix, since it is a sibling
   // of the EOI card keyed by the bare id) so a confirm dialog never lingers across
@@ -622,10 +639,13 @@ export function RequestDetailShell({
                   <EoiEntry
                     key={view.id}
                     requestId={view.id}
+                    viewerUserId={viewerUserId}
                     relationshipId={ctx.relationshipId}
                     initialHasEoi={view.viewerEoi.hasLiveEoi}
                     initialMessageHtml={view.viewerEoi.messageHtml}
                     isInvitedExpert={ctx.isInvitedExpert}
+                    companyName={view.companyName}
+                    bookableSteps={bookableSteps}
                   />
                 )}
                 {expertPassControl}
@@ -651,7 +671,7 @@ export function RequestDetailShell({
                                 viewerRelationshipId={ctx.relationshipId}
                               />
                             </div>
-                            {expertCompactEoi}
+                            {expertCompactEoi('mobile')}
                             {expertPassControl}
                           </>
                         )}
@@ -708,7 +728,7 @@ export function RequestDetailShell({
                           viewerRelationshipId={ctx.relationshipId}
                         />
                       </div>
-                      {expertCompactEoi}
+                      {expertCompactEoi('desktop')}
                       {expertPassControl}
                     </>
                   )}

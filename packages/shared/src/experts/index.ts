@@ -95,3 +95,14 @@ export {
   type ExpertIdentityState,
   type ExpertIdentityStateInput,
 } from './identity-state';
+
+// BAL-706 — the three in-place steps (phone, calendar, availability) that make an expert
+// bookable, reduced from the live checklist derivation.
+export {
+  BOOKABLE_STEP_KEYS,
+  BOOKABLE_STEPS_SURFACES,
+  type BookableStepKey,
+  type BookableStepsSurface,
+  type BookableStepsStatus,
+  deriveBookableSteps,
+} from './bookable-steps';

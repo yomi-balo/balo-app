@@ -12,7 +12,11 @@ const mockFindByIdWithRelations = vi.fn();
 const mockFindById = vi.fn();
 const mockSubmit = vi.fn();
 const mockResubmit = vi.fn();
+const mockLoadInputs = vi.fn();
 vi.mock('@balo/db', () => ({
+  expertSearchabilityRepository: {
+    loadInputs: (...args: unknown[]) => mockLoadInputs(...args),
+  },
   projectRequestsRepository: {
     findByIdWithRelations: (...args: unknown[]) => mockFindByIdWithRelations(...args),
     // BAL-295: the request rollup is derived inside submit()/resubmit(); the action
@@ -107,6 +111,27 @@ const EXPERT_USER = {
   expertProfileId: EXPERT_PROFILE_ID,
 };
 
+/** A fully bookable expert: profile, rate, mobile, one ACTIVE calendar and weekly availability. */
+function bookableSnapshot(inputs: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    inputs: {
+      headline: 'Salesforce architect',
+      bio: 'Ten years of delivery.',
+      avatarUrl: 'https://example.com/a.png',
+      rateCents: 5000,
+      phoneVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+      userDeletedAt: null,
+      agencyDepartedAt: null,
+      calendarConnections: [{ credentialStatus: 'ACTIVE' }],
+      hasActiveAvailabilityRules: true,
+      hasPayoutDetails: false,
+      ...inputs,
+    },
+    currentSearchable: true,
+    currentBookable: true,
+  };
+}
+
 const VALID_INPUT = { requestId: REQUEST_ID, message: '<p>I have led 5 CPQ migrations.</p>' };
 
 describe('submitEoiAction', () => {
@@ -118,6 +143,7 @@ describe('submitEoiAction', () => {
     mockResolveClientRecipient.mockResolvedValue('user-client');
     mockSubmit.mockResolvedValue({ id: EOI_ID });
     mockResubmit.mockResolvedValue({ id: EOI_ID });
+    mockLoadInputs.mockResolvedValue(bookableSnapshot());
     // Default re-read: the rollup advanced experts_invited → eoi_submitted (the
     // hydrated graph's pre-op floor is `experts_invited`), so `transitioned` is true.
     mockFindById.mockResolvedValue({ id: REQUEST_ID, status: 'eoi_submitted' });
@@ -233,6 +259,61 @@ describe('submitEoiAction', () => {
     });
     expect(mockSubmit).not.toHaveBeenCalled();
     expect(result.success && result.transitioned).toBe(false);
+  });
+
+  describe('bookable gate (BAL-706)', () => {
+    it('persists when the expert is bookable, reading the gate for the lens-derived profile', async () => {
+      const result = await submitEoiAction(VALID_INPUT);
+      expect(result.success).toBe(true);
+      expect(mockLoadInputs).toHaveBeenCalledWith(EXPERT_PROFILE_ID);
+      expect(mockSubmit).toHaveBeenCalled();
+    });
+
+    it('refuses an expert without a verified mobile, persists nothing, and logs the missing steps', async () => {
+      mockLoadInputs.mockResolvedValue(bookableSnapshot({ phoneVerifiedAt: null }));
+      const result = await submitEoiAction(VALID_INPUT);
+      expect(result).toEqual({ success: false, error: 'Verify your mobile number to send' });
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mockResubmit).not.toHaveBeenCalled();
+      expect(mockPublish).not.toHaveBeenCalled();
+      expect(log.info).toHaveBeenCalledWith('EOI refused — expert not bookable', {
+        requestId: REQUEST_ID,
+        relationshipId: RELATIONSHIP_ID,
+        expertProfileId: EXPERT_PROFILE_ID,
+        missing: ['phone'],
+        blockedBeyondSteps: null,
+      });
+    });
+
+    it('refuses a resubmit too when the calendar is gone', async () => {
+      mockFindByIdWithRelations.mockResolvedValue(
+        requestGraph({
+          requestStatus: 'eoi_submitted',
+          relationshipStatus: 'eoi_submitted',
+          hasLiveEoi: false,
+        })
+      );
+      mockLoadInputs.mockResolvedValue(bookableSnapshot({ calendarConnections: [] }));
+      const result = await submitEoiAction(VALID_INPUT);
+      expect(result).toEqual({ success: false, error: 'Connect a calendar to send' });
+      expect(mockResubmit).not.toHaveBeenCalled();
+    });
+
+    it('names an incomplete profile when only the profile fails', async () => {
+      mockLoadInputs.mockResolvedValue(bookableSnapshot({ headline: '' }));
+      const result = await submitEoiAction(VALID_INPUT);
+      expect(result).toEqual({ success: false, error: 'Finish your profile to send' });
+    });
+
+    it('treats a vanished expert profile as held', async () => {
+      mockLoadInputs.mockResolvedValue(undefined);
+      const result = await submitEoiAction(VALID_INPUT);
+      expect(result).toEqual({
+        success: false,
+        error: 'You can no longer send interest for this request.',
+      });
+      expect(mockSubmit).not.toHaveBeenCalled();
+    });
   });
 
   it('already has a live EOI → friendly pre-check error', async () => {

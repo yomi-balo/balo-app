@@ -1,8 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@/test/utils';
 
+const mockChecklist = vi.fn();
 vi.mock('./getting-started-checklist', () => ({
-  GettingStartedChecklist: () => <div data-testid="checklist" />,
+  GettingStartedChecklist: (props: unknown) => {
+    mockChecklist(props);
+    return <div data-testid="checklist" />;
+  },
 }));
 vi.mock('./celebration-card', () => ({
   CelebrationCard: ({ publicProfileHref }: { publicProfileHref: string | null }) => (
@@ -229,5 +233,45 @@ describe('ExpertDashboard (BAL-566 R2/D13)', () => {
       expect(screen.getByTestId('checklist')).toBeInTheDocument();
       expect(screen.queryByTestId('celebration')).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('ExpertDashboard — bookable steps (BAL-706)', () => {
+  const STEPS = {
+    bookable: false,
+    missing: ['calendar'],
+    blockedBeyondSteps: null,
+    viewerIsExpert: true,
+    unverifiedPhone: null,
+  } as const;
+  const rest = {
+    userName: 'Priya',
+    upNext: <div data-testid="up-next" />,
+    yourMove: <div data-testid="your-move" />,
+  };
+
+  it('passes the steps view to the checklist', () => {
+    mockChecklist.mockClear();
+    render(
+      <ExpertDashboard
+        {...rest}
+        checklistStatus={status({ allComplete: false, bookable: false })}
+        bookableSteps={STEPS}
+      />
+    );
+
+    expect(mockChecklist).toHaveBeenCalledWith(expect.objectContaining({ bookableSteps: STEPS }));
+  });
+
+  it('defaults the steps view to null', () => {
+    mockChecklist.mockClear();
+    render(
+      <ExpertDashboard
+        {...rest}
+        checklistStatus={status({ allComplete: false, bookable: false })}
+      />
+    );
+
+    expect(mockChecklist).toHaveBeenCalledWith(expect.objectContaining({ bookableSteps: null }));
   });
 });

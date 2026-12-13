@@ -6,7 +6,7 @@ category:
   expert: projects
 order: 1
 published: true
-updated: 2026-11-23
+updated: 2026-12-14
 related: [pausing-new-work]
 ---
 
@@ -52,3 +52,19 @@ Passing can't be undone, and you can't rejoin the project yourself. If you chang
 touch with the Balo team.
 
 ![The right-hand column of a request whose proposal was asked for, with Pass on this project highlighted below Build proposal and your expression of interest, above the request's name.](03)
+
+## Sending interest needs a verified mobile and a calendar
+
+Before you can send interest, Balo needs a verified mobile, a connected calendar and weekly
+availability, so the client can book a discovery call with you straight away. You can verify your
+mobile and connect a calendar right on the request, in the **Before you send** steps under your
+pitch.
+
+- **Verify your mobile number.** Enter it, ask for a code and type the six digits. It happens in
+  place, so you never leave the page.
+- **Connect a calendar.** Choose Google or Microsoft. You go to sign in and come straight back to
+  the request.
+
+Your pitch is saved as you type, so connecting a calendar doesn't lose it. If you also haven't set
+your weekly availability yet, there's a button for that in the same steps. Send interest turns on
+once everything is in place, and the reason it's off shows right beside it.

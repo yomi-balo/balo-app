@@ -17,6 +17,7 @@ import { resolveCaseAction } from '../_actions/resolve-case';
 import { dismissResolutionRequestAction } from '../_actions/dismiss-resolution-request';
 import { CaseHeader } from './case-header';
 import { CaseNudge } from './case-nudge';
+import { CaseBookableStrip } from './case-bookable-strip';
 import { RescheduleProposalCard } from './reschedule-proposal-card';
 import { CaseConversationPanel } from './case-conversation-panel';
 import { ConsultationList } from './consultation-list';
@@ -33,6 +34,7 @@ import { CasePeopleCard } from './case-people-card';
 import { MarkResolvedButton, RequestResolutionButton } from './case-actions';
 import type { ProductTaxonomy } from '@/lib/search/taxonomy';
 import type { CaseCallNowView } from '@/lib/call-now/call-now-types';
+import type { BookableStepsView } from '@/lib/expert/bookable-steps';
 import { canBookInPage } from '@/lib/call-now/book-in-page';
 import { useCallNowSurface } from '@/lib/call-now/use-call-now-surface';
 import { CallNowDialog } from './call-now-dialog';
@@ -132,6 +134,7 @@ export function CaseSurface({
   viewerEmailDomain = null,
   productsTaxonomy,
   callNowView = null,
+  bookableSetup = null,
 }: Readonly<{
   view: CaseSurfaceView;
   viewerEmailDomain?: string | null;
@@ -144,6 +147,12 @@ export function CaseSurface({
    * `null` when the entry must not render.
    */
   callNowView?: Promise<CaseCallNowView | null> | null;
+  /**
+   * BAL-706 — the delivering expert's live "become bookable" steps for this open case. `null` for
+   * every other viewer, a closed case, or a failed read. A sibling of `view`, so
+   * `CaseSurfaceView` stays desktop-neutral.
+   */
+  bookableSetup?: BookableStepsView | null;
 }>): React.JSX.Element {
   const router = useRouter();
   const { settled: callNowSettled, callNow } = useCallNowView(callNowView);
@@ -495,6 +504,13 @@ export function CaseSurface({
                 canManageReschedule={canManageReschedule}
               />
             ))}
+            {bookableSetup !== null && (
+              <CaseBookableStrip
+                view={bookableSetup}
+                companyName={view.counterpartyPartyLabel}
+                engagementId={view.engagementId}
+              />
+            )}
           </div>
         </Reveal>
 

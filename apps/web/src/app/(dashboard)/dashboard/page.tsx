@@ -8,6 +8,9 @@ import {
 import { getChecklistStatus, type ChecklistStatus } from '@/lib/actions/expert-checklist';
 import { buildNavContext, navWorkspaceTypeOf } from '@/lib/navigation/nav-context';
 import { resolveViewerAgencyId } from '@/lib/agency/viewer-agency';
+import { deriveBookableSteps } from '@balo/shared/experts';
+import type { BookableStepsView } from '@/lib/expert/bookable-steps';
+import { loadUnverifiedPhone } from '@/lib/expert/load-bookable-steps';
 import { ExpertDashboard } from './_components/expert-dashboard';
 import { AgencyDashboardSkeleton, AgencyDashboardSlot } from './_components/agency-dashboard';
 import { WalletWidget } from '@/components/balo/credit/wallet-widget';
@@ -24,6 +27,31 @@ import { resolveUpNextFooterLinks } from './_lib/up-next-footer-links';
 import { log } from '@/lib/logging';
 import { DASHBOARD_WALLET_SLOT_CLASS } from '@/lib/credit/display-constants';
 import type { UpNextFooterLink } from '@/lib/meetings/up-next-view-types';
+
+/**
+ * BAL-706 — the "Take bookings" group's steps view, derived from the status this page already
+ * read, so it adds no second derivation. The saved number is read only when the phone step is
+ * open; a failed read leaves the field empty rather than dropping the block.
+ */
+async function resolveBookableSteps(
+  user: SessionUser,
+  checklistStatus: ChecklistStatus | null
+): Promise<BookableStepsView | null> {
+  if (checklistStatus === null) return null;
+  let unverifiedPhone: string | null = null;
+  if (!checklistStatus.items.phone) {
+    try {
+      unverifiedPhone = await loadUnverifiedPhone(user.id);
+    } catch (error) {
+      log.error('Failed to load the unverified phone for the dashboard', {
+        userId: user.id,
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      });
+    }
+  }
+  return { ...deriveBookableSteps(checklistStatus), viewerIsExpert: true, unverifiedPhone };
+}
 
 /**
  * The expert-workspace branch. Unchanged checklist try/catch + `log.warn`; the new Up next slot
@@ -43,9 +71,11 @@ async function renderExpertDashboard(
       error: error instanceof Error ? error.message : String(error),
     });
   }
+  const bookableSteps = await resolveBookableSteps(user, checklistStatus);
   return (
     <ExpertDashboard
       checklistStatus={checklistStatus}
+      bookableSteps={bookableSteps}
       userName={user.firstName ?? 'there'}
       yourMove={
         <Suspense fallback={<YourMoveSkeleton />}>

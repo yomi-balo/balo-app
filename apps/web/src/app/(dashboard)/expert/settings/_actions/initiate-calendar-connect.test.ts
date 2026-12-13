@@ -16,9 +16,10 @@ vi.mock('@/lib/auth/session', () => ({
   getSession: vi.fn(() => Promise.resolve(mockSessionObj)),
 }));
 
-vi.mock('@/lib/logging', () => ({
-  log: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
+const { mockLog } = vi.hoisted(() => ({
+  mockLog: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
+vi.mock('@/lib/logging', () => ({ log: mockLog }));
 
 const mockCalendarApiFetch = vi.fn();
 vi.mock('../_lib/calendar-api', () => ({
@@ -78,6 +79,67 @@ describe('initiateCalendarConnectAction', () => {
     expect(mockCalendarApiFetch).toHaveBeenCalledWith('/api/calendar/connect', {
       method: 'POST',
       body: JSON.stringify({ expertProfileId: 'profile-1', provider: 'google' }),
+    });
+  });
+
+  describe('returnTo (BAL-706)', () => {
+    const CASE_PATH = '/cases/0b8a5f3c-1d2e-4f6a-9b7c-8d9e0f1a2b3c';
+
+    beforeEach(() => {
+      mockCalendarApiFetch.mockResolvedValue({
+        authUrl: 'https://apiroc.example.com/x',
+        nonce: 'n',
+      });
+    });
+
+    it('forwards an allowed return path in the connect body and logs it', async () => {
+      await initiateCalendarConnectAction('google', CASE_PATH);
+
+      expect(mockCalendarApiFetch).toHaveBeenCalledWith('/api/calendar/connect', {
+        method: 'POST',
+        body: JSON.stringify({
+          expertProfileId: 'profile-1',
+          provider: 'google',
+          returnTo: CASE_PATH,
+        }),
+      });
+      expect(mockLog.info).toHaveBeenCalledWith(
+        'Calendar connect initiated',
+        expect.objectContaining({ returnTo: CASE_PATH })
+      );
+    });
+
+    it('drops a non-string return value without throwing and warns', async () => {
+      const result = await initiateCalendarConnectAction('google', [
+        CASE_PATH,
+      ] as unknown as string);
+
+      expect(result.success).toBe(true);
+      expect(mockCalendarApiFetch).toHaveBeenCalledWith('/api/calendar/connect', {
+        method: 'POST',
+        body: JSON.stringify({ expertProfileId: 'profile-1', provider: 'google' }),
+      });
+      expect(mockLog.warn).toHaveBeenCalledWith('Calendar connect returnTo rejected', {
+        userId: 'user-1',
+      });
+    });
+
+    it.each([
+      '//evil.example.com',
+      '/projects/abc',
+      `${CASE_PATH}?x=1`,
+      'https://evil.example.com',
+    ])('drops a disallowed return path (%s) and warns', async (returnTo) => {
+      const result = await initiateCalendarConnectAction('google', returnTo);
+
+      expect(result.success).toBe(true);
+      expect(mockCalendarApiFetch).toHaveBeenCalledWith('/api/calendar/connect', {
+        method: 'POST',
+        body: JSON.stringify({ expertProfileId: 'profile-1', provider: 'google' }),
+      });
+      expect(mockLog.warn).toHaveBeenCalledWith('Calendar connect returnTo rejected', {
+        userId: 'user-1',
+      });
     });
   });
 

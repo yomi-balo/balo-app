@@ -7,9 +7,11 @@ import { loadCaseCallNow, readCallNowView } from '@/lib/call-now/load-case-call-
 import { errorMessage, log } from '@/lib/logging';
 import { trackServerAndFlush, RECAP_SERVER_EVENTS } from '@/lib/analytics/server';
 import type { CaseSurfaceState } from '@/lib/analytics/server';
-import type { CaseHeaderView } from '@/lib/cases/case-view-types';
+import type { CaseHeaderView, CaseSurfaceView } from '@/lib/cases/case-view-types';
 import { EntityCrumb } from '@/components/layout/breadcrumb-context';
 import { loadSearchTaxonomyCached } from '@/lib/search/load-taxonomy';
+import { loadBookableStepsView } from '@/lib/expert/load-bookable-steps';
+import type { BookableStepsView } from '@/lib/expert/bookable-steps';
 import { EMPTY_TAXONOMY } from '@/lib/search/taxonomy';
 import { loadCase } from './_lib/load-case';
 import { CaseSurface } from './_components/case-surface';
@@ -132,6 +134,10 @@ export default async function CasePage({
     view.lens === 'client' && view.header.isOpen && view.party.availableForWork
       ? await productsTaxonomyRead
       : EMPTY_TAXONOMY;
+  // BAL-706 — only the delivering expert themself, on an open case, is offered the steps to
+  // become bookable. A covering agency admin and a client never reach the loader.
+  const bookableSetup = await loadCaseBookableSetup(user, view);
+
   // NOT AWAITED: the surface renders at once and the Call now entry fills in when the read lands,
   // so a slow api read delays the entry, never the page. `loadCaseCallNow` never rejects.
   const callNowView = callNowRead === null ? null : loadCaseCallNow({ view, read: callNowRead });
@@ -146,9 +152,34 @@ export default async function CasePage({
         viewerEmailDomain={viewerEmailDomain}
         productsTaxonomy={productsTaxonomy}
         callNowView={callNowView}
+        bookableSetup={bookableSetup}
       />
     </>
   );
+}
+
+/**
+ * BAL-706 — the live bookable-steps view for the expert's own open case, or `null` when the
+ * viewer is not that expert, the case is closed, or the read fails (the strip is an offer, never
+ * a reason to fail the page).
+ */
+async function loadCaseBookableSetup(
+  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
+  view: CaseSurfaceView
+): Promise<BookableStepsView | null> {
+  if (view.lens !== 'expert' || !view.header.isOpen) return null;
+  if (user.expertProfileId !== view.expertProfileId) return null;
+  try {
+    return await loadBookableStepsView(user, view.expertProfileId);
+  } catch (error) {
+    log.error('Failed to load bookable steps for case', {
+      engagementId: view.engagementId,
+      userId: user.id,
+      error: errorMessage(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+    return null;
+  }
 }
 
 /**

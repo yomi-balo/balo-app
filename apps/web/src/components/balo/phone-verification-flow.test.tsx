@@ -1329,4 +1329,194 @@ describe('PhoneVerificationFlow', () => {
       expect(screen.queryByRole('button', { name: 'Sign in again' })).not.toBeInTheDocument();
     });
   });
+
+  // ── BAL-706 — inline mode ─────────────────────────────────────
+
+  describe('inline mode', () => {
+    const INLINE_PROPS = {
+      mode: 'inline' as const,
+      surface: 'eoi' as const,
+      onVerified: vi.fn(),
+    };
+
+    function mockParsedAu(): void {
+      mockParsePhoneNumber.mockReturnValue({
+        country: 'AU',
+        countryCallingCode: '61',
+        nationalNumber: '412345678',
+        getType: () => 'MOBILE',
+      });
+    }
+
+    async function sendCode(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+      await user.type(screen.getByRole('textbox', { name: 'Mobile number' }), '412345678');
+      await user.click(screen.getByRole('button', { name: 'Send code' }));
+      await waitFor(() => {
+        expect(screen.getByText(/Enter the 6-digit code sent to/)).toBeInTheDocument();
+      });
+    }
+
+    async function typeCode(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+      const digits = screen.getAllByLabelText(/Digit \d/);
+      for (let i = 0; i < 6; i++) {
+        await user.click(digits[i]!);
+        await user.keyboard(String(i + 1));
+      }
+    }
+
+    it('renders the country picker and field with no click needed, and no focus on mount', () => {
+      render(<PhoneVerificationFlow {...INLINE_PROPS} />);
+
+      expect(screen.getByRole('combobox', { name: 'Select country code' })).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Mobile number' })).not.toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Send code' })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    });
+
+    it('starts at entry with the prefilled number, never the current-number view', () => {
+      mockParsedAu();
+      render(<PhoneVerificationFlow {...INLINE_PROPS} initialPhone="+61412345678" />);
+
+      expect(screen.getByRole('textbox', { name: 'Mobile number' })).toHaveValue('412345678');
+      expect(screen.getByRole('combobox', { name: 'Select country code' })).toHaveValue('AU');
+      expect(screen.queryByText('Verified number')).not.toBeInTheDocument();
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('leaves the field empty for a number it cannot parse', () => {
+      mockParsePhoneNumber.mockImplementation(() => {
+        throw new Error('not a number');
+      });
+      render(<PhoneVerificationFlow {...INLINE_PROPS} initialPhone="0412 345 678" />);
+
+      expect(screen.getByRole('textbox', { name: 'Mobile number' })).toHaveValue('');
+    });
+
+    it('leaves the field empty for a country outside the supported list', () => {
+      mockParsePhoneNumber.mockReturnValue({
+        country: 'FR',
+        countryCallingCode: '33',
+        nationalNumber: '612345678',
+        getType: () => 'MOBILE',
+      });
+      render(<PhoneVerificationFlow {...INLINE_PROPS} initialPhone="+33612345678" />);
+
+      expect(screen.getByRole('textbox', { name: 'Mobile number' })).toHaveValue('');
+    });
+
+    it('sends the code when Enter is pressed in the field', async () => {
+      setupApiResponses([sendOtpSuccess()]);
+      const user = userEvent.setup();
+      render(<PhoneVerificationFlow {...INLINE_PROPS} />);
+
+      await user.type(screen.getByRole('textbox', { name: 'Mobile number' }), '412345678{Enter}');
+
+      await waitFor(() => {
+        expect(mockSendOtp).toHaveBeenCalledWith('+61412345678');
+      });
+    });
+
+    it('shows the one-line code prompt with a way back to the number', async () => {
+      setupApiResponses([sendOtpSuccess()]);
+      const user = userEvent.setup();
+      render(<PhoneVerificationFlow {...INLINE_PROPS} />);
+
+      await sendCode(user);
+      expect(screen.queryByText('Enter 6-digit code')).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Change number' }));
+      expect(screen.getByRole('textbox', { name: 'Mobile number' })).toBeInTheDocument();
+    });
+
+    it('verifies on the sixth digit, reports the number and renders nothing', async () => {
+      const onVerified = vi.fn();
+      setupApiResponses([sendOtpSuccess(), verifyOtpSuccess()]);
+      const user = userEvent.setup();
+      const { container } = render(
+        <PhoneVerificationFlow {...INLINE_PROPS} onVerified={onVerified} />
+      );
+
+      await sendCode(user);
+      await typeCode(user);
+
+      await waitFor(() => {
+        expect(onVerified).toHaveBeenCalledWith('+61412345678');
+      });
+      expect(track).toHaveBeenCalledWith(PHONE_EVENTS.PHONE_VERIFIED, {
+        phone_masked: '****5678',
+        country_code: 'AU',
+        source: 'inline',
+        surface: 'eoi',
+      });
+      expect(screen.queryByText('Phone verified')).not.toBeInTheDocument();
+      expect(container).toBeEmptyDOMElement();
+    });
+
+    it('omits the surface from the event when none is given', async () => {
+      setupApiResponses([sendOtpSuccess(), verifyOtpSuccess()]);
+      const user = userEvent.setup();
+      render(<PhoneVerificationFlow mode="inline" onVerified={vi.fn()} />);
+
+      await sendCode(user);
+      await typeCode(user);
+
+      await waitFor(() => {
+        expect(track).toHaveBeenCalledWith(PHONE_EVENTS.PHONE_VERIFIED, {
+          phone_masked: '****5678',
+          country_code: 'AU',
+          source: 'inline',
+        });
+      });
+    });
+
+    it.each([
+      ['rate_limited', /Too many requests for this number/],
+      ['brevo_rejected', /couldn't send a code to this number/],
+      ['invalid_phone', /Enter a valid phone number/],
+      ['landline_not_supported', /landline/],
+      ['impersonation_refused', /has to be their action/],
+    ] as const)('renders the %s send refusal', async (code, copy) => {
+      setupApiResponses([sendOtpError(code, { cooldownSeconds: 600 })]);
+      const user = userEvent.setup();
+      render(<PhoneVerificationFlow {...INLINE_PROPS} />);
+
+      await user.type(screen.getByRole('textbox', { name: 'Mobile number' }), '412345678');
+      await user.click(screen.getByRole('button', { name: 'Send code' }));
+
+      expect(await screen.findByText(copy)).toBeInTheDocument();
+    });
+
+    it('offers a fresh sign-in when the session cannot be renewed on send', async () => {
+      setupApiResponses([sendOtpError('session_expired')]);
+      const user = userEvent.setup();
+      render(<PhoneVerificationFlow {...INLINE_PROPS} />);
+
+      await user.type(screen.getByRole('textbox', { name: 'Mobile number' }), '412345678');
+      await user.click(screen.getByRole('button', { name: 'Send code' }));
+      await user.click(await screen.findByRole('button', { name: 'Sign in again' }));
+
+      expect(mockAuthModalOpen).toHaveBeenCalledWith(
+        expect.objectContaining({ initialError: SESSION_EXPIRED_MESSAGE })
+      );
+    });
+
+    it.each([
+      [verifyOtpError('wrong_code', { attemptsRemaining: 2 }), /Incorrect code/],
+      [verifyOtpError('final_attempt', { attemptsRemaining: 1 }), /One more wrong attempt/],
+      [verifyOtpError('locked_out'), /Too many incorrect attempts/],
+      [verifyOtpError('code_expired'), /Your code has expired/],
+      [verifyOtpError('session_expired'), new RegExp(SESSION_EXPIRED_MESSAGE.slice(0, 20))],
+      [verifyOtpError('impersonation_refused'), /has to be their action/],
+      [new Error('offline'), /Something went wrong sending the code/],
+    ] as const)('renders the verify failure %#', async (outcome, copy) => {
+      setupApiResponses([sendOtpSuccess(), outcome]);
+      const user = userEvent.setup();
+      render(<PhoneVerificationFlow {...INLINE_PROPS} />);
+
+      await sendCode(user);
+      await typeCode(user);
+
+      expect((await screen.findAllByText(copy)).length).toBeGreaterThan(0);
+    });
+  });
 });

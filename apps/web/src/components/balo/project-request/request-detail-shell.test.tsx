@@ -145,6 +145,8 @@ vi.mock('@/components/balo/rich-text-editor', () => ({
 
 import userEvent from '@testing-library/user-event';
 import { RequestDetailShell } from './request-detail-shell';
+
+const VIEWER_USER_ID = 'u0000000-0000-4000-8000-000000000009';
 import { NudgeBar } from './nudge-bar';
 import { shareAvailabilityAction } from '@/app/(dashboard)/projects/[requestId]/_actions/share-availability';
 import { track, BILLING_EVENTS } from '@/lib/analytics';
@@ -276,6 +278,7 @@ describe('RequestDetailShell — files (BAL-617)', () => {
   it('has no bottom "Files on this request" panel for any lens', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'eoi_submitted' })}
         ctx={ctx()}
         conversation={conversation()}
@@ -292,6 +295,7 @@ describe('RequestDetailShell — files (BAL-617)', () => {
     const user = userEvent.setup();
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'eoi_submitted' })}
         ctx={ctx()}
         conversation={conversation()}
@@ -306,6 +310,7 @@ describe('RequestDetailShell — files (BAL-617)', () => {
   it('keeps today’s documents card when the viewer has no file lens', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'eoi_submitted' })}
         ctx={ctx()}
         conversation={conversation()}
@@ -319,6 +324,7 @@ describe('RequestDetailShell — files (BAL-617)', () => {
   it('puts the Files card in the hero before the conversation opens', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'requested' })}
         ctx={ctx()}
         requestFilesView={FILES_VIEW}
@@ -331,13 +337,25 @@ describe('RequestDetailShell — files (BAL-617)', () => {
 
 describe('RequestDetailShell — Lens × Status matrix', () => {
   it('client before Phase 2 renders the full hero (no conversation)', () => {
-    render(<RequestDetailShell view={view({ status: 'requested' })} ctx={ctx()} />);
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'requested' })}
+        ctx={ctx()}
+      />
+    );
     expect(screen.getByRole('heading', { name: /CPQ implementation/i })).toBeInTheDocument();
     expect(screen.queryByText(/Your conversation lives here/i)).not.toBeInTheDocument();
   });
 
   it('client at Phase 2 without a payload renders the empty conversation stage + compact panel', () => {
-    render(<RequestDetailShell view={view({ status: 'eoi_submitted' })} ctx={ctx()} />);
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'eoi_submitted' })}
+        ctx={ctx()}
+      />
+    );
     expect(screen.getByText(/Your conversation lives here/i)).toBeInTheDocument();
     expect(screen.getByText('The request')).toBeInTheDocument();
   });
@@ -345,6 +363,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   it('client at Phase 2 with a payload renders the LIVE conversation stage', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'eoi_submitted' })}
         ctx={ctx()}
         conversation={conversation()}
@@ -360,6 +379,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
     // The shell is a sync server component — call it and walk the element tree
     // (RTL can't observe React keys in the DOM).
     const element = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
       view: view({ status: 'eoi_submitted' }),
       ctx: ctx(),
       conversation: conversation(),
@@ -371,6 +391,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
 
   it('forwards deliveryEngagementId to the conversation stage', () => {
     const element = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
       view: view({ status: 'kickoff_approved' }),
       ctx: ctx(),
       conversation: conversation(),
@@ -386,6 +407,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
 
     // Phase-1 expert: the EOI card sits under the brief (one render site).
     const phase1 = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
       view: view({
         status: 'experts_invited',
         viewerEoi: { hasLiveEoi: false, messageHtml: null },
@@ -401,6 +423,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
     // Phase-2 expert: the compact card renders at both the mobile sheet and the
     // desktop right column — every instance must be keyed.
     const phase2 = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
       view: view({
         status: 'eoi_submitted',
         viewerEoi: { hasLiveEoi: false, messageHtml: null },
@@ -415,9 +438,45 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
     }
   });
 
+  it('forwards the bookable steps and the company name to every EoiEntry card (BAL-706)', () => {
+    const bookableSteps = {
+      bookable: false,
+      missing: ['calendar'] as const,
+      blockedBeyondSteps: null,
+      viewerIsExpert: true,
+      unverifiedPhone: null,
+    };
+    const expertCtx = ctx({ lens: 'expert', isOwner: false });
+    const phase1 = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
+      view: view({
+        status: 'experts_invited',
+        viewerEoi: { hasLiveEoi: false, messageHtml: null },
+      }),
+      ctx: expertCtx,
+      bookableSteps,
+    });
+    const phase2 = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
+      view: view({
+        status: 'eoi_submitted',
+        viewerEoi: { hasLiveEoi: false, messageHtml: null },
+      }),
+      ctx: expertCtx,
+      conversation: conversation(),
+      bookableSteps,
+    });
+    const entries = [...findAllOfType(phase1, EoiEntry), ...findAllOfType(phase2, EoiEntry)];
+    expect(entries.length).toBeGreaterThan(1);
+    for (const entry of entries) {
+      expect(entry.props).toMatchObject({ bookableSteps, companyName: view().companyName });
+    }
+  });
+
   it('Phase 2 renders the mobile slim request bar that opens the details sheet', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'eoi_submitted' })}
         ctx={ctx()}
         conversation={conversation()}
@@ -431,6 +490,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   it('uninvited expert before invite is gated with the lock card', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'requested' })}
         ctx={ctx({ lens: 'expert', isOwner: false, canSeeContact: true })}
       />
@@ -442,6 +502,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   it('invited expert at experts_invited sees Phase 1 hero (not gated)', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'experts_invited' })}
         ctx={ctx({
           lens: 'expert',
@@ -459,6 +520,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   it('expert Phase-1 renders the EoiEntry compose card below the brief', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'experts_invited',
           viewerEoi: { hasLiveEoi: false, messageHtml: null },
@@ -477,6 +539,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   it('expert Phase-2 renders the gated ProposalSlot pill (and the EOI card stays reachable)', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'eoi_submitted',
           viewerEoi: { hasLiveEoi: true, messageHtml: '<p>My pitch</p>' },
@@ -499,6 +562,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
     // relationship is still eoi_submitted — no false "Build proposal" prompt.
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'proposal_requested',
           viewerEoi: { hasLiveEoi: true, messageHtml: '<p>My pitch</p>' },
@@ -520,6 +584,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   it('BAL-272: the REQUESTED expert at proposal_requested gets the build nudge, no awaiting pill', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'proposal_requested',
           viewerEoi: { hasLiveEoi: true, messageHtml: '<p>My pitch</p>' },
@@ -538,12 +603,24 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   });
 
   it('client Phase-1 does NOT render the EoiEntry card (no viewerEoi)', () => {
-    render(<RequestDetailShell view={view({ status: 'experts_invited' })} ctx={ctx()} />);
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'experts_invited' })}
+        ctx={ctx()}
+      />
+    );
     expect(screen.queryByText('Express your interest')).not.toBeInTheDocument();
   });
 
   it('client Phase-2 does NOT render the ProposalSlot or EoiEntry', () => {
-    render(<RequestDetailShell view={view({ status: 'eoi_submitted' })} ctx={ctx()} />);
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'eoi_submitted' })}
+        ctx={ctx()}
+      />
+    );
     expect(screen.queryByText('Awaiting proposal request')).not.toBeInTheDocument();
     expect(screen.queryByText('Express your interest')).not.toBeInTheDocument();
   });
@@ -551,6 +628,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   it('admin observer renders the full request and (once invited) the health panel', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'eoi_submitted',
           relationships: [relationship()],
@@ -567,6 +645,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   it('admin observer hides the health panel when there are no relationships', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'requested', relationships: [] })}
         ctx={ctx({ lens: 'admin', archetype: 'observer', isOwner: false, canSeeContact: true })}
       />
@@ -575,16 +654,19 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   });
 
   it('renders the "Viewing as" lens line', () => {
-    render(<RequestDetailShell view={view()} ctx={ctx()} />);
+    render(<RequestDetailShell viewerUserId={VIEWER_USER_ID} view={view()} ctx={ctx()} />);
     expect(screen.getByText('Viewing as')).toBeInTheDocument();
     expect(screen.getByText('Client')).toBeInTheDocument();
   });
 
   it('shows a phase pill for participants but not observers', () => {
-    const { rerender } = render(<RequestDetailShell view={view()} ctx={ctx()} />);
+    const { rerender } = render(
+      <RequestDetailShell viewerUserId={VIEWER_USER_ID} view={view()} ctx={ctx()} />
+    );
     expect(screen.getByText('Phase 1 — request')).toBeInTheDocument();
     rerender(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'eoi_submitted' })}
         ctx={ctx({ lens: 'admin', archetype: 'observer', canSeeContact: true })}
       />
@@ -595,7 +677,11 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
   it('mounts the status stepper marking the current step for every lens', () => {
     // Client participant.
     const { rerender } = render(
-      <RequestDetailShell view={view({ status: 'eoi_submitted' })} ctx={ctx()} />
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'eoi_submitted' })}
+        ctx={ctx()}
+      />
     );
     expect(screen.getByRole('list', { name: /Request progress/i })).toBeInTheDocument();
     expect(screen.getByText('EOIs in').closest('[aria-current="step"]')).not.toBeNull();
@@ -603,6 +689,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
     // Admin observer — stepper still present.
     rerender(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'proposal_submitted' })}
         ctx={ctx({ lens: 'admin', archetype: 'observer', canSeeContact: true })}
       />
@@ -613,6 +700,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
     // Gated expert — stepper still present (at-a-glance position even while locked).
     rerender(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'requested' })}
         ctx={ctx({ lens: 'expert', isOwner: false, canSeeContact: false })}
       />
@@ -626,6 +714,7 @@ describe('RequestDetailShell — delivery-workspace deep-link (BAL-331)', () => 
   it('renders the "View delivery workspace" link at kickoff_approved when an engagement id is set', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'kickoff_approved', kickoff: kickoff({ approved: true }) })}
         ctx={ctx()}
         conversation={conversation()}
@@ -639,6 +728,7 @@ describe('RequestDetailShell — delivery-workspace deep-link (BAL-331)', () => 
   it('surfaces the link for the delivering expert lens too', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'kickoff_approved',
           viewerRelationshipStatus: 'accepted',
@@ -663,6 +753,7 @@ describe('RequestDetailShell — delivery-workspace deep-link (BAL-331)', () => 
   it('omits the link when no delivery engagement id is provided', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'kickoff_approved', kickoff: kickoff({ approved: true }) })}
         ctx={ctx()}
         conversation={conversation()}
@@ -676,7 +767,13 @@ describe('RequestDetailShell — delivery-workspace deep-link (BAL-331)', () => 
   it('omits the link at earlier statuses (the page only resolves an id at kickoff_approved)', () => {
     // The page passes `deliveryEngagementId` ONLY at kickoff_approved, so a pre-
     // kickoff request never carries one → no link.
-    render(<RequestDetailShell view={view({ status: 'eoi_submitted' })} ctx={ctx()} />);
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'eoi_submitted' })}
+        ctx={ctx()}
+      />
+    );
     expect(
       screen.queryByRole('link', { name: /View delivery workspace/i })
     ).not.toBeInTheDocument();
@@ -687,6 +784,7 @@ describe('RequestDetailShell — KickoffBoard mounting (BAL-291)', () => {
   it('renders the KickoffBoard in the admin observer right column when kickoff is populated', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'accepted',
           relationships: [relationship({ status: 'accepted', state: 'accepted' })],
@@ -701,6 +799,7 @@ describe('RequestDetailShell — KickoffBoard mounting (BAL-291)', () => {
   it('renders the KickoffBoard for the client participant (Phase-2 right column)', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'accepted', kickoff: kickoff() })}
         ctx={ctx({ lens: 'client' })}
         conversation={conversation()}
@@ -713,6 +812,7 @@ describe('RequestDetailShell — KickoffBoard mounting (BAL-291)', () => {
   it('renders the KickoffBoard for the winning expert participant (Phase-2 right column)', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'accepted',
           viewerRelationshipStatus: 'accepted',
@@ -733,6 +833,7 @@ describe('RequestDetailShell — KickoffBoard mounting (BAL-291)', () => {
   it('forwards kickoffNextCallStartIso to the board for the admin observer (no thread needed)', async () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'accepted',
           relationships: [relationship({ status: 'accepted', state: 'accepted' })],
@@ -748,6 +849,7 @@ describe('RequestDetailShell — KickoffBoard mounting (BAL-291)', () => {
   it('forwards kickoffNextCallStartIso to every board mount for the client (desktop column + mobile sheet)', async () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'accepted', kickoff: kickoff() })}
         ctx={ctx({ lens: 'client' })}
         conversation={conversation()}
@@ -765,6 +867,7 @@ describe('RequestDetailShell — KickoffBoard mounting (BAL-291)', () => {
   it('shows the no-call kickoff copy when no call is booked', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'accepted', kickoff: kickoff() })}
         ctx={ctx({ lens: 'client' })}
         conversation={conversation()}
@@ -776,7 +879,13 @@ describe('RequestDetailShell — KickoffBoard mounting (BAL-291)', () => {
   });
 
   it('does NOT render the KickoffBoard when kickoff is null (default fixtures)', () => {
-    render(<RequestDetailShell view={view({ status: 'eoi_submitted' })} ctx={ctx()} />);
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'eoi_submitted' })}
+        ctx={ctx()}
+      />
+    );
     expect(screen.queryByText('Before kickoff')).not.toBeInTheDocument();
   });
 });
@@ -785,6 +894,7 @@ describe('RequestDetailShell — AdminFeeOverridePanel mounting (BAL-358)', () =
   it('renders the Balo fee override panel for the observer lens (even before any expert is invited)', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'requested', relationships: [] })}
         ctx={ctx({ lens: 'admin', archetype: 'observer', isOwner: false, canSeeContact: true })}
       />
@@ -793,13 +903,20 @@ describe('RequestDetailShell — AdminFeeOverridePanel mounting (BAL-358)', () =
   });
 
   it('does NOT render the fee panel for the client participant lens', () => {
-    render(<RequestDetailShell view={view({ status: 'requested' })} ctx={ctx()} />);
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'requested' })}
+        ctx={ctx()}
+      />
+    );
     expect(screen.queryByRole('heading', { name: 'Balo fee' })).not.toBeInTheDocument();
   });
 
   it('does NOT render the fee panel for the expert participant lens', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'experts_invited' })}
         ctx={ctx({
           lens: 'expert',
@@ -832,6 +949,7 @@ describe('RequestDetailShell — BaloPanel mounting + shell restructure (BAL-541
   it('does NOT render the Balo panel when baloPanel is null (default — no BAL-541 token)', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view()}
         ctx={ctx({
           lens: 'admin',
@@ -847,6 +965,7 @@ describe('RequestDetailShell — BaloPanel mounting + shell restructure (BAL-541
   it('renders the Balo panel in the LIVE observer right column, above the fee panel', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'requested' })}
         ctx={ctx({
           lens: 'admin',
@@ -870,6 +989,7 @@ describe('RequestDetailShell — BaloPanel mounting + shell restructure (BAL-541
   it('D5: renders the Balo panel on a CLOSED request too, in a two-column layout beside the closed track list', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'closed',
           closed: {
@@ -900,6 +1020,7 @@ describe('RequestDetailShell — BaloPanel mounting + shell restructure (BAL-541
   it('a closed request with NO Balo panel (baloPanel: null) renders the plain single-column closed layout', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'closed',
           closed: {
@@ -926,6 +1047,7 @@ describe('RequestDetailShell — BaloPanel mounting + shell restructure (BAL-541
     // but the shell itself must not be the thing enforcing that — `page.tsx` is.
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'closed' })}
         ctx={ctx()}
         baloPanel={baloPanelView()}
@@ -939,6 +1061,7 @@ describe('RequestDetailShell — BaloPanel mounting + shell restructure (BAL-541
     // above — the shell is a sync server component, so walk the element tree (RTL can't
     // observe React keys in the DOM).
     const element = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
       view: view({ status: 'requested' }),
       ctx: ctx({
         lens: 'admin',
@@ -982,6 +1105,7 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
 
   it('Phase 1: renders for an invited expert, keyed by request id', () => {
     const tree = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
       view: view({
         status: 'experts_invited',
         viewerEoi: { hasLiveEoi: false, messageHtml: null },
@@ -1002,6 +1126,7 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
   it('Phase 1: renders in the DOM below the EOI card', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'experts_invited',
           viewerEoi: { hasLiveEoi: false, messageHtml: null },
@@ -1017,6 +1142,7 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
     'Phase 2 at %s: mounts at both the mobile sheet and the desktop column',
     (status) => {
       const tree = RequestDetailShell({
+        viewerUserId: VIEWER_USER_ID,
         view: view({
           status,
           viewerEoi: { hasLiveEoi: true, messageHtml: '<p>My pitch</p>' },
@@ -1042,6 +1168,7 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
 
     it('Phase 1: never mounts the Pass control, and tells the EOI card the viewer is covering', () => {
       const tree = RequestDetailShell({
+        viewerUserId: VIEWER_USER_ID,
         view: view({
           status: 'experts_invited',
           viewerEoi: { hasLiveEoi: false, messageHtml: null },
@@ -1059,6 +1186,7 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
 
     it('Phase 2: neither the Pass control nor a nudge pass offer is mounted', () => {
       const tree = RequestDetailShell({
+        viewerUserId: VIEWER_USER_ID,
         view: view({
           status: 'eoi_submitted',
           viewerEoi: { hasLiveEoi: true, messageHtml: '<p>My pitch</p>' },
@@ -1075,6 +1203,7 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
 
     it('the invited expert still gets isInvitedExpert=true on the EOI card', () => {
       const tree = RequestDetailShell({
+        viewerUserId: VIEWER_USER_ID,
         view: view({
           status: 'experts_invited',
           viewerEoi: { hasLiveEoi: false, messageHtml: null },
@@ -1091,6 +1220,7 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
   it('is absent once the proposal is submitted', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'proposal_submitted',
           viewerEoi: { hasLiveEoi: true, messageHtml: '<p>My pitch</p>' },
@@ -1106,6 +1236,7 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
   it('is absent for the client lens', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'experts_invited', viewerRelationshipStatus: 'invited' })}
         ctx={ctx()}
       />
@@ -1116,6 +1247,7 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
   it('is absent for the admin lens', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'experts_invited', viewerRelationshipStatus: 'invited' })}
         ctx={ctx({ lens: 'admin', archetype: 'observer', isOwner: false })}
       />
@@ -1126,6 +1258,7 @@ describe('RequestDetailShell — PassOnRequestControl mounting (BAL-604)', () =>
   it('is absent when the request is still gated from the expert', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'requested', viewerRelationshipStatus: 'invited' })}
         ctx={expertCtx}
       />
@@ -1159,7 +1292,12 @@ describe('RequestDetailShell — direct-request take-it-on-or-pass nudge (BAL-60
     v: RequestDetailView,
     convo: ConversationView | null
   ): Record<string, unknown> | undefined {
-    const tree = RequestDetailShell({ view: v, ctx: expertCtx, conversation: convo });
+    const tree = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
+      view: v,
+      ctx: expertCtx,
+      conversation: convo,
+    });
     const [bar] = findAllOfType(tree, NudgeBar);
     return bar?.props as Record<string, unknown> | undefined;
   }
@@ -1202,7 +1340,12 @@ describe('RequestDetailShell — direct-request take-it-on-or-pass nudge (BAL-60
       sharedAtIso: '2026-06-02T00:00:00.000Z',
     });
     render(
-      <RequestDetailShell view={directView()} ctx={expertCtx} conversation={conversation()} />
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={directView()}
+        ctx={expertCtx}
+        conversation={conversation()}
+      />
     );
     const bar = screen.getByText(CHOICE).parentElement;
     if (bar === null) throw new Error('nudge bar missing');
@@ -1226,6 +1369,7 @@ describe('RequestDetailShell — direct-request take-it-on-or-pass nudge (BAL-60
     });
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={directView()}
         ctx={expertCtx}
         conversation={conversation({
@@ -1247,6 +1391,7 @@ describe('RequestDetailShell — direct-request take-it-on-or-pass nudge (BAL-60
 
   it('keys the nudge bar by request id so its pass confirm cannot outlive a navigation', () => {
     const tree = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
       view: directView(),
       ctx: expertCtx,
       conversation: conversation(),
@@ -1257,26 +1402,42 @@ describe('RequestDetailShell — direct-request take-it-on-or-pass nudge (BAL-60
 
   it('offers exactly one Pass entry point: the nudge carries it, the quiet control is not mounted', () => {
     const tree = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
       view: directView(),
       ctx: expertCtx,
       conversation: conversation(),
     });
     expect(findAllOfType(tree, PassOnRequestControl)).toHaveLength(0);
     render(
-      <RequestDetailShell view={directView()} ctx={expertCtx} conversation={conversation()} />
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={directView()}
+        ctx={expertCtx}
+        conversation={conversation()}
+      />
     );
     expect(screen.getAllByRole('button', { name: 'Pass on this project' })).toHaveLength(1);
   });
 
   it('once the expert has acted, the quiet Pass control returns in place of the nudge’s', () => {
     const acted = conversation({ threads: [conversationThread({ viewerHasSentMessage: true })] });
-    const tree = RequestDetailShell({ view: directView(), ctx: expertCtx, conversation: acted });
+    const tree = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
+      view: directView(),
+      ctx: expertCtx,
+      conversation: acted,
+    });
     expect(findAllOfType(tree, PassOnRequestControl)).toHaveLength(2);
   });
 
   it('the nudge’s "Pass on this project" opens the pass confirm', async () => {
     render(
-      <RequestDetailShell view={directView()} ctx={expertCtx} conversation={conversation()} />
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={directView()}
+        ctx={expertCtx}
+        conversation={conversation()}
+      />
     );
     const bar = screen.getByText(CHOICE).parentElement;
     if (bar === null) throw new Error('nudge bar missing');
@@ -1289,25 +1450,35 @@ describe('RequestDetailShell — direct-request take-it-on-or-pass nudge (BAL-60
 
 describe('RequestDetailShell — renders for every status', () => {
   it.each(ALL_STATUSES)('renders without throwing for status=%s (client)', (status) => {
-    render(<RequestDetailShell view={view({ status })} ctx={ctx()} />);
+    render(
+      <RequestDetailShell viewerUserId={VIEWER_USER_ID} view={view({ status })} ctx={ctx()} />
+    );
     expect(screen.getByText('Viewing as')).toBeInTheDocument();
   });
 });
 
 describe('RequestDetailShell — BAL-540 close control + closed state', () => {
   it('shows "Close request" for a client who holds canClose', () => {
-    render(<RequestDetailShell view={view()} ctx={ctx()} canClose />);
+    render(<RequestDetailShell viewerUserId={VIEWER_USER_ID} view={view()} ctx={ctx()} canClose />);
     expect(screen.getByRole('button', { name: /close request/i })).toBeInTheDocument();
   });
 
   it('hides "Close request" for a client without canClose', () => {
-    render(<RequestDetailShell view={view()} ctx={ctx()} canClose={false} />);
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view()}
+        ctx={ctx()}
+        canClose={false}
+      />
+    );
     expect(screen.queryByRole('button', { name: /close request/i })).not.toBeInTheDocument();
   });
 
   it('shows "Close request" for an admin who holds canCloseAsAdmin', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view()}
         ctx={ctx({ lens: 'admin', archetype: 'observer', canSeeContact: true })}
         canCloseAsAdmin
@@ -1318,7 +1489,13 @@ describe('RequestDetailShell — BAL-540 close control + closed state', () => {
 
   it('never shows "Close request" once the request is already closed', () => {
     render(
-      <RequestDetailShell view={view({ status: 'closed' })} ctx={ctx()} canClose canCloseAsAdmin />
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'closed' })}
+        ctx={ctx()}
+        canClose
+        canCloseAsAdmin
+      />
     );
     expect(screen.queryByRole('button', { name: /close request/i })).not.toBeInTheDocument();
   });
@@ -1326,6 +1503,7 @@ describe('RequestDetailShell — BAL-540 close control + closed state', () => {
   it('renders the ClosedBanner and no status stepper / nudge once closed', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'closed',
           closed: {
@@ -1346,6 +1524,7 @@ describe('RequestDetailShell — BAL-540 close control + closed state', () => {
   it('renders the frozen ClosedTrackList when closedTracks is populated', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'closed',
           closedTracks: [
@@ -1395,7 +1574,14 @@ describe('RequestDetailShell — BAL-540 close control + closed state', () => {
       });
 
     it('mounts the stage beside the banner and the track list when a thread survives', () => {
-      render(<RequestDetailShell view={closedView()} ctx={ctx()} conversation={closedThread()} />);
+      render(
+        <RequestDetailShell
+          viewerUserId={VIEWER_USER_ID}
+          view={closedView()}
+          ctx={ctx()}
+          conversation={closedThread()}
+        />
+      );
       expect(screen.getByText(/Closed on 5 Sept 2026/)).toBeInTheDocument();
       expect(screen.getByPlaceholderText(/This request is closed/i)).toBeDisabled();
       expect(screen.getByText('Morgan Lee')).toBeInTheDocument();
@@ -1404,6 +1590,7 @@ describe('RequestDetailShell — BAL-540 close control + closed state', () => {
     it('keeps the Balo panel beside the conversation', () => {
       render(
         <RequestDetailShell
+          viewerUserId={VIEWER_USER_ID}
           view={closedView()}
           ctx={ctx()}
           conversation={closedThread()}
@@ -1418,7 +1605,14 @@ describe('RequestDetailShell — BAL-540 close control + closed state', () => {
       ['an empty thread list', conversation({ threads: [] })],
       ['no conversation at all', null],
     ])('mounts no stage and no empty copy for %s', (_label, conv) => {
-      render(<RequestDetailShell view={closedView()} ctx={ctx()} conversation={conv} />);
+      render(
+        <RequestDetailShell
+          viewerUserId={VIEWER_USER_ID}
+          view={closedView()}
+          ctx={ctx()}
+          conversation={conv}
+        />
+      );
       expect(screen.getByText(/Closed on 5 Sept 2026/)).toBeInTheDocument();
       expect(screen.getByText('Morgan Lee')).toBeInTheDocument();
       expect(screen.queryByPlaceholderText(/This request is closed/i)).not.toBeInTheDocument();
@@ -1429,6 +1623,7 @@ describe('RequestDetailShell — BAL-540 close control + closed state', () => {
     it('still mounts the Balo panel when there is no conversation', () => {
       render(
         <RequestDetailShell
+          viewerUserId={VIEWER_USER_ID}
           view={closedView()}
           ctx={ctx({ lens: 'admin', archetype: 'observer', canSeeBaloPanel: true })}
           baloPanel={baloPanelView()}
@@ -1449,6 +1644,7 @@ describe('RequestDetailShell — billing blocked-view analytics (BAL-323)', () =
   it('fires billing_details_blocked_view exactly once for a blocked client member', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={blockedView}
         ctx={ctx()}
         billingCapture={{ companyId: 'company-1', canManage: false, details: null }}
@@ -1468,6 +1664,7 @@ describe('RequestDetailShell — billing blocked-view analytics (BAL-323)', () =
   it('does not fire for an owner/admin who can manage billing', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={blockedView}
         ctx={ctx()}
         billingCapture={{ companyId: 'company-1', canManage: true, details: null }}
@@ -1479,6 +1676,7 @@ describe('RequestDetailShell — billing blocked-view analytics (BAL-323)', () =
   it('tells the admin billing panel the kickoff is approved', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({
           status: 'kickoff_approved',
           kickoff: kickoff({ clientBillingConfirmed: true, approved: true }),
@@ -1493,6 +1691,7 @@ describe('RequestDetailShell — billing blocked-view analytics (BAL-323)', () =
   it('does not fire once billing is already confirmed', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'accepted', kickoff: kickoff({ clientBillingConfirmed: true }) })}
         ctx={ctx()}
         billingCapture={{ companyId: 'company-1', canManage: false, details: null }}
@@ -1515,6 +1714,7 @@ describe('RequestDetailShell — accepted welcome card', () => {
   it('renders the welcome card above the conversation for a client who just accepted', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'accepted', kickoff: kickoff() })}
         ctx={ctx()}
         conversation={conversation()}
@@ -1529,6 +1729,7 @@ describe('RequestDetailShell — accepted welcome card', () => {
   it('renders no welcome card by default', () => {
     render(
       <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'accepted', kickoff: kickoff() })}
         ctx={ctx()}
         conversation={conversation()}
@@ -1539,6 +1740,7 @@ describe('RequestDetailShell — accepted welcome card', () => {
 
   it('hands the deep-link action to the conversation stage', () => {
     const node = RequestDetailShell({
+      viewerUserId: VIEWER_USER_ID,
       view: view({ status: 'accepted', kickoff: kickoff() }),
       ctx: ctx(),
       conversation: conversation(),

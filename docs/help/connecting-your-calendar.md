@@ -6,7 +6,7 @@ category:
   expert: getting-booked
 order: 0
 published: true
-updated: 2026-12-13
+updated: 2026-12-14
 related: [weekly-schedule, pausing-new-work]
 ---
 
@@ -22,6 +22,8 @@ clients see **Book a call** on your card instead of **Message**.
 Go to **Expert Settings → Schedule**. In the **Calendars** card, choose **Add calendar** and pick
 **Google Calendar** or **Microsoft Outlook**. You can connect one Google account and one
 Microsoft account.
+
+If you start connecting from a project request or a case, you come straight back there afterwards.
 
 ![The Add calendar menu on the Schedule tab, listing Google Calendar and Microsoft Outlook.](01)
 

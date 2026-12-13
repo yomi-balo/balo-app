@@ -43,15 +43,22 @@ vi.mock('./_lib/up-next-footer-links', () => ({
 
 vi.mock('@/lib/logging', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
+const mockLoadUnverifiedPhone = vi.fn();
+vi.mock('@/lib/expert/load-bookable-steps', () => ({
+  loadUnverifiedPhone: (...a: unknown[]) => mockLoadUnverifiedPhone(...a),
+}));
+
 vi.mock('./_components/expert-dashboard', () => ({
   ExpertDashboard: ({
     upNext,
     yourMove,
+    bookableSteps,
   }: {
     upNext: React.ReactNode;
     yourMove: React.ReactNode;
+    bookableSteps?: unknown;
   }) => (
-    <div data-testid="expert-dashboard">
+    <div data-testid="expert-dashboard" data-bookable-steps={JSON.stringify(bookableSteps)}>
       {yourMove}
       {upNext}
     </div>
@@ -102,6 +109,30 @@ vi.mock('./_components/up-next-card-skeleton', () => ({
 }));
 
 import DashboardPage from './page';
+import { log } from '@/lib/logging';
+
+function checklistStatus(
+  items: Partial<Record<'profile' | 'phone' | 'rate' | 'calendar' | 'availability', boolean>> = {},
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    items: {
+      profile: true,
+      phone: true,
+      rate: true,
+      calendar: true,
+      availability: true,
+      payouts: true,
+      ...items,
+    },
+    completedCount: 6,
+    allComplete: true,
+    calendarNeedsReconnect: false,
+    searchable: true,
+    bookable: true,
+    ...overrides,
+  };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -342,7 +373,7 @@ describe('DashboardPage — agency branch (BAL-699)', () => {
       capabilities: [],
       agencySide: false,
     });
-    mockGetChecklistStatus.mockResolvedValue({ allComplete: true, calendarNeedsReconnect: false });
+    mockGetChecklistStatus.mockResolvedValue(checklistStatus());
     render(await DashboardPage());
     expect(screen.getByTestId('expert-dashboard')).toBeInTheDocument();
 
@@ -399,7 +430,7 @@ describe('DashboardPage — expert branch', () => {
       activeMode: 'expert',
       expertProfileId: 'profile-1',
     });
-    mockGetChecklistStatus.mockResolvedValue({ allComplete: true, calendarNeedsReconnect: flag });
+    mockGetChecklistStatus.mockResolvedValue(checklistStatus({}, { calendarNeedsReconnect: flag }));
 
     render(await DashboardPage());
 
@@ -421,6 +452,78 @@ describe('DashboardPage — expert branch', () => {
 
     expect(mockYourMoveSlot).toHaveBeenCalledWith(
       expect.objectContaining({ calendarNeedsReconnect: false })
+    );
+  });
+});
+
+describe('DashboardPage — expert branch bookable steps (BAL-706)', () => {
+  function bookableStepsOf(): unknown {
+    const raw = screen.getByTestId('expert-dashboard').getAttribute('data-bookable-steps');
+    return raw === null ? null : JSON.parse(raw);
+  }
+
+  beforeEach(() => {
+    mockGetCurrentUser.mockResolvedValue({
+      id: 'u-1',
+      activeMode: 'expert',
+      expertProfileId: 'profile-1',
+    });
+  });
+
+  it('derives the steps view from the checklist status and reads the saved phone when it is open', async () => {
+    mockGetChecklistStatus.mockResolvedValue(
+      checklistStatus({ phone: false, calendar: false }, { allComplete: false, bookable: false })
+    );
+    mockLoadUnverifiedPhone.mockResolvedValue('+61400000000');
+
+    render(await DashboardPage());
+
+    expect(mockLoadUnverifiedPhone).toHaveBeenCalledWith('u-1');
+    expect(bookableStepsOf()).toEqual({
+      bookable: false,
+      missing: ['phone', 'calendar'],
+      blockedBeyondSteps: null,
+      viewerIsExpert: true,
+      unverifiedPhone: '+61400000000',
+    });
+  });
+
+  it('skips the phone read when the phone step is already done', async () => {
+    mockGetChecklistStatus.mockResolvedValue(
+      checklistStatus({ calendar: false }, { allComplete: false, bookable: false })
+    );
+
+    render(await DashboardPage());
+
+    expect(mockLoadUnverifiedPhone).not.toHaveBeenCalled();
+    expect(bookableStepsOf()).toEqual(
+      expect.objectContaining({ missing: ['calendar'], unverifiedPhone: null })
+    );
+  });
+
+  it('passes no steps view when the checklist read failed', async () => {
+    mockGetChecklistStatus.mockRejectedValue(new Error('boom'));
+
+    render(await DashboardPage());
+
+    expect(bookableStepsOf()).toBeNull();
+    expect(mockLoadUnverifiedPhone).not.toHaveBeenCalled();
+  });
+
+  it('keeps the steps view with an empty phone field when the saved phone read fails', async () => {
+    mockGetChecklistStatus.mockResolvedValue(
+      checklistStatus({ phone: false }, { allComplete: false, bookable: false })
+    );
+    mockLoadUnverifiedPhone.mockRejectedValue(new Error('db down'));
+
+    render(await DashboardPage());
+
+    expect(bookableStepsOf()).toEqual(
+      expect.objectContaining({ missing: ['phone'], unverifiedPhone: null })
+    );
+    expect(log.error).toHaveBeenCalledWith(
+      'Failed to load the unverified phone for the dashboard',
+      expect.objectContaining({ userId: 'u-1', error: 'db down' })
     );
   });
 });

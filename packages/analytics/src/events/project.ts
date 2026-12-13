@@ -265,6 +265,11 @@ export interface ProjectEventMap {
      * "invite → EOI" timing metric. Optional (absent if `invitedAt` is unavailable).
      */
     time_to_eoi_ms?: number;
+    /**
+     * BAL-706 — true when the expert finished a bookable step (verify mobile, connect a calendar)
+     * inline on the EOI card before sending, rather than arriving already bookable.
+     */
+    became_bookable_in_flow: boolean;
   };
   [PROJECT_EVENTS.PROJECT_EOI_WITHDRAWN]: {
     request_id: string;

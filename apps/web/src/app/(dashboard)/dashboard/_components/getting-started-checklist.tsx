@@ -20,6 +20,9 @@ import {
 } from 'lucide-react';
 import { IconBadge } from '@/components/balo/icon-badge';
 import type { ChecklistStatus } from '@/lib/actions/expert-checklist';
+import { BookableSteps } from '@/components/balo/bookable-steps/bookable-steps';
+import { useBookableSteps } from '@/components/balo/bookable-steps/use-bookable-steps';
+import type { BookableStepsView } from '@/lib/expert/bookable-steps';
 import {
   CHECKLIST_GROUPS,
   CHECKLIST_ITEMS,
@@ -212,12 +215,36 @@ function ChecklistRowButton({
   );
 }
 
+/**
+ * BAL-706 — the "Take bookings" group body while a bookable step is still missing: the shared
+ * steps block, so the mobile number is verified in place and the calendar connects from here.
+ * It sends no `returnTo`, so a calendar connect lands on Settings → Schedule.
+ */
+function BookingsGroupSteps({ view }: Readonly<{ view: BookableStepsView }>): React.JSX.Element {
+  const state = useBookableSteps({ view, surface: 'settings' });
+  return (
+    <div className="px-6 py-4">
+      <BookableSteps
+        view={view}
+        surface="settings"
+        state={state}
+        companyName=""
+        returnTo={null}
+        showCompleted
+      />
+    </div>
+  );
+}
+
 interface GettingStartedChecklistProps {
   status: ChecklistStatus;
+  /** BAL-706 — the live steps view; the bookings group renders it while any step is missing. */
+  bookableSteps?: BookableStepsView | null;
 }
 
 export function GettingStartedChecklist({
   status,
+  bookableSteps = null,
 }: Readonly<GettingStartedChecklistProps>): React.JSX.Element {
   const router = useRouter();
   const { completedCount } = status;
@@ -283,11 +310,17 @@ export function GettingStartedChecklist({
                 <span className="text-muted-foreground text-xs">{group.note}</span>
               )}
             </div>
-            <div className="divide-border divide-y">
-              {(rowsByGroup.get(group.key) ?? []).map((row) => (
-                <ChecklistRowButton key={row.item.key} row={row} onSelect={openHref} />
-              ))}
-            </div>
+            {group.key === 'bookings' &&
+            bookableSteps !== null &&
+            bookableSteps.missing.length > 0 ? (
+              <BookingsGroupSteps view={bookableSteps} />
+            ) : (
+              <div className="divide-border divide-y">
+                {(rowsByGroup.get(group.key) ?? []).map((row) => (
+                  <ChecklistRowButton key={row.item.key} row={row} onSelect={openHref} />
+                ))}
+              </div>
+            )}
           </section>
         ))}
       </motion.div>
