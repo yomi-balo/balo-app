@@ -1,5 +1,7 @@
 /**
- * BAL-414 — the ONE definition of "what makes an expert complete" (D1, D3, D4).
+ * BAL-414 — the ONE definition of "what makes an expert complete" (D1, D3, D4), and since
+ * ADR-1065 of the two listing flags derived from it: `searchable` (profile + rate) and `bookable`
+ * (searchable + calendar + weekly schedule + verified mobile).
  *
  * `expert_profiles.searchable` gates BOTH discovery AND the public profile detail page. Before
  * this ticket the six-item rule was written once, inline, in `apps/web`'s dashboard read path,
@@ -13,9 +15,9 @@
  */
 
 /**
- * The six checklist item keys, in display order. THE SINGLE DEFINITION — the derivation, the
+ * The six checklist item keys, in canonical order. THE SINGLE DEFINITION — the derivation, the
  * notification payload's Zod arm, and the analytics `failing_items` property all read this
- * tuple rather than restating the six literals.
+ * tuple rather than restating the six literals. The settings UI orders its rows separately.
  */
 export const EXPERT_CHECKLIST_ITEM_KEYS = [
   'profile',
@@ -27,6 +29,29 @@ export const EXPERT_CHECKLIST_ITEM_KEYS = [
 ] as const;
 
 export type ExpertChecklistItemKey = (typeof EXPERT_CHECKLIST_ITEM_KEYS)[number];
+
+/**
+ * ADR-1065 — the items that put an expert in search. With the deleted/departed holds they decide
+ * `expert_profiles.searchable`. Payouts gate neither flag; they are needed before the first
+ * payout only.
+ */
+export const SEARCHABLE_ITEM_KEYS = [
+  'profile',
+  'rate',
+] as const satisfies readonly ExpertChecklistItemKey[];
+
+/**
+ * ADR-1065 — the items that make an expert bookable: every searchable item plus a working
+ * calendar, a weekly schedule and a verified mobile. They decide `expert_profiles.bookable`,
+ * which is never true while `searchable` is false.
+ */
+export const BOOKABLE_ITEM_KEYS = [
+  'profile',
+  'rate',
+  'calendar',
+  'availability',
+  'phone',
+] as const satisfies readonly ExpertChecklistItemKey[];
 
 /**
  * One live (non-soft-deleted) calendar connection, reduced to what the rule needs.
@@ -90,9 +115,30 @@ export interface ExpertChecklistItems {
 export interface ExpertChecklistDerivation {
   readonly items: ExpertChecklistItems;
   readonly completedCount: number;
+  /**
+   * All six items pass and the user is neither deleted nor departed. Drives the setup UI's
+   * "all done" state only; it decides neither listing flag.
+   */
   readonly allComplete: boolean;
-  /** Keys whose item is `false`, in `EXPERT_CHECKLIST_ITEM_KEYS` order. `[]` iff allComplete. */
+  /**
+   * Keys whose item is `false`, in `EXPERT_CHECKLIST_ITEM_KEYS` order. `[]` when all six pass
+   * (a deleted or departed user can still read `[]` with `allComplete` false).
+   */
   readonly failingItems: readonly ExpertChecklistItemKey[];
+  /**
+   * The target for `expert_profiles.searchable`: every {@link SEARCHABLE_ITEM_KEYS} item passes
+   * and the user is neither deleted nor departed.
+   */
+  readonly searchable: boolean;
+  /**
+   * The target for `expert_profiles.bookable`: `searchable`, and every {@link BOOKABLE_ITEM_KEYS}
+   * item passes.
+   */
+  readonly bookable: boolean;
+  /** The failing {@link SEARCHABLE_ITEM_KEYS} items, in that tuple's order. */
+  readonly searchableFailingItems: readonly ExpertChecklistItemKey[];
+  /** The failing {@link BOOKABLE_ITEM_KEYS} items, in that tuple's order. */
+  readonly bookableFailingItems: readonly ExpertChecklistItemKey[];
 }
 
 /**
@@ -178,9 +224,26 @@ export function deriveExpertChecklist(inputs: ExpertChecklistInputs): ExpertChec
   // the only thing that clears it.
   const userIsDeleted = Boolean(inputs.userDeletedAt);
   const departed = Boolean(inputs.agencyDepartedAt);
-  const allComplete = failingItems.length === 0 && !userIsDeleted && !departed;
+  const held = userIsDeleted || departed;
+  const allComplete = failingItems.length === 0 && !held;
 
-  return { items, completedCount, allComplete, failingItems };
+  // ADR-1065 — the two listing flags. The holds apply to both: `bookable` is built on
+  // `searchable`, so a deleted or departed user is neither.
+  const searchableFailingItems = SEARCHABLE_ITEM_KEYS.filter((key) => !items[key]);
+  const bookableFailingItems = BOOKABLE_ITEM_KEYS.filter((key) => !items[key]);
+  const searchable = searchableFailingItems.length === 0 && !held;
+  const bookable = searchable && bookableFailingItems.length === 0;
+
+  return {
+    items,
+    completedCount,
+    allComplete,
+    failingItems,
+    searchable,
+    bookable,
+    searchableFailingItems,
+    bookableFailingItems,
+  };
 }
 
 /**
@@ -232,7 +295,8 @@ export type ExpertSearchabilitySource =
   | 'calendar_disconnected'
   | 'calendar_sync_pending'
   | 'dashboard_read'
-  | 'agency_membership_ended';
+  | 'agency_membership_ended'
+  | 'listing_flags_backfill';
 
 /**
  * The D7 analytics property bag, built ONCE here so `apps/api` and `apps/web` cannot construct
@@ -258,6 +322,35 @@ export function buildSearchabilityAnalyticsProperties(input: {
     trigger: searchabilityTriggerFor(input.searchable),
     failing_items: [...input.failingItems],
     previous_state: input.previousSearchable,
+    distinct_id: input.expertProfileId,
+  };
+}
+
+/**
+ * ADR-1065 — the `expert_bookability_changed` property bag, built once here for the same reason
+ * as {@link buildSearchabilityAnalyticsProperties}. `failingItems` is the derivation's
+ * `bookableFailingItems`. `distinct_id` is set by the caller's `expertProfileId`.
+ */
+export function buildBookabilityAnalyticsProperties(input: {
+  readonly expertProfileId: string;
+  readonly bookable: boolean;
+  readonly previousBookable: boolean;
+  readonly failingItems: readonly ExpertChecklistItemKey[];
+  readonly source: ExpertSearchabilitySource;
+}): {
+  expert_id: string;
+  bookable: boolean;
+  previous_state: boolean;
+  failing_items: ExpertChecklistItemKey[];
+  source: ExpertSearchabilitySource;
+  distinct_id: string;
+} {
+  return {
+    expert_id: input.expertProfileId,
+    bookable: input.bookable,
+    previous_state: input.previousBookable,
+    failing_items: [...input.failingItems],
+    source: input.source,
     distinct_id: input.expertProfileId,
   };
 }

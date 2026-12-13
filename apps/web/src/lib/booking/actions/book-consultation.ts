@@ -700,6 +700,19 @@ async function resolveCase(
   }
 
   const subject = planFundingSubject(planned.plan);
+
+  // Every case consultation needs a bookable expert (profile, rate, calendar, availability and a
+  // verified phone), on the attach arm as well as the new-case arm. Runs before funding and
+  // `writeCase`, so a refusal leaves nothing behind.
+  if (!(await expertsRepository.findBookable(subject.expertProfileId))) {
+    log.info('Booking refused — expert is not bookable', {
+      userId,
+      expertProfileId: subject.expertProfileId,
+      caseKind: planned.plan.kind,
+    });
+    return caseFailure('case', 'expert_unavailable');
+  }
+
   const funding = await enforceBookingFunding({
     actorUserId: userId,
     companyId: subject.companyId,

@@ -20,15 +20,17 @@ describe('EXPERT_SETUP_EVENTS (client)', () => {
 });
 
 describe('EXPERT_SETUP_SERVER_EVENTS (BAL-414, server-only)', () => {
-  it('exposes exactly the searchability and celebration server events', () => {
+  it('exposes exactly the searchability, bookability and celebration server events', () => {
     expect(Object.keys(EXPERT_SETUP_SERVER_EVENTS)).toEqual([
       'SEARCHABILITY_CHANGED',
+      'BOOKABILITY_CHANGED',
       'LIVE_CELEBRATION_VIEWED',
     ]);
   });
 
   it('maps the constant to its exact snake_case event name', () => {
     expect(EXPERT_SETUP_SERVER_EVENTS.SEARCHABILITY_CHANGED).toBe('expert_searchability_changed');
+    expect(EXPERT_SETUP_SERVER_EVENTS.BOOKABILITY_CHANGED).toBe('expert_bookability_changed');
     expect(EXPERT_SETUP_SERVER_EVENTS.LIVE_CELEBRATION_VIEWED).toBe(
       'expert_live_celebration_viewed'
     );

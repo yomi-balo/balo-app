@@ -51,6 +51,11 @@ export interface ExpertCardData {
    */
   rate: number | null;
   nextAvailableAt: string | null; // ISO 8601 | null — replaces `available: boolean`
+  /**
+   * Profile, rate, calendar, availability and a verified mobile are all in place (ADR-1065).
+   * `false` means the card offers Message instead of Book a call and never shows a slot.
+   */
+  bookable: boolean;
   languages: ExpertCardLanguage[];
   agency: ExpertCardAgency | null;
   distinctions: ExpertCardDistinctions;
@@ -83,4 +88,11 @@ export interface ExpertCardProps {
   quoteHref?: string;
   /** Fires when Request a quote is followed (click or middle-click). */
   onQuoteClick?: () => void;
+  /**
+   * Opt-in: where the Message CTA goes for an expert who isn't bookable. Without it the CTA
+   * renders as a static label. Only search results pass it.
+   */
+  messageHref?: string;
+  /** Fires when Message is followed (click or middle-click). */
+  onMessageClick?: () => void;
 }

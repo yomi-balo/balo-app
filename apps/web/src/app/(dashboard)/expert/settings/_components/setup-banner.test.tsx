@@ -18,6 +18,8 @@ function statusWithOpen(...open: ItemKey[]): ChecklistStatus {
   };
   for (const key of open) items[key] = false;
   const completedCount = Object.values(items).filter(Boolean).length;
+  const searchable = items.profile && items.rate;
+  const bookable = searchable && items.calendar && items.availability && items.phone;
   return {
     items,
     completedCount,
@@ -25,7 +27,8 @@ function statusWithOpen(...open: ItemKey[]): ChecklistStatus {
     rateCents: 10000,
     availableForWork: true,
     calendarNeedsReconnect: false,
-    searchable: false,
+    searchable,
+    bookable,
     username: 'dana',
     liveCelebrationSeen: false,
     liveStatus: null,
@@ -33,46 +36,34 @@ function statusWithOpen(...open: ItemKey[]): ChecklistStatus {
   };
 }
 
+const LEAD =
+  /^(Not visible to clients yet|In search, not bookable yet|You're in search and taking bookings)/;
+
 function bannerText(): string {
-  return screen.getByText(/Not visible to clients yet/).textContent ?? '';
+  return screen.getByText(LEAD).textContent ?? '';
 }
 
 function continueLink(): HTMLElement | null {
   return screen.queryByRole('link', { name: /continue setup/i });
 }
 
-describe('SetupBanner — setup incomplete', () => {
-  it('names the first incomplete step in checklist order, first letter lower-cased', () => {
+describe('SetupBanner — not in search yet', () => {
+  it('names the first open search step, first letter lower-cased, with the others counted', () => {
     render(
       <SetupBanner
-        status={statusWithOpen('payouts', 'calendar')}
-        activeTab="rate"
-        setupStep={null}
-      />
-    );
-
-    // `calendar` precedes `payouts` in CHECKLIST_ITEMS, whatever order the fixture opened them.
-    expect(screen.getByText('connect calendar').tagName).toBe('STRONG');
-    expect(bannerText()).toBe(
-      'Not visible to clients yet — next, connect calendar (1 more step after that)'
-    );
-  });
-
-  it('pluralises the steps remaining after the next one', () => {
-    render(
-      <SetupBanner
-        status={statusWithOpen('rate', 'availability', 'payouts')}
+        status={statusWithOpen('payouts', 'rate', 'calendar')}
         activeTab="profile"
         setupStep={null}
       />
     );
 
+    expect(screen.getByText('set your rate').tagName).toBe('STRONG');
     expect(bannerText()).toBe(
       'Not visible to clients yet — next, set your rate (2 more steps after that)'
     );
   });
 
-  it('counts every open item against the real checklist, never a hard-coded total', () => {
+  it('names the profile ahead of every later step', () => {
     const allOpen = CHECKLIST_ITEMS.map((item) => item.key);
     render(<SetupBanner status={statusWithOpen(...allOpen)} activeTab="rate" setupStep={null} />);
 
@@ -81,18 +72,71 @@ describe('SetupBanner — setup incomplete', () => {
     );
   });
 
-  it('drops the parenthetical when the next step is the last one open', () => {
-    render(<SetupBanner status={statusWithOpen('payouts')} activeTab="rate" setupStep={null} />);
+  it('uses the singular when one step follows', () => {
+    render(
+      <SetupBanner
+        status={statusWithOpen('rate', 'payouts')}
+        activeTab="profile"
+        setupStep={null}
+      />
+    );
 
-    expect(bannerText()).toBe('Not visible to clients yet — next, set up payouts');
-    expect(screen.queryByText(/after that/)).not.toBeInTheDocument();
+    expect(bannerText()).toBe(
+      'Not visible to clients yet — next, set your rate (1 more step after that)'
+    );
+  });
+
+  it('is not-searchable even when only a hold keeps the search items from counting', () => {
+    render(
+      <SetupBanner
+        status={{ ...statusWithOpen('availability'), searchable: false, bookable: false }}
+        activeTab="rate"
+        setupStep={null}
+      />
+    );
+
+    expect(bannerText()).toBe('Not visible to clients yet — next, set your weekly availability');
   });
 
   it('is invitation-framed, never absence-framed', () => {
-    render(<SetupBanner status={statusWithOpen('phone')} activeTab="rate" setupStep={null} />);
+    render(<SetupBanner status={statusWithOpen('profile')} activeTab="rate" setupStep={null} />);
 
     expect(screen.queryByText(/no .* yet/i)).not.toBeInTheDocument();
-    expect(bannerText()).toContain('next, verify your phone');
+    expect(bannerText()).toContain('next, complete your profile');
+  });
+});
+
+describe('SetupBanner — in search, not bookable yet', () => {
+  it('leads with the bookable stage and names the first open booking step in checklist order', () => {
+    render(
+      <SetupBanner
+        status={statusWithOpen('payouts', 'phone', 'calendar')}
+        activeTab="rate"
+        setupStep={null}
+      />
+    );
+
+    // `calendar` precedes `phone` in CHECKLIST_ITEMS, whatever order the fixture opened them.
+    expect(screen.getByText('connect calendar').tagName).toBe('STRONG');
+    expect(bannerText()).toBe(
+      'In search, not bookable yet — next, connect calendar (2 more steps after that)'
+    );
+  });
+
+  it('drops the parenthetical when the next step is the last one open', () => {
+    render(<SetupBanner status={statusWithOpen('phone')} activeTab="rate" setupStep={null} />);
+
+    expect(bannerText()).toBe('In search, not bookable yet — next, verify your mobile');
+    expect(screen.queryByText(/after that/)).not.toBeInTheDocument();
+  });
+
+  it('is a warning banner, not the neutral one', () => {
+    const { container } = render(
+      <SetupBanner status={statusWithOpen('calendar')} activeTab="rate" setupStep={null} />
+    );
+
+    expect(container.firstElementChild).toHaveClass('bg-warning/10');
+    expect(container.firstElementChild).not.toHaveClass('bg-paused-surface');
   });
 });
 
@@ -120,7 +164,7 @@ describe('SetupBanner — the Continue setup link', () => {
   ] as const)('is hidden while the next step %s is already on its tab (%s)', (open, activeTab) => {
     render(<SetupBanner status={statusWithOpen(open)} activeTab={activeTab} setupStep={null} />);
 
-    expect(bannerText()).toContain('Not visible to clients yet');
+    expect(bannerText()).toMatch(LEAD);
     expect(continueLink()).not.toBeInTheDocument();
   });
 
@@ -149,7 +193,7 @@ describe('SetupBanner — arriving from the checklist (?setup=)', () => {
 
     expect(screen.getByText('connect calendar').tagName).toBe('STRONG');
     expect(bannerText()).toBe(
-      'Not visible to clients yet — step 4 of 6, connect calendar (2 other steps still to do)'
+      'Not visible to clients yet — step 3 of 6, connect calendar (2 other steps still to do)'
     );
     expect(screen.queryByText('complete your profile')).not.toBeInTheDocument();
   });
@@ -158,34 +202,34 @@ describe('SetupBanner — arriving from the checklist (?setup=)', () => {
     render(
       <SetupBanner
         status={statusWithOpen('profile', 'phone', 'rate', 'calendar', 'availability', 'payouts')}
-        activeTab="payouts"
-        setupStep="payouts"
+        activeTab="profile"
+        setupStep="phone"
       />
     );
 
     expect(bannerText()).toBe(
-      'Not visible to clients yet — step 6 of 6, set up payouts (5 other steps still to do)'
+      'Not visible to clients yet — step 5 of 6, verify your mobile (5 other steps still to do)'
     );
   });
 
   it('uses the singular when one other step is open for the chosen step', () => {
     render(
       <SetupBanner
-        status={statusWithOpen('profile', 'calendar')}
+        status={statusWithOpen('phone', 'calendar')}
         activeTab="schedule"
         setupStep="calendar"
       />
     );
 
     expect(bannerText()).toBe(
-      'Not visible to clients yet — step 4 of 6, connect calendar (1 other step still to do)'
+      'In search, not bookable yet — step 3 of 6, connect calendar (1 other step still to do)'
     );
   });
 
   it('hides Continue setup while the chosen step is on its own tab', () => {
     render(
       <SetupBanner
-        status={statusWithOpen('profile', 'calendar')}
+        status={statusWithOpen('phone', 'calendar')}
         activeTab="schedule"
         setupStep="calendar"
       />
@@ -197,7 +241,7 @@ describe('SetupBanner — arriving from the checklist (?setup=)', () => {
   it('points Continue setup back at the chosen step from another tab', () => {
     render(
       <SetupBanner
-        status={statusWithOpen('profile', 'calendar')}
+        status={statusWithOpen('phone', 'calendar')}
         activeTab="rate"
         setupStep="calendar"
       />
@@ -206,21 +250,13 @@ describe('SetupBanner — arriving from the checklist (?setup=)', () => {
     expect(continueLink()).toHaveAttribute('href', '/expert/settings?tab=schedule&setup=calendar');
   });
 
-  it('drops the parenthetical when the chosen step is the only one open', () => {
-    render(
-      <SetupBanner status={statusWithOpen('payouts')} activeTab="payouts" setupStep="payouts" />
-    );
-
-    expect(bannerText()).toBe('Not visible to clients yet — step 6 of 6, set up payouts');
-  });
-
   it('falls back to the next open step once the chosen step is already done', () => {
     render(
-      <SetupBanner status={statusWithOpen('payouts')} activeTab="schedule" setupStep="calendar" />
+      <SetupBanner status={statusWithOpen('phone')} activeTab="schedule" setupStep="calendar" />
     );
 
-    expect(bannerText()).toBe('Not visible to clients yet — next, set up payouts');
-    expect(continueLink()).toHaveAttribute('href', '/expert/settings?tab=payouts&setup=payouts');
+    expect(bannerText()).toBe('In search, not bookable yet — next, verify your mobile');
+    expect(continueLink()).toHaveAttribute('href', '/expert/settings?tab=profile&setup=phone');
   });
 
   it('offers the way back to the dashboard only when the expert came from the checklist', () => {
@@ -249,12 +285,41 @@ describe('SetupBanner — arriving from the checklist (?setup=)', () => {
   });
 });
 
+describe('SetupBanner — only payouts left', () => {
+  it('says the expert is in search and taking bookings, and asks for payout details', () => {
+    render(<SetupBanner status={statusWithOpen('payouts')} activeTab="rate" setupStep={null} />);
+
+    expect(bannerText()).toBe(
+      "You're in search and taking bookings — add payout details before your first payout"
+    );
+    expect(continueLink()).toHaveAttribute('href', '/expert/settings?tab=payouts&setup=payouts');
+  });
+
+  it('uses the neutral surface, not the amber warning one', () => {
+    const { container } = render(
+      <SetupBanner status={statusWithOpen('payouts')} activeTab="rate" setupStep={null} />
+    );
+
+    expect(container.firstElementChild).toHaveClass('bg-paused-surface');
+    expect(container.firstElementChild).not.toHaveClass('bg-warning/10');
+  });
+
+  it('hides Continue setup on the payouts tab and keeps the dashboard link from the checklist', () => {
+    render(
+      <SetupBanner status={statusWithOpen('payouts')} activeTab="payouts" setupStep="payouts" />
+    );
+
+    expect(continueLink()).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard');
+  });
+});
+
 describe('SetupBanner — setup complete', () => {
   it('shows the quiet one-line confirmation and nothing else', () => {
     render(<SetupBanner status={statusWithOpen()} activeTab="profile" setupStep={null} />);
 
     expect(screen.getByText("You're appearing in search.")).toBeInTheDocument();
-    expect(screen.queryByText(/Not visible to clients yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAD)).not.toBeInTheDocument();
     expect(continueLink()).not.toBeInTheDocument();
   });
 
@@ -280,7 +345,7 @@ describe('SetupBanner — payouts waiting on the agency', () => {
     render(<SetupBanner status={waitingStatus()} activeTab="rate" setupStep={null} />);
 
     expect(bannerText()).toBe(
-      'Not visible to clients yet — waiting on Lattice to add payout details'
+      "You're in search and taking bookings — waiting on Lattice to add payout details before your first payout"
     );
     expect(screen.getByText('Lattice').tagName).toBe('STRONG');
     expect(continueLink()).not.toBeInTheDocument();
@@ -298,24 +363,31 @@ describe('SetupBanner — payouts waiting on the agency', () => {
   it('words the chosen step the same way, keeping the way back to the dashboard', () => {
     render(<SetupBanner status={waitingStatus()} activeTab="payouts" setupStep="payouts" />);
 
-    expect(bannerText()).toBe(
-      'Not visible to clients yet — waiting on Lattice to add payout details'
-    );
+    expect(bannerText()).toContain('waiting on Lattice to add payout details');
     expect(screen.getByRole('link', { name: /dashboard/i })).toHaveAttribute('href', '/dashboard');
     expect(continueLink()).not.toBeInTheDocument();
   });
 
-  it('keeps the plain label for any other step, even when payouts is waiting', () => {
+  it('keeps naming the stage step while an earlier stage is open, even when payouts is chosen', () => {
     const status = { ...statusWithOpen('calendar', 'payouts'), payoutsWaitingOn: 'Lattice' };
-    render(<SetupBanner status={status} activeTab="rate" setupStep={null} />);
+    render(<SetupBanner status={status} activeTab="rate" setupStep="payouts" />);
 
     expect(screen.getByText('connect calendar').tagName).toBe('STRONG');
     expect(bannerText()).not.toContain('waiting on');
   });
 
-  it('keeps the plain payouts label when nobody is being waited on', () => {
-    render(<SetupBanner status={statusWithOpen('payouts')} activeTab="rate" setupStep={null} />);
+  it('ignores a chosen payouts step while an earlier stage is open, even when nobody is being waited on', () => {
+    render(
+      <SetupBanner
+        status={statusWithOpen('calendar', 'payouts')}
+        activeTab="rate"
+        setupStep="payouts"
+      />
+    );
 
-    expect(screen.getByText('set up payouts').tagName).toBe('STRONG');
+    expect(screen.getByText('connect calendar').tagName).toBe('STRONG');
+    expect(bannerText()).toBe(
+      'In search, not bookable yet — next, connect calendar (1 more step after that)'
+    );
   });
 });

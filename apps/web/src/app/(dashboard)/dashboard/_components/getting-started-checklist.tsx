@@ -3,6 +3,7 @@
 import { possessive } from '@balo/shared/parties';
 import { cn } from '@/lib/utils';
 import { baloCardClassName } from '@/components/balo/card/balo-card';
+import { useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import {
@@ -12,66 +13,59 @@ import {
   Clock,
   CreditCard,
   Pause,
+  Smartphone,
   Sparkles,
   Check,
   ArrowRight,
 } from 'lucide-react';
 import { IconBadge } from '@/components/balo/icon-badge';
 import type { ChecklistStatus } from '@/lib/actions/expert-checklist';
-import { expertSettingsHrefFor, payoutsWaitingLabel } from '@/lib/constants/expert-checklist';
+import {
+  CHECKLIST_GROUPS,
+  CHECKLIST_ITEMS,
+  expertSettingsHrefFor,
+  payoutsWaitingLabel,
+  type ChecklistItemKey,
+} from '@/lib/constants/expert-checklist';
 import type { LucideIcon } from 'lucide-react';
 
 interface ChecklistItemUI {
-  key: 'profile' | 'rate' | 'calendar' | 'availability' | 'payouts';
+  key: ChecklistItemKey;
   icon: LucideIcon;
   color: string;
   label: string;
   description: string;
-  tab: string;
 }
 
-const CHECKLIST_ITEMS_UI: ChecklistItemUI[] = [
-  {
-    key: 'profile',
-    icon: User,
-    color: '#2563EB',
-    label: 'Complete your profile',
-    description: 'Add your photo, headline, and bio',
-    tab: 'profile',
+/** Icon, colour and description per item; order and labels come from `CHECKLIST_ITEMS`. */
+const CHECKLIST_ITEM_PRESENTATION = {
+  profile: { icon: User, color: '#2563EB', description: 'Add your photo, headline, and bio' },
+  rate: { icon: DollarSign, color: '#059669', description: 'Choose your consulting rate' },
+  calendar: { icon: Calendar, color: '#7C3AED', description: 'Sync to prevent double bookings' },
+  availability: { icon: Clock, color: '#0891B2', description: "Tell clients when you're free" },
+  phone: {
+    icon: Smartphone,
+    color: '#DB2777',
+    description: 'So clients can reach you when a call starts',
   },
-  {
-    key: 'rate',
-    icon: DollarSign,
-    color: '#059669',
-    label: 'Set your rate',
-    description: 'Choose your consulting rate',
-    tab: 'rate',
-  },
-  {
-    key: 'calendar',
-    icon: Calendar,
-    color: '#7C3AED',
-    label: 'Connect calendar',
-    description: 'Sync to prevent double bookings',
-    tab: 'schedule',
-  },
-  {
-    key: 'availability',
-    icon: Clock,
-    color: '#0891B2',
-    label: 'Set your availability',
-    description: "Tell clients when you're free",
-    tab: 'schedule',
-  },
-  {
-    key: 'payouts',
+  payouts: {
     icon: CreditCard,
     color: '#D97706',
-    label: 'Set up payouts',
     description: 'Add your payout details to get paid',
-    tab: 'payouts',
   },
-];
+} as const satisfies Record<
+  ChecklistItemKey,
+  Pick<ChecklistItemUI, 'icon' | 'color' | 'description'>
+>;
+
+const CHECKLIST_ITEMS_UI: readonly (ChecklistItemUI & { group: string })[] = CHECKLIST_ITEMS.map(
+  (item) => ({
+    key: item.key,
+    label: item.label,
+    group: item.group,
+    ...CHECKLIST_ITEM_PRESENTATION[item.key],
+  })
+);
 
 /** Shown in place of the availability row while the expert has paused new work. */
 const PAUSED_AVAILABILITY_UI: Pick<ChecklistItemUI, 'icon' | 'label' | 'description'> = {
@@ -126,22 +120,110 @@ const itemVariants = {
   visible: { x: 0, opacity: 1, transition: { duration: 0.3, ease: 'easeOut' as const } },
 };
 
+interface NumberedRow extends ChecklistRow {
+  /** 1-based position among the rows still to do; `null` for every other state. */
+  displayNumber: number | null;
+}
+
+/**
+ * Resolves every item to its row and numbers the to-do rows without a gap. The paused
+ * availability row and the payouts row waiting on the agency are their own states, neither done
+ * nor to do, so they take no number and do not advance the count.
+ */
+function buildRows(status: ChecklistStatus): Map<string, NumberedRow[]> {
+  const rowsByGroup = new Map<string, NumberedRow[]>();
+  let incompleteIndex = 0;
+  for (const baseItem of CHECKLIST_ITEMS_UI) {
+    const row = resolveRow(baseItem, status);
+    if (row.state === 'todo') incompleteIndex++;
+    const numbered: NumberedRow = {
+      ...row,
+      displayNumber: row.state === 'todo' ? incompleteIndex : null,
+    };
+    rowsByGroup.set(baseItem.group, [...(rowsByGroup.get(baseItem.group) ?? []), numbered]);
+  }
+  return rowsByGroup;
+}
+
+function ChecklistRowButton({
+  row,
+  onSelect,
+}: Readonly<{ row: NumberedRow; onSelect: (href: string) => void }>): React.JSX.Element {
+  const { item, state, href, displayNumber } = row;
+  const isComplete = state === 'complete';
+  const isNeutral = state === 'paused' || state === 'waiting';
+
+  return (
+    <motion.button
+      variants={itemVariants}
+      onClick={() => onSelect(href)}
+      className="group hover:bg-muted/50 focus-visible:ring-ring flex w-full items-center gap-4 px-6 py-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+    >
+      {/* Completion circle or number */}
+      {isNeutral && <div aria-hidden="true" className="h-8 w-8 shrink-0" />}
+      {isComplete && (
+        <div
+          className="from-primary flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-r to-purple-500"
+          style={{ animation: 'checkPop 0.3s ease-out' }}
+        >
+          <Check className="h-4 w-4 text-white" />
+        </div>
+      )}
+      {state === 'todo' && (
+        <div className="border-border text-muted-foreground flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-sm font-medium">
+          {displayNumber}
+        </div>
+      )}
+
+      {/* Icon badge */}
+      <IconBadge
+        icon={item.icon}
+        color={item.color}
+        size={36}
+        iconSize={18}
+        className={isComplete ? 'opacity-50' : ''}
+      />
+
+      {/* Label + description */}
+      <div className="min-w-0 flex-1">
+        <p
+          className={
+            isComplete
+              ? 'text-muted-foreground text-sm line-through'
+              : 'text-foreground text-sm font-medium'
+          }
+        >
+          {item.label}
+        </p>
+        <p className="text-muted-foreground text-xs">{item.description}</p>
+      </div>
+
+      {/* Done badge, neutral Paused / Waiting badge, or arrow */}
+      {isComplete && <span className="text-success text-xs font-medium">Done</span>}
+      {isNeutral && (
+        <span className="bg-paused-surface border-paused-border text-foreground/75 rounded-full border px-2 py-0.5 text-[11px] font-semibold">
+          {state === 'paused' ? 'Paused' : 'Waiting'}
+        </span>
+      )}
+      {(state === 'todo' || state === 'waiting') && (
+        <ArrowRight className="text-muted-foreground h-4 w-4 opacity-0 transition-opacity group-hover:opacity-100" />
+      )}
+    </motion.button>
+  );
+}
+
 interface GettingStartedChecklistProps {
   status: ChecklistStatus;
 }
 
 export function GettingStartedChecklist({
   status,
-}: GettingStartedChecklistProps): React.JSX.Element {
+}: Readonly<GettingStartedChecklistProps>): React.JSX.Element {
   const router = useRouter();
   const { completedCount } = status;
-  const progressPercent = (completedCount / 5) * 100;
-
-  // Numbering counts only the rows still to do. The paused availability row and the payouts row
-  // waiting on the agency are their own states, neither done nor to do, so they take no number
-  // and do not advance this count.
-  // `completedCount` comes from the server derivation, unchanged by a pause.
-  let incompleteIndex = 0;
+  const progressPercent = (completedCount / CHECKLIST_ITEMS.length) * 100;
+  const rowsByGroup = buildRows(status);
+  const openHref = useCallback((href: string) => router.push(href), [router]);
 
   return (
     <motion.div
@@ -157,12 +239,14 @@ export function GettingStartedChecklist({
             <IconBadge icon={Sparkles} color="#7C3AED" size={36} iconSize={18} />
             <div>
               <h3 className="text-foreground text-base font-semibold">Getting Started</h3>
-              <p className="text-muted-foreground text-sm">Complete these steps to go live</p>
+              <p className="text-muted-foreground text-sm">
+                Appear in search, take bookings, then get paid.
+              </p>
             </div>
           </div>
           <div className="text-right">
             <span className="from-primary bg-gradient-to-r to-purple-500 bg-clip-text text-2xl font-semibold text-transparent tabular-nums">
-              {completedCount}/5
+              {completedCount}/{CHECKLIST_ITEMS.length}
             </span>
           </div>
         </div>
@@ -179,82 +263,33 @@ export function GettingStartedChecklist({
         </div>
       </div>
 
-      {/* Checklist items */}
+      {/* Checklist items, one block per setup stage */}
       <motion.div
         className="divide-border divide-y"
         variants={containerVariants}
         initial="hidden"
         animate="visible"
       >
-        {CHECKLIST_ITEMS_UI.map((baseItem) => {
-          const { item, state, href } = resolveRow(baseItem, status);
-          const isComplete = state === 'complete';
-          const isNeutral = state === 'paused' || state === 'waiting';
-
-          if (state === 'todo') {
-            incompleteIndex++;
-          }
-          const displayNumber = state === 'todo' ? incompleteIndex : null;
-
-          return (
-            <motion.button
-              key={item.key}
-              variants={itemVariants}
-              onClick={() => router.push(href)}
-              className="group hover:bg-muted/50 flex w-full items-center gap-4 px-6 py-4 text-left transition-colors"
-            >
-              {/* Completion circle or number */}
-              {isNeutral && <div aria-hidden="true" className="h-8 w-8 shrink-0" />}
-              {isComplete && (
-                <div
-                  className="from-primary flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-r to-purple-500"
-                  style={{ animation: 'checkPop 0.3s ease-out' }}
-                >
-                  <Check className="h-4 w-4 text-white" />
-                </div>
+        {CHECKLIST_GROUPS.map((group) => (
+          <section key={group.key} aria-labelledby={`checklist-group-${group.key}`}>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-6 pt-4 pb-1">
+              <h4
+                id={`checklist-group-${group.key}`}
+                className="text-muted-foreground text-xs font-semibold"
+              >
+                {group.heading}
+              </h4>
+              {group.note !== null && (
+                <span className="text-muted-foreground text-xs">{group.note}</span>
               )}
-              {state === 'todo' && (
-                <div className="border-border text-muted-foreground flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-sm font-medium">
-                  {displayNumber}
-                </div>
-              )}
-
-              {/* Icon badge */}
-              <IconBadge
-                icon={item.icon}
-                color={item.color}
-                size={36}
-                iconSize={18}
-                className={isComplete ? 'opacity-50' : ''}
-              />
-
-              {/* Label + description */}
-              <div className="min-w-0 flex-1">
-                <p
-                  className={
-                    isComplete
-                      ? 'text-muted-foreground text-sm line-through'
-                      : 'text-foreground text-sm font-medium'
-                  }
-                >
-                  {item.label}
-                </p>
-                <p className="text-muted-foreground text-xs">{item.description}</p>
-              </div>
-
-              {/* Done badge, neutral Paused / Waiting badge, or arrow */}
-              {isComplete && <span className="text-success text-xs font-medium">Done</span>}
-              {isNeutral && (
-                <span className="bg-paused-surface border-paused-border text-foreground/75 rounded-full border px-2 py-0.5 text-[11px] font-semibold">
-                  {state === 'paused' ? 'Paused' : 'Waiting'}
-                </span>
-              )}
-              {(state === 'todo' || state === 'waiting') && (
-                <ArrowRight className="text-muted-foreground h-4 w-4 opacity-0 transition-opacity group-hover:opacity-100" />
-              )}
-            </motion.button>
-          );
-        })}
+            </div>
+            <div className="divide-border divide-y">
+              {(rowsByGroup.get(group.key) ?? []).map((row) => (
+                <ChecklistRowButton key={row.item.key} row={row} onSelect={openHref} />
+              ))}
+            </div>
+          </section>
+        ))}
       </motion.div>
     </motion.div>
   );

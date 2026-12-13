@@ -63,7 +63,12 @@ export interface ExpertSearchResult {
    * `null` if `rate_cents` is null; `0` stays `0`.
    */
   rate: number | null;
-  /** earliest_available_at ISO 8601; null when gate OFF + no cache */
+  /**
+   * `expert_profiles.bookable` (ADR-1065): calendar, availability and phone all hold. A
+   * searchable expert who is not bookable is listed with a Message CTA instead of Book a call.
+   */
+  bookable: boolean;
+  /** earliest_available_at ISO 8601; null when the expert has no cached slot */
   nextAvailableAt: string | null;
   /** expert_profiles.available_for_work: false while the expert has paused new work. */
   availableForWork: boolean;
@@ -118,11 +123,9 @@ export interface ExpertSearchResponse {
     languages: FacetCount[];
   };
   /**
-   * `true` only when the result set is empty BECAUSE the availability gate is on
-   * AND at least one expert would have matched the same filters with the gate
-   * (and self-gating timeframe) ignored. Lets the zero-results UI distinguish
-   * "no competencies match" from "matched but none currently bookable". Always `false`
-   * when `total > 0` or the gate is off (no extra query on the hot path).
+   * How many results fall in the timeframe's first band: bookable experts with a cached slot on or
+   * before the boundary. Those lead the list, so positions below this count are the in-window
+   * section. `null` when no timeframe is set (no bands apply).
    */
-  wasAvailabilityGated: boolean;
+  inWindowTotal: number | null;
 }

@@ -104,8 +104,9 @@ export type BookingFailureCode =
    */
   | 'impersonation_refused'
   /**
-   * The expert cannot take this booking: they have paused new work (a NEW case only) or the
-   * account behind the profile is suspended or deleted (every booking). Nothing was written.
+   * The expert cannot take this booking: they have paused new work (a NEW case only), the
+   * account behind the profile is suspended or deleted (every booking), or they are not
+   * bookable (every case consultation). Nothing was written.
    *
    * ⚠ ONE CODE FOR EVERY REFUSAL, so the panel never tells a client which reason applied.
    * The panel offers a way to someone else, never a retry.

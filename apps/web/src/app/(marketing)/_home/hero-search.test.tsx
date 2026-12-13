@@ -388,7 +388,6 @@ describe('HeroSection ⊃ HeroSearch — exactly one <h1> at the composition bou
     render(
       <HeroSection
         expertTotal={null}
-        wasAvailabilityGated={false}
         taxonomy={taxonomy}
         productNameMap={productNameMap}
         chips={chips}
@@ -399,11 +398,26 @@ describe('HeroSection ⊃ HeroSearch — exactly one <h1> at the composition bou
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
+  it('shows the expert count with the vetted-experts label, never an availability claim', () => {
+    render(
+      <HeroSection
+        expertTotal={42}
+        taxonomy={taxonomy}
+        productNameMap={productNameMap}
+        chips={chips}
+        benchTiles={[]}
+        isLoggedIn={false}
+      />
+    );
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(screen.getByText('vetted Salesforce experts')).toBeInTheDocument();
+    expect(screen.queryByText('experts available now')).not.toBeInTheDocument();
+  });
+
   it('.mk-hero-inner direct children are [mk-h1, mk-lede, mk-sent, mk-search-zone, mk-chips] with no live pill', () => {
     const { container } = render(
       <HeroSection
         expertTotal={null}
-        wasAvailabilityGated={false}
         taxonomy={taxonomy}
         productNameMap={productNameMap}
         chips={chips}

@@ -7,7 +7,7 @@ category:
   expert: getting-started
 order: 4
 published: true
-updated: 2026-11-02
+updated: 2026-12-13
 related: [your-cases]
 ---
 
@@ -49,4 +49,4 @@ instead.
 
 If your calendar connection stops working, a Calendar card appears in Your move on your
 dashboard, linking to **Expert Settings** to reconnect it. While your calendar is disconnected,
-you won't appear in expert search.
+bookings with you pause until you reconnect, and you stay in search.

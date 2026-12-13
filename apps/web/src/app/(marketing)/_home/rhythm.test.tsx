@@ -43,7 +43,6 @@ const RHYTHM: readonly RhythmCase[] = [
     render: () => (
       <HeroSection
         expertTotal={null}
-        wasAvailabilityGated={false}
         taxonomy={EMPTY_TAXONOMY}
         productNameMap={{}}
         chips={[]}

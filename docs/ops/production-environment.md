@@ -80,7 +80,6 @@ Prod-only settings you must get right by value, because nothing else will catch 
 
 - `DEV_ALLOW_REAL_EMAIL` unset.
 - `MEETING_NO_SHOW_FLOOR_MINUTES` unset (the API refuses to boot otherwise).
-- `EXPERT_SEARCH_AVAILABILITY_GATE=on` (an explicit opt-in, independent of `NODE_ENV`).
 - `E2E_TEST_SECRET` unset on web (the test-login route returns 404 only when it is unset).
 - `AIRWALLEX_ENV=prod`.
 
@@ -167,7 +166,6 @@ Notes before the table:
 | `CALENDAR_INVITE_ORGANIZER_EMAIL`                                                                                                                                                                                                   | The organizer mailbox for calendar invites.                                                  | Y           | P2                |
 | `DEV_ALLOW_REAL_EMAIL`                                                                                                                                                                                                              | Leave unset.                                                                                 | N           | P2                |
 | `POSTHOG_API_KEY`, `POSTHOG_HOST`                                                                                                                                                                                                   | PostHog production project.                                                                  | Y           | P2                |
-| `EXPERT_SEARCH_AVAILABILITY_GATE`                                                                                                                                                                                                   | `on` (`apps/api/src/lib/search-availability-gate.ts`).                                       | N           | P2                |
 | `EXCHANGERATE_API_KEY`, `EXCHANGERATE_API_URL`                                                                                                                                                                                      | ExchangeRate-API account.                                                                    | Y           | P2                |
 | `STRIPE_SECRET_KEY`                                                                                                                                                                                                                 | Stripe live restricted key, permissions per Phase 2 Step 4.                                  | Y           | P2                |
 | `STRIPE_PUBLISHABLE_KEY`                                                                                                                                                                                                            | Stripe live publishable key.                                                                 | Y           | P2                |

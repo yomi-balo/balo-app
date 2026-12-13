@@ -30,7 +30,7 @@ describe('searchExperts', () => {
       experts: [],
       total: 0,
       facetCounts: { products: [], supportTypes: [], languages: [] },
-      wasAvailabilityGated: false,
+      inWindowTotal: null,
     };
     mockLoggedFetch.mockResolvedValue(jsonResponse(body));
     await expect(searchExperts(make())).resolves.toEqual(body);

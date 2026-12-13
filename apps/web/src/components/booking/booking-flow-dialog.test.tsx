@@ -426,6 +426,54 @@ describe('BookingFlowDialog — wrapper shell', () => {
     expect(screen.queryByText('Pick 9:00am slot')).not.toBeInTheDocument();
   });
 
+  it('opens on the unavailable panel, before any slot or brief, when the expert is not bookable', () => {
+    render(
+      <BookingFlowDialog
+        open
+        onClose={vi.fn()}
+        expert={EXPERT}
+        source="profile"
+        entry={{ mode: 'chooser', context: { arm: 'expert_not_bookable' } }}
+        viewerEmailDomain={null}
+        onMessage={vi.fn()}
+      />
+    );
+    expect(screen.getByText("Amara isn't taking on new work right now.")).toBeInTheDocument();
+    expect(screen.queryByText('Pick 9:00am slot')).not.toBeInTheDocument();
+    expect(screen.queryByText("Let's finish setting up your company")).not.toBeInTheDocument();
+  });
+
+  it('a case page "Book again" lands on the unavailable panel when the background read says not bookable', async () => {
+    vi.mocked(refetchBookingContextAction).mockResolvedValueOnce({
+      ok: true,
+      context: { arm: 'expert_not_bookable' },
+    });
+    render(
+      <BookingFlowDialog
+        open
+        onClose={vi.fn()}
+        expert={EXPERT}
+        source="case_quick_pick"
+        entry={{
+          mode: 'fixed_case',
+          newCaseAllowed: true,
+          fixedCase: {
+            engagementId: 'engagement-9',
+            title: 'Flow interview loop',
+            consultationCount: 2,
+            openedAtIso: '2026-06-01T00:00:00.000Z',
+          },
+          presetSlot: null,
+        }}
+        viewerEmailDomain={null}
+        onMessage={vi.fn()}
+      />
+    );
+    expect(
+      await screen.findByText("Amara isn't taking on new work right now.")
+    ).toBeInTheDocument();
+  });
+
   it('routes to onboarding and closes on "Set up my company"', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

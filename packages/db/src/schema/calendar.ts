@@ -364,7 +364,7 @@ export const availabilityCache = pgTable(
     earliestAvailableAt: timestamp('earliest_available_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  // Serves the availability gate (earliest_available_at IS NOT NULL AND > now)
+  // Serves the search timeframe band (earliest_available_at inside the window)
   // and the `soonest` ORDER BY. The migration hand-augments this to a PARTIAL
   // index (WHERE earliest_available_at IS NOT NULL) — drizzle-kit cannot express
   // the partial predicate, so this declaration only keeps drizzle-kit from

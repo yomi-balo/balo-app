@@ -31,7 +31,6 @@ export interface MarketingHomeData {
   benchTiles: ResolvedBenchTile[];
   /** `null` ⇒ hide the live-count pill (the search fetch failed). */
   expertTotal: number | null;
-  wasAvailabilityGated: boolean;
   /** 0..`FEATURED_EXPERT_LIMIT` — see the 0/1/2-card states (§8.3). */
   spotlight: ExpertCardData[];
 }
@@ -220,7 +219,6 @@ async function buildHomeData(): Promise<HomeDataBuildResult> {
     chips,
     benchTiles,
     expertTotal: searchResult?.total ?? null,
-    wasAvailabilityGated: searchResult?.wasAvailabilityGated ?? false,
     spotlight: spotlightResult.cards,
   };
 

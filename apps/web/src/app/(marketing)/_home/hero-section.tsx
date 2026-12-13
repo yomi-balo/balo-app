@@ -4,11 +4,10 @@ import type { ResolvedBenchTile } from '@/lib/marketing/bench-tiles';
 import { HeroSearch } from './hero-search';
 import { BenchRows } from './bench-rows';
 import { BenchTile } from './bench-tile';
-import { VERTICAL, liveCountLabel } from './copy';
+import { VERTICAL, LIVE_COUNT_LABEL } from './copy';
 
 interface HeroSectionProps {
   readonly expertTotal: number | null;
-  readonly wasAvailabilityGated: boolean;
   readonly taxonomy: ProductTaxonomy;
   readonly productNameMap: Record<string, string>;
   readonly chips: readonly PopularChip[];
@@ -51,7 +50,6 @@ function Underline(): React.JSX.Element {
  */
 export function HeroSection({
   expertTotal,
-  wasAvailabilityGated,
   taxonomy,
   productNameMap,
   chips,
@@ -77,7 +75,7 @@ export function HeroSection({
           <div className="mk-live">
             <span className="mk-live-dot" />
             <span className="mk-mono mk-live-n">{expertTotal}</span>
-            <span>{liveCountLabel(wasAvailabilityGated)}</span>
+            <span>{LIVE_COUNT_LABEL}</span>
           </div>
         )}
 

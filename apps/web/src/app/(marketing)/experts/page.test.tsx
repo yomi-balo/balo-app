@@ -40,6 +40,7 @@ function makeExpert(overrides: Partial<ExpertSearchResultDTO> = {}): ExpertSearc
     countryCode: 'CA',
     rate: 3.13,
     nextAvailableAt: null,
+    bookable: true,
     availableForWork: true,
     languages: [],
     agency: null,
@@ -58,7 +59,7 @@ function makeResponse(overrides: Partial<ExpertSearchResponseDTO> = {}): ExpertS
     experts: [],
     total: 0,
     facetCounts: { products: [], supportTypes: [], languages: [] },
-    wasAvailabilityGated: false,
+    inWindowTotal: null,
     ...overrides,
   };
 }
@@ -128,16 +129,17 @@ describe('ExpertsPage — active filter chips', () => {
 });
 
 describe('ExpertsPage — empty states', () => {
-  it('shows the not-gated copy when total is 0 and not availability-gated', async () => {
-    mockSearchExperts.mockResolvedValue(makeResponse({ total: 0, wasAvailabilityGated: false }));
+  it('shows the not-found copy when total is 0', async () => {
+    mockSearchExperts.mockResolvedValue(makeResponse({ total: 0 }));
     await renderPage({ products: ['p1'] });
     expect(screen.getByText('No experts match those filters')).toBeInTheDocument();
   });
 
-  it('shows the availability copy when total is 0 and availability-gated', async () => {
-    mockSearchExperts.mockResolvedValue(makeResponse({ total: 0, wasAvailabilityGated: true }));
+  it('shows the same not-found copy when a timeframe is set, never an availability message', async () => {
+    mockSearchExperts.mockResolvedValue(makeResponse({ total: 0, inWindowTotal: 0 }));
     await renderPage({ timeframe: 'today' });
-    expect(screen.getByText('No experts available in that window')).toBeInTheDocument();
+    expect(screen.getByText('No experts match those filters')).toBeInTheDocument();
+    expect(screen.queryByText('No experts available in that window')).not.toBeInTheDocument();
   });
 });
 

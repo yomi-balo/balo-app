@@ -16,8 +16,10 @@ interface SpotlightCardProps {
  * third variant), wrapped in `.mk-xc-frame` for the marketing page's elevation/hover-lift, and
  * in `.mk-reveal` for the scroll-in stagger (its ancestor `<RevealGroup>` lives in
  * `experts-section.tsx`). Mirrors `search-result-card.tsx`'s CTA wiring exactly — same deep
- * links, same null-username guard — except `onViewProfile`/`onBook` fire
- * `spotlight_expert_clicked` (action `'profile'`/`'book'`) instead of `search_result_clicked`.
+ * links, same null-username guard — except `onViewProfile`/`onBook`/`onMessageClick`
+ * fire `spotlight_expert_clicked` (action `'profile'`/`'book'`/`'message'`) instead of
+ * `search_result_clicked`. A not-bookable expert's primary CTA is Message, a link to the profile
+ * composer (`?message=1`) that exists only when the expert has a username.
  */
 function SpotlightCard({ expert, position }: Readonly<SpotlightCardProps>): React.JSX.Element {
   const router = useRouter();
@@ -37,6 +39,13 @@ function SpotlightCard({ expert, position }: Readonly<SpotlightCardProps>): Reac
     }
   }, [tracking, expert.id, expert.username, position, router]);
 
+  const handleMessage = useCallback(() => {
+    tracking.spotlightExpertClicked(expert.id, 'message', position);
+  }, [tracking, expert.id, position]);
+
+  const messageHref =
+    expert.username && !expert.bookable ? `/experts/${expert.username}?message=1` : undefined;
+
   return (
     <div className="mk-reveal" style={{ '--i': position + 3 } as React.CSSProperties}>
       <div className="mk-xc-frame">
@@ -45,6 +54,8 @@ function SpotlightCard({ expert, position }: Readonly<SpotlightCardProps>): Reac
           variant="grid"
           onViewProfile={expert.username ? handleViewProfile : undefined}
           onBook={expert.username ? handleBook : undefined}
+          messageHref={messageHref}
+          onMessageClick={messageHref ? handleMessage : undefined}
         />
       </div>
     </div>

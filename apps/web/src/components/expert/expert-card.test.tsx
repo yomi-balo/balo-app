@@ -60,6 +60,7 @@ function makeExpert(overrides: Partial<ExpertCardData> = {}): ExpertCardData {
     countryCode: 'AU',
     rate: 3.44,
     nextAvailableAt: null,
+    bookable: true,
     languages: [{ name: 'English', flagEmoji: '🇬🇧' }],
     agency: null,
     distinctions: {
@@ -258,10 +259,25 @@ describe('ExpertCard', () => {
 
   // ── Availability ──────────────────────────────────────────────
 
-  it('shows "No availability" when nextAvailableAt is null', () => {
+  it('shows "No availability" when a bookable expert has no slot', () => {
     render(<ExpertCard expert={makeExpert({ nextAvailableAt: null })} />);
     expect(screen.getByText('No availability')).toBeInTheDocument();
   });
+
+  it.each(['grid', 'list'] as const)(
+    'shows "Message to arrange" instead of a slot when not bookable (%s)',
+    (variant) => {
+      render(
+        <ExpertCard
+          expert={makeExpert({ bookable: false, nextAvailableAt: '2030-01-01T00:00:00Z' })}
+          variant={variant}
+        />
+      );
+      expect(screen.getByText('Message to arrange')).toBeInTheDocument();
+      expect(screen.queryByText('No availability')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Next:|Available/)).not.toBeInTheDocument();
+    }
+  );
 
   // ── Location ──────────────────────────────────────────────────
 
@@ -600,6 +616,81 @@ describe('ExpertCard — profile links', () => {
     'has no axe violations with Request a quote (%s)',
     async (variant) => {
       const { container } = renderWithQuote(variant);
+      expect(await axe(container)).toHaveNoViolations();
+    }
+  );
+
+  it.each(['grid', 'list'] as const)(
+    'offers a Message link and no Book a call when not bookable (%s)',
+    (variant) => {
+      const onMessageClick = vi.fn();
+      render(
+        <ExpertCard
+          expert={makeExpert({ bookable: false })}
+          variant={variant}
+          profileHref="/experts/jane-doe"
+          messageHref="/experts/jane-doe?message=1"
+          onMessageClick={onMessageClick}
+        />
+      );
+      const message = screen.getByRole('link', { name: 'Message' });
+      expect(message).toHaveAttribute('href', '/experts/jane-doe?message=1');
+      expect(message).toHaveClass('bg-primary', 'text-primary-foreground');
+      expect(message).toHaveClass('active:scale-[.98]', 'motion-reduce:active:scale-100');
+      expect(screen.queryByText('Book a call')).not.toBeInTheDocument();
+    }
+  );
+
+  it('fires onMessageClick when Message is followed, and on middle-click', async () => {
+    const onMessageClick = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ExpertCard
+        expert={makeExpert({ bookable: false })}
+        profileHref="/experts/jane-doe"
+        messageHref="/experts/jane-doe?message=1"
+        onMessageClick={onMessageClick}
+      />
+    );
+    const message = screen.getByRole('link', { name: 'Message' });
+    message.addEventListener('click', (event) => event.preventDefault());
+    await user.click(message);
+    expect(onMessageClick).toHaveBeenCalledOnce();
+
+    fireEvent(message, new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    expect(onMessageClick).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders Message as a static label when the card has no message link', () => {
+    render(<ExpertCard expert={makeExpert({ bookable: false })} />);
+    expect(screen.getByText('Message')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Message' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /book a call/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps Book a call for a bookable expert even with a message link', () => {
+    render(
+      <ExpertCard
+        expert={makeExpert()}
+        onBook={vi.fn()}
+        messageHref="/experts/jane-doe?message=1"
+      />
+    );
+    expect(screen.getByRole('button', { name: /book a call/i })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Message' })).not.toBeInTheDocument();
+  });
+
+  it.each(['grid', 'list'] as const)(
+    'has no axe violations when not bookable (%s)',
+    async (variant) => {
+      const { container } = render(
+        <ExpertCard
+          expert={makeExpert({ bookable: false })}
+          variant={variant}
+          profileHref="/experts/jane-doe"
+          messageHref="/experts/jane-doe?message=1"
+        />
+      );
       expect(await axe(container)).toHaveNoViolations();
     }
   );

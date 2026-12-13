@@ -146,10 +146,17 @@ export function highlightTagline(tagline: string, orderBy?: string[]): ReactNode
 
   if (parts.length === 1) return tagline;
 
+  // Split with a capturing group produces alternating non-match/match parts; keys count the
+  // matches seen so far, so each highlighted span keeps a stable key without the array index.
+  let matchCount = 0;
   return parts.map((part, i) => {
-    // Split with a capturing group produces alternating non-match/match parts
     if (i % 2 === 1) {
-      return createElement('span', { key: i, className: 'text-primary font-semibold' }, part);
+      matchCount += 1;
+      return createElement(
+        'span',
+        { key: `match-${matchCount}`, className: 'text-primary font-semibold' },
+        part
+      );
     }
     return part;
   });
@@ -222,6 +229,25 @@ export function computeAvailability(
     return { text: `Next: tomorrow ${formatTime(next)}`, tone: 'later' };
   }
   return { text: `Next: ${formatWeekday(next)} ${formatTime(next)}`, tone: 'later' };
+}
+
+/** What a card says in place of a slot when the expert can't be booked. */
+export const MESSAGE_TO_ARRANGE: AvailabilityState = {
+  text: 'Message to arrange',
+  tone: 'none',
+};
+
+/**
+ * Availability a card shows. An expert who isn't bookable never shows a slot, even a cached
+ * one; a bookable expert goes through `computeAvailability`.
+ */
+export function cardAvailability(
+  bookable: boolean,
+  nextAvailableAt: string | null,
+  now?: Date
+): AvailabilityState {
+  if (!bookable) return MESSAGE_TO_ARRANGE;
+  return computeAvailability(nextAvailableAt, now);
 }
 
 // ── Country display ──────────────────────────────────────────────

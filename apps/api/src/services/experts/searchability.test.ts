@@ -23,7 +23,10 @@ vi.mock('@balo/shared/logging', () => ({
 
 vi.mock('@balo/analytics/server', () => ({
   trackServer: mockTrackServer,
-  EXPERT_SETUP_SERVER_EVENTS: { SEARCHABILITY_CHANGED: 'expert_searchability_changed' },
+  EXPERT_SETUP_SERVER_EVENTS: {
+    SEARCHABILITY_CHANGED: 'expert_searchability_changed',
+    BOOKABILITY_CHANGED: 'expert_bookability_changed',
+  },
 }));
 
 vi.mock('../../notifications/publisher.js', () => ({
@@ -52,6 +55,7 @@ function completeSnapshot(overrides: Record<string, unknown> = {}) {
       hasPayoutDetails: true,
     },
     currentSearchable: false,
+    currentBookable: false,
     rateCents: 313,
     ...overrides,
   };
@@ -87,19 +91,49 @@ describe('planSearchabilityReconciliation', () => {
     );
   });
 
-  it('derives targetSearchable from allComplete and needsWrite from the delta', async () => {
+  it('derives both targets from the derivation and needsWrite from the delta', async () => {
     mockLoadInputs.mockResolvedValue(completeSnapshot({ currentSearchable: false }));
     const plan = await planSearchabilityReconciliation({
       expertProfileId: 'profile-1',
       source: 'dashboard_read',
     });
     expect(plan?.targetSearchable).toBe(true);
+    expect(plan?.targetBookable).toBe(true);
     expect(plan?.needsWrite).toBe(true);
     expect(plan?.derivation.failingItems).toEqual([]);
   });
 
+  it('needsWrite is true when only bookable differs', async () => {
+    mockLoadInputs.mockResolvedValue(
+      completeSnapshot({ currentSearchable: true, currentBookable: false })
+    );
+    const plan = await planSearchabilityReconciliation({
+      expertProfileId: 'profile-1',
+      source: 'dashboard_read',
+    });
+    expect(plan?.currentBookable).toBe(false);
+    expect(plan?.targetBookable).toBe(true);
+    expect(plan?.needsWrite).toBe(true);
+  });
+
+  it('a calendar problem leaves the target searchable and makes the target not bookable', async () => {
+    mockLoadInputs.mockResolvedValue(
+      completeSnapshot({
+        inputs: { ...completeSnapshot().inputs, calendarConnections: [] },
+      })
+    );
+    const plan = await planSearchabilityReconciliation({
+      expertProfileId: 'profile-1',
+      source: 'dashboard_read',
+    });
+    expect(plan?.targetSearchable).toBe(true);
+    expect(plan?.targetBookable).toBe(false);
+  });
+
   it('needsWrite is false when the plan already matches the committed row', async () => {
-    mockLoadInputs.mockResolvedValue(completeSnapshot({ currentSearchable: true }));
+    mockLoadInputs.mockResolvedValue(
+      completeSnapshot({ currentSearchable: true, currentBookable: true })
+    );
     const plan = await planSearchabilityReconciliation({
       expertProfileId: 'profile-1',
       source: 'dashboard_read',
@@ -123,7 +157,8 @@ describe('planSearchabilityReconciliation', () => {
       credentialStatusOverride: { connectionId: 'conn-1', credentialStatus: 'EXPIRED' },
     });
     expect(plan?.derivation.items.calendar).toBe(false);
-    expect(plan?.targetSearchable).toBe(false);
+    expect(plan?.targetSearchable).toBe(true);
+    expect(plan?.targetBookable).toBe(false);
   });
 
   it('D4: a second ACTIVE connection keeps calendar true despite the override on the first', async () => {
@@ -145,6 +180,7 @@ describe('planSearchabilityReconciliation', () => {
     });
     expect(plan?.derivation.items.calendar).toBe(true);
     expect(plan?.targetSearchable).toBe(true);
+    expect(plan?.targetBookable).toBe(true);
   });
 });
 
@@ -155,8 +191,8 @@ describe('commitSearchabilityPlan', () => {
     const plan = await planFor({ currentSearchable: false });
     mockApplySearchable.mockResolvedValue({
       changed: true,
-      auditEventId: 'audit-1',
-      previousSearchable: false,
+      searchableTransition: { auditEventId: 'audit-1', previousSearchable: false },
+      bookableTransition: null,
     });
 
     await commitSearchabilityPlan(plan, { source: 'dashboard_read', actorUserId: 'user-1' });
@@ -165,6 +201,7 @@ describe('commitSearchabilityPlan', () => {
       {
         expertProfileId: 'profile-1',
         searchable: true,
+        bookable: true,
         actorUserId: 'user-1',
         source: 'dashboard_read',
         failingItems: [],
@@ -192,7 +229,7 @@ describe('emitSearchabilityChange', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('is a no-op — no log, no track, no publish — when result.changed is false', async () => {
-    const plan = await planFor({ currentSearchable: true });
+    const plan = await planFor({ currentSearchable: true, currentBookable: true });
     await emitSearchabilityChange({
       expertProfileId: 'profile-1',
       plan,
@@ -210,7 +247,11 @@ describe('emitSearchabilityChange', () => {
     await emitSearchabilityChange({
       expertProfileId: 'profile-1',
       plan,
-      result: { changed: true, auditEventId: 'audit-1', previousSearchable: false },
+      result: {
+        changed: true,
+        searchableTransition: { auditEventId: 'audit-1', previousSearchable: false },
+        bookableTransition: null,
+      },
       source: 'calendar_credential_break',
       publishNotification: false,
     });
@@ -234,7 +275,11 @@ describe('emitSearchabilityChange', () => {
     await emitSearchabilityChange({
       expertProfileId: 'profile-1',
       plan,
-      result: { changed: true, auditEventId: 'audit-1', previousSearchable: false },
+      result: {
+        changed: true,
+        searchableTransition: { auditEventId: 'audit-1', previousSearchable: false },
+        bookableTransition: null,
+      },
       source: 'calendar_credential_repair',
       publishNotification: true,
     });
@@ -247,19 +292,94 @@ describe('emitSearchabilityChange', () => {
   it('publishes expert.searchability_lost with failingItems on a false transition', async () => {
     const plan = await planFor({
       currentSearchable: true,
-      inputs: { ...completeSnapshot().inputs, hasPayoutDetails: false },
+      currentBookable: true,
+      inputs: { ...completeSnapshot().inputs, rateCents: null, hasPayoutDetails: false },
     });
     await emitSearchabilityChange({
       expertProfileId: 'profile-1',
       plan,
-      result: { changed: true, auditEventId: 'audit-2', previousSearchable: true },
+      result: {
+        changed: true,
+        searchableTransition: { auditEventId: 'audit-2', previousSearchable: true },
+        bookableTransition: null,
+      },
       source: 'calendar_disconnected',
       publishNotification: true,
     });
     expect(mockPublish).toHaveBeenCalledWith('expert.searchability_lost', {
       correlationId: 'audit-2',
       expertProfileId: 'profile-1',
-      failingItems: ['payouts'],
+      failingItems: ['rate'],
+    });
+  });
+
+  it('a bookable-only flip tracks expert_bookability_changed, logs, and never publishes', async () => {
+    const plan = await planFor({
+      currentSearchable: true,
+      currentBookable: true,
+      inputs: { ...completeSnapshot().inputs, calendarConnections: [], hasPayoutDetails: false },
+    });
+    await emitSearchabilityChange({
+      expertProfileId: 'profile-1',
+      plan,
+      result: {
+        changed: true,
+        searchableTransition: null,
+        bookableTransition: { previousBookable: true },
+      },
+      source: 'calendar_disconnected',
+      publishNotification: true,
+    });
+    expect(mockLog.info).toHaveBeenCalledWith(
+      {
+        expertProfileId: 'profile-1',
+        bookable: false,
+        previousBookable: true,
+        source: 'calendar_disconnected',
+        failingItems: ['calendar'],
+      },
+      'expert_bookability_changed'
+    );
+    expect(mockTrackServer).toHaveBeenCalledTimes(1);
+    expect(mockTrackServer).toHaveBeenCalledWith('expert_bookability_changed', {
+      expert_id: 'profile-1',
+      bookable: false,
+      previous_state: true,
+      failing_items: ['calendar'],
+      source: 'calendar_disconnected',
+      distinct_id: 'profile-1',
+    });
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('a flip of both flags emits both arms and publishes only the searchability notification', async () => {
+    const plan = await planFor({
+      currentSearchable: false,
+      currentBookable: false,
+    });
+    await emitSearchabilityChange({
+      expertProfileId: 'profile-1',
+      plan,
+      result: {
+        changed: true,
+        searchableTransition: { auditEventId: 'audit-3', previousSearchable: false },
+        bookableTransition: { previousBookable: false },
+      },
+      source: 'calendar_credential_repair',
+      publishNotification: true,
+    });
+    expect(mockTrackServer).toHaveBeenCalledWith(
+      'expert_searchability_changed',
+      expect.objectContaining({ searchable: true })
+    );
+    expect(mockTrackServer).toHaveBeenCalledWith(
+      'expert_bookability_changed',
+      expect.objectContaining({ bookable: true, previous_state: false })
+    );
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockPublish).toHaveBeenCalledWith('expert.searchability_restored', {
+      correlationId: 'audit-3',
+      expertProfileId: 'profile-1',
     });
   });
 
@@ -270,7 +390,11 @@ describe('emitSearchabilityChange', () => {
       emitSearchabilityChange({
         expertProfileId: 'profile-1',
         plan,
-        result: { changed: true, auditEventId: 'audit-1', previousSearchable: false },
+        result: {
+          changed: true,
+          searchableTransition: { auditEventId: 'audit-1', previousSearchable: false },
+          bookableTransition: null,
+        },
         source: 'calendar_connected',
         publishNotification: true,
       })
@@ -295,7 +419,9 @@ describe('reconcileExpertSearchability', () => {
   });
 
   it('§G.3: skips the repository round trip (advisory fast path) when needsWrite is false', async () => {
-    mockLoadInputs.mockResolvedValue(completeSnapshot({ currentSearchable: true }));
+    mockLoadInputs.mockResolvedValue(
+      completeSnapshot({ currentSearchable: true, currentBookable: true })
+    );
     const result = await reconcileExpertSearchability({
       expertProfileId: 'profile-1',
       source: 'dashboard_read',
@@ -311,8 +437,8 @@ describe('reconcileExpertSearchability', () => {
     mockLoadInputs.mockResolvedValue(completeSnapshot({ currentSearchable: false }));
     mockApplySearchable.mockResolvedValue({
       changed: true,
-      auditEventId: 'audit-1',
-      previousSearchable: false,
+      searchableTransition: { auditEventId: 'audit-1', previousSearchable: false },
+      bookableTransition: null,
     });
     const result = await reconcileExpertSearchability({
       expertProfileId: 'profile-1',
@@ -320,7 +446,11 @@ describe('reconcileExpertSearchability', () => {
       actorUserId: null,
       publishNotification: true,
     });
-    expect(result).toEqual({ changed: true, auditEventId: 'audit-1', previousSearchable: false });
+    expect(result).toEqual({
+      changed: true,
+      searchableTransition: { auditEventId: 'audit-1', previousSearchable: false },
+      bookableTransition: null,
+    });
     expect(mockPublish).toHaveBeenCalledWith('expert.searchability_restored', {
       correlationId: 'audit-1',
       expertProfileId: 'profile-1',

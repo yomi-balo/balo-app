@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { axe } from '@/test/axe';
 import { track, EXPERT_SETUP_EVENTS } from '@/lib/analytics';
 import type { LiveStatusView } from '@/lib/expert/live-status-view';
+import { expertSettingsHrefFor } from '@/lib/constants/expert-checklist';
 import { LiveStatusPill } from './live-status-pill';
 
 function view(overrides: Partial<LiveStatusView> = {}): LiveStatusView {
@@ -38,7 +39,7 @@ describe('LiveStatusPill', () => {
       'not_listed',
       'Not listed',
       "You're not in search right now",
-      "Clients can't find you until your calendar is reconnected.",
+      "Clients can't find you until your setup is complete.",
     ],
   ] as const)('%s renders its design copy', async (state, pill, title, body) => {
     const user = userEvent.setup();
@@ -46,7 +47,7 @@ describe('LiveStatusPill', () => {
       <LiveStatusPill
         status={view({
           state,
-          fixItem: state === 'not_listed' ? 'calendar' : null,
+          fixItem: state === 'not_listed' ? 'profile' : null,
           publicProfileHref: null,
         })}
         variant="sidebar"
@@ -84,7 +85,7 @@ describe('LiveStatusPill', () => {
     const user = userEvent.setup();
     render(
       <LiveStatusPill
-        status={view({ state: 'not_listed', fixItem: 'calendar', publicProfileHref: null })}
+        status={view({ state: 'not_listed', fixItem: 'profile', publicProfileHref: null })}
         variant="sidebar"
       />
     );
@@ -92,18 +93,18 @@ describe('LiveStatusPill', () => {
     expect(screen.queryByRole('link', { name: /View public profile/ })).not.toBeInTheDocument();
   });
 
-  it('names a non-calendar fix item for not_listed', async () => {
+  it('names the failing search item for not_listed', async () => {
     const user = userEvent.setup();
     render(
       <LiveStatusPill
-        status={view({ state: 'not_listed', fixItem: 'payouts', publicProfileHref: null })}
+        status={view({ state: 'not_listed', fixItem: 'rate', publicProfileHref: null })}
         variant="sidebar"
       />
     );
     await user.click(screen.getByRole('button'));
-    expect(screen.getByRole('link', { name: 'Set up payouts' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Set your rate' })).toHaveAttribute(
       'href',
-      '/expert/settings?tab=payouts&setup=payouts'
+      expertSettingsHrefFor('rate')
     );
   });
 

@@ -5,7 +5,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildExpertise,
+  cardAvailability,
   computeAvailability,
+  MESSAGE_TO_ARRANGE,
   getCountryDisplay,
   type ExpertiseCompetencyInput,
 } from './expert-card.utils';
@@ -96,6 +98,26 @@ describe('computeAvailability', () => {
     const result = computeAvailability('2026-06-05T14:00:00Z', NOW);
     expect(result.tone).toBe('later');
     expect(result.text).toMatch(/^Next: Fri /);
+  });
+});
+
+describe('cardAvailability', () => {
+  it('returns "Message to arrange" / none when not bookable, whatever the slot', () => {
+    expect(cardAvailability(false, '2026-06-02T09:05:00Z', NOW)).toEqual({
+      text: 'Message to arrange',
+      tone: 'none',
+    });
+    expect(cardAvailability(false, null, NOW)).toBe(MESSAGE_TO_ARRANGE);
+  });
+
+  it('defers to computeAvailability for a bookable expert', () => {
+    expect(cardAvailability(true, '2026-06-02T09:05:00Z', NOW)).toEqual(
+      computeAvailability('2026-06-02T09:05:00Z', NOW)
+    );
+  });
+
+  it('keeps "No availability" for a bookable expert with no slot', () => {
+    expect(cardAvailability(true, null, NOW)).toEqual({ text: 'No availability', tone: 'none' });
   });
 });
 

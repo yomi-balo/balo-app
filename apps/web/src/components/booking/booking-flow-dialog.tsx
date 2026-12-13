@@ -580,6 +580,18 @@ function caseSavedNote(caseTitle: string | null, expertLabel: string): CaseSaved
   return caseTitle === null ? null : { caseTitle, expertLabel };
 }
 
+/** The two phases before anything is submitted — where a late "not bookable" read may still land. */
+function isSlotPhase(phase: Phase): boolean {
+  return phase === 'pick_time' || phase === 'confirm';
+}
+
+/** The phase a chooser entry opens on: the unavailable panel and onboarding skip the calendar. */
+function resolveChooserPhase(context: BookingContext): Phase {
+  if (context.arm === 'expert_not_bookable') return 'error_unavailable';
+  if (context.arm === 'onboarding_required') return 'onboarding';
+  return 'pick_time';
+}
+
 /** The companies a restored draft may belong to. */
 function eligibleCompanyIds(context: BookingContext): readonly string[] {
   if (context.arm === 'single_company') return [context.company.id];
@@ -932,7 +944,7 @@ export function BookingFlowDialog(
       setSlot(null);
       setPickerRestore(null);
       setCaseSelection({ kind: 'new' });
-      setPhase(context.arm === 'onboarding_required' ? 'onboarding' : 'pick_time');
+      setPhase(resolveChooserPhase(context));
       setCompanyReadFailed(context.arm === 'company_read_failed');
       if (context.arm === 'single_company') {
         setCompanies([context.company]);
@@ -970,6 +982,10 @@ export function BookingFlowDialog(
       .then((result) => {
         if (cancelled || !result.ok) return;
         const { context } = result;
+        if (context.arm === 'expert_not_bookable') {
+          setPhase((current) => (isSlotPhase(current) ? 'error_unavailable' : current));
+          return;
+        }
         if (context.arm !== 'single_company') return;
         if (!context.openCases.some((c) => c.engagementId === engagementId)) return;
         setCompanies([context.company]);
@@ -1095,6 +1111,10 @@ export function BookingFlowDialog(
       });
       if (!result.ok) return;
       const { context } = result;
+      if (context.arm === 'expert_not_bookable') {
+        setPhase((current) => (isSlotPhase(current) ? 'error_unavailable' : current));
+        return;
+      }
       setCompanyReadFailed(context.arm === 'company_read_failed');
       if (context.arm === 'single_company') {
         setCompanies([context.company]);

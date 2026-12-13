@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
+  BOOKABLE_ITEM_KEYS,
+  EXPERT_CHECKLIST_ITEM_KEYS,
+  SEARCHABLE_ITEM_KEYS,
+} from '@balo/shared/experts';
+import {
+  CHECKLIST_GROUPS,
   expertSettingsHrefFor,
   expertSettingsTabFor,
   CHECKLIST_ITEMS,
@@ -67,5 +73,53 @@ describe('expertSettingsTabFor', () => {
     for (const item of CHECKLIST_ITEMS) {
       expect(expertSettingsHrefFor(item.key)).toContain(`?tab=${expertSettingsTabFor(item.key)}&`);
     }
+  });
+});
+
+describe('CHECKLIST_GROUPS', () => {
+  const keysIn = (group: string): string[] =>
+    CHECKLIST_ITEMS.filter((item) => item.group === group).map((item) => item.key);
+
+  it('lists the stages in display order, with the note only on the payout stage', () => {
+    expect(CHECKLIST_GROUPS.map((group) => group.heading)).toEqual([
+      'Appear in search',
+      'Take bookings',
+      'Get paid',
+    ]);
+    expect(CHECKLIST_GROUPS.map((group) => group.note)).toEqual([
+      null,
+      null,
+      'Needed before your first payout',
+    ]);
+  });
+
+  it('partitions the six items: every item sits in exactly one group', () => {
+    const grouped = CHECKLIST_GROUPS.flatMap((group) => keysIn(group.key));
+    expect([...grouped].sort()).toEqual([...EXPERT_CHECKLIST_ITEM_KEYS].sort());
+  });
+
+  it('keeps the items in group order', () => {
+    expect(CHECKLIST_ITEMS.map((item) => item.key)).toEqual([
+      'profile',
+      'rate',
+      'calendar',
+      'availability',
+      'phone',
+      'payouts',
+    ]);
+  });
+
+  it('puts exactly the searchable items in search', () => {
+    expect([...keysIn('search')].sort()).toEqual([...SEARCHABLE_ITEM_KEYS].sort());
+  });
+
+  it('puts the searchable and booking items together at exactly the bookable items', () => {
+    expect([...keysIn('search'), ...keysIn('bookings')].sort()).toEqual(
+      [...BOOKABLE_ITEM_KEYS].sort()
+    );
+  });
+
+  it('keeps payouts alone in the payout stage', () => {
+    expect(keysIn('paid')).toEqual(['payouts']);
   });
 });

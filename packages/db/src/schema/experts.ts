@@ -66,6 +66,15 @@ export const expertProfiles = pgTable(
     stripeConnectId: text('stripe_connect_id'),
 
     searchable: boolean('searchable').default(false).notNull(),
+    /**
+     * ADR-1065 — whether clients can book a case consultation with this expert: `searchable`
+     * plus a working calendar, a weekly schedule and a verified mobile. Never true while
+     * `searchable` is false. Written only by `expertSearchabilityRepository.applySearchable`
+     * (seeds and the search test factory aside), in the same statement as `searchable`. Read by
+     * expert search (band order and the card CTA) and the case-booking guard. No index: search
+     * reads it inside a CASE expression, which no index serves.
+     */
+    bookable: boolean('bookable').default(false).notNull(),
     // BAL-603 — when the expert first saw the one-time go-live card. NULL until then; stamped
     // once by `expertsRepository.markLiveCelebrationSeen` (conditional on IS NULL). A UI
     // acknowledgement, not a domain change, so it writes no audit row. It gates the go-live card

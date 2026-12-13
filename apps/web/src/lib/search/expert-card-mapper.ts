@@ -40,6 +40,7 @@ export function mapSearchResultToCardData(result: ExpertSearchResultDTO): Expert
     countryCode: result.countryCode,
     rate: result.rate,
     nextAvailableAt: result.nextAvailableAt,
+    bookable: result.bookable,
     languages: result.languages,
     agency: result.agency,
     distinctions: result.distinctions,

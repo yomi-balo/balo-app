@@ -103,7 +103,6 @@ function params(over: Partial<ExpertSearchParams> & { verticalId: string }): Exp
     sort: 'best_match',
     page: 1,
     pageSize: 20,
-    availabilityGateEnabled: false,
     now: new Date('2026-06-02T00:00:00.000Z'),
     ...over,
   };
@@ -189,7 +188,7 @@ describe('expertSearchRepository — vertical-as-data (second vertical, no code 
     expect(ids).not.toContain(sfExpert.id);
 
     // ── 3c. facets are computed from LIVE mock data (not a hardcoded list) ──
-    const facets = await expertSearchRepository.facetCounts(mock.id, false, NOW);
+    const facets = await expertSearchRepository.facetCounts(mock.id);
 
     // Support-type facets are the MOCK ones, never Salesforce's.
     const supportTypeIds = facets.supportTypes.map((f) => f.id);
@@ -530,10 +529,10 @@ describe('expertSearchRepository.search — industries filter', () => {
   });
 });
 
-// ── 6. Availability gate ────────────────────────────────────────────
+// ── 6. Timeframe bands (order, never filter) ────────────────────────
 
-describe('expertSearchRepository.search — availability gate', () => {
-  it('gate ON returns only experts with a future cached slot; gate OFF returns all three', async () => {
+describe('expertSearchRepository.search — availability never filters', () => {
+  it('returns searchable experts whether the cached slot is missing, past or future', async () => {
     const verticalId = await getVerticalId();
     const nullCache = await searchExpertFactory({ verticalId, earliestAvailableAt: undefined });
     const pastCache = await searchExpertFactory({
@@ -545,169 +544,217 @@ describe('expertSearchRepository.search — availability gate', () => {
       earliestAvailableAt: new Date(NOW.getTime() + DAY),
     });
 
-    const gateOn = await expertSearchRepository.search(
-      params({ verticalId, availabilityGateEnabled: true, now: NOW, pageSize: 50 })
+    const result = await expertSearchRepository.search(
+      params({ verticalId, now: NOW, pageSize: 50 })
     );
-    expect(gateOn.rows.map((r) => r.id)).toEqual([futureCache.id]);
-
-    const gateOff = await expertSearchRepository.search(
-      params({ verticalId, availabilityGateEnabled: false, now: NOW, pageSize: 50 })
+    expect(result.rows.map((r) => r.id).sort()).toEqual(
+      [nullCache.id, pastCache.id, futureCache.id].sort()
     );
-    const offIds = gateOff.rows.map((r) => r.id).sort();
-    expect(offIds).toEqual([nullCache.id, pastCache.id, futureCache.id].sort());
+    expect(result.inWindowTotal).toBeNull();
   });
 });
 
-// ── 6b. countMatchingIgnoringGate (powers wasAvailabilityGated) ──────
-
-describe('expertSearchRepository.countMatchingIgnoringGate', () => {
-  it('returns matches the gated search hides: product matches but no future availability', async () => {
-    const verticalId = await getVerticalId();
-    const productId = await createProduct(verticalId, uniq('Skill'));
-    const stId = await createSupportType(verticalId, 'Technical');
-
-    // Approved + searchable expert whose product matches the filter, but with NO
-    // availability-cache row → invisible to a gated search, but a genuine match.
-    await searchExpertFactory({
-      verticalId,
-      competencies: [{ productId: productId, supportTypeId: stId }],
-      earliestAvailableAt: undefined,
-    });
-
-    const gatedSearch = await expertSearchRepository.search(
-      params({
-        verticalId,
-        productIds: [productId],
-        availabilityGateEnabled: true,
-        now: NOW,
-        pageSize: 50,
-      })
-    );
-    expect(gatedSearch.total).toBe(0);
-
-    // The route builds the probe params with the gate off and timeframe cleared.
-    const ungated = await expertSearchRepository.countMatchingIgnoringGate(
-      params({
-        verticalId,
-        productIds: [productId],
-        availabilityGateEnabled: false,
-        timeframe: undefined,
-        now: NOW,
-        pageSize: 50,
-      })
-    );
-    expect(ungated).toBe(1);
-  });
-
-  it('both the gated search and the probe count the expert when future availability exists', async () => {
-    const verticalId = await getVerticalId();
-    const productId = await createProduct(verticalId, uniq('Skill'));
-    const stId = await createSupportType(verticalId, 'Technical');
-
-    await searchExpertFactory({
-      verticalId,
-      competencies: [{ productId: productId, supportTypeId: stId }],
-      earliestAvailableAt: new Date(NOW.getTime() + DAY), // future → bookable
-    });
-
-    const gatedSearch = await expertSearchRepository.search(
-      params({
-        verticalId,
-        productIds: [productId],
-        availabilityGateEnabled: true,
-        now: NOW,
-        pageSize: 50,
-      })
-    );
-    expect(gatedSearch.total).toBeGreaterThanOrEqual(1);
-
-    const ungated = await expertSearchRepository.countMatchingIgnoringGate(
-      params({
-        verticalId,
-        productIds: [productId],
-        availabilityGateEnabled: false,
-        timeframe: undefined,
-        now: NOW,
-        pageSize: 50,
-      })
-    );
-    expect(ungated).toBeGreaterThanOrEqual(1);
-  });
-
-  it('honours the same facet/rate filters as search (non-matching expert excluded)', async () => {
-    const verticalId = await getVerticalId();
-    const wantedProduct = await createProduct(verticalId, uniq('Wanted'));
-    const otherProduct = await createProduct(verticalId, uniq('Other'));
-    const stId = await createSupportType(verticalId, 'Technical');
-
-    // Matches the product filter (no availability).
-    await searchExpertFactory({
-      verticalId,
-      competencies: [{ productId: wantedProduct, supportTypeId: stId }],
-      earliestAvailableAt: undefined,
-    });
-    // Does NOT match the product filter → must not be counted.
-    await searchExpertFactory({
-      verticalId,
-      competencies: [{ productId: otherProduct, supportTypeId: stId }],
-      earliestAvailableAt: undefined,
-    });
-
-    const ungated = await expertSearchRepository.countMatchingIgnoringGate(
-      params({
-        verticalId,
-        productIds: [wantedProduct],
-        availabilityGateEnabled: false,
-        timeframe: undefined,
-        now: NOW,
-        pageSize: 50,
-      })
-    );
-    expect(ungated).toBe(1);
-  });
-});
-
-// ── 7. Timeframe ranges ─────────────────────────────────────────────
-
-describe('expertSearchRepository.search — timeframe ranges (gate-independent)', () => {
-  it('includes/excludes by earliest_available_at <= now + interval', async () => {
+describe('expertSearchRepository.search — timeframe bands', () => {
+  it('orders in-window, then bookable-later, then not bookable, and removes nobody', async () => {
     const verticalId = await getVerticalId();
     const inHalfDay = await searchExpertFactory({
       verticalId,
       earliestAvailableAt: new Date(NOW.getTime() + DAY / 2),
     });
-    const inTwoDays = await searchExpertFactory({
-      verticalId,
-      earliestAvailableAt: new Date(NOW.getTime() + 2 * DAY),
-    });
     const inFiveDays = await searchExpertFactory({
       verticalId,
       earliestAvailableAt: new Date(NOW.getTime() + 5 * DAY),
     });
+    const noSlot = await searchExpertFactory({ verticalId, earliestAvailableAt: undefined });
+    const notBookableWithSlot = await searchExpertFactory({
+      verticalId,
+      bookable: false,
+      earliestAvailableAt: new Date(NOW.getTime() + DAY / 4),
+    });
 
-    // gate OFF the whole time — timeframe self-gates.
     const today = await expertSearchRepository.search(
       params({ verticalId, timeframe: 'today', now: NOW, pageSize: 50 })
     );
-    expect(today.rows.map((r) => r.id)).toEqual([inHalfDay.id]);
-
-    const threeDays = await expertSearchRepository.search(
-      params({ verticalId, timeframe: '3days', now: NOW, pageSize: 50 })
-    );
-    expect(threeDays.rows.map((r) => r.id).sort()).toEqual([inHalfDay.id, inTwoDays.id].sort());
+    expect(today.rows.map((r) => r.id)).toEqual([
+      inHalfDay.id,
+      inFiveDays.id,
+      noSlot.id,
+      notBookableWithSlot.id,
+    ]);
+    expect(today.total).toBe(4);
+    expect(today.inWindowTotal).toBe(1);
+    expect(today.bookableCount).toBe(3);
 
     const week = await expertSearchRepository.search(
       params({ verticalId, timeframe: 'week', now: NOW, pageSize: 50 })
     );
-    expect(week.rows.map((r) => r.id).sort()).toEqual(
-      [inHalfDay.id, inTwoDays.id, inFiveDays.id].sort()
+    expect(week.inWindowTotal).toBe(2);
+    expect(week.rows.map((r) => r.id).slice(0, 2)).toEqual([inHalfDay.id, inFiveDays.id]);
+    expect(week.rows.map((r) => r.id).at(-1)).toBe(notBookableWithSlot.id);
+  });
+
+  it('a bookable expert whose cached slot is already past is not in the window', async () => {
+    const verticalId = await getVerticalId();
+    const stale = await searchExpertFactory({
+      verticalId,
+      earliestAvailableAt: new Date(NOW.getTime() - DAY),
+    });
+    const live = await searchExpertFactory({
+      verticalId,
+      earliestAvailableAt: new Date(NOW.getTime() + DAY / 2),
+    });
+
+    const result = await expertSearchRepository.search(
+      params({ verticalId, timeframe: 'today', now: NOW, pageSize: 50 })
     );
+    expect(result.total).toBe(2);
+    expect(result.inWindowTotal).toBe(1);
+    expect(result.rows.map((r) => r.id)).toEqual([live.id, stale.id]);
+  });
+
+  it('inWindowTotal is 0 (not null) when nobody is in the window', async () => {
+    const verticalId = await getVerticalId();
+    await searchExpertFactory({
+      verticalId,
+      earliestAvailableAt: new Date(NOW.getTime() + 5 * DAY),
+    });
+
+    const result = await expertSearchRepository.search(
+      params({ verticalId, timeframe: 'today', now: NOW, pageSize: 50 })
+    );
+    expect(result.total).toBe(1);
+    expect(result.inWindowTotal).toBe(0);
+  });
+
+  it('every sort mode keeps the band first', async () => {
+    const verticalId = await getVerticalId();
+    const inWindow = await searchExpertFactory({
+      verticalId,
+      rateCents: 900,
+      earliestAvailableAt: new Date(NOW.getTime() + DAY / 2),
+    });
+    const later = await searchExpertFactory({
+      verticalId,
+      rateCents: 100,
+      earliestAvailableAt: new Date(NOW.getTime() + 4 * DAY),
+    });
+    const notBookable = await searchExpertFactory({
+      verticalId,
+      bookable: false,
+      rateCents: 50,
+      earliestAvailableAt: new Date(NOW.getTime() + DAY / 4),
+    });
+
+    for (const sort of ['best_match', 'soonest', 'lowest_rate', 'most_experienced'] as const) {
+      const { rows } = await expertSearchRepository.search(
+        params({ verticalId, timeframe: 'today', sort, now: NOW, pageSize: 50 })
+      );
+      expect(rows.map((r) => r.id)).toEqual([inWindow.id, later.id, notBookable.id]);
+    }
+  });
+
+  it('page 2 continues across the in-window boundary and the counts stay whole-set', async () => {
+    const verticalId = await getVerticalId();
+    const inWindow = await Promise.all(
+      [1, 2].map((n) =>
+        searchExpertFactory({
+          verticalId,
+          earliestAvailableAt: new Date(NOW.getTime() + (n * DAY) / 8),
+        })
+      )
+    );
+    const later = await searchExpertFactory({
+      verticalId,
+      earliestAvailableAt: new Date(NOW.getTime() + 4 * DAY),
+    });
+
+    const page1 = await expertSearchRepository.search(
+      params({ verticalId, timeframe: 'today', sort: 'soonest', now: NOW, pageSize: 2 })
+    );
+    const page2 = await expertSearchRepository.search(
+      params({ verticalId, timeframe: 'today', sort: 'soonest', now: NOW, page: 2, pageSize: 2 })
+    );
+    expect(page1.rows.map((r) => r.id).sort()).toEqual(inWindow.map((e) => e.id).sort());
+    expect(page2.rows.map((r) => r.id)).toEqual([later.id]);
+    for (const page of [page1, page2]) {
+      expect(page).toMatchObject({ total: 3, inWindowTotal: 2, bookableCount: 3 });
+    }
+  });
+
+  it('a page beyond the results still reports total, bookableCount and inWindowTotal', async () => {
+    const verticalId = await getVerticalId();
+    await searchExpertFactory({
+      verticalId,
+      earliestAvailableAt: new Date(NOW.getTime() + DAY / 2),
+    });
+    await searchExpertFactory({ verticalId, bookable: false });
+
+    const beyond = await expertSearchRepository.search(
+      params({ verticalId, timeframe: 'today', now: NOW, page: 5, pageSize: 10 })
+    );
+    expect(beyond.rows).toHaveLength(0);
+    expect(beyond).toMatchObject({ total: 2, bookableCount: 1, inWindowTotal: 1 });
+
+    const beyondNoTimeframe = await expertSearchRepository.search(
+      params({ verticalId, now: NOW, page: 5, pageSize: 10 })
+    );
+    expect(beyondNoTimeframe).toMatchObject({ total: 2, bookableCount: 1, inWindowTotal: null });
+  });
+
+  it('hydrates bookable on each row', async () => {
+    const verticalId = await getVerticalId();
+    const yes = await searchExpertFactory({ verticalId });
+    const no = await searchExpertFactory({ verticalId, bookable: false });
+
+    const { rows } = await expertSearchRepository.search(params({ verticalId, pageSize: 50 }));
+    expect(rows.find((r) => r.id === yes.id)?.bookable).toBe(true);
+    expect(rows.find((r) => r.id === no.id)?.bookable).toBe(false);
   });
 });
 
 // ── 8. Each sort mode ───────────────────────────────────────────────
 
 describe('expertSearchRepository.search — sort modes', () => {
+  it('soonest puts experts who are not bookable last even when they have the soonest cached slot', async () => {
+    const verticalId = await getVerticalId();
+    const staleSlot = await searchExpertFactory({
+      verticalId,
+      bookable: false,
+      earliestAvailableAt: new Date(NOW.getTime() + DAY / 8),
+    });
+    const bookableLater = await searchExpertFactory({
+      verticalId,
+      earliestAvailableAt: new Date(NOW.getTime() + 5 * DAY),
+    });
+    const bookableNoSlot = await searchExpertFactory({
+      verticalId,
+      earliestAvailableAt: undefined,
+    });
+
+    const { rows } = await expertSearchRepository.search(
+      params({ verticalId, sort: 'soonest', now: NOW, pageSize: 50 })
+    );
+    expect(rows.map((r) => r.id)).toEqual([bookableLater.id, bookableNoSlot.id, staleSlot.id]);
+  });
+
+  it('best_match with no timeframe ignores bookability (the order is unchanged)', async () => {
+    const verticalId = await getVerticalId();
+    const notBookableSoonest = await searchExpertFactory({
+      verticalId,
+      bookable: false,
+      earliestAvailableAt: new Date(NOW.getTime() + DAY / 8),
+    });
+    const bookableLater = await searchExpertFactory({
+      verticalId,
+      earliestAvailableAt: new Date(NOW.getTime() + 5 * DAY),
+    });
+
+    const { rows } = await expertSearchRepository.search(
+      params({ verticalId, sort: 'best_match', now: NOW, pageSize: 50 })
+    );
+    expect(rows.map((r) => r.id)).toEqual([notBookableSoonest.id, bookableLater.id]);
+  });
+
   it('soonest orders by earliest_available_at ASC NULLS LAST', async () => {
     const verticalId = await getVerticalId();
     const noCache = await searchExpertFactory({ verticalId, earliestAvailableAt: undefined });
@@ -838,7 +885,7 @@ describe('expertSearchRepository.facetCounts', () => {
       competencies: [{ productId: productB, supportTypeId: stTech }],
     });
 
-    const facets = await expertSearchRepository.facetCounts(verticalId, false, NOW);
+    const facets = await expertSearchRepository.facetCounts(verticalId);
 
     const productAFacet = facets.products.find((f) => f.id === productA);
     const productBFacet = facets.products.find((f) => f.id === productB);
@@ -849,11 +896,11 @@ describe('expertSearchRepository.facetCounts', () => {
     // Selection-independence: the route would pass the same args regardless of
     // applied filters/q, so facetCounts ignores them by construction. Re-running
     // yields identical totals.
-    const facetsAgain = await expertSearchRepository.facetCounts(verticalId, false, NOW);
+    const facetsAgain = await expertSearchRepository.facetCounts(verticalId);
     expect(facetsAgain.products.find((f) => f.id === productA)?.count).toBe(1);
   });
 
-  it('respects the availability gate', async () => {
+  it('counts experts regardless of cached availability or bookability', async () => {
     const verticalId = await getVerticalId();
     const productId = await createProduct(verticalId, uniq('Skill'));
     const stId = await createSupportType(verticalId, 'Technical');
@@ -861,19 +908,17 @@ describe('expertSearchRepository.facetCounts', () => {
     await searchExpertFactory({
       verticalId,
       competencies: [{ productId: productId, supportTypeId: stId }],
-      earliestAvailableAt: new Date(NOW.getTime() + DAY), // future → counted when gate ON
+      earliestAvailableAt: new Date(NOW.getTime() + DAY),
     });
     await searchExpertFactory({
       verticalId,
+      bookable: false,
       competencies: [{ productId: productId, supportTypeId: stId }],
-      earliestAvailableAt: undefined, // no cache → excluded when gate ON
+      earliestAvailableAt: undefined,
     });
 
-    const gateOff = await expertSearchRepository.facetCounts(verticalId, false, NOW);
-    expect(gateOff.products.find((f) => f.id === productId)?.count).toBe(2);
-
-    const gateOn = await expertSearchRepository.facetCounts(verticalId, true, NOW);
-    expect(gateOn.products.find((f) => f.id === productId)?.count).toBe(1);
+    const facets = await expertSearchRepository.facetCounts(verticalId);
+    expect(facets.products.find((f) => f.id === productId)?.count).toBe(2);
   });
 });
 
@@ -1018,40 +1063,33 @@ describe('expertSearchRepository.languageFacetCounts', () => {
     expect(facets.map((f) => f.id)).toEqual([zulu, mid, alpha, beta]);
   });
 
-  it('respects the availability gate', async () => {
+  it('counts languages of experts regardless of cached availability or bookability', async () => {
     const verticalId = await getVerticalId();
     const productId = await createProduct(verticalId, uniq('GateLangSkill'));
     const stId = await createSupportType(verticalId, 'Technical');
-    const bookable = await createLanguage(uniq('Bookable'));
-    const unbookable = await createLanguage(uniq('Unbookable'));
+    const withSlot = await createLanguage(uniq('WithSlot'));
+    const notBookable = await createLanguage(uniq('NotBookable'));
 
     await searchExpertFactory({
       verticalId,
       competencies: [{ productId, supportTypeId: stId }],
-      languages: [{ languageId: bookable }],
+      languages: [{ languageId: withSlot }],
       earliestAvailableAt: new Date(NOW.getTime() + DAY),
     });
     await searchExpertFactory({
       verticalId,
+      bookable: false,
       competencies: [{ productId, supportTypeId: stId }],
-      languages: [{ languageId: unbookable }],
+      languages: [{ languageId: notBookable }],
       earliestAvailableAt: undefined,
     });
 
-    const base = params({ verticalId, productIds: [productId] });
-    const gateOff = await expertSearchRepository.languageFacetCounts(base);
-    expect(countsFor(gateOff, [bookable, unbookable])).toEqual({
-      [bookable]: 1,
-      [unbookable]: 1,
-    });
-
-    const gateOn = await expertSearchRepository.languageFacetCounts({
-      ...base,
-      availabilityGateEnabled: true,
-    });
-    expect(countsFor(gateOn, [bookable, unbookable])).toEqual({
-      [bookable]: 1,
-      [unbookable]: undefined,
+    const counts = await expertSearchRepository.languageFacetCounts(
+      params({ verticalId, productIds: [productId] })
+    );
+    expect(countsFor(counts, [withSlot, notBookable])).toEqual({
+      [withSlot]: 1,
+      [notBookable]: 1,
     });
   });
 });
@@ -1160,16 +1198,6 @@ describe('expertSearchRepository — owner liveness', () => {
     expect(result.total).toBe(1);
   });
 
-  it('the zero-results recount (countMatchingIgnoringGate) excludes non-live owners too', async () => {
-    const seeded = await seedOwnerStates();
-
-    const count = await expertSearchRepository.countMatchingIgnoringGate(
-      params({ verticalId: seeded.verticalId, productIds: [seeded.productId], pageSize: 50 })
-    );
-
-    expect(count).toBe(1);
-  });
-
   it('a page beyond the results still reports a total that excludes non-live owners', async () => {
     const seeded = await seedOwnerStates();
 
@@ -1189,7 +1217,7 @@ describe('expertSearchRepository — owner liveness', () => {
   it('facet totals count only the live expert', async () => {
     const seeded = await seedOwnerStates();
 
-    const facets = await expertSearchRepository.facetCounts(seeded.verticalId, false, NOW);
+    const facets = await expertSearchRepository.facetCounts(seeded.verticalId);
     const languageFacets = await expertSearchRepository.languageFacetCounts(
       params({ verticalId: seeded.verticalId, productIds: [seeded.productId] })
     );
@@ -1686,7 +1714,7 @@ describe('expertSearchRepository.search — the 7+ rating rule (BAL-639)', () =>
       });
     }
 
-    const facets = await expertSearchRepository.facetCounts(verticalId, false, NOW);
+    const facets = await expertSearchRepository.facetCounts(verticalId);
     const productCount = facets.products.find((f) => f.id === productId)?.count;
     const supportTypeCount = facets.supportTypes.find((f) => f.id === supportType)?.count;
     expect(productCount).toBe(2);
@@ -1708,7 +1736,7 @@ describe('expertSearchRepository.search — the 7+ rating rule (BAL-639)', () =>
 describe('buildWhereConditions / buildOrderBy / timeframeBoundary (pure)', () => {
   it('base conditions only when no filters supplied', () => {
     const verticalId = '00000000-0000-0000-0000-000000000000';
-    const conds = buildWhereConditions(params({ verticalId }), NOW);
+    const conds = buildWhereConditions(params({ verticalId }));
     // vertical + searchable + approved + live owner = 4 base conditions, no filters.
     expect(conds).toHaveLength(4);
   });
@@ -1722,55 +1750,45 @@ describe('buildWhereConditions / buildOrderBy / timeframeBoundary (pure)', () =>
         supportTypeIds: ['c'],
         languageIds: ['d'],
         industryIds: ['e'],
-      }),
-      NOW
+      })
     );
     // 4 base + 1 shared competency EXISTS + languages + industries.
     expect(conds).toHaveLength(7);
   });
 
-  it('adds gate predicates when the gate is enabled', () => {
+  it('a timeframe adds no WHERE predicate (it only orders)', () => {
     const verticalId = '00000000-0000-0000-0000-000000000000';
-    const off = buildWhereConditions(params({ verticalId, availabilityGateEnabled: false }), NOW);
-    const on = buildWhereConditions(params({ verticalId, availabilityGateEnabled: true }), NOW);
-    // gate ON adds 2 predicates (isNotNull + gt).
-    expect(on.length - off.length).toBe(2);
-  });
-
-  it('adds timeframe predicates independent of the gate', () => {
-    const verticalId = '00000000-0000-0000-0000-000000000000';
-    const base = buildWhereConditions(params({ verticalId }), NOW);
-    const tf = buildWhereConditions(params({ verticalId, timeframe: 'today' }), NOW);
-    expect(tf.length - base.length).toBe(2);
+    const base = buildWhereConditions(params({ verticalId }));
+    const tf = buildWhereConditions(params({ verticalId, timeframe: 'today' }));
+    expect(tf).toHaveLength(base.length);
   });
 
   it('adds rate-bound predicates', () => {
     const verticalId = '00000000-0000-0000-0000-000000000000';
-    const base = buildWhereConditions(params({ verticalId }), NOW);
+    const base = buildWhereConditions(params({ verticalId }));
     const ranged = buildWhereConditions(
-      params({ verticalId, rateMinCents: 100, rateMaxCents: 500 }),
-      NOW
+      params({ verticalId, rateMinCents: 100, rateMaxCents: 500 })
     );
     expect(ranged.length - base.length).toBe(2);
   });
 
   it('adds a single FTS match condition when a query is present', () => {
     const verticalId = '00000000-0000-0000-0000-000000000000';
-    const base = buildWhereConditions(params({ verticalId }), NOW);
-    const withQ = buildWhereConditions(params({ verticalId, query: 'agentforce' }), NOW);
+    const base = buildWhereConditions(params({ verticalId }));
+    const withQ = buildWhereConditions(params({ verticalId, query: 'agentforce' }));
     expect(withQ.length - base.length).toBe(1);
   });
 
   it('skips FTS when the query is blank/whitespace', () => {
     const verticalId = '00000000-0000-0000-0000-000000000000';
-    const base = buildWhereConditions(params({ verticalId }), NOW);
-    const blank = buildWhereConditions(params({ verticalId, query: '   ' }), NOW);
+    const base = buildWhereConditions(params({ verticalId }));
+    const blank = buildWhereConditions(params({ verticalId, query: '   ' }));
     expect(blank).toHaveLength(base.length);
   });
 
   it('buildOrderBy returns a stable id tiebreaker for every sort mode', () => {
     for (const sort of ['best_match', 'soonest', 'lowest_rate', 'most_experienced'] as const) {
-      const order = buildOrderBy(sort);
+      const order = buildOrderBy(sort, null);
       expect(order.length).toBeGreaterThanOrEqual(2);
     }
   });

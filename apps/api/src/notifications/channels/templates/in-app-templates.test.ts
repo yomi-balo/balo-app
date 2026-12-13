@@ -1112,21 +1112,19 @@ describe('getInAppTemplate', () => {
       const result = getInAppTemplate('calendar-reconnect-required', { provider: 'google' });
       expect(result).toEqual({
         title: 'Reconnect your calendar',
-        body: "Balo lost access to your Google Calendar — your availability is paused, you've stopped appearing in search, and your public profile link is on hold until it's reconnected.",
+        body: "Balo lost access to your Google Calendar. We can't check it for busy time, so bookings with you are paused until it's reconnected.",
         actionUrl: '/expert/settings?tab=schedule',
       });
     });
 
-    // UX WARNING (fix round 1) — the de-list in-app body must state the public-profile pause
-    // too, matching the email version. The gap was obvious because the RESTORE in-app copy
-    // ("...public profile are live again") references a pause the de-list notice never
-    // disclosed.
-    it('states the public-profile pause on the de-list arm (stillSearchable false)', () => {
-      const result = getInAppTemplate('calendar-reconnect-required', {
-        provider: 'google',
-        stillSearchable: false,
-      });
-      expect(result.body).toMatch(/public profile link is on hold/i);
+    it('never claims a search or public-profile pause, nor any reassurance that bookings continue', () => {
+      const result = getInAppTemplate('calendar-reconnect-required', { provider: 'google' });
+      expect(result.body).not.toMatch(/stopped appearing in search/i);
+      expect(result.body).not.toMatch(/public profile link is on hold/i);
+      expect(result.body).not.toMatch(/search/i);
+      expect(result.body).not.toMatch(/still covering/i);
+      expect(result.body).not.toMatch(/isn't being checked/i);
+      expect(result.body).not.toMatch(/keep booking/i);
     });
 
     it('names the Microsoft 365 label', () => {
@@ -1142,30 +1140,19 @@ describe('getInAppTemplate', () => {
      */
     it('degrades an unrecognised or absent provider to the generic noun, with no doubled "calendar"', () => {
       const result = getInAppTemplate('calendar-reconnect-required', {});
-      expect(result.body).toContain('your calendar —');
+      expect(result.body).toContain('your calendar.');
       expect(result.body).not.toMatch(/calendar\s+calendar/i);
     });
 
-    // BAL-414 (D10, addendum) — branches on the SAME `stillSearchable` derived value the DB
-    // de-list decision used.
-    it('states the search-lost consequence when stillSearchable is false (default)', () => {
-      const result = getInAppTemplate('calendar-reconnect-required', {
-        provider: 'google',
-        stillSearchable: false,
-      });
-      expect(result.body).toMatch(/stopped appearing in search/i);
-    });
-
-    it('states bookings are paused (never a search pause) and confirms search visibility when stillSearchable is true', () => {
-      const result = getInAppTemplate('calendar-reconnect-required', {
+    // Any RECONNECT_REQUIRED connection makes the busy read fail closed, so there is one message
+    // for every recipient; a payload carrying a legacy split field renders the same text.
+    it('renders the same message when an in-flight payload carries legacy stillSearchable', () => {
+      const plain = getInAppTemplate('calendar-reconnect-required', { provider: 'google' });
+      const legacy = getInAppTemplate('calendar-reconnect-required', {
         provider: 'google',
         stillSearchable: true,
       });
-      expect(result.body).toMatch(/bookings with you are paused/i);
-      expect(result.body).toMatch(/still appearing in search/i);
-      expect(result.body).not.toMatch(/still covering/i);
-      expect(result.body).not.toMatch(/isn't being checked/i);
-      expect(result.body).not.toMatch(/stopped appearing in search/i);
+      expect(legacy).toEqual(plain);
     });
   });
 

@@ -383,10 +383,8 @@ export const FOOTER_COLUMNS: readonly MarketingFooterColumn[] = [
   },
 ];
 
-/** §13.4 — the live-count pill's two data-dependent, honest copy variants. */
-export function liveCountLabel(gated: boolean): string {
-  return gated ? 'experts available now' : `vetted ${VERTICAL.name} experts`;
-}
+/** §13.4 — the live-count pill's label. Every approved expert is in the count. */
+export const LIVE_COUNT_LABEL = `vetted ${VERTICAL.name} experts`;
 
 /** The bottom-bar `<nav aria-label="Legal">` links. */
 export const LEGAL_FOOTER_LINKS: readonly MarketingFooterLink[] = [

@@ -1,0 +1,15 @@
+-- `expert_profiles.bookable` (0142): seed it from `searchable` so experts who could be booked
+-- before the deploy stay bookable through it. No schema change.
+--
+-- THIS FILE IS HAND-WRITTEN (`drizzle-kit generate --custom`). 0142 stays the generated
+-- `ADD COLUMN`, which defaults every row to false. Under the rule before ADR-1065, `searchable`
+-- required all six checklist items (profile, phone, rate, calendar, availability, payouts) and
+-- the deleted/departed holds, so a searchable row already meets the new `bookable` rule (profile,
+-- rate, calendar, availability, phone, and the same holds). The one-off listing-flags backfill
+-- script then reconciles both flags for every expert: it makes experts with only profile and
+-- rate searchable, and corrects any row a seed marked searchable without the checklist.
+--
+-- Idempotent: a second run leaves every row as the first left it. `updated_at` is deliberately
+-- not bumped: the expert changed nothing. Writes no audit row: only `searchable` transitions are
+-- audited. The integration harness migrates an empty database, so this touches 0 rows there.
+UPDATE "expert_profiles" SET "bookable" = true WHERE "searchable" = true;

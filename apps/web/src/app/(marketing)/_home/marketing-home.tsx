@@ -38,7 +38,6 @@ export function MarketingHome({
     <main className="mk-page">
       <HeroSection
         expertTotal={data.expertTotal}
-        wasAvailabilityGated={data.wasAvailabilityGated}
         taxonomy={data.taxonomy}
         productNameMap={data.productNameMap}
         chips={data.chips}

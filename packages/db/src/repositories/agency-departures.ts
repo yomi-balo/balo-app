@@ -273,8 +273,9 @@ async function retireLogin(
 }
 
 /**
- * Re-derive searchability for a profile the departure touched, on the same transaction, so the
- * committed state is never searchable for a profile the departure made incomplete.
+ * Re-derive both listing flags for a profile the departure touched, on the same transaction, so
+ * the committed state is never searchable or bookable for a profile the departure made
+ * incomplete. The audit row keeps all six failing items.
  */
 async function reconcileSearchable(
   tx: DbExecutor,
@@ -289,7 +290,8 @@ async function reconcileSearchable(
   await expertSearchabilityRepository.applySearchable(
     {
       expertProfileId: profileId,
-      searchable: derived.allComplete,
+      searchable: derived.searchable,
+      bookable: derived.bookable,
       actorUserId,
       source: 'agency_membership_ended',
       failingItems: derived.failingItems,

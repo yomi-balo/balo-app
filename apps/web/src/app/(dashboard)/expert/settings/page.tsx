@@ -247,6 +247,7 @@ export default async function ExpertSettingsPage({
         certCategories={data.certCategories}
         initialPhone={data.phone}
         phoneVerifiedAt={data.phoneVerifiedAt}
+        bookable={checklistStatus?.bookable ?? false}
         showTeamTab={data.showTeamTab}
         agencyTeam={data.agencyTeam}
         agencyOnly={data.agencyOnly}

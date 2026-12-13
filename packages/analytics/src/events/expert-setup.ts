@@ -1,6 +1,7 @@
 import type {
   ExpertChecklistItemKey,
   ExpertLiveState,
+  ExpertSearchabilitySource,
   ExpertSearchabilityTrigger,
   LiveStatusAction,
 } from '@balo/shared/experts';
@@ -38,6 +39,7 @@ export interface ExpertSetupEventMap {
  */
 export const EXPERT_SETUP_SERVER_EVENTS = {
   SEARCHABILITY_CHANGED: 'expert_searchability_changed',
+  BOOKABILITY_CHANGED: 'expert_bookability_changed',
   LIVE_CELEBRATION_VIEWED: 'expert_live_celebration_viewed',
 } as const;
 
@@ -48,6 +50,14 @@ export interface ExpertSetupServerEventMap {
     trigger: ExpertSearchabilityTrigger;
     failing_items: ExpertChecklistItemKey[];
     previous_state: boolean;
+    distinct_id: string;
+  };
+  [EXPERT_SETUP_SERVER_EVENTS.BOOKABILITY_CHANGED]: {
+    expert_id: string;
+    bookable: boolean;
+    previous_state: boolean;
+    failing_items: ExpertChecklistItemKey[];
+    source: ExpertSearchabilitySource;
     distinct_id: string;
   };
   [EXPERT_SETUP_SERVER_EVENTS.LIVE_CELEBRATION_VIEWED]: {

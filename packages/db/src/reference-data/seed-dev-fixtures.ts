@@ -167,6 +167,8 @@ async function seedAcmeExperts(db: Database, acmeVerticalId: string): Promise<vo
             bio: 'Seeded mock-vertical expert for the taxonomy data-only path.',
             rateCents: 200,
             searchable: true,
+            // Set directly, without a calendar, so local dev experts show Book a call.
+            bookable: true,
             applicationStatus: 'approved',
             submittedAt: now,
             approvedAt: now,

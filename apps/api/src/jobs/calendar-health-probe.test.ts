@@ -191,7 +191,7 @@ describe('runCalendarHealthProbe', () => {
       recovered: 0,
       batchFilled: false,
       massFailureSuspected: false,
-      delisted: 0,
+      madeUnbookable: 0,
     });
     expect(mockCalendarsListGet).not.toHaveBeenCalled();
   });
@@ -247,7 +247,7 @@ describe('runCalendarHealthProbe', () => {
         recovered: 0,
         batchFilled: false,
         massFailureSuspected: false,
-        delisted: 0,
+        madeUnbookable: 0,
       });
       // ⚠ THE ONE PLACE A CREDENTIAL IS MARKED BROKEN — the write is DELEGATED, not
       // duplicated: this job never calls `setCredentialStatus` itself on the failure path.
@@ -724,29 +724,29 @@ describe('runCalendarHealthProbe', () => {
     });
   });
 
-  // S5 (fix round 1) — make a mass de-list observable.
-  describe('S5 — mass de-list observability', () => {
-    it('does NOT log apiroc_probe_mass_delist_suspected for a single de-list', async () => {
+  // S5 (fix round 1) — make a mass bookability loss observable.
+  describe('S5 — mass bookability-loss observability', () => {
+    it('does NOT log apiroc_probe_mass_delist_suspected for a single bookability loss', async () => {
       const connection = makeConnection({ credentialStatus: 'SYNC_PENDING' });
       mockListConnectionsDueForHealthCheck.mockResolvedValue([connection]);
       mockCalendarsListGet.mockResolvedValue({ data: [], nextPageToken: undefined });
       mockProvisionConnection.mockResolvedValue('SYNC_PENDING');
       mockReconcileExpertSearchability.mockResolvedValue({
         changed: true,
-        auditEventId: 'audit-1',
-        previousSearchable: true,
+        searchableTransition: null,
+        bookableTransition: { previousBookable: true },
       });
 
       const result = await runCalendarHealthProbe(NOW);
 
-      expect(result.delisted).toBe(1);
+      expect(result.madeUnbookable).toBe(1);
       expect(mockLog.error).not.toHaveBeenCalledWith(
         expect.anything(),
         'apiroc_probe_mass_delist_suspected'
       );
     });
 
-    it('logs apiroc_probe_mass_delist_suspected when more than one connection de-lists in one tick', async () => {
+    it('logs apiroc_probe_mass_delist_suspected when more than one expert becomes unbookable in one tick', async () => {
       const connections = [
         makeConnection({
           id: 'conn-1',
@@ -764,20 +764,36 @@ describe('runCalendarHealthProbe', () => {
       mockProvisionConnection.mockResolvedValue('SYNC_PENDING');
       mockReconcileExpertSearchability.mockResolvedValue({
         changed: true,
-        auditEventId: 'audit-1',
-        previousSearchable: true,
+        searchableTransition: null,
+        bookableTransition: { previousBookable: true },
       });
 
       const result = await runCalendarHealthProbe(NOW);
 
-      expect(result.delisted).toBe(2);
+      expect(result.madeUnbookable).toBe(2);
       expect(mockLog.error).toHaveBeenCalledWith(
-        { probed: 2, delisted: 2 },
+        { probed: 2, madeUnbookable: 2 },
         'apiroc_probe_mass_delist_suspected'
       );
     });
 
-    it('does not count a no-op reconcile (already de-listed) toward the delisted counter', async () => {
+    it('does not count a searchable-only flip toward the madeUnbookable counter', async () => {
+      const connection = makeConnection({ credentialStatus: 'SYNC_PENDING' });
+      mockListConnectionsDueForHealthCheck.mockResolvedValue([connection]);
+      mockCalendarsListGet.mockResolvedValue({ data: [], nextPageToken: undefined });
+      mockProvisionConnection.mockResolvedValue('SYNC_PENDING');
+      mockReconcileExpertSearchability.mockResolvedValue({
+        changed: true,
+        searchableTransition: { auditEventId: 'audit-1', previousSearchable: true },
+        bookableTransition: null,
+      });
+
+      const result = await runCalendarHealthProbe(NOW);
+
+      expect(result.madeUnbookable).toBe(0);
+    });
+
+    it('does not count a no-op reconcile (already unbookable) toward the madeUnbookable counter', async () => {
       const connection = makeConnection({ credentialStatus: 'SYNC_PENDING' });
       mockListConnectionsDueForHealthCheck.mockResolvedValue([connection]);
       mockCalendarsListGet.mockResolvedValue({ data: [], nextPageToken: undefined });
@@ -786,7 +802,7 @@ describe('runCalendarHealthProbe', () => {
 
       const result = await runCalendarHealthProbe(NOW);
 
-      expect(result.delisted).toBe(0);
+      expect(result.madeUnbookable).toBe(0);
     });
   });
 });

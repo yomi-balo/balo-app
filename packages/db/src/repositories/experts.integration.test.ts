@@ -912,6 +912,20 @@ describe('expertsRepository.findPublicProfileByUsername', () => {
     expect(result?.availableForWork).toBe(false);
   });
 
+  it('projects bookable, and a searchable expert who is not bookable stays visible', async () => {
+    const bookableName = uniq('public-bookable');
+    const listedName = uniq('public-listed-only');
+    await searchExpertFactory({ username: bookableName, bookable: true });
+    await searchExpertFactory({ username: listedName, searchable: true, bookable: false });
+
+    const bookable = await expertsRepository.findPublicProfileByUsername(bookableName);
+    const listed = await expertsRepository.findPublicProfileByUsername(listedName);
+
+    expect(bookable?.bookable).toBe(true);
+    expect(listed).toBeDefined();
+    expect(listed?.bookable).toBe(false);
+  });
+
   it("eager-loads the expert's vertical name and slug", async () => {
     const username = uniq('with-vertical');
     await searchExpertFactory({ username, searchable: true });
@@ -1272,6 +1286,64 @@ describe('expertsRepository.findNewWorkEligibility', () => {
       eligible: false,
       reason: 'not_available',
     });
+  });
+
+  it('stays eligible for a searchable expert who is not bookable (it reads searchable only)', async () => {
+    const expert = await searchExpertFactory({
+      username: uniq('searchable-not-bookable'),
+      searchable: true,
+      bookable: false,
+    });
+
+    expect(await expertsRepository.findNewWorkEligibility(expert.id)).toEqual({ eligible: true });
+  });
+});
+
+// ── findBookable (ADR-1065) ─────────────────────────────────────────
+
+describe('expertsRepository.findBookable', () => {
+  it('is true for a bookable expert', async () => {
+    const expert = await searchExpertFactory({ username: uniq('bookable'), bookable: true });
+
+    expect(await expertsRepository.findBookable(expert.id)).toBe(true);
+  });
+
+  it('is false for a searchable expert who is not bookable', async () => {
+    const expert = await searchExpertFactory({
+      username: uniq('not-bookable'),
+      searchable: true,
+      bookable: false,
+    });
+
+    expect(await expertsRepository.findBookable(expert.id)).toBe(false);
+  });
+
+  it('is false for a bookable expert who is not public (not searchable)', async () => {
+    const expert = await searchExpertFactory({
+      username: uniq('bookable-unlisted'),
+      searchable: false,
+      bookable: true,
+    });
+
+    expect(await expertsRepository.findBookable(expert.id)).toBe(false);
+  });
+
+  it('is false for a fresh draft (the column default)', async () => {
+    const draft = await expertDraftFactory();
+
+    expect(await expertsRepository.findBookable(draft.id)).toBe(false);
+  });
+
+  it('is false for a profile id that does not exist', async () => {
+    expect(await expertsRepository.findBookable(randomUUID())).toBe(false);
+  });
+
+  it("reads only the named profile's flag", async () => {
+    const bookable = await searchExpertFactory({ username: uniq('mine'), bookable: true });
+    const other = await searchExpertFactory({ username: uniq('theirs'), bookable: false });
+
+    expect(await expertsRepository.findBookable(bookable.id)).toBe(true);
+    expect(await expertsRepository.findBookable(other.id)).toBe(false);
   });
 });
 

@@ -11,6 +11,7 @@ import {
   deriveExpertChecklist,
   withCredentialStatusOverride,
   buildSearchabilityAnalyticsProperties,
+  buildBookabilityAnalyticsProperties,
   type ExpertChecklistDerivation,
 } from '@balo/shared/experts';
 import type {
@@ -28,6 +29,9 @@ const log = createLogger('expert-searchability');
  * BROKEN and stays provider-agnostic and single-purpose; this module is the ONLY thing that
  * knows what "complete" means, and it is a pure consumer of `@balo/shared/experts` +
  * `@balo/db`'s `expertSearchabilityRepository` — never a second definition of either.
+ *
+ * Both listing flags (ADR-1065) reconcile through here: `searchable` (profile + rate) and
+ * `bookable` (searchable + calendar + weekly schedule + verified mobile).
  *
  * Four production call sites (§C of the plan): the credential-break trigger
  * (`credential-status.ts`, `publishNotification: false` — the reconnect email is the notice),
@@ -48,12 +52,19 @@ export type SearchabilityExecutor = NonNullable<
   Parameters<typeof expertSearchabilityRepository.applySearchable>[1]
 >;
 
+type ChangedWriteResult = Extract<ExpertSearchabilityWriteResult, { changed: true }>;
+type ExpertSearchableTransition = NonNullable<ChangedWriteResult['searchableTransition']>;
+type ExpertBookableTransition = NonNullable<ChangedWriteResult['bookableTransition']>;
+
 export interface SearchabilityPlan {
   readonly expertProfileId: string;
   readonly derivation: ExpertChecklistDerivation;
   readonly currentSearchable: boolean;
-  /** `=== derivation.allComplete` (D1, symmetric). */
+  readonly currentBookable: boolean;
+  /** `=== derivation.searchable` (profile + rate, and neither deleted nor departed). */
   readonly targetSearchable: boolean;
+  /** `=== derivation.bookable` (searchable + calendar + weekly schedule + verified mobile). */
+  readonly targetBookable: boolean;
   /** ADVISORY fast-path only — see §G.3. Never the thing that decides whether effects fire. */
   readonly needsWrite: boolean;
   readonly rateCents: number | null;
@@ -100,8 +111,12 @@ export async function planSearchabilityReconciliation(input: {
     expertProfileId: input.expertProfileId,
     derivation,
     currentSearchable: snapshot.currentSearchable,
-    targetSearchable: derivation.allComplete,
-    needsWrite: derivation.allComplete !== snapshot.currentSearchable,
+    currentBookable: snapshot.currentBookable,
+    targetSearchable: derivation.searchable,
+    targetBookable: derivation.bookable,
+    needsWrite:
+      derivation.searchable !== snapshot.currentSearchable ||
+      derivation.bookable !== snapshot.currentBookable,
     rateCents: snapshot.rateCents,
   };
 }
@@ -116,6 +131,7 @@ export async function commitSearchabilityPlan(
     {
       expertProfileId: plan.expertProfileId,
       searchable: plan.targetSearchable,
+      bookable: plan.targetBookable,
       actorUserId: input.actorUserId,
       source: input.source,
       failingItems: plan.derivation.failingItems,
@@ -125,8 +141,9 @@ export async function commitSearchabilityPlan(
 }
 
 /**
- * POST-COMMIT effects: structured log, `trackServer`, and (when `publishNotification`) the
- * notification publish. ⚠ NEVER call inside a transaction — a publish from inside
+ * POST-COMMIT effects, one arm per flag. A `searchable` flip logs, tracks and (when
+ * `publishNotification`) publishes the searchability notification; a `bookable` flip logs and
+ * tracks only and never publishes. ⚠ NEVER call inside a transaction — a publish from inside
  * `db.transaction` fires before commit and does not roll back
  * (`packages/db/src/invariants/repositories-never-notify.test.ts`). A no-op when
  * `result.changed === false` — that IS the idempotence guarantee: a retried job or a
@@ -142,14 +159,64 @@ export async function emitSearchabilityChange(input: {
   const { result } = input;
   if (!result.changed) return;
 
+  if (result.bookableTransition !== null) {
+    emitBookabilityChange(input, result.bookableTransition);
+  }
+  if (result.searchableTransition !== null) {
+    await emitSearchableChange(input, result.searchableTransition);
+  }
+}
+
+function emitBookabilityChange(
+  input: {
+    readonly expertProfileId: string;
+    readonly plan: SearchabilityPlan;
+    readonly source: ExpertSearchabilitySource;
+  },
+  transition: ExpertBookableTransition
+): void {
+  const { derivation, targetBookable } = input.plan;
   log.info(
     {
       expertProfileId: input.expertProfileId,
-      searchable: input.plan.targetSearchable,
-      previousSearchable: result.previousSearchable,
+      bookable: targetBookable,
+      previousBookable: transition.previousBookable,
       source: input.source,
-      failingItems: input.plan.derivation.failingItems,
-      auditEventId: result.auditEventId,
+      failingItems: derivation.bookableFailingItems,
+    },
+    'expert_bookability_changed'
+  );
+
+  trackServer(
+    EXPERT_SETUP_SERVER_EVENTS.BOOKABILITY_CHANGED,
+    buildBookabilityAnalyticsProperties({
+      expertProfileId: input.expertProfileId,
+      bookable: targetBookable,
+      previousBookable: transition.previousBookable,
+      failingItems: derivation.bookableFailingItems,
+      source: input.source,
+    })
+  );
+}
+
+async function emitSearchableChange(
+  input: {
+    readonly expertProfileId: string;
+    readonly plan: SearchabilityPlan;
+    readonly source: ExpertSearchabilitySource;
+    readonly publishNotification: boolean;
+  },
+  transition: ExpertSearchableTransition
+): Promise<void> {
+  const { derivation, targetSearchable } = input.plan;
+  log.info(
+    {
+      expertProfileId: input.expertProfileId,
+      searchable: targetSearchable,
+      previousSearchable: transition.previousSearchable,
+      source: input.source,
+      failingItems: derivation.searchableFailingItems,
+      auditEventId: transition.auditEventId,
     },
     'expert_searchability_changed'
   );
@@ -158,38 +225,36 @@ export async function emitSearchabilityChange(input: {
     EXPERT_SETUP_SERVER_EVENTS.SEARCHABILITY_CHANGED,
     buildSearchabilityAnalyticsProperties({
       expertProfileId: input.expertProfileId,
-      searchable: input.plan.targetSearchable,
-      previousSearchable: result.previousSearchable,
-      failingItems: input.plan.derivation.failingItems,
+      searchable: targetSearchable,
+      previousSearchable: transition.previousSearchable,
+      failingItems: derivation.searchableFailingItems,
     })
   );
 
   if (!input.publishNotification) return;
 
   try {
-    if (input.plan.targetSearchable) {
+    if (targetSearchable) {
       const payload: ExpertSearchabilityRestoredPayload = {
-        correlationId: result.auditEventId,
+        correlationId: transition.auditEventId,
         expertProfileId: input.expertProfileId,
       };
       await notificationEvents.publish('expert.searchability_restored', payload);
     } else {
       const payload: ExpertSearchabilityLostPayload = {
-        correlationId: result.auditEventId,
+        correlationId: transition.auditEventId,
         expertProfileId: input.expertProfileId,
-        failingItems: [...input.plan.derivation.failingItems],
+        failingItems: [...derivation.searchableFailingItems],
       };
       await notificationEvents.publish('expert.searchability_lost', payload);
     }
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.error(
       {
-        event: input.plan.targetSearchable
-          ? 'expert.searchability_restored'
-          : 'expert.searchability_lost',
+        event: targetSearchable ? 'expert.searchability_restored' : 'expert.searchability_lost',
         expertProfileId: input.expertProfileId,
-        error: err instanceof Error ? err.message : String(err),
-        stack: err instanceof Error ? err.stack : undefined,
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
       },
       'Failed to publish expert searchability notification'
     );

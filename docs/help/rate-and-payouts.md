@@ -6,7 +6,7 @@ category:
   expert: getting-paid
 order: 1
 published: true
-updated: 2026-12-12
+updated: 2026-12-13
 related: [what-happens-after-you-apply, connecting-your-calendar]
 ---
 
@@ -48,8 +48,8 @@ experts is approved. You don't need to be an approved expert yourself.
 payout details. For an expert at CloudPeak Consulting, whose owner is Priya Raman, it reads: "Balo
 pays CloudPeak Consulting for your work. Priya Raman and the other admins manage the payout
 details." When the owner is the only person who manages them, it reads "Priya Raman manages the
-payout details." If the agency hasn't added them yet, the page tells you so, and that you can't
-appear in search until it does, then names who to ask: "Ask Priya Raman to add them." Your **Set up
+payout details." If the agency hasn't added them yet, the page tells you so, and that you'll need
+them before your first payout, then names who to ask: "Ask Priya Raman to add them." Your **Set up
 payouts** step on the setup list shows "Payouts: waiting on CloudPeak Consulting" until then.
 
 ![The saved payout card on the Payouts tab, with the Edit payout details button highlighted.](02)
@@ -57,8 +57,14 @@ payouts** step on the setup list shows "Payouts: waiting on CloudPeak Consulting
 ## Appearing in search
 
 **Set your rate** and **Set up payouts** are two of the six steps on your setup list, alongside your
-profile, phone, calendar and availability. Until all six are done, Expert Settings shows that you're
-not visible to clients yet. When they are, it says "You're appearing in search."
+profile, phone, calendar and availability. The steps are grouped by what they unlock:
+
+- Your profile and rate put you in search.
+- Your calendar, weekly availability and verified mobile let clients book you.
+- Payout details are needed before your first payout, not before you appear in search.
+
+Expert Settings shows the stage you're at, from "Not visible to clients yet" to "You're appearing
+in search."
 
 If you're an expert on an agency, your payouts step is done once the agency has added its payout
 details, so you don't need to add any yourself.

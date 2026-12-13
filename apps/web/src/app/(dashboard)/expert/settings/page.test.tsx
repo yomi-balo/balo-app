@@ -88,6 +88,7 @@ const STATUS: ChecklistStatus = {
   availableForWork: true,
   calendarNeedsReconnect: false,
   searchable: false,
+  bookable: false,
   username: 'dana',
   liveCelebrationSeen: false,
   liveStatus: null,
@@ -144,12 +145,23 @@ describe('ExpertSettingsPage — chrome', () => {
     expect(lastProps(tabsProps)).toMatchObject({ defaultTab: 'schedule', initialRateCents: 313 });
   });
 
+  it("hands the tabs the checklist's bookable flag for the profile preview", async () => {
+    mockGetChecklistStatus.mockResolvedValue({ ...STATUS, bookable: true });
+    await renderPage({ tab: 'profile' });
+
+    expect(lastProps(tabsProps)).toMatchObject({ bookable: true });
+  });
+
   it('renders the tabs without a banner when the checklist cannot be read', async () => {
     mockGetChecklistStatus.mockRejectedValue(new Error('db down'));
     await renderPage({ tab: 'rate' });
 
     expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument();
-    expect(lastProps(tabsProps)).toMatchObject({ defaultTab: 'rate', initialRateCents: null });
+    expect(lastProps(tabsProps)).toMatchObject({
+      defaultTab: 'rate',
+      initialRateCents: null,
+      bookable: false,
+    });
     expect(mockLogWarn).toHaveBeenCalledWith('Failed to fetch checklist status for settings', {
       error: 'db down',
     });

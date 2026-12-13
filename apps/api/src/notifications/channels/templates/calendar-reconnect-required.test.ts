@@ -10,9 +10,6 @@ const props = (over: Record<string, unknown> = {}) => ({
   providerLabel: 'Google Calendar',
   ctaUrl: `${BASE}/expert/settings?tab=schedule`,
   baseUrl: BASE,
-  // BAL-414 (D10) — the de-list arm by default; individual tests override to exercise the
-  // still-searchable arm.
-  stillSearchable: false,
   ...over,
 });
 
@@ -52,108 +49,64 @@ describe('CalendarReconnectRequiredEmail (BAL-396 §7)', () => {
     expect(html).toContain('Microsoft 365');
   });
 
-  it('uses no deadline / countdown / threat framing (a quiet fact, not a threat), on either arm', async () => {
-    const deListed = await render(
-      CalendarReconnectRequiredEmail(props({ stillSearchable: false }))
-    );
-    const stillListed = await render(
-      CalendarReconnectRequiredEmail(props({ stillSearchable: true }))
-    );
-    const negative = /deadline|expires?|countdown|last chance|hurry|act now|urgent/i;
-    expect(deListed).not.toMatch(negative);
-    expect(stillListed).not.toMatch(negative);
+  it('uses no deadline / countdown / threat framing (a quiet fact, not a threat)', async () => {
+    const html = await render(CalendarReconnectRequiredEmail(props()));
+    expect(html).not.toMatch(/deadline|expires?|countdown|last chance|hurry|act now|urgent/i);
   });
 
-  it('reassures that profile, rate and past bookings are untouched, on either arm', async () => {
-    const deListed = await render(
-      CalendarReconnectRequiredEmail(props({ stillSearchable: false }))
-    );
-    const stillListed = await render(
-      CalendarReconnectRequiredEmail(props({ stillSearchable: true }))
-    );
-    expect(deListed).toMatch(/untouched/i);
-    expect(stillListed).toMatch(/untouched/i);
+  it('reassures that profile, rate and past bookings are untouched', async () => {
+    const html = await render(CalendarReconnectRequiredEmail(props()));
+    expect(html).toMatch(/untouched/i);
   });
 
-  it('wraps the live hero subtext in an attention notice, with no arrow or gradient', async () => {
-    const html = clean(
-      await render(CalendarReconnectRequiredEmail(props({ stillSearchable: true })))
-    );
+  it('wraps the hero subtext in an attention notice, with no arrow or gradient', async () => {
+    const html = clean(await render(CalendarReconnectRequiredEmail(props())));
     const noticeStart = html.indexOf('background-color:#FEF5E6');
     expect(noticeStart).toBeGreaterThan(-1);
-    expect(html.slice(noticeStart)).toContain(
-      "You're still appearing in Balo search, but bookings are paused until you reconnect."
-    );
+    expect(html.slice(noticeStart)).toContain('Bookings with you are paused until you reconnect.');
     expect(html).not.toContain('→');
     expect(html).not.toContain('linear-gradient');
   });
 
-  // BAL-414 (D10, addendum) — the two arms of the multi-provider fix. `stillSearchable` is the
-  // SAME derived value the DB de-list decision used; the template must never claim a search
-  // pause for an expert who remains fully searchable (D4 ANY-ACTIVE, a second healthy
-  // connection).
-  describe('stillSearchable === false (the single/all-providers-broken de-list)', () => {
-    it('states the search de-list and the public-profile pause', async () => {
-      const html = clean(
-        await render(CalendarReconnectRequiredEmail(props({ stillSearchable: false })))
-      );
-      expect(html).toMatch(/won't appear in Balo search/i);
-      expect(html).toMatch(/public profile link is on hold/i);
-    });
+  // Any RECONNECT_REQUIRED connection makes the busy read fail closed, so every recipient gets
+  // the one message: bookings paused, busy-check gap explained, and no claim about search or
+  // about bookings continuing.
+  it('states bookings are paused and why, with no search claim and no continued-booking reassurance', async () => {
+    const html = clean(await render(CalendarReconnectRequiredEmail(props())));
+    expect(html).toContain('Bookings with you are paused until you reconnect.');
+    expect(html).toMatch(/paused bookings with you/i);
+    expect(html).toMatch(/can't check it for busy time/i);
+    expect(html).not.toMatch(/still appear in Balo search/i);
+    expect(html).not.toMatch(/won't appear in Balo search/i);
+    expect(html).not.toMatch(/search listing/i);
+    expect(html).not.toMatch(/public profile link is on hold/i);
+    expect(html).not.toMatch(/still covering/i);
+    expect(html).not.toMatch(/isn't being checked/i);
+    expect(html).not.toMatch(/keep booking/i);
   });
 
-  describe('stillSearchable === true (a second connection keeps the expert listed)', () => {
-    it('does NOT claim a search pause or a double-booking risk, and states the busy-check gap plainly', async () => {
-      const html = clean(
-        await render(CalendarReconnectRequiredEmail(props({ stillSearchable: true })))
-      );
-      expect(html).not.toMatch(/won't appear in Balo search/i);
-      expect(html).not.toMatch(/public profile link is on hold/i);
-      expect(html).not.toMatch(/double-booked/i);
-      expect(html).not.toMatch(/still covering/i);
-      expect(html).toMatch(/can't check it for busy time/i);
-    });
-
-    it('confirms the expert is still appearing in search and that bookings are paused', async () => {
-      const html = clean(
-        await render(CalendarReconnectRequiredEmail(props({ stillSearchable: true })))
-      );
-      expect(html).toMatch(/still appearing in Balo search/i);
-      expect(html).toMatch(/paused bookings with you/i);
-    });
+  it('sets the preview text to the reconnect nudge', async () => {
+    const html = clean(await render(CalendarReconnectRequiredEmail(props())));
+    expect(html).toContain('Your calendar disconnected — reconnect so clients can book you again.');
   });
 });
 
 describe('getEmailTemplate — calendar-reconnect-required factory', () => {
-  it('has the de-listed subject and resolves the Google label', async () => {
+  it('has the single subject and resolves the Google label', async () => {
     const out = getEmailTemplate('calendar-reconnect-required', {
       recipientName: 'Dana',
       provider: 'google',
-      stillSearchable: false,
     });
-    expect(out.subject).toBe('Reconnect your calendar to appear in search again');
+    expect(out.subject).toBe('Reconnect your calendar so clients can book you again');
     const html = clean(await render(out.component));
     expect(html).toContain('Google Calendar');
     expect(html).toContain('Hi Dana,');
-  });
-
-  // BLOCKER 3 (fix round 1) — the subject must branch exactly as the body does. For the
-  // ANY-ACTIVE audience (D4) the expert never left search, so the subject must not assert
-  // they did.
-  it('branches the subject to the still-searchable wording when stillSearchable is true', async () => {
-    const out = getEmailTemplate('calendar-reconnect-required', {
-      recipientName: 'Dana',
-      provider: 'google',
-      stillSearchable: true,
-    });
-    expect(out.subject).toBe('Reconnect your calendar so clients can book you again');
   });
 
   it('resolves the Microsoft 365 label', async () => {
     const out = getEmailTemplate('calendar-reconnect-required', {
       recipientName: 'Dana',
       provider: 'microsoft',
-      stillSearchable: false,
     });
     const html = clean(await render(out.component));
     expect(html).toContain('Microsoft 365');
@@ -168,7 +121,7 @@ describe('getEmailTemplate — calendar-reconnect-required factory', () => {
   it('degrades an unrecognised or absent provider to the generic "calendar" noun, with no doubled noun', async () => {
     const out = getEmailTemplate('calendar-reconnect-required', { recipientName: 'Dana' });
     const html = clean(await render(out.component));
-    expect(html).toContain('your calendar,');
+    expect(html).toContain('your calendar.');
     expect(html).not.toMatch(/calendar\s+calendar/i);
   });
 
@@ -178,26 +131,16 @@ describe('getEmailTemplate — calendar-reconnect-required factory', () => {
     expect(html).toContain('Hi there,');
   });
 
-  // BAL-414 (D10) — the factory reads `stillSearchable` straight off the merged payload,
-  // coercing anything but a literal `true` to `false` (the safe default: claiming a search
-  // pause when uncertain is at worst redundant, claiming continued visibility when uncertain
-  // would be a false reassurance).
-  it('defaults to the de-listed arm when stillSearchable is absent from the payload', async () => {
-    const out = getEmailTemplate('calendar-reconnect-required', {
-      recipientName: 'Dana',
-      provider: 'google',
-    });
-    const html = clean(await render(out.component));
-    expect(html).toMatch(/won't appear in Balo search/i);
-  });
-
-  it('renders the still-searchable arm when stillSearchable is true', async () => {
-    const out = getEmailTemplate('calendar-reconnect-required', {
-      recipientName: 'Dana',
-      provider: 'google',
+  // An in-flight job published before the split was removed may still carry `stillSearchable`;
+  // it is ignored and the one message renders.
+  it('renders the same message and subject when the payload carries legacy stillSearchable', async () => {
+    const base = { recipientName: 'Dana', provider: 'google' };
+    const plain = getEmailTemplate('calendar-reconnect-required', base);
+    const legacy = getEmailTemplate('calendar-reconnect-required', {
+      ...base,
       stillSearchable: true,
     });
-    const html = clean(await render(out.component));
-    expect(html).toMatch(/paused bookings with you/i);
+    expect(legacy.subject).toBe(plain.subject);
+    expect(clean(await render(legacy.component))).toBe(clean(await render(plain.component)));
   });
 });

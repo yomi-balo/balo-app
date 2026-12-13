@@ -15,6 +15,11 @@ describe('serializeBookingContext', () => {
     expect(serializeBookingContext(context)).toEqual({ arm: 'onboarding_required' });
   });
 
+  it('passes expert_not_bookable through unchanged', () => {
+    const context: BookingContext = { arm: 'expert_not_bookable' };
+    expect(serializeBookingContext(context)).toEqual({ arm: 'expert_not_bookable' });
+  });
+
   it('passes company_read_failed through unchanged', () => {
     const context: BookingContext = { arm: 'company_read_failed' };
     expect(serializeBookingContext(context)).toEqual({ arm: 'company_read_failed' });

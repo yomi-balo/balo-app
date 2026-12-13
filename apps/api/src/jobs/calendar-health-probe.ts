@@ -8,6 +8,7 @@ import {
   toCalendarEventProvider,
 } from '@balo/analytics/server';
 import { createRedisConnection } from '../lib/redis.js';
+import { mapWithConcurrency } from '../lib/map-with-concurrency.js';
 import { getQueue } from '../lib/queue.js';
 import {
   ApirocError,
@@ -240,7 +241,7 @@ async function probeAndHeal(
 }
 
 /**
- * SYMMETRY GAP (fix round 1) — the ONE de-list-worthy transition `probeAndHeal` can produce
+ * SYMMETRY GAP (fix round 1) — the ONE unbookable-making transition `probeAndHeal` can produce
  * with NO trigger anywhere else: an ACTIVE connection downgrading to SYNC_PENDING via the
  * `needsReprovision` branch (ACTIVE-with-zero-sub-calendars, whose re-provision attempt failed
  * again this tick). That branch used to return bare `false`, so the `if (recovered)` hook in
@@ -269,16 +270,16 @@ async function reconcileSyncPendingAfterProbe(connection: CalendarConnection): P
       actorUserId: null,
       publishNotification: true,
     });
-    // S5 — was this a genuine de-list (searchable true → false), for the mass-de-list
-    // observability counter. See `runCalendarHealthProbe`'s docblock note.
-    return result.changed && result.previousSearchable === true;
-  } catch (reconcileErr: unknown) {
+    // S5 — did this make a bookable expert unbookable (bookable true → false), for the
+    // mass-unbookable observability counter. See `runCalendarHealthProbe`'s docblock note.
+    return result.changed && result.bookableTransition?.previousBookable === true;
+  } catch (error: unknown) {
     log.error(
       {
         connectionId: connection.id,
         expertProfileId: connection.expertProfileId,
-        error: reconcileErr instanceof Error ? reconcileErr.message : String(reconcileErr),
-        stack: reconcileErr instanceof Error ? reconcileErr.stack : undefined,
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
       },
       'searchability_reconcile_failed'
     );
@@ -305,10 +306,10 @@ async function probeCandidate(
   connection: CalendarConnection,
   now: Date,
   jobLog: (message: string) => void
-): Promise<{ recovered: boolean; deferredFailure?: DeferredFailure; delisted: boolean }> {
+): Promise<{ recovered: boolean; deferredFailure?: DeferredFailure; madeUnbookable: boolean }> {
   try {
     const { recovered, nonActiveAfterProbe } = await probeAndHeal(connection, now);
-    let delisted = false;
+    let madeUnbookable = false;
     if (recovered) {
       // BAL-414 (D3.1, §C #1/#2) — covers BOTH heal branches inside `probeAndHeal`: the
       // re-provision branch (SYNC_PENDING, or ACTIVE-with-zero-sub-calendars) and the
@@ -323,13 +324,13 @@ async function probeCandidate(
           actorUserId: null,
           publishNotification: true,
         });
-      } catch (reconcileErr: unknown) {
+      } catch (error: unknown) {
         log.error(
           {
             connectionId: connection.id,
             expertProfileId: connection.expertProfileId,
-            error: reconcileErr instanceof Error ? reconcileErr.message : String(reconcileErr),
-            stack: reconcileErr instanceof Error ? reconcileErr.stack : undefined,
+            error: error instanceof Error ? error.message : String(error),
+            stack: error instanceof Error ? error.stack : undefined,
           },
           'searchability_reconcile_failed'
         );
@@ -338,13 +339,13 @@ async function probeCandidate(
       // SYMMETRY GAP (fix round 1) — see `reconcileSyncPendingAfterProbe`'s docblock. NOT
       // called for the "already ACTIVE, nothing to heal" branch (`nonActiveAfterProbe: false`
       // there) — a reconcile on every already-healthy connection every hour would be pointless.
-      delisted = await reconcileSyncPendingAfterProbe(connection);
+      madeUnbookable = await reconcileSyncPendingAfterProbe(connection);
     }
-    return { recovered, delisted };
-  } catch (err: unknown) {
-    const message = errorMessage(err);
+    return { recovered, madeUnbookable };
+  } catch (error: unknown) {
+    const message = errorMessage(error);
     jobLog(`calendar health probe failed for connection ${connection.id}: ${message}`);
-    if (!(err instanceof ApirocError)) {
+    if (!(error instanceof ApirocError)) {
       // Not a classified vendor failure (e.g. the guard above, or a re-thrown programmer
       // error) — log loudly and leave the connection alone; the next tick retries.
       log.error(
@@ -355,16 +356,16 @@ async function probeCandidate(
         },
         'apiroc_health_probe_unexpected_error'
       );
-      return { recovered: false, delisted: false };
+      return { recovered: false, madeUnbookable: false };
     }
     await calendarRepository.markCredentialChecked(connection.id, now);
-    const verdict = classifyCredentialFailure(err);
+    const verdict = classifyCredentialFailure(error);
     return {
       recovered: false,
-      delisted: false,
+      madeUnbookable: false,
       deferredFailure: {
         connection,
-        err,
+        err: error,
         reconnectRequired: verdict.kind === 'reconnect_required',
       },
     };
@@ -426,11 +427,16 @@ async function applyDeferredFailuresBreakerTripped(
     },
     'apiroc_probe_mass_failure_suspected'
   );
-  for (const failure of deferredFailures) {
-    if (failure.reconnectRequired) continue;
-    await applyCredentialFailure(failure.connection, failure.err, 'health_probe');
-    result.unclassifiedFailed += 1;
-  }
+  // Concurrency 1: the deferred failures apply one at a time, in order, like the rest of this
+  // serialised job.
+  await mapWithConcurrency(
+    deferredFailures.filter((failure) => !failure.reconnectRequired),
+    1,
+    async (failure) => {
+      await applyCredentialFailure(failure.connection, failure.err, 'health_probe');
+      result.unclassifiedFailed += 1;
+    }
+  );
 }
 
 /**
@@ -450,14 +456,16 @@ async function applyAllDeferredFailures(
   deferredFailures: readonly DeferredFailure[],
   result: CalendarHealthProbeResult
 ): Promise<void> {
-  for (const failure of deferredFailures) {
+  // Concurrency 1: the deferred failures apply one at a time, in order, like the rest of this
+  // serialised job.
+  await mapWithConcurrency(deferredFailures, 1, async (failure) => {
     await applyCredentialFailure(failure.connection, failure.err, 'health_probe');
     if (failure.reconnectRequired) {
       result.failed += 1;
     } else {
       result.unclassifiedFailed += 1;
     }
-  }
+  });
 }
 
 export interface CalendarHealthProbeResult {
@@ -476,14 +484,14 @@ export interface CalendarHealthProbeResult {
   batchFilled: boolean;
   massFailureSuspected: boolean;
   /**
-   * S5 (fix round 1) — the SYMMETRY GAP de-list path (`calendar_sync_pending`) has no
-   * circuit breaker of its own: BAL-414 escalates the consequence of a misfire from
-   * "availability paused" to "removed from the marketplace + an unrecallable email", so a
-   * tick that de-lists more than one expert must be VISIBLE, not just counted. See the
+   * S5 (fix round 1) — the SYMMETRY GAP path (`calendar_sync_pending`) has no
+   * circuit breaker of its own: a misfire makes experts unbookable (ADR-1065: still in search,
+   * no longer bookable), so a tick that makes more than one expert unbookable must be VISIBLE,
+   * not just counted. The log key keeps its historical `mass_delist` name. See the
    * `log.error` at the end of {@link runCalendarHealthProbe} — a minimum fix, deliberately not
    * a redesign of the existing mass-failure breaker (which this counter is independent of).
    */
-  delisted: number;
+  madeUnbookable: number;
 }
 
 /** The sweep body (exported for unit testing without a Redis-backed Worker). */
@@ -513,7 +521,7 @@ export async function runCalendarHealthProbe(
     recovered: 0,
     batchFilled,
     massFailureSuspected: false,
-    delisted: 0,
+    madeUnbookable: 0,
   };
   if (candidates.length === 0) {
     log.info(result, 'apiroc_health_probe_completed');
@@ -534,18 +542,24 @@ export async function runCalendarHealthProbe(
   // only.
   const deferredFailures: DeferredFailure[] = [];
 
-  for (const connection of candidates) {
-    const { recovered, deferredFailure, delisted } = await probeCandidate(connection, now, jobLog);
+  // Concurrency 1: probes run one connection at a time so the vendor sees a serial sweep and
+  // `deferredFailures` keeps the candidate order.
+  await mapWithConcurrency(candidates, 1, async (connection) => {
+    const { recovered, deferredFailure, madeUnbookable } = await probeCandidate(
+      connection,
+      now,
+      jobLog
+    );
     if (recovered) {
       result.recovered += 1;
     }
-    if (delisted) {
-      result.delisted += 1;
+    if (madeUnbookable) {
+      result.madeUnbookable += 1;
     }
     if (deferredFailure) {
       deferredFailures.push(deferredFailure);
     }
-  }
+  });
 
   const { reconnectRequired, massFailureThreshold, massFailureSuspected } = evaluateMassFailure(
     candidates.length,
@@ -565,14 +579,14 @@ export async function runCalendarHealthProbe(
     await applyAllDeferredFailures(deferredFailures, result);
   }
 
-  // S5 (fix round 1) — make a mass de-list OBSERVABLE. This job's de-list consequence is a
-  // strictly heavier harm than the mass-failure breaker above already guards (removed from the
-  // marketplace + an unrecallable email, not merely "availability paused"), and the
-  // `calendar_sync_pending` path has no breaker of its own. A minimum fix: page on more than
-  // one de-list per tick, visible in Axiom, WITHOUT redesigning the existing breaker.
-  if (result.delisted > 1) {
+  // S5 (fix round 1) — make a mass bookability loss OBSERVABLE. The `calendar_sync_pending`
+  // path has no breaker of its own, and a calendar problem now removes bookings (not the
+  // search listing). A minimum fix: page on more than one expert made unbookable per tick,
+  // visible in Axiom, WITHOUT redesigning the existing breaker. The log key is unchanged
+  // because a monitor may match on it.
+  if (result.madeUnbookable > 1) {
     log.error(
-      { probed: candidates.length, delisted: result.delisted },
+      { probed: candidates.length, madeUnbookable: result.madeUnbookable },
       'apiroc_probe_mass_delist_suspected'
     );
   }
@@ -587,7 +601,7 @@ export function startCalendarHealthProbeWorker(): Worker {
     CALENDAR_HEALTH_PROBE_QUEUE,
     async (job: Job) => {
       const result = await runCalendarHealthProbe(new Date(), (m) => job.log(m));
-      job.log(
+      await job.log(
         `calendar health probe: ${result.probed} probed, ${result.failed} failed, ${result.unclassifiedFailed} unclassifiedFailed, ${result.recovered} recovered, batchFilled=${result.batchFilled}, massFailureSuspected=${result.massFailureSuspected}`
       );
     },

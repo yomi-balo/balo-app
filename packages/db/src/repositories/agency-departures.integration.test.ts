@@ -92,13 +92,13 @@ async function seedMember(
   return { userId: user.id };
 }
 
-/** An approved, searchable profile for `userId`, linked to `agencyId`. */
+/** An approved, searchable, bookable profile for `userId`, linked to `agencyId`. */
 async function seedPublicProfile(userId: string, agencyId: string): Promise<string> {
   const profile = await expertFactory({ userId });
   await expertsRepository.linkAgency(profile.id, agencyId);
   await db
     .update(expertProfiles)
-    .set({ searchable: true, ratingAverage: '4.8', ratingCount: 3 })
+    .set({ searchable: true, bookable: true, ratingAverage: '4.8', ratingCount: 3 })
     .where(eq(expertProfiles.id, profile.id));
   return profile.id;
 }
@@ -175,6 +175,7 @@ async function readProfile(profileId: string) {
       agencyId: expertProfiles.agencyId,
       agencyDepartedAt: expertProfiles.agencyDepartedAt,
       searchable: expertProfiles.searchable,
+      bookable: expertProfiles.bookable,
       applicationStatus: expertProfiles.applicationStatus,
       approvedAt: expertProfiles.approvedAt,
       ratingAverage: expertProfiles.ratingAverage,
@@ -253,6 +254,7 @@ describe('endAgencyMembership — retire path (email on an agency domain)', () =
     expect(after.agencyId).toBeNull();
     expect(after.agencyDepartedAt).toBeInstanceOf(Date);
     expect(after.searchable).toBe(false);
+    expect(after.bookable).toBe(false);
     expect(await isPublic(profileId)).toBe(false);
     // Standing survives the departure.
     expect(after.applicationStatus).toBe(before.applicationStatus);
@@ -394,16 +396,19 @@ describe('endAgencyMembership — retire path (email on an agency domain)', () =
     const derived = deriveExpertChecklist(snapshot.inputs);
     expect(derived.failingItems).toEqual([]);
     expect(derived.allComplete).toBe(false);
+    expect(derived.searchable).toBe(false);
+    expect(derived.bookable).toBe(false);
 
     const write = await expertSearchabilityRepository.applySearchable({
       expertProfileId: profileId,
-      searchable: derived.allComplete,
+      searchable: derived.searchable,
+      bookable: derived.bookable,
       actorUserId: null,
       source: 'dashboard_read',
       failingItems: derived.failingItems,
     });
     expect(write).toEqual({ changed: false });
-    expect((await readProfile(profileId)).searchable).toBe(false);
+    expect(await readProfile(profileId)).toMatchObject({ searchable: false, bookable: false });
   });
 });
 
@@ -432,8 +437,9 @@ describe('endAgencyMembership — own-email path (email outside the agency domai
     const after = await readProfile(profileId);
     expect(after.agencyId).toBe(soloAgencyId);
     expect(after.agencyDepartedAt).toBeNull();
-    // The new agency has no payout details yet, so the profile drops out of search until it does.
+    // The fixture profile has no headline, bio or rate, so the re-derivation clears both flags.
     expect(after.searchable).toBe(false);
+    expect(after.bookable).toBe(false);
 
     const [solo] = await db
       .select({ name: agencies.name })
@@ -443,6 +449,43 @@ describe('endAgencyMembership — own-email path (email outside the agency domai
     await expect(
       partyMembershipsRepository.getMemberRole('agency', soloAgencyId, userId)
     ).resolves.toBe('owner');
+  });
+
+  it('keeps a profile with a profile and rate in search, and clears bookable it no longer meets', async () => {
+    const agency = await seedAgency();
+    const user = await userFactory({
+      email: personalEmail(),
+      avatarUrl: 'https://cdn.test/dana.png',
+    });
+    await agencyMemberFactory({
+      agencyId: agency.agencyId,
+      userId: user.id,
+      joinMethod: 'domain_match',
+    });
+    const profileId = await seedPublicProfile(user.id, agency.agencyId);
+    await db
+      .update(expertProfiles)
+      .set({ headline: 'Architect', bio: 'CPQ.', rateCents: 250 })
+      .where(eq(expertProfiles.id, profileId));
+
+    const result = expectEnded(
+      await agencyDeparturesRepository.endAgencyMembership(leaving(agency, user.id))
+    );
+
+    expect(result.loginRetired).toBe(false);
+    // Payouts gate neither flag, so the agency-of-one's missing payout details leave the
+    // profile in search; no calendar, schedule or verified mobile means it is not bookable.
+    expect(await readProfile(profileId)).toMatchObject({ searchable: true, bookable: false });
+    const revoked = await db
+      .select({ id: auditEvents.id })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.entityId, profileId),
+          eq(auditEvents.action, EXPERT_SEARCHABILITY_REVOKED_ACTION)
+        )
+      );
+    expect(revoked).toEqual([]);
   });
 
   it('ends a member with no profile and creates nothing', async () => {
@@ -697,6 +740,7 @@ describe('endAgencyMembership — invites and atomicity', () => {
     expect(profile.agencyId).toBe(agency.agencyId);
     expect(profile.agencyDepartedAt).toBeNull();
     expect(profile.searchable).toBe(true);
+    expect(profile.bookable).toBe(true);
   });
 });
 
@@ -811,6 +855,7 @@ describe('restoreAgencyMembership — Put back', () => {
     expect(profile.agencyId).toBe(removed.agency.agencyId);
     expect(profile.agencyDepartedAt).toBeNull();
     expect(profile.searchable).toBe(false);
+    expect(profile.bookable).toBe(false);
   });
 
   it('records exactly one party_membership.restored row on the expert profile', async () => {

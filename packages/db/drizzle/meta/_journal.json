@@ -995,6 +995,20 @@
       "when": 1797133114511,
       "tag": "0141_bal691_company_owner_unique_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1797157331163,
+      "tag": "0142_bal704_expert_profiles_bookable",
+      "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1797157341072,
+      "tag": "0143_bal704_seed_bookable_from_searchable",
+      "breakpoints": true
     }
   ]
 }

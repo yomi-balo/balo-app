@@ -55,6 +55,7 @@ import {
   type NewExpertCertification,
 } from '@balo/db';
 import { createLogger } from '@balo/shared/logging';
+import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
 import { resolveAndCacheAvailability } from '../availability/resolve-and-cache.js';
 import { generateExperts } from './expert-generator.js';
 import { generateAvailabilityPlan } from './availability-generator.js';
@@ -72,6 +73,7 @@ import {
 import type {
   AvailabilityPlan,
   GeneratedExpert,
+  NewConsultationSeed,
   RefreshSummary,
   RegenerateSummary,
   ResetSummary,
@@ -161,6 +163,8 @@ async function insertExpert(
     rateCents: expert.rateCents,
     availableForWork: true,
     searchable: true,
+    // Set directly, without a calendar, so seeded experts show Book a call.
+    bookable: true,
     yearStartedSalesforce: expert.yearStartedSalesforce,
     projectCountMin: expert.projectCountMin,
     projectLeadCountMin: expert.projectLeadCountMin,
@@ -269,8 +273,11 @@ export async function regenerateExperts(opts: RegenerateOptions = {}): Promise<R
 
   await db.transaction(async (tx) => {
     await truncateSeedData(tx, 'experts');
-    for (const expert of experts) {
-      const counts = await insertExpert(tx, expert, taxonomy.verticalId, baselineNow);
+    // Sequential, in generation order: every insert runs on the one transaction connection.
+    const perExpert = await mapWithConcurrency(experts, 1, (expert) =>
+      insertExpert(tx, expert, taxonomy.verticalId, baselineNow)
+    );
+    for (const counts of perExpert) {
       competenciesGenerated += counts.competencies;
       languagesGenerated += counts.languages;
       industriesGenerated += counts.industries;
@@ -437,60 +444,84 @@ async function bookSeedConsultations(
   plans: AvailabilityPlan[],
   companyId: string
 ): Promise<BookedSeedSlots> {
-  let consultationsSeeded = 0;
-  let consultationsCancelled = 0;
+  // Sequential, in plan order: each booking opens its own transaction, and a dev seeder gains
+  // nothing from parallel writes.
+  const perPlan = await mapWithConcurrency(plans, 1, (plan) =>
+    bookPlanConsultations(plan, companyId)
+  );
+  return {
+    consultationsSeeded: perPlan.reduce((total, booked) => total + booked.consultationsSeeded, 0),
+    consultationsCancelled: perPlan.reduce(
+      (total, booked) => total + booked.consultationsCancelled,
+      0
+    ),
+  };
+}
 
-  for (const plan of plans) {
-    if (plan.consultations.length === 0) continue;
+/** Book one expert's generated slots under one case engagement created for them. */
+async function bookPlanConsultations(
+  plan: AvailabilityPlan,
+  companyId: string
+): Promise<BookedSeedSlots> {
+  if (plan.consultations.length === 0) return { consultationsSeeded: 0, consultationsCancelled: 0 };
 
-    // `CaseEngagementRow.id` IS the supertype `engagements.id` — the value
-    // `meeting_contexts.context_id` must carry for a `case` context to resolve.
-    const engagement = await caseEngagementsRepository.create({
-      companyId,
-      expertProfileId: plan.expertProfileId,
-      title: seedEngagementTitle(plan.index),
-      // Already-sanitised HTML: `@balo/db` never sanitises (BAL-417 D8), the caller does.
-      description: SEED_ENGAGEMENT_DESCRIPTION,
-      // No `actorUserId`: there is no human behind a seed run (the ADR-1030 system-actor
-      // attribution exemption), and inventing one would be a fabricated attribution.
-    });
+  // `CaseEngagementRow.id` IS the supertype `engagements.id` — the value
+  // `meeting_contexts.context_id` must carry for a `case` context to resolve.
+  const engagement = await caseEngagementsRepository.create({
+    companyId,
+    expertProfileId: plan.expertProfileId,
+    title: seedEngagementTitle(plan.index),
+    // Already-sanitised HTML: `@balo/db` never sanitises (BAL-417 D8), the caller does.
+    description: SEED_ENGAGEMENT_DESCRIPTION,
+    // No `actorUserId`: there is no human behind a seed run (the ADR-1030 system-actor
+    // attribution exemption), and inventing one would be a fabricated attribution.
+  });
 
-    for (const slot of plan.consultations) {
-      const created = await meetingsRepository.create({
-        scheduledStart: slot.startAt,
-        scheduledEnd: slot.endAt,
-        contexts: [{ contextType: 'case', contextId: engagement.id }],
-        // No `actorUserId`, for the same reason as the `caseEngagementsRepository.create`
-        // above: no human is behind a seed run, so the `meeting.booked` audit row is
-        // UNATTRIBUTED (the ADR-1030 system-actor exemption) rather than naming a fabricated
-        // booker. `audit_events.actor_user_id` is a nullable FK, so this is representable.
-      });
+  // Sequential, in slot order, for the same reason as the plans above.
+  const outcomes = await mapWithConcurrency(plan.consultations, 1, (slot) =>
+    bookSeedSlot(plan.expertProfileId, engagement.id, slot)
+  );
+  return {
+    consultationsSeeded: outcomes.filter((outcome) => outcome === 'booked').length,
+    consultationsCancelled: outcomes.filter((outcome) => outcome === 'cancelled').length,
+  };
+}
 
-      if (created.expertProfileId !== plan.expertProfileId) {
-        // Unreachable: the engagement was just created FOR this expert. Asserted anyway
-        // because a silent mismatch here means the seeder blocked somebody else's calendar.
-        throw new Error(
-          `Seed: meeting ${created.meeting.id} booked ${created.expertProfileId ?? 'nobody'}, expected ${plan.expertProfileId}`
-        );
-      }
+/** Book one slot as a meeting, then cancel it when the fixture says so. */
+async function bookSeedSlot(
+  expertProfileId: string,
+  engagementId: string,
+  slot: NewConsultationSeed
+): Promise<'booked' | 'cancelled'> {
+  const created = await meetingsRepository.create({
+    scheduledStart: slot.startAt,
+    scheduledEnd: slot.endAt,
+    contexts: [{ contextType: 'case', contextId: engagementId }],
+    // No `actorUserId`, for the same reason as the `caseEngagementsRepository.create`
+    // above: no human is behind a seed run, so the `meeting.booked` audit row is
+    // UNATTRIBUTED (the ADR-1030 system-actor exemption) rather than naming a fabricated
+    // booker. `audit_events.actor_user_id` is a nullable FK, so this is representable.
+  });
 
-      if (slot.status === 'cancelled') {
-        // ⚠ `{ actorUserId: null, actorRole: 'system' }` — the sanctioned ADR-1030 SYSTEM-ACTOR
-        // ATTRIBUTION EXEMPTION (BAL-410). The seeder has no human to name, so the
-        // `meeting.cancelled` audit row is written UNATTRIBUTED rather than with a fabricated
-        // actor, exactly as `recordMeetingBooked` is called from this same seeder.
-        await meetingsRepository.cancel(created.meeting.id, {
-          actorUserId: null,
-          actorRole: 'system',
-        });
-        consultationsCancelled += 1;
-      } else {
-        consultationsSeeded += 1;
-      }
-    }
+  if (created.expertProfileId !== expertProfileId) {
+    // Unreachable: the engagement was just created FOR this expert. Asserted anyway
+    // because a silent mismatch here means the seeder blocked somebody else's calendar.
+    throw new Error(
+      `Seed: meeting ${created.meeting.id} booked ${created.expertProfileId ?? 'nobody'}, expected ${expertProfileId}`
+    );
   }
 
-  return { consultationsSeeded, consultationsCancelled };
+  if (slot.status !== 'cancelled') return 'booked';
+
+  // ⚠ `{ actorUserId: null, actorRole: 'system' }` — the sanctioned ADR-1030 SYSTEM-ACTOR
+  // ATTRIBUTION EXEMPTION (BAL-410). The seeder has no human to name, so the
+  // `meeting.cancelled` audit row is written UNATTRIBUTED rather than with a fabricated
+  // actor, exactly as `recordMeetingBooked` is called from this same seeder.
+  await meetingsRepository.cancel(created.meeting.id, {
+    actorUserId: null,
+    actorRole: 'system',
+  });
+  return 'cancelled';
 }
 
 /**
@@ -508,23 +539,20 @@ export async function refreshAvailability(opts: RefreshOptions = {}): Promise<Re
   const experts = await loadSeedExperts();
   const plans = generateAvailabilityPlan({ experts, seed, baselineNow });
 
-  let availabilityRulesGenerated = 0;
-
   // ── Phase 1: truncate + insert rules, then COMMIT ────────────────
+  const ruleRows: NewAvailabilityRule[] = plans.flatMap((plan) =>
+    plan.rules.map((r) => ({
+      expertProfileId: plan.expertProfileId,
+      dayOfWeek: r.dayOfWeek,
+      startTime: r.startTime,
+      endTime: r.endTime,
+    }))
+  );
+  const availabilityRulesGenerated = ruleRows.length;
   await db.transaction(async (tx) => {
     await truncateSeedData(tx, 'availability');
-
-    for (const plan of plans) {
-      if (plan.rules.length > 0) {
-        const ruleRows: NewAvailabilityRule[] = plan.rules.map((r) => ({
-          expertProfileId: plan.expertProfileId,
-          dayOfWeek: r.dayOfWeek,
-          startTime: r.startTime,
-          endTime: r.endTime,
-        }));
-        await tx.insert(availabilityRules).values(ruleRows);
-        availabilityRulesGenerated += ruleRows.length;
-      }
+    if (ruleRows.length > 0) {
+      await tx.insert(availabilityRules).values(ruleRows);
     }
   });
 
@@ -536,19 +564,18 @@ export async function refreshAvailability(opts: RefreshOptions = {}): Promise<Re
   );
 
   // ── Phase 3: resolve per expert AFTER the bookings commit ────────
-  let cacheRowsWritten = 0;
-  let expertsWithEarliest = 0;
-  let expertsNullEarliest = 0;
-
-  for (const plan of plans) {
-    const { earliestAvailableAt } = await resolveAndCacheAvailability(plan.expertProfileId, {
+  // Sequential, in plan order, as the bookings above.
+  const resolved = await mapWithConcurrency(plans, 1, (plan) =>
+    resolveAndCacheAvailability(plan.expertProfileId, {
       busyBlocks: plan.busyBlocks,
       now: baselineNow,
-    });
-    cacheRowsWritten += 1;
-    if (earliestAvailableAt) expertsWithEarliest += 1;
-    else expertsNullEarliest += 1;
-  }
+    })
+  );
+  const cacheRowsWritten = resolved.length;
+  const expertsWithEarliest = resolved.filter(({ earliestAvailableAt }) =>
+    Boolean(earliestAvailableAt)
+  ).length;
+  const expertsNullEarliest = cacheRowsWritten - expertsWithEarliest;
 
   log.info(
     {

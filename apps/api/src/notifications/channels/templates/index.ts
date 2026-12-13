@@ -1986,29 +1986,21 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
   // the DELIVERING EXPERT (`recipient: 'expert'` via `payload.expertProfileId`). `providerLabel`
   // derives from the payload's `provider` field — never branch on it beyond this label lookup.
   //
-  // BAL-414 (D10, addendum) — `stillSearchable` rides straight through from the payload (the
-  // SAME derived value the DB de-list decision used) into the template's branch; it is never
-  // recomputed here. The subject branches on it too — for the ANY-ACTIVE audience (D4: one
-  // broken provider, one healthy one) the expert never left search, so a subject asserting a
-  // search drop-out would be the first (false) thing they read.
-  'calendar-reconnect-required': (data) => {
-    const stillSearchable = data.stillSearchable === true;
-    return {
-      component: React.createElement(CalendarReconnectRequiredEmail, {
-        firstName: (data.recipientName as string) ?? 'there',
-        providerLabel: calendarProviderLabel(data.provider),
-        ctaUrl: `${BASE_URL}${EXPERT_CALENDAR_SETTINGS_PATH}`,
-        baseUrl: BASE_URL,
-        stillSearchable,
-      }),
-      subject: stillSearchable
-        ? 'Reconnect your calendar so clients can book you again'
-        : 'Reconnect your calendar to appear in search again',
-    };
-  },
+  // There is deliberately no booking-state split: any RECONNECT_REQUIRED connection makes the
+  // busy read fail closed, so bookings with the expert are paused for every recipient — even
+  // one whose second connection keeps the DB `bookable` flag true. One subject, one message.
+  'calendar-reconnect-required': (data) => ({
+    component: React.createElement(CalendarReconnectRequiredEmail, {
+      firstName: (data.recipientName as string) ?? 'there',
+      providerLabel: calendarProviderLabel(data.provider),
+      ctaUrl: `${BASE_URL}${EXPERT_CALENDAR_SETTINGS_PATH}`,
+      baseUrl: BASE_URL,
+    }),
+    subject: 'Reconnect your calendar so clients can book you again',
+  }),
 
-  // BAL-414 (D1/D2) — the NON-calendar de-list (rate / payouts / profile / phone /
-  // availability-rules regressing, or the expert's own calendar disconnect). Recipient is the
+  // BAL-414 (D1/D2) — the de-list after the profile or rate item regresses (ADR-1065: the only
+  // two causes of a `searchable` flip; every other item gates `bookable`). Recipient is the
   // DELIVERING EXPERT (`recipient: 'expert'` via `payload.expertProfileId`). `failingItems`
   // (plain keys) is mapped to human labels HERE, not in the payload — see
   // `CHECKLIST_ITEM_LABELS` above.

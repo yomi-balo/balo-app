@@ -44,9 +44,13 @@ import {
  *     disconnected expert listed and bookable.
  *
  *   · **The conditional compare-and-set degrading into an unconditional write.** `searchable`
- *     now has two writers. Lose the `searchable <> $1` predicate and `changed` is true on
- *     every call, which means a duplicate `audit_events` row, a duplicate notification and a
+ *     and `bookable` have several writers. Lose the compare and `changed` is true on every
+ *     call, which means a duplicate `audit_events` row, a duplicate notification and a
  *     duplicate analytics event on every retried job and every dashboard render.
+ *
+ *   · **A `bookable` flip read as a searchability transition.** A calendar break flips only
+ *     `bookable`; reporting it as `searchable` would audit it and email a listed expert that
+ *     they left search.
  *
  *   · **The audit row escaping the transaction.** A crash between the boolean flip and the
  *     audit append leaves an unexplainable de-listing.
@@ -145,14 +149,61 @@ async function auditRowsFor(expertProfileId: string): Promise<(typeof auditEvent
     );
 }
 
-async function readSearchable(expertProfileId: string): Promise<boolean> {
+async function readFlags(
+  expertProfileId: string
+): Promise<{ searchable: boolean; bookable: boolean }> {
   const rows = await db
-    .select({ searchable: expertProfiles.searchable })
+    .select({ searchable: expertProfiles.searchable, bookable: expertProfiles.bookable })
     .from(expertProfiles)
     .where(eq(expertProfiles.id, expertProfileId));
   const [row] = rows;
   if (row === undefined) throw new Error(`no expert_profiles row for ${expertProfileId}`);
-  return row.searchable;
+  return row;
+}
+
+async function readSearchable(expertProfileId: string): Promise<boolean> {
+  return (await readFlags(expertProfileId)).searchable;
+}
+
+/** Set both flags directly, bypassing the writer, to stage a starting state. */
+async function setFlags(
+  expertProfileId: string,
+  flags: { searchable: boolean; bookable: boolean }
+): Promise<void> {
+  await db.update(expertProfiles).set(flags).where(eq(expertProfiles.id, expertProfileId));
+}
+
+/** An expert who meets all six checklist items, with live payout details. */
+async function completeExpert(): Promise<{ id: string; userId: string; googleId: string }> {
+  const user = await userFactory({
+    avatarUrl: 'https://cdn.test/a.png',
+    phoneVerifiedAt: new Date('2026-08-01T00:00:00.000Z'),
+  });
+  const expert = await expertDraftFactory({ userId: user.id });
+  await db
+    .update(expertProfiles)
+    .set({ headline: 'Architect', bio: 'CPQ.', rateCents: 20_000 })
+    .where(eq(expertProfiles.id, expert.id));
+  const google = await connect(expert.id, 'google', 'ACTIVE');
+  await addWeeklyRule(expert.id);
+  await addPayoutDetails(expert.id);
+  return { id: expert.id, userId: user.id, googleId: google.id };
+}
+
+/** Derive both targets from a fresh read and write them, as every production trigger does. */
+async function reconcile(
+  expertProfileId: string,
+  source: Parameters<typeof expertSearchabilityRepository.applySearchable>[0]['source']
+): Promise<Awaited<ReturnType<typeof expertSearchabilityRepository.applySearchable>>> {
+  const derived = deriveExpertChecklist((await loadOrFail(expertProfileId)).inputs);
+  return expertSearchabilityRepository.applySearchable({
+    expertProfileId,
+    searchable: derived.searchable,
+    bookable: derived.bookable,
+    actorUserId: null,
+    source,
+    failingItems: derived.failingItems,
+  });
 }
 
 // ── loadInputs: not-found ─────────────────────────────────────────
@@ -188,39 +239,29 @@ describe('expertSearchabilityRepository.loadInputs — not found', () => {
 // ── S1: a soft-deleted user is de-listed end-to-end ───────────────
 
 describe('S1 (fix round 1) — a soft-deleted user is de-listed, not skipped', () => {
-  it('de-lists an otherwise-complete expert once their user row is soft-deleted', async () => {
-    const user = await userFactory({
-      avatarUrl: 'https://cdn.test/a.png',
-      phoneVerifiedAt: new Date('2026-08-01T00:00:00.000Z'),
-    });
-    const expert = await expertDraftFactory({ userId: user.id });
-    await db
-      .update(expertProfiles)
-      .set({ headline: 'Architect', bio: 'CPQ.', rateCents: 20_000 })
-      .where(eq(expertProfiles.id, expert.id));
-    await connect(expert.id, 'google', 'ACTIVE');
-    await addWeeklyRule(expert.id);
-    await addPayoutDetails(expert.id);
+  it('clears both flags on an otherwise-complete expert once their user row is soft-deleted', async () => {
+    const expert = await completeExpert();
 
     const beforeDelete = deriveExpertChecklist((await loadOrFail(expert.id)).inputs);
     expect(beforeDelete.allComplete).toBe(true);
+    await reconcile(expert.id, 'dashboard_read');
+    expect(await readFlags(expert.id)).toEqual({ searchable: true, bookable: true });
 
-    await usersRepository.softDelete(user.id);
+    await usersRepository.softDelete(expert.userId);
 
     const afterDelete = deriveExpertChecklist((await loadOrFail(expert.id)).inputs);
     expect(afterDelete.allComplete).toBe(false);
     // The six-item vocabulary itself is untouched by the account-deletion state — only
-    // `allComplete` moves, per S1's docblock in `checklist.ts`.
+    // the derived flags move, per S1's docblock in `checklist.ts`.
     expect(afterDelete.failingItems).toEqual([]);
 
-    await expertSearchabilityRepository.applySearchable({
-      expertProfileId: expert.id,
-      searchable: afterDelete.allComplete,
-      actorUserId: null,
-      source: 'dashboard_read',
-      failingItems: afterDelete.failingItems,
+    const result = await reconcile(expert.id, 'dashboard_read');
+    expect(result).toMatchObject({
+      changed: true,
+      searchableTransition: { previousSearchable: true },
+      bookableTransition: { previousBookable: true },
     });
-    expect(await readSearchable(expert.id)).toBe(false);
+    expect(await readFlags(expert.id)).toEqual({ searchable: false, bookable: false });
   });
 });
 
@@ -279,8 +320,21 @@ describe('expertSearchabilityRepository.loadInputs — projection', () => {
     expect(snapshot.inputs.hasPayoutDetails).toBe(true);
     expect(anyConnectionActive(snapshot)).toBe(true);
     expect(snapshot.currentSearchable).toBe(false);
+    expect(snapshot.currentBookable).toBe(false);
     expect(snapshot.rateCents).toBe(25_000);
     expect(snapshot.availableForWork).toBe(true);
+  });
+
+  it('reads currentBookable false for a fresh profile (the column default), and the committed value after', async () => {
+    const expert = await expertDraftFactory();
+    expect((await loadOrFail(expert.id)).currentBookable).toBe(false);
+
+    await setFlags(expert.id, { searchable: true, bookable: true });
+
+    const snapshot = await loadOrFail(expert.id);
+    expect(snapshot.currentBookable).toBe(true);
+    expect(snapshot.currentSearchable).toBe(true);
+    expect(Object.keys(snapshot.inputs)).not.toContain('bookable');
   });
 
   /**
@@ -573,12 +627,13 @@ describe('expertSearchabilityRepository.loadInputs — D4 ANY-ACTIVE over the co
 // ── applySearchable: the conditional compare-and-set ──────────────
 
 describe('expertSearchabilityRepository.applySearchable — the write', () => {
-  it('flips false → true, reports the change, and appends exactly one audit row', async () => {
+  it('flips searchable false → true, reports the change, and appends exactly one audit row', async () => {
     const expert = await expertDraftFactory();
 
     const result = await expertSearchabilityRepository.applySearchable({
       expertProfileId: expert.id,
       searchable: true,
+      bookable: false,
       actorUserId: null,
       source: 'calendar_credential_repair',
       failingItems: [],
@@ -586,15 +641,17 @@ describe('expertSearchabilityRepository.applySearchable — the write', () => {
 
     expect(result.changed).toBe(true);
     if (!result.changed) throw new Error('expected a change');
-    expect(result.previousSearchable).toBe(false);
-    expect(result.auditEventId).toBeDefined();
-    expect(await readSearchable(expert.id)).toBe(true);
+    expect(result.bookableTransition).toBeNull();
+    const transition = result.searchableTransition;
+    if (transition === null) throw new Error('expected a searchable transition');
+    expect(transition.previousSearchable).toBe(false);
+    expect(await readFlags(expert.id)).toEqual({ searchable: true, bookable: false });
 
     const rows = await auditRowsFor(expert.id);
     expect(rows).toHaveLength(1);
     const [row] = rows;
     if (row === undefined) throw new Error('expected an audit row');
-    expect(row.id).toBe(result.auditEventId);
+    expect(row.id).toBe(transition.auditEventId);
     expect(row.action).toBe(EXPERT_SEARCHABILITY_GRANTED_ACTION);
     expect(row.entityType).toBe('expert_profile');
     expect(row.entityId).toBe(expert.id);
@@ -618,14 +675,17 @@ describe('expertSearchabilityRepository.applySearchable — the write', () => {
     const result = await expertSearchabilityRepository.applySearchable({
       expertProfileId: expert.id,
       searchable: false,
+      bookable: false,
       actorUserId: actor.id,
       source: 'dashboard_read',
       failingItems: ['calendar', 'payouts'],
     });
 
-    expect(result.changed).toBe(true);
-    if (!result.changed) throw new Error('expected a change');
-    expect(result.previousSearchable).toBe(true);
+    expect(result).toMatchObject({
+      changed: true,
+      searchableTransition: { previousSearchable: true },
+      bookableTransition: null,
+    });
     expect(await readSearchable(expert.id)).toBe(false);
 
     const rows = await auditRowsFor(expert.id);
@@ -651,6 +711,7 @@ describe('expertSearchabilityRepository.applySearchable — the write', () => {
     const result = await expertSearchabilityRepository.applySearchable({
       expertProfileId: expert.id,
       searchable: true,
+      bookable: false,
       actorUserId: actor.id,
       source: 'dashboard_read',
       failingItems: [],
@@ -675,11 +736,12 @@ describe('expertSearchabilityRepository.applySearchable — the write', () => {
    * retried BullMQ job silent: no row moved, so no audit row, and every downstream effect
    * (notification, analytics) is gated on exactly this flag.
    */
-  it('is a no-op when the row already holds the target value (true)', async () => {
+  it('is a no-op when the row already holds both target values (true, true)', async () => {
     const expert = await expertDraftFactory();
     await expertSearchabilityRepository.applySearchable({
       expertProfileId: expert.id,
       searchable: true,
+      bookable: true,
       actorUserId: null,
       source: 'calendar_connected',
       failingItems: [],
@@ -689,29 +751,31 @@ describe('expertSearchabilityRepository.applySearchable — the write', () => {
     const second = await expertSearchabilityRepository.applySearchable({
       expertProfileId: expert.id,
       searchable: true,
+      bookable: true,
       actorUserId: null,
       source: 'dashboard_read',
       failingItems: [],
     });
 
     expect(second).toEqual({ changed: false });
-    expect(await readSearchable(expert.id)).toBe(true);
+    expect(await readFlags(expert.id)).toEqual({ searchable: true, bookable: true });
     expect(await auditRowsFor(expert.id)).toHaveLength(1);
   });
 
-  it('is a no-op when the row already holds the target value (false)', async () => {
+  it('is a no-op when the row already holds both target values (false, false)', async () => {
     const expert = await expertDraftFactory();
 
     const result = await expertSearchabilityRepository.applySearchable({
       expertProfileId: expert.id,
       searchable: false,
+      bookable: false,
       actorUserId: null,
       source: 'calendar_disconnected',
       failingItems: ['calendar'],
     });
 
     expect(result).toEqual({ changed: false });
-    expect(await readSearchable(expert.id)).toBe(false);
+    expect(await readFlags(expert.id)).toEqual({ searchable: false, bookable: false });
     expect(await auditRowsFor(expert.id)).toHaveLength(0);
   });
 
@@ -721,6 +785,7 @@ describe('expertSearchabilityRepository.applySearchable — the write', () => {
     const result = await expertSearchabilityRepository.applySearchable({
       expertProfileId: missing,
       searchable: true,
+      bookable: true,
       actorUserId: null,
       source: 'calendar_credential_break',
       failingItems: [],
@@ -737,13 +802,209 @@ describe('expertSearchabilityRepository.applySearchable — the write', () => {
     await expertSearchabilityRepository.applySearchable({
       expertProfileId: mine.id,
       searchable: true,
+      bookable: true,
       actorUserId: null,
       source: 'calendar_connected',
       failingItems: [],
     });
 
-    expect(await readSearchable(theirs.id)).toBe(false);
+    expect(await readFlags(theirs.id)).toEqual({ searchable: false, bookable: false });
     expect(await auditRowsFor(theirs.id)).toHaveLength(0);
+  });
+});
+
+// ── applySearchable: the two flags (ADR-1065) ─────────────────────
+
+describe('expertSearchabilityRepository.applySearchable — searchable and bookable', () => {
+  /**
+   * ⚠⚠ A `bookable` flip is not an audited searchability transition. A calendar break flips
+   * only `bookable`; an audit row (and the notification the caller gates on it) here would
+   * email an expert who is still in search that they were removed from it.
+   */
+  it('flips bookable alone with no audit row and a null searchableTransition', async () => {
+    const expert = await expertDraftFactory();
+    await setFlags(expert.id, { searchable: true, bookable: false });
+
+    const result = await expertSearchabilityRepository.applySearchable({
+      expertProfileId: expert.id,
+      searchable: true,
+      bookable: true,
+      actorUserId: null,
+      source: 'calendar_connected',
+      failingItems: ['payouts'],
+    });
+
+    expect(result).toEqual({
+      changed: true,
+      searchableTransition: null,
+      bookableTransition: { previousBookable: false },
+    });
+    expect(await readFlags(expert.id)).toEqual({ searchable: true, bookable: true });
+    expect(await auditRowsFor(expert.id)).toHaveLength(0);
+  });
+
+  it('reports bookable true → false from the committed value, with searchable held', async () => {
+    const expert = await expertDraftFactory();
+    await setFlags(expert.id, { searchable: true, bookable: true });
+
+    const result = await expertSearchabilityRepository.applySearchable({
+      expertProfileId: expert.id,
+      searchable: true,
+      bookable: false,
+      actorUserId: null,
+      source: 'calendar_credential_break',
+      failingItems: ['calendar'],
+    });
+
+    expect(result).toEqual({
+      changed: true,
+      searchableTransition: null,
+      bookableTransition: { previousBookable: true },
+    });
+    expect(await readFlags(expert.id)).toEqual({ searchable: true, bookable: false });
+    expect(await auditRowsFor(expert.id)).toHaveLength(0);
+  });
+
+  it('clamps bookable to false when the input is not searchable', async () => {
+    const expert = await expertDraftFactory();
+    await setFlags(expert.id, { searchable: false, bookable: false });
+
+    const result = await expertSearchabilityRepository.applySearchable({
+      expertProfileId: expert.id,
+      searchable: false,
+      bookable: true,
+      actorUserId: null,
+      source: 'listing_flags_backfill',
+      failingItems: ['profile'],
+    });
+
+    expect(result).toEqual({ changed: false });
+    expect(await readFlags(expert.id)).toEqual({ searchable: false, bookable: false });
+  });
+
+  it('writes bookable false when delisting a bookable expert even if the input says bookable', async () => {
+    const expert = await expertDraftFactory();
+    await setFlags(expert.id, { searchable: true, bookable: true });
+
+    const result = await expertSearchabilityRepository.applySearchable({
+      expertProfileId: expert.id,
+      searchable: false,
+      bookable: true,
+      actorUserId: null,
+      source: 'listing_flags_backfill',
+      failingItems: ['profile'],
+    });
+
+    expect(result).toMatchObject({
+      changed: true,
+      searchableTransition: { previousSearchable: true },
+      bookableTransition: { previousBookable: true },
+    });
+    expect(await readFlags(expert.id)).toEqual({ searchable: false, bookable: false });
+  });
+
+  it('reports both transitions from one write and appends exactly one audit row', async () => {
+    const expert = await expertDraftFactory();
+
+    const result = await expertSearchabilityRepository.applySearchable({
+      expertProfileId: expert.id,
+      searchable: true,
+      bookable: true,
+      actorUserId: null,
+      source: 'listing_flags_backfill',
+      failingItems: ['payouts'],
+    });
+
+    expect(result).toMatchObject({
+      changed: true,
+      searchableTransition: { previousSearchable: false },
+      bookableTransition: { previousBookable: false },
+    });
+    const rows = await auditRowsFor(expert.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.action).toBe(EXPERT_SEARCHABILITY_GRANTED_ACTION);
+    expect(rows[0]?.metadata).toEqual({
+      source: 'listing_flags_backfill',
+      failingItems: ['payouts'],
+      previousSearchable: false,
+    });
+  });
+
+  it('reports a searchable flip with a null bookableTransition when bookable already matches', async () => {
+    const expert = await expertDraftFactory();
+    await setFlags(expert.id, { searchable: true, bookable: false });
+
+    const result = await expertSearchabilityRepository.applySearchable({
+      expertProfileId: expert.id,
+      searchable: false,
+      bookable: false,
+      actorUserId: null,
+      source: 'dashboard_read',
+      failingItems: ['rate'],
+    });
+
+    expect(result).toMatchObject({
+      changed: true,
+      searchableTransition: { previousSearchable: true },
+      bookableTransition: null,
+    });
+    const rows = await auditRowsFor(expert.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.action).toBe(EXPERT_SEARCHABILITY_REVOKED_ACTION);
+  });
+
+  it('stamps updated_at on a bookable-only flip', async () => {
+    const expert = await expertDraftFactory();
+    const past = new Date('2026-01-01T00:00:00.000Z');
+    await db
+      .update(expertProfiles)
+      .set({ searchable: true, updatedAt: past })
+      .where(eq(expertProfiles.id, expert.id));
+
+    await expertSearchabilityRepository.applySearchable({
+      expertProfileId: expert.id,
+      searchable: true,
+      bookable: true,
+      actorUserId: null,
+      source: 'calendar_connected',
+      failingItems: [],
+    });
+
+    const [row] = await db
+      .select({ updatedAt: expertProfiles.updatedAt })
+      .from(expertProfiles)
+      .where(eq(expertProfiles.id, expert.id));
+    expect(row?.updatedAt.getTime()).toBeGreaterThan(past.getTime());
+  });
+});
+
+// ── listAllProfileIds ─────────────────────────────────────────────
+
+describe('expertSearchabilityRepository.listAllProfileIds', () => {
+  it('returns every profile id in id order, including one whose user is soft-deleted', async () => {
+    const first = await expertDraftFactory();
+    const second = await expertDraftFactory();
+    const deletedOwner = await expertDraftFactory();
+    await usersRepository.softDelete(deletedOwner.userId);
+
+    const ids = await expertSearchabilityRepository.listAllProfileIds();
+
+    const mine = [first.id, second.id, deletedOwner.id];
+    expect(ids).toEqual(expect.arrayContaining(mine));
+    expect(ids.filter((id) => mine.includes(id))).toEqual([...mine].sort());
+    expect(ids).toEqual([...ids].sort());
+  });
+
+  it('reads through a supplied executor', async () => {
+    let seen: string[] = [];
+    let createdId = '';
+    await db.transaction(async (tx) => {
+      const expert = await expertDraftFactory();
+      createdId = expert.id;
+      seen = await expertSearchabilityRepository.listAllProfileIds(tx);
+    });
+
+    expect(seen).toContain(createdId);
   });
 });
 
@@ -765,6 +1026,7 @@ describe('expertSearchabilityRepository.applySearchable — one transaction', ()
           {
             expertProfileId: expert.id,
             searchable: true,
+            bookable: true,
             actorUserId: null,
             source: 'calendar_credential_repair',
             failingItems: [],
@@ -776,7 +1038,7 @@ describe('expertSearchabilityRepository.applySearchable — one transaction', ()
       })
     ).rejects.toThrow('force rollback');
 
-    expect(await readSearchable(expert.id)).toBe(false);
+    expect(await readFlags(expert.id)).toEqual({ searchable: false, bookable: false });
     expect(await auditRowsFor(expert.id)).toHaveLength(0);
   });
 
@@ -788,6 +1050,7 @@ describe('expertSearchabilityRepository.applySearchable — one transaction', ()
         {
           expertProfileId: expert.id,
           searchable: true,
+          bookable: true,
           actorUserId: null,
           source: 'calendar_connected',
           failingItems: [],
@@ -796,35 +1059,37 @@ describe('expertSearchabilityRepository.applySearchable — one transaction', ()
       );
     });
 
-    expect(await readSearchable(expert.id)).toBe(true);
+    expect(await readFlags(expert.id)).toEqual({ searchable: true, bookable: true });
     expect(await auditRowsFor(expert.id)).toHaveLength(1);
   });
 
   /**
-   * The §B.4 shape end-to-end: the credential flip and the de-list share ONE executor, so a
-   * failure after the flip cannot leave an EXPIRED credential on a still-searchable expert.
+   * The §B.4 shape end-to-end: the credential flip and the bookable flip share ONE executor, so
+   * a failure after the flip cannot leave an EXPIRED credential on a still-bookable expert.
    */
   it('shares a transaction with the credential flip — neither survives a rollback', async () => {
     const expert = await expertDraftFactory();
     const google = await connect(expert.id, 'google', 'ACTIVE');
-    await db
-      .update(expertProfiles)
-      .set({ searchable: true })
-      .where(eq(expertProfiles.id, expert.id));
+    await setFlags(expert.id, { searchable: true, bookable: true });
 
     await expect(
       db.transaction(async (tx) => {
         await calendarRepository.setCredentialStatus(google.id, 'EXPIRED', tx);
-        await expertSearchabilityRepository.applySearchable(
+        const result = await expertSearchabilityRepository.applySearchable(
           {
             expertProfileId: expert.id,
-            searchable: false,
+            searchable: true,
+            bookable: false,
             actorUserId: null,
             source: 'calendar_credential_break',
             failingItems: ['calendar'],
           },
           tx
         );
+        expect(result).toMatchObject({
+          changed: true,
+          bookableTransition: { previousBookable: true },
+        });
         throw new Error('force rollback');
       })
     ).rejects.toThrow('force rollback');
@@ -832,6 +1097,7 @@ describe('expertSearchabilityRepository.applySearchable — one transaction', ()
     const snapshot = await loadOrFail(expert.id);
     expect(anyConnectionActive(snapshot)).toBe(true);
     expect(snapshot.currentSearchable).toBe(true);
+    expect(snapshot.currentBookable).toBe(true);
     expect(await auditRowsFor(expert.id)).toHaveLength(0);
   });
 
@@ -855,73 +1121,67 @@ describe('expertSearchabilityRepository.applySearchable — one transaction', ()
 
 describe('expertSearchabilityRepository — read then write', () => {
   /**
-   * The full BAL-414 arc on one expert: complete → listed → calendar breaks → de-listed →
-   * calendar heals → re-listed, with one audit row per genuine transition and none for the
-   * redundant reconciles in between.
+   * The full arc on one expert under ADR-1065: complete → listed and bookable → calendar breaks
+   * → still listed, not bookable → calendar heals → bookable again. A calendar can no longer
+   * remove anyone from search, so the only audit row is the first grant.
    */
-  it('records exactly one audit row per genuine transition across a break/heal cycle', async () => {
-    const user = await userFactory({
-      avatarUrl: 'https://cdn.test/a.png',
-      phoneVerifiedAt: new Date('2026-08-01T00:00:00.000Z'),
+  it('keeps the expert in search across a calendar break/heal cycle, flipping only bookable', async () => {
+    const expert = await completeExpert();
+
+    // Complete → listed and bookable.
+    const listed = await reconcile(expert.id, 'calendar_connected');
+    expect(listed).toMatchObject({
+      changed: true,
+      searchableTransition: { previousSearchable: false },
+      bookableTransition: { previousBookable: false },
     });
+
+    // A second reconcile on an unchanged state writes nothing.
+    expect(await reconcile(expert.id, 'dashboard_read')).toEqual({ changed: false });
+    expect(await auditRowsFor(expert.id)).toHaveLength(1);
+
+    // The credential breaks → not bookable, still searchable.
+    await calendarRepository.setCredentialStatus(expert.googleId, 'EXPIRED');
+    expect(await reconcile(expert.id, 'calendar_credential_break')).toEqual({
+      changed: true,
+      searchableTransition: null,
+      bookableTransition: { previousBookable: true },
+    });
+    expect(await readFlags(expert.id)).toEqual({ searchable: true, bookable: false });
+
+    // It heals → bookable again.
+    await calendarRepository.setCredentialStatus(expert.googleId, 'ACTIVE');
+    expect(await reconcile(expert.id, 'calendar_credential_repair')).toEqual({
+      changed: true,
+      searchableTransition: null,
+      bookableTransition: { previousBookable: false },
+    });
+
+    expect(await readFlags(expert.id)).toEqual({ searchable: true, bookable: true });
+    const actions = (await auditRowsFor(expert.id)).map((r) => r.action);
+    expect(actions).toEqual([EXPERT_SEARCHABILITY_GRANTED_ACTION]);
+  });
+
+  it('lists an expert with only profile and rate as searchable but not bookable', async () => {
+    const user = await userFactory({ avatarUrl: 'https://cdn.test/a.png' });
     const expert = await expertDraftFactory({ userId: user.id });
     await db
       .update(expertProfiles)
       .set({ headline: 'Architect', bio: 'CPQ.', rateCents: 20_000 })
       .where(eq(expertProfiles.id, expert.id));
-    const google = await connect(expert.id, 'google', 'ACTIVE');
-    await addWeeklyRule(expert.id);
-    await addPayoutDetails(expert.id);
 
-    // Complete → listed.
-    expect(anyConnectionActive(await loadOrFail(expert.id))).toBe(true);
-    await expertSearchabilityRepository.applySearchable({
-      expertProfileId: expert.id,
-      searchable: true,
-      actorUserId: null,
-      source: 'calendar_connected',
-      failingItems: [],
+    const result = await reconcile(expert.id, 'dashboard_read');
+
+    expect(result).toMatchObject({
+      changed: true,
+      searchableTransition: { previousSearchable: false },
+      bookableTransition: null,
     });
-
-    // A second reconcile on an unchanged state writes nothing.
-    await expertSearchabilityRepository.applySearchable({
-      expertProfileId: expert.id,
-      searchable: true,
-      actorUserId: null,
-      source: 'dashboard_read',
-      failingItems: [],
+    expect(await readFlags(expert.id)).toEqual({ searchable: true, bookable: false });
+    const [row] = await auditRowsFor(expert.id);
+    // The audit row keeps every failing checklist item, not only the searchable subset.
+    expect(row?.metadata).toMatchObject({
+      failingItems: ['phone', 'calendar', 'availability', 'payouts'],
     });
-    expect(await auditRowsFor(expert.id)).toHaveLength(1);
-
-    // The credential breaks → de-listed.
-    await calendarRepository.setCredentialStatus(google.id, 'EXPIRED');
-    expect(anyConnectionActive(await loadOrFail(expert.id))).toBe(false);
-    await expertSearchabilityRepository.applySearchable({
-      expertProfileId: expert.id,
-      searchable: false,
-      actorUserId: null,
-      source: 'calendar_credential_break',
-      failingItems: ['calendar'],
-    });
-    expect(await readSearchable(expert.id)).toBe(false);
-
-    // It heals → re-listed.
-    await calendarRepository.setCredentialStatus(google.id, 'ACTIVE');
-    expect(anyConnectionActive(await loadOrFail(expert.id))).toBe(true);
-    await expertSearchabilityRepository.applySearchable({
-      expertProfileId: expert.id,
-      searchable: true,
-      actorUserId: null,
-      source: 'calendar_credential_repair',
-      failingItems: [],
-    });
-
-    expect(await readSearchable(expert.id)).toBe(true);
-    const actions = (await auditRowsFor(expert.id)).map((r) => r.action).sort();
-    expect(actions).toEqual([
-      EXPERT_SEARCHABILITY_GRANTED_ACTION,
-      EXPERT_SEARCHABILITY_GRANTED_ACTION,
-      EXPERT_SEARCHABILITY_REVOKED_ACTION,
-    ]);
   });
 });

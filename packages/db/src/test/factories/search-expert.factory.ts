@@ -42,6 +42,8 @@ export interface SearchExpertOverrides {
   yearStartedSalesforce?: number;
   projectCountMin?: number;
   searchable?: boolean;
+  /** `expert_profiles.bookable`. Defaults to true, so a default search expert can be booked. */
+  bookable?: boolean;
   // Distinctions
   isSalesforceMvp?: boolean;
   isSalesforceCta?: boolean;
@@ -56,9 +58,9 @@ export interface SearchExpertOverrides {
 }
 
 /**
- * Creates an approved, searchable expert ready to surface in expert-search:
+ * Creates an approved, searchable, bookable expert ready to surface in expert-search:
  *   - draft → submitted → approved (via expertFactory)
- *   - sets searchable=true + headline/bio/rateCents/distinctions/experience
+ *   - sets searchable=true, bookable=true + headline/bio/rateCents/distinctions/experience
  *   - links competencies (expert_competency) and languages (syncLanguages)
  *   - optionally inserts an availability_cache row (configurable earliest slot)
  *
@@ -103,15 +105,15 @@ export async function searchExpertFactory(
       .where(eq(expertProfiles.id, profile.id));
   }
 
-  // CHEAP-3 (fix round 1) — `searchable` is applied DIRECTLY, not through
-  // `expertsRepository.updateProfile`: `UpdateProfileInput` no longer accepts `searchable` at
-  // all, so the compiler now enforces the "one writer" invariant
-  // (`expertSearchabilityRepository.applySearchable`) outside seeds and this factory. A search
-  // fixture legitimately needs to set the flag directly (bypassing the checklist derivation) to
-  // exercise `expert-search.ts` in isolation from the checklist rule.
+  // CHEAP-3 (fix round 1) — `searchable` and `bookable` are applied DIRECTLY, not through
+  // `expertsRepository.updateProfile`: `UpdateProfileInput` accepts neither, so the compiler
+  // enforces the "one writer" invariant (`expertSearchabilityRepository.applySearchable`)
+  // outside seeds and this factory. A search fixture legitimately needs to set the flags
+  // directly (bypassing the checklist derivation) to exercise `expert-search.ts` in isolation
+  // from the checklist rule.
   await db
     .update(expertProfiles)
-    .set({ searchable: overrides.searchable ?? true })
+    .set({ searchable: overrides.searchable ?? true, bookable: overrides.bookable ?? true })
     .where(eq(expertProfiles.id, profile.id));
 
   // Agency link is set directly (updateProfile does not cover agencyId).

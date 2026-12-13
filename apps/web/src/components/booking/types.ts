@@ -26,6 +26,7 @@ export interface OpenCaseForExpert {
  * including the two failure arms `load-booking-context.ts`'s own type cannot carry it on.
  */
 export type BookingContext =
+  | { readonly arm: 'expert_not_bookable' }
   | { readonly arm: 'onboarding_required' }
   | { readonly arm: 'company_read_failed' }
   | {

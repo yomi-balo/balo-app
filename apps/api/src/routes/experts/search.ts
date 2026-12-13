@@ -6,7 +6,6 @@ import { trackServer, SEARCH_SERVER_EVENTS } from '@balo/analytics/server';
 import { getRedis } from '../../lib/redis.js';
 import type { RateLimitConfig } from '../../lib/rate-limiter.js';
 import { createRateLimitPreHandler } from '../../lib/rate-limit-prehandler.js';
-import { isAvailabilityGateEnabled } from '../../lib/search-availability-gate.js';
 import { searchQuerySchema, type SearchQuery } from './schema.js';
 import { mapRowToExpertSearchResult } from './mapper.js';
 import type { ExpertSearchResponse } from './types.js';
@@ -33,28 +32,19 @@ const FACET_CACHE_TTL_SECONDS = 60;
 type FacetCounts = Awaited<ReturnType<typeof expertSearchRepository.facetCounts>>;
 
 /**
- * Short-TTL Redis cache around `facetCounts`. Keyed by `(verticalId, gateOn|off)`
- * — the only inputs the repo result depends on. FAIL-OPEN: any Redis error
- * (unavailable, parse failure, write failure) falls back to a live repo
- * computation so a cache outage never breaks search.
+ * Short-TTL Redis cache around `facetCounts`. Keyed by `verticalId` — the only input the repo
+ * result depends on. FAIL-OPEN: any Redis error (unavailable, parse failure, write failure)
+ * falls back to a live repo computation so a cache outage never breaks search.
  */
-async function getCachedFacetCounts(
-  verticalId: string,
-  availabilityGateEnabled: boolean,
-  now: Date
-): Promise<FacetCounts> {
-  const key = `search:facets:${verticalId}:${availabilityGateEnabled ? 'on' : 'off'}`;
+async function getCachedFacetCounts(verticalId: string): Promise<FacetCounts> {
+  const key = `search:facets:${verticalId}`;
   try {
     const redis = getRedis();
     const cached = await redis.get(key);
     if (cached) {
       return JSON.parse(cached) as FacetCounts;
     }
-    const result = await expertSearchRepository.facetCounts(
-      verticalId,
-      availabilityGateEnabled,
-      now
-    );
+    const result = await expertSearchRepository.facetCounts(verticalId);
     await redis.set(key, JSON.stringify(result), 'EX', FACET_CACHE_TTL_SECONDS);
     return result;
   } catch (error) {
@@ -62,7 +52,7 @@ async function getCachedFacetCounts(
       { error: error instanceof Error ? error.message : String(error) },
       'Facet cache Redis unavailable, computing live'
     );
-    return expertSearchRepository.facetCounts(verticalId, availabilityGateEnabled, now);
+    return expertSearchRepository.facetCounts(verticalId);
   }
 }
 
@@ -128,8 +118,6 @@ export async function searchRoute(fastify: FastifyInstance): Promise<void> {
           return undefined;
         }
 
-        const availabilityGateEnabled = isAvailabilityGateEnabled();
-
         const searchParams: ExpertSearchParams = {
           query: query.q,
           productIds: query.products,
@@ -143,15 +131,18 @@ export async function searchRoute(fastify: FastifyInstance): Promise<void> {
           sort: query.sort,
           page: query.page,
           pageSize: query.pageSize,
-          availabilityGateEnabled,
           now,
         };
 
         // Language totals depend on the query and every other filter, so they are computed per
         // request rather than cached with the selection-independent product/support totals.
-        const [{ rows, total }, cachedFacetCounts, languageFacetCounts] = await Promise.all([
+        const [
+          { rows, total, bookableCount, inWindowTotal },
+          cachedFacetCounts,
+          languageFacetCounts,
+        ] = await Promise.all([
           expertSearchRepository.search(searchParams),
-          getCachedFacetCounts(verticalId, availabilityGateEnabled, now),
+          getCachedFacetCounts(verticalId),
           expertSearchRepository.languageFacetCounts(searchParams),
         ]);
         const facetCounts = {
@@ -164,19 +155,6 @@ export async function searchRoute(fastify: FastifyInstance): Promise<void> {
         const distinctId = searchDistinctId(request.ip);
         const hasQuery = (query.q?.length ?? 0) > 0;
 
-        // Additive zero-results probe: distinguish "no competencies match" from
-        // "matched but none currently bookable". Runs ONLY in the rare
-        // `total === 0 && gate-on` path so the hot path adds zero queries.
-        let wasAvailabilityGated = false;
-        if (total === 0 && availabilityGateEnabled) {
-          const ungatedCount = await expertSearchRepository.countMatchingIgnoringGate({
-            ...searchParams,
-            availabilityGateEnabled: false,
-            timeframe: undefined,
-          });
-          wasAvailabilityGated = ungatedCount > 0;
-        }
-
         // Analytics is best-effort telemetry — a throw here must NOT turn a
         // successful 200 into a 500.
         try {
@@ -184,6 +162,8 @@ export async function searchRoute(fastify: FastifyInstance): Promise<void> {
             has_query: hasQuery,
             filter_count: countAppliedFilters(query),
             result_count: total,
+            bookable_count: bookableCount,
+            in_window_count: inWindowTotal,
             sort: query.sort,
             vertical: query.vertical,
             distinct_id: distinctId,
@@ -204,7 +184,7 @@ export async function searchRoute(fastify: FastifyInstance): Promise<void> {
         }
 
         reply.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
-        return { experts, total, facetCounts, wasAvailabilityGated };
+        return { experts, total, inWindowTotal, facetCounts };
       } catch (error) {
         log.error(
           {

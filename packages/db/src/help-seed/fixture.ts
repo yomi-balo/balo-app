@@ -449,6 +449,7 @@ export async function seedHelpFixture(db: HelpExecutor, anchor: Date): Promise<v
     bio: 'Fifteen years across Sales and Service Cloud, helping teams untangle automation and ship cleaner orgs.',
     rateCents: 300,
     searchable: true,
+    bookable: true,
     availableForWork: true,
     applicationStatus: 'approved',
     submittedAt: FIXED_DECISION_TIME,
@@ -467,8 +468,9 @@ export async function seedHelpFixture(db: HelpExecutor, anchor: Date): Promise<v
   );
 
   // The remaining two checklist items (`deriveExpertChecklist`): a live ACTIVE calendar
-  // connection and payout details. Without all six, the dashboard read path flips `searchable`
-  // to false and the public profile 404s. The connection names a target calendar and the
+  // connection and payout details. Without the calendar, the dashboard read path flips `bookable`
+  // to false and the profile shows Message instead of Book a call; without payouts, the checklist
+  // stays incomplete. The connection names a target calendar and the
   // sub-calendar opts out of conflict checks, so slot reads never call a calendar vendor.
   await db.insert(calendarConnections).values({
     id: IDS.calendarConnection,
@@ -573,6 +575,7 @@ async function restoreBase(db: HelpExecutor, anchor: Date): Promise<void> {
       decidedAt: FIXED_DECISION_TIME,
       approvedAt: FIXED_DECISION_TIME,
       searchable: true,
+      bookable: true,
       liveCelebrationSeenAt: null,
       updatedAt: now,
     })
@@ -748,6 +751,7 @@ export async function applyHelpState(
           approvedAt: null,
           decidedAt: new Date(Date.now() - 7 * MS_PER_DAY),
           searchable: false,
+          bookable: false,
           updatedAt: new Date(),
         })
         .where(eq(expertProfiles.id, IDS.expertProfile));

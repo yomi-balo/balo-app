@@ -6,7 +6,7 @@ category:
   client: calls
 order: 1
 published: true
-updated: 2026-11-19
+updated: 2026-12-13
 related: [your-cases, joining-a-call, buying-credit]
 ---
 
@@ -30,6 +30,9 @@ that expert stay together.
 After you book, you can choose to get text updates about your consultation. It's optional, and you can turn it off any time under **Account**.
 
 You pay for the minutes you use, not the length you pick. There's a 15-minute minimum.
+
+Some experts show **Message** instead of **Book a call**. They're still setting up their calendar
+or schedule, so send them a message to arrange a time, and book a call once they're set up.
 
 You can also book from an open case's page with **Book with {name} again**. Their calendar opens
 right there, with that case already chosen.

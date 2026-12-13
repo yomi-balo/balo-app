@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   EXPERT_CHECKLIST_ITEM_KEYS,
+  SEARCHABLE_ITEM_KEYS,
+  BOOKABLE_ITEM_KEYS,
   deriveExpertChecklist,
   hasLiveCalendarConnection,
   RECONNECT_NEEDED_CREDENTIAL_STATUSES,
@@ -8,6 +10,7 @@ import {
   withCredentialStatusOverride,
   searchabilityTriggerFor,
   buildSearchabilityAnalyticsProperties,
+  buildBookabilityAnalyticsProperties,
   type ExpertChecklistInputs,
   type ExpertCalendarConnectionState,
 } from './checklist';
@@ -237,6 +240,128 @@ describe('deriveExpertChecklist — a departed profile', () => {
   });
 });
 
+// ── ADR-1065 — the two listing flags ────────────────────────────
+
+/** Profile and rate pass; every other item fails. */
+function searchableOnlyInputs(
+  overrides: Partial<ExpertChecklistInputs> = {}
+): ExpertChecklistInputs {
+  return completeInputs({
+    phoneVerifiedAt: null,
+    calendarConnections: [],
+    hasActiveAvailabilityRules: false,
+    hasPayoutDetails: false,
+    ...overrides,
+  });
+}
+
+describe('SEARCHABLE_ITEM_KEYS / BOOKABLE_ITEM_KEYS', () => {
+  it('pins the two rule tuples', () => {
+    expect(SEARCHABLE_ITEM_KEYS).toEqual(['profile', 'rate']);
+    expect(BOOKABLE_ITEM_KEYS).toEqual(['profile', 'rate', 'calendar', 'availability', 'phone']);
+  });
+
+  it('makes every searchable item a bookable item, and leaves payouts out of both', () => {
+    for (const key of SEARCHABLE_ITEM_KEYS) expect(BOOKABLE_ITEM_KEYS).toContain(key);
+    expect(SEARCHABLE_ITEM_KEYS).not.toContain('payouts');
+    expect(BOOKABLE_ITEM_KEYS).not.toContain('payouts');
+  });
+});
+
+describe('deriveExpertChecklist — searchable and bookable', () => {
+  it('is searchable but not bookable with only profile and rate', () => {
+    const derivation = deriveExpertChecklist(searchableOnlyInputs());
+    expect(derivation.searchable).toBe(true);
+    expect(derivation.bookable).toBe(false);
+    expect(derivation.allComplete).toBe(false);
+    expect(derivation.searchableFailingItems).toEqual([]);
+  });
+
+  it('becomes bookable once calendar, availability and phone pass, with payouts still open', () => {
+    const derivation = deriveExpertChecklist(completeInputs({ hasPayoutDetails: false }));
+    expect(derivation.searchable).toBe(true);
+    expect(derivation.bookable).toBe(true);
+    expect(derivation.bookableFailingItems).toEqual([]);
+    expect(derivation.allComplete).toBe(false);
+    expect(derivation.failingItems).toEqual(['payouts']);
+  });
+
+  it.each(['calendar', 'availability', 'phone'] as const)(
+    'loses only bookable when %s fails',
+    (key) => {
+      const overrides: Record<typeof key, Partial<ExpertChecklistInputs>> = {
+        calendar: { calendarConnections: [connection('g', 'EXPIRED')] },
+        availability: { hasActiveAvailabilityRules: false },
+        phone: { phoneVerifiedAt: null },
+      };
+      const derivation = deriveExpertChecklist(completeInputs(overrides[key]));
+      expect(derivation.searchable).toBe(true);
+      expect(derivation.bookable).toBe(false);
+      expect(derivation.bookableFailingItems).toEqual([key]);
+      expect(derivation.searchableFailingItems).toEqual([]);
+    }
+  );
+
+  it.each([
+    { key: 'profile', overrides: { avatarUrl: null } },
+    { key: 'rate', overrides: { rateCents: 0 } },
+  ] as const)('loses both flags when $key fails', ({ key, overrides }) => {
+    const derivation = deriveExpertChecklist(completeInputs(overrides));
+    expect(derivation.searchable).toBe(false);
+    expect(derivation.bookable).toBe(false);
+    expect(derivation.searchableFailingItems).toEqual([key]);
+    expect(derivation.bookableFailingItems).toEqual([key]);
+  });
+
+  it('never moves either flag on payouts', () => {
+    for (const base of [completeInputs(), searchableOnlyInputs({ hasPayoutDetails: true })]) {
+      const withPayouts = deriveExpertChecklist(base);
+      const withoutPayouts = deriveExpertChecklist({ ...base, hasPayoutDetails: false });
+      expect(withoutPayouts.searchable).toBe(withPayouts.searchable);
+      expect(withoutPayouts.bookable).toBe(withPayouts.bookable);
+    }
+  });
+
+  it.each([
+    {
+      label: 'a soft-deleted user',
+      overrides: { userDeletedAt: new Date('2026-08-01T00:00:00Z') },
+    },
+    {
+      label: 'a departed profile',
+      overrides: { agencyDepartedAt: new Date('2026-08-01T00:00:00Z') },
+    },
+  ])('is neither searchable nor bookable for $label, with every item passing', ({ overrides }) => {
+    const derivation = deriveExpertChecklist(completeInputs(overrides));
+    expect(derivation.searchable).toBe(false);
+    expect(derivation.bookable).toBe(false);
+    expect(derivation.searchableFailingItems).toEqual([]);
+    expect(derivation.bookableFailingItems).toEqual([]);
+  });
+
+  it("lists each flag's failing items in its own tuple's order, and leaves failingItems canonical", () => {
+    const derivation = deriveExpertChecklist({
+      headline: null,
+      bio: null,
+      avatarUrl: null,
+      phoneVerifiedAt: null,
+      rateCents: null,
+      calendarConnections: [],
+      hasActiveAvailabilityRules: false,
+      hasPayoutDetails: false,
+    });
+    expect(derivation.searchableFailingItems).toEqual(['profile', 'rate']);
+    expect(derivation.bookableFailingItems).toEqual([
+      'profile',
+      'rate',
+      'calendar',
+      'availability',
+      'phone',
+    ]);
+    expect(derivation.failingItems).toEqual([...EXPERT_CHECKLIST_ITEM_KEYS]);
+  });
+});
+
 // ── T1.4 — withCredentialStatusOverride ─────────────────────────
 
 describe('withCredentialStatusOverride', () => {
@@ -297,5 +422,30 @@ describe('buildSearchabilityAnalyticsProperties', () => {
     });
     expect(props.failing_items).toEqual([]);
     expect(props.trigger).toBe('checklist_complete');
+  });
+});
+
+// ── buildBookabilityAnalyticsProperties ──────────────────────────
+
+describe('buildBookabilityAnalyticsProperties', () => {
+  it('builds the exact property bag, with distinct_id set to expertProfileId', () => {
+    const failingItems = ['calendar', 'phone'] as const;
+    const props = buildBookabilityAnalyticsProperties({
+      expertProfileId: 'profile-1',
+      bookable: false,
+      previousBookable: true,
+      failingItems,
+      source: 'calendar_credential_break',
+    });
+
+    expect(props).toEqual({
+      expert_id: 'profile-1',
+      bookable: false,
+      previous_state: true,
+      failing_items: ['calendar', 'phone'],
+      source: 'calendar_credential_break',
+      distinct_id: 'profile-1',
+    });
+    expect(props.failing_items).not.toBe(failingItems);
   });
 });

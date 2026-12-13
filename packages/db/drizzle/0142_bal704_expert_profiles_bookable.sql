@@ -1,0 +1,1 @@
+ALTER TABLE "expert_profiles" ADD COLUMN "bookable" boolean DEFAULT false NOT NULL;
