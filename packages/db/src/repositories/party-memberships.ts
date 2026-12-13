@@ -161,6 +161,48 @@ export type EndCompanyMembershipResult =
   | { outcome: 'refused_owner' }
   | { outcome: 'stale' };
 
+/** BAL-691 — a staff transfer of a party's ownership. See {@link transferPartyOwnershipInTx}. */
+export interface TransferPartyOwnershipInput {
+  partyId: string;
+  /** The owner the caller rendered; a different live owner makes the transfer `stale_owner`. */
+  fromUserId: string;
+  toUserId: string;
+  /** The staff member recorded on the audit row. */
+  actorUserId: string;
+  /** Why staff made the change; stored on the audit row. */
+  reason: string;
+}
+
+/**
+ * Why a transfer wrote nothing. `personal_workspace` and `solo_agency` are structural (there is
+ * no one to transfer to); `stale_owner` and `target_not_member` mean the team changed since the
+ * caller read it.
+ */
+export type TransferOwnershipRefusal =
+  | 'personal_workspace'
+  | 'solo_agency'
+  | 'stale_owner'
+  | 'target_not_member';
+
+interface PersonName {
+  firstName: string | null;
+  lastName: string | null;
+}
+
+export type TransferOwnershipResult =
+  | {
+      ok: true;
+      /** The `{company,agency}.ownership_transferred` audit row — the notification correlation id. */
+      auditEventId: string;
+      /** Live members (with a live `users` row) at the time of the transfer, both owners included. */
+      memberCount: number;
+      /** The new owner's role before the transfer. */
+      targetPreviousRole: string;
+      from: PersonName;
+      to: PersonName;
+    }
+  | { ok: false; reason: TransferOwnershipRefusal };
+
 type MemberBaseRow = Omit<
   PartyMemberForSettings,
   'approval' | 'expert' | 'invitedBy' | 'hasExpertProfile'
@@ -673,6 +715,60 @@ async function lockLiveCompanyMember(
   return row;
 }
 
+type LockedMemberRow = PersonName & { userId: string; role: string };
+
+/**
+ * Lock every LIVE membership row of the party whose `users` row is live too, with the person's
+ * name. Only the membership rows are locked (`of`), never the `users` rows, and always in `id`
+ * order, so two concurrent transfers of one party queue rather than deadlock. A concurrent role
+ * change or removal of any member waits for the caller's transaction, then fails its own
+ * compare-and-set.
+ */
+async function lockLiveMemberRows(
+  exec: DbExecutor,
+  partyType: PartyType,
+  partyId: string
+): Promise<LockedMemberRow[]> {
+  if (partyType === 'company') {
+    return exec
+      .select({
+        userId: companyMembers.userId,
+        role: companyMembers.role,
+        firstName: users.firstName,
+        lastName: users.lastName,
+      })
+      .from(companyMembers)
+      .innerJoin(users, eq(users.id, companyMembers.userId))
+      .where(
+        and(
+          eq(companyMembers.companyId, partyId),
+          isNull(companyMembers.deletedAt),
+          isNull(users.deletedAt)
+        )
+      )
+      .orderBy(asc(companyMembers.id))
+      .for('update', { of: companyMembers });
+  }
+  return exec
+    .select({
+      userId: agencyMembers.userId,
+      role: agencyMembers.role,
+      firstName: users.firstName,
+      lastName: users.lastName,
+    })
+    .from(agencyMembers)
+    .innerJoin(users, eq(users.id, agencyMembers.userId))
+    .where(
+      and(
+        eq(agencyMembers.agencyId, partyId),
+        isNull(agencyMembers.deletedAt),
+        isNull(users.deletedAt)
+      )
+    )
+    .orderBy(asc(agencyMembers.id))
+    .for('update', { of: agencyMembers });
+}
+
 /**
  * Everything that follows a removed company membership, on the same transaction: drop the
  * person's `active_company_id` when it named this company, give them a personal workspace when
@@ -728,6 +824,120 @@ async function settleRemovedCompanyMember(
   return {
     cancelledInviteIds: cancelled.map((invite) => invite.id),
     personalWorkspaceId: personalWorkspace?.company.id ?? null,
+  };
+}
+
+/** The audit action of a committed ownership transfer, per party. */
+const OWNERSHIP_TRANSFERRED_ACTION: Readonly<Record<PartyType, string>> = {
+  company: 'company.ownership_transferred',
+  agency: 'agency.ownership_transferred',
+};
+
+/** The role the previous owner moves to. Both parties name their admin role `admin`. */
+const PREVIOUS_OWNER_ROLE = 'admin';
+const OWNER_ROLE = 'owner';
+
+type OwnershipTransferCheck =
+  | { ok: true; from: LockedMemberRow; to: LockedMemberRow }
+  | { ok: false; reason: TransferOwnershipRefusal };
+
+/** The two locked rows the transfer swaps, or the refusal for the locked team. */
+function checkOwnershipTransfer(
+  partyType: PartyType,
+  input: TransferPartyOwnershipInput,
+  locked: readonly LockedMemberRow[]
+): OwnershipTransferCheck {
+  if (partyType === 'agency' && locked.length === 1) return { ok: false, reason: 'solo_agency' };
+  const from = locked.find((row) => row.userId === input.fromUserId);
+  if (from === undefined || !roleIsOwner(from.role)) return { ok: false, reason: 'stale_owner' };
+  const to =
+    input.toUserId === input.fromUserId
+      ? undefined
+      : locked.find((row) => row.userId === input.toUserId);
+  if (to === undefined) return { ok: false, reason: 'target_not_member' };
+  return { ok: true, from, to };
+}
+
+/**
+ * Compare-and-set one live role during a transfer. A zero-row UPDATE throws: it runs after the
+ * first write, where returning a refusal would commit a half swap.
+ */
+async function swapLiveRole(exec: DbExecutor, input: ChangeRoleInput): Promise<void> {
+  const membershipId = await updateLiveRoleRow(exec, input);
+  if (membershipId === undefined) {
+    throw new Error(
+      `transferPartyOwnership: ${input.partyType} ${input.partyId} member ${input.userId} no longer holds "${input.fromRole}"`
+    );
+  }
+}
+
+/**
+ * BAL-691 — move a party's ownership to another live member, on the caller's transaction. Staff
+ * only (the caller holds `TRANSFER_PARTY_OWNERSHIP`); `@balo/db` emits no notification or event.
+ *
+ *   1. a personal workspace → `personal_workspace`
+ *   2. lock every live membership row (live `users` row too)
+ *   3. an agency of one → `solo_agency`
+ *   4. `fromUserId` is not the live owner → `stale_owner` (a repeat of the same transfer lands
+ *      here, so it writes no second audit row)
+ *   5. the target is the owner or not a live member → `target_not_member`
+ *   6. demote the owner to `admin`, THEN promote the target to `owner` — the single-owner
+ *      unique indexes are checked at statement end, so the reverse order would trip them
+ *   7. audit `{company,agency}.ownership_transferred` with the reason
+ *
+ * Every refusal returns before the first write. After it, a failed write throws so the whole
+ * transaction rolls back.
+ */
+export async function transferPartyOwnershipInTx(
+  partyType: PartyType,
+  input: TransferPartyOwnershipInput,
+  tx: DbExecutor
+): Promise<TransferOwnershipResult> {
+  if (partyType === 'company') {
+    const [company] = await tx
+      .select({ isPersonal: companies.isPersonal })
+      .from(companies)
+      .where(eq(companies.id, input.partyId))
+      .limit(1);
+    if (company?.isPersonal === true) return { ok: false, reason: 'personal_workspace' };
+  }
+
+  const locked = await lockLiveMemberRows(tx, partyType, input.partyId);
+  const check = checkOwnershipTransfer(partyType, input, locked);
+  if (!check.ok) return check;
+  const { from, to } = check;
+
+  const swap = { partyType, partyId: input.partyId, actorUserId: input.actorUserId };
+  await swapLiveRole(tx, {
+    ...swap,
+    userId: from.userId,
+    fromRole: from.role,
+    toRole: PREVIOUS_OWNER_ROLE,
+  });
+  await swapLiveRole(tx, { ...swap, userId: to.userId, fromRole: to.role, toRole: OWNER_ROLE });
+
+  const audit = await auditEventsRepository.record(
+    {
+      actorUserId: input.actorUserId,
+      action: OWNERSHIP_TRANSFERRED_ACTION[partyType],
+      entityType: partyType,
+      entityId: input.partyId,
+      metadata: {
+        fromUserId: input.fromUserId,
+        toUserId: input.toUserId,
+        targetPreviousRole: to.role,
+        reason: input.reason,
+      },
+    },
+    tx
+  );
+  return {
+    ok: true,
+    auditEventId: audit.id,
+    memberCount: locked.length,
+    targetPreviousRole: to.role,
+    from: { firstName: from.firstName, lastName: from.lastName },
+    to: { firstName: to.firstName, lastName: to.lastName },
   };
 }
 
@@ -935,11 +1145,10 @@ export const partyMembershipsRepository = {
 
   /**
    * BAL-684 — move a live member between roles in ONE transaction: compare-and-set the role,
-   * then audit `party_membership.role_changed`. Reuses `agenciesRepository.transferOwnership`'s
-   * transaction shape (which stays untouched and caller-less).
+   * then audit `party_membership.role_changed`.
    *
-   *   · the owner role on EITHER side → `refused_owner`, no write (the single-owner invariant
-   *     lives here AND in `evaluateRoleChange`; no write path in this PR can mint a second owner)
+   *   · the owner role on EITHER side → `refused_owner`, no write (ownership moves only through
+   *     `transferPartyOwnershipInTx`; the owner unique indexes back this at the database)
    *   · a row still holding `fromRole` is updated → audit → `changed`
    *   · no row updated → re-read the live role (same tx): already `toRole` → `unchanged`
    *     (a repeat or double-click — no second audit row); anything else, including no

@@ -313,7 +313,8 @@ export const AUDIT_ACTION_SENTENCES: Record<
   },
 
   'agency.created': () => 'Agency created',
-  'agency.ownership_transferred': () => 'Ownership transferred',
+  'company.ownership_transferred': (m) => `Ownership transferred${reasonSuffix(m)}`,
+  'agency.ownership_transferred': (m) => `Ownership transferred${reasonSuffix(m)}`,
 
   'project_request.balo_fee_overridden': () => 'Balo fee overridden',
   'project_request.converted_from_case': () => 'Converted from a case',

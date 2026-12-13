@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "company_owner_unique_idx" ON "company_members" USING btree ("company_id") WHERE "company_members"."role" = 'owner' AND "company_members"."deleted_at" IS NULL;

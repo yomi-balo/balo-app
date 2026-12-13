@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
+import { CAPABILITIES } from '@balo/shared/authz';
 import { db } from '../client';
 import {
   agencies,
@@ -21,6 +22,7 @@ import {
 import { agenciesRepository, AgencyDomainCaptureConflictError } from './agencies';
 import { ExpertAgencyAlreadyLinkedError, expertsRepository } from './experts';
 import { partyDomainsRepository } from './party-domains';
+import { partyMembershipsRepository } from './party-memberships';
 
 /**
  * Integration tests for agenciesRepository (BAL-356 / ADR-1034). Uses the in-harness
@@ -396,84 +398,287 @@ describe('agency_owner_unique_idx', () => {
 
 // ── transferOwnership ───────────────────────────────────────────────
 
-describe('agenciesRepository.transferOwnership', () => {
-  it('demotes the current owner and promotes the target, leaving exactly one live owner + audit', async () => {
+/** The live role of every member of an agency, keyed by user id. */
+async function agencyRolesByUser(agencyId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ userId: agencyMembers.userId, role: agencyMembers.role })
+    .from(agencyMembers)
+    .where(and(eq(agencyMembers.agencyId, agencyId), isNull(agencyMembers.deletedAt)));
+  return new Map(rows.map((row) => [row.userId, row.role]));
+}
+
+async function agencyOwnershipAudits(
+  agencyId: string
+): Promise<(typeof auditEvents.$inferSelect)[]> {
+  return db
+    .select()
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.entityType, 'agency'),
+        eq(auditEvents.entityId, agencyId),
+        eq(auditEvents.action, 'agency.ownership_transferred')
+      )
+    );
+}
+
+/** An agency with a named owner and one teammate in `teammateRole`; the staff actor is separate. */
+async function seedAgencyTeam(teammateRole: 'admin' | 'expert' = 'expert'): Promise<{
+  agencyId: string;
+  ownerId: string;
+  teammateId: string;
+  staffId: string;
+}> {
+  const agency = await agencyFactory();
+  const owner = await userFactory({ firstName: 'Olu', lastName: 'Adeyemi' });
+  const teammate = await userFactory({ firstName: 'Tess', lastName: 'Ng' });
+  const staff = await userFactory();
+  await agencyMemberFactory({
+    agencyId: agency.id,
+    userId: owner.id,
+    role: 'owner',
+    joinMethod: 'owner',
+  });
+  await agencyMemberFactory({
+    agencyId: agency.id,
+    userId: teammate.id,
+    role: teammateRole,
+    joinMethod: 'domain_match',
+  });
+  return { agencyId: agency.id, ownerId: owner.id, teammateId: teammate.id, staffId: staff.id };
+}
+
+describe('agenciesRepository.transferOwnership (BAL-691)', () => {
+  it('swaps the roles, leaves the target as the only MANAGE_ORG holder and writes one audit row', async () => {
+    const team = await seedAgencyTeam('expert');
+
+    const result = await agenciesRepository.transferOwnership({
+      agencyId: team.agencyId,
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'Founder left; the board confirmed by email',
+    });
+
+    const audits = await agencyOwnershipAudits(team.agencyId);
+    expect(audits).toHaveLength(1);
+    const [audit] = audits;
+    expect(result).toEqual({
+      ok: true,
+      auditEventId: audit?.id,
+      memberCount: 2,
+      targetPreviousRole: 'expert',
+      from: { firstName: 'Olu', lastName: 'Adeyemi' },
+      to: { firstName: 'Tess', lastName: 'Ng' },
+    });
+    expect(audit?.actorUserId).toBe(team.staffId);
+    expect(audit?.metadata).toEqual({
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      targetPreviousRole: 'expert',
+      reason: 'Founder left; the board confirmed by email',
+    });
+
+    const roles = await agencyRolesByUser(team.agencyId);
+    expect(roles.get(team.ownerId)).toBe('admin');
+    expect(roles.get(team.teammateId)).toBe('owner');
+    expect(await liveOwnerRows(team.agencyId)).toHaveLength(1);
+    expect(
+      await partyMembershipsRepository.listUserIdsWithCapability(
+        'agency',
+        team.agencyId,
+        CAPABILITIES.MANAGE_ORG
+      )
+    ).toEqual([team.teammateId]);
+  });
+
+  it('reports an admin target’s previous role as admin', async () => {
+    const team = await seedAgencyTeam('admin');
+
+    const result = await agenciesRepository.transferOwnership({
+      agencyId: team.agencyId,
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'Owner asked support',
+    });
+
+    expect(result).toMatchObject({ ok: true, targetPreviousRole: 'admin' });
+    expect((await agencyRolesByUser(team.agencyId)).get(team.teammateId)).toBe('owner');
+  });
+
+  it('refuses an agency of one as solo_agency and writes nothing', async () => {
     const agency = await agencyFactory();
-    const fromUser = await userFactory();
-    const toUser = await userFactory();
+    const owner = await userFactory();
+    const outsider = await userFactory();
     await agencyMemberFactory({
       agencyId: agency.id,
-      userId: fromUser.id,
+      userId: owner.id,
       role: 'owner',
       joinMethod: 'owner',
     });
-    await agencyMemberFactory({
+
+    const result = await agenciesRepository.transferOwnership({
       agencyId: agency.id,
-      userId: toUser.id,
-      role: 'expert',
-      joinMethod: 'domain_match',
+      fromUserId: owner.id,
+      toUserId: outsider.id,
+      actorUserId: outsider.id,
+      reason: 'x',
     });
 
-    await agenciesRepository.transferOwnership({
-      agencyId: agency.id,
-      fromUserId: fromUser.id,
-      toUserId: toUser.id,
-      actorUserId: fromUser.id,
-    });
-
-    const owners = await liveOwnerRows(agency.id);
-    expect(owners).toHaveLength(1);
-    expect(owners[0]?.userId).toBe(toUser.id);
-
-    const [fromRow] = await db
-      .select()
-      .from(agencyMembers)
-      .where(and(eq(agencyMembers.agencyId, agency.id), eq(agencyMembers.userId, fromUser.id)));
-    expect(fromRow?.role).toBe('admin');
-
-    const audits = await auditRowsForEntity(agency.id);
-    const transfer = audits.find((a) => a.action === 'agency.ownership_transferred');
-    expect(transfer).toBeDefined();
-    expect(transfer?.metadata).toMatchObject({
-      fromUserId: fromUser.id,
-      toUserId: toUser.id,
-    });
+    expect(result).toEqual({ ok: false, reason: 'solo_agency' });
+    expect((await agencyRolesByUser(agency.id)).get(owner.id)).toBe('owner');
+    expect(await agencyOwnershipAudits(agency.id)).toHaveLength(0);
   });
 
-  it('throws when there is no live owner to demote', async () => {
-    const agency = await agencyFactory();
-    const someUser = await userFactory();
-    const target = await userFactory();
-    await agencyMemberFactory({ agencyId: agency.id, userId: target.id, role: 'expert' });
+  it('counts only live members toward an agency of one', async () => {
+    const team = await seedAgencyTeam('expert');
+    await db
+      .update(agencyMembers)
+      .set({ deletedAt: new Date(), deletedByUserId: team.ownerId })
+      .where(
+        and(eq(agencyMembers.agencyId, team.agencyId), eq(agencyMembers.userId, team.teammateId))
+      );
 
-    await expect(
-      agenciesRepository.transferOwnership({
-        agencyId: agency.id,
-        fromUserId: someUser.id,
-        toUserId: target.id,
-        actorUserId: someUser.id,
-      })
-    ).rejects.toThrow(/no live owner/i);
-  });
-
-  it('throws when the target is not a live member', async () => {
-    const agency = await agencyFactory();
-    const fromUser = await userFactory();
-    await agencyMemberFactory({
-      agencyId: agency.id,
-      userId: fromUser.id,
-      role: 'owner',
-      joinMethod: 'owner',
+    const result = await agenciesRepository.transferOwnership({
+      agencyId: team.agencyId,
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'x',
     });
 
+    expect(result).toEqual({ ok: false, reason: 'solo_agency' });
+  });
+
+  it('returns stale_owner when the named owner is not the live owner, and on a repeat', async () => {
+    const team = await seedAgencyTeam('expert');
+    const notOwner = await agenciesRepository.transferOwnership({
+      agencyId: team.agencyId,
+      fromUserId: team.teammateId,
+      toUserId: team.ownerId,
+      actorUserId: team.staffId,
+      reason: 'x',
+    });
+    expect(notOwner).toEqual({ ok: false, reason: 'stale_owner' });
+
+    const input = {
+      agencyId: team.agencyId,
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'Owner asked support',
+    };
+    expect(await agenciesRepository.transferOwnership(input)).toMatchObject({ ok: true });
+    expect(await agenciesRepository.transferOwnership(input)).toEqual({
+      ok: false,
+      reason: 'stale_owner',
+    });
+    expect(await agencyOwnershipAudits(team.agencyId)).toHaveLength(1);
+  });
+
+  it('returns stale_owner when the owner’s user row is soft-deleted', async () => {
+    const team = await seedAgencyTeam('expert');
+    const other = await userFactory();
+    await agencyMemberFactory({ agencyId: team.agencyId, userId: other.id, role: 'expert' });
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, team.ownerId));
+
+    const result = await agenciesRepository.transferOwnership({
+      agencyId: team.agencyId,
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'x',
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'stale_owner' });
+    expect(await agencyOwnershipAudits(team.agencyId)).toHaveLength(0);
+  });
+
+  it('returns target_not_member for an outsider and for the owner themself', async () => {
+    const team = await seedAgencyTeam('expert');
+    const outsider = await userFactory();
+
+    for (const toUserId of [outsider.id, team.ownerId, randomUUID()]) {
+      const result = await agenciesRepository.transferOwnership({
+        agencyId: team.agencyId,
+        fromUserId: team.ownerId,
+        toUserId,
+        actorUserId: team.staffId,
+        reason: 'x',
+      });
+      expect(result).toEqual({ ok: false, reason: 'target_not_member' });
+    }
+    expect((await agencyRolesByUser(team.agencyId)).get(team.ownerId)).toBe('owner');
+    expect(await agencyOwnershipAudits(team.agencyId)).toHaveLength(0);
+  });
+
+  it('refuses a live member of ANOTHER agency as the target, and writes nothing', async () => {
+    const team = await seedAgencyTeam('expert');
+    const otherTeam = await seedAgencyTeam('expert');
+
+    const result = await agenciesRepository.transferOwnership({
+      agencyId: team.agencyId,
+      fromUserId: team.ownerId,
+      toUserId: otherTeam.teammateId,
+      actorUserId: team.staffId,
+      reason: 'x',
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'target_not_member' });
+    expect(await agencyOwnershipAudits(team.agencyId)).toHaveLength(0);
+    expect(await agencyOwnershipAudits(otherTeam.agencyId)).toHaveLength(0);
+    const roles = await agencyRolesByUser(team.agencyId);
+    expect(roles.get(team.ownerId)).toBe('owner');
+    expect(roles.get(team.teammateId)).toBe('expert');
+    const otherRoles = await agencyRolesByUser(otherTeam.agencyId);
+    expect(otherRoles.get(otherTeam.ownerId)).toBe('owner');
+    expect(otherRoles.get(otherTeam.teammateId)).toBe('expert');
+  });
+
+  it('returns stale_owner when fromUserId is ANOTHER agency’s owner, and writes nothing', async () => {
+    const team = await seedAgencyTeam('expert');
+    const otherTeam = await seedAgencyTeam('expert');
+
+    const result = await agenciesRepository.transferOwnership({
+      agencyId: team.agencyId,
+      fromUserId: otherTeam.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'x',
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'stale_owner' });
+    expect(await agencyOwnershipAudits(team.agencyId)).toHaveLength(0);
+    expect(await agencyOwnershipAudits(otherTeam.agencyId)).toHaveLength(0);
+    expect((await agencyRolesByUser(team.agencyId)).get(team.ownerId)).toBe('owner');
+    expect((await agencyRolesByUser(otherTeam.agencyId)).get(otherTeam.ownerId)).toBe('owner');
+  });
+
+  it('runs on the caller’s transaction and rolls back with it', async () => {
+    const team = await seedAgencyTeam('expert');
+
     await expect(
-      agenciesRepository.transferOwnership({
-        agencyId: agency.id,
-        fromUserId: fromUser.id,
-        toUserId: randomUUID(),
-        actorUserId: fromUser.id,
+      db.transaction(async (tx) => {
+        const result = await agenciesRepository.transferOwnership(
+          {
+            agencyId: team.agencyId,
+            fromUserId: team.ownerId,
+            toUserId: team.teammateId,
+            actorUserId: team.staffId,
+            reason: 'x',
+          },
+          tx
+        );
+        expect(result).toMatchObject({ ok: true });
+        throw new Error('force rollback');
       })
-    ).rejects.toThrow(/no live membership/i);
+    ).rejects.toThrow('force rollback');
+
+    const roles = await agencyRolesByUser(team.agencyId);
+    expect(roles.get(team.ownerId)).toBe('owner');
+    expect(roles.get(team.teammateId)).toBe('expert');
+    expect(await agencyOwnershipAudits(team.agencyId)).toHaveLength(0);
   });
 });
 

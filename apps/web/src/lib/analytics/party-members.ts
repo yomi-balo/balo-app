@@ -1,7 +1,11 @@
 import 'server-only';
 
 import type { PartyType } from '@balo/db';
-import { trackServerAndFlush, PARTY_MEMBERS_SERVER_EVENTS } from '@/lib/analytics/server';
+import {
+  trackServerAndFlush,
+  ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS,
+  PARTY_MEMBERS_SERVER_EVENTS,
+} from '@/lib/analytics/server';
 
 /**
  * BAL-684 — a party owner/admin changed a member's role. A SERVER event, fired from the
@@ -74,4 +78,22 @@ export function emitAgencyMemberDeparted(input: {
       distinct_id: input.actorUserId,
     }
   );
+}
+
+/**
+ * BAL-691 — Balo staff moved a party's ownership. A SERVER event, fired from the
+ * `transferPartyOwnershipAction` Server Action AFTER the transfer transaction commits and only
+ * for an `ok` outcome. `distinct_id` is the acting STAFF user; no party id, name or user id is
+ * sent.
+ */
+export function emitPartyOwnershipTransferred(
+  partyType: PartyType,
+  memberCount: number,
+  actorUserId: string
+): void {
+  trackServerAndFlush(ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS.TRANSFERRED, {
+    party_type: partyType,
+    member_count: memberCount,
+    distinct_id: actorUserId,
+  });
 }

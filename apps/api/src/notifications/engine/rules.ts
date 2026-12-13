@@ -54,7 +54,11 @@ export interface NotificationRule {
     // publisher-resolved id like `requester`, so it flows the single-recipient path and stays out
     // of the fan-out kinds. The callee's side flips with `payload.callerSide`, which is why the
     // call rules below are paired per side.
-    | 'callee';
+    | 'callee'
+    // BAL-691 — the owner a staff transfer just demoted to admin (`payload.previousOwnerUserId`).
+    // A single publisher-resolved id like `requester`, so it flows the single-recipient path.
+    // The new owner is `self` (`payload.userId`).
+    | 'previous_owner';
   template: string;
   timing: 'immediate'; // No scheduling yet
   condition?: (context: RuleContext) => boolean;
@@ -1254,6 +1258,19 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       channel: 'in-app',
       recipient: 'party_admins',
       template: 'party-member-removed-admins',
+      timing: 'immediate',
+    },
+  ],
+  // BAL-691: Balo staff moved ownership. The new owner (`self`) and the previous owner
+  // (`previous_owner`) each hear by email + in-app; the party's other owners/admins
+  // (`party_admins`, both owners excluded by the resolver) get an in-app FYI. No SMS.
+  'party.ownership_transferred': [
+    ...emailAndInApp('self', 'party-ownership-transferred-new-owner'),
+    ...emailAndInApp('previous_owner', 'party-ownership-transferred-previous-owner'),
+    {
+      channel: 'in-app',
+      recipient: 'party_admins',
+      template: 'party-ownership-transferred-admins',
       timing: 'immediate',
     },
   ],

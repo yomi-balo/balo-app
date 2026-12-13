@@ -139,6 +139,10 @@ export {
 } from './billing';
 export { PARTY_DOMAIN_SERVER_EVENTS, type PartyDomainServerEventMap } from './party-domains';
 export { ADMIN_COMPANY_SERVER_EVENTS, type AdminCompanyServerEventMap } from './admin-company';
+export {
+  ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS,
+  type AdminPartyOwnershipServerEventMap,
+} from './admin-party-ownership';
 // BAL-694 / BAL-695 — the contact's action click is client-side; the send, open, contact sign-in,
 // company claim and link refresh are server-only.
 export {

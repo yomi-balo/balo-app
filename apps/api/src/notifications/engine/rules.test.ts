@@ -896,6 +896,29 @@ describe('notificationRules', () => {
     });
   });
 
+  describe('BAL-691 ownership transferred', () => {
+    const rules = notificationRules['party.ownership_transferred'] ?? [];
+
+    it('tells the new owner and previous owner by email + in-app and the admins in-app', () => {
+      expect(
+        rules
+          .map((r) => `${r.recipient}:${r.channel}:${r.template}`)
+          .sort((a, b) => a.localeCompare(b))
+      ).toEqual([
+        'party_admins:in-app:party-ownership-transferred-admins',
+        'previous_owner:email:party-ownership-transferred-previous-owner',
+        'previous_owner:in-app:party-ownership-transferred-previous-owner',
+        'self:email:party-ownership-transferred-new-owner',
+        'self:in-app:party-ownership-transferred-new-owner',
+      ]);
+    });
+
+    it('has no SMS rule and no conditional rule', () => {
+      expect(rules.some((r) => r.channel === 'sms')).toBe(false);
+      expect(rules.every((r) => r.condition === undefined)).toBe(true);
+    });
+  });
+
   describe('BAL-685 member left', () => {
     const rules = notificationRules['party.member_left'] ?? [];
 

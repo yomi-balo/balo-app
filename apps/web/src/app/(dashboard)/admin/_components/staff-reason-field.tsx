@@ -9,9 +9,13 @@ interface ReasonFieldProps {
   error: string | null;
   autoFocus?: boolean;
   disabled?: boolean;
+  /** Overrides the default prompt when the change is not a domain change. */
+  placeholder?: string;
 }
 
-/** The audit-log reason every staff domain change requires. Hint and error are wired by id. */
+const DEFAULT_PLACEHOLDER = 'Who asked, and how you confirmed they own it';
+
+/** The audit-log reason every staff party change requires. Hint and error are wired by id. */
 export function ReasonField({
   id,
   value,
@@ -19,6 +23,7 @@ export function ReasonField({
   error,
   autoFocus,
   disabled,
+  placeholder = DEFAULT_PLACEHOLDER,
 }: Readonly<ReasonFieldProps>): React.JSX.Element {
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -38,7 +43,7 @@ export function ReasonField({
         disabled={disabled}
         aria-required="true"
         onChange={handleChange}
-        placeholder="Who asked, and how you confirmed they own it"
+        placeholder={placeholder}
         aria-invalid={error !== null}
         aria-describedby={error === null ? hintId : `${hintId} ${errorId}`}
         className={cn('resize-y', error !== null && 'border-destructive')}

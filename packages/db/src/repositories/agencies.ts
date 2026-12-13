@@ -4,7 +4,11 @@ import { agencies, agencyMembers, expertProfiles, users } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
 import { partyDomainsRepository } from './party-domains';
-import { partyMembershipsRepository } from './party-memberships';
+import {
+  partyMembershipsRepository,
+  transferPartyOwnershipInTx,
+  type TransferOwnershipResult,
+} from './party-memberships';
 import { expertsRepository, PENDING_APPLICATION_STATUSES } from './experts';
 
 /**
@@ -107,6 +111,8 @@ export interface TransferOwnershipInput {
   fromUserId: string;
   toUserId: string;
   actorUserId: string;
+  /** Why staff made the change; stored on the audit row. */
+  reason: string;
 }
 
 /**
@@ -362,62 +368,21 @@ export const agenciesRepository = {
   },
 
   /**
-   * Transfer ownership as a role swap (forward-safety for ADR-1034's "transferable"
-   * requirement; no UI this ticket). One tx: demote the current owner → `admin`
-   * FIRST (frees the single-owner slot so the promote doesn't trip
-   * `agency_owner_unique_idx`, checked at statement end), then promote the target →
-   * `owner`, then audit `agency.ownership_transferred`. Role UPDATEs, not deletes —
-   * so the agency_members v1 soft-delete/RESTRICT caveat does not apply. Throws if
-   * there is no live owner to demote or no live target membership to promote.
+   * BAL-691 — staff move the agency's ownership to another live member (the
+   * `/admin/ownership` Server Action is the caller). A role swap in one transaction: the
+   * owner becomes `admin`, the target becomes `owner`, and one `agency.ownership_transferred`
+   * audit row records the reason (`transferPartyOwnershipInTx`). Returns a typed refusal,
+   * never a throw, for an agency of one (`solo_agency`), an owner who changed
+   * (`stale_owner`, which a repeat of the same transfer also gets) and a target who is not a
+   * live member (`target_not_member`). Runs on `exec` when given, else opens a transaction.
    */
-  transferOwnership: async (input: TransferOwnershipInput, exec?: DbExecutor): Promise<void> => {
-    const run = async (tx: DbExecutor): Promise<void> => {
-      const [demoted] = await tx
-        .update(agencyMembers)
-        .set({ role: 'admin' })
-        .where(
-          and(
-            eq(agencyMembers.agencyId, input.agencyId),
-            eq(agencyMembers.userId, input.fromUserId),
-            eq(agencyMembers.role, 'owner'),
-            isNull(agencyMembers.deletedAt)
-          )
-        )
-        .returning({ id: agencyMembers.id });
-      if (demoted === undefined) {
-        throw new Error(
-          `transferOwnership: no live owner membership for user ${input.fromUserId} in agency ${input.agencyId}`
-        );
-      }
-
-      const [promoted] = await tx
-        .update(agencyMembers)
-        .set({ role: 'owner' })
-        .where(
-          and(
-            eq(agencyMembers.agencyId, input.agencyId),
-            eq(agencyMembers.userId, input.toUserId),
-            isNull(agencyMembers.deletedAt)
-          )
-        )
-        .returning({ id: agencyMembers.id });
-      if (promoted === undefined) {
-        throw new Error(
-          `transferOwnership: no live membership for target user ${input.toUserId} in agency ${input.agencyId}`
-        );
-      }
-
-      await auditEventsRepository.record(
-        {
-          actorUserId: input.actorUserId,
-          action: 'agency.ownership_transferred',
-          entityType: 'agency',
-          entityId: input.agencyId,
-          metadata: { fromUserId: input.fromUserId, toUserId: input.toUserId },
-        },
-        tx
-      );
-    };
+  transferOwnership: async (
+    input: TransferOwnershipInput,
+    exec?: DbExecutor
+  ): Promise<TransferOwnershipResult> => {
+    const { agencyId, ...rest } = input;
+    const run = (tx: DbExecutor): Promise<TransferOwnershipResult> =>
+      transferPartyOwnershipInTx('agency', { partyId: agencyId, ...rest }, tx);
     return exec ? run(exec) : db.transaction(run);
   },
 };

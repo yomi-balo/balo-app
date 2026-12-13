@@ -19,7 +19,7 @@ import type {
 } from '../_lib/staff-domain-types';
 import { addNotifyLine } from '../_lib/staff-domain-view';
 import { ConflictPanel } from './conflict-panel';
-import { ReasonField } from './reason-field';
+import { ReasonField } from '../../_components/staff-reason-field';
 
 const UNEXPECTED_ERROR = 'Something went wrong. Check the list before trying again.';
 

@@ -87,6 +87,10 @@ import {
 import { PartyDomainAddedEmail, PartyDomainRemovedEmail } from './party-domain-ownership.js';
 import { PartyMemberMadeAdminEmail } from './party-member-role.js';
 import { PartyMemberRemovedEmail } from './party-member-removed.js';
+import {
+  PartyOwnershipNewOwnerEmail,
+  PartyOwnershipPreviousOwnerEmail,
+} from './party-ownership-transferred.js';
 import { PartyAgencyMemberRemovedEmail, PartyMemberLeftEmail } from './party-agency-departure.js';
 import { teamSettingsPath } from './team-settings-path.js';
 import { PartyMemberInvitedEmail } from './party-member-invited.js';
@@ -548,6 +552,19 @@ export function sanitizeSubjectTitle(title: string): string {
       .trim()
       .slice(0, SUBJECT_TITLE_MAX_LENGTH)
   );
+}
+
+/** BAL-691 — the payload's party name, subject-safe, with a neutral fallback. */
+function ownershipPartyName(data: Record<string, unknown>): string {
+  return (
+    sanitizeSubjectTitle(typeof data.partyName === 'string' ? data.partyName : '') ||
+    'your organization'
+  );
+}
+
+/** BAL-691 — a payload name snapshot, subject-safe, degrading to "A teammate". */
+function ownershipPersonName(name: unknown): string {
+  return sanitizeSubjectTitle(typeof name === 'string' ? name : '') || 'A teammate';
 }
 
 /**
@@ -1753,6 +1770,40 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `You've been removed from ${partyName} on Balo`,
+    };
+  },
+
+  // BAL-691 — staff moved ownership. The recipient is the new owner; the names and the
+  // `newOwnerWasAdmin` flag are the payload's snapshots.
+  'party-ownership-transferred-new-owner': (data) => {
+    const partyName = ownershipPartyName(data);
+    return {
+      component: React.createElement(PartyOwnershipNewOwnerEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        partyName,
+        partyType: data.partyType,
+        previousOwnerName: ownershipPersonName(data.previousOwnerName),
+        newOwnerWasAdmin: data.newOwnerWasAdmin === true,
+        teamUrl: `${BASE_URL}${teamSettingsPath(data.partyType)}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: `You’re now the owner of ${partyName}`,
+    };
+  },
+
+  // BAL-691 — the recipient is the owner Balo just moved to admin.
+  'party-ownership-transferred-previous-owner': (data) => {
+    const partyName = ownershipPartyName(data);
+    const newOwnerName = ownershipPersonName(data.newOwnerName);
+    return {
+      component: React.createElement(PartyOwnershipPreviousOwnerEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        partyName,
+        partyType: data.partyType,
+        newOwnerName,
+        baseUrl: BASE_URL,
+      }),
+      subject: `${newOwnerName} is now the owner of ${partyName}`,
     };
   },
 

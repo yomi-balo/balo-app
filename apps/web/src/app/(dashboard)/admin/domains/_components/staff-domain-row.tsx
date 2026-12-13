@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { removePartyDomainAction } from '../_actions/remove-party-domain';
 import type { StaffPartyType } from '../_lib/staff-domain-types';
 import { removeConfirmCopy, type StaffDomainRowView } from '../_lib/staff-domain-view';
-import { ReasonField } from './reason-field';
+import { ReasonField } from '../../_components/staff-reason-field';
 
 const UNEXPECTED_ERROR = 'Something went wrong. Check the list before trying again.';
 

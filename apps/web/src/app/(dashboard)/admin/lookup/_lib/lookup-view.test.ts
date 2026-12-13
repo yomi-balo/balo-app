@@ -12,6 +12,7 @@ import {
   resolveCompanyDetailsTarget,
   resolveDomainsTarget,
   resolveOpenTarget,
+  resolveOwnershipTarget,
   selectionFromRecent,
   selectionFromResult,
 } from './lookup-view';
@@ -119,6 +120,22 @@ describe('resolveDomainsTarget', () => {
     'returns null for a %s',
     (type) => {
       expect(resolveDomainsTarget({ type, id: 'x1' })).toBeNull();
+    }
+  );
+});
+
+describe('resolveOwnershipTarget', () => {
+  it.each(['company', 'agency'] as const)('resolves an Ownership link for a %s', (type) => {
+    expect(resolveOwnershipTarget({ type, id: 'p1' })).toEqual({
+      href: `/admin/ownership/${type}/p1`,
+      label: 'Ownership',
+    });
+  });
+
+  it.each(['user', 'expert', 'engagement', 'credit_session', 'project_request'] as const)(
+    'returns null for a %s',
+    (type) => {
+      expect(resolveOwnershipTarget({ type, id: 'x1' })).toBeNull();
     }
   );
 });

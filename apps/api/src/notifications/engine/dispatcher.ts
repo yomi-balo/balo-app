@@ -418,6 +418,10 @@ function resolveRecipient(
       // BAL-652: the one user a Call now ring is aimed at, a single payload id (NOT a fan-out).
       return payloadString(context.payload, 'calleeUserId');
     }
+    case 'previous_owner': {
+      // BAL-691: the owner a staff transfer demoted, a single payload id (NOT a fan-out).
+      return payloadString(context.payload, 'previousOwnerUserId');
+    }
     case 'admin':
       // Future: resolve admin user IDs from config or DB
       return undefined;

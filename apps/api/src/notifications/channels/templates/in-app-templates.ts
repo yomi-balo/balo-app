@@ -284,6 +284,11 @@ function removedMemberName(data: Record<string, unknown>): string {
     : 'A teammate';
 }
 
+/** BAL-691 — a payload name snapshot, degrading to "A teammate". */
+function ownershipPersonLabel(name: unknown): string {
+  return typeof name === 'string' && name.length > 0 ? name : 'A teammate';
+}
+
 /** BAL-684 — the snapshotted party name from the payload. */
 function roleChangePartyName(data: Record<string, unknown>): string {
   const name = typeof data.partyName === 'string' ? data.partyName.trim() : '';
@@ -1020,6 +1025,25 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
       actionUrl: teamSettingsPath(data.partyType),
     };
   },
+
+  // BAL-691 — staff moved ownership. Names and the party come from the payload snapshots.
+  'party-ownership-transferred-new-owner': (data) => ({
+    title: 'You’re now the owner',
+    body: `Balo moved ownership of ${roleChangePartyName(data)} to you.`,
+    actionUrl: teamSettingsPath(data.partyType),
+  }),
+
+  'party-ownership-transferred-previous-owner': (data) => ({
+    title: 'Ownership moved',
+    body: `Balo moved ownership of ${roleChangePartyName(data)} to ${ownershipPersonLabel(data.newOwnerName)}. You’re now an admin.`,
+    actionUrl: teamSettingsPath(data.partyType),
+  }),
+
+  'party-ownership-transferred-admins': (data) => ({
+    title: 'New owner',
+    body: `${ownershipPersonLabel(data.newOwnerName)} now owns ${roleChangePartyName(data)}. ${ownershipPersonLabel(data.previousOwnerName)} is an admin.`,
+    actionUrl: teamSettingsPath(data.partyType),
+  }),
 
   // BAL-685 — an agency member left.
   'party-member-left': (data) => {

@@ -2,16 +2,17 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Building2, ExternalLink, FileText, Globe } from 'lucide-react';
+import { Building2, ExternalLink, FileText, Globe, KeyRound, type LucideIcon } from 'lucide-react';
 import type { LookupEntityType } from '@balo/shared/lookup';
 import { hasFollowUpsTab } from '../_lib/follow-ups-view';
-import type { LookupSelection } from '../_lib/lookup-view';
+import type { LookupOpenTarget, LookupSelection } from '../_lib/lookup-view';
 import {
   LOOKUP_TYPE_LABEL,
   resolveApplicationTarget,
   resolveCompanyDetailsTarget,
   resolveDomainsTarget,
   resolveOpenTarget,
+  resolveOwnershipTarget,
 } from '../_lib/lookup-view';
 import { LookupFollowUpsSection } from './lookup-follow-ups-section';
 import { LookupMoneySection } from './lookup-money-section';
@@ -44,6 +45,9 @@ import { LookupDrillInTabs, panelId, tabId, type LookupDrillInTab } from './look
  *
  * BAL-630 — a company also carries a Company details link (`/admin/companies/{id}`), plain
  * navigation again: industry and review-name changes happen on that page, never in the drill-in.
+ *
+ * BAL-691 — companies and agencies also carry an Ownership link (`/admin/ownership/{type}/{id}`),
+ * plain navigation again: ownership moves happen on that page, never in the drill-in.
  *
  * BAL-666 — users, experts, project requests and engagements carry a second Follow-ups tab
  * (`DRILL_IN_TABS`, one row per type). It mounts only once visited and then stays mounted, like
@@ -95,6 +99,23 @@ function noDestinationCopy(selection: LookupSelection): string {
   return `There's no ${LOOKUP_TYPE_LABEL[selection.type].toLowerCase()} page yet — what Balo has is above.`;
 }
 
+type HeaderLink = readonly [LookupOpenTarget, LucideIcon];
+
+/** The header's navigation links in display order: Open, Application, Domains, Company details, Ownership. */
+function headerLinkPairs(
+  selection: LookupSelection,
+  openTarget: LookupOpenTarget | null
+): HeaderLink[] {
+  const candidates: ReadonlyArray<readonly [LookupOpenTarget | null, LucideIcon]> = [
+    [openTarget, ExternalLink],
+    [resolveApplicationTarget(selection), FileText],
+    [resolveDomainsTarget(selection), Globe],
+    [resolveCompanyDetailsTarget(selection), Building2],
+    [resolveOwnershipTarget(selection), KeyRound],
+  ];
+  return candidates.flatMap(([link, icon]): HeaderLink[] => (link === null ? [] : [[link, icon]]));
+}
+
 interface LookupDrillInProps {
   readonly selection: LookupSelection;
   readonly onTabSelect: (tab: LookupDrillInTab) => void;
@@ -105,9 +126,7 @@ export function LookupDrillIn({
   onTabSelect,
 }: Readonly<LookupDrillInProps>): React.JSX.Element {
   const target = resolveOpenTarget(selection);
-  const applicationTarget = resolveApplicationTarget(selection);
-  const domainsTarget = resolveDomainsTarget(selection);
-  const companyDetailsTarget = resolveCompanyDetailsTarget(selection);
+  const headerLinks = headerLinkPairs(selection, target);
   const [tab, setTab] = useState<LookupDrillInTab>('timeline');
   // BAL-555 fix round F2 — the initial tab is always "visited" (it fetches immediately on
   // mount today, and this preserves that), `money` joins only once the user actually selects
@@ -136,47 +155,18 @@ export function LookupDrillIn({
             </p>
             <p className="text-foreground mt-0.5 text-[14.5px] font-semibold">{selection.title}</p>
           </div>
-          {(target !== null ||
-            applicationTarget !== null ||
-            domainsTarget !== null ||
-            companyDetailsTarget !== null) && (
-            <div className="flex shrink-0 items-center gap-2">
-              {target !== null && (
+          {headerLinks.length > 0 && (
+            <div className="flex flex-wrap items-center justify-end gap-x-2">
+              {headerLinks.map(([link, Icon]) => (
                 <Link
-                  href={target.href}
+                  key={link.href}
+                  href={link.href}
                   className="text-primary focus-visible:ring-ring inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded px-1 text-xs font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                 >
-                  <ExternalLink className="size-3.5" aria-hidden="true" />
-                  {target.label}
+                  <Icon className="size-3.5" aria-hidden="true" />
+                  {link.label}
                 </Link>
-              )}
-              {applicationTarget !== null && (
-                <Link
-                  href={applicationTarget.href}
-                  className="text-primary focus-visible:ring-ring inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded px-1 text-xs font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  <FileText className="size-3.5" aria-hidden="true" />
-                  {applicationTarget.label}
-                </Link>
-              )}
-              {domainsTarget !== null && (
-                <Link
-                  href={domainsTarget.href}
-                  className="text-primary focus-visible:ring-ring inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded px-1 text-xs font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  <Globe className="size-3.5" aria-hidden="true" />
-                  {domainsTarget.label}
-                </Link>
-              )}
-              {companyDetailsTarget !== null && (
-                <Link
-                  href={companyDetailsTarget.href}
-                  className="text-primary focus-visible:ring-ring inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded px-1 text-xs font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  <Building2 className="size-3.5" aria-hidden="true" />
-                  {companyDetailsTarget.label}
-                </Link>
-              )}
+              ))}
             </div>
           )}
         </div>

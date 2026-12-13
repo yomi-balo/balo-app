@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import { CAPABILITIES } from '@balo/shared/authz';
 import { db } from '../client';
 import { companies, companyMembers, users, auditEvents, industries, partyDomains } from '../schema';
 import {
@@ -13,6 +14,7 @@ import { expectConstraintViolation } from '../test/helpers/expect-check-violatio
 import { companiesRepository } from './companies';
 import { auditEventsRepository } from './audit-events';
 import { partyDomainsRepository } from './party-domains';
+import { partyMembershipsRepository } from './party-memberships';
 
 /** company.join_mode_changed audit rows for a company id (test-local helper). */
 async function joinModeAuditsFor(companyId: string): Promise<(typeof auditEvents.$inferSelect)[]> {
@@ -156,16 +158,6 @@ describe('companiesRepository.findOwnerUserIdByCompanyId', () => {
     await expect(
       companiesRepository.findOwnerUserIdByCompanyId(companyId)
     ).resolves.toBeUndefined();
-  });
-
-  it('skips a soft-deleted owner user and returns the next live owner', async () => {
-    const companyId = await seedCompany();
-    const gone = await userFactory({ deletedAt: new Date() });
-    const live = await userFactory();
-    await companyMemberFactory({ companyId, userId: gone.id, role: 'owner' });
-    await companyMemberFactory({ companyId, userId: live.id, role: 'owner' });
-
-    await expect(companiesRepository.findOwnerUserIdByCompanyId(companyId)).resolves.toBe(live.id);
   });
 });
 
@@ -1766,5 +1758,328 @@ describe('companiesRepository.setReviewNameHidden (BAL-630)', () => {
     await expect(companyAuditRows(company.id, 'company.review_name_hidden')).resolves.toHaveLength(
       0
     );
+  });
+});
+
+// ── company_owner_unique_idx (BAL-691) ───────────────────────────────
+
+describe('company_owner_unique_idx (BAL-691)', () => {
+  it('rejects a second live owner for the same company', async () => {
+    const company = await companyFactory();
+    const owner = await userFactory();
+    const second = await userFactory();
+    await companyMemberFactory({ companyId: company.id, userId: owner.id, role: 'owner' });
+
+    await expectConstraintViolation(
+      '23505',
+      (tx) =>
+        tx
+          .insert(companyMembers)
+          .values({ companyId: company.id, userId: second.id, role: 'owner' }),
+      'company_owner_unique_idx'
+    );
+  });
+
+  it('accepts a new live owner beside a soft-removed one, and owners of different companies', async () => {
+    const company = await companyFactory();
+    const other = await companyFactory();
+    const former = await userFactory();
+    const current = await userFactory();
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: former.id,
+      role: 'owner',
+      deletedAt: new Date(),
+      deletedByUserId: former.id,
+    });
+
+    await companyMemberFactory({ companyId: company.id, userId: current.id, role: 'owner' });
+    await companyMemberFactory({ companyId: other.id, userId: former.id, role: 'owner' });
+
+    await expect(companiesRepository.findOwnerUserIdByCompanyId(company.id)).resolves.toBe(
+      current.id
+    );
+    await expect(companiesRepository.findOwnerUserIdByCompanyId(other.id)).resolves.toBe(former.id);
+  });
+});
+
+// ── companiesRepository.transferOwnership (BAL-691) ──────────────────
+
+/** The live role of every member of a company, keyed by user id. */
+async function companyRolesByUser(companyId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ userId: companyMembers.userId, role: companyMembers.role })
+    .from(companyMembers)
+    .where(and(eq(companyMembers.companyId, companyId), isNull(companyMembers.deletedAt)));
+  return new Map(rows.map((row) => [row.userId, row.role]));
+}
+
+const OWNERSHIP_TRANSFERRED = 'company.ownership_transferred';
+
+/** A shared company with a named owner and one teammate in `teammateRole`; staff is separate. */
+async function seedCompanyTeam(
+  teammateRole: 'admin' | 'member' = 'member',
+  overrides: { isPersonal?: boolean } = {}
+): Promise<{ companyId: string; ownerId: string; teammateId: string; staffId: string }> {
+  const company = await companyFactory(overrides);
+  const owner = await userFactory({ firstName: 'Priya', lastName: 'Shah' });
+  const teammate = await userFactory({ firstName: 'Sam', lastName: null });
+  const staff = await userFactory();
+  await companyMemberFactory({ companyId: company.id, userId: owner.id, role: 'owner' });
+  await companyMemberFactory({
+    companyId: company.id,
+    userId: teammate.id,
+    role: teammateRole,
+    joinMethod: 'invite',
+  });
+  return { companyId: company.id, ownerId: owner.id, teammateId: teammate.id, staffId: staff.id };
+}
+
+describe('companiesRepository.transferOwnership (BAL-691)', () => {
+  it('swaps the roles, leaves the target as the only MANAGE_ORG holder and writes one audit row', async () => {
+    const team = await seedCompanyTeam('member');
+    // Neither counts toward memberCount: a soft-removed member and a member whose user is gone.
+    const removed = await userFactory();
+    const gone = await userFactory({ deletedAt: new Date() });
+    await companyMemberFactory({
+      companyId: team.companyId,
+      userId: removed.id,
+      deletedAt: new Date(),
+      deletedByUserId: removed.id,
+    });
+    await companyMemberFactory({ companyId: team.companyId, userId: gone.id });
+
+    const result = await companiesRepository.transferOwnership({
+      companyId: team.companyId,
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'Priya asked support from her company email',
+    });
+
+    const audits = await companyAuditRows(team.companyId, OWNERSHIP_TRANSFERRED);
+    expect(audits).toHaveLength(1);
+    const [audit] = audits;
+    expect(result).toEqual({
+      ok: true,
+      auditEventId: audit?.id,
+      memberCount: 2,
+      targetPreviousRole: 'member',
+      from: { firstName: 'Priya', lastName: 'Shah' },
+      to: { firstName: 'Sam', lastName: null },
+    });
+    expect(audit?.actorUserId).toBe(team.staffId);
+    expect(audit?.metadata).toEqual({
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      targetPreviousRole: 'member',
+      reason: 'Priya asked support from her company email',
+    });
+
+    const roles = await companyRolesByUser(team.companyId);
+    expect(roles.get(team.ownerId)).toBe('admin');
+    expect(roles.get(team.teammateId)).toBe('owner');
+    expect(
+      await partyMembershipsRepository.listUserIdsWithCapability(
+        'company',
+        team.companyId,
+        CAPABILITIES.MANAGE_ORG
+      )
+    ).toEqual([team.teammateId]);
+    await expect(companiesRepository.findOwnerUserIdByCompanyId(team.companyId)).resolves.toBe(
+      team.teammateId
+    );
+  });
+
+  it('reports an admin target’s previous role as admin', async () => {
+    const team = await seedCompanyTeam('admin');
+
+    const result = await companiesRepository.transferOwnership({
+      companyId: team.companyId,
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'Owner asked support',
+    });
+
+    expect(result).toMatchObject({ ok: true, targetPreviousRole: 'admin' });
+    const audits = await companyAuditRows(team.companyId, OWNERSHIP_TRANSFERRED);
+    expect(audits[0]?.metadata).toMatchObject({ targetPreviousRole: 'admin' });
+  });
+
+  it('refuses a personal workspace even with a second member, and writes nothing', async () => {
+    const team = await seedCompanyTeam('member', { isPersonal: true });
+
+    const result = await companiesRepository.transferOwnership({
+      companyId: team.companyId,
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'x',
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'personal_workspace' });
+    expect((await companyRolesByUser(team.companyId)).get(team.ownerId)).toBe('owner');
+    expect(await companyAuditRows(team.companyId, OWNERSHIP_TRANSFERRED)).toHaveLength(0);
+  });
+
+  it('returns stale_owner when the named owner is not the live owner, and on a repeat', async () => {
+    const team = await seedCompanyTeam('member');
+    const notOwner = await companiesRepository.transferOwnership({
+      companyId: team.companyId,
+      fromUserId: team.teammateId,
+      toUserId: team.ownerId,
+      actorUserId: team.staffId,
+      reason: 'x',
+    });
+    expect(notOwner).toEqual({ ok: false, reason: 'stale_owner' });
+
+    const input = {
+      companyId: team.companyId,
+      fromUserId: team.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'Owner asked support',
+    };
+    expect(await companiesRepository.transferOwnership(input)).toMatchObject({ ok: true });
+    expect(await companiesRepository.transferOwnership(input)).toEqual({
+      ok: false,
+      reason: 'stale_owner',
+    });
+    expect(await companyAuditRows(team.companyId, OWNERSHIP_TRANSFERRED)).toHaveLength(1);
+  });
+
+  it('returns stale_owner for a company with no live owner', async () => {
+    const company = await companyFactory();
+    const a = await userFactory();
+    const b = await userFactory();
+    await companyMemberFactory({ companyId: company.id, userId: a.id, role: 'admin' });
+    await companyMemberFactory({ companyId: company.id, userId: b.id });
+
+    const result = await companiesRepository.transferOwnership({
+      companyId: company.id,
+      fromUserId: a.id,
+      toUserId: b.id,
+      actorUserId: a.id,
+      reason: 'x',
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'stale_owner' });
+    expect(await companyAuditRows(company.id, OWNERSHIP_TRANSFERRED)).toHaveLength(0);
+  });
+
+  it('returns target_not_member for an outsider, a removed member, a deleted user and the owner', async () => {
+    const team = await seedCompanyTeam('member');
+    const outsider = await userFactory();
+    const removed = await userFactory();
+    const gone = await userFactory({ deletedAt: new Date() });
+    await companyMemberFactory({
+      companyId: team.companyId,
+      userId: removed.id,
+      deletedAt: new Date(),
+      deletedByUserId: removed.id,
+    });
+    await companyMemberFactory({ companyId: team.companyId, userId: gone.id });
+
+    for (const toUserId of [outsider.id, removed.id, gone.id, team.ownerId]) {
+      const result = await companiesRepository.transferOwnership({
+        companyId: team.companyId,
+        fromUserId: team.ownerId,
+        toUserId,
+        actorUserId: team.staffId,
+        reason: 'x',
+      });
+      expect(result).toEqual({ ok: false, reason: 'target_not_member' });
+    }
+    expect((await companyRolesByUser(team.companyId)).get(team.ownerId)).toBe('owner');
+    expect(await companyAuditRows(team.companyId, OWNERSHIP_TRANSFERRED)).toHaveLength(0);
+  });
+
+  it('refuses a live member of ANOTHER company as the target, and writes nothing', async () => {
+    const team = await seedCompanyTeam('member');
+    const otherTeam = await seedCompanyTeam('member');
+
+    const result = await companiesRepository.transferOwnership({
+      companyId: team.companyId,
+      fromUserId: team.ownerId,
+      toUserId: otherTeam.teammateId,
+      actorUserId: team.staffId,
+      reason: 'x',
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'target_not_member' });
+    expect(await companyAuditRows(team.companyId, OWNERSHIP_TRANSFERRED)).toHaveLength(0);
+    expect(await companyAuditRows(otherTeam.companyId, OWNERSHIP_TRANSFERRED)).toHaveLength(0);
+    const roles = await companyRolesByUser(team.companyId);
+    expect(roles.get(team.ownerId)).toBe('owner');
+    expect(roles.get(team.teammateId)).toBe('member');
+    const otherRoles = await companyRolesByUser(otherTeam.companyId);
+    expect(otherRoles.get(otherTeam.ownerId)).toBe('owner');
+    expect(otherRoles.get(otherTeam.teammateId)).toBe('member');
+  });
+
+  it('returns stale_owner when fromUserId is ANOTHER company’s owner, and writes nothing', async () => {
+    const team = await seedCompanyTeam('member');
+    const otherTeam = await seedCompanyTeam('member');
+
+    const result = await companiesRepository.transferOwnership({
+      companyId: team.companyId,
+      fromUserId: otherTeam.ownerId,
+      toUserId: team.teammateId,
+      actorUserId: team.staffId,
+      reason: 'x',
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'stale_owner' });
+    expect(await companyAuditRows(team.companyId, OWNERSHIP_TRANSFERRED)).toHaveLength(0);
+    expect(await companyAuditRows(otherTeam.companyId, OWNERSHIP_TRANSFERRED)).toHaveLength(0);
+    expect((await companyRolesByUser(team.companyId)).get(team.ownerId)).toBe('owner');
+    expect((await companyRolesByUser(otherTeam.companyId)).get(otherTeam.ownerId)).toBe('owner');
+  });
+
+  it('rolls the role swap back when the audit insert throws (atomicity)', async () => {
+    const team = await seedCompanyTeam('member');
+    const spy = vi
+      .spyOn(auditEventsRepository, 'record')
+      .mockRejectedValueOnce(new Error('audit boom'));
+
+    await expect(
+      companiesRepository.transferOwnership({
+        companyId: team.companyId,
+        fromUserId: team.ownerId,
+        toUserId: team.teammateId,
+        actorUserId: team.staffId,
+        reason: 'x',
+      })
+    ).rejects.toThrow('audit boom');
+    spy.mockRestore();
+
+    const roles = await companyRolesByUser(team.companyId);
+    expect(roles.get(team.ownerId)).toBe('owner');
+    expect(roles.get(team.teammateId)).toBe('member');
+  });
+
+  it('runs on the caller’s transaction and rolls back with it', async () => {
+    const team = await seedCompanyTeam('member');
+
+    await expect(
+      db.transaction(async (tx) => {
+        const result = await companiesRepository.transferOwnership(
+          {
+            companyId: team.companyId,
+            fromUserId: team.ownerId,
+            toUserId: team.teammateId,
+            actorUserId: team.staffId,
+            reason: 'x',
+          },
+          tx
+        );
+        expect(result).toMatchObject({ ok: true });
+        throw new Error('force rollback');
+      })
+    ).rejects.toThrow('force rollback');
+
+    expect((await companyRolesByUser(team.companyId)).get(team.ownerId)).toBe('owner');
+    expect(await companyAuditRows(team.companyId, OWNERSHIP_TRANSFERRED)).toHaveLength(0);
   });
 });

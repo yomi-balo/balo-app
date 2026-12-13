@@ -181,3 +181,4 @@ export {
 export { possessive } from './possessive';
 export { departureRetiresLogin } from './departure';
 export * from './invites';
+export { PARTY_ADMIN_SCOPE } from './ownership';

@@ -268,6 +268,21 @@ export function resolveCompanyDetailsTarget(
 }
 
 /**
+ * BAL-691 — the Lookup→Ownership drill-in link. Companies and agencies resolve to the staff
+ * ownership page (`/admin/ownership/{type}/{id}`); every other type gets none. Like
+ * `resolveDomainsTarget` this is a navigation convenience, not an authorization boundary: the page
+ * re-gates on `VIEW_PLATFORM_ADMIN` and the action re-checks `TRANSFER_PARTY_OWNERSHIP`.
+ */
+export function resolveOwnershipTarget(
+  selection: Pick<LookupSelection, 'type' | 'id'>
+): LookupOpenTarget | null {
+  if (selection.type === 'company' || selection.type === 'agency') {
+    return { href: `/admin/ownership/${selection.type}/${selection.id}`, label: 'Ownership' };
+  }
+  return null;
+}
+
+/**
  * How the QUERY looked, not which column matched — a shape heuristic over the raw input, used
  * ONLY for the `admin_lookup_searched` analytics property. The repository does not report which
  * column matched, so this must never be read as match provenance: a uuid could legitimately

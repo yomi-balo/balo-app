@@ -27,13 +27,19 @@ const PARTY_ADMIN_FANOUT_EVENTS: ReadonlySet<string> = new Set([
   'party.invite_accepted',
   'party.member_removed',
   'party.member_left',
+  'party.ownership_transferred',
 ]);
 
 /**
- * Party-admin fan-out events that must not tell the person who acted (BAL-690). The removed
- * person is already absent from the admin list because the publish happens after the commit.
+ * Party-admin fan-out events that must not tell certain people, keyed by the payload fields
+ * naming them. `party.member_removed` drops the acting admin (BAL-690; the removed person is
+ * already absent because the publish happens after the commit). `party.ownership_transferred`
+ * drops both owners (BAL-691), who have their own dedicated rules.
  */
-const PARTY_ADMIN_FANOUT_EXCLUDING_ACTOR: ReadonlySet<string> = new Set(['party.member_removed']);
+const PARTY_ADMIN_FANOUT_EXCLUDED_PAYLOAD_KEYS: Readonly<Record<string, readonly string[]>> = {
+  'party.member_removed': ['actorUserId'],
+  'party.ownership_transferred': ['userId', 'previousOwnerUserId'],
+};
 
 /**
  * Events whose rules include an `admin_users` fan-out (dispatcher resolves it from
@@ -525,7 +531,8 @@ async function hydrateCallContext(
 
 /**
  * BAL-345 / BAL-594 / BAL-690: the party-admin fan-out events notify the party's admin
- * (MANAGE_MEMBERS) members. Events in PARTY_ADMIN_FANOUT_EXCLUDING_ACTOR drop the acting admin.
+ * (MANAGE_MEMBERS) members. Events in PARTY_ADMIN_FANOUT_EXCLUDED_PAYLOAD_KEYS drop every user
+ * named by the listed payload fields.
  */
 async function hydratePartyAdminFanout(
   event: string,
@@ -533,13 +540,13 @@ async function hydratePartyAdminFanout(
   data: Record<string, unknown>
 ): Promise<void> {
   if (!PARTY_ADMIN_FANOUT_EVENTS.has(event)) return;
-  const { partyType, partyId, actorUserId } = payload;
+  const { partyType, partyId } = payload;
   if ((partyType !== 'company' && partyType !== 'agency') || typeof partyId !== 'string') return;
   const adminUserIds = await partyMembershipsRepository.listAdminUserIds(partyType, partyId);
-  data.partyAdminUserIds =
-    PARTY_ADMIN_FANOUT_EXCLUDING_ACTOR.has(event) && typeof actorUserId === 'string'
-      ? adminUserIds.filter((id) => id !== actorUserId)
-      : adminUserIds;
+  const excludedIds = new Set<unknown>(
+    (PARTY_ADMIN_FANOUT_EXCLUDED_PAYLOAD_KEYS[event] ?? []).map((key) => payload[key])
+  );
+  data.partyAdminUserIds = adminUserIds.filter((id) => !excludedIds.has(id));
 }
 
 export async function resolveContext(

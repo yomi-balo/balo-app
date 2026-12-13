@@ -2,9 +2,14 @@ import { eq, and, asc, inArray, isNull } from 'drizzle-orm';
 import { CAPABILITIES, roleHasCapability } from '@balo/shared/authz';
 import { db } from '../client';
 import { companies, companyMembers, industries, users, type Company, type User } from '../schema';
+import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
 import { partyDomainsRepository } from './party-domains';
-import { partyMembershipsRepository } from './party-memberships';
+import {
+  partyMembershipsRepository,
+  transferPartyOwnershipInTx,
+  type TransferOwnershipResult,
+} from './party-memberships';
 
 /**
  * Outcome of a join-mode write (BAL-347). `changed` is false when the requested mode
@@ -203,6 +208,17 @@ export type PromoteToOrganizationResult =
   | { outcome: 'domain_conflict_other_type' }
   | { outcome: 'domain_conflict_retryable' };
 
+/** BAL-691 — input for a staff transfer of a company's ownership. */
+export interface CompanyTransferOwnershipInput {
+  companyId: string;
+  /** The owner the caller rendered; a different live owner makes the transfer `stale_owner`. */
+  fromUserId: string;
+  toUserId: string;
+  actorUserId: string;
+  /** Why staff made the change; stored on the audit row. */
+  reason: string;
+}
+
 export const companiesRepository = {
   findById: async (id: string): Promise<Company | undefined> => {
     return db.query.companies.findFirst({
@@ -385,11 +401,11 @@ export const companiesRepository = {
 
   /**
    * The owner user of a company. Ownership is role-based (company_members.role =
-   * 'owner'), written at workspace creation. Throws if the company has no owner —
-   * a structural invariant violation, so fail loud. Orders by joinedAt (then id) so
-   * the result is deterministic — the earliest-joined owner — even if a second
-   * owner membership ever exists (nothing at the DB level enforces a single owner,
-   * and multi-owner is a v2 concern).
+   * 'owner'), written at workspace creation and moved only by `transferOwnership`.
+   * Throws if the company has no owner — a structural invariant violation, so fail
+   * loud. `company_owner_unique_idx` (BAL-691) allows at most one live owner
+   * membership, so the `joinedAt` (then id) order is a tie-break that never decides
+   * anything.
    */
   findOwnerByCompanyId: async (companyId: string): Promise<User> => {
     const membership = await db.query.companyMembers.findFirst({
@@ -928,5 +944,24 @@ export const companiesRepository = {
 
       return { outcome: 'promoted', company };
     });
+  },
+
+  /**
+   * BAL-691 — staff move the company's ownership to another live member (the
+   * `/admin/ownership` Server Action is the caller). A role swap in one transaction: the
+   * owner becomes `admin`, the target becomes `owner`, and one `company.ownership_transferred`
+   * audit row records the reason (`transferPartyOwnershipInTx`). Returns a typed refusal,
+   * never a throw, for a personal workspace (`personal_workspace`), an owner who changed
+   * (`stale_owner`, which a repeat of the same transfer also gets) and a target who is not a
+   * live member (`target_not_member`). Runs on `exec` when given, else opens a transaction.
+   */
+  transferOwnership: async (
+    input: CompanyTransferOwnershipInput,
+    exec?: DbExecutor
+  ): Promise<TransferOwnershipResult> => {
+    const { companyId, ...rest } = input;
+    const run = (tx: DbExecutor): Promise<TransferOwnershipResult> =>
+      transferPartyOwnershipInTx('company', { partyId: companyId, ...rest }, tx);
+    return exec ? run(exec) : db.transaction(run);
   },
 };

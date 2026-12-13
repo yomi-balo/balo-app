@@ -2134,6 +2134,32 @@ export interface PartyMemberRemovedPayload {
 }
 
 /**
+ * BAL-691 — Balo staff moved ownership of a company or agency: the previous owner became an admin
+ * and the chosen member became owner. Recipients: the new owner (`self`, driven by `userId`), the
+ * previous owner (`previous_owner`, driven by `previousOwnerUserId`) and the party's other
+ * owner/admins excluding both (`party_admins`).
+ *
+ * `correlationId` is the `{company,agency}.ownership_transferred` `audit_events` row id written
+ * by the transfer transaction (a uuid, COLON-FREE, unique per transfer), so a later transfer
+ * never collides. Names are snapshotted so the copy is stable if anyone is renamed.
+ * `newOwnerWasAdmin` is true when the new owner already held `manage_members` before the swap,
+ * so the copy says they already manage the scope instead of promising it.
+ */
+export interface PartyOwnershipTransferredPayload {
+  correlationId: string;
+  partyType: 'company' | 'agency';
+  partyId: string;
+  partyName: string;
+  /** The new owner → `self`. */
+  userId: string;
+  /** The previous owner → `previous_owner`. */
+  previousOwnerUserId: string;
+  newOwnerName: string;
+  previousOwnerName: string;
+  newOwnerWasAdmin: boolean;
+}
+
+/**
  * BAL-685 — an agency member left the agency themselves (the membership ended; the account
  * may stay). Recipients: the agency's owners and admins (`party_admins`); the leaver is already
  * absent from that list because the publish happens after the commit.
