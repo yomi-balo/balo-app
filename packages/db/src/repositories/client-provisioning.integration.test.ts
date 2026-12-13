@@ -126,7 +126,7 @@ describe('clientProvisioningRepository.provisionClientRequest — new company', 
     expect(company).toMatchObject({
       name: 'Northwind Industrial',
       isPersonal: false,
-      domainJoinMode: 'request',
+      domainJoinMode: 'auto',
     });
 
     const domainRows = await db

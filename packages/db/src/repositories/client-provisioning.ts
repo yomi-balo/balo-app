@@ -89,7 +89,7 @@ async function insertProvisionedCompany(
 ): Promise<string> {
   const [company] = await tx
     .insert(companies)
-    .values({ name: companyName, isPersonal: false, domainJoinMode: 'request' })
+    .values({ name: companyName, isPersonal: false, domainJoinMode: 'auto' })
     .returning({ id: companies.id });
   if (company === undefined) {
     throw new Error('Failed to insert provisioned company');

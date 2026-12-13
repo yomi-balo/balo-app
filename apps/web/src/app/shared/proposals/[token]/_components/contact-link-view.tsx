@@ -3,7 +3,7 @@ import type { ContactLanding } from '@balo/shared/project-requests';
 import type { SessionUser } from '@/lib/auth/session';
 import { onboardingUrlFor } from '@/lib/auth/onboarding-return-to';
 import { log } from '@/lib/logging';
-import { contactLandingPath } from '@/lib/proposal-contact/return-to';
+import { contactStandingPath } from '@/lib/proposal-contact/return-to';
 import {
   resolveProposalViewerStanding,
   type ProposalViewerStanding,
@@ -66,8 +66,6 @@ interface StandingViewInput {
   landing: ContactLanding;
   summary: ContactViewSummary;
   companyId: string;
-  requestId: string;
-  relationshipId: string;
 }
 
 /**
@@ -80,7 +78,7 @@ async function standingScreenFor(input: StandingViewInput): Promise<React.JSX.El
   const standing = await standingOf(viewer, summary, input.companyId);
   if (standing === null) return null;
   if (standing.kind === 'needs_onboarding') {
-    redirect(onboardingUrlFor(contactLandingPath(landing, input.requestId, input.relationshipId)));
+    redirect(onboardingUrlFor(contactStandingPath(summary.token, landing)));
   }
   if (!isScreenStanding(standing)) return null;
   return (
@@ -107,8 +105,6 @@ export async function ContactLinkView({
   acceptedOnIso,
   expertOrgName,
   companyId,
-  requestId,
-  relationshipId,
   viewer,
   continueLanding,
 }: Readonly<ContactLinkViewProps>): Promise<React.JSX.Element> {
@@ -118,8 +114,6 @@ export async function ContactLinkView({
       landing: continueLanding,
       summary,
       companyId,
-      requestId,
-      relationshipId,
     });
     if (screen !== null) return screen;
   }

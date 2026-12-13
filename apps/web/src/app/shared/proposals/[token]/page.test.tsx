@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import { render, screen } from '@/test/utils';
 
-const TOKEN = 'testtoken-abc';
+const TOKEN = 'testtoken-abc-0123456789-ABCDEFGHIJKLMNOPQ';
 const TOKEN_HASH = createHash('sha256').update(TOKEN).digest('hex');
 const REQUEST_ID = 'a0000000-0000-4000-8000-000000000001';
 const REL_ID = 'b0000000-0000-4000-8000-000000000002';
@@ -480,7 +480,7 @@ describe('SharedProposalPage', () => {
         /NEXT_REDIRECT:\/onboarding\?returnTo=/
       );
       expect(mockRedirect.mock.calls[0]?.[0]).toContain(
-        encodeURIComponent(`/projects/${REQUEST_ID}/proposal/${REL_ID}?accept=1&from=contact`)
+        encodeURIComponent(`/shared/proposals/${TOKEN}?continue=accept`)
       );
     });
 

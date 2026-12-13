@@ -353,6 +353,23 @@ describe('joinCompanyFromProposal', () => {
     );
   });
 
+  it('records then_accepted: false when a fresh join is followed by a failed accept', async () => {
+    mocks.runAccept.mockResolvedValue({ success: false, error: 'Nope.' });
+
+    await joinCompanyFromProposal(JOIN_AND_ACCEPT);
+
+    expect(mocks.track).toHaveBeenCalledTimes(1);
+    expect(mocks.track).toHaveBeenCalledWith('proposal_colleague_joined', {
+      join_mode: 'auto',
+      then_accepted: false,
+      distinct_id: 'user-sam',
+    });
+    expect(log.info).toHaveBeenCalledWith(
+      'Colleague joined from proposal',
+      expect.objectContaining({ thenAccepted: false })
+    );
+  });
+
   it('reports join_unavailable when the workspace switch is refused, keeping the membership', async () => {
     mocks.switchWorkspace.mockResolvedValue({ ok: false, reason: 'not_eligible' });
 

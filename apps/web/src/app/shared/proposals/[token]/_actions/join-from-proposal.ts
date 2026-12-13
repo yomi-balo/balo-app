@@ -83,13 +83,8 @@ async function loadJoinContext(token: string, action: ContactLanding): Promise<L
   return { ok: true, context: { sessionUser, resolved, standing } };
 }
 
-/** The consent seam's fresh-join side effects: the notification, the event and the log line. */
-function recordFreshJoin(
-  userId: string,
-  companyId: string,
-  membershipId: string,
-  thenAccepted: boolean
-): void {
+/** The fresh join's notification, sent as soon as the membership is written. */
+function announceFreshJoin(userId: string, companyId: string, membershipId: string): void {
   publishNotificationEvent('party.member_joined_via_domain', {
     correlationId: membershipId,
     partyType: 'company',
@@ -98,6 +93,10 @@ function recordFreshJoin(
   }).catch(() => {
     // publishNotificationEvent logs internally.
   });
+}
+
+/** The fresh join's event and log line, recorded once the accept outcome is known. */
+function recordFreshJoin(userId: string, companyId: string, thenAccepted: boolean): void {
   trackServerAndFlush(PROPOSAL_SHARING_SERVER_EVENTS.COLLEAGUE_JOINED, {
     join_mode: 'auto',
     then_accepted: thenAccepted,
@@ -133,21 +132,17 @@ async function switchToCompany(
   return session.user ?? null;
 }
 
-/** Write the colleague's `domain_match` membership; a fresh one is announced and counted. */
-async function writeColleagueMembership(
-  userId: string,
-  companyId: string,
-  thenAccepted: boolean
-): Promise<void> {
+/** Write the colleague's `domain_match` membership; returns whether it was freshly created. */
+async function writeColleagueMembership(userId: string, companyId: string): Promise<boolean> {
   const membership = await partyMembershipsRepository.findOrCreateDomainMembership({
     partyType: 'company',
     partyId: companyId,
     userId,
     actorUserId: userId,
   });
-  if (membership.outcome === 'joined') {
-    recordFreshJoin(userId, companyId, membership.membershipId, thenAccepted);
-  }
+  if (membership.outcome !== 'joined') return false;
+  announceFreshJoin(userId, companyId, membership.membershipId);
+  return true;
 }
 
 /**
@@ -157,7 +152,7 @@ async function writeColleagueMembership(
 async function acceptAfterJoin(
   user: SessionUser,
   resolved: ResolvedLink
-): Promise<JoinCompanyFromProposalResult> {
+): Promise<{ result: JoinCompanyFromProposalResult; accepted: boolean }> {
   const requestId = resolved.request.id;
   const relationshipId = resolved.relationship.id;
   const accepted = await runAcceptProposal(user, {
@@ -166,7 +161,10 @@ async function acceptAfterJoin(
     proposalId: resolved.proposal.id,
   });
   if (accepted.success) {
-    return { ok: true, redirectTo: contactLandingPath('project', requestId, relationshipId) };
+    return {
+      result: { ok: true, redirectTo: contactLandingPath('project', requestId, relationshipId) },
+      accepted: true,
+    };
   }
   log.warn('Colleague joined but the accept did not go through', {
     userId: user.id,
@@ -175,9 +173,12 @@ async function acceptAfterJoin(
     reason: accepted.error,
   });
   return {
-    ok: true,
-    redirectTo: contactLandingPath('accept', requestId, relationshipId),
-    notice: accepted.error,
+    result: {
+      ok: true,
+      redirectTo: contactLandingPath('accept', requestId, relationshipId),
+      notice: accepted.error,
+    },
+    accepted: false,
   };
 }
 
@@ -228,19 +229,27 @@ export async function joinCompanyFromProposal(input: {
     const { companyId, id: requestId } = resolved.request;
     const relationshipId = resolved.relationship.id;
 
-    if (standing.kind === 'colleague') {
-      await writeColleagueMembership(sessionUser.id, companyId, accept);
+    const freshJoin =
+      standing.kind === 'colleague'
+        ? await writeColleagueMembership(sessionUser.id, companyId)
+        : false;
+
+    let thenAccepted = false;
+    try {
+      const trigger = standing.kind === 'member' ? 'deep_link_auto' : 'domain_joined';
+      const switchedUser = await switchToCompany(sessionUser, companyId, trigger);
+      if (switchedUser === null) return refuse('join_unavailable');
+
+      if (!accept) {
+        return { ok: true, redirectTo: landingAfterJoin(action, requestId, relationshipId) };
+      }
+
+      const outcome = await acceptAfterJoin(switchedUser, resolved);
+      thenAccepted = outcome.accepted;
+      return outcome.result;
+    } finally {
+      if (freshJoin) recordFreshJoin(sessionUser.id, companyId, thenAccepted);
     }
-
-    const trigger = standing.kind === 'member' ? 'deep_link_auto' : 'domain_joined';
-    const switchedUser = await switchToCompany(sessionUser, companyId, trigger);
-    if (switchedUser === null) return refuse('join_unavailable');
-
-    if (!accept) {
-      return { ok: true, redirectTo: landingAfterJoin(action, requestId, relationshipId) };
-    }
-
-    return await acceptAfterJoin(switchedUser, resolved);
   } catch (error) {
     log.error('Colleague join from proposal failed', errorDetail(error));
     return refuse('failed');
