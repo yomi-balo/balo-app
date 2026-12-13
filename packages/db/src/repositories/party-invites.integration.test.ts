@@ -1568,7 +1568,10 @@ describe('acceptForCompany honours grants_role (BAL-694)', () => {
 
 describe('a colleague joining first does not block the contact owner invite (BAL-696)', () => {
   it('lets the contact claim the issued owner invite and become owner after a domain_match membership', async () => {
-    const { companyId, inviterId } = await seedCompany();
+    // An owner invite is only staged for an unclaimed company, so the inviter is staff with no
+    // membership — a seeded owner would trip company_owner_unique_idx.
+    const companyId = (await companyFactory()).id;
+    const inviterId = (await userFactory({ firstName: 'Ines', lastName: 'Inviter' })).id;
     const now = new Date();
     const contactEmail = address('dana', 'gmail.example');
     const inviteId = await stageOwnerInvite(companyId, inviterId, contactEmail, now);
