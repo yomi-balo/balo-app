@@ -599,13 +599,17 @@ export type {
   TransferOwnershipRefusal,
   TransferOwnershipResult,
 } from './party-memberships';
-export { agencyDeparturesRepository } from './agency-departures';
+export { agencyDeparturesRepository, PARTY_MEMBERSHIP_RESTORED_ACTION } from './agency-departures';
 export type {
   AgencyDepartureReason,
   AgencyJoinMethod,
   EndAgencyMembershipInput,
   EndAgencyMembershipResult,
+  RestoreAgencyMembershipInput,
+  RestoreAgencyMembershipRefusal,
+  RestoreAgencyMembershipResult,
 } from './agency-departures';
+export type { ProfileDeparture, ProfileDepartureHow } from './_shared/expert-departure';
 export { agencyWorkRepository } from './agency-work';
 export type { AgencyWorkKind, AgencyWorkRow } from './agency-work';
 export {
@@ -675,7 +679,27 @@ export type {
   ExpertAgencyLinkResult,
   ProfileMissingAgency,
   LinkedProfileWithUnadoptedPayouts,
+  ExpertAgencyLinkPreview,
+  ExpertAgencyLinkPreviewInput,
 } from './expert-agency-link';
+export { expertIdentityRepository, EXPERT_PROFILE_REATTACHED_ACTION } from './expert-identity';
+export type {
+  AgencyLanding,
+  AgencyLandingKind,
+  AgencyLinkOwnerEmail,
+  AgencyLinkResultFacts,
+  LinkedAgencyLanding,
+  CarryProfileRefusal,
+  CarryTarget,
+  CarryTargetRefusal,
+  ExpertIdentityOwnerStatus,
+  ExpertIdentitySnapshot,
+  ExpertProfileReattachRecord,
+  FindCarryTargetResult,
+  ReattachProfileInput,
+  ReattachProfileResult,
+  ReattachRefusal,
+} from './expert-identity';
 export type {
   PartyDomain,
   NewPartyDomain,

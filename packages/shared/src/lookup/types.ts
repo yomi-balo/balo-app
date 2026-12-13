@@ -18,6 +18,8 @@
  * ⚠ THIS FILE CARRIES NO MONEY AND NO FEE FIELD, BY CONSTRUCTION. See `LookupResult`.
  */
 
+import type { ExpertIdentityState } from '../experts/identity-state';
+
 /**
  * The seven entity types Lookup searches. **This tuple's ORDER is load-bearing**: it is the
  * round-robin order `mergeLookupResults` (`@balo/db`) walks when it fills the result cap,
@@ -124,6 +126,14 @@ export interface LookupResult {
    * `null` for every other type.
    */
   readonly expertApplicationReviewable: boolean | null;
+  /**
+   * BAL-692 — where an `expert` hit stands in the staff carry-over flow (`dormant`: the owner
+   * left the agency and the login was retired; `unfinished`: carried to a live account but
+   * the agency step has not run), from `expertIdentityState` in `@balo/shared/experts`. The
+   * drill-in needs the state itself, not a boolean, so it can word the no-public-page line
+   * for a dormant profile. `null` for every other type and once the profile has an agency.
+   */
+  readonly expertIdentityState: ExpertIdentityState | null;
 }
 
 /** What one `platformLookupRepository.search(...)` call returns. */

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../client';
 import {
+  agencyMembers,
   auditEvents,
   caseEngagementProducts,
   caseEngagements,
@@ -17,6 +18,7 @@ import {
 } from '../schema';
 import {
   agencyFactory,
+  agencyMemberFactory,
   caseEngagementFactory,
   companyFactory,
   companyMemberFactory,
@@ -2093,5 +2095,46 @@ describe('caseEngagementsRepository.listOpenForCompanyAndExpert (BAL-400)', () =
       expertProfileId: expert.id,
     });
     expect(result.openCases).toEqual([]);
+  });
+});
+
+describe('caseEngagementsRepository.listOpenForCompanyAndExpert — delivering expert standing (BAL-692)', () => {
+  it("drops a case pinned to an agency, open and resolved, once the profile's owner is not a live member", async () => {
+    const agency = await agencyFactory();
+    const expert = await expertDraftFactory();
+    const membership = await agencyMemberFactory({ agencyId: agency.id, userId: expert.userId });
+    await expertsRepository.linkAgency(expert.id, agency.id);
+    const companyId = await seedCompanyId();
+    const shared = { companyId, expertProfileId: expert.id };
+    const pinned = await caseEngagementFactory(shared);
+    await seedClosedCase(shared);
+
+    const before = await caseEngagementsRepository.listOpenForCompanyAndExpert(shared);
+    expect(before.openCases.map((c) => c.engagementId)).toEqual([pinned.engagement.id]);
+    expect(before.resolvedCaseCount).toBe(1);
+
+    await db
+      .update(agencyMembers)
+      .set({ deletedAt: new Date() })
+      .where(eq(agencyMembers.id, membership.id));
+
+    await expect(caseEngagementsRepository.listOpenForCompanyAndExpert(shared)).resolves.toEqual({
+      openCases: [],
+      resolvedCaseCount: 0,
+    });
+  });
+
+  it('keeps listing a case with no pinned agency', async () => {
+    const expert = await expertDraftFactory();
+    const companyId = await seedCompanyId();
+    const shared = { companyId, expertProfileId: expert.id };
+    const unpinned = await caseEngagementFactory({
+      ...shared,
+      values: { deliveringAgencyId: null },
+    });
+
+    const result = await caseEngagementsRepository.listOpenForCompanyAndExpert(shared);
+
+    expect(result.openCases.map((c) => c.engagementId)).toEqual([unpinned.engagement.id]);
   });
 });

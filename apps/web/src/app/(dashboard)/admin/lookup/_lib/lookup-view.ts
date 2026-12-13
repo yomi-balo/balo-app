@@ -141,6 +141,13 @@ export interface LookupSelection {
    * about once an entry stops being `false`.
    */
   readonly expertApplicationReviewable: boolean | null;
+  /**
+   * BAL-692 — mirrors `LookupResult.expertIdentityState`: non-null when the expert profile is
+   * `dormant` or carried-but-`unfinished`, which is what shows the Dormant profile link and
+   * words the no-page line. A Recent entry never carries it (it is not persisted, so a stale
+   * copy cannot offer a tool for a profile that has since settled), hence `null` there.
+   */
+  readonly expertIdentityState: LookupResult['expertIdentityState'];
   readonly via: 'search' | 'recent';
 }
 
@@ -154,6 +161,7 @@ export function selectionFromResult(result: LookupResult): LookupSelection {
     publicExpertUsername: result.publicExpertUsername,
     engagementType: result.engagementType,
     expertApplicationReviewable: result.expertApplicationReviewable,
+    expertIdentityState: result.expertIdentityState,
     via: 'search',
   };
 }
@@ -185,6 +193,7 @@ export function selectionFromRecent(entry: {
     // `undefined` here, normalised to `null` (no Application link) rather than left
     // `undefined`, which this DTO's `boolean | null` typing does not admit.
     expertApplicationReviewable: entry.expertApplicationReviewable ?? null,
+    expertIdentityState: null,
     via: 'recent',
   };
 }
@@ -278,6 +287,22 @@ export function resolveOwnershipTarget(
 ): LookupOpenTarget | null {
   if (selection.type === 'company' || selection.type === 'agency') {
     return { href: `/admin/ownership/${selection.type}/${selection.id}`, label: 'Ownership' };
+  }
+  return null;
+}
+
+/**
+ * BAL-692 — the Lookup→Dormant profile drill-in link. An expert whose `expertIdentityState` is
+ * non-null (dormant, or carried but not finished) resolves to the staff page
+ * (`/admin/expert-identity/{id}`); everything else gets none. A navigation convenience, not an
+ * authorization boundary: the page re-gates on `VIEW_PLATFORM_ADMIN` and each action re-checks
+ * `MANAGE_EXPERT_IDENTITY`.
+ */
+export function resolveExpertIdentityTarget(
+  selection: Pick<LookupSelection, 'type' | 'id' | 'expertIdentityState'>
+): LookupOpenTarget | null {
+  if (selection.type === 'expert' && selection.expertIdentityState !== null) {
+    return { href: `/admin/expert-identity/${selection.id}`, label: 'Dormant profile' };
   }
   return null;
 }

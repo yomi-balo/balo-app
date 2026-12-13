@@ -166,17 +166,20 @@ export const agenciesRepository = {
    * Read-only summary for the resolve/join UI: `{ id, name, memberCount }` where
    * `memberCount` is the count of LIVE `agency_members` (excludes soft-removed).
    * Returns `undefined` when the agency row is absent (resolver falls back to
-   * provision).
+   * provision). Runs on `exec` when given (a caller's transaction).
    */
-  getSummaryById: async (agencyId: string): Promise<AgencySummary | undefined> => {
-    const [agency] = await db
+  getSummaryById: async (
+    agencyId: string,
+    exec: DbExecutor = db
+  ): Promise<AgencySummary | undefined> => {
+    const [agency] = await exec
       .select({ id: agencies.id, name: agencies.name })
       .from(agencies)
       .where(eq(agencies.id, agencyId))
       .limit(1);
     if (agency === undefined) return undefined;
 
-    const [countRow] = await db
+    const [countRow] = await exec
       .select({ value: count() })
       .from(agencyMembers)
       .where(and(eq(agencyMembers.agencyId, agencyId), isNull(agencyMembers.deletedAt)));

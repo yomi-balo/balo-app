@@ -150,6 +150,11 @@ export {
   ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS,
   type AdminPartyOwnershipServerEventMap,
 } from './admin-party-ownership';
+export {
+  ADMIN_EXPERT_IDENTITY_SERVER_EVENTS,
+  type AdminExpertIdentityServerEventMap,
+  type ExpertReattachAgencyKind,
+} from './admin-expert-identity';
 // BAL-694 / BAL-695 — the contact's action click is client-side; the send, open, contact sign-in,
 // company claim and link refresh are server-only.
 export {

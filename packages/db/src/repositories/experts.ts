@@ -647,8 +647,9 @@ export interface ApplicationAgency {
  *  - `liveCelebrationSeenAt` — a UI acknowledgement for the post-approval go-live card (BAL-603),
  *    read only through `expertSearchabilityRepository.loadInputs`; no application surface
  *    renders it.
- *  - `agencyDepartedAt` — the agency-departure marker (ADR-1062), a checklist input read only
- *    through `expertSearchabilityRepository.loadInputs`; no application surface renders it.
+ *  - `agencyDepartedAt` — the agency-departure marker (ADR-1062), a checklist input and staff
+ *    state; no application surface renders it. Cleared only by
+ *    {@link expertsRepository.clearAgencyDeparture}, for its two callers (BAL-692).
  *
  * KEPT, AND WHY (each decision column earns its place on an applicant-facing read):
  *  - `applicationStatus` — `/expert/apply/page.tsx` routes on it; the staff page gates its
@@ -1267,6 +1268,26 @@ export const expertsRepository = {
       .update(expertProfiles)
       .set({ agencyId: null, agencyDepartedAt: now, updatedAt: now })
       .where(and(eq(expertProfiles.id, expertProfileId), eq(expertProfiles.agencyId, fromAgencyId)))
+      .returning({ id: expertProfiles.id });
+    return rows.length > 0;
+  },
+
+  /**
+   * Clear the agency-departure marker (BAL-692): sets `agency_departed_at` to NULL while it is
+   * set. The ONLY writer that clears it. Its two callers are
+   * `expertIdentityRepository.reattachProfile` (the profile moves to its owner's new account) and
+   * `agencyDeparturesRepository.restoreAgencyMembership` (the owner is put back on the agency),
+   * each on its own transaction. `searchable` is untouched: the checklist decides that later.
+   * Returns whether a row changed; `false` means the marker was already clear or the profile
+   * does not exist.
+   */
+  async clearAgencyDeparture(expertProfileId: string, executor: DbExecutor): Promise<boolean> {
+    const rows = await executor
+      .update(expertProfiles)
+      .set({ agencyDepartedAt: null, updatedAt: new Date() })
+      .where(
+        and(eq(expertProfiles.id, expertProfileId), isNotNull(expertProfiles.agencyDepartedAt))
+      )
       .returning({ id: expertProfiles.id });
     return rows.length > 0;
   },

@@ -113,19 +113,20 @@ describe('PLATFORM_CAPABILITIES / PLATFORM_ROLE_CAPABILITIES', () => {
    * `DELETE_ANY_INTERNAL_NOTE` / `IMPERSONATE_USER` / `REDRIVE_JOB` precedent, not a new kind of
    * argument.
    */
-  it('gives super_admin the admin bundle plus exactly DELETE_ANY_INTERNAL_NOTE, IMPERSONATE_USER, REDRIVE_JOB, MANAGE_STAFF_CAPABILITIES and TRANSFER_PARTY_OWNERSHIP, and omits user', () => {
+  it('gives super_admin the admin bundle plus exactly DELETE_ANY_INTERNAL_NOTE, IMPERSONATE_USER, REDRIVE_JOB, MANAGE_STAFF_CAPABILITIES, TRANSFER_PARTY_OWNERSHIP and MANAGE_EXPERT_IDENTITY, and omits user', () => {
     const admin = PLATFORM_ROLE_CAPABILITIES.admin ?? [];
     const superAdmin = PLATFORM_ROLE_CAPABILITIES.super_admin ?? [];
 
     // Containment: every admin token is a super_admin token.
     expect(superAdmin).toEqual(expect.arrayContaining([...admin]));
-    // The difference, in both directions, is exactly five tokens.
+    // The difference, in both directions, is exactly six tokens.
     expect(superAdmin.filter((c) => !admin.includes(c))).toEqual([
       PLATFORM_CAPABILITIES.DELETE_ANY_INTERNAL_NOTE,
       PLATFORM_CAPABILITIES.IMPERSONATE_USER,
       PLATFORM_CAPABILITIES.REDRIVE_JOB,
       PLATFORM_CAPABILITIES.MANAGE_STAFF_CAPABILITIES,
       PLATFORM_CAPABILITIES.TRANSFER_PARTY_OWNERSHIP,
+      PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY,
     ]);
     expect(admin.filter((c) => !superAdmin.includes(c))).toEqual([]);
     expect(PLATFORM_ROLE_CAPABILITIES.user).toBeUndefined();
@@ -665,6 +666,42 @@ describe('platformRoleHasCapability — VIEW_REQUEST_EMAIL_REPLIES', () => {
 
   it('maps VIEW_REQUEST_EMAIL_REPLIES to its snake_case token', () => {
     expect(PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES).toBe('view_request_email_replies');
+  });
+});
+
+describe('platformRoleHasCapability — MANAGE_EXPERT_IDENTITY (BAL-692, super_admin only)', () => {
+  it('grants MANAGE_EXPERT_IDENTITY to super_admin', () => {
+    expect(
+      platformRoleHasCapability('super_admin', PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY)
+    ).toBe(true);
+  });
+
+  it.each(['admin', 'user', '', 'owner', 'member', 'expert'])(
+    'denies MANAGE_EXPERT_IDENTITY to %s',
+    (role) => {
+      expect(platformRoleHasCapability(role, PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY)).toBe(
+        false
+      );
+    }
+  );
+
+  it('holders are exactly {super_admin} on the role-only and null-override arms', () => {
+    const token = PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY;
+    const roles = ['user', 'admin', 'super_admin'] as const satisfies readonly PlatformRole[];
+    const byRole = roles.filter((r) => platformRoleHasCapability(r, token));
+    const byActor = roles.filter((r) => platformActorHasCapability(r, null, token));
+    expect(byRole).toEqual(['super_admin']);
+    expect(byActor).toEqual(['super_admin']);
+  });
+
+  it('is not in the staff bundle an admin holds', () => {
+    expect(PLATFORM_ROLE_CAPABILITIES.admin).not.toContain(
+      PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY
+    );
+  });
+
+  it('maps MANAGE_EXPERT_IDENTITY to its snake_case token', () => {
+    expect(PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY).toBe('manage_expert_identity');
   });
 });
 

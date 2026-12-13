@@ -784,6 +784,27 @@ const partyOwnershipTransferredPayload = z.strictObject({
   newOwnerWasAdmin: z.boolean(),
 });
 
+// BAL-692 staff put a removed expert back on the agency team. `correlationId` = the
+// `party_membership.restored` audit_events row id; `userId` is the restored person; names are
+// publisher snapshots; `approved` = their expert profile is approved (picks the copy).
+const partyMemberRestoredPayload = z.strictObject({
+  correlationId: z.uuid(),
+  partyType: z.literal('agency'),
+  partyId: z.uuid(),
+  partyName: z.string().min(1).max(200),
+  userId: z.uuid(),
+  memberName: z.string().min(1).max(200),
+  approved: z.boolean(),
+});
+
+// BAL-692 staff carried a dormant expert profile to the person's own account. `correlationId` =
+// the `expert_profile.reattached` audit_events row id; `userId` is the new account.
+const expertProfileReattachedPayload = z.strictObject({
+  correlationId: z.uuid(),
+  userId: z.uuid(),
+  expertProfileId: z.uuid(),
+});
+
 // BAL-685 agency member left. `correlationId` = the `party_membership.left` audit_events row id;
 // `userId` is the leaver; names are publisher snapshots.
 const partyMemberLeftPayload = z.strictObject({
@@ -1401,6 +1422,14 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('party.ownership_transferred'),
     payload: partyOwnershipTransferredPayload,
+  }),
+  z.object({
+    event: z.literal('party.member_restored'),
+    payload: partyMemberRestoredPayload,
+  }),
+  z.object({
+    event: z.literal('expert.profile_reattached'),
+    payload: expertProfileReattachedPayload,
   }),
   z.object({
     event: z.literal('party.member_left'),

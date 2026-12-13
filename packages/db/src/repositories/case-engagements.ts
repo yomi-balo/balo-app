@@ -14,6 +14,7 @@ import type { RatingNudgeCandidate } from './reviews';
 import { partyMembershipsRepository } from './party-memberships';
 import { conversationsRepository } from './conversations';
 import { engagementsRepository } from './engagements';
+import { deliveringExpertStandsInPinnedAgency } from './_shared/delivering-expert-standing';
 import { recordDeliveryAudit, recordEngagementCreated } from './_shared/delivery-audit';
 import { insertEngagementRowTx, lockEngagementRowTx } from './_shared/engagement-supertype';
 
@@ -281,7 +282,7 @@ async function findClosureSubject(
   opts: { requireActive: boolean }
 ): Promise<CaseClosureSubject | undefined> {
   const engagement = await engagementsRepository.findById(engagementId);
-  if (engagement === undefined || engagement.engagementType !== 'case') {
+  if (engagement?.engagementType !== 'case') {
     return undefined;
   }
   if (engagement.status === 'active') {
@@ -595,6 +596,9 @@ export const caseEngagementsRepository = {
       eq(engagements.engagementType, 'case'),
       eq(engagements.companyId, input.companyId),
       eq(engagements.expertProfileId, input.expertProfileId),
+      // A case pinned to an agency the profile's owner no longer belongs to stays with that
+      // agency: a profile carried to a new account (BAL-692) must not offer it.
+      deliveringExpertStandsInPinnedAgency(engagements),
       isNull(engagements.deletedAt),
       isNull(caseEngagements.deletedAt)
     );

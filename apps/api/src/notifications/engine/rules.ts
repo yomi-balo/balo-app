@@ -1321,6 +1321,27 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       timing: 'immediate',
     },
   ],
+  // BAL-692: Balo staff carried a dormant expert profile to the person's own account. The expert
+  // on the new account (`self`) hears by email + in-app. The old agency is not told. No SMS.
+  'expert.profile_reattached': emailAndInApp('self', 'expert-profile-reattached'),
+  // BAL-692: Balo staff put a removed expert back on the agency team. The restored person
+  // (`self`) hears by email only; the agency's owner and admins (`party_admins`) get an in-app
+  // FYI. No SMS.
+  'party.member_restored': [
+    {
+      channel: 'email',
+      recipient: 'self',
+      template: 'party-member-restored',
+      timing: 'immediate',
+      priority: 'normal',
+    },
+    {
+      channel: 'in-app',
+      recipient: 'party_admins',
+      template: 'party-member-restored-admins',
+      timing: 'immediate',
+    },
+  ],
   // BAL-685: an agency member left. The owner and admins (`party_admins`) hear by email + in-app.
   'party.member_left': emailAndInApp('party_admins', 'party-member-left'),
   // BAL-689: an owner/admin invited an address on one of the team's own domains. The

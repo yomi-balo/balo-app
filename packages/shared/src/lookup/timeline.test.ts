@@ -341,6 +341,22 @@ describe('describeAuditEvent — mapped actions', () => {
       metadata: {},
       expected: 'Company name can show on reviews again',
     },
+    {
+      action: 'expert_profile.reattached',
+      metadata: {},
+      expected: 'Profile carried over to another account',
+    },
+    {
+      action: 'expert_profile.reattached',
+      metadata: { reason: 'Left to freelance' },
+      expected: 'Profile carried over to another account — "Left to freelance"',
+    },
+    { action: 'party_membership.restored', metadata: {}, expected: 'Put back on the agency team' },
+    {
+      action: 'party_membership.restored',
+      metadata: { reason: 'Removed in error' },
+      expected: 'Put back on the agency team — "Removed in error"',
+    },
     { action: 'agency.created', metadata: {}, expected: 'Agency created' },
     { action: 'agency.ownership_transferred', metadata: {}, expected: 'Ownership transferred' },
     {

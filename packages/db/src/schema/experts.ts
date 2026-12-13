@@ -75,7 +75,9 @@ export const expertProfiles = pgTable(
     // BAL-685 / ADR-1062 — set by `expertsRepository.detachFromAgencyOnDeparture` when an agency
     // membership ends on the retire path (the login's email is on one of the agency's domains).
     // The checklist treats any non-null value as not complete, so no other trigger can make the
-    // profile searchable again. Cleared only by a future re-attach (BAL-692).
+    // profile searchable again. Cleared only by `expertsRepository.clearAgencyDeparture`, whose
+    // two callers are `expertIdentityRepository.reattachProfile` and
+    // `agencyDeparturesRepository.restoreAgencyMembership` (BAL-692).
     agencyDepartedAt: timestamp('agency_departed_at', { withTimezone: true }),
     skillsLocked: boolean('skills_locked').default(false).notNull(),
 

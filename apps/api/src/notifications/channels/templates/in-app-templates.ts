@@ -1045,6 +1045,29 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     actionUrl: teamSettingsPath(data.partyType),
   }),
 
+  // BAL-692 — staff carried a dormant expert profile to the recipient's own account.
+  'expert-profile-reattached': () => ({
+    title: 'Your expert profile is now on this account',
+    body: 'Your approval, expertise and reviews came with it. Finish the setup checklist in expert settings (calendar, availability, payout details and the rest) to appear in search again.',
+    actionUrl: '/expert/settings',
+  }),
+
+  // BAL-692 — staff put a removed expert back on the agency team; the recipients are the
+  // agency's owners and admins. `memberName` and `partyName` are the payload's snapshots;
+  // `approved` (absent reads as false) picks whether clients can book them once set up.
+  'party-member-restored-admins': (data) => {
+    const member = ownershipPersonLabel(data.memberName);
+    const party = roleChangePartyName(data);
+    return {
+      title: `${member} is back on the team`,
+      body:
+        data.approved === true
+          ? `Balo put ${member} back on ${party} as an expert. Once they finish setting up, clients can book them again.`
+          : `Balo put ${member} back on ${party}. Their expert application continues from where it was.`,
+      actionUrl: teamSettingsPath('agency'),
+    };
+  },
+
   // BAL-685 — an agency member left.
   'party-member-left': (data) => {
     const leaver =

@@ -1404,6 +1404,28 @@ describe('resolveContext', () => {
     });
   });
 
+  describe('party.member_restored hydration (BAL-692)', () => {
+    const payload = {
+      correlationId: 'audit-1',
+      partyType: 'agency',
+      partyId: 'party-1',
+      partyName: 'CloudPeak',
+      userId: 'restored-1',
+      memberName: 'Sam Lee',
+    };
+
+    it('fans out to the agency admins and hydrates the restored person', async () => {
+      mockListAdminUserIds.mockResolvedValue(['owner-1', 'admin-2']);
+      mockFindById.mockResolvedValue({ id: 'restored-1', firstName: 'Sam' });
+
+      const context = await resolveContext('party.member_restored', payload);
+
+      expect(mockListAdminUserIds).toHaveBeenCalledWith('agency', 'party-1');
+      expect(context.data.partyAdminUserIds).toEqual(['owner-1', 'admin-2']);
+      expect(context.data.user).toEqual({ id: 'restored-1', firstName: 'Sam' });
+    });
+  });
+
   describe('party.member_left hydration (BAL-685)', () => {
     const payload = {
       correlationId: 'audit-1',

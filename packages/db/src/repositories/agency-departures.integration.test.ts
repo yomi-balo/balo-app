@@ -7,6 +7,7 @@ import {
   agencies,
   agencyMembers,
   auditEvents,
+  engagements,
   expertProfiles,
   partyInvites,
   reviews,
@@ -22,11 +23,14 @@ import {
   userFactory,
 } from '../test/factories';
 import { seedApirocConnection } from '../test/helpers/seed-apiroc-connection';
+import { deliveringExpertStandsInPinnedAgency } from './_shared/delivering-expert-standing';
 import { expertProfileIsPublic } from './_shared/expert-profile-public';
 import {
   agencyDeparturesRepository,
+  PARTY_MEMBERSHIP_RESTORED_ACTION,
   type EndAgencyMembershipInput,
   type EndAgencyMembershipResult,
+  type RestoreAgencyMembershipResult,
 } from './agency-departures';
 import { availabilityRulesRepository } from './availability-rules';
 import {
@@ -693,5 +697,278 @@ describe('endAgencyMembership — invites and atomicity', () => {
     expect(profile.agencyId).toBe(agency.agencyId);
     expect(profile.agencyDepartedAt).toBeNull();
     expect(profile.searchable).toBe(true);
+  });
+});
+
+// ── Put back (BAL-692) ────────────────────────────────────────────
+
+interface RemovedExpert {
+  agency: SeededAgency;
+  userId: string;
+  profileId: string;
+  endedMembershipId: string;
+}
+
+/** An expert removed on the retire path, so the profile is dormant and the login inactive. */
+async function seedRemovedExpert(
+  opts: {
+    approved?: boolean;
+    joinMethod?: 'domain_match' | 'invite';
+    beforeRemoval?: (profileId: string, userId: string) => Promise<void>;
+  } = {}
+): Promise<RemovedExpert> {
+  const agency = await seedAgency();
+  const { userId } = await seedMember(agency, {
+    email: agencyEmail(agency),
+    joinMethod: opts.joinMethod,
+  });
+  let profileId: string;
+  if (opts.approved === false) {
+    profileId = (await expertDraftFactory({ userId })).id;
+    await expertsRepository.linkAgency(profileId, agency.agencyId);
+  } else {
+    profileId = await seedPublicProfile(userId, agency.agencyId);
+  }
+  await opts.beforeRemoval?.(profileId, userId);
+  const ended = expectEnded(
+    await agencyDeparturesRepository.endAgencyMembership(removal(agency, userId))
+  );
+  return { agency, userId, profileId, endedMembershipId: ended.membershipId };
+}
+
+function putBack(removed: RemovedExpert): Promise<RestoreAgencyMembershipResult> {
+  return agencyDeparturesRepository.restoreAgencyMembership({
+    expertProfileId: removed.profileId,
+    actorUserId: removed.agency.adminUserId,
+    reason: 'Removed by mistake',
+  });
+}
+
+function expectRestored(
+  result: RestoreAgencyMembershipResult
+): Extract<RestoreAgencyMembershipResult, { ok: true }> {
+  if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
+  return result;
+}
+
+async function restoredAudits(profileId: string) {
+  return db
+    .select({ actorUserId: auditEvents.actorUserId, metadata: auditEvents.metadata })
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.entityType, 'expert_profile'),
+        eq(auditEvents.entityId, profileId),
+        eq(auditEvents.action, PARTY_MEMBERSHIP_RESTORED_ACTION)
+      )
+    );
+}
+
+/** Whether the engagement passes the delivering-expert standing filter. */
+async function stands(engagementId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: engagements.id })
+    .from(engagements)
+    .where(
+      and(eq(engagements.id, engagementId), deliveringExpertStandsInPinnedAgency(engagements))
+    );
+  return rows.length > 0;
+}
+
+describe('restoreAgencyMembership — Put back', () => {
+  it('puts the expert back on the same login: active, a fresh expert membership with the ended join method, the profile linked and no longer departed', async () => {
+    const removed = await seedRemovedExpert({ joinMethod: 'invite' });
+    const departedAt = (await readProfile(removed.profileId)).agencyDepartedAt;
+
+    const result = expectRestored(await putBack(removed));
+
+    expect(result).toMatchObject({
+      agencyId: removed.agency.agencyId,
+      agencyName: expect.stringMatching(/^Test Agency /),
+      userId: removed.userId,
+    });
+    expect(result.departedAt.toISOString()).toBe(departedAt?.toISOString());
+    expect(await readUserStatus(removed.userId)).toBe('active');
+    expect(await liveMembershipCount(removed.agency.agencyId, removed.userId)).toBe(1);
+    const [fresh] = await db
+      .select({
+        id: agencyMembers.id,
+        role: agencyMembers.role,
+        joinMethod: agencyMembers.joinMethod,
+        deletedAt: agencyMembers.deletedAt,
+      })
+      .from(agencyMembers)
+      .where(eq(agencyMembers.id, result.membershipId));
+    expect(fresh).toEqual({
+      id: result.membershipId,
+      role: 'expert',
+      joinMethod: 'invite',
+      deletedAt: null,
+    });
+    expect(result.membershipId).not.toBe(removed.endedMembershipId);
+    expect(await readDepartedProfileId(removed.endedMembershipId)).toBe(removed.profileId);
+    const profile = await readProfile(removed.profileId);
+    expect(profile.agencyId).toBe(removed.agency.agencyId);
+    expect(profile.agencyDepartedAt).toBeNull();
+    expect(profile.searchable).toBe(false);
+  });
+
+  it('records exactly one party_membership.restored row on the expert profile', async () => {
+    const removed = await seedRemovedExpert();
+
+    const result = expectRestored(await putBack(removed));
+
+    const audits = await restoredAudits(removed.profileId);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.actorUserId).toBe(removed.agency.adminUserId);
+    expect(audits[0]?.metadata).toEqual({
+      partyType: 'agency',
+      partyId: removed.agency.agencyId,
+      userId: removed.userId,
+      membershipId: result.membershipId,
+      endedMembershipId: removed.endedMembershipId,
+      joinMethod: 'domain_match',
+      reason: 'Removed by mistake',
+      departedAt: result.departedAt.toISOString(),
+    });
+  });
+
+  it('restores standing on engagements the profile still delivers, and only those', async () => {
+    let ownEngagementId = '';
+    const removed = await seedRemovedExpert({
+      beforeRemoval: async (profileId) => {
+        ownEngagementId = (await engagementFactory({ expertProfileId: profileId })).engagement.id;
+      },
+    });
+    const other = await expertFactory();
+    const repointed = await engagementFactory({
+      expertProfileId: other.id,
+      values: { deliveringAgencyId: removed.agency.agencyId },
+    });
+    expect(await stands(ownEngagementId)).toBe(false);
+
+    expectRestored(await putBack(removed));
+
+    expect(await stands(ownEngagementId)).toBe(true);
+    expect(await stands(repointed.engagement.id)).toBe(false);
+  });
+
+  it('puts back a never-approved expert too', async () => {
+    const removed = await seedRemovedExpert({ approved: false });
+
+    expectRestored(await putBack(removed));
+
+    const profile = await readProfile(removed.profileId);
+    expect(profile.applicationStatus).toBe('draft');
+    expect(profile.agencyId).toBe(removed.agency.agencyId);
+  });
+
+  it('a second Put back is refused as not dormant and writes nothing more', async () => {
+    const removed = await seedRemovedExpert();
+    expectRestored(await putBack(removed));
+
+    expect(await putBack(removed)).toEqual({ ok: false, reason: 'not_dormant' });
+    expect(await restoredAudits(removed.profileId)).toHaveLength(1);
+    expect(await liveMembershipCount(removed.agency.agencyId, removed.userId)).toBe(1);
+  });
+});
+
+describe('restoreAgencyMembership — refusals write nothing', () => {
+  async function expectNothingRestored(removed: RemovedExpert): Promise<void> {
+    expect(await restoredAudits(removed.profileId)).toHaveLength(0);
+    expect((await readProfile(removed.profileId)).agencyId).toBeNull();
+  }
+
+  it('refuses a suspended login and leaves it suspended', async () => {
+    const removed = await seedRemovedExpert({
+      beforeRemoval: async (_profileId, userId) => {
+        await db.update(users).set({ status: 'suspended' }).where(eq(users.id, userId));
+      },
+    });
+
+    expect(await putBack(removed)).toEqual({ ok: false, reason: 'suspended' });
+    expect(await readUserStatus(removed.userId)).toBe('suspended');
+    expect(await liveMembershipCount(removed.agency.agencyId, removed.userId)).toBe(0);
+    await expectNothingRestored(removed);
+  });
+
+  it('refuses a departure that did not retire the login', async () => {
+    const agency = await seedAgency();
+    const { userId } = await seedMember(agency, { email: personalEmail() });
+    const profileId = await seedPublicProfile(userId, agency.agencyId);
+    const ended = expectEnded(
+      await agencyDeparturesRepository.endAgencyMembership(removal(agency, userId))
+    );
+    expect(ended.loginRetired).toBe(false);
+    // Shape the profile and login as dormant by hand, so only the retired-login check can refuse.
+    await db
+      .update(expertProfiles)
+      .set({ agencyId: null, agencyDepartedAt: new Date() })
+      .where(eq(expertProfiles.id, profileId));
+    await db.update(users).set({ status: 'inactive' }).where(eq(users.id, userId));
+    const removed = { agency, userId, profileId, endedMembershipId: ended.membershipId };
+
+    expect(await putBack(removed)).toEqual({ ok: false, reason: 'login_not_retired' });
+    await expectNothingRestored(removed);
+  });
+
+  it('refuses when a live membership of the agency already exists', async () => {
+    const removed = await seedRemovedExpert();
+    await agencyMemberFactory({ agencyId: removed.agency.agencyId, userId: removed.userId });
+
+    expect(await putBack(removed)).toEqual({ ok: false, reason: 'already_member' });
+    expect(await readUserStatus(removed.userId)).toBe('inactive');
+    await expectNothingRestored(removed);
+  });
+
+  it('refuses a dormant profile with no recorded departure', async () => {
+    const user = await userFactory({ status: 'inactive' });
+    const profile = await expertFactory({ userId: user.id });
+    await db
+      .update(expertProfiles)
+      .set({ agencyDepartedAt: new Date() })
+      .where(eq(expertProfiles.id, profile.id));
+
+    expect(
+      await agencyDeparturesRepository.restoreAgencyMembership({
+        expertProfileId: profile.id,
+        actorUserId: user.id,
+        reason: 'test',
+      })
+    ).toEqual({ ok: false, reason: 'no_departure' });
+  });
+
+  it('refuses a linked profile, one carried to another account, and one whose owner is live again', async () => {
+    const linked = await seedRemovedExpert();
+    expectRestored(await putBack(linked));
+    const carried = await seedRemovedExpert();
+    const elsewhere = await userFactory({ status: 'inactive' });
+    await db
+      .update(expertProfiles)
+      .set({ userId: elsewhere.id })
+      .where(eq(expertProfiles.id, carried.profileId));
+    const live = await seedRemovedExpert();
+    await db.update(users).set({ status: 'active' }).where(eq(users.id, live.userId));
+
+    expect(await putBack(linked)).toEqual({ ok: false, reason: 'not_dormant' });
+    expect(await putBack(carried)).toEqual({ ok: false, reason: 'not_dormant' });
+    expect(await putBack(live)).toEqual({ ok: false, reason: 'not_dormant' });
+    await expectNothingRestored(carried);
+    await expectNothingRestored(live);
+  });
+
+  it('refuses an unknown profile, and one whose owner is soft-deleted', async () => {
+    const gone = await seedRemovedExpert();
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, gone.userId));
+
+    expect(
+      await agencyDeparturesRepository.restoreAgencyMembership({
+        expertProfileId: randomUUID(),
+        actorUserId: gone.agency.adminUserId,
+        reason: 'test',
+      })
+    ).toEqual({ ok: false, reason: 'not_found' });
+    expect(await putBack(gone)).toEqual({ ok: false, reason: 'not_found' });
+    await expectNothingRestored(gone);
   });
 });

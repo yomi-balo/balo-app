@@ -104,6 +104,59 @@ describe('publishBodySchema — BAL-691 party ownership transferred', () => {
   });
 });
 
+describe('publishBodySchema — BAL-692 party member restored', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440000',
+    partyType: 'agency',
+    partyId: '550e8400-e29b-41d4-a716-446655440001',
+    partyName: 'CloudPeak',
+    userId: '550e8400-e29b-41d4-a716-446655440002',
+    memberName: 'Sam Lee',
+    approved: true,
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'party.member_restored', payload: p }).success;
+
+  it('accepts a valid agency payload, approved or not', () => {
+    expect(parse(payload)).toBe(true);
+    expect(parse({ ...payload, approved: false })).toBe(true);
+  });
+
+  it('rejects a company party, an extra key, a non-uuid id and an empty or long name', () => {
+    expect(parse({ ...payload, partyType: 'company' })).toBe(false);
+    expect(parse({ ...payload, actorUserId: payload.userId })).toBe(false);
+    expect(parse({ ...payload, userId: 'sam' })).toBe(false);
+    expect(parse({ ...payload, memberName: '' })).toBe(false);
+    expect(parse({ ...payload, partyName: 'x'.repeat(201) })).toBe(false);
+    expect(parse({ ...payload, memberName: undefined })).toBe(false);
+  });
+
+  it('requires approved as a boolean', () => {
+    expect(parse({ ...payload, approved: undefined })).toBe(false);
+    expect(parse({ ...payload, approved: 'true' })).toBe(false);
+  });
+});
+
+describe('publishBodySchema — BAL-692 expert profile reattached', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440000',
+    userId: '550e8400-e29b-41d4-a716-446655440002',
+    expertProfileId: '550e8400-e29b-41d4-a716-446655440006',
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'expert.profile_reattached', payload: p }).success;
+
+  it('accepts a valid payload', () => {
+    expect(parse(payload)).toBe(true);
+  });
+
+  it('rejects an extra key, a non-uuid id and a missing field', () => {
+    expect(parse({ ...payload, email: 'sam@example.com' })).toBe(false);
+    expect(parse({ ...payload, expertProfileId: 'profile' })).toBe(false);
+    expect(parse({ ...payload, correlationId: undefined })).toBe(false);
+  });
+});
+
 describe('publishBodySchema — BAL-685 party member left', () => {
   const payload = {
     correlationId: '550e8400-e29b-41d4-a716-446655440000',

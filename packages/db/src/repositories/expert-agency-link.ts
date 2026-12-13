@@ -15,6 +15,7 @@ import {
   users,
   type ApplicationStatus,
 } from '../schema';
+import type { DbExecutor } from './_shared/db-executor';
 import { agenciesRepository } from './agencies';
 import { expertsRepository, ExpertAgencyAlreadyLinkedError } from './experts';
 import { partyDomainsRepository } from './party-domains';
@@ -31,6 +32,9 @@ import { partyMembershipsRepository } from './party-memberships';
  * BAL-699 adds the profile-less entry point, `setUpMembership`: an agency owner or admin who
  * does not consult joins or provisions their agency with no expert profile, resolved by the
  * same `resolve` so the two entry points never disagree about which agency an email belongs to.
+ *
+ * BAL-692 adds `previewLink`, the read-only twin of `link`'s decision, for the staff carry-over
+ * tool's preview.
  *
  * Its result types are structurally equal to the client-safe `apps/web/src/lib/expert-agency/
  * types.ts`, which stays type-only so client components never pull in `@balo/db`.
@@ -51,6 +55,21 @@ export type ExpertAgencyResolution =
   | { kind: 'join'; agency: ExpertAgencyResolvedSummary }
   | { kind: 'provision'; name: string }
   | { kind: 'solo'; reason: ExpertAgencySoloReason };
+
+/**
+ * What `link` would do for a profile with no agency, without writing (BAL-692): the user's
+ * existing membership first, exactly as `link` checks it, else the email `resolve`.
+ */
+export type ExpertAgencyLinkPreview =
+  | { kind: 'existing_membership'; agency: ExpertAgencyResolvedSummary }
+  | ExpertAgencyResolution;
+
+/** The user facts `previewLink` decides on: the DB-sourced email and verified flag. */
+export interface ExpertAgencyLinkPreviewInput {
+  userId: string;
+  email: string;
+  emailVerified: boolean;
+}
 
 /** What `link` did: a resolution kind, or the no-op when the profile already has an agency. */
 export type ExpertAgencyLinkOutcome = 'join' | 'provision' | 'solo' | 'already_linked';
@@ -136,8 +155,11 @@ function linkPriority(): SQL {
   return sql`case ${sql.join(branches, separator)} else ${sql.raw(String(LINK_PRIORITY.length))} end`;
 }
 
-/** The profile has a live payout details row keyed by it and not yet stamped with an agency. */
-function unadoptedDetailsExist(): SQL {
+/**
+ * The profile has a live payout details row keyed by it and not yet stamped with an agency.
+ * Correlated on `expert_profiles.id`, so the outer query selects from `expert_profiles`.
+ */
+export function unadoptedDetailsExist(): SQL {
   return exists(
     db
       .select({ id: expertPayoutDetails.id })
@@ -155,9 +177,10 @@ function unadoptedDetailsExist(): SQL {
 /**
  * The profile has a payout record with no payee whose session has no engagement: the records
  * `expertPayoutRecordsRepository.stampPayeeFromProfile` stamps. A record backed by an engagement
- * keeps its pin, NULL or not, so it never counts.
+ * keeps its pin, NULL or not, so it never counts. Correlated on `expert_profiles.id`, like
+ * {@link unadoptedDetailsExist}.
  */
-function unstampedRecordsExist(): SQL {
+export function unstampedRecordsExist(): SQL {
   return exists(
     db
       .select({ id: expertPayoutRecords.id })
@@ -174,6 +197,24 @@ function unstampedRecordsExist(): SQL {
 }
 
 /**
+ * The agency of the user's oldest live membership, or `undefined` when they have none. The one
+ * definition of "the agency the user already belongs to", shared by `link` (on its transaction)
+ * and `previewLink`, so the two cannot disagree about which agency wins.
+ */
+async function selectExistingMembershipAgencyId(
+  userId: string,
+  exec: DbExecutor
+): Promise<string | undefined> {
+  const [membership] = await exec
+    .select({ agencyId: agencyMembers.agencyId })
+    .from(agencyMembers)
+    .where(and(eq(agencyMembers.userId, userId), isNull(agencyMembers.deletedAt)))
+    .orderBy(asc(agencyMembers.joinedAt), asc(agencyMembers.id))
+    .limit(1);
+  return membership?.agencyId;
+}
+
+/**
  * Links the profile to the agency the user already belongs to, when they have a live membership
  * (BAL-699). The membership and its role are untouched, and nothing is published (`fresh` is
  * false). The oldest membership wins when there is more than one. `undefined` when the user has
@@ -184,16 +225,26 @@ async function linkToExistingMembership(
   input: ExpertAgencyLinkInput
 ): Promise<ExpertAgencyLinkResult | undefined> {
   return db.transaction(async (tx) => {
-    const [membership] = await tx
-      .select({ agencyId: agencyMembers.agencyId })
-      .from(agencyMembers)
-      .where(and(eq(agencyMembers.userId, input.userId), isNull(agencyMembers.deletedAt)))
-      .orderBy(asc(agencyMembers.joinedAt), asc(agencyMembers.id))
-      .limit(1);
-    if (membership === undefined) return undefined;
-    await expertsRepository.linkAgency(input.expertProfileId, membership.agencyId, tx);
-    return { outcome: 'join', agencyId: membership.agencyId, fresh: false };
+    const agencyId = await selectExistingMembershipAgencyId(input.userId, tx);
+    if (agencyId === undefined) return undefined;
+    await expertsRepository.linkAgency(input.expertProfileId, agencyId, tx);
+    return { outcome: 'join', agencyId, fresh: false };
   });
+}
+
+/**
+ * What `resolve` decides from the email alone, before any domain lookup: solo `unverified` or
+ * `personal_domain`, else the corporate domain to look up. Exported so a caller wording a solo
+ * `link` outcome can tell those two reasons from `company_domain`, the only solo the lookup adds.
+ */
+export function screenAgencyEmail(
+  email: string,
+  emailVerified: boolean
+): { solo: 'unverified' | 'personal_domain' } | { domain: string } {
+  if (emailVerified !== true) return { solo: 'unverified' };
+  const domain = extractEmailDomain(email);
+  if (domain === null || isBlockedDomain(domain)) return { solo: 'personal_domain' };
+  return { domain };
 }
 
 /** The corporate domain of `email`; throws when it has none, which `resolve` rules out upstream. */
@@ -276,19 +327,19 @@ export const expertAgencyLinkRepository = {
    * - domain owned by an AGENCY (row gone)  → PROVISION (defensive: a dangling owner)
    *
    * The verified-email gate is checked first, before any domain lookup, so it fails safe to the
-   * independent path.
+   * independent path. Reads on `exec` when given (a caller's transaction).
    */
-  async resolve(email: string, emailVerified: boolean): Promise<ExpertAgencyResolution> {
-    if (emailVerified !== true) {
-      return { kind: 'solo', reason: 'unverified' };
+  async resolve(
+    email: string,
+    emailVerified: boolean,
+    exec: DbExecutor = db
+  ): Promise<ExpertAgencyResolution> {
+    const screened = screenAgencyEmail(email, emailVerified);
+    if ('solo' in screened) {
+      return { kind: 'solo', reason: screened.solo };
     }
 
-    const domain = extractEmailDomain(email);
-    if (domain === null || isBlockedDomain(domain)) {
-      return { kind: 'solo', reason: 'personal_domain' };
-    }
-
-    const owner = await partyDomainsRepository.findActiveByDomain(domain);
+    const owner = await partyDomainsRepository.findActiveByDomain(screened.domain, exec);
     if (owner === undefined) {
       return { kind: 'provision', name: suggestCompanyNameFromEmail(email) };
     }
@@ -297,12 +348,37 @@ export const expertAgencyLinkRepository = {
       return { kind: 'solo', reason: 'company_domain' };
     }
 
-    const summary = await agenciesRepository.getSummaryById(owner.partyId);
+    const summary = await agenciesRepository.getSummaryById(owner.partyId, exec);
     if (summary === undefined) {
       return { kind: 'provision', name: suggestCompanyNameFromEmail(email) };
     }
 
     return { kind: 'join', agency: summary };
+  },
+
+  /**
+   * What `link` would do for an agency-less profile of this user, read-only (BAL-692): the
+   * user's oldest live membership (`existing_membership`, with its summary) first, else
+   * `resolve(email, emailVerified)`. It takes the same two steps in the same order as `link`, so
+   * a staff preview cannot disagree with the write that follows it. Writes nothing. Every read
+   * runs on `exec` when given, so a caller can decide on its own transaction after locking.
+   */
+  async previewLink(
+    input: ExpertAgencyLinkPreviewInput,
+    exec: DbExecutor = db
+  ): Promise<ExpertAgencyLinkPreview> {
+    const agencyId = await selectExistingMembershipAgencyId(input.userId, exec);
+    if (agencyId !== undefined) {
+      const agency = await agenciesRepository.getSummaryById(agencyId, exec);
+      if (agency === undefined) {
+        // `agency_members.agency_id` is a foreign key, so a live membership always names a row.
+        throw new Error(
+          `expertAgencyLink.previewLink: membership names missing agency ${agencyId}`
+        );
+      }
+      return { kind: 'existing_membership', agency };
+    }
+    return expertAgencyLinkRepository.resolve(input.email, input.emailVerified, exec);
   },
 
   /**

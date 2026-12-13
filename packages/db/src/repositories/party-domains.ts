@@ -121,12 +121,15 @@ export const partyDomainsRepository = {
    * BAL-345 match engine's ownership lookup. Kept PURE (party_domains only) — it
    * does NOT join `companies.isPersonal` (party_domains is polymorphic; agencies
    * have no `isPersonal`). The isPersonal stand-down lives in
-   * `getPartyJoinSettings` + the engine decision tree.
+   * `getPartyJoinSettings` + the engine decision tree. Runs on `exec` when given.
    */
-  findActiveByDomain: async (domain: string): Promise<PartyDomain | undefined> => {
+  findActiveByDomain: async (
+    domain: string,
+    exec: DbExecutor = db
+  ): Promise<PartyDomain | undefined> => {
     const d = normalizeDomain(domain);
     if (d === '') return undefined;
-    const [row] = await db
+    const [row] = await exec
       .select()
       .from(partyDomains)
       .where(and(eq(partyDomains.domain, d), isNull(partyDomains.deletedAt)))

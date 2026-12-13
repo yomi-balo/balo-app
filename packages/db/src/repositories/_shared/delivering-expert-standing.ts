@@ -7,16 +7,18 @@ import { engagements, type MeetingContextType } from '../../schema';
  * predicate, for the list reads that filter in the query rather than test a fetched row.
  *
  * ⚠ THE CANONICAL DEFINITION IS `deliveringExpertStanding` in `@balo/shared/authz` (BAL-687 /
- * ADR-1046 §2, amended 2026-12-10). This is its ONE SQL twin, and the five expert-side list
- * reads share it: the cases index, the projects inbox portfolio, the "Your move" action items,
- * the expert calendar and the expert settings work-in-flight counts. Never a second definition.
+ * ADR-1046 §2, amended 2026-12-10). This is its ONE SQL twin, and six list reads share it:
+ * the cases index, the projects inbox portfolio, the "Your move" action items, the expert
+ * calendar and the expert settings work-in-flight counts on the expert side, plus the open
+ * cases a client is offered when booking an expert (a case its expert can no longer deliver is
+ * not offered). Never a second definition.
  * `delivering-expert-standing.integration.test.ts` pins the two together over every
  * pin x membership combination, so a change to either side fails there.
  *
  * ⚠ THE FRAGMENTS CORRELATE ON THE DELIVERING EXPERT'S OWN USER, not on a viewer id passed in.
  * Each read is already scoped to the viewer's own expert profile, so the two are the same user;
  * correlating on the row is what makes this the exact twin of the core's `holds` and keeps a
- * viewer id out of five signatures.
+ * viewer id out of six signatures.
  *
  * ⚠ RAW `sql` `EXISTS`, NOT `exists(db.select()...)`, for the reason `expertOwnerIsLive` gives:
  * a nested builder compiles as an independent query and emits bare table names that are not in

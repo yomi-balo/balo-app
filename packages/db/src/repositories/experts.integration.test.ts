@@ -513,6 +513,52 @@ describe('expertsRepository.detachFromAgencyOnDeparture', () => {
   });
 });
 
+describe('expertsRepository.clearAgencyDeparture (BAL-692)', () => {
+  async function readMarker(expertProfileId: string) {
+    const [row] = await db
+      .select({
+        agencyId: expertProfiles.agencyId,
+        agencyDepartedAt: expertProfiles.agencyDepartedAt,
+        searchable: expertProfiles.searchable,
+      })
+      .from(expertProfiles)
+      .where(eq(expertProfiles.id, expertProfileId));
+    if (row === undefined) throw new Error(`no expert_profiles row for ${expertProfileId}`);
+    return row;
+  }
+
+  it('clears a set marker and touches neither the agency link nor searchability', async () => {
+    const expert = await expertFactory();
+    const agency = await agencyFactory();
+    await expertsRepository.linkAgency(expert.id, agency.id);
+    await db.transaction((tx) =>
+      expertsRepository.detachFromAgencyOnDeparture(expert.id, agency.id, tx)
+    );
+
+    const changed = await db.transaction((tx) =>
+      expertsRepository.clearAgencyDeparture(expert.id, tx)
+    );
+
+    expect(changed).toBe(true);
+    expect(await readMarker(expert.id)).toEqual({
+      agencyId: null,
+      agencyDepartedAt: null,
+      searchable: false,
+    });
+  });
+
+  it('returns false for a marker that is already clear, and for an unknown profile', async () => {
+    const expert = await expertDraftFactory();
+
+    await expect(
+      db.transaction((tx) => expertsRepository.clearAgencyDeparture(expert.id, tx))
+    ).resolves.toBe(false);
+    await expect(
+      db.transaction((tx) => expertsRepository.clearAgencyDeparture(randomUUID(), tx))
+    ).resolves.toBe(false);
+  });
+});
+
 describe('expertsRepository.findProfileIdLinkedToAgencyForUpdate', () => {
   it("returns the user's profile id only while it links the given agency", async () => {
     const draft = await expertDraftFactory();

@@ -3,11 +3,19 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mockFindByEngagementId = vi.fn();
 const mockHasCapability = vi.fn();
 const mockLogWarn = vi.fn();
+const mockFindProfileById = vi.fn();
+const mockStandingFor = vi.fn();
 
 vi.mock('@balo/db', () => ({
   caseEngagementsRepository: {
     findByEngagementId: (...args: unknown[]) => mockFindByEngagementId(...args),
   },
+  expertsRepository: {
+    findProfileById: (...args: unknown[]) => mockFindProfileById(...args),
+  },
+}));
+vi.mock('@/lib/authz/engagement', () => ({
+  deliveringExpertStandingFor: (...args: unknown[]) => mockStandingFor(...args),
 }));
 vi.mock('@/lib/authz', () => ({
   hasCapability: (...args: unknown[]) => mockHasCapability(...args),
@@ -27,6 +35,7 @@ const BASE_ROW = {
   status: 'active' as const,
   closedAt: null,
   title: 'Salesforce flow help',
+  deliveringAgencyId: 'agency-1' as string | null,
 };
 
 const INPUT = {
@@ -38,6 +47,8 @@ const INPUT = {
 describe('authorizeCaseAttach', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockFindProfileById.mockResolvedValue({ id: 'expert-1', userId: 'expert-user-1' });
+    mockStandingFor.mockResolvedValue('holds');
   });
 
   it('denies with case_not_available when the engagement does not exist', async () => {
@@ -120,6 +131,42 @@ describe('authorizeCaseAttach', () => {
       'Case attach denied',
       expect.objectContaining({ reason: 'expert_mismatch' })
     );
+  });
+
+  it('denies (expert_departed) when the delivering expert no longer stands in the pinned agency', async () => {
+    mockFindByEngagementId.mockResolvedValue(BASE_ROW);
+    mockHasCapability.mockResolvedValue(true);
+    mockStandingFor.mockResolvedValue('membership_ended');
+    const result = await authorizeCaseAttach(INPUT);
+    expect(result).toEqual({ ok: false, code: 'case_not_available' });
+    expect(mockStandingFor).toHaveBeenCalledWith(
+      { id: 'expert-user-1' },
+      {
+        expertProfileId: 'expert-1',
+        agency: { from: 'engagement', deliveringAgencyId: 'agency-1' },
+      },
+      { engagementId: 'engagement-1', surface: 'case_attach' }
+    );
+    expect(mockLogWarn).toHaveBeenCalledWith(
+      'Case attach denied',
+      expect.objectContaining({ reason: 'expert_departed' })
+    );
+  });
+
+  it('denies (expert_departed) when the delivering expert profile is gone', async () => {
+    mockFindByEngagementId.mockResolvedValue(BASE_ROW);
+    mockHasCapability.mockResolvedValue(true);
+    mockFindProfileById.mockResolvedValue(undefined);
+    expect(await authorizeCaseAttach(INPUT)).toEqual({ ok: false, code: 'case_not_available' });
+    expect(mockStandingFor).not.toHaveBeenCalled();
+  });
+
+  it('does not read the standing for a non-member (authorize first)', async () => {
+    mockFindByEngagementId.mockResolvedValue(BASE_ROW);
+    mockHasCapability.mockResolvedValue(false);
+    await authorizeCaseAttach(INPUT);
+    expect(mockFindProfileById).not.toHaveBeenCalled();
+    expect(mockStandingFor).not.toHaveBeenCalled();
   });
 
   it('returns ok:true with the companyId, the ROW’s expertProfileId and the title', async () => {

@@ -31,6 +31,8 @@ import type {
   PartyMemberRoleChangedPayload,
   PartyMemberRemovedPayload,
   PartyOwnershipTransferredPayload,
+  PartyMemberRestoredPayload,
+  ExpertProfileReattachedPayload,
   PartyMemberLeftPayload,
   PartyMemberInvitedPayload,
   PartyInviteAcceptedPayload,
@@ -730,6 +732,10 @@ export type NotificationEvent =
   | 'party.member_role_changed'
   | 'party.member_removed'
   | 'party.ownership_transferred'
+  // BAL-692 — staff put a removed expert back on the agency team (same login).
+  | 'party.member_restored'
+  // BAL-692 — staff carried a dormant expert profile to the person's own live account.
+  | 'expert.profile_reattached'
   | 'party.member_left'
   | 'party.member_invited'
   | 'party.invite_accepted'
@@ -1155,6 +1161,8 @@ export interface EventPayloadMap {
   'party.member_role_changed': PartyMemberRoleChangedPayload;
   'party.member_removed': PartyMemberRemovedPayload;
   'party.ownership_transferred': PartyOwnershipTransferredPayload;
+  'party.member_restored': PartyMemberRestoredPayload;
+  'expert.profile_reattached': ExpertProfileReattachedPayload;
   'party.member_left': PartyMemberLeftPayload;
   'party.member_invited': PartyMemberInvitedPayload;
   'party.invite_accepted': PartyInviteAcceptedPayload;

@@ -329,6 +329,41 @@ describe('platformLookupRepository.search — expert profiles', () => {
     expect(userHit?.expertApplicationReviewable).toBeNull();
   });
 
+  it('BAL-692 — reads an agency-less, departed profile as a Dormant expert; every other state stays null', async () => {
+    // MUTATION: drop `dormant` from the `buildExpertSub` call (or the state mapping) and the
+    // dormant expectations fail; map the state to a constant and the null expectations fail.
+    const token = uniqueToken('Dormantexp');
+    const dormantUser = await userFactory({ firstName: 'Dormant', lastName: token });
+    const dormant = await expertFactory({ userId: dormantUser.id });
+    await db
+      .update(expertProfiles)
+      .set({ agencyDepartedAt: new Date('2026-11-01T00:00:00.000Z') })
+      .where(eq(expertProfiles.id, dormant.id));
+    await db.update(users).set({ status: 'inactive' }).where(eq(users.id, dormantUser.id));
+
+    const unfinishedUser = await userFactory({ firstName: 'Unfinished', lastName: token });
+    const unfinished = await expertFactory({ userId: unfinishedUser.id });
+
+    const settledUser = await userFactory({ firstName: 'Settled', lastName: token });
+    const settled = await expertFactory({ userId: settledUser.id });
+    const agency = await agencyFactory();
+    await db
+      .update(expertProfiles)
+      .set({ agencyId: agency.id })
+      .where(eq(expertProfiles.id, settled.id));
+
+    const result = await search(token);
+    const hit = (id: string) => result.results.find((r) => r.type === 'expert' && r.id === id);
+
+    expect(hit(dormant.id)?.expertIdentityState).toBe('dormant');
+    expect(hit(dormant.id)?.sub.startsWith('Dormant expert')).toBe(true);
+    expect(hit(unfinished.id)?.expertIdentityState).toBe('unfinished');
+    expect(hit(unfinished.id)?.sub.startsWith('Independent expert')).toBe(true);
+    expect(hit(settled.id)?.expertIdentityState).toBeNull();
+    const userHit = result.results.find((r) => r.type === 'user' && r.id === dormantUser.id);
+    expect(userHit?.expertIdentityState).toBeNull();
+  });
+
   it('matches an expert on their username', async () => {
     const token = uniqueToken('userhandle');
     const user = await userFactory();
@@ -455,6 +490,7 @@ describe('platformLookupRepository.search — credit sessions', () => {
       'publicExpertUsername',
       'engagementType',
       'expertApplicationReviewable',
+      'expertIdentityState',
     ]);
     expect(JSON.stringify(row)).not.toContain('pi_3');
   });
@@ -610,6 +646,7 @@ describe('platformLookupRepository.search — engagements', () => {
       'publicExpertUsername',
       'engagementType',
       'expertApplicationReviewable',
+      'expertIdentityState',
     ]);
     const serialized = JSON.stringify(hit);
     expect(serialized).not.toContain('500000'); // the fixture's priceCents
