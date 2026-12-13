@@ -147,7 +147,8 @@ async function projectNewExpert(
  *
  * The checkpoint is written with `job.updateData`, so a retry skips the stages already done: the
  * vendor create in H3 is not idempotent, and re-running it after it succeeded would duplicate the
- * event. The client's own row and invite are untouched, so the client gets no second invite.
+ * event. The client's own row is untouched, and H4 publishes for the expert's row only, so the
+ * client gets no second invite.
  */
 export async function processMeetingCalendarHandover(
   job: Job<MeetingCalendarHandoverJobData>
@@ -198,7 +199,7 @@ export async function processMeetingCalendarHandover(
   }
 
   await publishBookingCalendarInvites(
-    { meetingId, contextType, expertProfileId: toExpertProfileId },
+    { meetingId, contextType, expertProfileId: toExpertProfileId, parties: ['expert'] },
     jobLogger
   );
   logger.info(logFields(data), 'Calendar handover complete');

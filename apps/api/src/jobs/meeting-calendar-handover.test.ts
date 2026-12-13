@@ -161,7 +161,7 @@ describe('processMeetingCalendarHandover', () => {
       expect.anything()
     );
     expect(mockPublishInvites).toHaveBeenCalledWith(
-      { meetingId: MEETING_ID, contextType: 'case', expertProfileId: TO },
+      { meetingId: MEETING_ID, contextType: 'case', expertProfileId: TO, parties: ['expert'] },
       expect.anything()
     );
     expect(job.updateData.mock.calls.map(([next]) => next.stage)).toEqual([
@@ -286,7 +286,7 @@ describe('processMeetingCalendarHandover', () => {
     expect(mockWithdraw).not.toHaveBeenCalled();
     expect(mockProject).not.toHaveBeenCalled();
     expect(mockPublishInvites).toHaveBeenCalledWith(
-      { meetingId: MEETING_ID, contextType: 'case', expertProfileId: TO },
+      { meetingId: MEETING_ID, contextType: 'case', expertProfileId: TO, parties: ['expert'] },
       expect.anything()
     );
   });

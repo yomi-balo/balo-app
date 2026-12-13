@@ -18,7 +18,7 @@ export const HANDOVER_EXPERT_ON_TEAM_ERROR =
   "That work's expert is still on the team, so it can't be handed over here.";
 export const HANDOVER_INELIGIBLE_ERROR = 'Only approved experts on your team can take this over.';
 export const HANDOVER_HAS_REVIEWS_ERROR =
-  "This work already has a review, so it can't be handed over. Contact Balo support.";
+  "This work already has a review, so it can't be handed over.";
 export const HANDOVER_CALL_IN_PROGRESS_ERROR =
   'A call is running on this work. Try again once it ends.';
 export const HANDOVER_FAILED_ERROR = 'Could not hand this over. Please try again.';

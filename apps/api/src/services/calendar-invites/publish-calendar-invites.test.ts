@@ -108,6 +108,37 @@ describe('publishBookingCalendarInvites', () => {
     });
   });
 
+  it("parties ['expert'] publishes for the expert's row only — the client's row is never read or sent", async () => {
+    mockListLiveByMeeting.mockResolvedValue([
+      { id: 'row-client', party: 'client', deliveryMode: 'ics', sequence: 0 },
+      { id: 'row-expert', party: 'expert', deliveryMode: 'ics', sequence: 0 },
+    ]);
+    mockResolveRecipients.mockResolvedValue([{ kind: 'user', userId: 'expert-2' }]);
+
+    await publishBookingCalendarInvites(
+      { meetingId: MEETING_ID, contextType: 'case', expertProfileId: 'ep-2', parties: ['expert'] },
+      fakeLog()
+    );
+
+    expect(mockResolveRecipients).toHaveBeenCalledTimes(1);
+    expect(mockResolveRecipients).toHaveBeenCalledWith(
+      expect.objectContaining({ party: 'expert' })
+    );
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockPublish).toHaveBeenCalledWith('meeting.calendar_invite', {
+      correlationId: 'booked:row-expert:0:expert:user:expert-2',
+      calendarInvite: {
+        meetingId: MEETING_ID,
+        party: 'expert',
+        calendarEventId: 'row-expert',
+        method: 'REQUEST',
+        transition: 'booked',
+        recipient: { kind: 'user', userId: 'expert-2' },
+        contextType: 'case',
+      },
+    });
+  });
+
   it('F6 (fix round 1, R5/S9) — one row resolver rejecting does not abort the fan-out: the other row still publishes, Sentry is called, the function resolves', async () => {
     mockListLiveByMeeting.mockResolvedValue([
       { id: 'row-client', party: 'client', deliveryMode: 'ics', sequence: 0 },
