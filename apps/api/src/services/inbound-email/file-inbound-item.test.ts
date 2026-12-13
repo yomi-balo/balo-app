@@ -554,9 +554,9 @@ describe('sanitizeAttachmentFileName', () => {
   it.each([
     ['plain.pdf', 'plain.pdf'],
     ['a\u0000b\u001fc.txt', 'abc.txt'],
-    ['inv‮oice.exe', 'invoice.exe'],
-    ['x⁦y⁩z', 'xyz'],
-    ['‏name', 'name'],
+    ['inv\u202Eoice.exe', 'invoice.exe'],
+    ['x\u2066y\u2069z', 'xyz'],
+    ['\u200Fname', 'name'],
     ['   ', 'attachment'],
     ['\u0000\u0001', 'attachment'],
   ])('%j → %j', (input, expected) => {
