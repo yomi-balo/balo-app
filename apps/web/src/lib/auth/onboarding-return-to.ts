@@ -18,7 +18,7 @@
  * `api/auth/callback/route.ts`) but is a plain query param, since the
  * email/password path never leaves the tab (no cookie round-trip needed).
  */
-import { isContactLandingPath } from '@/lib/proposal-contact/return-to';
+import { isContactLandingPath, isContactStandingPath } from '@/lib/proposal-contact/return-to';
 
 const PENDING_APPLY_PATH = '/expert/apply';
 
@@ -47,12 +47,16 @@ export function hasPendingApplyIntent(returnToParam: string | null | undefined):
 
 /**
  * The return path onboarding may carry: the pending expert application, or one of the exact
- * in-app paths a contact signs in to from their proposal link (BAL-695). Anything else, whatever
+ * in-app paths a contact signs in to from their proposal link (BAL-695), or the standing path on
+ * the shared page a colleague who has not onboarded returns to (BAL-696). Anything else, whatever
  * its shape, is dropped, so the carried value is never an open redirect.
  */
 export function resolveOnboardingReturnTo(returnToParam: string | null | undefined): string | null {
   if (hasPendingApplyIntent(returnToParam)) return PENDING_APPLY_PATH;
-  if (typeof returnToParam === 'string' && isContactLandingPath(returnToParam)) {
+  if (
+    typeof returnToParam === 'string' &&
+    (isContactLandingPath(returnToParam) || isContactStandingPath(returnToParam))
+  ) {
     return returnToParam;
   }
   return null;

@@ -39,7 +39,7 @@ Sign in with the address the proposal was sent to. Your first sign-in makes you 
 company's workspace on Balo, so you land inside it and don't have to set anything else up. If you
 already have a Balo account with that address, you're added to the company's workspace and moved
 into it, and your own workspace stays as it was. Signing in with a different address doesn't add
-you to the company's workspace.
+you to the company's workspace, unless it's a verified address on your company's domain. See below.
 
 ## Accepting the proposal
 
@@ -83,3 +83,7 @@ If you open an older email after a newer one has arrived, the page says **This l
 active**. That means your Balo contact or a fresh link has replaced it. Open the link in the newest
 email instead. If the page can't send you a link, ask whoever sent you the proposal to send it
 again.
+
+## If a colleague sent you a proposal
+
+If you open a proposal that was emailed to a colleague, sign in with your own work address. When it's on your company's domain and verified, you can join the company and accept right there. Tick the box to agree to the Balo Project T&Cs for your company, then choose **Join and accept**. Or choose **Join without accepting** to join the workspace and look first. If your company approves new members first, ask to join and you can read the proposal while you wait for approval, then open it again to act on it. When a colleague accepts, the person the proposal was sent to and your Balo contact are both told. Any other address can read the proposal but can't act on it.

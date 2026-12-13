@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react';
+import type { ContactLanding } from '@balo/shared/project-requests';
 import { BaloCard } from '@/components/balo/card/balo-card';
 import { buttonVariants } from '@/components/ui/button';
 import { ProposalDoc } from '@/components/balo/project-request/proposal/proposal-doc';
@@ -18,6 +19,8 @@ import { initialsOf, type ContactViewSummary } from './contact-copy';
 interface ContactProposalViewProps {
   summary: ContactViewSummary;
   signedIn: boolean;
+  /** The action whose sign-in opens on arrival, when the visitor came to act while signed out. */
+  initialDialog?: ContactLanding | null;
   doc: ProposalReviewDoc;
   provenance: string;
   /** Long-form date the link works until. */
@@ -35,6 +38,7 @@ interface ContactProposalViewProps {
 export function ContactProposalView({
   summary,
   signedIn,
+  initialDialog = null,
   doc,
   provenance,
   expiresOn,
@@ -63,7 +67,7 @@ export function ContactProposalView({
             <Download className="h-4 w-4" aria-hidden="true" />
             Download PDF
           </a>
-          <ContactShareButton summary={summary} signedIn={signedIn} />
+          <ContactShareButton summary={summary} signedIn={signedIn} initialDialog={initialDialog} />
         </div>
       </SharedProposalReveal>
       <SharedProposalReveal
@@ -81,8 +85,20 @@ export function ContactProposalView({
           />
         </div>
         <aside className="flex flex-col gap-4">
-          {open && <ContactProposalActions summary={summary} signedIn={signedIn} />}
-          {accepted && <ContactOpenProjectAction summary={summary} signedIn={signedIn} />}
+          {open && (
+            <ContactProposalActions
+              summary={summary}
+              signedIn={signedIn}
+              initialDialog={initialDialog}
+            />
+          )}
+          {accepted && (
+            <ContactOpenProjectAction
+              summary={summary}
+              signedIn={signedIn}
+              initialDialog={initialDialog}
+            />
+          )}
           <div className="border-border bg-card flex items-center gap-3 rounded-2xl border p-4">
             <span
               aria-hidden="true"

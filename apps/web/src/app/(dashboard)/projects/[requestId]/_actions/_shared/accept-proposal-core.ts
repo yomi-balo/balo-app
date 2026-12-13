@@ -26,6 +26,7 @@ import {
   freezeAcceptedProposalPdf,
   type ClientPdfTarget,
 } from '@/lib/project-request/proposal/pdf/ensure-client-pdf';
+import { publishColleagueAcceptBestEffort } from '@/lib/proposal-contact/publish-colleague-accept';
 import { lockContentionFailure } from './deadlock';
 
 const inputSchema = z.object({
@@ -331,6 +332,19 @@ export async function runAcceptProposal(
     }).catch(() => {
       // publishNotificationEvent logs internally.
     });
+
+    // BAL-696 — when someone other than the emailed contact accepted, tell the contact and the
+    // Balo owner. Deferred past the response; a stale accept returned above, so only a fresh
+    // accept reaches this point. The publisher itself does nothing for the contact's own accept.
+    runAfterResponse('colleague accept notification', () =>
+      publishColleagueAcceptBestEffort({
+        acceptor: { id: user.id, email: user.email },
+        acceptorName: displayName(user),
+        request: access.request,
+        relationship: access.relationship,
+        proposal,
+      })
+    );
 
     // BAL-668 — freeze the PDF the client just accepted. Deferred past the response
     // (never awaited, no added latency). The PDF never renders `doc.status`, so the

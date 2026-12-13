@@ -128,4 +128,29 @@ describe('readContactIntent', () => {
 
     expect(await readContactIntent(requestWith(sealed))).toMatchObject({ timezone: null });
   });
+
+  it('round-trips the link token when the intent carries one', async () => {
+    const token = 't'.repeat(43);
+    const sealed = await sealData({ ...INTENT, token }, { password: PASSWORD, ttl: 600 });
+
+    expect(await readContactIntent(requestWith(sealed))).toMatchObject({ token });
+  });
+
+  it('still reads an intent sealed before the token was carried', async () => {
+    const sealed = await sealData(INTENT, { password: PASSWORD, ttl: 600 });
+
+    const read = await readContactIntent(requestWith(sealed));
+
+    expect(read).toEqual(INTENT);
+    expect(read?.token).toBeUndefined();
+  });
+
+  it.each([
+    ['too short', 'short'],
+    ['too long', 'x'.repeat(129)],
+  ])('is undefined for a token that is %s', async (_label, token) => {
+    const sealed = await sealData({ ...INTENT, token }, { password: PASSWORD, ttl: 600 });
+
+    expect(await readContactIntent(requestWith(sealed))).toBeUndefined();
+  });
 });

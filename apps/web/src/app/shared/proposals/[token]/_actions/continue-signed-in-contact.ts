@@ -47,7 +47,7 @@ export async function continueSignedInContact(input: {
   try {
     const resolved = await resolveLiveContactLink(token);
     if (resolved === null) return refuse('link_not_active');
-    const intent = intentFor(resolved, action, timezone);
+    const intent = intentFor(resolved, token, action, timezone);
 
     if (isImpersonatedSession(sessionUser)) {
       return {

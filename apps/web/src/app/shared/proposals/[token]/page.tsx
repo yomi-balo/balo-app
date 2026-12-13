@@ -15,6 +15,7 @@ import {
   proposalClausesRepository,
 } from '@balo/db';
 import { maskInviteEmail } from '@balo/shared/parties';
+import { landingSchema } from '@/lib/proposal-contact/contact-sign-in-shared';
 import { cn } from '@/lib/utils';
 import { log } from '@/lib/logging';
 import { getCurrentUser } from '@/lib/auth/session';
@@ -34,7 +35,7 @@ import { SharedProposalBanner } from './_components/shared-proposal-banner';
 import { SharedProposalJoinCta } from './_components/shared-proposal-join-cta';
 import { SharedProposalFooter } from './_components/shared-proposal-footer';
 import { SharedProposalReveal } from './_components/shared-proposal-reveal';
-import { ContactProposalView } from './_components/contact-proposal-view';
+import { ContactLinkView } from './_components/contact-link-view';
 import { ContactLinkLapsed } from './_components/contact-link-lapsed';
 import { expertFirstNameOf, type ContactViewSummary } from './_components/contact-copy';
 
@@ -52,6 +53,7 @@ export const metadata: Metadata = {
 
 interface SharedProposalPageProps {
   params: Promise<{ token: string }>;
+  searchParams: Promise<{ continue?: string | string[] }>;
 }
 
 function sha256Hex(value: string): string {
@@ -146,6 +148,7 @@ interface ContactSummaryInput {
   status: string;
   companyName: string;
   recipientEmail: string;
+  recipientFirstName: string | null;
   sharer: Awaited<ReturnType<typeof usersRepository.findById>>;
 }
 
@@ -168,6 +171,7 @@ function contactSummaryOf(input: ContactSummaryInput): ContactViewSummary {
     recipientEmail: input.recipientEmail,
     baloContactName: owner?.name ?? null,
     baloContactFirstName: owner?.firstName ?? null,
+    contactFirstName: input.recipientFirstName,
   };
 }
 
@@ -181,8 +185,11 @@ function contactSummaryOf(input: ContactSummaryInput): ContactViewSummary {
  */
 export default async function SharedProposalPage({
   params,
+  searchParams,
 }: Readonly<SharedProposalPageProps>): Promise<React.JSX.Element> {
   const { token } = await params;
+  const { continue: continueParam } = await searchParams;
+  const continued = landingSchema.safeParse(continueParam);
   const headerList = await headers();
 
   // Defense-in-depth throttle. The real control is the ≥256-bit token; on limit we
@@ -267,16 +274,21 @@ export default async function SharedProposalPage({
 
   if (row.isContactLink) {
     return (
-      <ContactProposalView
+      <ContactLinkView
         summary={contactSummaryOf({
           token,
           doc,
           status: proposal.status,
           companyName: clientCompany,
           recipientEmail: row.recipientEmail,
+          recipientFirstName: row.recipientFirstName,
           sharer,
         })}
-        signedIn={viewer !== null}
+        viewer={viewer}
+        continueLanding={continued.success ? continued.data : null}
+        companyId={request.companyId}
+        requestId={request.id}
+        relationshipId={relationship.id}
         doc={doc}
         provenance={provenance}
         expiresOn={formatUtcLongDate(row.expiresAt)}

@@ -36,6 +36,7 @@ import type {
   PromoRedeemedPayload,
   ProposalSharedPayload,
   ProposalSentToContactPayload,
+  ProposalAcceptedByColleaguePayload,
   ProposalContactOpenedPayload,
   ActionItemAssignedPayload,
   ConversationMessagePostedPayload,
@@ -264,6 +265,8 @@ export type NotificationEvent =
   // publishes it.)
   | 'proposal.sent_to_contact'
   | 'proposal.contact_opened'
+  // BAL-696 — someone other than the contact accepted; the contact and the Balo owner are told.
+  | 'proposal.accepted_by_colleague'
   | 'billing.details_confirmed'
   | 'engagement.milestone_completed'
   | 'engagement.milestone_estimate_exceeded'
@@ -384,6 +387,7 @@ export interface EventPayloadMap {
   'proposal.shared': ProposalSharedPayload;
   'proposal.sent_to_contact': ProposalSentToContactPayload;
   'proposal.contact_opened': ProposalContactOpenedPayload;
+  'proposal.accepted_by_colleague': ProposalAcceptedByColleaguePayload;
   'billing.details_confirmed': BillingDetailsConfirmedPayload;
   'engagement.milestone_completed': EngagementMilestoneCompletedPayload;
   'engagement.milestone_estimate_exceeded': EngagementMilestoneEstimateExceededPayload;

@@ -33,6 +33,7 @@ const SUMMARY: ContactViewSummary = {
   recipientEmail: 'sam@harbourline.com',
   baloContactName: 'Alex Rivera',
   baloContactFirstName: 'Alex',
+  contactFirstName: 'Sam',
 };
 
 const onClose = vi.fn();

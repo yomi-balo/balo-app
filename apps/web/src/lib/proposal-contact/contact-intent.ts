@@ -21,6 +21,8 @@ const contactIntentSchema = z.object({
   recipientEmail: z.string().min(3).max(320),
   action: z.enum(CONTACT_LANDINGS),
   timezone: z.string().max(64).nullable(),
+  /** The raw link token, so a non-contact can be sent back to the shared page. Optional: a cookie sealed by an earlier build has none. */
+  token: z.string().min(32).max(128).optional(),
 });
 
 /**

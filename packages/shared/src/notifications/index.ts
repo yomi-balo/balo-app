@@ -138,6 +138,25 @@ export interface ProposalContactOpenedPayload {
   relationshipId: string;
 }
 
+// BAL-696 — someone other than the contact (a verified colleague who joined the company from
+// the emailed proposal) accepted the proposal. Targets the contact and the request's Balo owner.
+// `recipientEmail` is the same deliberate PII-in-queue exception as `proposal.sent_to_contact`;
+// it is set only while the contact holds no account in the company. `userId` is never set:
+// the `'self'` recipient reads it before `recipientUserId`.
+export interface ProposalAcceptedByColleaguePayload {
+  correlationId: string; // = proposalId — one fresh accept, one notification
+  projectRequestId: string;
+  relationshipId: string;
+  proposalTitle: string;
+  companyName: string;
+  expertName: string;
+  acceptorName: string;
+  contactFirstName: string;
+  recipientEmail?: string; // contact has no account in the company → email_address path
+  ownerUserId?: string; // the contact's user id once they hold the company → owner path
+  recipientUserId?: string; // the request's Balo owner → in-app via 'self'
+}
+
 // BAL-290 (A6.4) changes-requested loop. The CLIENT requested changes on the
 // expert's submitted proposal — targets the EXPERT (via `expertProfileId`, the
 // resolver hydrates data.expert exactly like project.proposal_accepted), carrying

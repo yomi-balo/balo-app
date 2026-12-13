@@ -43,7 +43,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Choose an action and a sign-in card opens. You can continue with Google, continue with Microsoft or\nchoose <strong>Email me a code</strong>. A code goes to the address the proposal was sent to. Type the six\ndigits to continue. There's no password to set. Next time, sign in the same way.</p>\n<p>Sign in with the address the proposal was sent to. Your first sign-in makes you the owner of your\ncompany's workspace on Balo, so you land inside it and don't have to set anything else up. If you\nalready have a Balo account with that address, you're added to the company's workspace and moved\ninto it, and your own workspace stays as it was. Signing in with a different address doesn't add\nyou to the company's workspace.</p>",
+            "html": "<p>Choose an action and a sign-in card opens. You can continue with Google, continue with Microsoft or\nchoose <strong>Email me a code</strong>. A code goes to the address the proposal was sent to. Type the six\ndigits to continue. There's no password to set. Next time, sign in the same way.</p>\n<p>Sign in with the address the proposal was sent to. Your first sign-in makes you the owner of your\ncompany's workspace on Balo, so you land inside it and don't have to set anything else up. If you\nalready have a Balo account with that address, you're added to the company's workspace and moved\ninto it, and your own workspace stays as it was. Signing in with a different address doesn't add\nyou to the company's workspace, unless it's a verified address on your company's domain. See below.</p>",
             "id": "s2-b0"
           }
         ],
@@ -93,6 +93,18 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
             "kind": "html",
             "html": "<p>If you open an older email after a newer one has arrived, the page says <strong>This link isn't\nactive</strong>. That means your Balo contact or a fresh link has replaced it. Open the link in the newest\nemail instead. If the page can't send you a link, ask whoever sent you the proposal to send it\nagain.</p>",
             "id": "s6-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 7,
+        "title": "If a colleague sent you a proposal",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>If you open a proposal that was emailed to a colleague, sign in with your own work address. When it's on your company's domain and verified, you can join the company and accept right there. Tick the box to agree to the Balo Project T&amp;Cs for your company, then choose <strong>Join and accept</strong>. Or choose <strong>Join without accepting</strong> to join the workspace and look first. If your company approves new members first, ask to join and you can read the proposal while you wait for approval, then open it again to act on it. When a colleague accepts, the person the proposal was sent to and your Balo contact are both told. Any other address can read the proposal but can't act on it.</p>",
+            "id": "s7-b0"
           }
         ],
         "screenshot": null

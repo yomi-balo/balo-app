@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   resolveOrCreate: vi.fn(),
   runNewEffects: vi.fn(),
   establish: vi.fn(),
+  standing: vi.fn(),
+  refuseOutsider: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({ usersRepository: { update: mocks.updateUser } }));
@@ -18,6 +20,10 @@ vi.mock('@/lib/party-invites/claimable-contact-invite', () => ({
 }));
 vi.mock('@/lib/party-invites/accept-company-invite', () => ({
   acceptCompanyInvite: mocks.acceptInvite,
+}));
+vi.mock('./viewer-standing', () => ({
+  resolveProposalViewerStanding: mocks.standing,
+  refuseOutsider: mocks.refuseOutsider,
 }));
 vi.mock('@/lib/workspaces/switch-workspace', () => ({ switchWorkspace: mocks.switchWorkspace }));
 vi.mock('@/lib/analytics/server', () => ({
@@ -39,7 +45,9 @@ import {
   type ApplyContactIntentInput,
 } from './complete-contact-sign-in';
 import type { ContactIntent } from './contact-intent';
+import { resolveOnboardingReturnTo } from '@/lib/auth/onboarding-return-to';
 
+const TOKEN = 't'.repeat(43);
 const REQUEST_ID = '22222222-2222-4222-8222-222222222222';
 const REL_ID = '33333333-3333-4333-8333-333333333333';
 const ACCEPT_PATH = `/projects/${REQUEST_ID}/proposal/${REL_ID}?accept=1&from=contact`;
@@ -53,6 +61,14 @@ const INTENT: ContactIntent = {
   recipientEmail: 'dana@gmail.com',
   action: 'accept',
   timezone: 'Australia/Sydney',
+  token: TOKEN,
+};
+
+const OTHER_USER = {
+  id: 'user-2',
+  email: 'sam@acme.io',
+  timezone: 'UTC',
+  onboardingCompleted: true,
 };
 
 const SESSION = { save: vi.fn() };
@@ -101,24 +117,12 @@ describe('applyContactIntent — the claim', () => {
   });
 
   it('claims nothing when the account is not the address the link is bound to', async () => {
-    const redirectTo = await applyContactIntent(
-      input({
-        user: {
-          id: 'user-2',
-          email: 'other@gmail.com',
-          timezone: 'UTC',
-          onboardingCompleted: true,
-        },
-      })
-    );
+    mocks.standing.mockResolvedValue({ kind: 'read_only' });
+
+    await applyContactIntent(input({ user: OTHER_USER }));
 
     expect(mocks.findClaimable).not.toHaveBeenCalled();
     expect(mocks.acceptInvite).not.toHaveBeenCalled();
-    expect(log.warn).toHaveBeenCalledWith('Contact sign-in identity mismatch', {
-      linkId: INTENT.linkId,
-      userId: 'user-2',
-    });
-    expect(redirectTo).toBe(ACCEPT_PATH);
   });
 
   it('matches the bound address case-insensitively', async () => {
@@ -176,6 +180,135 @@ describe('applyContactIntent — the claim', () => {
       expect.objectContaining({ linkId: INTENT.linkId, error: 'db down' })
     );
     expect(redirectTo).toBe(ACCEPT_PATH);
+  });
+});
+
+describe('applyContactIntent — a visitor who is not the bound address', () => {
+  const STANDING_PATH = `/shared/proposals/${TOKEN}?continue=accept`;
+
+  it('never claims for the bound address on a matching domain, whatever their standing', async () => {
+    mocks.standing.mockResolvedValue({ kind: 'colleague', mode: 'auto', pendingRequest: false });
+
+    const redirectTo = await applyContactIntent(input());
+
+    expect(mocks.acceptInvite).toHaveBeenCalledTimes(1);
+    expect(mocks.standing).not.toHaveBeenCalled();
+    expect(redirectTo).toBe(ACCEPT_PATH);
+  });
+
+  it.each([
+    ['a colleague', { kind: 'colleague', mode: 'auto', pendingRequest: false }],
+    ['a request-mode colleague', { kind: 'colleague', mode: 'request', pendingRequest: true }],
+    ['a read-only colleague', { kind: 'read_only' }],
+  ])('sends %s to the standing screen with no event', async (_label, standing) => {
+    mocks.standing.mockResolvedValue(standing);
+
+    expect(await applyContactIntent(input({ user: OTHER_USER }))).toBe(STANDING_PATH);
+    expect(mocks.refuseOutsider).not.toHaveBeenCalled();
+    expect(mocks.acceptInvite).not.toHaveBeenCalled();
+  });
+
+  it('classifies from the intent token-bound facts', async () => {
+    mocks.standing.mockResolvedValue({ kind: 'read_only' });
+
+    await applyContactIntent(input({ user: OTHER_USER }));
+
+    expect(mocks.standing).toHaveBeenCalledWith(OTHER_USER, {
+      recipientEmail: 'dana@gmail.com',
+      companyId: INTENT.companyId,
+    });
+  });
+
+  it('refuses an outsider through the single gate and sends them to the standing screen', async () => {
+    mocks.standing.mockResolvedValue({ kind: 'outsider' });
+
+    const redirectTo = await applyContactIntent(input({ user: OTHER_USER }));
+
+    expect(mocks.refuseOutsider).toHaveBeenCalledWith({ kind: 'outsider' }, 'accept', 'user-2');
+    expect(redirectTo).toBe(STANDING_PATH);
+    expect(mocks.acceptInvite).not.toHaveBeenCalled();
+  });
+
+  it('switches a member into the company workspace and lands them on the action', async () => {
+    mocks.standing.mockResolvedValue({ kind: 'member' });
+
+    const redirectTo = await applyContactIntent(input({ user: OTHER_USER }));
+
+    expect(mocks.switchWorkspace).toHaveBeenCalledWith(
+      SESSION_USER,
+      `company:${INTENT.companyId}`,
+      'deep_link_auto',
+      SESSION
+    );
+    expect(redirectTo).toBe(ACCEPT_PATH);
+  });
+
+  it('carries a member who has not finished onboarding through it', async () => {
+    mocks.standing.mockResolvedValue({ kind: 'member' });
+
+    const redirectTo = await applyContactIntent(
+      input({ user: { ...OTHER_USER, onboardingCompleted: false } })
+    );
+
+    expect(redirectTo).toBe(`/onboarding?returnTo=${encodeURIComponent(ACCEPT_PATH)}`);
+  });
+
+  it('sends someone who still has to onboard through onboarding', async () => {
+    mocks.standing.mockResolvedValue({ kind: 'needs_onboarding' });
+
+    const redirectTo = await applyContactIntent(
+      input({ user: { ...OTHER_USER, onboardingCompleted: false } })
+    );
+
+    expect(redirectTo).toBe(`/onboarding?returnTo=${encodeURIComponent(STANDING_PATH)}`);
+    expect(mocks.switchWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('carries the standing path through onboarding, which onboarding accepts back', async () => {
+    mocks.standing.mockResolvedValue({ kind: 'needs_onboarding' });
+
+    const redirectTo = await applyContactIntent(
+      input({ user: { ...OTHER_USER, onboardingCompleted: false } })
+    );
+
+    const carried = new URL(redirectTo, 'https://balo.test').searchParams.get('returnTo');
+    expect(resolveOnboardingReturnTo(carried)).toBe(STANDING_PATH);
+  });
+
+  it('falls back to the landing for an intent sealed before the token was carried', async () => {
+    const old: ContactIntent = { ...INTENT, token: undefined };
+
+    const redirectTo = await applyContactIntent(input({ user: OTHER_USER, intent: old }));
+
+    expect(mocks.standing).not.toHaveBeenCalled();
+    expect(redirectTo).toBe(ACCEPT_PATH);
+  });
+
+  it('logs and sends the visitor to the standing screen when classifying fails', async () => {
+    mocks.standing.mockRejectedValue(new Error('db down'));
+
+    const redirectTo = await applyContactIntent(input({ user: OTHER_USER }));
+
+    expect(redirectTo).toBe(STANDING_PATH);
+    expect(log.error).toHaveBeenCalledWith(
+      'Contact sign-in could not classify the visitor',
+      expect.objectContaining({ linkId: INTENT.linkId, userId: 'user-2', error: 'db down' })
+    );
+  });
+
+  it('still records the sign-in for a non-contact', async () => {
+    mocks.standing.mockResolvedValue({ kind: 'read_only' });
+
+    await applyContactIntent(input({ user: OTHER_USER }));
+
+    expect(mocks.track).toHaveBeenCalledWith(
+      'proposal_contact_signed_in',
+      expect.objectContaining({ distinct_id: 'user-2' })
+    );
+    expect(log.info).toHaveBeenCalledWith(
+      'Contact signed in',
+      expect.objectContaining({ claimed: false })
+    );
   });
 });
 

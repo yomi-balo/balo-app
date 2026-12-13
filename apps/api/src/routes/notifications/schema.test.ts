@@ -1753,6 +1753,57 @@ describe('publishBodySchema', () => {
     });
   });
 
+  describe('proposal.accepted_by_colleague (BAL-696)', () => {
+    const valid = {
+      correlationId: '550e8400-e29b-41d4-a716-446655440000',
+      projectRequestId: '550e8400-e29b-41d4-a716-446655440002',
+      relationshipId: '550e8400-e29b-41d4-a716-446655440003',
+      proposalTitle: 'CPQ implementation',
+      companyName: 'Northwind Industrial',
+      expertName: 'Priya Nair',
+      acceptorName: 'Dana Okafor',
+      contactFirstName: 'Casey',
+    };
+
+    function parse(payload: unknown): boolean {
+      return publishBodySchema.safeParse({ event: 'proposal.accepted_by_colleague', payload })
+        .success;
+    }
+
+    it('accepts a payload with none of the three optional recipient fields', () => {
+      expect(parse(valid)).toBe(true);
+    });
+
+    it('accepts each recipient field', () => {
+      expect(parse({ ...valid, recipientEmail: 'casey@northwind.example' })).toBe(true);
+      expect(parse({ ...valid, ownerUserId: '550e8400-e29b-41d4-a716-446655440004' })).toBe(true);
+      expect(parse({ ...valid, recipientUserId: '550e8400-e29b-41d4-a716-446655440005' })).toBe(
+        true
+      );
+    });
+
+    it.each(['correlationId', 'projectRequestId', 'relationshipId'] as const)(
+      'rejects a non-UUID %s',
+      (field) => {
+        expect(parse({ ...valid, [field]: 'nope' })).toBe(false);
+      }
+    );
+
+    it.each(['ownerUserId', 'recipientUserId'] as const)('rejects a non-UUID %s', (field) => {
+      expect(parse({ ...valid, [field]: 'nope' })).toBe(false);
+    });
+
+    it('rejects a malformed recipient email and an over-long one', () => {
+      expect(parse({ ...valid, recipientEmail: 'not-an-email' })).toBe(false);
+      expect(parse({ ...valid, recipientEmail: `${'a'.repeat(250)}@x.example` })).toBe(false);
+    });
+
+    it('rejects an empty or over-long name', () => {
+      expect(parse({ ...valid, acceptorName: '' })).toBe(false);
+      expect(parse({ ...valid, acceptorName: 'a'.repeat(161) })).toBe(false);
+    });
+  });
+
   it('has no publish arm for the server-only contact reminder', () => {
     const result = publishBodySchema.safeParse({
       event: 'proposal.contact_unopened_reminder',

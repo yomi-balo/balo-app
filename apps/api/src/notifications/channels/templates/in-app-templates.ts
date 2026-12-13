@@ -1638,6 +1638,31 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     };
   },
 
+  // BAL-696: someone other than the contact accepted the proposal. The contact, once they hold
+  // the company, lands on the project; the Balo owner lands on the staff proposal page and sees
+  // which company the acceptor sits in.
+  'proposal-accepted-by-colleague': (data) => {
+    const acceptorName = (data.acceptorName as string) ?? 'A colleague';
+    const projectRequestId = data.projectRequestId as string | undefined;
+    const relationshipId = data.relationshipId as string | undefined;
+    const hasIds = typeof projectRequestId === 'string' && typeof relationshipId === 'string';
+    return {
+      title: `${acceptorName} accepted the proposal`,
+      body: (data.proposalTitle as string) ?? 'a proposal',
+      actionUrl: hasIds ? `/projects/${projectRequestId}?thread=${relationshipId}` : undefined,
+    };
+  },
+
+  'proposal-accepted-by-colleague-balo-owner': (data) => {
+    const acceptorName = (data.acceptorName as string) ?? 'A colleague';
+    const companyName = (data.companyName as string) ?? 'the client';
+    return {
+      title: `${acceptorName} @ ${companyName} accepted the proposal`,
+      body: (data.proposalTitle as string) ?? 'a proposal',
+      actionUrl: proposalContactActionUrl(data),
+    };
+  },
+
   // BAL-694: the day-3 staff follow-up while the contact link is still unopened.
   'proposal-contact-unopened-reminder': (data) => {
     const firstName = contactFirstNameOrFallback(data);

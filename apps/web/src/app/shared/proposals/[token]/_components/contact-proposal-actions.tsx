@@ -16,6 +16,8 @@ interface ContactActionProps {
   summary: ContactViewSummary;
   /** Whether the contact already holds a Balo session. */
   signedIn: boolean;
+  /** The action whose sign-in opens on arrival; only the component that offers it opens it. */
+  initialDialog?: ContactLanding | null;
 }
 
 interface ContactActionState {
@@ -32,9 +34,14 @@ interface ContactActionState {
  * company first when this account is the bound address); a signed-out contact gets the sign-in
  * dialog for that action.
  */
-function useContactAction({ summary, signedIn }: ContactActionProps): ContactActionState {
+function useContactAction(
+  { summary, signedIn, initialDialog = null }: ContactActionProps,
+  offers: readonly ContactLanding[]
+): ContactActionState {
   const router = useRouter();
-  const [dialog, setDialog] = useState<ContactLanding | null>(null);
+  const [dialog, setDialog] = useState<ContactLanding | null>(
+    initialDialog !== null && offers.includes(initialDialog) ? initialDialog : null
+  );
   const [pending, setPending] = useState<ContactLanding | null>(null);
 
   const choose = useCallback(
@@ -78,6 +85,10 @@ function useContactAction({ summary, signedIn }: ContactActionProps): ContactAct
   return { dialog, pending, choose, closeDialog };
 }
 
+const PROPOSAL_ACTIONS: readonly ContactLanding[] = ['accept', 'changes', 'message', 'call'];
+const SHARE_ACTIONS: readonly ContactLanding[] = ['share'];
+const PROJECT_ACTIONS: readonly ContactLanding[] = ['project'];
+
 const LINK_BUTTON_CLASS =
   'text-primary hover:text-primary/80 focus-visible:ring-ring min-h-11 rounded-sm text-sm font-medium underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50';
 
@@ -86,11 +97,9 @@ const LINK_BUTTON_CLASS =
  * a message and book a free call. Each opens a sign-in card first, or goes straight to the in-app
  * page for a contact who is already signed in.
  */
-export function ContactProposalActions({
-  summary,
-  signedIn,
-}: Readonly<ContactActionProps>): React.JSX.Element {
-  const { dialog, pending, choose, closeDialog } = useContactAction({ summary, signedIn });
+export function ContactProposalActions(props: Readonly<ContactActionProps>): React.JSX.Element {
+  const { summary, signedIn } = props;
+  const { dialog, pending, choose, closeDialog } = useContactAction(props, PROPOSAL_ACTIONS);
   const expert = summary.expertFirstName;
   const busy = pending !== null;
 
@@ -152,11 +161,9 @@ export function ContactProposalActions({
  * "Share with a colleague" in the header. Sharing is an in-app action, so a signed-out contact
  * signs in first (the share variant of the sign-in card) and lands with the share dialog open.
  */
-export function ContactShareButton({
-  summary,
-  signedIn,
-}: Readonly<ContactActionProps>): React.JSX.Element {
-  const { dialog, pending, choose, closeDialog } = useContactAction({ summary, signedIn });
+export function ContactShareButton(props: Readonly<ContactActionProps>): React.JSX.Element {
+  const { summary } = props;
+  const { dialog, pending, choose, closeDialog } = useContactAction(props, SHARE_ACTIONS);
   return (
     <>
       <Button
@@ -182,11 +189,9 @@ export function ContactShareButton({
  * The one action on an accepted proposal: open the project it started. A signed-out contact signs
  * in first (the project variant of the sign-in card); a signed-in one goes straight there.
  */
-export function ContactOpenProjectAction({
-  summary,
-  signedIn,
-}: Readonly<ContactActionProps>): React.JSX.Element {
-  const { dialog, pending, choose, closeDialog } = useContactAction({ summary, signedIn });
+export function ContactOpenProjectAction(props: Readonly<ContactActionProps>): React.JSX.Element {
+  const { summary } = props;
+  const { dialog, pending, choose, closeDialog } = useContactAction(props, PROJECT_ACTIONS);
   return (
     <div className="border-border bg-card flex flex-col gap-3 rounded-2xl border p-5">
       <div className="flex flex-col gap-1">

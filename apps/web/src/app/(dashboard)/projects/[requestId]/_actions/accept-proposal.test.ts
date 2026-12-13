@@ -35,17 +35,25 @@ vi.mock('@/lib/analytics/server', () => ({
 }));
 
 const { runAfterResponseMock, getScheduled, resetScheduled } = vi.hoisted(() => {
-  let scheduled: (() => Promise<void>) | null = null;
+  const scheduled = new Map<string, () => Promise<void>>();
   return {
-    runAfterResponseMock: vi.fn((_label: string, work: () => Promise<void>) => {
-      scheduled = work;
+    runAfterResponseMock: vi.fn((label: string, work: () => Promise<void>) => {
+      scheduled.set(label, work);
     }),
-    getScheduled: (): (() => Promise<void>) | null => scheduled,
+    getScheduled: (label: string): (() => Promise<void>) | undefined => scheduled.get(label),
     resetScheduled: (): void => {
-      scheduled = null;
+      scheduled.clear();
     },
   };
 });
+
+const mockPublishColleague = vi.fn();
+vi.mock('@/lib/proposal-contact/publish-colleague-accept', () => ({
+  publishColleagueAcceptBestEffort: (...a: unknown[]) => mockPublishColleague(...a),
+}));
+
+const PDF_FREEZE = 'accepted proposal PDF freeze';
+const COLLEAGUE_NOTIFICATION = 'colleague accept notification';
 
 vi.mock('@/lib/after-response', () => ({
   runAfterResponse: runAfterResponseMock,
@@ -171,6 +179,7 @@ describe('acceptProposalAction', () => {
     // resolution every test, same as mockAccept / mockFindById above.
     mockEnsureBillingGate.mockResolvedValue(undefined);
     resetScheduled();
+    mockPublishColleague.mockResolvedValue(undefined);
     mockFreezePdf.mockResolvedValue({
       key: 'proposals/p/accepted.pdf',
       bytes: new Uint8Array([1]),
@@ -624,6 +633,55 @@ describe('acceptProposalAction', () => {
     expect(result.success).toBe(true);
   });
 
+  describe('tells the contact when a colleague accepts (BAL-696)', () => {
+    it('schedules the publisher once, after the commit, without running it inline', async () => {
+      const result = await acceptProposalAction(VALID_INPUT);
+
+      expect(result.success).toBe(true);
+      expect(runAfterResponseMock).toHaveBeenCalledWith(
+        COLLEAGUE_NOTIFICATION,
+        expect.any(Function)
+      );
+      expect(mockPublishColleague).not.toHaveBeenCalled();
+    });
+
+    it('hands the publisher the acceptor, the request, the relationship and the accepted proposal', async () => {
+      const access = accessOk();
+      mockResolveAccess.mockResolvedValue(access);
+      mockRequireUser.mockResolvedValue({ ...USER, email: 'sam@northwind.io' });
+      await acceptProposalAction(VALID_INPUT);
+
+      await getScheduled(COLLEAGUE_NOTIFICATION)?.();
+
+      expect(mockPublishColleague).toHaveBeenCalledWith({
+        acceptor: { id: 'user-client', email: 'sam@northwind.io' },
+        acceptorName: 'Grace Hopper',
+        request: access.request,
+        relationship: access.relationship,
+        proposal: expect.objectContaining({ id: PROPOSAL_ID }),
+      });
+    });
+
+    it.each([
+      ['a stale accept', () => mockAccept.mockRejectedValue(new InvalidProposalTransitionError())],
+      [
+        'an unavailable expert',
+        () => mockAccept.mockRejectedValue(new ExpertNoLongerAvailableError()),
+      ],
+      [
+        'a coherence rejection',
+        () => mockAccept.mockRejectedValue(new ProposalCoherenceError('fixed_price_missing')),
+      ],
+      ['a proposal that is no longer submitted', () => mockFindById.mockResolvedValue(undefined)],
+    ])('schedules nothing on %s', async (_label, arrange) => {
+      arrange();
+      const result = await acceptProposalAction(VALID_INPUT);
+
+      expect(result.success).toBe(false);
+      expect(getScheduled(COLLEAGUE_NOTIFICATION)).toBeUndefined();
+    });
+  });
+
   describe('freezes the accepted PDF after the response (BAL-668)', () => {
     const FREEZE_WARN_MESSAGE = 'Accepted proposal PDF freeze after accept failed';
 
@@ -631,11 +689,7 @@ describe('acceptProposalAction', () => {
       const result = await acceptProposalAction(VALID_INPUT);
 
       expect(result.success).toBe(true);
-      expect(runAfterResponseMock).toHaveBeenCalledTimes(1);
-      expect(runAfterResponseMock).toHaveBeenCalledWith(
-        'accepted proposal PDF freeze',
-        expect.any(Function)
-      );
+      expect(runAfterResponseMock).toHaveBeenCalledWith(PDF_FREEZE, expect.any(Function));
       expect(mockFreezePdf).not.toHaveBeenCalled();
     });
 
@@ -644,7 +698,7 @@ describe('acceptProposalAction', () => {
       mockResolveAccess.mockResolvedValue(access);
       await acceptProposalAction(VALID_INPUT);
 
-      await getScheduled()?.();
+      await getScheduled(PDF_FREEZE)?.();
 
       expect(mockFreezePdf).toHaveBeenCalledTimes(1);
       expect(mockFreezePdf).toHaveBeenCalledWith({
@@ -662,7 +716,7 @@ describe('acceptProposalAction', () => {
       const result = await acceptProposalAction(VALID_INPUT);
       expect(result.success).toBe(true);
 
-      await expect(getScheduled()?.()).resolves.toBeUndefined();
+      await expect(getScheduled(PDF_FREEZE)?.()).resolves.toBeUndefined();
       expect(log.warn).toHaveBeenCalledWith(FREEZE_WARN_MESSAGE, {
         requestId: REQUEST_ID,
         relationshipId: REL_ID,

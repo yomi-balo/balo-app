@@ -266,6 +266,22 @@ describe('switchWorkspace', () => {
     });
   });
 
+  it('records the domain_joined trigger when a colleague joins from a proposal (BAL-696)', async () => {
+    mockLoadWorkspaceDerivationMaterials.mockResolvedValue(materials(twoCompanyOverrides()));
+
+    const result = await switchWorkspace(user, `company:${ORG_ID}`, 'domain_joined');
+
+    expect(result.ok).toBe(true);
+    expect(mockTrackServerAndFlush).toHaveBeenCalledTimes(1);
+    expect(mockTrackServerAndFlush).toHaveBeenCalledWith('workspace_switched', {
+      from_type: 'company',
+      to_type: 'company',
+      to_company_id: ORG_ID,
+      trigger: 'domain_joined',
+      distinct_id: 'user-1',
+    });
+  });
+
   // The expert-target assertion above can never observe `to_company_id`, which is exactly the
   // conditional-spread property most likely to regress. Assert it on a COMPANY target.
   it('a company target carries to_company_id on the analytics payload', async () => {

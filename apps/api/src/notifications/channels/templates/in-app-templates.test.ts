@@ -6,6 +6,45 @@ import {
 import { getInAppTemplate } from './in-app-templates.js';
 
 describe('getInAppTemplate', () => {
+  describe('proposal accepted by a colleague (BAL-696)', () => {
+    const data = {
+      acceptorName: 'Dana Okafor',
+      companyName: 'Northwind Industrial',
+      proposalTitle: 'CPQ rollout',
+      projectRequestId: 'req-1',
+      relationshipId: 'rel-1',
+    };
+
+    it('tells the contact who accepted and lands on the project', () => {
+      expect(getInAppTemplate('proposal-accepted-by-colleague', data)).toEqual({
+        title: 'Dana Okafor accepted the proposal',
+        body: 'CPQ rollout',
+        actionUrl: '/projects/req-1?thread=rel-1',
+      });
+    });
+
+    it('tells the Balo owner who accepted and where they sit, landing on the staff proposal page', () => {
+      expect(getInAppTemplate('proposal-accepted-by-colleague-balo-owner', data)).toEqual({
+        title: 'Dana Okafor @ Northwind Industrial accepted the proposal',
+        body: 'CPQ rollout',
+        actionUrl: '/projects/req-1/proposal/rel-1',
+      });
+    });
+
+    it('falls back to neutral wording and no link when the payload is bare', () => {
+      expect(getInAppTemplate('proposal-accepted-by-colleague', {})).toEqual({
+        title: 'A colleague accepted the proposal',
+        body: 'a proposal',
+        actionUrl: undefined,
+      });
+      expect(getInAppTemplate('proposal-accepted-by-colleague-balo-owner', {})).toEqual({
+        title: 'A colleague @ the client accepted the proposal',
+        body: 'a proposal',
+        actionUrl: undefined,
+      });
+    });
+  });
+
   describe('proposal contact alerts (BAL-694)', () => {
     const ids = {
       contactFirstName: 'Casey',

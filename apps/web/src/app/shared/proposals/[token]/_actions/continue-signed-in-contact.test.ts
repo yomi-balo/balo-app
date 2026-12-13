@@ -62,7 +62,11 @@ describe('continueSignedInContact', () => {
       user: { id: 'user-1', email: 'dana@gmail.com', timezone: null, onboardingCompleted: true },
       sessionUser: SESSION_USER,
       session: SESSION,
-      intent: expect.objectContaining({ action: 'changes', timezone: 'Australia/Sydney' }),
+      intent: expect.objectContaining({
+        action: 'changes',
+        timezone: 'Australia/Sydney',
+        token: TOKEN,
+      }),
       firstTime: false,
     });
     expect(result).toEqual({

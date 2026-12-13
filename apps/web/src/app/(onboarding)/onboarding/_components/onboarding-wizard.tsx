@@ -21,6 +21,7 @@ import {
   resolveOnboardingReturnTo,
 } from '@/lib/auth/onboarding-return-to';
 import { hasPendingHomeProject } from '@/lib/marketing/pending-home-project';
+import { isContactStandingPath } from '@/lib/proposal-contact/return-to';
 import {
   buildOnboardingSteps,
   parseOnboardingBranch,
@@ -71,12 +72,17 @@ export function OnboardingWizard({
   // BAL-582 D1/D6 — resolved at PUSH TIME by the Company step, not read once here: the marker
   // carries a TTL, and a wizard session can outlast it. The marker itself is consumed later,
   // back on `/`, by the hero's resume effect — not here. `includeHome` is `false` for the
-  // "Explore Balo while you wait" terminal only (D6): that terminal keeps its pre-BAL-582
-  // destination (apply override, then `redirectTo`, then `/dashboard`) and never returns to `/`.
+  // "Explore Balo while you wait" terminal only (D6): that terminal never returns to `/`. Its
+  // destination is the apply override, then a carried shared standing path (BAL-696), then
+  // `redirectTo`, then `/dashboard`. A contact landing path (BAL-695) is not carried there.
   const resolveReturnTo = useCallback(
     (opts: { includeHome: boolean }): string | null => {
       if (pendingApplyReturnTo !== null) return pendingApplyReturnTo;
-      if (!opts.includeHome) return null;
+      if (!opts.includeHome) {
+        return contactReturnTo !== null && isContactStandingPath(contactReturnTo)
+          ? contactReturnTo
+          : null;
+      }
       return contactReturnTo ?? (hasPendingHomeProject() ? '/' : null);
     },
     [pendingApplyReturnTo, contactReturnTo]

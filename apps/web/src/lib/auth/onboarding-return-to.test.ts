@@ -10,6 +10,7 @@ import {
 const REQUEST_ID = '11111111-1111-4111-8111-111111111111';
 const REL_ID = '22222222-2222-4222-8222-222222222222';
 const CONTACT_PATH = `/projects/${REQUEST_ID}/proposal/${REL_ID}?accept=1&from=contact`;
+const STANDING_PATH = `/shared/proposals/${'a1_-'.repeat(11)}?continue=accept`;
 
 describe('buildOnboardingUrl', () => {
   it('appends the encoded returnTo when signing up from /expert/apply', () => {
@@ -50,6 +51,21 @@ describe('resolveOnboardingReturnTo', () => {
     expect(resolveOnboardingReturnTo(CONTACT_PATH)).toBe(CONTACT_PATH);
   });
 
+  it('carries an exact standing path on the shared proposal page', () => {
+    expect(resolveOnboardingReturnTo(STANDING_PATH)).toBe(STANDING_PATH);
+  });
+
+  it('drops a malformed standing path', () => {
+    expect(resolveOnboardingReturnTo(`${STANDING_PATH}&x=1`)).toBeNull();
+    expect(resolveOnboardingReturnTo('/shared/proposals/short?continue=accept')).toBeNull();
+    expect(
+      resolveOnboardingReturnTo(`/shared/proposals/${'a'.repeat(40)}?continue=nope`)
+    ).toBeNull();
+    expect(
+      resolveOnboardingReturnTo(`//evil.example/shared/proposals/${'a'.repeat(40)}?continue=accept`)
+    ).toBeNull();
+  });
+
   it('drops anything else', () => {
     expect(resolveOnboardingReturnTo(null)).toBeNull();
     expect(resolveOnboardingReturnTo(undefined)).toBeNull();
@@ -71,6 +87,12 @@ describe('onboardingUrlFor', () => {
   it('carries a contact landing path, encoded', () => {
     expect(onboardingUrlFor(CONTACT_PATH)).toBe(
       `/onboarding?returnTo=${encodeURIComponent(CONTACT_PATH)}`
+    );
+  });
+
+  it('carries a standing path, encoded', () => {
+    expect(onboardingUrlFor(STANDING_PATH)).toBe(
+      `/onboarding?returnTo=${encodeURIComponent(STANDING_PATH)}`
     );
   });
 

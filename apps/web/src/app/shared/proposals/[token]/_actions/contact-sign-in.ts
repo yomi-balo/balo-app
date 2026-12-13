@@ -107,7 +107,7 @@ export async function startContactOAuth(input: {
     const refusal = acceptRefusal(resolved, action, termsAgreed);
     if (refusal !== null) return refusal;
 
-    await setContactIntent(intentFor(resolved, action, timezone));
+    await setContactIntent(intentFor(resolved, token, action, timezone));
     landing = contactLandingPath(action, resolved.request.id, resolved.relationship.id);
   } catch (error) {
     log.error('Contact OAuth start failed', { provider, action, ...errorDetail(error) });
@@ -245,7 +245,7 @@ export async function verifyContactSignInCode(input: {
       accessToken: authenticated.accessToken,
       refreshToken: authenticated.refreshToken,
       method: 'email_code',
-      intent: intentFor(resolved, action, timezone),
+      intent: intentFor(resolved, token, action, timezone),
     });
     return result.ok ? result : refuse('account_exists');
   } catch (error) {

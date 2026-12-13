@@ -186,13 +186,22 @@ const availabilityReshareWindowElapsed: NonNullable<NotificationRule['condition'
 };
 
 /**
- * BAL-522 — the `billing.email_changed` previous-address rule fires only when there IS a
- * previous address (never on a first-ever explicit set — there is nobody to notify). Gates on
- * `payload.recipientEmail`, exactly the field `dispatchExternalEmail` hard-reads, so a first-ever
- * set never trips the dispatcher's "missing payload.recipientEmail" warn.
+ * Fires only when the publisher set `payload.recipientEmail`, exactly the field
+ * `dispatchExternalEmail` hard-reads, so a missing address never trips the dispatcher's "missing
+ * payload.recipientEmail" warn. BAL-522: `billing.email_changed` carries it only when there IS a
+ * previous address (never on a first-ever explicit set — there is nobody to notify). BAL-696: the
+ * contact holds no account in the company, so the publisher set it.
  */
-const hasPreviousAddress: NonNullable<NotificationRule['condition']> = (ctx) =>
+const hasRecipientEmail: NonNullable<NotificationRule['condition']> = (ctx) =>
   typeof ctx.payload.recipientEmail === 'string' && ctx.payload.recipientEmail.length > 0;
+
+/** BAL-696 — the contact now holds the company, so the publisher set `ownerUserId`. */
+const hasOwnerUserId: NonNullable<NotificationRule['condition']> = (ctx) =>
+  typeof ctx.payload.ownerUserId === 'string';
+
+/** BAL-696 — the request has a Balo owner, so the publisher set `recipientUserId`. */
+const hasRecipientUserId: NonNullable<NotificationRule['condition']> = (ctx) =>
+  typeof ctx.payload.recipientUserId === 'string';
 
 /**
  * `engagement.case_closed`'s CLIENT gate: skip a no-reviewer close rather than dead-lettering.
@@ -346,6 +355,34 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       recipient: 'self',
       template: 'proposal-contact-opened',
       timing: 'immediate',
+    },
+  ],
+  // BAL-696: someone other than the contact accepted the proposal. The contact hears about it by
+  // email while they hold no account in the company (`email_address`), and in-app once they do
+  // (`owner`); the Balo owner (`self`, resolved by the publisher into `recipientUserId`) gets an
+  // in-app notice. Each arm is gated on the one payload field its recipient reads. No SMS.
+  'proposal.accepted_by_colleague': [
+    {
+      channel: 'email',
+      recipient: 'email_address',
+      template: 'proposal-accepted-by-colleague',
+      timing: 'immediate',
+      priority: 'normal',
+      condition: hasRecipientEmail,
+    },
+    {
+      channel: 'in-app',
+      recipient: 'owner',
+      template: 'proposal-accepted-by-colleague',
+      timing: 'immediate',
+      condition: hasOwnerUserId,
+    },
+    {
+      channel: 'in-app',
+      recipient: 'self',
+      template: 'proposal-accepted-by-colleague-balo-owner',
+      timing: 'immediate',
+      condition: hasRecipientUserId,
     },
   ],
   // BAL-694: the day-3 follow-up while the contact link is still unopened — IN-APP to the Balo
@@ -1440,7 +1477,7 @@ export const notificationRules: Record<string, NotificationRule[]> = {
   // MANAGE_BILLING holders (recipient 'company_billing_admins' → data.billingUserIds) via email
   // + in-app — includes the ACTOR, as confirmation. A THIRD rule notifies the PREVIOUS address
   // (email only — no in-app surface for a non-user, the `meeting.guest_removed` /
-  // `meeting.guest_link_resent` shape), gated on `hasPreviousAddress` so a first-ever set never
+  // `meeting.guest_link_resent` shape), gated on `hasRecipientEmail` so a first-ever set never
   // trips the dispatcher's missing-payload warn. No SMS (routine). The SEED gets no notification
   // at all (decision 2 — a separate, unlisted event).
   'billing.email_changed': [
@@ -1451,7 +1488,7 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       template: 'billing-email-changed-previous',
       timing: 'immediate',
       priority: 'normal',
-      condition: hasPreviousAddress,
+      condition: hasRecipientEmail,
     },
   ],
   // BAL-383 (ADR-1040): promo code redeemed — a warm, retrospective milestone

@@ -42,12 +42,36 @@ const SUMMARY: ContactViewSummary = {
   recipientEmail: 'sam@harbourline.com',
   baloContactName: 'Alex Rivera',
   baloContactFirstName: 'Alex',
+  contactFirstName: 'Sam',
 };
 
 const mockTrack = vi.mocked(track);
 
 describe('ContactProposalActions', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it.each(['accept', 'changes', 'message', 'call'] as const)(
+    'opens the %s sign-in on arrival when signed out',
+    (landing) => {
+      render(<ContactProposalActions summary={SUMMARY} signedIn={false} initialDialog={landing} />);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    }
+  );
+
+  it('does not open a sign-in for an action it does not offer', () => {
+    render(<ContactProposalActions summary={SUMMARY} signedIn={false} initialDialog="share" />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('opens the share and project sign-ins only on their own components', () => {
+    const { unmount } = render(
+      <ContactShareButton summary={SUMMARY} signedIn={false} initialDialog="share" />
+    );
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    unmount();
+    render(<ContactOpenProjectAction summary={SUMMARY} signedIn={false} initialDialog="project" />);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
 
   it('offers the four actions, naming the expert by first name', () => {
     render(<ContactProposalActions summary={SUMMARY} signedIn={false} />);

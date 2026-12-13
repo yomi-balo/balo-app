@@ -33,6 +33,7 @@ import {
 } from './project-proposal-review-reminder.js';
 import { ProjectInvitationReminderEmail } from './project-invitation-reminder.js';
 import { ProposalSentToContactEmail } from './proposal-sent-to-contact.js';
+import { ProposalAcceptedByColleagueEmail } from './proposal-accepted-by-colleague.js';
 import { ProjectProposalAcceptedEmail } from './project-proposal-accepted.js';
 import {
   ProjectKickoffApprovedExpertEmail,
@@ -2434,6 +2435,28 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: proposalContactEmailSubject(sanitizeSubjectTitle(proposalTitle)),
+    };
+  },
+
+  // BAL-696 — someone other than the contact accepted the proposal, and the contact holds no
+  // account in the company yet (external `email_address` path). No link: only the token hash is
+  // stored, so the body points back to the contact's own proposal email. Once they hold the
+  // company they are told in-app (`proposal-accepted-by-colleague` in-app template). The subject
+  // names the acceptor retrospectively, sanitized against header injection.
+  'proposal-accepted-by-colleague': (data) => {
+    const acceptorName = (data.acceptorName as string) ?? 'A colleague';
+    const expertName = (data.expertName as string) ?? 'an expert';
+    const companyName = (data.companyName as string) ?? 'your company';
+    return {
+      component: React.createElement(ProposalAcceptedByColleagueEmail, {
+        contactFirstName: (data.contactFirstName as string) ?? 'there',
+        acceptorName,
+        expertName,
+        companyName,
+        proposalTitle: (data.proposalTitle as string) ?? 'your proposal',
+        baseUrl: BASE_URL,
+      }),
+      subject: `${sanitizeSubjectTitle(acceptorName)} accepted ${sanitizeSubjectTitle(expertName)}'s proposal for ${sanitizeSubjectTitle(companyName)}`,
     };
   },
 

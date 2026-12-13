@@ -23,7 +23,8 @@ import { findClaimableContactInvite } from '@/lib/party-invites/claimable-contac
 import { switchWorkspace } from '@/lib/workspaces/switch-workspace';
 import type { ContactIntent } from './contact-intent';
 import { onboardingUrlFor } from '@/lib/auth/onboarding-return-to';
-import { contactLandingPath } from './return-to';
+import { contactLandingPath, contactStandingPath } from './return-to';
+import { refuseOutsider, resolveProposalViewerStanding } from './viewer-standing';
 
 type Session = Awaited<ReturnType<typeof getSession>>;
 
@@ -40,16 +41,12 @@ export interface ApplyContactIntentInput {
 
 /**
  * Claim the company's owner invite for the signed-in contact and make that company their active
- * workspace. Only the address the link is bound to may claim: any other address claims nothing.
- * Resolves to whether the claim joined the company. A refusal or a failure is logged, never thrown:
- * the contact still lands on their chosen page.
+ * workspace. Only called for the address the link is bound to. Resolves to whether the claim
+ * joined the company. A refusal or a failure is logged, never thrown: the contact still lands on
+ * their chosen page.
  */
 async function claimBoundInvite(input: ApplyContactIntentInput): Promise<boolean> {
   const { user, sessionUser, session, intent } = input;
-  if (user.email.toLowerCase() !== intent.recipientEmail.toLowerCase()) {
-    log.warn('Contact sign-in identity mismatch', { linkId: intent.linkId, userId: user.id });
-    return false;
-  }
 
   try {
     const claimable = await findClaimableContactInvite(user.email, new Date(), {
@@ -100,15 +97,67 @@ async function fillMissingTimezone(
   }
 }
 
+/** The landing, carried through onboarding for an account that has not finished it. */
+function throughOnboarding(landing: string, onboardingCompleted: boolean): string {
+  return onboardingCompleted ? landing : onboardingUrlFor(landing);
+}
+
 /**
- * Finish a contact's sign-in once the session exists: claim the owner invite for the bound
- * address, fill in a missing time zone, record the sign-in, and return where to send them: the
- * in-app path with the chosen action open, or, for an account that has not finished onboarding,
- * the onboarding URL that carries that path.
+ * Where a signed-in visitor who is not the bound address goes. A member of the company lands on
+ * the action in that company's workspace; someone who still has to onboard is sent through it and
+ * back to the standing screen (the in-app landing is not theirs yet); anyone else gets the standing screen on the shared page,
+ * and an outsider is counted on the way. An intent sealed before the token was carried falls back
+ * to the landing; a failed read goes to the standing page, which re-resolves for itself.
+ */
+async function routeNonContact(input: ApplyContactIntentInput, landing: string): Promise<string> {
+  const { user, intent, sessionUser, session } = input;
+  const { token } = intent;
+  if (token === undefined) return throughOnboarding(landing, user.onboardingCompleted);
+
+  const standingPath = contactStandingPath(token, intent.action);
+  try {
+    const standing = await resolveProposalViewerStanding(user, {
+      recipientEmail: intent.recipientEmail,
+      companyId: intent.companyId,
+    });
+    switch (standing.kind) {
+      case 'member':
+        await switchWorkspace(
+          sessionUser,
+          companyWorkspaceKey(intent.companyId),
+          'deep_link_auto',
+          session
+        );
+        return throughOnboarding(landing, user.onboardingCompleted);
+      case 'needs_onboarding':
+        return onboardingUrlFor(standingPath);
+      case 'outsider':
+        refuseOutsider(standing, intent.action, user.id);
+        return standingPath;
+      default:
+        return standingPath;
+    }
+  } catch (error) {
+    log.error('Contact sign-in could not classify the visitor', {
+      linkId: intent.linkId,
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+    return standingPath;
+  }
+}
+
+/**
+ * Finish a sign-in from a proposal link once the session exists. The bound address claims the
+ * owner invite; every address has a missing time zone filled in and the sign-in recorded. Returns
+ * where to send them: for the bound address, the in-app path with the chosen action open (or the
+ * onboarding URL that carries it); for anyone else, the route their standing calls for.
  */
 export async function applyContactIntent(input: ApplyContactIntentInput): Promise<string> {
   const { user, intent, method, firstTime } = input;
-  const claimed = await claimBoundInvite(input);
+  const isContact = user.email.toLowerCase() === intent.recipientEmail.toLowerCase();
+  const claimed = isContact ? await claimBoundInvite(input) : false;
   await fillMissingTimezone(user, intent.timezone);
 
   if (method !== undefined) {
@@ -128,7 +177,8 @@ export async function applyContactIntent(input: ApplyContactIntentInput): Promis
   }
 
   const landing = contactLandingPath(intent.action, intent.requestId, intent.relationshipId);
-  return user.onboardingCompleted ? landing : onboardingUrlFor(landing);
+  if (isContact) return throughOnboarding(landing, user.onboardingCompleted);
+  return routeNonContact(input, landing);
 }
 
 export type CompleteContactSignInResult =

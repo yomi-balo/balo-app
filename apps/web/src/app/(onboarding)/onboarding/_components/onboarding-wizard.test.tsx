@@ -40,17 +40,23 @@ vi.mock('@/lib/auth/actions/set-up-agency-and-complete', () => ({
 }));
 
 // Name step + company step import their actions from the barrel.
-const { mockUpdateName, mockResolveCompany, mockNameWorkspace } = vi.hoisted(() => ({
-  mockUpdateName: vi.fn().mockResolvedValue({ success: true }),
-  mockResolveCompany: vi.fn().mockResolvedValue({ status: 'new', suggestion: 'Acme' }),
-  mockNameWorkspace: vi
-    .fn()
-    .mockResolvedValue({ success: true, data: { redirectTo: '/dashboard' } }),
-}));
+const { mockUpdateName, mockResolveCompany, mockNameWorkspace, mockRequestJoin } = vi.hoisted(
+  () => ({
+    mockUpdateName: vi.fn().mockResolvedValue({ success: true }),
+    mockRequestJoin: vi.fn().mockResolvedValue({ success: true, data: { status: 'pending' } }),
+    mockResolveCompany: vi.fn().mockResolvedValue({ status: 'new', suggestion: 'Acme' }),
+    mockNameWorkspace: vi
+      .fn()
+      .mockResolvedValue({ success: true, data: { redirectTo: '/dashboard' } }),
+  })
+);
 vi.mock('@/lib/auth/actions', () => ({
   updateNameAction: mockUpdateName,
   resolveOnboardingCompanyAction: mockResolveCompany,
   nameWorkspaceAndCompleteAction: mockNameWorkspace,
+  requestJoinCompanyAction: mockRequestJoin,
+  completeOnboardingAction: mockCompleteOnboarding,
+  joinMatchedCompanyAction: vi.fn(),
 }));
 
 // Stub motion to render plain divs — avoids animation timing issues in tests
@@ -514,6 +520,62 @@ describe('OnboardingWizard', () => {
         await advanceToIntent(user);
         await user.click(screen.getByRole('button', { name: /find an expert/i }));
         await user.click(screen.getByRole('button', { name: /^continue$/i }));
+
+        await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
+      });
+    });
+
+    describe('"Explore Balo while you wait" (request mode)', () => {
+      const TOKEN = 'a'.repeat(43);
+      const STANDING_PATH = `/shared/proposals/${TOKEN}?continue=accept`;
+      const REQUEST_ID = '11111111-1111-4111-8111-111111111111';
+      const REL_ID = '22222222-2222-4222-8222-222222222222';
+      const LANDING_PATH = `/projects/${REQUEST_ID}/proposal/${REL_ID}?accept=1&from=contact`;
+
+      async function exploreFromPending(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+        mockResolveCompany.mockResolvedValueOnce({
+          status: 'matched',
+          company: { name: 'Northwind', memberCount: 42, joinMode: 'request' },
+          suggestion: 'Northwind',
+        });
+        mockCompleteOnboarding.mockResolvedValueOnce({
+          success: true,
+          data: { redirectTo: '/dashboard' },
+        });
+        await advanceToIntent(user);
+        await user.click(screen.getByRole('button', { name: /find an expert/i }));
+        await user.click(await screen.findByRole('button', { name: /request to join northwind/i }));
+        await screen.findByRole('heading', { name: /request sent to northwind/i });
+        await user.click(screen.getByRole('button', { name: /explore balo while you wait/i }));
+      }
+
+      it('lands a carried standing path on it instead of /dashboard', async () => {
+        mockSearchParams = new URLSearchParams({ returnTo: STANDING_PATH });
+        const user = userEvent.setup();
+        render(<OnboardingWizard firstName="Sarah" authMethod="oauth_google" />);
+
+        await exploreFromPending(user);
+
+        await waitFor(() => expect(mockPush).toHaveBeenCalledWith(STANDING_PATH));
+        expect(mockPush).not.toHaveBeenCalledWith('/dashboard');
+      });
+
+      it('does not carry a contact landing path: still lands on /dashboard', async () => {
+        mockSearchParams = new URLSearchParams({ returnTo: LANDING_PATH });
+        const user = userEvent.setup();
+        render(<OnboardingWizard firstName="Sarah" authMethod="oauth_google" />);
+
+        await exploreFromPending(user);
+
+        await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
+        expect(mockPush).not.toHaveBeenCalledWith(LANDING_PATH);
+      });
+
+      it('with no carried path: unchanged, lands on /dashboard', async () => {
+        const user = userEvent.setup();
+        render(<OnboardingWizard firstName="Sarah" authMethod="oauth_google" />);
+
+        await exploreFromPending(user);
 
         await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
       });
