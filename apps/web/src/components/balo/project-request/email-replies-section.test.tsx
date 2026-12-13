@@ -32,6 +32,7 @@ function reply(overrides: Partial<EmailReplyView> = {}): EmailReplyView {
     held: false,
     subject: 'Re: Your proposal',
     body: 'Looks good to us.',
+    sentAtIso: null,
     receivedAtIso: new Date().toISOString(),
     attachments: [],
     ...overrides,
@@ -107,6 +108,32 @@ describe('EmailRepliesSection', () => {
     expect(time.tagName).toBe('TIME');
     expect(time).toHaveAttribute('datetime');
     expect(time.getAttribute('title')).toMatch(/^\d{1,2} \w{3} \d{4}, \d{2}:\d{2} UTC$/);
+  });
+
+  it('shows the sent time when the email carried one, not the time Balo filed it', () => {
+    const sentAtIso = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+    render(
+      <EmailRepliesSection
+        requestId={REQUEST_ID}
+        replies={[reply({ sentAtIso, receivedAtIso: new Date().toISOString() })]}
+      />
+    );
+
+    expect(screen.queryByText('just now')).not.toBeInTheDocument();
+    const time = screen.getByText('3h ago');
+    expect(time).toHaveAttribute('datetime', sentAtIso);
+  });
+
+  it('falls back to the received time when there is no sent time', () => {
+    const receivedAtIso = new Date().toISOString();
+    render(
+      <EmailRepliesSection
+        requestId={REQUEST_ID}
+        replies={[reply({ sentAtIso: null, receivedAtIso })]}
+      />
+    );
+
+    expect(screen.getByText('just now')).toHaveAttribute('datetime', receivedAtIso);
   });
 
   it('names the sender by address in the failed-copy prompt when there is no display name', () => {

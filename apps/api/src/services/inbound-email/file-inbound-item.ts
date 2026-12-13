@@ -89,6 +89,27 @@ export function sanitizeAttachmentFileName(name: string): string {
   return cleaned === '' ? FALLBACK_ATTACHMENT_NAME : cleaned;
 }
 
+/** Postgres text cannot hold U+0000: one in a stored or compared value would fail the whole filing. */
+function stripNul(value: string): string {
+  return value.replaceAll('\u0000', '');
+}
+
+function stripNulOrNull(value: string | null): string | null {
+  return value === null ? null : stripNul(value);
+}
+
+/** The item with U+0000 removed from every field that is stored or compared in the database. */
+function withoutNul(item: InboundItem): InboundItem {
+  return {
+    ...item,
+    messageId: stripNul(item.messageId),
+    fromAddress: stripNul(item.fromAddress),
+    fromName: stripNulOrNull(item.fromName),
+    subject: stripNulOrNull(item.subject),
+    text: stripNul(item.text),
+  };
+}
+
 function toNewAttachment(attachment: InboundAttachmentInfo): {
   fileName: string;
   contentType: string;
@@ -205,9 +226,10 @@ function notifyOwner(replyId: string, route: ResolvedRoute, held: boolean): Prom
  * repeated.
  */
 export async function fileInboundItem(
-  item: InboundItem,
+  rawItem: InboundItem,
   context: FileInboundItemContext
 ): Promise<InboundItemOutcome> {
+  const item = withoutNul(rawItem);
   const route = await resolveRoute(item.recipients, context.domain);
   if (route === undefined) return drop('unknown_route', null, null);
   if (isAutoReply(item.headers)) return drop('auto_reply', route.projectRequestId, route.routeId);
@@ -237,6 +259,7 @@ export async function fileInboundItem(
       subject: item.subject?.slice(0, MAX_REPLY_SUBJECT_CHARS) ?? null,
       body: item.text.slice(0, MAX_REPLY_BODY_CHARS),
       spamScore: item.spamScore,
+      sentAt: item.sentAt,
       receivedAt: context.now,
     },
     attachments: keptAttachments.map(toNewAttachment),

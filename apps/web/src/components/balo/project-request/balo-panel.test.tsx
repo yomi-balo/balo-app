@@ -170,6 +170,7 @@ describe('BaloPanel', () => {
               held: false,
               subject: null,
               body: 'Looks good to us.',
+              sentAtIso: null,
               receivedAtIso: new Date().toISOString(),
               attachments: [],
             },

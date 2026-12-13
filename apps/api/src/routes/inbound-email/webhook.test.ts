@@ -229,7 +229,7 @@ describe('POST /webhooks/brevo-inbound (ADR-1064)', () => {
   });
 
   describe('rate limit', () => {
-    it('answers 429 when over the limit, before any auth check', async () => {
+    it('answers 429 to an unauthenticated caller who is over the limit', async () => {
       mockCheckRateLimit.mockResolvedValue({ allowed: false, current: 601, ttlSeconds: 10 });
 
       const res = await post(app, { items: [item('m1')] }, {});
@@ -241,15 +241,41 @@ describe('POST /webhooks/brevo-inbound (ADR-1064)', () => {
         maxRequests: 600,
         windowSeconds: 3600,
       });
+      expect(mockFileInboundItem).not.toHaveBeenCalled();
     });
 
-    it('answers 429 (not 503) when the limiter itself fails', async () => {
+    it('answers 401 to an unauthenticated caller who is under the limit', async () => {
+      const res = await post(app, { items: [item('m1')] }, { authorization: 'Bearer nope' });
+
+      expect(res.statusCode).toBe(401);
+      expect(mockCheckRateLimit).toHaveBeenCalledTimes(1);
+    });
+
+    it('never rate-limits an authenticated delivery, even over the limit', async () => {
+      mockCheckRateLimit.mockResolvedValue({ allowed: false, current: 9999, ttlSeconds: 10 });
+
+      const res = await post(app, { items: [item('m1')] });
+
+      expect(res.statusCode).toBe(200);
+      expect(mockCheckRateLimit).not.toHaveBeenCalled();
+      expect(mockFileInboundItem).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers 429 (not 503) when the limiter fails for an unauthenticated caller', async () => {
+      mockCheckRateLimit.mockRejectedValue(new Error('ECONNREFUSED'));
+
+      const res = await post(app, { items: [item('m1')] }, { authorization: 'Bearer nope' });
+
+      expect(res.statusCode).toBe(429);
+      expect(res.json()).toEqual({ error: 'rate_limit_unavailable' });
+    });
+
+    it('does not depend on the limiter for an authenticated delivery', async () => {
       mockCheckRateLimit.mockRejectedValue(new Error('ECONNREFUSED'));
 
       const res = await post(app, { items: [item('m1')] });
 
-      expect(res.statusCode).toBe(429);
-      expect(res.json()).toEqual({ error: 'rate_limit_unavailable' });
+      expect(res.statusCode).toBe(200);
     });
   });
 

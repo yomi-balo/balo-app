@@ -41,17 +41,19 @@ the subject and the message. Attachments show as chips: select one to download i
 
 ## What Balo drops, and why
 
-Balo files a reply only if it looks like a person wrote it. These are dropped without a trace in
+Balo files a reply only if it looks like a person wrote it. These are dropped: nothing appears in
 the panel, and the owner gets no alert:
 
 - **Automatic replies**: out-of-office, vacation and bounce-style mail.
-- **Spam**: anything the mail provider scores as spam (6 or more on its scale).
+- **Spam**: anything that scores 6 or more on the mail provider's spam scale. Balo itself drops
+  it.
 - **Unknown addresses**: mail sent to the inbound domain that doesn't match a proposal email
   Balo sent.
 
-If a client says they replied and nothing shows up, mail the provider scored as spam is dropped
-before Balo sees it. Staff can check Brevo's inbound events (see "Checking whether a reply
-arrived" below).
+Every drop is recorded. In analytics it is an `inbound_reply_dropped` event, and spam carries
+`reason: spam`. In the API logs it is a `spam` drop under `brevo-inbound-webhook`. If a client
+says they replied and nothing shows up, look there first (see "Checking whether a reply arrived"
+below).
 
 ## Old emails still work
 
@@ -71,13 +73,13 @@ mail provider needs a domain.
 
 1. **Merge with `INBOUND_EMAIL_DOMAIN` unset.** Nothing changes for senders: replies keep going
    to the owner.
-2. **Set up the receiving subdomain** (for example `reply.balo.expert`). At the DNS provider add
+2. **Give the Railway R2 token write access, before anything below.** The API copies attachments
+   into R2, and that token was read-only. Without **Object Write**, replies still file but every
+   attachment ends as **Couldn't be saved**. Do this first so no reply arrives while the token can't write.
+3. **Set up the receiving subdomain** (for example `reply.balo.expert`). At the DNS provider add
    two MX records for the subdomain: `inbound1.sendinblue.com.` at priority 10 and
    `inbound2.sendinblue.com.` at priority 20. Then verify the domain in Brevo under inbound
    parsing.
-3. **Give the Railway R2 token write access.** The API copies attachments into R2, and that
-   token was read-only. Without **Object Write**, replies still file but every attachment ends
-   as **Couldn't be saved**.
 4. **Create the Brevo inbound webhook.** `POST /v3/webhooks` with `type: "inbound"`, `events:
 ["inboundEmailProcessed"]`, the subdomain as `domain`, the API's
    `/webhooks/brevo-inbound` URL as `url`, and `auth: { type: "bearer", token }`. Brevo has no
@@ -91,7 +93,7 @@ mail provider needs a domain.
      Generate it with `openssl rand -hex 32`. It must be at least 32 characters: a shorter value
      counts as not configured, and the webhook answers 429 until it's fixed.
 
-Set the variables last. The moment `INBOUND_EMAIL_DOMAIN` is set on Vercel, new proposal emails
+Set the variables last, after R2 write access (step 2) is in place. The moment `INBOUND_EMAIL_DOMAIN` is set on Vercel, new proposal emails
 use the new reply address and the send card and email preview change their wording from "replies
 go to {owner}" to "replies go to {owner} and are saved with the request".
 
@@ -106,15 +108,15 @@ If a client says they replied and the section is empty:
 2. Ask Brevo what it received: `GET /v3/inbound/events` (filter by the sender's address) lists
    every inbound message and its processing status.
 3. If Brevo shows the message as delivered to the webhook but nothing filed, look at the API
-   logs for `brevo-inbound-webhook` (reasons logged: auto reply, spam, unknown route). Logs
-   never contain the message, the subject or the sender's address.
+   logs for `brevo-inbound-webhook` (reasons logged: auto reply, spam, unknown route), or for an
+   `inbound_reply_dropped` event in analytics. Balo itself drops mail scoring 6 or more as
+   `reason: spam`. Logs never contain the message, the subject or the sender's address.
 
 ### Why a temporary failure answers 429, not 503
 
 Brevo retries a webhook only on a timeout or a 429: four retries, at 10 minutes, 1 hour, 2 hours
 and 8 hours. Any other 4xx or any 5xx makes it discard the message for good. So when Balo can't
-file a reply right now (the database is busy, the webhook isn't configured yet, the rate limit
-is hit), it answers 429 on purpose and Brevo tries again. A wrong bearer token answers 401, and
+file a reply right now (the database is busy, the webhook isn't configured yet), it answers 429 on purpose and Brevo tries again. A wrong bearer token answers 401, and
 that one is not retried. If a reply is missing after a short outage on the API, the retry
 usually brings it back within a few hours. Replays can't double up: each message is filed once
 per proposal email.

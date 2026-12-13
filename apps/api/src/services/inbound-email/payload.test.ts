@@ -15,14 +15,17 @@ function without(item: Record<string, unknown>, ...keys: string[]): Record<strin
   return Object.fromEntries(Object.entries(item).filter(([key]) => !keys.includes(key)));
 }
 
+const NOW = new Date('2026-12-13T00:00:00Z');
+
 function parse(item: Record<string, unknown>): ReturnType<typeof parseBrevoInboundPayload> {
-  return parseBrevoInboundPayload({ items: [item] });
+  return parseBrevoInboundPayload({ items: [item] }, NOW);
 }
 
 describe('parseBrevoInboundPayload', () => {
   it('normalises a full item', () => {
     const result = parse({
       ...base,
+      SentAtDate: 'Sat, 12 Dec 2026 23:58:00 +0000',
       To: [{ Name: 'Reply', Address: 'R+ABC@reply.balo.expert' }],
       Cc: ['Someone <cc@acme.com>'],
       Attachments: [
@@ -41,6 +44,7 @@ describe('parseBrevoInboundPayload', () => {
         subject: 'Re: Proposal',
         text: 'Looks good.',
         spamScore: 1.5,
+        sentAt: new Date('2026-12-12T23:58:00Z'),
         attachments: [
           {
             name: 'a.pdf',
@@ -52,6 +56,38 @@ describe('parseBrevoInboundPayload', () => {
         headers: { 'Auto-Submitted': 'no', Received: ['a', 'b'] },
       },
     ]);
+  });
+
+  describe('SentAtDate', () => {
+    it.each([
+      ['an RFC 2822 date', 'Sat, 12 Dec 2026 23:58:00 +0000', '2026-12-12T23:58:00.000Z'],
+      ['an offset date', 'Sun, 13 Dec 2026 10:58:00 +1100', '2026-12-12T23:58:00.000Z'],
+      ['an ISO date', '2026-12-12T23:58:00Z', '2026-12-12T23:58:00.000Z'],
+      [
+        'a date 5 minutes ahead (within the allowed skew)',
+        '2026-12-13T00:05:00Z',
+        '2026-12-13T00:05:00.000Z',
+      ],
+    ])('reads %s', (_label, value, expected) => {
+      expect(parse({ ...base, SentAtDate: value })?.items[0]?.sentAt?.toISOString()).toBe(expected);
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['null', null],
+      ['not a date', 'last Tuesday'],
+      ['an empty string', ''],
+      ['a number', 1_765_000_000_000],
+      ['an object', { date: '2026-12-12' }],
+      ['before the epoch', '1969-12-31T00:00:00Z'],
+      ['more than 5 minutes in the future', '2026-12-13T00:05:01Z'],
+      ['years in the future', '2031-01-01T00:00:00Z'],
+    ])('is null when it is %s, and the item is still kept', (_label, value) => {
+      const result = parse({ ...base, SentAtDate: value });
+
+      expect(result?.skipped).toBe(0);
+      expect(result?.items[0]?.sentAt).toBeNull();
+    });
   });
 
   it('accepts Recipients as Mailbox objects', () => {

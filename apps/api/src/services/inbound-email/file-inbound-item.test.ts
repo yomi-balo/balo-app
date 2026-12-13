@@ -84,6 +84,7 @@ function item(overrides: Partial<InboundItem> = {}): InboundItem {
     subject: 'Re: Proposal',
     text: 'Looks good.',
     spamScore: 1,
+    sentAt: null,
     attachments: [],
     headers: {},
     ...overrides,
@@ -547,6 +548,58 @@ describe('fileInboundItem — sender authentication', () => {
       'filed',
       'filed',
     ]);
+  });
+});
+
+describe('fileInboundItem — sent time', () => {
+  it('files the sender-supplied sent time next to the received time', async () => {
+    const sentAt = new Date('2026-12-12T23:58:00Z');
+
+    await fileInboundItem(item({ sentAt }), { domain: DOMAIN, now: NOW });
+
+    expect(mockFileReply.mock.calls[0]?.[0].reply).toMatchObject({ sentAt, receivedAt: NOW });
+  });
+
+  it('files a null sent time when the payload carried none', async () => {
+    await fileInboundItem(item(), { domain: DOMAIN, now: NOW });
+
+    expect(mockFileReply.mock.calls[0]?.[0].reply.sentAt).toBeNull();
+  });
+});
+
+describe('fileInboundItem — NUL characters', () => {
+  it('files a reply whose text fields carry U+0000, with the NULs removed', async () => {
+    const outcome = await fileInboundItem(
+      item({
+        messageId: 'msg\u00001',
+        fromAddress: 'dana\u0000@acme.com',
+        fromName: 'Da\u0000na Lee',
+        subject: 'Re:\u0000 Proposal',
+        text: 'Looks\u0000 good.',
+      }),
+      { domain: DOMAIN, now: NOW }
+    );
+
+    expect(outcome.outcome).toBe('filed');
+    expect(mockIsMember).toHaveBeenCalledWith('co-1', 'dana@acme.com');
+    const reply = mockFileReply.mock.calls[0]?.[0].reply;
+    expect(reply).toMatchObject({
+      providerMessageId: 'msg1',
+      senderAddress: 'dana@acme.com',
+      senderName: 'Dana Lee',
+      subject: 'Re: Proposal',
+      body: 'Looks good.',
+    });
+    expect(JSON.stringify(reply)).not.toContain('\\u0000');
+  });
+
+  it('keeps a null sender name and subject null', async () => {
+    await fileInboundItem(item({ fromName: null, subject: null }), { domain: DOMAIN, now: NOW });
+
+    expect(mockFileReply.mock.calls[0]?.[0].reply).toMatchObject({
+      senderName: null,
+      subject: null,
+    });
   });
 });
 

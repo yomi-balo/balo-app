@@ -32,6 +32,8 @@ export interface NewInboundEmailReplyInput {
   subject: string | null;
   body: string;
   spamScore: number | null;
+  /** When the sender's mail client sent it; `null` when the payload carried no usable value. */
+  sentAt: Date | null;
   /** Defaults to the transaction's `now()`. */
   receivedAt?: Date;
 }
@@ -81,6 +83,8 @@ export interface InboundEmailReplyWithAttachments {
   status: InboundEmailReplyStatus;
   subject: string | null;
   body: string;
+  /** When the sender's mail client sent it; `null` when unknown. Display prefers it over `receivedAt`. */
+  sentAt: Date | null;
   receivedAt: Date;
   attachments: InboundEmailReplyAttachmentSummary[];
 }
@@ -150,6 +154,7 @@ export const inboundEmailRepliesRepository = {
           subject: reply.subject,
           body: reply.body,
           spamScore: reply.spamScore,
+          sentAt: reply.sentAt,
           ...(reply.receivedAt === undefined ? {} : { receivedAt: reply.receivedAt }),
         })
         .onConflictDoNothing({
@@ -238,6 +243,7 @@ export const inboundEmailRepliesRepository = {
         status: inboundEmailReplies.status,
         subject: inboundEmailReplies.subject,
         body: inboundEmailReplies.body,
+        sentAt: inboundEmailReplies.sentAt,
         receivedAt: inboundEmailReplies.receivedAt,
       })
       .from(inboundEmailReplies)

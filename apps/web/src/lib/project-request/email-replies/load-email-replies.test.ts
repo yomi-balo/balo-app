@@ -35,6 +35,7 @@ function storedReply(overrides: Record<string, unknown> = {}): Record<string, un
     status: 'filed',
     subject: 'Re: Proposal',
     body: 'Looks good.',
+    sentAt: null,
     receivedAt: new Date('2026-12-01T03:00:00.000Z'),
     attachments: [],
     ...overrides,
@@ -82,10 +83,22 @@ describe('loadEmailReplies', () => {
         held: false,
         subject: 'Re: Proposal',
         body: 'Looks good.',
+        sentAtIso: null,
         receivedAtIso: '2026-12-01T03:00:00.000Z',
         attachments: [],
       },
     ]);
+  });
+
+  it('projects the sender-supplied sent time next to the received time', async () => {
+    mockListForRequest.mockResolvedValue([
+      storedReply({ sentAt: new Date('2026-12-01T02:58:00.000Z') }),
+    ]);
+
+    const [view] = (await loadEmailReplies(STAFF, REQUEST_ID)) ?? [];
+
+    expect(view?.sentAtIso).toBe('2026-12-01T02:58:00.000Z');
+    expect(view?.receivedAtIso).toBe('2026-12-01T03:00:00.000Z');
   });
 
   it('falls back to the address when the sender has no display name', async () => {

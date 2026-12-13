@@ -120,6 +120,7 @@ function ReplyRow({
   const hasName = reply.senderName !== reply.senderAddress;
   const hasBody = reply.body.trim().length > 0;
   const senderLabel = senderFirstNameOrAddress(reply);
+  const shownAtIso = reply.sentAtIso ?? reply.receivedAtIso;
   return (
     <article className="flex gap-2.5">
       <InitialsAvatar initials={deriveInitials(reply.senderName)} size="sm" />
@@ -132,11 +133,11 @@ function ReplyRow({
             </span>
           )}
           <time
-            dateTime={reply.receivedAtIso}
-            title={formatAbsoluteUtc(reply.receivedAtIso)}
+            dateTime={shownAtIso}
+            title={formatAbsoluteUtc(shownAtIso)}
             className="text-muted-foreground text-[11px]"
           >
-            {formatRelativeTime(reply.receivedAtIso)}
+            {formatRelativeTime(shownAtIso)}
           </time>
           {reply.held && <Badge variant="warning">From an outside address</Badge>}
         </div>

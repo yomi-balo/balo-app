@@ -15,12 +15,14 @@
  * convention would silently lose client replies here. A 401 (bad bearer) and a 400 (unparseable
  * body) are permanent and correctly discarded.
  *
- * Ladder: IP rate limit → configured? → bearer, all in an `onRequest` hook, then body parse →
- * file each item. The hook runs before Fastify reads the body, so a caller that is rate-limited,
- * hits an unconfigured deployment or lacks the bearer never has its body buffered or JSON-parsed
- * (the pattern of `routes/rate-limit/index.ts`). The body limit is raised to 10 MiB (Fastify's
- * 1 MiB default would answer 413, which is a discard) for AUTHENTICATED callers only, and there is
- * no raw-body capture because nothing signs the bytes.
+ * Ladder: configured? → bearer → (unauthenticated callers only) IP rate limit, all in an
+ * `onRequest` hook, then body parse → file each item. An authenticated Brevo delivery is never
+ * IP-rate-limited; a caller without the bearer is answered 429 when over the limit, else 401. The
+ * hook runs before Fastify reads the body, so a caller that hits an unconfigured deployment, is
+ * rate-limited or lacks the bearer never has its body buffered or JSON-parsed (the pattern of
+ * `routes/rate-limit/index.ts`). The body limit is raised to 10 MiB (Fastify's 1 MiB default would
+ * answer 413, which is a discard) for AUTHENTICATED callers only, and there is no raw-body capture
+ * because nothing signs the bytes.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -40,8 +42,8 @@ const MIN_SECRET_CHARS = 32;
 const ITEM_CONCURRENCY = 2;
 
 /**
- * Own budget and key prefix: it never borrows from the Daily, Mux or Stripe webhooks. Real volume
- * is a handful of replies an hour; this only bounds an unauthenticated flood.
+ * Own budget and key prefix: it never borrows from the Daily, Mux or Stripe webhooks. It bounds
+ * requests that fail the bearer check only; authenticated deliveries are never counted.
  */
 const BREVO_INBOUND_WEBHOOK_IP_RATE_LIMIT: RateLimitConfig = {
   keyPrefix: 'ratelimit:brevo-inbound-webhook:ip',
@@ -101,13 +103,20 @@ async function fileBatch(
 }
 
 /**
- * `onRequest` guard: rate limit → configured → bearer. Resolves to the reply when it has already
+ * `onRequest` guard: configured → bearer → rate limit, the limit applying ONLY to a request that
+ * failed the bearer. An authenticated delivery is never IP-rate-limited: all real traffic comes
+ * from Brevo's few addresses, and spam to unknown routes arrives authenticated too, so an IP
+ * budget would only ever throttle legitimate replies. Resolves to the reply when it has already
  * answered (which stops Fastify before it reads the body), `undefined` to let the request proceed.
  */
 async function guardInbound(
   request: FastifyRequest,
   reply: FastifyReply
 ): Promise<FastifyReply | undefined> {
+  const config = readConfig();
+  if (config === null) return refuseUnconfigured(reply);
+  if (isAuthorized(request.headers.authorization, config.secret)) return undefined;
+
   const limited = await enforceWebhookIpRateLimit(
     BREVO_INBOUND_WEBHOOK_IP_RATE_LIMIT,
     request.ip,
@@ -116,11 +125,7 @@ async function guardInbound(
     { refusalStatus: 429 }
   );
   if (limited) return reply;
-
-  const config = readConfig();
-  if (config === null) return refuseUnconfigured(reply);
-  if (!isAuthorized(request.headers.authorization, config.secret)) return refuseUnauthorized(reply);
-  return undefined;
+  return refuseUnauthorized(reply);
 }
 
 function reportSkippedItems(skipped: number): void {

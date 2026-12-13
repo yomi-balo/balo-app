@@ -84,6 +84,7 @@ function replyInput(
     subject: 'Re: Your proposal for Service Cloud rollout',
     body: 'Looks good. Can we start on the 3rd?',
     spamScore: 3.3,
+    sentAt: null,
     ...overrides,
   };
 }
@@ -224,6 +225,26 @@ describe('inboundEmailRepliesRepository.fileReply', () => {
       .from(inboundEmailReplies)
       .where(eq(inboundEmailReplies.id, replyId));
     expect(reply?.receivedAt.toISOString()).toBe(receivedAt.toISOString());
+  });
+
+  it('stores the sent time, and null when none was given', async () => {
+    const route = await seedRoute();
+    const sentAt = new Date('2026-12-01T09:29:41Z');
+
+    const withSent = await inboundEmailRepliesRepository.fileReply({
+      reply: replyInput(route, { sentAt }),
+      attachments: [],
+    });
+    const withoutSent = await inboundEmailRepliesRepository.fileReply({
+      reply: replyInput(route),
+      attachments: [],
+    });
+
+    const rows = await db.select().from(inboundEmailReplies);
+    expect(rows.find((row) => row.id === withSent.replyId)?.sentAt?.toISOString()).toBe(
+      sentAt.toISOString()
+    );
+    expect(rows.find((row) => row.id === withoutSent.replyId)?.sentAt).toBeNull();
   });
 
   it('files a replay of the same message on the same route once (duplicate, no extra rows)', async () => {
@@ -441,6 +462,17 @@ describe('inboundEmailRepliesRepository.listForRequest', () => {
     ]);
   });
 
+  it('projects the sent time alongside the received time', async () => {
+    const route = await seedRoute();
+    const sentAt = new Date('2026-12-01T08:59:00Z');
+    await fileWithAttachments(route, [], { sentAt, receivedAt: new Date('2026-12-01T09:00:00Z') });
+
+    const [reply] = await inboundEmailRepliesRepository.listForRequest(route.request.id);
+
+    expect(reply?.sentAt?.toISOString()).toBe(sentAt.toISOString());
+    expect(reply?.receivedAt.toISOString()).toBe('2026-12-01T09:00:00.000Z');
+  });
+
   it('projects exactly the staff-view keys: no object key, no download token', async () => {
     const route = await seedRoute();
     await fileWithAttachments(route, ['a.pdf']);
@@ -455,6 +487,7 @@ describe('inboundEmailRepliesRepository.listForRequest', () => {
       'senderAddress',
       'senderClass',
       'senderName',
+      'sentAt',
       'status',
       'subject',
     ]);

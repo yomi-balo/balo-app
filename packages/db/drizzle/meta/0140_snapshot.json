@@ -1,5 +1,5 @@
 {
-  "id": "428d2235-25e8-4b5d-8c06-0805e60204d0",
+  "id": "55a905a3-14bb-4aa0-b020-e93d69149009",
   "prevId": "f9c130ae-84e0-4ef8-99f7-a7e412c8c9a1",
   "version": "7",
   "dialect": "postgresql",
@@ -18488,6 +18488,12 @@
         "spam_score": {
           "name": "spam_score",
           "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

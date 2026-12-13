@@ -43,6 +43,7 @@ CREATE TABLE "inbound_email_replies" (
 	"subject" text,
 	"body" text NOT NULL,
 	"spam_score" real,
+	"sent_at" timestamp with time zone,
 	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

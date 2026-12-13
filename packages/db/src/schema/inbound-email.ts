@@ -127,10 +127,11 @@ export const emailReplyRoutes = pgTable(
  * cascades (pinned in `inbound-email-replies.integration.test.ts`).
  *
  * Idempotency: `(provider_message_id, email_reply_route_id)` is unique. Brevo retries a whole
- * batch on a timeout or 429, so the replay of a filed reply conflicts and files nothing. The key
- * is per route, so one email addressed to two routes files once on each. Once a route is deleted
- * its replies carry a NULL route id, which the unique key treats as distinct; nothing can replay
- * onto a deleted route, so no replay is lost.
+ * batch on a timeout or 429, so the replay of a filed reply conflicts and files nothing. An email
+ * addressed to several routes files once, on the first recipient that resolves to a live route;
+ * the composite key makes a replay idempotent per route. Once a route is deleted its replies
+ * carry a NULL route id, which the unique key treats as distinct; nothing can replay onto a
+ * deleted route, so no replay is lost.
  *
  * `sender_address` is stored LOWERCASED by the caller; `@balo/db` never normalises input. `body`
  * is plain text (Brevo's extracted reply, else the raw text), length-capped by the caller.
@@ -159,6 +160,10 @@ export const inboundEmailReplies = pgTable(
 
     // Brevo's rspamd score, as received. NULL when the payload carried none.
     spamScore: real('spam_score'),
+
+    // When the sender's mail client sent it (Brevo's `SentAtDate`). NULL when the payload carried
+    // none or a value the filer rejected; `received_at` is when Balo filed it.
+    sentAt: timestamp('sent_at', { withTimezone: true }),
 
     receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
 

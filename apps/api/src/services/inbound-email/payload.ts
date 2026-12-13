@@ -10,13 +10,17 @@
  * not named. No regex: addresses are picked apart with `indexOf` / `slice`.
  *
  * Parsing is lenient where a bad value costs only that value: a header whose value is not a string
- * (or array of strings) is dropped, and an attachment with a bad shape is dropped on its own
- * (`ContentLength` also accepts a numeric string). An item is skipped only when a core field
+ * (or array of strings) is dropped, an attachment with a bad shape is dropped on its own
+ * (`ContentLength` also accepts a numeric string), and a `SentAtDate` that is not a usable past
+ * time becomes `null`. An item is skipped only when a core field
  * (`MessageId`, `From`, the recipient lists) is invalid.
  */
 import { z } from 'zod';
 
 export const MAX_INBOUND_ITEMS = 50;
+
+/** A sent time further ahead of the clock than this is a wrong clock, not a time to show. */
+export const MAX_SENT_AT_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 const mailboxSchema = z.union([
   z.string(),
@@ -45,6 +49,8 @@ const itemSchema = z.object({
   ExtractedMarkdownMessage: z.string().nullish(),
   RawTextBody: z.string().nullish(),
   SpamScore: scoreSchema,
+  // Read leniently by `readSentAt`: anything unusable is `null`, never a skipped item.
+  SentAtDate: z.unknown(),
   Spam: z.object({ Score: scoreSchema }).nullish(),
   // Read leniently by `readAttachments` / `readHeaders`: a bad attachment or header drops that one
   // entry, never the reply.
@@ -77,6 +83,8 @@ export interface InboundItem {
   text: string;
   /** `null` when the payload carried no usable score. */
   spamScore: number | null;
+  /** The sender's `SentAtDate`; `null` when missing, unparseable or ahead of the clock. */
+  sentAt: Date | null;
   attachments: InboundAttachmentInfo[];
   headers: Record<string, string | string[]>;
 }
@@ -116,6 +124,18 @@ function collectRecipients(item: z.infer<typeof itemSchema>): string[] {
   return [...new Set(all)];
 }
 
+/**
+ * Brevo's `SentAtDate` as a date. `null` for anything that is not a string naming an instant after
+ * the epoch and no more than {@link MAX_SENT_AT_CLOCK_SKEW_MS} ahead of `now`.
+ */
+function readSentAt(raw: unknown, now: Date): Date | null {
+  if (typeof raw !== 'string') return null;
+  const time = Date.parse(raw);
+  if (!Number.isFinite(time) || time <= 0) return null;
+  if (time > now.getTime() + MAX_SENT_AT_CLOCK_SKEW_MS) return null;
+  return new Date(time);
+}
+
 /** Each attachment parsed on its own; one with a bad shape is dropped, the rest are kept. */
 function readAttachments(raw: unknown): InboundAttachmentInfo[] {
   if (!Array.isArray(raw)) return [];
@@ -144,7 +164,7 @@ function readHeaders(raw: unknown): Record<string, string | string[]> {
   return Object.fromEntries(kept);
 }
 
-function normaliseItem(item: z.infer<typeof itemSchema>): InboundItem {
+function normaliseItem(item: z.infer<typeof itemSchema>, now: Date): InboundItem {
   const extracted = item.ExtractedMarkdownMessage?.trim() ?? '';
   const raw = item.RawTextBody?.trim() ?? '';
   return {
@@ -155,6 +175,7 @@ function normaliseItem(item: z.infer<typeof itemSchema>): InboundItem {
     subject: item.Subject ?? null,
     text: extracted === '' ? raw : extracted,
     spamScore: toScore(item.SpamScore ?? item.Spam?.Score),
+    sentAt: readSentAt(item.SentAtDate, now),
     attachments: readAttachments(item.Attachments),
     headers: readHeaders(item.Headers),
   };
@@ -164,7 +185,10 @@ function normaliseItem(item: z.infer<typeof itemSchema>): InboundItem {
  * Parse the webhook body. `null` when the envelope is not `{ items: [1..50] }` (the route answers
  * 400). A single malformed item is skipped and counted, never fatal to the batch.
  */
-export function parseBrevoInboundPayload(body: unknown): ParsedInboundPayload {
+export function parseBrevoInboundPayload(
+  body: unknown,
+  now: Date = new Date()
+): ParsedInboundPayload {
   const envelope = envelopeSchema.safeParse(body);
   if (!envelope.success) return null;
   const items: InboundItem[] = [];
@@ -172,7 +196,7 @@ export function parseBrevoInboundPayload(body: unknown): ParsedInboundPayload {
   for (const candidate of envelope.data.items) {
     const parsed = itemSchema.safeParse(candidate);
     if (parsed.success) {
-      items.push(normaliseItem(parsed.data));
+      items.push(normaliseItem(parsed.data, now));
     } else {
       skipped += 1;
     }

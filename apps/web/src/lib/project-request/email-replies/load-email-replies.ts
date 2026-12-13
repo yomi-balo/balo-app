@@ -24,6 +24,9 @@ export interface EmailReplyView {
   subject: string | null;
   /** Plain text. Never HTML, never markdown. */
   body: string;
+  /** When the sender's mail client sent it; `null` when the email carried no usable time. */
+  sentAtIso: string | null;
+  /** When Balo filed it. The shown time is `sentAtIso ?? receivedAtIso`. */
   receivedAtIso: string;
   attachments: EmailReplyAttachmentView[];
 }
@@ -53,6 +56,7 @@ export async function loadEmailReplies(
     held: reply.status === 'held',
     subject: reply.subject,
     body: reply.body,
+    sentAtIso: reply.sentAt?.toISOString() ?? null,
     receivedAtIso: reply.receivedAt.toISOString(),
     attachments: reply.attachments.map((attachment) => ({
       id: attachment.id,
