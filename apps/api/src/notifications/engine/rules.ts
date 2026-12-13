@@ -348,6 +348,16 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       timing: 'immediate',
     },
   ],
+  // BAL-697: a client's emailed reply was filed on a request — IN-APP to the Balo owner alone,
+  // resolved by the ingest into `payload.recipientUserId`.
+  'request.email_reply_received': [
+    {
+      channel: 'in-app',
+      recipient: 'self',
+      template: 'request-email-reply-received',
+      timing: 'immediate',
+    },
+  ],
   // BAL-694: the day-3 follow-up while the contact link is still unopened — IN-APP to the Balo
   // owner (resolved at schedule time into `payload.recipientUserId`).
   'proposal.contact_unopened_reminder': [

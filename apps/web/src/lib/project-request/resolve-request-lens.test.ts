@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import type { ProjectRequestWithRelations } from '@balo/db';
 import type { SessionUser } from '@/lib/auth/session';
+import { encodeSealedPlatformCapabilities } from '@balo/shared/authz';
+import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import {
   classifyRequestLens,
+  expertParticipantContext,
   resolveRequestDenialReason,
   requestPhase,
   BEFORE_INVITE_STATUSES,
@@ -143,6 +146,34 @@ describe('classifyRequestLens', () => {
     expect(expertCtx?.canSeeBaloPanel).toBe(false);
     expect(adminCtx?.canSeeBaloPanel).toBe(true);
     expect(superAdminCtx?.canSeeBaloPanel).toBe(true);
+  });
+
+  it('BAL-697: canSeeBaloPanel is true for a staffer holding ONLY VIEW_REQUEST_EMAIL_REPLIES, on both classify paths', () => {
+    const emailRepliesOnly = encodeSealedPlatformCapabilities([
+      PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES,
+    ]);
+    const adminCtx = classifyRequestLens(
+      user({ platformRole: 'admin', platformCapabilities: emailRepliesOnly }),
+      request()
+    );
+    expect(adminCtx?.canSeeBaloPanel).toBe(true);
+    expect(adminCtx?.canSeeStaffOnly).toBe(false);
+
+    const expertCtx = expertParticipantContext(
+      user({ platformRole: 'admin', platformCapabilities: emailRepliesOnly }),
+      RELATIONSHIP_ID,
+      false
+    );
+    expect(expertCtx.canSeeBaloPanel).toBe(true);
+  });
+
+  it('BAL-697: canSeeBaloPanel is false for an override naming none of the three panel tokens', () => {
+    const unrelated = encodeSealedPlatformCapabilities([PLATFORM_CAPABILITIES.VIEW_PLATFORM_ADMIN]);
+    const ctx = classifyRequestLens(
+      user({ platformRole: 'admin', platformCapabilities: unrelated }),
+      request()
+    );
+    expect(ctx?.canSeeBaloPanel).toBe(false);
   });
 
   it('gives admin precedence over ownership (admin who also owns → observer)', () => {

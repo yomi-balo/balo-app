@@ -16,7 +16,9 @@ join, they become the company's owner.
   Without it the send is refused with "You can't change the contact's email. Ask someone who
   can set up clients." Sending to the address already on file needs only the first permission.
 - The request needs a **Balo owner** who is still live Balo staff. The email goes out as
-  "{Owner} via Balo", replies go to the owner, and the owner gets the alerts and the 3-day
+  "{Owner} via Balo", replies go to the owner (once the inbound email domain is live, they are
+  filed on the request instead and the owner gets an in-app alert: see [Where client email
+  replies go](where-client-email-replies-go.md)), and the owner gets the alerts and the 3-day
   reminder. They may not be the person sending, and the card says "you" only to the owner (it
   names the owner for anyone else). With no owner, or one who has left or lost staff access,
   Send is blocked and the card says so. Assign one on the request page, then come back.

@@ -440,6 +440,16 @@ export const PLATFORM_CAPABILITIES = {
    * token itself, live, through `canSendProposalToClient`.
    */
   SEND_PROPOSAL_TO_CLIENT: 'send_proposal_to_client',
+  /**
+   * BAL-697 — read the emails a client replied with to a proposal email, filed on the request,
+   * in the Balo panel's "Email replies" section (and download their attachments).
+   *
+   * ⚠ A NEW TOKEN RATHER THAN A REUSED ONE, DELIBERATELY. It is NOT `MANAGE_INTERNAL_NOTES`:
+   * that token gates staff-AUTHORED notes, whereas this one reads CLIENT-authored mail.
+   *
+   * Granted to BOTH staff roles via `PLATFORM_STAFF_BUNDLE`.
+   */
+  VIEW_REQUEST_EMAIL_REPLIES: 'view_request_email_replies',
 } as const;
 
 export type PlatformCapability = (typeof PLATFORM_CAPABILITIES)[keyof typeof PLATFORM_CAPABILITIES];
@@ -571,6 +581,10 @@ export const PLATFORM_CAPABILITY_LABELS: Readonly<
     name: "Email a proposal to a client who isn't on Balo",
     group: 'project_requests',
   },
+  [PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES]: {
+    name: 'Read client email replies on any request',
+    group: 'project_requests',
+  },
   [PLATFORM_CAPABILITIES.REDRIVE_JOB]: {
     name: 'Re-run a stuck recording or transcript job',
     group: 'platform',
@@ -656,6 +670,7 @@ const PLATFORM_STAFF_BUNDLE: readonly PlatformCapability[] = [
   PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS,
   PLATFORM_CAPABILITIES.PROVISION_CLIENT_COMPANY,
   PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT,
+  PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES,
 ];
 
 /**
@@ -861,6 +876,7 @@ export const PLATFORM_CAPABILITY_SEAL_ORDER: readonly PlatformCapability[] = Obj
   PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS, //              20 (BAL-630)
   PLATFORM_CAPABILITIES.PROVISION_CLIENT_COMPANY, //            21 (BAL-693)
   PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT, //             22 (BAL-694)
+  PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES, //          23 (BAL-697)
 ]);
 
 export type SealedPlatformCapabilityIndexes = number[];

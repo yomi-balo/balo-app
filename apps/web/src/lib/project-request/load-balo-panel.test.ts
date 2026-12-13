@@ -26,6 +26,11 @@ vi.mock('@/lib/authz/platform', async () => {
   };
 });
 
+const mockLoadEmailReplies = vi.fn();
+vi.mock('./email-replies/load-email-replies', () => ({
+  loadEmailReplies: (...args: unknown[]) => mockLoadEmailReplies(...args),
+}));
+
 const mockListForEntity = vi.fn();
 const mockListPlatformStaff = vi.fn();
 const mockFindNamesByIds = vi.fn();
@@ -83,13 +88,20 @@ function grant(
     assignOwner: boolean;
     manageNotes: boolean;
     deleteAny: boolean;
+    viewEmailReplies: boolean;
   }> = {}
 ): void {
-  const { assignOwner = false, manageNotes = false, deleteAny = false } = tokens;
+  const {
+    assignOwner = false,
+    manageNotes = false,
+    deleteAny = false,
+    viewEmailReplies = false,
+  } = tokens;
   mockHasPlatformCapability.mockImplementation((_user: unknown, capability: string) => {
     if (capability === PLATFORM_CAPABILITIES.ASSIGN_ANY_REQUEST_OWNER) return assignOwner;
     if (capability === PLATFORM_CAPABILITIES.MANAGE_INTERNAL_NOTES) return manageNotes;
     if (capability === PLATFORM_CAPABILITIES.DELETE_ANY_INTERNAL_NOTE) return deleteAny;
+    if (capability === PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES) return viewEmailReplies;
     return false;
   });
 }
@@ -99,14 +111,16 @@ beforeEach(() => {
   mockListForEntity.mockResolvedValue([]);
   mockListPlatformStaff.mockResolvedValue([]);
   mockFindNamesByIds.mockResolvedValue([]);
+  mockLoadEmailReplies.mockResolvedValue(null);
   grant();
 });
 
 describe('loadBaloPanel', () => {
-  it('returns null for a viewer holding neither BAL-541 token', async () => {
-    grant({ assignOwner: false, manageNotes: false });
+  it('returns null for a viewer holding none of the panel tokens', async () => {
+    grant({ assignOwner: false, manageNotes: false, viewEmailReplies: false });
     const view = await loadBaloPanel(user(), request());
     expect(view).toBeNull();
+    expect(mockLoadEmailReplies).not.toHaveBeenCalled();
     expect(mockListForEntity).not.toHaveBeenCalled();
     expect(mockListPlatformStaff).not.toHaveBeenCalled();
   });
@@ -131,6 +145,30 @@ describe('loadBaloPanel', () => {
     expect(view?.notes).toEqual([]);
     expect(view?.staff).toEqual([{ userId: OTHER_STAFF_ID, name: 'Priya Nair' }]);
     expect(mockListForEntity).not.toHaveBeenCalled();
+  });
+
+  it('BAL-697: a viewer holding ONLY VIEW_REQUEST_EMAIL_REPLIES gets a panel with the replies and no owner/notes affordances', async () => {
+    grant({ viewEmailReplies: true });
+    const replies = [{ id: 'reply-1' }];
+    mockLoadEmailReplies.mockResolvedValue(replies);
+
+    const view = await loadBaloPanel(user(), request());
+
+    expect(view).not.toBeNull();
+    expect(view?.emailReplies).toBe(replies);
+    expect(view?.canAssignOwner).toBe(false);
+    expect(view?.canWriteNotes).toBe(false);
+    expect(view?.notes).toEqual([]);
+    expect(view?.staff).toEqual([]);
+    expect(mockListForEntity).not.toHaveBeenCalled();
+    expect(mockListPlatformStaff).not.toHaveBeenCalled();
+    expect(mockLoadEmailReplies).toHaveBeenCalledWith(expect.anything(), REQUEST_ID);
+  });
+
+  it('BAL-697: emailReplies carries the loader result — null when the loader withholds the section', async () => {
+    grant({ assignOwner: true, manageNotes: true });
+    const view = await loadBaloPanel(user(), request());
+    expect(view?.emailReplies).toBeNull();
   });
 
   it('staff is [] and no roster is fetched for a viewer holding only MANAGE_INTERNAL_NOTES', async () => {

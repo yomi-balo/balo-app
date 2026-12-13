@@ -59,16 +59,21 @@ function extractAttachments(value: unknown): EmailAttachmentSpec[] | undefined {
 }
 
 /**
- * BAL-694: narrow an untyped `payload.senderIdentity` to a well-formed `ProposalSenderIdentity`.
- * Returns `undefined` unless both fields are non-empty strings, so every other email keeps the
- * plain "Balo" sender and no Reply-To (the publish-route Zod schema is the real gate).
+ * BAL-694 / BAL-697: narrow an untyped `payload.senderIdentity` to a well-formed
+ * `ProposalSenderIdentity`. Returns `undefined` unless `displayName` and exactly ONE of
+ * `replyToUserId` / `replyToAddress` are non-empty strings, so every other email keeps the plain
+ * "Balo" sender and no Reply-To (the publish-route Zod schema is the real gate).
  */
 function extractSenderIdentity(value: unknown): ProposalSenderIdentity | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { displayName, replyToUserId } = value as Record<string, unknown>;
+  const { displayName, replyToUserId, replyToAddress } = value as Record<string, unknown>;
   if (typeof displayName !== 'string' || displayName === '') return undefined;
-  if (typeof replyToUserId !== 'string' || replyToUserId === '') return undefined;
-  return { displayName, replyToUserId };
+  const userId = typeof replyToUserId === 'string' && replyToUserId !== '' ? replyToUserId : null;
+  const address =
+    typeof replyToAddress === 'string' && replyToAddress !== '' ? replyToAddress : null;
+  if (userId !== null && address === null) return { displayName, replyToUserId: userId };
+  if (address !== null && userId === null) return { displayName, replyToAddress: address };
+  return undefined;
 }
 
 /**

@@ -1608,3 +1608,47 @@ export const internalNoteEntityTypeEnum = pgEnum('internal_note_entity_type', ['
  * `reference_enum_default_same_tx_migration_hazard`).
  */
 export const productAliasKindEnum = pgEnum('product_alias_kind', ['feature', 'alt_name']);
+
+/**
+ * BAL-697 / ADR-1064 — who sent a client email reply filed on a request
+ * (`inbound_email_replies.sender_class`, `schema/inbound-email.ts`). Classified at ingest, in
+ * precedence order: `contact` = the address the proposal email was sent to; `member` = a live
+ * member of the request's company; `domain` = an address on one of the company's verified
+ * domains; `outside` = anyone else. Only `outside` is held for staff review.
+ *
+ * APPEND-ONLY, and absent from every column default, CHECK and index predicate, so a later
+ * `ALTER TYPE … ADD VALUE` has nothing to trip on (memory
+ * `reference_enum_default_same_tx_migration_hazard`).
+ */
+export const inboundEmailSenderClassEnum = pgEnum('inbound_email_sender_class', [
+  'contact',
+  'member',
+  'domain',
+  'outside',
+]);
+
+/**
+ * BAL-697 — what ingest did with a client email reply (`inbound_email_replies.status`).
+ * `filed` = from the contact, a member or the company's domain; `held` = from an outside address.
+ * Both are filed on the request and both are staff-only; `held` only changes how staff see it.
+ *
+ * APPEND-ONLY, and absent from every column default, CHECK and index predicate.
+ */
+export const inboundEmailReplyStatusEnum = pgEnum('inbound_email_reply_status', ['filed', 'held']);
+
+/**
+ * BAL-697 — where one attachment of a filed reply is in its copy into private R2
+ * (`inbound_email_attachments.status`). `pending` until the attachment job runs; then `stored`
+ * (bytes in R2, `r2_key` set) or `failed` (too large, expired download token, retries exhausted).
+ * `pending → stored | failed` only, by compare-and-set in the repository.
+ *
+ * ⚠ APPEND-ONLY. `pending` is the column default and `stored` appears in the table's CHECK; both
+ * ship in this type's own `CREATE TYPE`, so they commit with it. A LATER label arrives by
+ * `ALTER TYPE … ADD VALUE` and must not be used in the migration that adds it (memory
+ * `reference_enum_default_same_tx_migration_hazard`).
+ */
+export const inboundEmailAttachmentStatusEnum = pgEnum('inbound_email_attachment_status', [
+  'pending',
+  'stored',
+  'failed',
+]);

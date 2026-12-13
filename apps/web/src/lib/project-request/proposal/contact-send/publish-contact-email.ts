@@ -14,6 +14,7 @@ import { prepareProposalAttachmentKey } from '@/lib/project-request/proposal/pdf
 import { buildContactEmailSummary } from './email-summary';
 import { loadClientReviewDoc } from './load-client-doc';
 import { ownerIdentityOf } from './owner-identity';
+import { mintReplyAddress } from './reply-route';
 
 type Relationship = ProjectRequestWithRelations['relationships'][number];
 
@@ -68,8 +69,10 @@ export async function prepareContactProposalEmail(input: {
 
 /**
  * Publish `proposal.sent_to_contact` for a contact link that has just been committed. The raw
- * token rides only in the emailed URL. Throws when the publish fails, so the caller decides what
- * happens to the unsent link: the staff send takes it back, a contact's refresh leaves it live.
+ * token rides only in the emailed URL. Mints a fresh reply route for this email, so a reply is
+ * filed on the request; when none can be minted the Reply-To stays the owner's address. Throws
+ * when the publish fails, so the caller decides what happens to the unsent link: the staff send
+ * takes it back, a contact's refresh leaves it live.
  */
 export async function publishContactProposalEmail(input: {
   prepared: PreparedContactEmail;
@@ -80,9 +83,17 @@ export async function publishContactProposalEmail(input: {
   contactFirstName: string;
   rawToken: string;
   noteHtml: string | null;
+  /** The staff sender recorded on the reply route; `null` when the contact refreshed their link. */
+  routeCreatedByUserId: string | null;
 }): Promise<void> {
   const { prepared, request, owner } = input;
   const ownerIdentity = ownerIdentityOf(owner);
+  const displayName = senderDisplayName(ownerIdentity.name);
+  const replyToAddress = await mintReplyAddress({
+    projectRequestId: request.id,
+    proposalShareLinkId: input.linkId,
+    createdByUserId: input.routeCreatedByUserId,
+  });
   await publishNotificationEvent('proposal.sent_to_contact', {
     correlationId: input.linkId,
     recipientEmail: input.recipientEmail,
@@ -90,10 +101,11 @@ export async function publishContactProposalEmail(input: {
     contactFirstName: input.contactFirstName,
     ownerName: ownerIdentity.name,
     ownerFirstName: ownerIdentity.firstName,
-    senderIdentity: {
-      displayName: senderDisplayName(ownerIdentity.name),
-      replyToUserId: owner.id,
-    },
+    senderIdentity:
+      replyToAddress === null
+        ? { displayName, replyToUserId: owner.id }
+        : { displayName, replyToAddress },
+    repliesFiled: replyToAddress !== null,
     proposalTitle: request.title,
     expertName: prepared.clientDoc.expert.name,
     expertOrgName: prepared.expertOrgName,

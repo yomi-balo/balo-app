@@ -145,6 +145,7 @@ async function refreshAndSend(presentedHash: string): Promise<RequestFreshContac
     contactFirstName: refreshable.recipientFirstName ?? 'there',
     rawToken,
     noteHtml: refreshed.link.noteHtml,
+    routeCreatedByUserId: null,
   });
 
   trackServerAndFlush(PROPOSAL_SHARING_SERVER_EVENTS.CONTACT_LINK_REFRESHED, {
