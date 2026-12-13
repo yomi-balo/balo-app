@@ -35,21 +35,25 @@ Trigger: the ring window ends with no answer. Recipient: the callee. Not sent wh
 
 The ringing toast turns into the missed-call toast in place and stays until the person dismisses it, calls back or opens the case. Someone who was offline gets the same toast on their next page load. It never navigates on its own.
 
-| Channel         | To client                                                                                                       | To expert                                                                                                                              |
-| --------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Toast title     | You missed a call from Sandy                                                                                    | You missed a call from Northwind Industrial                                                                                            |
-| Toast body      | They tried to reach you at {time}.                                                                              | They tried to reach you at {time}.                                                                                                     |
-| Toast action    | Call back                                                                                                       | Call back                                                                                                                              |
-| Bell item title | Missed call from Sandy                                                                                          | Missed call from Jordan Lee @Northwind Industrial                                                                                      |
-| Bell item body  | Sandy tried to reach you at {time} about {case}.                                                                | They tried to reach you at {time} about {case}.                                                                                        |
-| Bell action     | Open case                                                                                                       | Open case                                                                                                                              |
-| Email subject   | You missed a call from Sandy                                                                                    | You missed a call from Northwind Industrial                                                                                            |
-| Email body      | Sandy tried to call you at {time} about {case}. Nothing was charged. Open the case to call back or book a time. | Jordan Lee @Northwind Industrial tried to call you at {time} about {case}. Nothing was counted or charged. Open the case to call back. |
-| SMS             | None                                                                                                            | None                                                                                                                                   |
+| Channel         | To client                                                                                  | To expert                                                                                                                                                                                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Toast title     | You missed a call from Sandy                                                               | You missed a call from Northwind Industrial                                                                                                                                                                                                                                 |
+| Toast body      | They tried to reach you at {time}.                                                         | They tried to reach you at {time}.                                                                                                                                                                                                                                          |
+| Toast action    | Call back                                                                                  | Reply (opens the case at the message box)                                                                                                                                                                                                                                   |
+| Bell item title | Missed call from Sandy                                                                     | Missed call from Jordan Lee @Northwind Industrial                                                                                                                                                                                                                           |
+| Bell item body  | Sandy tried to reach you at {time} about {case}.                                           | They tried to reach you at {time} about {case}.                                                                                                                                                                                                                             |
+| Bell action     | Open case                                                                                  | Open case                                                                                                                                                                                                                                                                   |
+| Email subject   | You missed a call from Sandy                                                               | You missed a call from Jordan Lee @Northwind Industrial                                                                                                                                                                                                                     |
+| Email body      | Sandy tried to call you at {time} about {case}. Open the case to call back or book a time. | Jordan tried to call you at {time} about {case}. {Their message, if they left one.} Reply on Balo, or connect your calendar so Northwind Industrial can book a time with you. (Bookable: Reply on Balo, or ask Northwind Industrial to book a time.) Button: Open the case. |
+| SMS             | None                                                                                       | None                                                                                                                                                                                                                                                                        |
 
 - Needs a new notification kind (`call`) with its own icon in the bell.
 - The bell action label follows the existing rule: it is derived from the action URL, so it reads "Open case".
-- The toast is sticky while the notification is unread. Dismiss, Call back and visiting the case all mark it read.
+- The toast is sticky while the notification is unread. Dismiss, the toast action (Call back for a client, Reply for an expert) and visiting the case all mark it read.
+- An expert is never pointed to call back after a missed call: the next step is a reply or a booking (revised 2026-12-13, `message-first-experts.jsx`).
+- When the client leaves a message from the call room, the expert's email goes at once with the message in it, and the case's ordinary new-message email is not sent for that message.
+- The expert's email carries the "Balo has moved" paragraph when the expert has not signed in to the new Balo yet.
+- Balo gets an email for every client call to an expert that goes unanswered: "{Client} @{Company} tried to call {Expert}", the case, the time, any message left, and tags (Not signed in to new Balo, No verified mobile, No calendar). The follow-up alert opens with it, tagged "Tried to call".
 - A missed call is never folded into the collapsed "updates" toast.
 - Several missed calls from the same person show as one toast ("2 missed calls from Sandy") and, within 10 minutes, one email.
 - If a call connects before the email is sent, the email is dropped.
@@ -57,6 +61,17 @@ The ringing toast turns into the missed-call toast in place and stays until the 
 ## 3. No answer or declined
 
 Recipient: the caller. In-app only (the call room's end state). No bell item, SMS or email: the caller is watching.
+
+A client caller's end state, for both outcomes, offers "Leave Sandy a message". It posts to the case conversation as the client's own message. See `message-first-experts.jsx` (Call now screen).
+
+## 3b. The expert becomes bookable
+
+Trigger: an expert's `bookable` turns true. Recipient: on each open case with that expert that has nothing booked and either an unanswered client call or an opening by message, the client who called or sent the message. Once per case.
+
+| Channel | To client                                                                                                                                          |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| In-app  | You can now book a call with Sandy · Pick a time that suits you on {case}. · Book a call                                                           |
+| Email   | Subject: You can now book a call with Sandy. Body: Sandy has set up bookings, so you can pick a time that suits you on {case}. Button: Book a call |
 
 ## 4. Call replaced a booked consultation
 

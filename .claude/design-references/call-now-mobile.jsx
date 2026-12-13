@@ -86,15 +86,18 @@ const RATE_LINE = `${money(RATE)}/min · ${FLOOR_MINUTES}-minute minimum`;
 const other = (who) => (who === 'client' ? EXPERT.first : CLIENT.company);
 
 /* Verbatim from call-now.jsx's COPY, except the two marked NEW. */
+// Client-facing Call now copy revised 2026-12-13 (Yomi): no word on HOW the other side is reached,
+// no "nothing is charged". The missed-call path (message box, expert Reply, nudges, emails) is
+// drawn in message-first-experts.jsx, which wins where the two differ.
 const COPY = {
   entryLabel: (n) => `Call ${n} now`, // NEW — accessible name only
   busy: (n) => `${n} is in another call`,
   lateNight: (n) => `It’s 3:10 am for ${n} — book a time instead`,
   confirmTitle: (n) => `Call ${n} now?`,
-  clientOnline: (n) =>
-    `${n} is online. We’ll let them know you’re calling and you’ll wait in the call room. If ${n} doesn’t pick up, nothing is charged.`,
+  clientOnline: (n) => `You’ll wait in the call room while we contact ${n}.`,
+  // Offline: the book-first buttons show only when the expert is bookable (message-first-experts.jsx).
   clientOffline: (n) =>
-    `${n} isn’t online right now. We’ll send a text, but they may not see it in time. If they don’t pick up, nothing is charged — booking a time is the surer way to talk.`,
+    `${n} may not be free right now. You’ll wait in the call room while we contact ${n}.`,
   clientTerms: `${RATE_LINE}. The timer starts when you’re both in.`,
   expertConfirm: (n) =>
     `We’ll let ${n} know you’re calling. They see your rate before they join, and the timer starts when you’re both in. Waiting isn’t counted on an unscheduled call.`,
@@ -105,14 +108,13 @@ const COPY = {
   callAnyway: 'Call anyway',
   bookInstead: 'Book a time',
   callingTitle: (n) => `Calling ${n}`,
-  callingClient: (n, sms) =>
-    `${sms ? `We’ve texted ${n}` : `We’ve let ${n} know`}. Nothing is charged while you wait — the timer starts once you’re both in.`,
+  callingClient: (n) => `Stay on this page. The call opens here when ${n} answers.`,
   callingExpert: (n) =>
     `We’ve let ${n} know. Waiting isn’t counted on an unscheduled call — the timer starts once you’re both in.`,
   stop: 'Stop calling',
   noAnswerTitle: (n) => `No answer from ${n}`,
-  noAnswerClient: (n) => `Nothing was charged. ${n} will see that you called.`,
-  noAnswerExpert: (n) => `Nothing was counted or charged. ${n} will see that you called.`,
+  noAnswerClient: (n) => `${n} has been contacted and usually replies within 2 hours.`,
+  noAnswerExpert: (n) => `${n} will see that you called.`,
   backToCase: 'Back to the case',
   incomingTitle: (n) => `${n} is calling`,
   incomingAbout: `About ${CASE_TITLE}.`,

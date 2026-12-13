@@ -9,7 +9,11 @@
  *   - Profile booking   experts/[username]/_components/booking-card.tsx, plus a message composer
  *   - Case surface      cases/[engagementId]/_components/case-surface.tsx — the zero-call case
  *   - EOI entry         components/balo/project-request/eoi-entry.tsx — calendar step at submit
- * plus the expert's "new message" email and a Balo admin alert.
+ *   - Call now          the call room's confirm, calling and end states (call-now-dialog.tsx,
+ *                       components/balo/meetings/call-now-ended-card.tsx), the missed-call notice
+ *                       (components/balo/call-toast) and the expert's missed-call nudge on the case
+ * plus the expert's "new message" and "missed call" emails, Balo's emails and admin alert, and the
+ * client's "you can now book" notice.
  *
  * WHY
  *   Bubble's calendar connections can't move to 2.0 (the tokens belong to Bubble's calendar
@@ -25,7 +29,8 @@
  *   3. A first message opens a CASE with no consultations. The thread lives in the case and can
  *      become a call (booked in the case) or a project (Convert to project, BAL-589).
  *   4. The client is told the expert usually replies within 2 hours — COPY.replyWithin, ONE
- *      constant. Nothing tells the client that Balo chases behind the scenes.
+ *      constant, used on every surface (profile, case, Call now). Nothing tells the client that
+ *      Balo chases behind the scenes.
  *   5. Balo is alerted when a client first messages an expert, and follows up by hand. No second
  *      "no reply after X hours" alert for now.
  *   6. The expert's email links through first sign-in straight to the case.
@@ -46,8 +51,22 @@
  *      sits beside it, shown straight away with no "Add number" click; once a code is sent, the
  *      code entry replaces the field in place.
  *
- * NOT DECIDED
- *   - Whether the promise stays "2 hours" through nights, weekends and other time zones.
+ * DECIDED — CALL NOW WHEN THE EXPERT DOESN'T ANSWER (Yomi, 2026-12-13)
+ *   Call now (ADR-1058) is mostly used mid-conversation on a case: the expert says "just call me"
+ *   instead of making the client book. On day one many experts have no verified mobile, so a ring
+ *   may reach nobody. These keep the call honest without making it a different feature:
+ *  13. Every call rings the same way, for every expert. The client is never told HOW the expert
+ *      is reached (app, text) and is never told "nothing is charged" — nobody expects a charge
+ *      for a call that didn't happen.
+ *  14. A call that goes unanswered, or that the expert declines, ends on "Leave {First} a
+ *      message". The message posts to the case conversation as the client's own message.
+ *  15. A missed call is never answered with another call. The expert's notice, email and nudge
+ *      offer Reply, plus "Set up bookings" (not bookable) or "Ask to book" (bookable). Their own
+ *      Call now on the case stays (either side may call); it is just never suggested here.
+ *  16. When an expert becomes bookable, the client on each open case with nothing booked (a
+ *      missed call, or a case opened by message) is told "You can now book a call with {First}".
+ *  17. Balo is emailed for every client call to an expert that goes unanswered, and the follow-up
+ *      alert (decision 5) opens for it, tagged "Tried to call".
  *
  * IMPLEMENTATION NOTES (checked against main @ 2d8ab78)
  *   SEARCHABILITY. `experts.searchable` is `deriveExpertChecklist().allComplete` over SIX items
@@ -117,8 +136,43 @@
  *     means nothing typed is lost to the redirect. submit-eoi.ts enforces `bookable` too — the API
  *     layer enforces, the UI explains. An agency admin covering a teammate cannot verify the
  *     teammate's phone or connect their calendar: Send stays disabled with the reason.
+ *   CALL NOW COPY. In-product strings live in apps/web/src/lib/call-now/call-now-copy.ts, which
+ *     mirrors call-now.jsx's COPY (updated in the same PR as this file). The confirm reads the
+ *     same online or offline: "You'll wait in the call room while we contact {First}." Offline AND
+ *     bookable keeps today's book-first buttons with one line, "{First} may not be free right now."
+ *     Offline and not bookable now reads like online (today's `anyway_first` arm goes). The
+ *     calling screen drops "We've texted" / "We've let {First} know" and the charge line. Ring
+ *     windows are unchanged (45 s; 120 s when a text went). Every "nothing is charged" / "nothing
+ *     was counted or charged" goes, on both sides, EXCEPT the after-top-up toast, where credit
+ *     has just moved.
+ *   THE MESSAGE BOX. CallNowEndedCard gains "Leave {First} a message" for the client caller on
+ *     both outcomes. Send posts through the case's post-case-message path as the client — the
+ *     client's own words, so no new message type and no migration. The expert's missed-call email
+ *     (scheduling/call-missed.ts) then goes AT ONCE with the message in it: cancel the pending
+ *     10-minute promise by its key and publish. case-conversation-notify.ts must not also send its
+ *     new-message email for that message. With no message, the 10-minute folded email stands.
+ *   MISSED-CALL NOTICE. call-toast-copy.ts `callBack`: the expert lens shows Reply (opens the case
+ *     at the composer); the client lens keeps Call back, since a client calling an expert is the
+ *     direction Call now exists for. The missed-call email's expert arm (call-missed.tsx) loses
+ *     "Nothing was counted or charged. Open the case to call back." and gains the Reply line, the
+ *     client's message, and the "Balo has moved" block for experts not yet signed in (the BAL-705
+ *     check: legacy_bubble_id set, last_active_at null). Its subject names the person, "@ Company".
+ *   MISSED-CALL NUDGE. New nudge kind `missed_call`, expert lens. Opens on the latest client ->
+ *     expert ring that ended `unanswered` with no expert message, booking or connected call after
+ *     it; clears on any of those. Read from meeting_rings; no migration. A declined ring opens
+ *     nothing: the expert chose "Not now" and knows. "Set up bookings" opens BAL-706's steps on
+ *     the case; "Ask to book" fills the composer with an editable line the expert sends.
+ *   BOOKABLE NOW. When `bookable` flips to true (BAL-704's reconcile), publish one event per open
+ *     case with this expert that has no upcoming booking and either an unanswered client ring or
+ *     an opening by message. Recipient: the client who placed the call or sent the message.
+ *     In-app and email. Once per case per flip.
+ *   BALO, ON A MISSED CALL. An admin email on every `call.no_answer` whose caller side is client.
+ *     The BAL-705 finder `case.awaiting_expert_reply` also opens on such a ring when nothing from
+ *     the expert follows it (message, booking or connected call), tagged "Tried to call".
  *   NOTIFICATION INVENTORY. New rows: client -> expert first message (expert email; admin email;
- *     admin alert). The case-thread reply notifications already exist.
+ *     admin alert). The case-thread reply notifications already exist. Call now: the missed-call
+ *     email's new immediate path, the admin missed-call email, and the client's "bookable now"
+ *     in-app item and email.
  *
  * WHAT EACH TICKET BUILDS (proposed)
  *   1. Searchable vs bookable — the checklist split, ADR amendment, flag backfill, notices.
@@ -133,6 +187,9 @@
  *   5. Becoming bookable inline — phone verification (PhoneVerificationFlow, compact inline
  *      variant) and calendar connect with `returnTo`, at EOI and on the case strip (and the same
  *      pair in Settings); EOI draft autosave/restore; submit-eoi.ts enforcing `bookable`.
+ *   6. Missed Call now calls — the copy changes, the message box on the end card, the missed-call
+ *      email and notice for experts, the `missed_call` nudge, Balo's email and alert, and the
+ *      client's "you can now book" notice. After 3 and 5 (BAL-705, BAL-706).
  *
  * REUSE (do not rebuild)
  *   ExpertCard, ResultsGrid -> components/expert, components/search
@@ -144,14 +201,17 @@
  *     Google or Microsoft button carries its official logo from there. The marks drawn in this
  *     file are neutral stand-ins, not the logos — do not copy them.
  *   Email: email-shell-v2 (option B). Admin alert row: admin-home.jsx's alert list.
+ *   Call room: CallNowDialog, CallNowEndedCard, CallToast -> as listed above. The dark room drawn
+ *     here is a stand-in for the call room's own shell (call-now.jsx R tokens).
  *
  * COPY: gender-neutral. Prospective copy names the company or agency; retrospective copy names
  * the person, with "@ Company" on first mention. Fee concealment holds. No gradients; cards are
  * flat. Disabled controls always carry their reason beside them.
  *
  * COLOURS are the real apps/web/src/app/globals.css tokens (light and dark). Font is Geist.
- * Review links: the harness reads ?screen=search|profile|case|eoi|email|admin and the toggles
- * (bookable, lens, replied, first, calendar, viewer, phone, signedin, timeframe, window).
+ * Review links: the harness reads ?screen=search|profile|case|call|eoi|email|admin and the
+ * toggles (bookable, lens, replied, missed, first, calendar, viewer, phone, signedin, timeframe,
+ * window, side, step, online, email).
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -164,6 +224,35 @@ const COPY = {
 };
 
 const replyLine = (expert) => `${expert.first} usually replies ${COPY.replyWithin}`;
+
+// Call now strings this patch changes (Yomi, 2026-12-13). The client is never told HOW the expert
+// is reached, and never told "nothing is charged". call-now.jsx's COPY carries the same strings.
+const CALL = {
+  confirmTitle: (n) => `Call ${n} now?`,
+  confirmBody: (n) => `You'll wait in the call room while we contact ${n}.`,
+  mayNotBeFree: (n) => `${n} may not be free right now.`,
+  terms: (rate) =>
+    `From A$${rate.toFixed(2)}/min · 15-minute minimum. The timer starts when you're both in.`,
+  callingTitle: (n) => `Calling ${n}`,
+  callingBody: (n) => `Stay on this page. The call opens here when ${n} answers.`,
+  ringRemaining: (s) => `We'll keep trying for ${s} more seconds.`,
+  noAnswerTitle: (n) => `No answer from ${n}`,
+  noAnswerBody: (expert) =>
+    `${expert.first} has been contacted and usually replies ${COPY.replyWithin}.`,
+  declinedTitle: (n) => `${n} can't talk right now`,
+  declinedBody: (expert) => `${replyLine(expert)}.`,
+  leaveLabel: (n) => `Leave ${n} a message`,
+  leavePlaceholder: 'What did you want to talk about?',
+  sent: (n) => `Message sent to ${n}.`,
+  missedTitle: (who) => `You missed a call from ${who}`,
+  missedBody: (time) => `They tried to reach you at ${time}.`,
+  askToBook: "Sorry I missed your call. Book a time that suits you and I'll be there.",
+  bookableNowTitle: (n) => `You can now book a call with ${n}`,
+};
+
+const MISSED_AT = '3:42 pm';
+const VOICEMAIL =
+  "Tried you just now. I'm at my desk until 4 if you get a minute, otherwise happy to book a time.";
 
 // ── Styles ───────────────────────────────────────────────────────────────────────────────────
 const CSS = `
@@ -476,6 +565,28 @@ const CSS = `
 .mf-alert-sub { font-size: 12.5px; color: var(--muted-foreground); margin-top: 2px; }
 .mf-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .mf-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--muted); color: var(--muted-foreground); }
+/* Call room stand-in: the real room has its own always-dark shell (call-now.jsx R tokens). */
+.mf-room { max-width: 720px; margin: 28px auto 0; min-height: 480px; border-radius: 18px; background: #0B0E13; color: #E8ECF3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 40px 24px; text-align: center; }
+.mf-room h1 { font-size: 19px; font-weight: 600; }
+.mf-room-sub { color: #98A2B3; font-size: 14px; max-width: 380px; line-height: 1.55; }
+.mf-room-av { position: relative; }
+.mf-room-av .mf-avatar { box-shadow: 0 0 0 0 rgb(37 99 235 / 0.5); }
+.mf-room-ring .mf-avatar { animation: mfRing 1.6s ease-out infinite; }
+@keyframes mfRing { 0% { box-shadow: 0 0 0 0 rgb(37 99 235 / 0.5); } 80%, 100% { box-shadow: 0 0 0 18px rgb(37 99 235 / 0); } }
+.mf-room-badge { position: absolute; right: -4px; bottom: -4px; width: 26px; height: 26px; border-radius: 999px; background: #0B0E13; display: grid; place-items: center; color: #E0A33E; }
+.mf-room-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.mf-room .mf-btn-outline { background: transparent; color: #E8ECF3; border-color: rgba(255,255,255,0.22); }
+.mf-room-msg { width: 100%; max-width: 420px; text-align: left; background: #151A24; border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 14px; }
+.mf-room-msg label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.mf-room-msg textarea { width: 100%; min-height: 84px; resize: vertical; border-radius: 10px; border: 1px solid rgba(255,255,255,0.16); background: #0F131C; color: #E8ECF3; padding: 10px 12px; font: inherit; line-height: 1.5; }
+.mf-room-msg-foot { display: flex; justify-content: flex-end; margin-top: 10px; }
+.mf-room-sent { display: flex; gap: 10px; align-items: flex-start; color: #E8ECF3; font-size: 14px; }
+.mf-room-sent p + p { color: #98A2B3; margin-top: 4px; font-size: 13px; }
+.mf-toast { position: fixed; right: 20px; bottom: 20px; z-index: 45; display: flex; gap: 12px; align-items: flex-start; width: min(360px, calc(100vw - 40px)); padding: 14px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--menu-shadow); }
+.mf-toast-static { position: static; margin: 16px auto 0; }
+.mf-toast-actions { display: flex; gap: 8px; margin-top: 10px; }
+.mf-call-wrap { max-width: 720px; margin: 0 auto; padding: 0 16px 48px; }
+.mf-confirm-stage { max-width: 720px; margin: 28px auto 0; padding: 40px 16px; border-radius: 18px; background: rgb(15 23 41 / 0.08); display: grid; place-items: center; }
 .mf-age { font-size: 12px; font-weight: 600; color: var(--muted-foreground); white-space: nowrap; }
 .mf-age[data-late='true'] { color: var(--warning-strong); }
 `;
@@ -1264,12 +1375,16 @@ function BookableSetup() {
   );
 }
 
-function CaseScreen({ expert, lens, replied, firstVisit, onDismissWelcome, sentTitle }) {
+function CaseScreen({ expert, lens, replied, missed, firstVisit, onDismissWelcome, sentTitle }) {
   const composerRef = useRef(null);
+  const setupRef = useRef(null);
   const isClient = lens === 'client';
   const title = sentTitle ?? EXAMPLE.title;
+  // The missed-call state is the expert's, mid-conversation: Call now is mostly used after a
+  // "just call me" in the thread, so the thread already has a reply in it.
+  const showMissed = !isClient && missed;
 
-  const messages = [
+  const missedThread = [
     {
       id: 'm1',
       side: 'client',
@@ -1278,22 +1393,98 @@ function CaseScreen({ expert, lens, replied, firstVisit, onDismissWelcome, sentT
       time: '10:42 am',
       text: EXAMPLE.body(expert.first),
     },
-    ...(replied
-      ? [
-          {
-            id: 'm2',
-            side: 'expert',
-            person: expert,
-            name: expert.name,
-            time: '11:20 am',
-            text: REPLY_TEXT,
-          },
-        ]
-      : []),
+    {
+      id: 'm2',
+      side: 'expert',
+      person: expert,
+      name: expert.name,
+      time: '11:20 am',
+      text: `${REPLY_TEXT} No need to book, just call me when you have it.`,
+    },
+    {
+      id: 'm3',
+      side: 'client',
+      person: { ...CLIENT, hue: 'g' },
+      name: CLIENT.name,
+      time: '3:43 pm',
+      text: VOICEMAIL,
+    },
   ];
 
+  const askToBook = () => {
+    if (composerRef.current) {
+      composerRef.current.value = CALL.askToBook;
+      composerRef.current.focus();
+    }
+  };
+
+  const messages = showMissed
+    ? missedThread
+    : [
+        {
+          id: 'm1',
+          side: 'client',
+          person: { ...CLIENT, hue: 'g' },
+          name: CLIENT.name,
+          time: '10:42 am',
+          text: EXAMPLE.body(expert.first),
+        },
+        ...(replied
+          ? [
+              {
+                id: 'm2',
+                side: 'expert',
+                person: expert,
+                name: expert.name,
+                time: '11:20 am',
+                text: REPLY_TEXT,
+              },
+            ]
+          : []),
+      ];
+
   let banner = null;
-  if (isClient && !replied) {
+  if (showMissed) {
+    banner = (
+      <div className="mf-banner">
+        <span className="mf-banner-icon mf-tint-primary">
+          <Icon name="phone" />
+        </span>
+        <div className="mf-grow">
+          <p className="mf-banner-title">
+            {CALL.missedTitle(`${CLIENT.name} @ ${CLIENT.company}`)}
+          </p>
+          <p className="mf-banner-sub">
+            {expert.bookable
+              ? `Reply here, or ask ${CLIENT.short} to book a time.`
+              : `Reply here, or set up bookings so ${CLIENT.short} can pick a time you're free.`}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="mf-btn mf-btn-primary mf-btn-sm"
+          onClick={() => composerRef.current?.focus()}
+        >
+          Reply
+        </button>
+        {expert.bookable ? (
+          <button type="button" className="mf-btn mf-btn-outline mf-btn-sm" onClick={askToBook}>
+            <Icon name="calendar" size={14} /> Ask to book
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="mf-btn mf-btn-outline mf-btn-sm"
+            onClick={() =>
+              setupRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }
+          >
+            <Icon name="calendar" size={14} /> Set up bookings
+          </button>
+        )}
+      </div>
+    );
+  } else if (isClient && !replied) {
     banner = (
       <div className="mf-banner">
         <span className="mf-banner-icon mf-tint-primary">
@@ -1346,6 +1537,20 @@ function CaseScreen({ expert, lens, replied, firstVisit, onDismissWelcome, sentT
   }
 
   const bannerNote = (() => {
+    if (showMissed)
+      return (
+        <ProtoNote tag="NEW">
+          Nudge kind <code>missed_call</code> (expert). Opens on the latest client call that went
+          unanswered with no expert message, booking or connected call after it, and clears on any
+          of those. Never “Call back”: a missed call leads to a message or a booking, not another
+          ring. {CLIENT.first}'s message in the thread is what they left from the call room — an
+          ordinary message in their own words. {expert.bookable ? 'Ask to book' : 'Set up bookings'}
+          {expert.bookable
+            ? ' fills the composer with a line the expert can edit before sending; clients book from the case already.'
+            : ' jumps to the bookable steps below (BAL-706).'}{' '}
+          Harness: Bookable.
+        </ProtoNote>
+      );
     if (isClient && !replied)
       return (
         <ProtoNote tag="NEW">
@@ -1379,7 +1584,7 @@ function CaseScreen({ expert, lens, replied, firstVisit, onDismissWelcome, sentT
 
   return (
     <div className="mf-case">
-      {!isClient && firstVisit && (
+      {!isClient && firstVisit && !showMissed && (
         <>
           <div className="mf-banner mf-banner-quiet" style={{ marginTop: 0, marginBottom: 18 }}>
             <span className="mf-banner-icon mf-tint-primary">
@@ -1411,7 +1616,10 @@ function CaseScreen({ expert, lens, replied, firstVisit, onDismissWelcome, sentT
         </>
       )}
 
-      <p className="mf-crumb" style={!isClient && firstVisit ? { marginTop: 18 } : undefined}>
+      <p
+        className="mf-crumb"
+        style={!isClient && firstVisit && !showMissed ? { marginTop: 18 } : undefined}
+      >
         Cases
       </p>
       <div className="mf-case-head">
@@ -1443,7 +1651,9 @@ function CaseScreen({ expert, lens, replied, firstVisit, onDismissWelcome, sentT
 
       {!isClient && !expert.bookable && (
         <>
-          <BookableSetup />
+          <div ref={setupRef}>
+            <BookableSetup />
+          </div>
           <ProtoNote tag="NEW">
             The incentive at the moment it matters. Bookable = calendar + availability + verified
             mobile (decision 12); availability came across from Bubble, so this asks for the other
@@ -2053,8 +2263,7 @@ function EoiScreen({ calendar, setCalendar, viewer, phone, setPhone }) {
 // 5. EXPERT EMAIL — "you have a message"
 // ═════════════════════════════════════════════════════════════════════════════════════════════
 
-function EmailScreen({ expert, signedIn }) {
-  const preview = EXAMPLE.body(expert.first);
+function MailShell({ subject, children, notes }) {
   return (
     <div className="mf-mail-bg">
       <div className="mf-mail-chrome">
@@ -2062,50 +2271,179 @@ function EmailScreen({ expert, signedIn }) {
           <b>From:</b> Balo
         </span>
         <span>
-          <b>Subject:</b> {CLIENT.name} @ {CLIENT.company} sent you a message
+          <b>Subject:</b> {subject}
         </span>
       </div>
       <div className="mf-mail">
         <div className="mf-mail-logo">balo</div>
-        <h2>
-          {CLIENT.name} @ {CLIENT.company} sent you a message
-        </h2>
+        {children}
+      </div>
+      <div style={{ maxWidth: 600, margin: '0 auto' }}>{notes}</div>
+    </div>
+  );
+}
+
+const MOVED_NOTE = (
+  <div className="mf-mail-note">
+    <b>Balo has moved to a new platform.</b> Your profile, reviews and history came with you. The
+    first time you sign in, we'll email a sign-in code to this address. No password needed.
+  </div>
+);
+
+const EXPERT_FOOT = (
+  <div className="mf-mail-foot">
+    You're getting this because you're an approved expert on Balo. Replies to clients happen on Balo
+    so your conversation and any calls stay in one place.
+  </div>
+);
+
+function EmailScreen({ expert, signedIn, kind }) {
+  const preview = EXAMPLE.body(expert.first);
+  const clientWho = `${CLIENT.name} @ ${CLIENT.company}`;
+
+  if (kind === 'missed') {
+    const subject = CALL.missedTitle(clientWho);
+    return (
+      <MailShell
+        subject={subject}
+        notes={
+          <>
+            <ProtoNote tag="CHANGED">
+              call-missed.tsx, expert arm. “Nothing was counted or charged. Open the case to call
+              back.” goes; the next step is a reply or a booking, never a call back. The line under
+              the message follows bookable. The subject names the person with “@ Company”
+              (retrospective). Harness: Bookable, Expert signed in.
+            </ProtoNote>
+            <ProtoNote>
+              Timing: when {CLIENT.first} leaves a message from the call room, this goes at once
+              with the message in it and replaces the ordinary new-message email. Without a message,
+              it goes after the existing 10-minute wait (repeat misses fold in; a connected call
+              cancels it).
+            </ProtoNote>
+          </>
+        }
+      >
+        <h2>{subject}</h2>
         <p style={{ marginTop: 8 }}>
-          Hi {expert.first}, a client found you on Balo and wants to talk.
+          {CLIENT.first} tried to call you at {MISSED_AT} about <b>{EXAMPLE.title}</b>.
         </p>
         <div className="mf-mail-quote">
-          <b>{EXAMPLE.title}</b>
-          <p style={{ fontSize: 14 }}>
-            {preview.length > 160 ? `${preview.slice(0, 157)}…` : preview}
-          </p>
+          <b>{CLIENT.first} left a message</b>
+          <p style={{ fontSize: 14 }}>{VOICEMAIL}</p>
         </div>
-        <a className="mf-mail-cta" href="#reply" onClick={(e) => e.preventDefault()}>
-          Reply on Balo
+        <p style={{ marginTop: 4, marginBottom: 18 }}>
+          {expert.bookable
+            ? `Reply on Balo, or ask ${CLIENT.short} to book a time.`
+            : `Reply on Balo, or connect your calendar so ${CLIENT.short} can book a time with you.`}
+        </p>
+        <a className="mf-mail-cta" href="#case" onClick={(e) => e.preventDefault()}>
+          Open the case
         </a>
-        {!signedIn && (
-          <div className="mf-mail-note">
-            <b>Balo has moved to a new platform.</b> Your profile, reviews and history came with
-            you. The first time you sign in, we'll email a sign-in code to this address. No password
-            needed.
-          </div>
-        )}
-        <div className="mf-mail-foot">
-          You're getting this because you're an approved expert on Balo. Replies to clients happen
-          on Balo so your conversation and any calls stay in one place.
+        {!signedIn && MOVED_NOTE}
+        {EXPERT_FOOT}
+      </MailShell>
+    );
+  }
+
+  if (kind === 'admin') {
+    const expertWho = `${expert.name}${expert.agency ? ` @ ${expert.agency}` : ''}`;
+    const subject = `${clientWho} tried to call ${expertWho}`;
+    const tags = [
+      signedIn ? 'Signed in' : 'Not signed in to new Balo',
+      ...(expert.bookable ? ['Bookable'] : ['No verified mobile', 'No calendar']),
+    ];
+    return (
+      <MailShell
+        subject={subject}
+        notes={
+          <ProtoNote tag="NEW">
+            To Balo, on every client call to an expert that goes unanswered (Yomi: all of them),
+            with whatever message the client left. The follow-up alert opens at the same time,
+            tagged “Tried to call”, and closes when the expert replies, a call is booked or a call
+            connects.
+          </ProtoNote>
+        }
+      >
+        <h2>{subject}</h2>
+        <p style={{ marginTop: 8 }}>
+          No answer at {MISSED_AT} on <b>{EXAMPLE.title}</b>.
+        </p>
+        <div className="mf-mail-quote">
+          <b>{CLIENT.first} left a message</b>
+          <p style={{ fontSize: 14 }}>{VOICEMAIL}</p>
         </div>
+        <div className="mf-tags" style={{ marginTop: 12 }}>
+          {tags.map((t) => (
+            <span key={t} className="mf-tag">
+              {t}
+            </span>
+          ))}
+        </div>
+        <a className="mf-mail-cta" href="#case" onClick={(e) => e.preventDefault()}>
+          Open the case
+        </a>
+      </MailShell>
+    );
+  }
+
+  if (kind === 'bookable') {
+    const subject = CALL.bookableNowTitle(expert.first);
+    return (
+      <MailShell
+        subject={subject}
+        notes={
+          <ProtoNote tag="NEW">
+            To the client, when {expert.first} becomes bookable and this open case has nothing
+            booked: a call to {expert.first} went unanswered, or the case was opened by message.
+            Once per case. In-app twin: Call now → Client → Bookable later.
+          </ProtoNote>
+        }
+      >
+        <h2>{subject}</h2>
+        <p style={{ marginTop: 8 }}>
+          {expert.first} has set up bookings, so you can pick a time that suits you on{' '}
+          <b>{EXAMPLE.title}</b>.
+        </p>
+        <a className="mf-mail-cta" href="#book" onClick={(e) => e.preventDefault()}>
+          Book a call
+        </a>
+      </MailShell>
+    );
+  }
+
+  return (
+    <MailShell
+      subject={`${clientWho} sent you a message`}
+      notes={
+        <>
+          <ProtoNote tag="NEW">
+            Reply on Balo is the case URL. For an expert not yet signed in to 2.0, it goes through
+            first sign-in (email code) and lands in the case, with the one-time welcome strip.
+            Harness: Expert → Not yet signed in / Signed in.
+          </ProtoNote>
+          <ProtoNote>
+            Subject and heading are retrospective, so they name the person with “@ Company”. No
+            fees, no rates.
+          </ProtoNote>
+        </>
+      }
+    >
+      <h2>{clientWho} sent you a message</h2>
+      <p style={{ marginTop: 8 }}>
+        Hi {expert.first}, a client found you on Balo and wants to talk.
+      </p>
+      <div className="mf-mail-quote">
+        <b>{EXAMPLE.title}</b>
+        <p style={{ fontSize: 14 }}>
+          {preview.length > 160 ? `${preview.slice(0, 157)}…` : preview}
+        </p>
       </div>
-      <div style={{ maxWidth: 600, margin: '0 auto' }}>
-        <ProtoNote tag="NEW">
-          Reply on Balo is the case URL. For an expert not yet signed in to 2.0, it goes through
-          first sign-in (email code) and lands in the case, with the one-time welcome strip.
-          Harness: Expert → Not yet signed in / Signed in.
-        </ProtoNote>
-        <ProtoNote>
-          Subject and heading are retrospective, so they name the person with “@ Company”. No fees,
-          no rates.
-        </ProtoNote>
-      </div>
-    </div>
+      <a className="mf-mail-cta" href="#reply" onClick={(e) => e.preventDefault()}>
+        Reply on Balo
+      </a>
+      {!signedIn && MOVED_NOTE}
+      {EXPERT_FOOT}
+    </MailShell>
   );
 }
 
@@ -2138,6 +2476,15 @@ const ALERTS = [
     late: false,
     tags: ['Signed in', 'Bookable'],
   },
+  {
+    id: 'a4',
+    kind: 'call',
+    client: 'Kai Nguyen @ Bluegum Energy',
+    expert: byId('aisha'),
+    age: '6 min',
+    late: false,
+    tags: ['Tried to call', 'Signed in', 'No verified mobile'],
+  },
 ];
 
 function AdminScreen() {
@@ -2148,7 +2495,7 @@ function AdminScreen() {
       <div className="mf-card" style={{ marginTop: 16 }}>
         <div className="mf-alerts-head">
           <div>
-            <h2 className="mf-h2">Waiting on an expert's first reply</h2>
+            <h2 className="mf-h2">Waiting on an expert's reply</h2>
             <p className="mf-sub">Closes itself once the expert replies</p>
           </div>
           <span className="mf-pill" style={{ fontWeight: 600 }}>
@@ -2160,11 +2507,13 @@ function AdminScreen() {
             <Avatar person={a.expert} size={36} />
             <div className="mf-grow">
               <p className="mf-alert-title">
-                {a.client} messaged {a.expert.name}
+                {a.client} {a.kind === 'call' ? 'tried to call' : 'messaged'} {a.expert.name}
                 {a.expert.agency ? ` @ ${a.expert.agency}` : ''}
               </p>
               <p className="mf-alert-sub">
-                {a.id === 'a1' ? EXAMPLE.title : 'Opened a case from the profile'}
+                {a.id === 'a1' && EXAMPLE.title}
+                {a.kind === 'call' && `No answer at ${MISSED_AT} · left a message`}
+                {a.id !== 'a1' && a.kind !== 'call' && 'Opened a case from the profile'}
               </p>
               <div className="mf-tags">
                 {a.tags.map((t) => (
@@ -2189,6 +2538,279 @@ function AdminScreen() {
         the reply promise ({COPY.replyWithin}), so the team sees what to chase without a second
         alert. The tags tell them how to reach the expert.
       </ProtoNote>
+      <ProtoNote tag="NEW">
+        The same alert also opens when a client's call to an expert goes unanswered and nothing from
+        the expert follows (a message, a booking or a connected call), tagged “Tried to call”. Balo
+        gets an email for every unanswered client call too (Expert email → Balo: missed call).
+      </ProtoNote>
+    </div>
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+// 7. CALL NOW — when the expert doesn't answer
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+
+function CallConfirm({ expert, online, onCall }) {
+  const bookFirst = !online && expert.bookable;
+  return (
+    <div className="mf-confirm-stage">
+      <div className="mf-modal" role="dialog" aria-labelledby="mf-call-title">
+        <div className="mf-modal-head">
+          <Avatar person={expert} size={40} />
+          <h2 id="mf-call-title" className="mf-h2" style={{ margin: 0 }}>
+            {CALL.confirmTitle(expert.first)}
+          </h2>
+        </div>
+        <div className="mf-modal-body">
+          <p>
+            {bookFirst ? `${CALL.mayNotBeFree(expert.first)} ` : ''}
+            {CALL.confirmBody(expert.first)}
+          </p>
+          <p className="mf-sub">{CALL.terms(expert.rate)}</p>
+        </div>
+        <div className="mf-modal-foot">
+          <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+            <button type="button" className="mf-btn mf-btn-outline">
+              Not now
+            </button>
+            {bookFirst ? (
+              <>
+                <button type="button" className="mf-btn mf-btn-outline" onClick={onCall}>
+                  Call anyway
+                </button>
+                <button type="button" className="mf-btn mf-btn-primary">
+                  <Icon name="calendar" size={15} /> Book a time
+                </button>
+              </>
+            ) : (
+              <button type="button" className="mf-btn mf-btn-primary" onClick={onCall}>
+                <Icon name="phone" size={15} /> Call now
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CallRinging({ expert, onStop }) {
+  return (
+    <div className="mf-room">
+      <div className="mf-room-av mf-room-ring">
+        <Avatar person={expert} size={72} />
+      </div>
+      <div>
+        <h1>{CALL.callingTitle(expert.first)}</h1>
+        <p className="mf-room-sub" style={{ marginTop: 6 }}>
+          {CALL.callingBody(expert.first)}
+        </p>
+        <p className="mf-room-sub" style={{ marginTop: 4, fontSize: 13 }}>
+          {CALL.ringRemaining(32)}
+        </p>
+      </div>
+      <div className="mf-room-actions">
+        <button type="button" className="mf-btn mf-btn-outline" onClick={onStop}>
+          Stop calling
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CallEnded({ expert, outcome }) {
+  const [draft, setDraft] = useState('');
+  const [sent, setSent] = useState(null);
+  const [error, setError] = useState(false);
+  const declined = outcome === 'declined';
+
+  const send = () => {
+    if (draft.trim().length === 0) {
+      setError(true);
+      return;
+    }
+    setSent(draft.trim());
+    setError(false);
+  };
+
+  return (
+    <>
+      <div className="mf-room">
+        <div className="mf-room-av">
+          <Avatar person={expert} size={72} />
+          <span className="mf-room-badge">
+            <Icon name="phone" size={14} />
+          </span>
+        </div>
+        <div>
+          <h1>{declined ? CALL.declinedTitle(expert.first) : CALL.noAnswerTitle(expert.first)}</h1>
+          <p className="mf-room-sub" style={{ marginTop: 6 }}>
+            {declined ? CALL.declinedBody(expert) : CALL.noAnswerBody(expert)}
+          </p>
+        </div>
+
+        <div className="mf-room-msg">
+          {sent ? (
+            <div className="mf-room-sent">
+              <Icon name="checkCircle" size={18} />
+              <div>
+                <p>{CALL.sent(expert.first)}</p>
+                <p>“{sent}”</p>
+              </div>
+            </div>
+          ) : (
+            <>
+              <label htmlFor="mf-voicemail">{CALL.leaveLabel(expert.first)}</label>
+              <textarea
+                id="mf-voicemail"
+                value={draft}
+                placeholder={CALL.leavePlaceholder}
+                aria-invalid={error}
+                aria-describedby={error ? 'mf-voicemail-err' : undefined}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (error) setError(false);
+                }}
+              />
+              {error && (
+                <p id="mf-voicemail-err" className="mf-err">
+                  Write a message to send it.
+                </p>
+              )}
+              <div className="mf-room-msg-foot">
+                <button type="button" className="mf-btn mf-btn-primary mf-btn-sm" onClick={send}>
+                  <Icon name="send" size={14} /> Send
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="mf-room-actions">
+          {expert.bookable && (
+            <button type="button" className="mf-btn mf-btn-primary">
+              <Icon name="calendar" size={15} /> Book a time
+            </button>
+          )}
+          <button type="button" className="mf-btn mf-btn-outline">
+            Back to the case
+          </button>
+        </div>
+      </div>
+      {sent && (
+        <div className="mf-toast" role="status">
+          <Icon name="checkCircle" size={18} />
+          <p style={{ fontWeight: 600 }}>Message sent</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+function MissedNotice({ title, body, primary, icon = 'phone' }) {
+  return (
+    <div className="mf-toast mf-toast-static" role="status">
+      <span className="mf-banner-icon mf-tint-primary">
+        <Icon name={icon} size={16} />
+      </span>
+      <div className="mf-grow">
+        <p style={{ fontWeight: 600 }}>{title}</p>
+        <p className="mf-sub">{body}</p>
+        <div className="mf-toast-actions">
+          <button type="button" className="mf-btn mf-btn-primary mf-btn-sm">
+            {primary}
+          </button>
+          <button type="button" className="mf-btn mf-btn-outline mf-btn-sm">
+            Dismiss
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CallScreen({ expert, side, step, setStep, online }) {
+  if (side === 'expert') {
+    return (
+      <div className="mf-call-wrap">
+        <MissedNotice
+          title={CALL.missedTitle(`${CLIENT.name} @ ${CLIENT.company}`)}
+          body={CALL.missedBody(MISSED_AT)}
+          primary="Reply"
+        />
+        <ProtoNote tag="CHANGED">
+          The expert's missed-call notice (toast and bell item) offers <b>Reply</b>, which opens the
+          case at the composer. It used to say Call back. A client still gets Call back when an
+          expert's call to them is missed: a client calling the expert is what Call now is for.
+        </ProtoNote>
+        <ProtoNote>
+          On the case the expert also gets the missed-call nudge (Case → Expert → Missed call) and,
+          by email, the missed-call email (Expert email → Missed call).
+        </ProtoNote>
+      </div>
+    );
+  }
+
+  if (step === 'later') {
+    return (
+      <div className="mf-call-wrap">
+        <MissedNotice
+          title={CALL.bookableNowTitle(expert.first)}
+          body={`Pick a time that suits you on “${EXAMPLE.title}”.`}
+          primary="Book a call"
+          icon="calendar"
+        />
+        <ProtoNote tag="NEW">
+          The client's in-app notice when {expert.first} becomes bookable after a missed call (or on
+          a case opened by message), with nothing booked yet. Once per case. Email twin: Expert
+          email → Bookable now. It shows here as a bell item, not a sticky toast.
+        </ProtoNote>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mf-call-wrap">
+      {step === 'confirm' && (
+        <>
+          <CallConfirm expert={expert} online={online} onCall={() => setStep('calling')} />
+          <ProtoNote tag="CHANGED">
+            The confirm never says how {expert.first} is reached and drops “nothing is charged”. It
+            reads the same online or offline. The one exception is an offline expert who is
+            bookable: today's book-first buttons stay, with “{CALL.mayNotBeFree(expert.first)}”
+            Harness: Online, Bookable.
+          </ProtoNote>
+        </>
+      )}
+      {step === 'calling' && (
+        <>
+          <CallRinging expert={expert} onStop={() => setStep('confirm')} />
+          <ProtoNote tag="CHANGED">
+            No “We've texted {expert.first}” / “We've let {expert.first} know”, and no charge line.
+            The ring itself is unchanged: 45 seconds, or 2 minutes when a text went out. Stop
+            calling shows the toast “Call stopped.” Harness: Step → No answer / Declined.
+          </ProtoNote>
+        </>
+      )}
+      {(step === 'no_answer' || step === 'declined') && (
+        <>
+          <CallEnded key={step} expert={expert} outcome={step} />
+          <ProtoNote tag="NEW">
+            The message box. Send posts to the case conversation as {CLIENT.first}'s own message.
+            The expert's missed-call email then goes at once with the message in it, instead of the
+            usual new-message email; with no message, the existing email still goes after 10
+            minutes. Balo is emailed for every unanswered client call and the follow-up alert opens.
+            Book a time shows only when {expert.first} is bookable.
+          </ProtoNote>
+          {step === 'declined' && (
+            <ProtoNote>
+              Declined gets the same box. It opens no missed-call nudge or alert: {expert.first}{' '}
+              chose “Not now” and knows the call happened.
+            </ProtoNote>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -2201,6 +2823,7 @@ const SCREENS = [
   ['search', 'Search'],
   ['profile', 'Profile'],
   ['case', 'Case'],
+  ['call', 'Call now'],
   ['eoi', 'EOI'],
   ['email', 'Expert email'],
   ['admin', 'Admin alert'],
@@ -2222,6 +2845,11 @@ export default function MessageFirstExperts() {
   const [bookable, setBookable] = useState(p.bookable ?? 'no');
   const [lens, setLens] = useState(p.lens ?? 'client');
   const [replied, setReplied] = useState(p.replied ?? 'no');
+  const [missed, setMissed] = useState(p.missed ?? 'no');
+  const [callSide, setCallSide] = useState(p.side ?? 'client');
+  const [callStep, setCallStep] = useState(p.step ?? 'confirm');
+  const [online, setOnline] = useState(p.online ?? 'no');
+  const [emailKind, setEmailKind] = useState(p.email ?? 'message');
   const [firstVisit, setFirstVisit] = useState(p.first ?? 'yes');
   const [calendar, setCalendar] = useState(p.calendar ?? 'none');
   const [viewer, setViewer] = useState(p.viewer ?? 'invited');
@@ -2286,8 +2914,43 @@ export default function MessageFirstExperts() {
             />
           </>
         )}
-        {(screen === 'profile' || screen === 'case') && (
+        {(screen === 'profile' ||
+          screen === 'case' ||
+          screen === 'call' ||
+          (screen === 'email' && emailKind !== 'message')) && (
           <Seg label="Bookable" value={bookable} options={yesNo} onChange={setBookable} />
+        )}
+        {screen === 'call' && (
+          <>
+            <Seg
+              label="Side"
+              value={callSide}
+              options={[
+                ['client', 'Client (caller)'],
+                ['expert', 'Expert (missed it)'],
+              ]}
+              onChange={setCallSide}
+            />
+            {callSide === 'client' && (
+              <>
+                <Seg
+                  label="Step"
+                  value={callStep}
+                  options={[
+                    ['confirm', 'Confirm'],
+                    ['calling', 'Calling'],
+                    ['no_answer', 'No answer'],
+                    ['declined', 'Declined'],
+                    ['later', 'Bookable later'],
+                  ]}
+                  onChange={setCallStep}
+                />
+                {callStep === 'confirm' && (
+                  <Seg label="Expert online" value={online} options={yesNo} onChange={setOnline} />
+                )}
+              </>
+            )}
+          </>
         )}
         {screen === 'case' && (
           <>
@@ -2300,8 +2963,13 @@ export default function MessageFirstExperts() {
               ]}
               onChange={setLens}
             />
-            <Seg label="Replied" value={replied} options={yesNo} onChange={setReplied} />
+            {!(lens === 'expert' && missed === 'yes') && (
+              <Seg label="Replied" value={replied} options={yesNo} onChange={setReplied} />
+            )}
             {lens === 'expert' && (
+              <Seg label="Missed call" value={missed} options={yesNo} onChange={setMissed} />
+            )}
+            {lens === 'expert' && missed !== 'yes' && (
               <Seg
                 label="First visit"
                 value={firstVisit}
@@ -2344,15 +3012,30 @@ export default function MessageFirstExperts() {
           </>
         )}
         {screen === 'email' && (
-          <Seg
-            label="Expert"
-            value={signedIn}
-            options={[
-              ['no', 'Not yet signed in'],
-              ['yes', 'Signed in'],
-            ]}
-            onChange={setSignedIn}
-          />
+          <>
+            <Seg
+              label="Email"
+              value={emailKind}
+              options={[
+                ['message', 'First message'],
+                ['missed', 'Missed call'],
+                ['admin', 'Balo: missed call'],
+                ['bookable', 'Bookable now'],
+              ]}
+              onChange={setEmailKind}
+            />
+            {emailKind !== 'bookable' && (
+              <Seg
+                label="Expert"
+                value={signedIn}
+                options={[
+                  ['no', 'Not yet signed in'],
+                  ['yes', 'Signed in'],
+                ]}
+                onChange={setSignedIn}
+              />
+            )}
+          </>
         )}
       </div>
 
@@ -2373,6 +3056,7 @@ export default function MessageFirstExperts() {
           expert={expert}
           lens={lens}
           replied={replied === 'yes'}
+          missed={missed === 'yes'}
           firstVisit={firstVisit === 'yes'}
           onDismissWelcome={() => setFirstVisit('no')}
           sentTitle={sentTitle}
@@ -2387,7 +3071,22 @@ export default function MessageFirstExperts() {
           setPhone={setPhone}
         />
       )}
-      {screen === 'email' && <EmailScreen expert={byId('priya')} signedIn={signedIn === 'yes'} />}
+      {screen === 'call' && (
+        <CallScreen
+          expert={expert}
+          side={callSide}
+          step={callStep}
+          setStep={setCallStep}
+          online={online === 'yes'}
+        />
+      )}
+      {screen === 'email' && (
+        <EmailScreen
+          expert={emailKind === 'message' ? byId('priya') : expert}
+          signedIn={signedIn === 'yes'}
+          kind={emailKind}
+        />
+      )}
       {screen === 'admin' && <AdminScreen />}
 
       {composeFor && (
