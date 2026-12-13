@@ -134,6 +134,7 @@ function row(type: LookupEntityType, n: number): LookupResult {
     publicExpertUsername: null,
     engagementType: null,
     expertApplicationReviewable: null,
+    expertIdentityState: null,
   };
 }
 
@@ -403,6 +404,28 @@ describe('buildExpertSub', () => {
     expect(
       buildExpertSub({ ...approved, approvedAt: null, applicationStatus: 'rejected' })
     ).toContain('application declined');
+  });
+});
+
+describe('buildExpertSub — dormant (BAL-692)', () => {
+  const dormant = {
+    agencyName: null,
+    username: 'kai-tanaka',
+    approvedAt: new Date('2026-05-01T00:00:00.000Z'),
+    applicationStatus: 'approved',
+    searchable: false,
+    dormant: true,
+  };
+
+  it('leads with Dormant expert instead of Independent expert', () => {
+    expect(buildExpertSub(dormant)).toBe(
+      'Dormant expert · @kai-tanaka · approved · not searchable'
+    );
+  });
+
+  it('keeps Independent expert when the flag is false or absent', () => {
+    expect(buildExpertSub({ ...dormant, dormant: false })).toContain('Independent expert');
+    expect(buildExpertSub({ ...dormant, dormant: undefined })).toContain('Independent expert');
   });
 });
 

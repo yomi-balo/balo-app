@@ -35,8 +35,16 @@ Your Balo approval, your expertise, your ratings and your reviews all stay with 
 If your login was on an email at one of the agency's domains, it stops working when you leave. You
 can't sign in with it again, and your calendars are disconnected.
 
-To carry on, create an account with a personal email, then ask Balo support to move your approval,
-expertise and ratings across. Support can help from the sign-in page, which tells you what to do.
+To carry on, create an account with a personal email and confirm the address, then ask Balo
+support for help. Support moves your approval, expertise, ratings, reviews and public page to your
+own account. Support can help from the sign-in page, which tells you what to do.
+
+Once your profile is on your own account, open **Expert Settings** and finish the setup checklist:
+your calendar, availability, payout details and the rest. You appear in search again when it's
+done.
+
+If you still have an open proposal on a client's project, it needs to close first. The client can
+decline it, or Balo staff can close it from the project, and then support can move your profile.
 
 ## If you signed in with your own email
 

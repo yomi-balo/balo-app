@@ -21,6 +21,7 @@ export { PARTY_INVITE_SERVER_EVENTS } from '../events/party-invites';
 export { ADMIN_COMPANY_SERVER_EVENTS } from '../events/admin-company';
 export { INBOUND_EMAIL_SERVER_EVENTS } from '../events/inbound-email';
 export { ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS } from '../events/admin-party-ownership';
+export { ADMIN_EXPERT_IDENTITY_SERVER_EVENTS } from '../events/admin-expert-identity';
 export { PROPOSAL_SHARING_SERVER_EVENTS } from '../events/proposal-sharing';
 export { CLIENT_SETUP_SERVER_EVENTS } from '../events/client-setup';
 export { SIGNUP_DOMAIN_SERVER_EVENTS } from '../events/signup-domain';

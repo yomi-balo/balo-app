@@ -2,7 +2,15 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Building2, ExternalLink, FileText, Globe, KeyRound, type LucideIcon } from 'lucide-react';
+import {
+  Building2,
+  ExternalLink,
+  FileText,
+  Globe,
+  KeyRound,
+  Moon,
+  type LucideIcon,
+} from 'lucide-react';
 import type { LookupEntityType } from '@balo/shared/lookup';
 import { hasFollowUpsTab } from '../_lib/follow-ups-view';
 import type { LookupOpenTarget, LookupSelection } from '../_lib/lookup-view';
@@ -11,6 +19,7 @@ import {
   resolveApplicationTarget,
   resolveCompanyDetailsTarget,
   resolveDomainsTarget,
+  resolveExpertIdentityTarget,
   resolveOpenTarget,
   resolveOwnershipTarget,
 } from '../_lib/lookup-view';
@@ -49,6 +58,11 @@ import { LookupDrillInTabs, panelId, tabId, type LookupDrillInTab } from './look
  * BAL-691 — companies and agencies also carry an Ownership link (`/admin/ownership/{type}/{id}`),
  * plain navigation again: ownership moves happen on that page, never in the drill-in.
  *
+ * BAL-692 — a dormant (or carried-but-unfinished) expert also carries a Dormant profile link
+ * (`/admin/expert-identity/{id}`), plain navigation again: the carry-over and Put back writes
+ * happen on that page, never in the drill-in. A dormant profile has no public page, so its
+ * no-destination line says so.
+ *
  * BAL-666 — users, experts, project requests and engagements carry a second Follow-ups tab
  * (`DRILL_IN_TABS`, one row per type). It mounts only once visited and then stays mounted, like
  * Money. Companies and agencies keep the single labelled Timeline section.
@@ -77,6 +91,10 @@ function noDestinationCopy(selection: LookupSelection): string {
     // that is guaranteed current, even for an expert whose profile is public right now.
     return 'Recent links can go stale if a username changes — search for this expert again to open their current profile.';
   }
+  if (selection.type === 'expert' && selection.expertIdentityState === 'dormant') {
+    // pending-MJ — BAL-692: reference `staff-team-tools.jsx:1005`.
+    return 'This profile is dormant, so there’s no public page to open.';
+  }
   if (selection.type === 'expert') {
     // pending-MJ
     return "This profile isn't public yet, so there's no page to open.";
@@ -101,7 +119,7 @@ function noDestinationCopy(selection: LookupSelection): string {
 
 type HeaderLink = readonly [LookupOpenTarget, LucideIcon];
 
-/** The header's navigation links in display order: Open, Application, Domains, Company details, Ownership. */
+/** The header's navigation links in display order: Open, Application, Domains, Company details, Ownership, Dormant profile. */
 function headerLinkPairs(
   selection: LookupSelection,
   openTarget: LookupOpenTarget | null
@@ -112,6 +130,7 @@ function headerLinkPairs(
     [resolveDomainsTarget(selection), Globe],
     [resolveCompanyDetailsTarget(selection), Building2],
     [resolveOwnershipTarget(selection), KeyRound],
+    [resolveExpertIdentityTarget(selection), Moon],
   ];
   return candidates.flatMap(([link, icon]): HeaderLink[] => (link === null ? [] : [[link, icon]]));
 }

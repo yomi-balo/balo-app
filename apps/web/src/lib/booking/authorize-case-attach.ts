@@ -1,7 +1,8 @@
 import 'server-only';
 
-import { caseEngagementsRepository } from '@balo/db';
+import { caseEngagementsRepository, expertsRepository } from '@balo/db';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
+import { deliveringExpertStandingFor } from '@/lib/authz/engagement';
 import { log } from '@/lib/logging';
 
 /**
@@ -56,7 +57,8 @@ type DenyReason =
   | 'not_a_case'
   | 'engagement_not_active'
   | 'case_closed'
-  | 'expert_mismatch';
+  | 'expert_mismatch'
+  | 'expert_departed';
 
 function deny(
   reason: DenyReason,
@@ -69,6 +71,30 @@ function deny(
     expertProfileId: input.expertProfileId,
   });
   return { ok: false, code: 'case_not_available' };
+}
+
+/**
+ * Whether the case's delivering expert still stands in the agency the case pins: the canonical
+ * `deliveringExpertStanding`, asked of the expert themself. A case whose expert has left that
+ * agency is not offered by the chooser (the open-cases read filters it), and is refused here
+ * too, so a forged `engagementId` cannot reach it. A missing profile fails closed.
+ */
+async function deliveringExpertStands(row: {
+  id: string;
+  expertProfileId: string;
+  deliveringAgencyId: string | null;
+}): Promise<boolean> {
+  const expert = await expertsRepository.findProfileById(row.expertProfileId);
+  if (expert === undefined) return false;
+  const standing = await deliveringExpertStandingFor(
+    { id: expert.userId },
+    {
+      expertProfileId: row.expertProfileId,
+      agency: { from: 'engagement', deliveringAgencyId: row.deliveringAgencyId },
+    },
+    { engagementId: row.id, surface: 'case_attach' }
+  );
+  return standing === 'holds';
 }
 
 export async function authorizeCaseAttach(input: {
@@ -106,6 +132,9 @@ export async function authorizeCaseAttach(input: {
   }
   if (row.expertProfileId !== input.expertProfileId) {
     return deny('expert_mismatch', input);
+  }
+  if (!(await deliveringExpertStands(row))) {
+    return deny('expert_departed', input);
   }
 
   return {

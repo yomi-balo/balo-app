@@ -19,6 +19,7 @@ function result(
     publicExpertUsername: null,
     engagementType: null,
     expertApplicationReviewable: null,
+    expertIdentityState: null,
     ...overrides,
   };
 }

@@ -12,6 +12,7 @@ import {
   resolveCompanyDetailsTarget,
   resolveDomainsTarget,
   resolveOpenTarget,
+  resolveExpertIdentityTarget,
   resolveOwnershipTarget,
   selectionFromRecent,
   selectionFromResult,
@@ -26,6 +27,7 @@ function result(
     publicExpertUsername: null,
     engagementType: null,
     expertApplicationReviewable: null,
+    expertIdentityState: null,
     ...overrides,
   };
 }
@@ -138,6 +140,47 @@ describe('resolveOwnershipTarget', () => {
       expect(resolveOwnershipTarget({ type, id: 'x1' })).toBeNull();
     }
   );
+});
+
+describe('resolveExpertIdentityTarget (BAL-692)', () => {
+  it.each(['dormant', 'unfinished'] as const)(
+    'resolves a Dormant profile link for an expert in state %s',
+    (expertIdentityState) => {
+      expect(
+        resolveExpertIdentityTarget({ type: 'expert', id: 'x1', expertIdentityState })
+      ).toEqual({ href: '/admin/expert-identity/x1', label: 'Dormant profile' });
+    }
+  );
+
+  it('returns null for an expert with no identity state', () => {
+    expect(
+      resolveExpertIdentityTarget({ type: 'expert', id: 'x1', expertIdentityState: null })
+    ).toBeNull();
+  });
+
+  it.each([
+    'user',
+    'company',
+    'agency',
+    'engagement',
+    'credit_session',
+    'project_request',
+  ] as const)('returns null for a %s even with a state', (type) => {
+    expect(
+      resolveExpertIdentityTarget({ type, id: 'x1', expertIdentityState: 'dormant' })
+    ).toBeNull();
+  });
+
+  it('selectionFromResult carries the state; selectionFromRecent never does', () => {
+    expect(
+      selectionFromResult(result({ id: 'x1', type: 'expert', expertIdentityState: 'dormant' }))
+        .expertIdentityState
+    ).toBe('dormant');
+    expect(
+      selectionFromRecent({ type: 'expert', id: 'x1', title: 'Kai', sub: 'Dormant expert' })
+        .expertIdentityState
+    ).toBeNull();
+  });
 });
 
 describe('resolveCompanyDetailsTarget', () => {
@@ -280,6 +323,7 @@ describe('selectionFromResult / selectionFromRecent', () => {
       publicExpertUsername: 'priya',
       engagementType: null,
       expertApplicationReviewable: null,
+      expertIdentityState: null,
       via: 'search',
     });
   });

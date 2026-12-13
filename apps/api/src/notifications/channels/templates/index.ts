@@ -92,6 +92,11 @@ import {
   PartyOwnershipNewOwnerEmail,
   PartyOwnershipPreviousOwnerEmail,
 } from './party-ownership-transferred.js';
+import {
+  ExpertProfileReattachedEmail,
+  EXPERT_PROFILE_REATTACHED_TITLE,
+} from './expert-profile-reattached.js';
+import { PartyMemberRestoredEmail } from './party-member-restored.js';
 import { PartyAgencyMemberRemovedEmail, PartyMemberLeftEmail } from './party-agency-departure.js';
 import { teamSettingsPath } from './team-settings-path.js';
 import { PartyMemberInvitedEmail } from './party-member-invited.js';
@@ -1805,6 +1810,35 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `${newOwnerName} is now the owner of ${partyName}`,
+    };
+  },
+
+  // BAL-692 — staff carried a dormant expert profile to the recipient's own account.
+  'expert-profile-reattached': (data) => ({
+    component: React.createElement(ExpertProfileReattachedEmail, {
+      firstName: (data.recipientName as string) ?? 'there',
+      settingsUrl: `${BASE_URL}/expert/settings`,
+      baseUrl: BASE_URL,
+    }),
+    subject: EXPERT_PROFILE_REATTACHED_TITLE,
+  }),
+
+  // BAL-692 — staff put a removed expert back on the agency team; the recipient is that expert.
+  // A payload without `approved` is worded as not approved, so it never promises bookings.
+  'party-member-restored': (data) => {
+    const partyName =
+      sanitizeSubjectTitle(typeof data.partyName === 'string' ? data.partyName : '') ||
+      'your agency';
+    const approved = data.approved === true;
+    return {
+      component: React.createElement(PartyMemberRestoredEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        partyName,
+        approved,
+        actionUrl: approved ? `${BASE_URL}/expert/settings` : `${BASE_URL}/expert/apply`,
+        baseUrl: BASE_URL,
+      }),
+      subject: `You’re back on ${partyName}’s team`,
     };
   },
 

@@ -28,6 +28,8 @@ const PARTY_ADMIN_FANOUT_EVENTS: ReadonlySet<string> = new Set([
   'party.member_removed',
   'party.member_left',
   'party.ownership_transferred',
+  // BAL-692: the restored person holds role `expert`, so the owner/admin set never includes them.
+  'party.member_restored',
 ]);
 
 /**

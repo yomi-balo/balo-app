@@ -2184,6 +2184,47 @@ export interface PartyOwnershipTransferredPayload {
 }
 
 /**
+ * BAL-692 — Balo staff carried a dormant expert profile (its approval, expertise, ratings,
+ * reviews and public page) to the person's own live account. Recipient: the expert on the new
+ * account (`self`, driven by `userId`). The old agency is not notified.
+ *
+ * `correlationId` is the `expert_profile.reattached` `audit_events` row id written by the
+ * carry-over transaction (a uuid, COLON-FREE, unique per carry-over). `userId` is the NEW
+ * account that now owns the profile `expertProfileId`.
+ */
+export interface ExpertProfileReattachedPayload {
+  correlationId: string;
+  /** The new account → `self`. */
+  userId: string;
+  expertProfileId: string;
+}
+
+/**
+ * BAL-692 — Balo staff put a removed expert back on the agency team they left, on the same
+ * login. Recipients: the restored expert (`self`, driven by `userId`) and the agency's owners
+ * and admins (`party_admins`; the restored person holds role `expert`, so no exclusion is
+ * needed).
+ *
+ * `correlationId` is the `party_membership.restored` `audit_events` row id written by the
+ * restore transaction (a uuid, COLON-FREE, unique per restore), so a later removal and a second
+ * restore never collide. Names are snapshotted so the copy is stable if anyone is renamed.
+ * `approved` says whether the restored person's expert profile is approved: the copy sends an
+ * approved expert to finish setting up so clients can book them, and tells anyone else their
+ * application continues from where it was.
+ */
+export interface PartyMemberRestoredPayload {
+  correlationId: string;
+  partyType: 'agency';
+  partyId: string;
+  partyName: string;
+  /** The restored person → `self`. */
+  userId: string;
+  memberName: string;
+  /** Whether the restored person's expert profile is approved. */
+  approved: boolean;
+}
+
+/**
  * BAL-685 — an agency member left the agency themselves (the membership ended; the account
  * may stay). Recipients: the agency's owners and admins (`party_admins`); the leaver is already
  * absent from that list because the publish happens after the commit.

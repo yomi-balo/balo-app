@@ -5,6 +5,7 @@ import { departureRetiresLogin, soloAgencyName } from '@balo/shared/parties';
 import { db } from '../client';
 import { agencyMembers, expertProfiles, partyDomains, users } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
+import { selectLatestDeparture, type ProfileDeparture } from './_shared/expert-departure';
 import { agenciesRepository } from './agencies';
 import { auditEventsRepository } from './audit-events';
 import { expertSearchabilityRepository } from './expert-searchability';
@@ -25,6 +26,9 @@ import { cancelLiveInvitesForEmailInTx } from './party-invites';
  *    and marked departed, which keeps it out of search for good.
  *  · KEEP — the login is the person's own. A profile linked to this agency moves to a new
  *    agency-of-one, and the person stays signed in.
+ *
+ * `restoreAgencyMembership` (BAL-692) is the retire path's inverse, for staff: it puts the
+ * person back on the agency on the same login. It lives here, beside the operation it undoes.
  */
 
 export type AgencyJoinMethod = (typeof agencyMembers.$inferSelect)['joinMethod'];
@@ -75,6 +79,47 @@ const DEPARTURE_AUDIT_ACTION: Record<AgencyDepartureReason, string> = {
   removed: 'party_membership.removed',
   left: 'party_membership.left',
 };
+
+/**
+ * The audit action Put back records (BAL-692). It sits under `entity_type 'expert_profile'`, so
+ * the expert's own Lookup timeline shows it.
+ */
+export const PARTY_MEMBERSHIP_RESTORED_ACTION = 'party_membership.restored';
+
+export interface RestoreAgencyMembershipInput {
+  expertProfileId: string;
+  /** The staff member recorded on the audit row. */
+  actorUserId: string;
+  /** Why staff made the change; stored on the audit row. */
+  reason: string;
+}
+
+/**
+ * Why Put back wrote nothing. `not_dormant` also covers a profile carried to another account
+ * since it departed, and an owner who is already live; `suspended` is never lifted here.
+ */
+export type RestoreAgencyMembershipRefusal =
+  | 'not_found'
+  | 'not_dormant'
+  | 'no_departure'
+  | 'login_not_retired'
+  | 'suspended'
+  | 'already_member';
+
+export type RestoreAgencyMembershipResult =
+  | {
+      ok: true;
+      /** The `party_membership.restored` audit row — the notification correlation id. */
+      auditEventId: string;
+      /** The fresh `agency_members` row. */
+      membershipId: string;
+      agencyId: string;
+      agencyName: string;
+      userId: string;
+      /** The profile's `agency_departed_at` before Put back cleared it. */
+      departedAt: Date;
+    }
+  | { ok: false; reason: RestoreAgencyMembershipRefusal };
 
 interface DepartingPerson {
   email: string;
@@ -289,6 +334,132 @@ async function settleDepartedProfile(
   return { departedExpertProfileId: loginRetired ? profileId : null, soloAgencyId };
 }
 
+// ── Put back (BAL-692) ────────────────────────────────────────────
+
+type UserStatus = (typeof users.$inferSelect)['status'];
+
+interface RestorableProfile {
+  userId: string;
+  agencyId: string | null;
+  agencyDepartedAt: Date | null;
+}
+
+interface RestorePlan {
+  departure: ProfileDeparture;
+  departedAt: Date;
+}
+
+async function lockProfileForRestore(
+  tx: DbExecutor,
+  expertProfileId: string
+): Promise<RestorableProfile | undefined> {
+  const [row] = await tx
+    .select({
+      userId: expertProfiles.userId,
+      agencyId: expertProfiles.agencyId,
+      agencyDepartedAt: expertProfiles.agencyDepartedAt,
+    })
+    .from(expertProfiles)
+    .where(eq(expertProfiles.id, expertProfileId))
+    .for('update');
+  return row;
+}
+
+/** The live user's status, row-locked; `undefined` when the user is gone. */
+async function lockUserStatus(tx: DbExecutor, userId: string): Promise<UserStatus | undefined> {
+  const [row] = await tx
+    .select({ status: users.status })
+    .from(users)
+    .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+    .for('update');
+  return row?.status;
+}
+
+/**
+ * Every Put back precondition, in order, on locked rows: the profile is dormant; its latest
+ * departure exists, belongs to its current owner (not carried since) and retired the login; the
+ * owner is `inactive` (never `suspended`, never already live); and they hold no live membership
+ * of that agency.
+ */
+async function checkRestore(
+  tx: DbExecutor,
+  expertProfileId: string
+): Promise<{ reason: RestoreAgencyMembershipRefusal } | RestorePlan> {
+  const profile = await lockProfileForRestore(tx, expertProfileId);
+  if (profile === undefined) return { reason: 'not_found' };
+  if (profile.agencyId !== null || profile.agencyDepartedAt === null) {
+    return { reason: 'not_dormant' };
+  }
+  const departure = await selectLatestDeparture(expertProfileId, tx);
+  if (departure === undefined) return { reason: 'no_departure' };
+  if (departure.userId !== profile.userId) return { reason: 'not_dormant' };
+  if (!departure.loginRetired) return { reason: 'login_not_retired' };
+
+  const status = await lockUserStatus(tx, departure.userId);
+  if (status === undefined) return { reason: 'not_found' };
+  if (status === 'suspended') return { reason: 'suspended' };
+  if (status === 'active') return { reason: 'not_dormant' };
+  const live = await lockLiveAgencyMember(tx, departure.agencyId, departure.userId);
+  if (live !== undefined) return { reason: 'already_member' };
+  return { departure, departedAt: profile.agencyDepartedAt };
+}
+
+async function restoreInTx(
+  tx: DbExecutor,
+  input: RestoreAgencyMembershipInput
+): Promise<RestoreAgencyMembershipResult> {
+  const plan = await checkRestore(tx, input.expertProfileId);
+  if ('reason' in plan) return { ok: false, reason: plan.reason };
+  const { departure, departedAt } = plan;
+
+  await tx
+    .update(users)
+    .set({ status: 'active' })
+    .where(and(eq(users.id, departure.userId), eq(users.status, 'inactive')));
+  const [membership] = await tx
+    .insert(agencyMembers)
+    .values({
+      agencyId: departure.agencyId,
+      userId: departure.userId,
+      role: 'expert',
+      joinMethod: departure.joinMethod,
+    })
+    .returning({ id: agencyMembers.id });
+  if (membership === undefined) {
+    throw new Error('restoreAgencyMembership: membership insert returned no row');
+  }
+  await expertsRepository.linkAgency(input.expertProfileId, departure.agencyId, tx);
+  await expertsRepository.clearAgencyDeparture(input.expertProfileId, tx);
+  const audit = await auditEventsRepository.record(
+    {
+      actorUserId: input.actorUserId,
+      action: PARTY_MEMBERSHIP_RESTORED_ACTION,
+      entityType: 'expert_profile',
+      entityId: input.expertProfileId,
+      metadata: {
+        partyType: 'agency',
+        partyId: departure.agencyId,
+        userId: departure.userId,
+        membershipId: membership.id,
+        endedMembershipId: departure.membershipId,
+        joinMethod: departure.joinMethod,
+        reason: input.reason,
+        departedAt: departedAt.toISOString(),
+      },
+    },
+    tx
+  );
+  return {
+    ok: true,
+    auditEventId: audit.id,
+    membershipId: membership.id,
+    agencyId: departure.agencyId,
+    agencyName: departure.agencyName,
+    userId: departure.userId,
+    departedAt,
+  };
+}
+
 export const agencyDeparturesRepository = {
   /**
    * End an agency member's membership in ONE transaction. Locks the live row (any join method,
@@ -387,4 +558,19 @@ export const agencyDeparturesRepository = {
     };
     return exec ? run(exec) : db.transaction(run);
   },
+
+  /**
+   * Put back (BAL-692, staff only): return a removed expert to the agency they departed, on the
+   * same login, in ONE transaction — the inverse of the retire path above. After the
+   * preconditions in {@link checkRestore}: `users.status` `inactive` → `active`; a fresh
+   * `agency_members` row with role `expert` and the ended row's `join_method`; the profile linked
+   * back (`linkAgency`) and `agency_departed_at` cleared; and one `party_membership.restored`
+   * audit row naming the staff actor, the reason and the ended and fresh memberships.
+   * `searchable` is untouched: the checklist decides it once the expert reconnects a calendar.
+   * Works for a never-approved profile too. The caller owns the capability check and everything
+   * after commit.
+   */
+  restoreAgencyMembership: async (
+    input: RestoreAgencyMembershipInput
+  ): Promise<RestoreAgencyMembershipResult> => db.transaction((tx) => restoreInTx(tx, input)),
 };

@@ -23,6 +23,7 @@ import {
   type LookupResult,
   type LookupSearchResult,
 } from '@balo/shared/lookup';
+import { expertIdentityState } from '@balo/shared/experts';
 import { joinNameParts } from '@balo/shared/parties';
 import { db } from '../client';
 import {
@@ -425,13 +426,20 @@ export function buildAgencySub(input: {
   return joinSegments(['Agency', experts, input.domain]);
 }
 
+function expertAffiliation(agencyName: string | null, dormant: boolean): string {
+  if (dormant) return 'Dormant expert';
+  return agencyName === null ? 'Independent expert' : `Expert @ ${agencyName}`;
+}
+
 /**
  * `Expert @ CloudPeak · @priya · approved · searchable`.
  *
- * Independent (null `agencyId`) reads `Independent expert`. A null username drops the
- * `@handle` segment. Approval state comes from `approvedAt` — `applicationStatus` only
- * sharpens the UNAPPROVED wording (`draft application` / `submitted, awaiting approval`),
- * because a staffer triaging an application wants to know which of those it is.
+ * Independent (null `agencyId`) reads `Independent expert`. A `dormant` profile (BAL-692: no
+ * agency, departure marker set) reads `Dormant expert` instead, so staff can tell it from a
+ * freelancer who never had an agency. A null username drops the `@handle` segment. Approval
+ * state comes from `approvedAt` — `applicationStatus` only sharpens the UNAPPROVED wording
+ * (`draft application` / `submitted, awaiting approval`), because a staffer triaging an
+ * application wants to know which of those it is.
  */
 export function buildExpertSub(input: {
   readonly agencyName: string | null;
@@ -439,9 +447,9 @@ export function buildExpertSub(input: {
   readonly approvedAt: Date | null;
   readonly applicationStatus: string;
   readonly searchable: boolean;
+  readonly dormant?: boolean;
 }): string {
-  const affiliation =
-    input.agencyName === null ? 'Independent expert' : `Expert @ ${input.agencyName}`;
+  const affiliation = expertAffiliation(input.agencyName, input.dormant === true);
 
   let approval: string;
   if (input.approvedAt !== null) {
@@ -744,6 +752,11 @@ function searchExpertProfiles(pattern: string, uuidValue: string | null) {
         // `agencyName` alone decides affiliation — `agencies` has no soft delete and the FK
         // forbids a dangling `agency_id`, so `agencyName === null ⟺ agencyId === null`.
         agencyName: agencies.name,
+        // BAL-692 — the three inputs of `expertIdentityState` that the columns above do not
+        // already carry.
+        agencyId: expertProfiles.agencyId,
+        agencyDepartedAt: expertProfiles.agencyDepartedAt,
+        ownerStatus: users.status,
         firstName: users.firstName,
         lastName: users.lastName,
         email: users.email,
@@ -1111,28 +1124,39 @@ export const platformLookupRepository = {
           publicExpertUsername: null,
           engagementType: null,
           expertApplicationReviewable: null,
+          expertIdentityState: null,
         })),
       ],
       [
         'expert',
-        expertRows.map((row) => ({
-          id: row.id,
-          type: 'expert' as const,
-          title: joinNameParts(row.firstName, row.lastName) ?? row.email,
-          sub: buildExpertSub({
-            agencyName: row.agencyName,
-            username: row.username,
+        expertRows.map((row) => {
+          const identityState = expertIdentityState({
+            agencyId: row.agencyId,
+            agencyDepartedAt: row.agencyDepartedAt,
             approvedAt: row.approvedAt,
-            applicationStatus: row.applicationStatus,
-            searchable: row.searchable,
-          }),
-          // The Open-link policy's ONE type-specific input, gated in SQL by the same rule the
-          // public profile page applies.
-          publicExpertUsername: row.publicExpertUsername,
-          engagementType: null,
-          // A `draft` application has no staff review page yet; every other status does.
-          expertApplicationReviewable: row.applicationStatus !== 'draft',
-        })),
+            ownerStatus: row.ownerStatus,
+          });
+          return {
+            id: row.id,
+            type: 'expert' as const,
+            title: joinNameParts(row.firstName, row.lastName) ?? row.email,
+            sub: buildExpertSub({
+              agencyName: row.agencyName,
+              username: row.username,
+              approvedAt: row.approvedAt,
+              applicationStatus: row.applicationStatus,
+              searchable: row.searchable,
+              dormant: identityState === 'dormant',
+            }),
+            // The Open-link policy's ONE type-specific input, gated in SQL by the same rule the
+            // public profile page applies.
+            publicExpertUsername: row.publicExpertUsername,
+            engagementType: null,
+            // A `draft` application has no staff review page yet; every other status does.
+            expertApplicationReviewable: row.applicationStatus !== 'draft',
+            expertIdentityState: identityState,
+          };
+        }),
       ],
       [
         'company',
@@ -1150,6 +1174,7 @@ export const platformLookupRepository = {
           publicExpertUsername: null,
           engagementType: null,
           expertApplicationReviewable: null,
+          expertIdentityState: null,
         })),
       ],
       [
@@ -1165,6 +1190,7 @@ export const platformLookupRepository = {
           publicExpertUsername: null,
           engagementType: null,
           expertApplicationReviewable: null,
+          expertIdentityState: null,
         })),
       ],
       [
@@ -1181,6 +1207,7 @@ export const platformLookupRepository = {
           publicExpertUsername: null,
           engagementType: null,
           expertApplicationReviewable: null,
+          expertIdentityState: null,
         })),
       ],
       [
@@ -1204,6 +1231,7 @@ export const platformLookupRepository = {
           publicExpertUsername: null,
           engagementType: row.engagementType,
           expertApplicationReviewable: null,
+          expertIdentityState: null,
         })),
       ],
       [
@@ -1228,6 +1256,7 @@ export const platformLookupRepository = {
           publicExpertUsername: null,
           engagementType: null,
           expertApplicationReviewable: null,
+          expertIdentityState: null,
         })),
       ],
     ]);

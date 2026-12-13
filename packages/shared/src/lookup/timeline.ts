@@ -274,6 +274,8 @@ export const AUDIT_ACTION_SENTENCES: Record<
     `Removed from search (${expertSearchabilitySourceLabel(readString(m, 'source'))})`,
   'expert_work_availability.changed': (m) =>
     m.to === false ? 'Paused new work' : 'Available for new work again',
+  'expert_profile.reattached': (m) => `Profile carried over to another account${reasonSuffix(m)}`,
+  'party_membership.restored': (m) => `Put back on the agency team${reasonSuffix(m)}`,
 
   'company.join_mode_changed': (m) =>
     `Domain join mode changed from ${readString(m, 'from')} to ${readString(m, 'to')}`,

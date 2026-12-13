@@ -465,6 +465,21 @@ export const PLATFORM_CAPABILITIES = {
    * only the shape. Every transfer action resolves this token itself, live.
    */
   TRANSFER_PARTY_OWNERSHIP: 'transfer_party_ownership',
+  /**
+   * BAL-692 — move a dormant expert profile (its approval, expertise, ratings and public page) to
+   * the person's own live account, and put a removed expert back on the same agency and login.
+   *
+   * ⚠ A NEW TOKEN RATHER THAN A REUSED ONE, DELIBERATELY. It is NOT `VIEW_PLATFORM_ADMIN`
+   * (reachability, not a per-surface grant) and NOT `REVIEW_EXPERT_APPLICATIONS` (that decides
+   * whether someone becomes an expert; this one decides which account holds an approved
+   * identity and which team it sits on).
+   *
+   * ADR-1035 §A1.3: granted to `super_admin` ONLY, OUTSIDE `PLATFORM_STAFF_BUNDLE`, so a staff
+   * `admin` cannot carry a profile over or put an expert back. No DB restriction —
+   * `users_platform_capabilities_staff_array` pins only the shape. Every action, including the
+   * read-only account lookup (it reveals an account by email), resolves this token itself, live.
+   */
+  MANAGE_EXPERT_IDENTITY: 'manage_expert_identity',
 } as const;
 
 export type PlatformCapability = (typeof PLATFORM_CAPABILITIES)[keyof typeof PLATFORM_CAPABILITIES];
@@ -586,6 +601,10 @@ export const PLATFORM_CAPABILITY_LABELS: Readonly<
   },
   [PLATFORM_CAPABILITIES.TRANSFER_PARTY_OWNERSHIP]: {
     name: 'Transfer party ownership',
+    group: 'platform',
+  },
+  [PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY]: {
+    name: 'Manage expert identity',
     group: 'platform',
   },
   [PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS]: {
@@ -712,6 +731,7 @@ export const PLATFORM_ROLE_CAPABILITIES: Record<string, readonly PlatformCapabil
     PLATFORM_CAPABILITIES.REDRIVE_JOB,
     PLATFORM_CAPABILITIES.MANAGE_STAFF_CAPABILITIES,
     PLATFORM_CAPABILITIES.TRANSFER_PARTY_OWNERSHIP,
+    PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY,
   ],
 };
 
@@ -898,6 +918,7 @@ export const PLATFORM_CAPABILITY_SEAL_ORDER: readonly PlatformCapability[] = Obj
   PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT, //             22 (BAL-694)
   PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES, //          23 (BAL-697)
   PLATFORM_CAPABILITIES.TRANSFER_PARTY_OWNERSHIP, //            24 (BAL-691)
+  PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY, //              25 (BAL-692)
 ]);
 
 export type SealedPlatformCapabilityIndexes = number[];

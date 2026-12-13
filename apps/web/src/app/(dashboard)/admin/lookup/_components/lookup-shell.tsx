@@ -111,6 +111,7 @@ export function LookupShell({
       publicExpertUsername: null,
       engagementType: entry.engagementType ?? null,
       expertApplicationReviewable: entry.expertApplicationReviewable ?? null,
+      expertIdentityState: null,
     });
     seqRef.current += 1;
     setOpened({ entityType: entry.type, via: 'recent', seq: seqRef.current });

@@ -919,6 +919,42 @@ describe('notificationRules', () => {
     });
   });
 
+  describe('BAL-692 expert profile reattached', () => {
+    const rules = notificationRules['expert.profile_reattached'] ?? [];
+
+    it('tells the expert on the new account by email + in-app and nobody else', () => {
+      expect(
+        rules
+          .map((r) => `${r.recipient}:${r.channel}:${r.template}`)
+          .sort((a, b) => a.localeCompare(b))
+      ).toEqual(['self:email:expert-profile-reattached', 'self:in-app:expert-profile-reattached']);
+    });
+
+    it('has no SMS rule', () => {
+      expect(rules.some((r) => r.channel === 'sms')).toBe(false);
+    });
+  });
+
+  describe('BAL-692 member restored', () => {
+    const rules = notificationRules['party.member_restored'] ?? [];
+
+    it('emails the restored person and tells the party admins in-app', () => {
+      expect(
+        rules
+          .map((r) => `${r.recipient}:${r.channel}:${r.template}`)
+          .sort((a, b) => a.localeCompare(b))
+      ).toEqual([
+        'party_admins:in-app:party-member-restored-admins',
+        'self:email:party-member-restored',
+      ]);
+    });
+
+    it('has no SMS rule and no conditional rule', () => {
+      expect(rules.some((r) => r.channel === 'sms')).toBe(false);
+      expect(rules.every((r) => r.condition === undefined)).toBe(true);
+    });
+  });
+
   describe('BAL-685 member left', () => {
     const rules = notificationRules['party.member_left'] ?? [];
 

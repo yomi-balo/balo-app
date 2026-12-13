@@ -84,3 +84,11 @@ export {
   isExpertLiveStatusVisible,
   deriveExpertLiveStatus,
 } from './live-status';
+
+// BAL-692 — the one definition of "dormant" / "carried, not finished" shared by Lookup and the
+// staff expert-identity page.
+export {
+  expertIdentityState,
+  type ExpertIdentityState,
+  type ExpertIdentityStateInput,
+} from './identity-state';

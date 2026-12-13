@@ -309,6 +309,76 @@ describe('expertAgencyLinkRepository.link, membership first (BAL-699)', () => {
   });
 });
 
+describe('expertAgencyLinkRepository.previewLink agrees with link (BAL-692)', () => {
+  /** Preview first, then link the same input: the preview must name what the link does. */
+  async function previewThenLink(input: ExpertAgencyLinkInput) {
+    const preview = await expertAgencyLinkRepository.previewLink(input);
+    const linked = await expertAgencyLinkRepository.link(input);
+    return { preview, linked };
+  }
+
+  it('a personal address previews solo personal_domain and writes nothing; link goes solo', async () => {
+    const input = await applicant('dana.preview@gmail.com');
+
+    const preview = await expertAgencyLinkRepository.previewLink(input);
+    expect(preview).toEqual({ kind: 'solo', reason: 'personal_domain' });
+    expect(await liveMembershipsOf(input.userId)).toEqual([]);
+    expect(await profileAgencyId(input.expertProfileId)).toBeNull();
+
+    expect((await expertAgencyLinkRepository.link(input)).outcome).toBe('solo');
+  });
+
+  it("a client company's domain previews solo company_domain; link goes solo", async () => {
+    const company = await companyFactory();
+    await ownDomain('company', company.id, 'preview-northwind.com');
+
+    const { preview, linked } = await previewThenLink(
+      await applicant('dana@preview-northwind.com')
+    );
+
+    expect(preview).toEqual({ kind: 'solo', reason: 'company_domain' });
+    expect(linked.outcome).toBe('solo');
+  });
+
+  it("an agency's domain previews join with its summary; link joins that agency", async () => {
+    const agency = await agencyFactory({ name: 'Preview Peak' });
+    await ownDomain('agency', agency.id, 'preview-peak.com');
+
+    const { preview, linked } = await previewThenLink(await applicant('dana@preview-peak.com'));
+
+    expect(preview).toEqual({
+      kind: 'join',
+      agency: { id: agency.id, name: 'Preview Peak', memberCount: 0 },
+    });
+    expect(linked).toMatchObject({ outcome: 'join', agencyId: agency.id });
+  });
+
+  it('an unowned corporate domain previews provision with the suggested name; link provisions', async () => {
+    const email = 'dana@preview-unowned.com';
+
+    const { preview, linked } = await previewThenLink(await applicant(email));
+
+    expect(preview).toEqual({ kind: 'provision', name: suggestCompanyNameFromEmail(email) });
+    expect(linked.outcome).toBe('provision');
+  });
+
+  it("an existing membership previews first, whatever the email's domain; link links that agency", async () => {
+    const owned = await agencyFactory({ name: 'Domain Owner' });
+    await ownDomain('agency', owned.id, 'preview-owned.com');
+    const input = await applicant('dana@preview-owned.com');
+    const member = await agencyFactory({ name: 'Own Agency' });
+    await agencyMemberFactory({ agencyId: member.id, userId: input.userId, role: 'owner' });
+
+    const { preview, linked } = await previewThenLink(input);
+
+    expect(preview).toEqual({
+      kind: 'existing_membership',
+      agency: { id: member.id, name: 'Own Agency', memberCount: 1 },
+    });
+    expect(linked).toMatchObject({ outcome: 'join', agencyId: member.id });
+  });
+});
+
 describe('expertAgencyLinkRepository.setUpMembership (BAL-699)', () => {
   async function profileCount(): Promise<number> {
     return (await db.select({ id: expertProfiles.id }).from(expertProfiles)).length;

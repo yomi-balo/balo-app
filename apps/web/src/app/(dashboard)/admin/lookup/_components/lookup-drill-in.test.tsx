@@ -40,6 +40,7 @@ function selection(
     publicExpertUsername: null,
     engagementType: null,
     expertApplicationReviewable: null,
+    expertIdentityState: null,
     via: 'search',
     ...overrides,
   };
@@ -247,6 +248,61 @@ describe('LookupDrillIn — the Open-link matrix', () => {
       />
     );
     expect(screen.queryByRole('link', { name: /application/i })).not.toBeInTheDocument();
+  });
+
+  it('BAL-692 — a dormant expert renders a Dormant profile link and the dormant no-page line', () => {
+    render(
+      <LookupDrillIn
+        selection={selection({ type: 'expert', id: 'x9', expertIdentityState: 'dormant' })}
+        onTabSelect={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('link', { name: 'Dormant profile' })).toHaveAttribute(
+      'href',
+      '/admin/expert-identity/x9'
+    );
+    expect(
+      screen.getByText('This profile is dormant, so there’s no public page to open.')
+    ).toBeInTheDocument();
+  });
+
+  it('BAL-692 — an unfinished expert gets the link but keeps the not-public-yet line', () => {
+    render(
+      <LookupDrillIn
+        selection={selection({ type: 'expert', id: 'x8', expertIdentityState: 'unfinished' })}
+        onTabSelect={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('link', { name: 'Dormant profile' })).toHaveAttribute(
+      'href',
+      '/admin/expert-identity/x8'
+    );
+    expect(screen.getByText(/isn't public yet/)).toBeInTheDocument();
+  });
+
+  it('BAL-692 — an expert with no identity state renders no Dormant profile link', () => {
+    render(
+      <LookupDrillIn
+        selection={selection({ type: 'expert', id: 'x7', expertIdentityState: null })}
+        onTabSelect={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('link', { name: 'Dormant profile' })).not.toBeInTheDocument();
+  });
+
+  it('BAL-692 — a Recent dormant expert keeps the stale-link line, ahead of the dormant line', () => {
+    render(
+      <LookupDrillIn
+        selection={selection({
+          type: 'expert',
+          id: 'x6',
+          via: 'recent',
+          expertIdentityState: 'dormant',
+        })}
+        onTabSelect={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/Recent links can go stale/)).toBeInTheDocument();
   });
 
   it('renders the type eyebrow and title', () => {
