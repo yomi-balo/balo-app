@@ -39,8 +39,8 @@ export function CalendarReconnectRequiredEmail({
       <Paragraph>
         Balo lost access to your {providerLabel}. We can&apos;t check it for busy time, so
         we&apos;ve paused bookings with you until it&apos;s reconnected — that way nothing gets
-        booked over time you&apos;ve already committed. Your Balo search listing, profile, rate and
-        past bookings are untouched. Reconnecting opens your availability straight back up.
+        booked over time you&apos;ve already committed. Your profile, rate and past bookings are
+        untouched. Reconnecting opens your availability straight back up.
       </Paragraph>
       <Paragraph>
         If you turned Balo&apos;s access off at your calendar provider, you may need to remove it

@@ -78,6 +78,7 @@ describe('CalendarReconnectRequiredEmail (BAL-396 §7)', () => {
     expect(html).toMatch(/can't check it for busy time/i);
     expect(html).not.toMatch(/still appear in Balo search/i);
     expect(html).not.toMatch(/won't appear in Balo search/i);
+    expect(html).not.toMatch(/search listing/i);
     expect(html).not.toMatch(/public profile link is on hold/i);
     expect(html).not.toMatch(/still covering/i);
     expect(html).not.toMatch(/isn't being checked/i);
