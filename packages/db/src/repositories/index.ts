@@ -612,6 +612,12 @@ export type {
 export type { ProfileDeparture, ProfileDepartureHow } from './_shared/expert-departure';
 export { agencyWorkRepository } from './agency-work';
 export type { AgencyWorkKind, AgencyWorkRow } from './agency-work';
+export { engagementHandoversRepository } from './engagement-handovers';
+export type {
+  HandoverRefusal,
+  ReassignDeliveringExpertInput,
+  ReassignDeliveringExpertResult,
+} from './engagement-handovers';
 export {
   clientPartyRecipientsRepository,
   type ClientPartyRecipients,

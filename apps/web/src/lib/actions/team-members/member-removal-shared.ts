@@ -134,11 +134,12 @@ async function countDepartedWork(agencyId: string, membershipId: string): Promis
   }
 }
 
+/** Hands the disconnect to the API, whose retried job finishes it; a failed hop is logged here. */
 async function disconnectDepartedCalendars(ctx: AgencyDepartureContext): Promise<void> {
   const expertProfileId = ctx.ended.departedExpertProfileId;
   if (expertProfileId === null) return;
   try {
-    await disconnectAllCalendars(expertProfileId);
+    await disconnectAllCalendars(expertProfileId, ctx.ended.membershipId);
   } catch (error) {
     log.error('Calendar disconnect after agency departure failed', {
       expertProfileId,

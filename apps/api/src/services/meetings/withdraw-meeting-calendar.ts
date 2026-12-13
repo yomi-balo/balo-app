@@ -6,7 +6,11 @@ import {
 } from '@balo/db';
 import type { FastifyBaseLogger } from 'fastify';
 import { ApirocError } from '../../lib/apiroc/index.js';
-import { isCalendarInviteParty } from '../../notifications/calendar-invite-spec.js';
+import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
+import {
+  isCalendarInviteParty,
+  type CalendarInviteParty,
+} from '../../notifications/calendar-invite-spec.js';
 import { deleteConsultationEvent } from '../consultation-events/index.js';
 import { publishCancellationCalendarWithdrawals } from '../calendar-invites/publish-calendar-invites.js';
 
@@ -107,6 +111,12 @@ export interface WithdrawMeetingCalendarInput {
   readonly cancelAuditId: string;
   /** Whose connection can address the vendor event. `null` ⇒ no vendor arm (the rows still retire). */
   readonly expertProfileId: string | null;
+  /**
+   * Which parties' rows this withdrawal covers. Absent ⇒ both, so every cancellation caller is
+   * unchanged. An expert handover passes `['expert']`: the client's row, and the client's
+   * invite, survive the swap of the delivering expert.
+   */
+  readonly parties?: readonly CalendarInviteParty[];
 }
 
 /** The `{ errorName, error, stack }` triple every `log.error` below shares. */
@@ -188,6 +198,53 @@ async function deleteVendorEventBestEffort(
 }
 
 /**
+ * W3 for one row: retires it when W1 discharged it, and leaves it live otherwise. Never throws; a
+ * failed retire is logged and the row stays visible to reconciliation.
+ */
+async function retireWithdrawnRow(
+  input: {
+    readonly row: MeetingCalendarEvent;
+    readonly discharged: ReadonlySet<string>;
+    readonly meetingId: string;
+    readonly cancelAuditId: string;
+  },
+  log: FastifyBaseLogger
+): Promise<void> {
+  const { row, discharged, meetingId, cancelAuditId } = input;
+  if (!discharged.has(row.id)) {
+    log.warn(
+      { meetingId, cancelAuditId, calendarEventId: row.id, party: row.party },
+      'Leaving the calendar row LIVE — its withdrawal was not fully enqueued, so retiring it would hide a stale projection from reconciliation'
+    );
+    return;
+  }
+  if (!isCalendarInviteParty(row.party)) {
+    // Unreachable under `meeting_calendar_event_party_two_sided`; a database that disagrees
+    // with its own CHECK must not be soft-deleted from on a party the column cannot hold.
+    log.error(
+      { meetingId, cancelAuditId, calendarEventId: row.id, party: row.party },
+      'meeting_calendar_events row holds a party the two-sided CHECK forbids — not retiring it'
+    );
+    return;
+  }
+  try {
+    await meetingCalendarEventsRepository.softDeleteByMeetingAndParty(meetingId, row.party);
+  } catch (error) {
+    log.error(
+      { meetingId, cancelAuditId, party: row.party, ...toErrorLogFields(error) },
+      'Failed to retire the calendar row after a withdrawal'
+    );
+  }
+}
+
+function isRowInParties(
+  row: MeetingCalendarEvent,
+  parties: readonly CalendarInviteParty[]
+): boolean {
+  return isCalendarInviteParty(row.party) && parties.includes(row.party);
+}
+
+/**
  * Withdraw a cancelled meeting's whole calendar projection.
  *
  * ⚠ IT THROWS FOR EXACTLY ONE THING: a contract violation inside W1. See the module docblock.
@@ -196,12 +253,13 @@ export async function withdrawMeetingCalendarProjection(
   input: WithdrawMeetingCalendarInput,
   log: FastifyBaseLogger
 ): Promise<void> {
-  const { meetingId, cancelAuditId, expertProfileId } = input;
+  const { meetingId, cancelAuditId, expertProfileId, parties } = input;
 
   // W0 — ONE snapshot, shared by the publish and the retire.
   let rows: MeetingCalendarEvent[];
   try {
-    rows = await meetingCalendarEventsRepository.listLiveByMeeting(meetingId);
+    const live = await meetingCalendarEventsRepository.listLiveByMeeting(meetingId);
+    rows = parties === undefined ? live : live.filter((row) => isRowInParties(row, parties));
   } catch (error) {
     const fields = { meetingId, cancelAuditId, ...toErrorLogFields(error) };
     log.error(fields, 'Calendar withdrawal could not read the meeting calendar rows');
@@ -244,31 +302,9 @@ export async function withdrawMeetingCalendarProjection(
   //
   // ⚠⚠ ONLY THE ROWS W1 SAID IT DISCHARGED. A row whose CANCELs were not all enqueued stays LIVE
   // on purpose: retiring it would remove the only evidence that anybody is owed a withdrawal.
-  for (const row of rows) {
-    if (!discharged.has(row.id)) {
-      log.warn(
-        { meetingId, cancelAuditId, calendarEventId: row.id, party: row.party },
-        'Leaving the calendar row LIVE — its withdrawal was not fully enqueued, so retiring it would hide a stale projection from reconciliation'
-      );
-      continue;
-    }
-    if (!isCalendarInviteParty(row.party)) {
-      // Unreachable under `meeting_calendar_event_party_two_sided`; a database that disagrees
-      // with its own CHECK must not be soft-deleted from on a party the column cannot hold.
-      log.error(
-        { meetingId, cancelAuditId, calendarEventId: row.id, party: row.party },
-        'meeting_calendar_events row holds a party the two-sided CHECK forbids — not retiring it'
-      );
-      continue;
-    }
-    const party = row.party;
-    try {
-      await meetingCalendarEventsRepository.softDeleteByMeetingAndParty(meetingId, party);
-    } catch (error) {
-      log.error(
-        { meetingId, cancelAuditId, party: row.party, ...toErrorLogFields(error) },
-        'Failed to retire the calendar row after a withdrawal'
-      );
-    }
-  }
+  // Serial: each row's retire is one small write, and the order the rows were read in is the
+  // order they are logged and retired in.
+  await mapWithConcurrency(rows, 1, (row) =>
+    retireWithdrawnRow({ row, discharged, meetingId, cancelAuditId }, log)
+  );
 }

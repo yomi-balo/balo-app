@@ -223,7 +223,7 @@ describe('removeAgencyMember — the removal', () => {
   it('runs every effect after commit with the exact payloads, then revalidates', async () => {
     await removeAgencyMember(input());
 
-    expect(mocks.disconnect).toHaveBeenCalledWith('profile-1');
+    expect(mocks.disconnect).toHaveBeenCalledWith('profile-1', 'mem-1');
     expect(mocks.publish).toHaveBeenCalledWith('party.member_removed', {
       correlationId: AUDIT_ID,
       partyType: 'agency',

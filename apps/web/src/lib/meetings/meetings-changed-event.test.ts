@@ -19,6 +19,8 @@ describe('isMeetingChangeNotification', () => {
     ['conversation.intro_call_booked', true],
     ['conversation.message_posted', false],
     ['project.kickoff_approved', true],
+    ['engagement.expert_reassigned', true],
+    ['engagement.completion_requested', false],
     ['project.proposal_sent', false],
     ['booking', true],
     ['', false],
@@ -38,6 +40,7 @@ describe('isMeetingChangeNotification', () => {
     expect(MEETING_CHANGE_EVENTS).toEqual([
       'conversation.intro_call_booked',
       'project.kickoff_approved',
+      'engagement.expert_reassigned',
       'call.ringing',
       'call.no_answer',
     ]);

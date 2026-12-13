@@ -1134,6 +1134,31 @@ export interface EngagementCaseClosedPayload {
 }
 
 /**
+ * An agency owner or admin handed an engagement to a teammate after its delivering expert left.
+ * PUBLISHABLE over HTTP (the web action publishes it), so it carries a `publishBodySchema` arm.
+ *
+ * Two audiences from one event: the client side (`meeting_party_participants`, over the
+ * publisher-resolved `recipientUserIds`) and the NEW expert (`expertProfileId` → `data.expert`).
+ * The new expert is skipped when they assigned themselves (`assignedToSelf`). The urgent SMS arm
+ * keys on `hoursToNextConsultation`, which is fractional and never rounded; it is omitted when
+ * no consultation is upcoming.
+ */
+export interface EngagementExpertReassignedPayload {
+  correlationId: string; // the handover audit id → BullMQ jobId dedup
+  engagementId: string; // the resolver's departed-expert reroute key (the new expert is live)
+  engagementType: 'case' | 'project';
+  title: string; // case or request title — email/in-app/SMS body
+  agencyName: string; // the assigning agency
+  clientCompanyName: string; // the client side's company
+  expertProfileId: string; // the NEW expert → resolver hydrates data.expert → recipient 'expert'
+  expertName: string; // the NEW expert's display name
+  recipientUserIds: string[]; // client side, publisher-resolved → 'meeting_party_participants'
+  assignedToSelf: boolean; // the actor assigned themselves → no notice to the new expert
+  hoursToNextConsultation?: number;
+  actorUserId: string;
+}
+
+/**
  * BAL-408 / ADR-1044 — a guest was invited to a meeting.
  *
  * EXTERNAL `email_address` path (the `expert.referral_invited` / `proposal.shared`

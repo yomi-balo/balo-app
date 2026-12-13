@@ -348,6 +348,7 @@ describe('approveKickoffAction', () => {
       expertName: 'Ada Lovelace',
       clientName: 'Grace Hopper',
       clientCompanyName: 'Acme Corp',
+      engagementId: ENGAGEMENT_ID,
     });
 
     expect(log.info).toHaveBeenCalledWith(

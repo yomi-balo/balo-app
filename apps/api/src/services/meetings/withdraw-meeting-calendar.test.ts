@@ -454,3 +454,44 @@ describe('withdrawMeetingCalendarProjection — the discharge hold-back', () => 
     expect(mockDeleteConsultationEvent).not.toHaveBeenCalled();
   });
 });
+
+describe('withdrawMeetingCalendarProjection — party scoping', () => {
+  it('withdraws and retires only the named parties, leaving the client row alone', async () => {
+    mockListLiveByMeeting.mockResolvedValue([CLIENT_ICS_ROW, EXPERT_PROVIDER_ROW]);
+
+    await withdrawMeetingCalendarProjection(
+      {
+        meetingId: MEETING_ID,
+        cancelAuditId: CANCEL_AUDIT_ID,
+        expertProfileId: 'ep-1',
+        parties: ['expert'],
+      },
+      asLogger(fakeLog())
+    );
+
+    expect(mockPublishCancellation).toHaveBeenCalledWith(
+      expect.objectContaining({ calendarEvents: [EXPERT_PROVIDER_ROW] }),
+      expect.anything()
+    );
+    expect(mockSoftDeleteByMeetingAndParty.mock.calls).toEqual([[MEETING_ID, 'expert']]);
+    expect(mockDeleteConsultationEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when none of the live rows belongs to a named party', async () => {
+    mockListLiveByMeeting.mockResolvedValue([CLIENT_ICS_ROW]);
+
+    await withdrawMeetingCalendarProjection(
+      {
+        meetingId: MEETING_ID,
+        cancelAuditId: CANCEL_AUDIT_ID,
+        expertProfileId: 'ep-1',
+        parties: ['expert'],
+      },
+      asLogger(fakeLog())
+    );
+
+    expect(mockPublishCancellation).not.toHaveBeenCalled();
+    expect(mockSoftDeleteByMeetingAndParty).not.toHaveBeenCalled();
+    expect(mockDeleteConsultationEvent).not.toHaveBeenCalled();
+  });
+});

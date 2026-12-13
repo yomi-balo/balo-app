@@ -5,7 +5,11 @@ import { axe } from '@/test/axe';
 import type { PartyDomainForSettings } from '@balo/db';
 import type { TeamMemberView } from '@/lib/team-members/types';
 
-const mocks = vi.hoisted(() => ({ refresh: vi.fn(), changeMemberRole: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  changeMemberRole: vi.fn(),
+  assignAwaitingWork: vi.fn(),
+}));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock('@/lib/actions/team-members/change-member-role', () => ({
@@ -13,8 +17,11 @@ vi.mock('@/lib/actions/team-members/change-member-role', () => ({
 }));
 vi.mock('@/lib/actions/team-members/remove-agency-member', () => ({ removeAgencyMember: vi.fn() }));
 vi.mock('@/lib/actions/team-members/leave-agency', () => ({ leaveAgency: vi.fn() }));
+vi.mock('@/lib/actions/team-members/assign-awaiting-work', () => ({
+  assignAwaitingWork: (...a: unknown[]) => mocks.assignAwaitingWork(...a),
+}));
 vi.mock('@/components/layout/use-logout', () => ({ clearSignedInClientState: vi.fn() }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
 
 import { AgencyTeamTab } from './agency-team-tab';

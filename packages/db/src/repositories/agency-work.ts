@@ -19,7 +19,7 @@ import {
  * The work is the agency's active cases and projects: `status='active'` engagements whose
  * `delivering_agency_id` is the agency. The pin survives the expert's departure, so the work stays
  * the agency's. Open proposals are not included: a proposal has no agency pin, and an agency
- * manager can't open a departed expert's request. Handing proposals over is BAL-686.
+ * manager can't open a departed expert's request. Handing proposals over is BAL-702.
  *
  * Explicit projections only: names, titles and ids, never emails or other PII.
  */

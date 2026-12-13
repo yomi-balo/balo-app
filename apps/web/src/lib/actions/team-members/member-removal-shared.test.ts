@@ -240,7 +240,7 @@ describe('runAgencyDepartureEffects', () => {
       hadExpertProfile: true,
       continuesSolo: false,
     });
-    expect(mocks.disconnect).toHaveBeenCalledWith('profile-1');
+    expect(mocks.disconnect).toHaveBeenCalledWith('profile-1', 'mem-1');
     expect(mocks.emit).toHaveBeenCalledWith({
       kind: 'removed',
       role: 'expert',

@@ -23,6 +23,7 @@ import type {
   ChangeOrderAnsweredPayload,
   ChangeOrderWithdrawnPayload,
   EngagementCaseClosedPayload,
+  EngagementExpertReassignedPayload,
   CompanyProvisionedPayload,
   AgencyPayoutDetailsNeededPayload,
   PartyDomainAddedPayload,
@@ -175,6 +176,8 @@ export interface ProjectKickoffApprovedPayload {
   expertName: string; // delivering expert's display name — email/in-app body
   clientName: string; // approving client's display name — email/in-app body
   clientCompanyName: string; // client's company name — email/in-app body
+  // The engagement the kickoff created; lets the resolver reroute a departed expert's notices.
+  engagementId?: string;
 }
 
 // BAL-424: `ProjectMessagePostedPayload` / `ProjectFileSharedPayload` were declared here.
@@ -297,6 +300,8 @@ export type NotificationEvent =
   // `notificationEvents.publish` directly and never goes through this HTTP route, which
   // in fact accepts `resolved` only. Both are live.
   | 'engagement.case_closed'
+  // An agency owner/admin handed an engagement to a teammate after its expert left.
+  | 'engagement.expert_reassigned'
   | 'party.member_joined_via_domain'
   | 'party.join_request_created'
   | 'party.join_request_approved'
@@ -412,6 +417,7 @@ export interface EventPayloadMap {
   'change_order.answered': ChangeOrderAnsweredPayload;
   'change_order.withdrawn': ChangeOrderWithdrawnPayload;
   'engagement.case_closed': EngagementCaseClosedPayload;
+  'engagement.expert_reassigned': EngagementExpertReassignedPayload;
   'party.member_joined_via_domain': PartyMemberJoinedViaDomainPayload;
   'party.join_request_created': PartyJoinRequestCreatedPayload;
   'party.join_request_approved': PartyJoinRequestApprovedPayload;

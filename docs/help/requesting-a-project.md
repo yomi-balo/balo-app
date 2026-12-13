@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 2
 published: true
-updated: 2026-12-10
+updated: 2026-12-13
 related: [turning-a-case-into-a-project, booking-a-consultation]
 ---
 
@@ -61,5 +61,8 @@ Once a call is booked, the header shows **Next call** with the date and time, an
 such as **Join tomorrow** that becomes **Join now** when it's time. To book more, use the calendar
 button next to it. You can have up to 3 calls booked at a time, and once one has happened you can
 book another.
+
+If your expert works with an agency, the agency may assign a different expert to your work.
+You'll be told when it does.
 
 ![A project request's conversation with Priya Raman, with Book a call in the conversation header highlighted.](04)

@@ -7,7 +7,7 @@ category:
   expert: calls-cases
 order: 1
 published: true
-updated: 2026-11-19
+updated: 2026-12-13
 related: [booking-a-consultation, joining-a-call, turning-a-case-into-a-project]
 ---
 
@@ -70,6 +70,9 @@ If you use a screen reader, the row reads as a summary — "Consultations: 2 com
 30 days with no consultations, bookings or messages, and how many consultations were completed.
 Everything in a resolved case stays readable. **Book again** starts a new case with the same
 expert, as long as they're still listed on Balo — the closed one stays as it is.
+
+If your expert works with an agency, the agency may assign a different expert to your work.
+You'll be told when it does.
 
 Nothing here yet? **Book a consultation** takes you to expert search.
 

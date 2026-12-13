@@ -1,5 +1,11 @@
 import { CAPABILITIES, memberRoleRank, roleHasCapability } from '@balo/shared/authz';
-import type { PartyInviteView, TeamMembersDto, TeamMemberView } from '@/lib/team-members/types';
+import type {
+  ExpertStanding,
+  HandoverCandidateView,
+  PartyInviteView,
+  TeamMembersDto,
+  TeamMemberView,
+} from '@/lib/team-members/types';
 
 type Party = TeamMembersDto['party'];
 type JoinMode = NonNullable<TeamMembersDto['joinMode']>;
@@ -275,4 +281,42 @@ export function upcomingCaution(first: string, count: number, partyName: string)
   const noun = count === 1 ? 'upcoming consultation' : 'upcoming consultations';
   const stays = count === 1 ? 'It stays' : 'They stay';
   return `${first} has ${count} ${noun}. ${stays} booked, so someone else at ${partyName} will need to join.`;
+}
+
+/**
+ * The teammates who can take awaiting work over: members whose expert standing is `rated` or
+ * `new` (an approved profile linked to this agency), in the card's member order, the viewer
+ * included. A member who is applying or does not consult is never offered.
+ */
+export function handoverCandidates(
+  members: readonly TeamMemberView[],
+  viewerUserId: string
+): HandoverCandidateView[] {
+  return sortMembers(members).flatMap((member) => {
+    const standing = member.expert;
+    if (standing?.kind !== 'rated' && standing?.kind !== 'new') return [];
+    return [
+      {
+        userId: member.userId,
+        name: member.name,
+        isViewer: member.userId === viewerUserId,
+        standing,
+      },
+    ];
+  });
+}
+
+function ratedLine(rating: number, reviewCount: number): string {
+  const noun = reviewCount === 1 ? 'review' : 'reviews';
+  return `${rating.toFixed(1)} from ${reviewCount} ${noun}`;
+}
+
+/** "4.8 from 12 reviews, 2 active", or "New to Balo[, N active]" for an expert with no reviews. */
+export function standingLine(
+  standing: Extract<ExpertStanding, { kind: 'rated' | 'new' }>,
+  activeCount: number
+): string {
+  const base =
+    standing.kind === 'rated' ? ratedLine(standing.rating, standing.reviewCount) : 'New to Balo';
+  return activeCount > 0 ? `${base}, ${activeCount} active` : base;
 }

@@ -41,6 +41,8 @@ export const ENGAGEMENT_SERVER_EVENTS = {
   // BAL-624 time logged on a time-and-materials project (minutes and hours only, never money).
   TIME_LOGGED: 'engagement_time_logged',
   MILESTONE_ESTIMATE_EXCEEDED: 'engagement_milestone_estimate_exceeded',
+  // An agency owner/admin handed an engagement to a teammate after its delivering expert left.
+  EXPERT_REASSIGNED: 'engagement_expert_reassigned',
 } as const;
 
 /**
@@ -306,6 +308,14 @@ export interface EngagementServerEventMap {
     milestones_over_count: number;
     /** Absent on the client change-order-approval path. */
     acting_as?: ExpertSideActingAs;
+    distinct_id: string;
+  };
+  [ENGAGEMENT_SERVER_EVENTS.EXPERT_REASSIGNED]: {
+    engagement_type: 'case' | 'project';
+    /** Whole hours between the former expert's departure and the handover; null when unknown. */
+    hours_waiting: number | null;
+    /** The actor handed the work to themselves. */
+    assigned_to_self: boolean;
     distinct_id: string;
   };
 }

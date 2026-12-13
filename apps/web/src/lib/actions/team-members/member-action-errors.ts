@@ -11,3 +11,14 @@ export const REMOVE_FAILED_ERROR = 'Could not remove this person. Please try aga
 export const OWNER_CANNOT_LEAVE_ERROR =
   'Every team keeps one owner, so the owner can’t leave. To hand ownership to someone else, contact Balo support.';
 export const LEAVE_FAILED_ERROR = 'Could not leave the team. Please try again.';
+
+export const HANDOVER_CLOSED_ERROR = 'This work has closed or moved. The list has been updated.';
+export const HANDOVER_STALE_ERROR = 'Someone just changed who has this. The list has been updated.';
+export const HANDOVER_EXPERT_ON_TEAM_ERROR =
+  "That work's expert is still on the team, so it can't be handed over here.";
+export const HANDOVER_INELIGIBLE_ERROR = 'Only approved experts on your team can take this over.';
+export const HANDOVER_HAS_REVIEWS_ERROR =
+  "This work already has a review, so it can't be handed over. Contact Balo support.";
+export const HANDOVER_CALL_IN_PROGRESS_ERROR =
+  'A call is running on this work. Try again once it ends.';
+export const HANDOVER_FAILED_ERROR = 'Could not hand this over. Please try again.';

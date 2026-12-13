@@ -113,9 +113,26 @@ an independent expert.
 
 Any cases and projects they were delivering stay with your agency. They appear under **Needs an
 expert** on the Team tab. Owners and admins can host and manage that work, but can't log time on
-it. Until reassigning is available in the app, contact Balo support to hand it over to another
-expert.
+it. To hand it to another expert on your team, see "Handing work to another expert" below.
 
 Proposals they sent that a client hasn't accepted yet aren't listed there. If they kept their own
 login, those proposals stay with them. If their login stopped working, a client can no longer
 accept them. Contact Balo support about either.
+
+## Handing work to another expert
+
+Owners and admins can give work under **Needs an expert** to a teammate.
+
+1. Go to **Expert Settings → Team**.
+2. On the work's row under **Needs an expert**, choose **Assign**.
+3. Pick an approved expert on your team. You can pick yourself if you're an approved expert.
+
+It takes effect at once, and the client is told who has taken over. The new expert hosts the work's
+upcoming calls, and can log time on it, from then on. They're told too, unless they assigned
+themselves.
+
+A project keeps the price that was agreed. A case bills at the new expert's rate from its next
+consultation.
+
+You can't hand work over while a call on it is running. Try again once the call ends. Work that
+already has a review can't be handed over here: contact Balo support.

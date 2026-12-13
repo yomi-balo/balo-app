@@ -15,6 +15,7 @@ const {
   mockEnqueueAvailabilityCacheRebuild,
   mockEnqueueSubscriptionReconcile,
   mockReconcileExpertSearchability,
+  mockEnqueueCalendarDisconnectAll,
 } = vi.hoisted(() => ({
   mockListConnectionsByExpertProfileId: vi.fn(),
   mockFindSubCalendarsByConnectionId: vi.fn(),
@@ -28,6 +29,7 @@ const {
   mockEnqueueAvailabilityCacheRebuild: vi.fn(),
   mockEnqueueSubscriptionReconcile: vi.fn(),
   mockReconcileExpertSearchability: vi.fn(),
+  mockEnqueueCalendarDisconnectAll: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
@@ -49,6 +51,10 @@ vi.mock('../../services/calendar/apiroc-connection.js', () => ({
 
 vi.mock('../../jobs/availability-cache.js', () => ({
   enqueueAvailabilityCacheRebuild: mockEnqueueAvailabilityCacheRebuild,
+}));
+
+vi.mock('../../jobs/calendar-disconnect-all.js', () => ({
+  enqueueCalendarDisconnectAll: mockEnqueueCalendarDisconnectAll,
 }));
 
 vi.mock('../../jobs/calendar-subscription-reconcile.js', () => ({
@@ -97,6 +103,7 @@ import { trackServer } from '@balo/analytics/server';
 
 const TEST_SECRET = 'test-internal-secret';
 const EXPERT_UUID = '550e8400-e29b-41d4-a716-446655440000';
+const REQUEST_KEY = '550e8400-e29b-41d4-a716-446655440009';
 const AUTH_HEADERS = {
   'content-type': 'application/json',
   'x-internal-api-key': TEST_SECRET,
@@ -434,12 +441,25 @@ describe('calendar API routes (BAL-396)', () => {
       });
     });
 
-    it('without provider: loops over every live connection, then soft-deletes as a backstop', async () => {
-      mockListConnectionsByExpertProfileId.mockResolvedValue([
-        buildConnection({ provider: 'google' }),
-        buildConnection({ id: 'conn-2', provider: 'microsoft' }),
-      ]);
+    it('without provider: queues the all-providers disconnect under the caller requestKey', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/calendar/disconnect',
+        headers: AUTH_HEADERS,
+        payload: { expertProfileId: EXPERT_UUID, requestKey: REQUEST_KEY },
+      });
 
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ success: true, queued: true });
+      expect(mockEnqueueCalendarDisconnectAll).toHaveBeenCalledWith(EXPERT_UUID, REQUEST_KEY);
+      // The job owns the disconnect, the rebuild, the de-list and the analytics event.
+      expect(mockDisconnectProvider).not.toHaveBeenCalled();
+      expect(mockSoftDeleteConnection).not.toHaveBeenCalled();
+      expect(mockReconcileExpertSearchability).not.toHaveBeenCalled();
+      expect(trackServer).not.toHaveBeenCalled();
+    });
+
+    it('without provider or requestKey: queues under a generated key (old web build)', async () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/calendar/disconnect',
@@ -448,19 +468,35 @@ describe('calendar API routes (BAL-396)', () => {
       });
 
       expect(res.statusCode).toBe(200);
-      expect(mockDisconnectProvider).toHaveBeenNthCalledWith(1, EXPERT_UUID, 'google');
-      expect(mockDisconnectProvider).toHaveBeenNthCalledWith(2, EXPERT_UUID, 'microsoft');
-      expect(mockSoftDeleteConnection).toHaveBeenCalledWith(EXPERT_UUID);
-      expect(trackServer).toHaveBeenCalledWith('calendar_disconnected', {
-        distinct_id: EXPERT_UUID,
+      expect(res.json()).toEqual({ success: true, queued: true });
+      const [, key] = mockEnqueueCalendarDisconnectAll.mock.calls[0] ?? [];
+      expect(typeof key).toBe('string');
+      expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
+    it('rejects a requestKey that is not a UUID', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/calendar/disconnect',
+        headers: AUTH_HEADERS,
+        payload: { expertProfileId: EXPERT_UUID, requestKey: 'membership-1' },
       });
-      // BAL-414 (T4.3) — the all-providers arm reconciles too, same as the per-provider arm.
-      expect(mockReconcileExpertSearchability).toHaveBeenCalledWith({
-        expertProfileId: EXPERT_UUID,
-        source: 'calendar_disconnected',
-        actorUserId: null,
-        publishNotification: true,
+
+      expect(res.statusCode).toBe(400);
+      expect(mockEnqueueCalendarDisconnectAll).not.toHaveBeenCalled();
+    });
+
+    it('returns 500 when the all-providers disconnect cannot be queued', async () => {
+      mockEnqueueCalendarDisconnectAll.mockRejectedValueOnce(new Error('redis down'));
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/calendar/disconnect',
+        headers: AUTH_HEADERS,
+        payload: { expertProfileId: EXPERT_UUID, requestKey: REQUEST_KEY },
       });
+
+      expect(res.statusCode).toBe(500);
     });
 
     it('returns 500 when disconnectProvider throws', async () => {

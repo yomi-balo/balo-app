@@ -192,6 +192,18 @@ function waitingPartySms(nameFallback: string, data: Record<string, unknown>): s
   return `Balo: ${name} is waiting in your ${consultation}. Join: ${link}`;
 }
 
+/**
+ * "Balo: {agency} has assigned {expert} to {title}. Your next call is with them." The three
+ * user-authored names are sanitised and capped so the body stays inside one SMS: the fixed text
+ * is 54 characters, leaving 106 for the three values.
+ */
+function expertReassignedSms(data: Record<string, unknown>): string {
+  const agency = capCaller(sanitizedOr(data.agencyName, "Your expert's agency"), 28);
+  const expert = capCaller(sanitizedOr(data.expertName, 'another expert'), 28);
+  const title = capCaller(sanitizedOr(data.title, 'your work'), 40);
+  return `Balo: ${agency} has assigned ${expert} to ${title}. Your next call is with them.`;
+}
+
 const templates: Record<string, (data: Record<string, unknown>) => string> = {
   // BAL-400 (D4) — no `booking-confirmed-sms` entry: the legacy SMS rule at booking time was
   // structurally incapable of firing (the resolver hydrates `data.user` from `payload.userId`
@@ -218,6 +230,10 @@ const templates: Record<string, (data: Record<string, unknown>) => string> = {
   'reschedule-proposal-sent-sms': () => {
     return 'Balo: A new time was suggested for your consultation, coming up soon. Check the case to pick a time or keep your original booking.';
   },
+
+  // An agency handed an engagement to a different expert AND the next consultation is under 2h
+  // away (`nextConsultationIsImminent`), so the client side learns who they will meet.
+  'engagement-expert-reassigned-sms': expertReassignedSms,
 
   // BAL-652 — the incoming Call now ring. Prospective copy names the PARTY: the client company to
   // an expert, the expert's first name to a client (copy sheet §1). Opt-in, hours, presence and

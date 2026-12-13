@@ -18,6 +18,7 @@ describe('ENGAGEMENT_SERVER_EVENTS', () => {
       'CHANGES_REQUESTED',
       'COMPLETION_REQUESTED',
       'COMPLETION_WITHDRAWN',
+      'EXPERT_REASSIGNED',
       'MILESTONE_ADDED',
       'MILESTONE_COMPLETED',
       'MILESTONE_EDITED',
@@ -74,6 +75,27 @@ describe('ENGAGEMENT_SERVER_EVENTS — time entries (BAL-624)', () => {
     expect(ENGAGEMENT_SERVER_EVENTS.MILESTONE_ESTIMATE_EXCEEDED).toBe(
       'engagement_milestone_estimate_exceeded'
     );
+  });
+});
+
+describe('ENGAGEMENT_SERVER_EVENTS — expert handover', () => {
+  it('maps the constant to its exact event name', () => {
+    expect(ENGAGEMENT_SERVER_EVENTS.EXPERT_REASSIGNED).toBe('engagement_expert_reassigned');
+  });
+
+  it('types the payload with a nullable wait and no PII', () => {
+    const props: EngagementServerEventMap[typeof ENGAGEMENT_SERVER_EVENTS.EXPERT_REASSIGNED] = {
+      engagement_type: 'case',
+      hours_waiting: null,
+      assigned_to_self: false,
+      distinct_id: 'user-1',
+    };
+    expect(Object.keys(props).sort((a, b) => a.localeCompare(b))).toEqual([
+      'assigned_to_self',
+      'distinct_id',
+      'engagement_type',
+      'hours_waiting',
+    ]);
   });
 });
 

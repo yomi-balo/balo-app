@@ -1,19 +1,53 @@
 'use client';
 
+import { useCallback } from 'react';
 import Link from 'next/link';
 import { motion, useReducedMotion } from 'motion/react';
 import { Briefcase, MessageSquare } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import type { AgencyWorkKind, AwaitingWorkItemView } from '@/lib/team-members/types';
+import type {
+  AgencyWorkKind,
+  AwaitingWorkItemView,
+  HandoverCandidateView,
+} from '@/lib/team-members/types';
+import { AssignMenu } from './assign-menu';
 
 const KIND: Readonly<Record<AgencyWorkKind, { label: string; Icon: LucideIcon }>> = {
   case: { label: 'Case', Icon: MessageSquare },
   project: { label: 'Project', Icon: Briefcase },
 };
 
-function WorkRow({ item }: Readonly<{ item: AwaitingWorkItemView }>): React.JSX.Element {
+/** The DOM id of a row's Assign trigger, for moving focus to it. */
+export function assignTriggerId(itemId: string): string {
+  return `assign-trigger-${itemId}`;
+}
+
+interface AssignProps {
+  /** Who can take the work over — the approved experts on the team, the viewer included. */
+  candidates: readonly HandoverCandidateView[];
+  /** User id → active engagements, for the menu's standing lines. */
+  activeCounts: Readonly<Record<string, number>>;
+  /** A handover is in flight. */
+  isBusy: boolean;
+  /** The engagement whose handover is in flight; its trigger reads "Assigning…". */
+  pendingId?: string | null;
+  onAssign: (item: AwaitingWorkItemView, candidate: HandoverCandidateView) => void;
+}
+
+function WorkRow({
+  item,
+  candidates,
+  activeCounts,
+  isBusy,
+  pendingId,
+  onAssign,
+}: Readonly<{ item: AwaitingWorkItemView } & AssignProps>): React.JSX.Element {
   const { label, Icon } = KIND[item.kind];
+  const handleAssign = useCallback(
+    (candidate: HandoverCandidateView) => onAssign(item, candidate),
+    [item, onAssign]
+  );
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
       <span
@@ -30,25 +64,49 @@ function WorkRow({ item }: Readonly<{ item: AwaitingWorkItemView }>): React.JSX.
           <span>{`Was ${item.fromName}’s`}</span>
         </div>
       </div>
-      <Button asChild variant="ghost" size="sm" className="min-h-11 sm:min-h-8">
-        <Link href={item.href} aria-label={`Open ${item.title}`}>
-          Open
-        </Link>
-      </Button>
+      <div className="flex gap-2">
+        <Button asChild variant="ghost" size="sm" className="min-h-11 sm:min-h-8">
+          <Link href={item.href} aria-label={`Open ${item.title}`}>
+            Open
+          </Link>
+        </Button>
+        <AssignMenu
+          title={item.title}
+          candidates={candidates}
+          activeCounts={activeCounts}
+          busy={isBusy}
+          pending={pendingId === item.id}
+          triggerId={assignTriggerId(item.id)}
+          onAssign={handleAssign}
+        />
+      </div>
     </div>
   );
 }
 
 /**
  * The "Needs an expert" band at the top of the agency Members card: live work whose expert has
- * left, for the admins who can host and manage it in the meantime. Renders nothing when there is
- * none, because there is nothing to act on. Flat: a tinted border and fill, no shadow. It fades in
+ * left, for the admins who can host and manage it in the meantime. Each row offers Open and an
+ * Assign menu that hands the work to an approved teammate. Renders nothing when there is none,
+ * because there is nothing to act on. Flat: a tinted border and fill, no shadow. It fades in
  * on mount; reduced motion is honoured through the transition only, so the element tree and its
  * `initial` style are identical for every viewer and hydration matches.
  */
 export function NeedsAnExpertBand({
   items,
-}: Readonly<{ items: readonly AwaitingWorkItemView[] }>): React.JSX.Element | null {
+  candidates,
+  activeCounts,
+  isBusy,
+  pendingId,
+  headingRef,
+  onAssign,
+}: Readonly<
+  {
+    items: readonly AwaitingWorkItemView[];
+    /** For moving focus to the heading after a row is handed over. */
+    headingRef?: React.Ref<HTMLHeadingElement>;
+  } & AssignProps
+>): React.JSX.Element | null {
   const shouldReduceMotion = useReducedMotion();
   if (items.length === 0) return null;
   return (
@@ -59,7 +117,13 @@ export function NeedsAnExpertBand({
       aria-label="Needs an expert"
       className="border-warning/30 bg-warning/5 mb-2 rounded-2xl border px-3.5 pt-3 pb-1"
     >
-      <p className="text-warning-strong text-[12.5px] font-semibold">Needs an expert</p>
+      <h3
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-warning-strong text-[12.5px] font-semibold outline-none"
+      >
+        Needs an expert
+      </h3>
       <p className="text-muted-foreground mt-1 max-w-prose text-[13px] leading-relaxed">
         You and the other admins can host and manage this work in the meantime. Time can only be
         logged once an expert takes over.
@@ -67,7 +131,14 @@ export function NeedsAnExpertBand({
       <ul>
         {items.map((item, index) => (
           <li key={item.id} className={index === 0 ? undefined : 'border-warning/30 border-t'}>
-            <WorkRow item={item} />
+            <WorkRow
+              item={item}
+              candidates={candidates}
+              activeCounts={activeCounts}
+              isBusy={isBusy}
+              pendingId={pendingId}
+              onAssign={onAssign}
+            />
           </li>
         ))}
       </ul>

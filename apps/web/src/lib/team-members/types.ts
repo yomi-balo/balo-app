@@ -73,6 +73,15 @@ export interface AwaitingWorkItemView extends AgencyWorkItemView {
   fromName: string;
 }
 
+/** A teammate who can take over a piece of awaiting work: an approved expert on this agency. */
+export interface HandoverCandidateView {
+  userId: string;
+  name: string;
+  /** The viewer themselves — shown with a "You" tag; an owner or admin may assign it to themselves. */
+  isViewer: boolean;
+  standing: Extract<ExpertStanding, { kind: 'rated' | 'new' }>;
+}
+
 export interface TeamMembersDto {
   party: 'company' | 'agency';
   partyId: string;
