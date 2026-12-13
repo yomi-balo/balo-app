@@ -16,6 +16,14 @@ import {
 } from './party-agency-departure-copy.js';
 import { consultationClause } from './review-email-shared.js';
 import {
+  reassignedClientBody,
+  reassignedClientHeadline,
+  reassignedExpertBody,
+  reassignedExpertHeadline,
+  reassignedFields,
+  reassignedPath,
+} from './engagement-expert-reassigned-copy.js';
+import {
   buildTopUpFigure,
   companyLabelAtStart,
   companyLabelFor,
@@ -1078,6 +1086,25 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
       title: `${leaver} left ${roleChangePartyName(data)}`,
       body: departureHandoverLine(typeof data.liveWorkCount === 'number' ? data.liveWorkCount : 0),
       actionUrl: teamSettingsPath('agency'),
+    };
+  },
+
+  // An agency handed an engagement to a different expert; the client side and the new expert each
+  // get their own notice, deep-linked to the work.
+  'engagement-expert-reassigned-client': (data) => {
+    const fields = reassignedFields(data);
+    return {
+      title: reassignedClientHeadline(fields),
+      body: reassignedClientBody(fields),
+      actionUrl: reassignedPath(data),
+    };
+  },
+  'engagement-expert-reassigned-expert': (data) => {
+    const fields = reassignedFields(data);
+    return {
+      title: reassignedExpertHeadline(fields),
+      body: reassignedExpertBody(fields),
+      actionUrl: reassignedPath(data),
     };
   },
 

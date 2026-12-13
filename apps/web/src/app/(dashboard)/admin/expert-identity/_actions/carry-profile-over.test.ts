@@ -30,7 +30,7 @@ vi.mock('@balo/db', () => ({
   usersRepository: { findById: (...a: unknown[]) => mockFindUser(...a) },
 }));
 vi.mock('@/lib/api/calendar-disconnect', () => ({
-  disconnectAllCalendars: (...a: unknown[]) => mockDisconnect(...a),
+  disconnectAllCalendarsNow: (...a: unknown[]) => mockDisconnect(...a),
 }));
 vi.mock('./_shared/require-expert-identity-manager', () => ({
   requireExpertIdentityManager: () => mockRequire(),

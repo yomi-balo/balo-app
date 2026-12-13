@@ -3,20 +3,25 @@ import type { PartyInviteView, TeamMemberView } from '@/lib/team-members/types';
 import {
   FILTER_FROM,
   askLine,
+  candidateLine,
   bringTeamBody,
   joiningByDomainIsOn,
   cardDescription,
   filterMembers,
   firstNameOf,
+  handoverCandidates,
+  handoverRateLine,
   inviteHint,
   isSoloTeam,
   inviteLines,
   joinLine,
   joinedLines,
   pickVisible,
+  ratePerMinute,
   removeConfirmBody,
   roleLabel,
   sortMembers,
+  standingLine,
   upcomingCaution,
   withArticle,
 } from './members-format';
@@ -390,5 +395,111 @@ describe('removal copy (BAL-690)', () => {
     ],
   ])('words the caution for %i consultation(s)', (count, text) => {
     expect(upcomingCaution('Sam', count, 'Northwind')).toBe(text);
+  });
+});
+
+describe('handoverCandidates', () => {
+  function member(
+    userId: string,
+    name: string,
+    role: string,
+    expert: TeamMemberView['expert']
+  ): TeamMemberView {
+    return {
+      userId,
+      name,
+      email: `${userId}@lattice.com`,
+      avatarUrl: null,
+      role,
+      origin: { kind: 'joined', at: AT },
+      expert,
+    };
+  }
+
+  const MEMBERS = [
+    member('ana', 'Ana Ruiz', 'expert', { kind: 'new' }),
+    member('sam', 'Sam Okafor', 'owner', { kind: 'rated', rating: 4.8, reviewCount: 12 }),
+    member('lee', 'Lee Park', 'expert', { kind: 'applying' }),
+    member('kim', 'Kim Wu', 'admin', { kind: 'not_consulting' }),
+    member('jo', 'Jo Bell', 'expert', null),
+  ];
+
+  it('keeps only rated and new members, in the card order, tagging the viewer', () => {
+    expect(handoverCandidates(MEMBERS, 'sam')).toEqual([
+      {
+        userId: 'sam',
+        name: 'Sam Okafor',
+        isViewer: true,
+        standing: { kind: 'rated', rating: 4.8, reviewCount: 12 },
+      },
+      { userId: 'ana', name: 'Ana Ruiz', isViewer: false, standing: { kind: 'new' } },
+    ]);
+  });
+
+  it('offers nobody when no member is an approved expert', () => {
+    expect(
+      handoverCandidates(
+        MEMBERS.filter((m) => ['lee', 'kim', 'jo'].includes(m.userId)),
+        'sam'
+      )
+    ).toEqual([]);
+  });
+
+  it('does not mutate its input', () => {
+    const before = MEMBERS.map((m) => m.userId);
+    handoverCandidates(MEMBERS, 'sam');
+    expect(MEMBERS.map((m) => m.userId)).toEqual(before);
+  });
+});
+
+describe('standingLine', () => {
+  it.each([
+    [{ kind: 'rated', rating: 4.8, reviewCount: 12 } as const, 2, '4.8 from 12 reviews, 2 active'],
+    [{ kind: 'rated', rating: 5, reviewCount: 1 } as const, 0, '5.0 from 1 review'],
+    [{ kind: 'new' } as const, 0, 'New to Balo'],
+    [{ kind: 'new' } as const, 3, 'New to Balo, 3 active'],
+  ])('%j with %i active reads %s', (standing, active, expected) => {
+    expect(standingLine(standing, active)).toBe(expected);
+  });
+});
+
+describe('ratePerMinute', () => {
+  it('formats minor units as dollars per minute', () => {
+    expect(ratePerMinute(1250)).toBe('A$12.50/min');
+  });
+});
+
+describe('candidateLine', () => {
+  const standing = { kind: 'new' } as const;
+
+  it('is the standing line alone with no rate', () => {
+    expect(candidateLine(standing, 2)).toBe('New to Balo, 2 active');
+  });
+
+  it('appends the client rate after the standing line', () => {
+    expect(candidateLine(standing, 2, 1250)).toBe('New to Balo, 2 active · A$12.50/min');
+  });
+});
+
+describe('handoverRateLine', () => {
+  it('states the new rate and the former one when they differ', () => {
+    expect(handoverRateLine('Ana Ruiz', 1250, 1000)).toBe(
+      'Ana’s rate is A$12.50/min from the next consultation (was A$10.00/min).'
+    );
+  });
+
+  it.each([
+    ['unknown', null],
+    ['unchanged', 1250],
+  ])('leaves out the former rate when it is %s', (_label, previous) => {
+    expect(handoverRateLine('Ana Ruiz', 1250, previous)).toBe(
+      'Ana’s rate is A$12.50/min from the next consultation.'
+    );
+  });
+
+  it('uses a single-word name whole', () => {
+    expect(handoverRateLine('Ana', 1250, null)).toBe(
+      'Ana’s rate is A$12.50/min from the next consultation.'
+    );
   });
 });

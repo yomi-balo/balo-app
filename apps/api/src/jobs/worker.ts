@@ -33,6 +33,8 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     { startCalendarSubscriptionMonitorWorker, registerCalendarSubscriptionMonitorCron },
     { startMeetingCalendarAmendWorker },
     { startBookingCalendarProjectionWorker },
+    { startMeetingCalendarHandoverWorker },
+    { startCalendarDisconnectAllWorker },
     { startRecordingCaptureWorker },
     { startRecordingIngestWorker },
     { startRecordingCleanupSourceWorker },
@@ -73,6 +75,8 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     import('./calendar-subscription-monitor.js'),
     import('./meeting-calendar-amend.js'),
     import('./booking-calendar-projection-job.js'),
+    import('./meeting-calendar-handover.js'),
+    import('./calendar-disconnect-all.js'),
     import('./recording-capture.js'),
     import('./recording-ingest.js'),
     import('./recording-cleanup-source.js'),
@@ -164,6 +168,11 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
   // BAL-607: the booking calendar projection, moved off the `POST /meetings` request path.
   // Enqueued from `bookAndProvisionMeeting` on a fresh create only, no cron.
   startBookingCalendarProjectionWorker();
+  // BAL-686: the retried calendar re-delivery after an expert handover, and the retried
+  // all-providers disconnect after a member's departure. Both are trigger-driven, no cron.
+  // ⚠ Their `vi.mock`s in `worker.test.ts` must land in THIS commit.
+  startMeetingCalendarHandoverWorker();
+  startCalendarDisconnectAllWorker();
   // BAL-473 (ADR-1013 amendment): the recording pipeline workers — event-triggered, no cron.
   startRecordingCaptureWorker();
   startRecordingIngestWorker();

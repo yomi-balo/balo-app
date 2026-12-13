@@ -283,6 +283,7 @@ const projectKickoffApprovedPayload = z.object({
   expertName: z.string().min(1).max(120),
   clientName: z.string().min(1).max(120),
   clientCompanyName: z.string().min(1).max(160),
+  engagementId: z.uuid().optional(),
 });
 
 // BAL-290 changes requested (client → expert). `correlationId` is the proposal id
@@ -803,6 +804,25 @@ const expertProfileReattachedPayload = z.strictObject({
   correlationId: z.uuid(),
   userId: z.uuid(),
   expertProfileId: z.uuid(),
+});
+
+// An agency owner/admin handed an engagement to a teammate. `correlationId` = the handover
+// `audit_events` row id; `recipientUserIds` is the publisher-resolved client side and may be
+// empty; `hoursToNextConsultation` is fractional and omitted when nothing is upcoming.
+const engagementExpertReassignedPayload = z.strictObject({
+  correlationId: z.uuid(),
+  engagementId: z.uuid(),
+  engagementType: z.enum(['case', 'project']),
+  title: z.string().min(1).max(200),
+  agencyName: z.string().min(1).max(200),
+  clientCompanyName: z.string().min(1).max(200),
+  expertProfileId: z.uuid(),
+  expertName: z.string().min(1).max(200),
+  recipientUserIds: z.array(z.uuid()).max(100),
+  assignedToSelf: z.boolean(),
+  hoursToNextConsultation: z.number().optional(),
+  clientRatePerMinuteMinor: z.number().int().positive().optional(),
+  actorUserId: z.uuid(),
 });
 
 // BAL-685 agency member left. `correlationId` = the `party_membership.left` audit_events row id;
@@ -1386,6 +1406,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('engagement.case_closed'),
     payload: engagementCaseClosedPayload,
+  }),
+  z.object({
+    event: z.literal('engagement.expert_reassigned'),
+    payload: engagementExpertReassignedPayload,
   }),
   z.object({
     event: z.literal('party.member_joined_via_domain'),

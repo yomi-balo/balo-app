@@ -702,6 +702,39 @@ describe('resolveContext', () => {
       expect(context.data.deliveringAgencyAdminUserIds).toEqual(['owner-1', 'admin-2']);
     });
 
+    it('flags a departed expert on project.kickoff_approved once it carries the engagementId', async () => {
+      mockGetMemberRole.mockResolvedValue(undefined);
+      const kickoff = {
+        correlationId: 'request-1',
+        projectRequestId: 'request-1',
+        relationshipId: 'rel-1',
+        expertProfileId: PROFILE_ID,
+        recipientId: 'client-1',
+      };
+
+      const withEngagement = await resolveContext('project.kickoff_approved', {
+        ...kickoff,
+        engagementId: ENGAGEMENT_ID,
+      });
+      expect(withEngagement.data.deliveringExpertDeparted).toBe(true);
+      expect(withEngagement.data.deliveringAgencyAdminUserIds).toEqual(['owner-1', 'admin-2']);
+
+      const without = await resolveContext('project.kickoff_approved', kickoff);
+      expect(without.data).not.toHaveProperty('deliveringExpertDeparted');
+    });
+
+    it('does not reroute engagement.expert_reassigned while the new expert is a live member', async () => {
+      const context = await resolveContext('engagement.expert_reassigned', {
+        correlationId: 'audit-1',
+        engagementId: ENGAGEMENT_ID,
+        expertProfileId: PROFILE_ID,
+        recipientUserIds: ['client-1'],
+      });
+
+      expect(context.data.expert).toBeDefined();
+      expect(context.data).not.toHaveProperty('deliveringExpertDeparted');
+    });
+
     it('warns once, with exactly the refusal message and { userId, engagementId, surface }', async () => {
       mockGetMemberRole.mockResolvedValue(undefined);
 

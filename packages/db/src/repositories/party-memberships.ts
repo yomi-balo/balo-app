@@ -112,6 +112,8 @@ export interface PartyMemberForSettings {
     ratingAverage: string | null;
     ratingCount: number;
     applicationStatus: ApplicationStatus;
+    /** The profile's own per-minute rate before any fee; null when none is set. Server-side only. */
+    rateCents: number | null;
   } | null;
   /**
    * Agency only: whether the member has ANY expert profile row, at any agency and in any status.
@@ -616,6 +618,7 @@ async function selectExpertFactsByUser(
       ratingAverage: expertProfiles.ratingAverage,
       ratingCount: expertProfiles.ratingCount,
       applicationStatus: expertProfiles.applicationStatus,
+      rateCents: expertProfiles.rateCents,
     })
     .from(expertProfiles)
     .where(and(eq(expertProfiles.agencyId, agencyId), inArray(expertProfiles.userId, userIds)));
@@ -624,6 +627,7 @@ async function selectExpertFactsByUser(
       ratingAverage: row.ratingAverage,
       ratingCount: row.ratingCount,
       applicationStatus: row.applicationStatus,
+      rateCents: row.rateCents,
     };
     const existing = byUser.get(row.userId);
     byUser.set(row.userId, existing === undefined ? facts : betterExpertFacts(existing, facts));

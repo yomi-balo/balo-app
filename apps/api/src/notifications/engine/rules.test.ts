@@ -967,6 +967,80 @@ describe('notificationRules', () => {
     });
   });
 
+  describe('engagement.expert_reassigned', () => {
+    const rules = notificationRules['engagement.expert_reassigned'] ?? [];
+    const ctx = (payload: Record<string, unknown>): RuleContext => ({
+      event: 'engagement.expert_reassigned',
+      payload,
+      data: {},
+    });
+    const find = (recipient: string, channel: string): NotificationRule | undefined =>
+      rules.find((r) => r.recipient === recipient && r.channel === channel);
+
+    it('ships email + in-app to the client side and the new expert, plus one client SMS', () => {
+      expect(
+        rules
+          .map((r) => `${r.recipient}:${r.channel}:${r.template}`)
+          .sort((a, b) => a.localeCompare(b))
+      ).toEqual([
+        'expert:email:engagement-expert-reassigned-expert',
+        'expert:in-app:engagement-expert-reassigned-expert',
+        'meeting_party_participants:email:engagement-expert-reassigned-client',
+        'meeting_party_participants:in-app:engagement-expert-reassigned-client',
+        'meeting_party_participants:sms:engagement-expert-reassigned-sms',
+      ]);
+      expect(find('meeting_party_participants', 'sms')).toMatchObject({
+        recipientSide: 'client',
+        priority: 'critical',
+      });
+    });
+
+    it('registers every template on its channel', () => {
+      for (const rule of rules) {
+        if (rule.channel === 'email') {
+          expect(() => getEmailTemplate(rule.template, {})).not.toThrow();
+        } else if (rule.channel === 'sms') {
+          expect(() => getSmsTemplate(rule.template, {})).not.toThrow();
+        } else {
+          expect(getInAppTemplate(rule.template, {}).title).not.toBe('Notification');
+        }
+      }
+    });
+
+    it('tells the client side only when the publisher resolved recipients', () => {
+      for (const channel of ['email', 'in-app', 'sms']) {
+        const condition = find('meeting_party_participants', channel)?.condition;
+        expect(condition?.(ctx({ recipientUserIds: ['u1'], hoursToNextConsultation: 1 }))).toBe(
+          true
+        );
+        expect(condition?.(ctx({ recipientUserIds: [], hoursToNextConsultation: 1 }))).toBe(false);
+        expect(condition?.(ctx({ hoursToNextConsultation: 1 }))).toBe(false);
+      }
+    });
+
+    it('skips the new expert only when they assigned themselves', () => {
+      for (const channel of ['email', 'in-app']) {
+        const condition = find('expert', channel)?.condition;
+        expect(condition?.(ctx({ assignedToSelf: false }))).toBe(true);
+        expect(condition?.(ctx({ assignedToSelf: true }))).toBe(false);
+      }
+    });
+
+    it('sends the SMS only when the next consultation is under 2 hours away', () => {
+      const condition = find('meeting_party_participants', 'sms')?.condition;
+      const sms = (hours: unknown): boolean =>
+        condition?.(ctx({ recipientUserIds: ['u1'], hoursToNextConsultation: hours })) ?? false;
+      expect(sms(1.99)).toBe(true);
+      expect(sms(0)).toBe(true);
+      expect(sms(-1)).toBe(false);
+      expect(sms(-0.5)).toBe(false);
+      expect(sms(2)).toBe(false);
+      expect(sms(30)).toBe(false);
+      expect(sms(undefined)).toBe(false);
+      expect(sms('1')).toBe(false);
+    });
+  });
+
   describe('BAL-689 own-domain invites', () => {
     const invited = notificationRules['party.member_invited'] ?? [];
     const ctx = (payload: Record<string, unknown>): RuleContext => ({
@@ -1769,7 +1843,7 @@ describe('notificationRules', () => {
       }
     });
 
-    it('⚠ `meeting_party_participants` is used by the guest FYI, the BAL-134 client nudge, BAL-411 and BAL-410', () => {
+    it('⚠ `meeting_party_participants` is used by the guest FYI, the BAL-134 client nudge, BAL-411, BAL-410 and the expert handover', () => {
       // A new fan-out KIND is a dispatcher branch; pinning its consumers means a future reuse
       // has to come past this test and state itself. BAL-134 is the SECOND consumer and BAL-411
       // is the THIRD/FOURTH: both the proposal-sent notice and its unanswered reminder fan out
@@ -1783,6 +1857,9 @@ describe('notificationRules', () => {
       // this kind is what delivers the ticket's "Cancelled by expert → client → email +
       // in-app". Chosen over inventing a new recipient kind precisely because its contract
       // (publisher-resolved list, no membership read in the engine) already fits.
+      //
+      // `engagement.expert_reassigned` is the sixth: the client side of an engagement handed to a
+      // different expert, with the same publisher-resolved list.
       const users = Object.entries(notificationRules)
         .filter(([, rules]) => rules.some((r) => r.recipient === 'meeting_party_participants'))
         .map(([event]) => event);
@@ -1791,6 +1868,7 @@ describe('notificationRules', () => {
         'booking.cancelled',
         'reschedule_proposal.sent',
         'reschedule_proposal.unanswered',
+        'engagement.expert_reassigned',
         'meeting.guest_added',
         'meeting.client_absent',
       ]);
@@ -1903,6 +1981,7 @@ describe('notificationRules', () => {
       expect(templates).toEqual([
         'call-ringing-sms-client:client',
         'call-ringing-sms-expert:expert',
+        'engagement-expert-reassigned-sms:client',
         'meeting-waiting-sms-client:client',
         'meeting-waiting-sms-expert:expert',
         'reschedule-proposal-sent-sms:client',

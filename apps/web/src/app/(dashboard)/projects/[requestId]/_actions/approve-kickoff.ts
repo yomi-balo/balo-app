@@ -268,6 +268,7 @@ export async function approveKickoffAction(
       expertName,
       clientName,
       clientCompanyName: request.company?.name ?? 'their company',
+      engagementId,
     }).catch(() => {
       // publishNotificationEvent logs internally.
     });

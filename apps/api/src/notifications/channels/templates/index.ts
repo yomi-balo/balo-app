@@ -98,6 +98,16 @@ import {
 } from './expert-profile-reattached.js';
 import { PartyMemberRestoredEmail } from './party-member-restored.js';
 import { PartyAgencyMemberRemovedEmail, PartyMemberLeftEmail } from './party-agency-departure.js';
+import {
+  EngagementExpertReassignedClientEmail,
+  EngagementExpertReassignedExpertEmail,
+} from './engagement-expert-reassigned.js';
+import {
+  reassignedClientHeadline,
+  reassignedExpertHeadline,
+  reassignedFields,
+  reassignedPath,
+} from './engagement-expert-reassigned-copy.js';
 import { teamSettingsPath } from './team-settings-path.js';
 import { PartyMemberInvitedEmail } from './party-member-invited.js';
 import { AgencyProvisionedEmail } from './agency-provisioned.js';
@@ -1880,6 +1890,35 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `${leaverName} left ${partyName}`,
+    };
+  },
+
+  // An agency handed an engagement to a different expert. The client side learns who now carries
+  // the work; the new expert learns what they have taken on. Subjects sanitise the user-authored
+  // names and title.
+  'engagement-expert-reassigned-client': (data) => {
+    const fields = reassignedFields(data);
+    return {
+      component: React.createElement(EngagementExpertReassignedClientEmail, {
+        ...fields,
+        firstName: (data.recipientName as string) ?? 'there',
+        workUrl: `${BASE_URL}${reassignedPath(data)}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: sanitizeSubjectTitle(reassignedClientHeadline(fields)),
+    };
+  },
+
+  'engagement-expert-reassigned-expert': (data) => {
+    const fields = reassignedFields(data);
+    return {
+      component: React.createElement(EngagementExpertReassignedExpertEmail, {
+        ...fields,
+        firstName: (data.recipientName as string) ?? 'there',
+        workUrl: `${BASE_URL}${reassignedPath(data)}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: sanitizeSubjectTitle(reassignedExpertHeadline(fields)),
     };
   },
 

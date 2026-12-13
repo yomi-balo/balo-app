@@ -228,20 +228,31 @@ async function resolveContextTypeForLogs(
 }
 
 /**
- * The booking fan-out: every LIVE calendar row of the meeting, fanned out to its resolved
- * recipients, each at that row's SEQUENCE (0 at booking).
+ * The booking fan-out: every LIVE calendar row of the meeting (or only `parties`' rows), fanned
+ * out to its resolved recipients, each at that row's SEQUENCE (0 at booking).
  */
 export async function publishBookingCalendarInvites(
   input: {
     readonly meetingId: string;
     readonly contextType: CalendarProjectedContextType;
     readonly expertProfileId: string | null;
+    /**
+     * Which parties' rows get an invite. Absent ⇒ both, as at booking. An expert handover passes
+     * `['expert']`: the client already holds this meeting's invite, and the booking job that sent
+     * it has long left the queue's retained window, so its correlation id no longer dedups.
+     */
+    readonly parties?: readonly CalendarInviteParty[];
   },
   log: CalendarInviteLogger = defaultLog
 ): Promise<void> {
+  const { parties } = input;
   let rows: Awaited<ReturnType<typeof meetingCalendarEventsRepository.listLiveByMeeting>>;
   try {
-    rows = await meetingCalendarEventsRepository.listLiveByMeeting(input.meetingId);
+    const live = await meetingCalendarEventsRepository.listLiveByMeeting(input.meetingId);
+    rows =
+      parties === undefined
+        ? live
+        : live.filter((row) => isCalendarInviteParty(row.party) && parties.includes(row.party));
   } catch (error) {
     logReadFailure({
       log,

@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { agencyWorkRepository, type AgencyWorkRow } from '@balo/db';
+import { deriveSessionEstimate } from '@balo/shared/credit';
 import { log } from '@/lib/logging';
 import type { AgencyWorkItemView, AwaitingWorkItemView } from './types';
 
@@ -33,9 +34,22 @@ export function toWorkItemView(row: AgencyWorkRow): AgencyWorkItemView {
   };
 }
 
+/** A case's client rate for the departed expert's current rate; null for a project or no rate. */
+function clientRateOf(row: AgencyWorkRow): number | null {
+  if (row.kind !== 'case' || row.expertRateCents === null || row.expertRateCents <= 0) return null;
+  return deriveSessionEstimate({
+    expertRateMinorPerMinute: row.expertRateCents,
+    estimatedMinutes: 0,
+  }).clientRateMinorPerMinute;
+}
+
 function toAwaitingView(row: AgencyWorkRow): AwaitingWorkItemView {
   const fromName = [row.expertFirstName, row.expertLastName].filter(Boolean).join(' ').trim();
-  return { ...toWorkItemView(row), fromName: fromName.length > 0 ? fromName : FORMER_TEAMMATE };
+  return {
+    ...toWorkItemView(row),
+    fromName: fromName.length > 0 ? fromName : FORMER_TEAMMATE,
+    clientRatePerMinuteMinor: clientRateOf(row),
+  };
 }
 
 function describeFailure(error: unknown): { error: string; stack: string | undefined } {

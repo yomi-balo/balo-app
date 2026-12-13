@@ -1,4 +1,5 @@
-import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   calendarRepository,
@@ -6,12 +7,15 @@ import {
   type CalendarSubCalendar,
 } from '@balo/db';
 import { requireInternalAuth } from '../../lib/internal-auth.js';
-import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
 import { disconnectProvider } from '../../services/calendar/apiroc-connection.js';
 import { pickBookingWriteTarget } from '../../services/calendar/booking-write-target.js';
 import { enqueueAvailabilityCacheRebuild } from '../../jobs/availability-cache.js';
+import { enqueueCalendarDisconnectAll } from '../../jobs/calendar-disconnect-all.js';
 import { enqueueSubscriptionReconcile } from '../../jobs/calendar-subscription-reconcile.js';
-import { reconcileExpertSearchability } from '../../services/experts/searchability.js';
+import {
+  disconnectAllExpertCalendars,
+  reconcileAfterDisconnect,
+} from '../../services/calendar/disconnect-all-calendars.js';
 import { trackServer, CALENDAR_SERVER_EVENTS } from '@balo/analytics/server';
 import { isConsideredForBusyRead } from '@balo/shared/calendar';
 import type { CalendarProvider, SubCalendar, CalendarConnection } from './types.js';
@@ -25,6 +29,10 @@ const expertProfileIdSchema = z.object({
 const disconnectBodySchema = z.object({
   expertProfileId: z.string().uuid(),
   provider: z.enum(['google', 'microsoft']).optional(),
+  /** Idempotency handle for the all-providers arm; absent from an older web build. */
+  requestKey: z.uuid().optional(),
+  /** All-providers arm only: disconnect inline and reply once done, instead of queueing. */
+  wait: z.boolean().optional(),
 });
 
 const toggleConflictCheckSchema = z.object({
@@ -115,44 +123,6 @@ async function firstConnectionOwning(
   return firstConnectionOwning(connections, calendarId, index + 1);
 }
 
-/**
- * BAL-414 (D3.1, §C, the de-list counterpart of #3) — the expert's OWN disconnect action.
- * Extracted to a module-level helper (fix round 1) purely to keep the disconnect route
- * handler's cognitive complexity under the SonarCloud gate; behaviour is unchanged.
- *
- * ⚠⚠ FAIL-OPEN, fix round 1 — this is called AFTER the disconnect has already committed (the
- * connections are gone), so a reconcile failure here must log and continue, never fail the
- * request — matching the sibling hooks (`calendar-health-probe.ts`'s probe heal, `auth.ts`'s
- * OAuth reconnect). Turning an already-committed disconnect into a reported failure would tell
- * the caller the disconnect failed when it succeeded, while `searchable` stays `true` on a
- * calendar-less expert — precisely BAL-414's stated harm, and the DANGEROUS direction relative
- * to every sibling hook's risk-appropriate fail-open.
- */
-async function reconcileAfterDisconnect(
-  expertProfileId: string,
-  provider: string | undefined,
-  log: FastifyBaseLogger
-): Promise<void> {
-  try {
-    await reconcileExpertSearchability({
-      expertProfileId,
-      source: 'calendar_disconnected',
-      actorUserId: null,
-      publishNotification: true,
-    });
-  } catch (error: unknown) {
-    log.error(
-      {
-        expertProfileId,
-        provider,
-        error: error instanceof Error ? error.message : String(error),
-        stack: error instanceof Error ? error.stack : undefined,
-      },
-      'searchability_reconcile_failed'
-    );
-  }
-}
-
 // ── Routes ──────────────────────────────────────────────────────
 
 export async function calendarApiRoutes(fastify: FastifyInstance): Promise<void> {
@@ -229,15 +199,18 @@ export async function calendarApiRoutes(fastify: FastifyInstance): Promise<void>
 
   /**
    * POST /api/calendar/disconnect
-   * `provider` present → disconnect that provider only. Absent → disconnect every live
-   * connection, then `softDeleteConnection` as a defensive catch-all for any live connection
-   * the per-provider loop did not name.
+   * `provider` present → disconnect that provider only. Absent → hand the all-providers
+   * disconnect to a retried BullMQ job and reply `queued`, or, with `wait`, run it inline and
+   * reply once every connection is gone (a staff carry-over retries straight after, BAL-692).
    *
    * The `provider`-absent arm backs the agency departure (BAL-685): when a member's login is
    * retired, the web `disconnectAllCalendars` helper (`lib/api/calendar-disconnect.ts`) posts
-   * here with only the `expertProfileId`. The settings UI is still per-provider: its web action
-   * (`_actions/disconnect-calendar.ts`) Zod-validates `provider` as REQUIRED, so an omitted
-   * field there cannot silently escalate one provider's disconnect into an account-wide one.
+   * here with the `expertProfileId` and a `requestKey` (the ended membership id). The job
+   * converges, because its listing returns only live connections. A body without a `requestKey`
+   * (an older web build during deploy skew) gets a random one. The settings UI is still
+   * per-provider: its web action (`_actions/disconnect-calendar.ts`) Zod-validates `provider`
+   * as REQUIRED, so an omitted field there cannot silently escalate one provider's disconnect
+   * into an account-wide one.
    */
   fastify.post(
     '/api/calendar/disconnect',
@@ -252,32 +225,30 @@ export async function calendarApiRoutes(fastify: FastifyInstance): Promise<void>
         });
       }
 
-      const { expertProfileId, provider } = parsed.data;
+      const { expertProfileId, provider, requestKey, wait } = parsed.data;
 
       try {
-        if (provider) {
-          await disconnectProvider(expertProfileId, provider);
-        } else {
-          const connections =
-            await calendarRepository.listConnectionsByExpertProfileId(expertProfileId);
-          await mapWithConcurrency(connections, 1, (connection) =>
-            disconnectProvider(expertProfileId, connection.provider)
-          );
-          await calendarRepository.softDeleteConnection(expertProfileId);
+        if (provider === undefined && wait === true) {
+          await disconnectAllExpertCalendars(expertProfileId, request.log);
+          return reply.send({ success: true });
+        }
+        if (provider === undefined) {
+          await enqueueCalendarDisconnectAll(expertProfileId, requestKey ?? randomUUID());
+          return reply.send({ success: true, queued: true });
         }
 
-        // Recompute from whatever remains (with `provider` absent, that is nothing) —
-        // an ENQUEUE, not a clear: with two providers connected, disconnecting one must
-        // recompute from the remaining one, not blank the cache.
+        await disconnectProvider(expertProfileId, provider);
+
+        // Recompute from whatever remains — an ENQUEUE, not a clear: with two providers
+        // connected, disconnecting one must recompute from the remaining one, not blank the cache.
         await enqueueAvailabilityCacheRebuild(expertProfileId, request.log);
 
-        // See `reconcileAfterDisconnect`'s docblock (fix round 1) — self-disconnect de-list,
-        // wrapped in its OWN try/catch so a reconcile failure never turns an already-committed
-        // disconnect into a reported failure.
+        // Self-disconnect de-list, wrapped in its OWN try/catch so a reconcile failure never
+        // turns an already-committed disconnect into a reported failure.
         await reconcileAfterDisconnect(expertProfileId, provider, request.log);
 
         trackServer(CALENDAR_SERVER_EVENTS.DISCONNECTED, {
-          ...(provider ? { provider } : {}),
+          provider,
           distinct_id: expertProfileId,
         });
 

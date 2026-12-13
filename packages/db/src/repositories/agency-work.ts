@@ -19,7 +19,7 @@ import {
  * The work is the agency's active cases and projects: `status='active'` engagements whose
  * `delivering_agency_id` is the agency. The pin survives the expert's departure, so the work stays
  * the agency's. Open proposals are not included: a proposal has no agency pin, and an agency
- * manager can't open a departed expert's request. Handing proposals over is BAL-686.
+ * manager can't open a departed expert's request. Handing proposals over is BAL-702.
  *
  * Explicit projections only: names, titles and ids, never emails or other PII.
  */
@@ -38,6 +38,8 @@ export interface AgencyWorkRow {
   /** Null when the expert's `users` row is soft-deleted. */
   expertFirstName: string | null;
   expertLastName: string | null;
+  /** The expert profile's own per-minute rate before any fee; null when none is set. Server-side only. */
+  expertRateCents: number | null;
   createdAt: Date;
 }
 
@@ -89,6 +91,7 @@ async function selectEngagementWork(agencyId: string, scope: WorkScope): Promise
       expertUserId: expertProfiles.userId,
       expertFirstName: users.firstName,
       expertLastName: users.lastName,
+      expertRateCents: expertProfiles.rateCents,
       createdAt: engagements.createdAt,
     })
     .from(engagements)
@@ -133,6 +136,7 @@ async function selectEngagementWork(agencyId: string, scope: WorkScope): Promise
             expertUserId: row.expertUserId,
             expertFirstName: row.expertFirstName,
             expertLastName: row.expertLastName,
+            expertRateCents: row.expertRateCents,
             createdAt: row.createdAt,
           },
         ]

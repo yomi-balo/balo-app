@@ -186,6 +186,7 @@ import { meetingStateRoutes } from './state.js';
 import { meetingRescheduleRoutes } from './reschedule.js';
 import { meetingCancelRoutes } from './cancel.js';
 import { meetingCancelledTeardownRoutes } from './cancelled-teardown.js';
+import { meetingExpertHandoverRoutes } from './expert-handover.js';
 import { meetingRescheduleProposalRoutes } from './reschedule-proposals.js';
 import { meetingRescheduleProposalAnswerRoutes } from './reschedule-proposal-answers.js';
 import {
@@ -535,6 +536,10 @@ export async function meetingsRoutes(fastify: FastifyInstance): Promise<void> {
   // already cancelled inside its own `@balo/db` transaction. A sibling registration, same
   // reasoning as every route above.
   await meetingCancelledTeardownRoutes(fastify);
+
+  // BAL-686 — internal-auth-only post-commit calendar re-delivery after an engagement's work is
+  // handed to another expert. A sibling registration for the same reason.
+  await meetingExpertHandoverRoutes(fastify);
 
   log.info('Registered meeting routes');
 }

@@ -1263,3 +1263,55 @@ describe('resolveHostContext brands the context with the actor it was resolved F
     }
   });
 });
+
+// ── After an expert handover (BAL-686) ───────────────────────────────────────
+
+describe('hasEngagementCapability — an engagement handed to another expert', () => {
+  const NEW_EXPERT_PROFILE_ID = 'expert_profile_3';
+  const NEW_EXPERT_USER_ID = 'user_expert_3';
+  const NEW_EXPERT = { id: NEW_EXPERT_PROFILE_ID, userId: NEW_EXPERT_USER_ID, agencyId: AGENCY_ID };
+  const newExpert = { id: NEW_EXPERT_USER_ID };
+
+  /** The `engagements` row now names the new expert; the former expert has left the agency. */
+  function armHandedOver(): void {
+    mockEngagementFindById.mockResolvedValue({
+      id: ENGAGEMENT_ID,
+      expertProfileId: NEW_EXPERT_PROFILE_ID,
+      deliveringAgencyId: AGENCY_ID,
+    });
+    mockFindProfileById.mockImplementation((profileId: string) =>
+      Promise.resolve(profileId === NEW_EXPERT_PROFILE_ID ? NEW_EXPERT : EXPERT)
+    );
+    mockGetMemberRole.mockImplementation((_party: string, _agencyId: string, actorId: string) =>
+      Promise.resolve(actorId === NEW_EXPERT_USER_ID ? 'expert' : undefined)
+    );
+  }
+
+  it.each(ENGAGEMENT_TOKENS)('grants the new expert %s on the engagement', async (token) => {
+    armHandedOver();
+
+    await expect(hasEngagementCapability(newExpert, token, CASE_SUBJECT)).resolves.toBe(true);
+    expect(mockFindProfileById).toHaveBeenCalledWith(NEW_EXPERT_PROFILE_ID);
+  });
+
+  it.each(ENGAGEMENT_TOKENS)('denies the former expert %s on the engagement', async (token) => {
+    armHandedOver();
+
+    await expect(hasEngagementCapability(host, token, CASE_SUBJECT)).resolves.toBe(false);
+  });
+
+  it('the same row, read before the handover, granted the former expert and denied the new one', async () => {
+    mockGetMemberRole.mockImplementation((_party: string, _agencyId: string, actorId: string) =>
+      Promise.resolve(
+        actorId === EXPERT_USER_ID || actorId === NEW_EXPERT_USER_ID ? 'expert' : undefined
+      )
+    );
+
+    await expect(
+      hasEngagementCapability(host, ENGAGEMENT_CAPABILITIES.HOST_MEETINGS, CASE_SUBJECT)
+    ).resolves.toBe(true);
+    await expect(
+      hasEngagementCapability(newExpert, ENGAGEMENT_CAPABILITIES.HOST_MEETINGS, CASE_SUBJECT)
+    ).resolves.toBe(false);
+  });
+});

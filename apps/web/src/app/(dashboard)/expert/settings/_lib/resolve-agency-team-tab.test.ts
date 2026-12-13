@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   listByParty: vi.fn(),
   loadAgencyWork: vi.fn(),
   hasCapability: vi.fn(),
-  loadTeamMembers: vi.fn(),
+  loadAgencyTeamMembers: vi.fn(),
   loadTeamInvites: vi.fn(),
   resolveTeamViewer: vi.fn(),
   logError: vi.fn(),
@@ -31,7 +31,7 @@ vi.mock('@/lib/authz', () => ({
   CAPABILITIES: { PARTICIPATE: 'participate', MANAGE_MEMBERS: 'manage_members' },
 }));
 vi.mock('@/lib/team-members/load-team-members', () => ({
-  loadTeamMembers: (...args: unknown[]) => mocks.loadTeamMembers(...args),
+  loadAgencyTeamMembers: (...args: unknown[]) => mocks.loadAgencyTeamMembers(...args),
   resolveTeamViewer: (...args: unknown[]) => mocks.resolveTeamViewer(...args),
 }));
 vi.mock('@/lib/team-members/agency-work', () => ({
@@ -71,6 +71,10 @@ function member(userId: string): TeamMemberView {
   };
 }
 
+function team(members: TeamMemberView[], clientRates: Record<string, number> = {}) {
+  return { members, clientRates };
+}
+
 const AWAITING: AwaitingWorkItemView = {
   id: 'eng-1',
   kind: 'case',
@@ -78,6 +82,7 @@ const AWAITING: AwaitingWorkItemView = {
   clientName: 'Northwind',
   href: '/cases/eng-1',
   fromName: 'Sam Lee',
+  clientRatePerMinuteMinor: null,
 };
 const OWN_WORK = {
   id: 'eng-2',
@@ -102,7 +107,7 @@ beforeEach(() => {
   mocks.getSummaryById.mockResolvedValue({ name: 'Lattice' });
   mocks.getExpertStanding.mockResolvedValue({ liveMemberCount: 2, consultingMemberCount: 2 });
   mocks.listForPartySettings.mockResolvedValue([DOMAIN]);
-  mocks.loadTeamMembers.mockResolvedValue([member('a'), member('b')]);
+  mocks.loadAgencyTeamMembers.mockResolvedValue(team([member('a'), member('b')], { a: 1250 }));
   mocks.resolveTeamViewer.mockResolvedValue(MANAGER);
   mocks.loadTeamInvites.mockResolvedValue(INVITES);
   mocks.listByParty.mockResolvedValue([{ domain: 'latticeconsulting.com' }]);
@@ -123,14 +128,14 @@ describe('resolveAgencyTeamTab', () => {
     expect(result).toEqual({ showTeamTab: false, agencyTeam: null });
     expect(mocks.hasCapability).toHaveBeenCalledWith(USER, 'participate', { agencyId: AGENCY_ID });
     expect(mocks.listForPartySettings).not.toHaveBeenCalled();
-    expect(mocks.loadTeamMembers).not.toHaveBeenCalled();
+    expect(mocks.loadAgencyTeamMembers).not.toHaveBeenCalled();
   });
 
   it('builds the full payload for a manager, including domains and the primary domain', async () => {
     mocks.loadAgencyWork.mockResolvedValue(WORK_FOR_MANAGER);
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
 
-    expect(mocks.loadTeamMembers).toHaveBeenCalledWith('agency', AGENCY_ID);
+    expect(mocks.loadAgencyTeamMembers).toHaveBeenCalledWith(AGENCY_ID);
     expect(mocks.resolveTeamViewer).toHaveBeenCalledWith(USER, { agencyId: AGENCY_ID });
     expect(result.showTeamTab).toBe(true);
     expect(result.agencyTeam).toEqual({
@@ -148,6 +153,7 @@ describe('resolveAgencyTeamTab', () => {
       liveWork: { a: [OWN_WORK], b: [OWN_WORK] },
       loginRetiringUserIds: ['a', 'b'],
       awaitingExpert: [AWAITING],
+      clientRates: { a: 1250 },
     });
     expect(mocks.loadAgencyWork).toHaveBeenCalledWith(AGENCY_ID, {
       userId: USER.id,
@@ -159,7 +165,7 @@ describe('resolveAgencyTeamTab', () => {
 
   describe('the solo verdict', () => {
     it('is solo for an agency of one whose member consults', async () => {
-      mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+      mocks.loadAgencyTeamMembers.mockResolvedValue(team([member('a')]));
       mocks.getExpertStanding.mockResolvedValue({ liveMemberCount: 1, consultingMemberCount: 1 });
 
       const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
@@ -169,7 +175,7 @@ describe('resolveAgencyTeamTab', () => {
     });
 
     it('is not solo for a lone owner with an unlinked draft: no profile linked to the agency', async () => {
-      mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+      mocks.loadAgencyTeamMembers.mockResolvedValue(team([member('a')]));
       mocks.getExpertStanding.mockResolvedValue({ liveMemberCount: 1, consultingMemberCount: 0 });
 
       const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
@@ -189,6 +195,23 @@ describe('resolveAgencyTeamTab', () => {
         expect.objectContaining({ agencyId: AGENCY_ID, error: 'db down' })
       );
     });
+  });
+
+  it('never sends client rates to a non-manager', async () => {
+    mocks.resolveTeamViewer.mockResolvedValue(PLAIN);
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.agencyTeam).not.toBeNull();
+    expect(result.agencyTeam).not.toHaveProperty('clientRates');
+  });
+
+  it('marks the client rates failed for a manager when the members read fails', async () => {
+    mocks.loadAgencyTeamMembers.mockResolvedValue(null);
+
+    const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
+
+    expect(result.agencyTeam?.clientRates).toBeNull();
   });
 
   it('withholds domains from a non-manager and never reads them', async () => {
@@ -229,7 +252,7 @@ describe('resolveAgencyTeamTab', () => {
       order.push('domains');
       return [DOMAIN];
     });
-    mocks.loadTeamMembers.mockImplementation(async () => {
+    mocks.loadAgencyTeamMembers.mockImplementation(async () => {
       order.push('members');
       return [member('a'), member('b')];
     });
@@ -238,7 +261,7 @@ describe('resolveAgencyTeamTab', () => {
   });
 
   it('shows the tab for a solo agency that has a domain (manager)', async () => {
-    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    mocks.loadAgencyTeamMembers.mockResolvedValue(team([member('a')]));
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
     expect(result.showTeamTab).toBe(true);
   });
@@ -251,7 +274,7 @@ describe('resolveAgencyTeamTab', () => {
   });
 
   it('hides the tab for a solo agency with no domain (ADR-1034), without a warning', async () => {
-    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    mocks.loadAgencyTeamMembers.mockResolvedValue(team([member('a')]));
     mocks.listForPartySettings.mockResolvedValue([]);
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
     expect(result).toEqual({ showTeamTab: false, agencyTeam: null });
@@ -260,7 +283,7 @@ describe('resolveAgencyTeamTab', () => {
 
   it('hides the tab for a solo non-manager (no domain evidence is readable)', async () => {
     mocks.resolveTeamViewer.mockResolvedValue(PLAIN);
-    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    mocks.loadAgencyTeamMembers.mockResolvedValue(team([member('a')]));
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
     expect(result.showTeamTab).toBe(false);
     expect(mocks.logWarn).not.toHaveBeenCalled();
@@ -268,7 +291,7 @@ describe('resolveAgencyTeamTab', () => {
 
   it('hides the tab and warns when a manager’s domains fail and members are not enough', async () => {
     mocks.listForPartySettings.mockRejectedValue(new Error('db exploded'));
-    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    mocks.loadAgencyTeamMembers.mockResolvedValue(team([member('a')]));
 
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
 
@@ -292,7 +315,7 @@ describe('resolveAgencyTeamTab', () => {
 
   it('hides the tab and warns when a non-manager’s members fail to load', async () => {
     mocks.resolveTeamViewer.mockResolvedValue(PLAIN);
-    mocks.loadTeamMembers.mockResolvedValue(null);
+    mocks.loadAgencyTeamMembers.mockResolvedValue(null);
 
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
 
@@ -301,7 +324,7 @@ describe('resolveAgencyTeamTab', () => {
   });
 
   it('shows the tab with the Members error card for a manager whose domains has a domain', async () => {
-    mocks.loadTeamMembers.mockResolvedValue(null);
+    mocks.loadAgencyTeamMembers.mockResolvedValue(null);
 
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
 
@@ -310,7 +333,7 @@ describe('resolveAgencyTeamTab', () => {
   });
 
   it('hides the tab and warns for a manager when members fail and there is no domain', async () => {
-    mocks.loadTeamMembers.mockResolvedValue(null);
+    mocks.loadAgencyTeamMembers.mockResolvedValue(null);
     mocks.listForPartySettings.mockResolvedValue([]);
 
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
@@ -320,7 +343,7 @@ describe('resolveAgencyTeamTab', () => {
   });
 
   it('CONTAINS a rejected members load (does not throw to the page)', async () => {
-    mocks.loadTeamMembers.mockRejectedValue(new Error('boom'));
+    mocks.loadAgencyTeamMembers.mockRejectedValue(new Error('boom'));
 
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
 
@@ -408,10 +431,9 @@ describe('resolveAgencyTeamTab — agency work', () => {
   });
 
   it('lists only members whose email is on a live agency domain as login-retiring', async () => {
-    mocks.loadTeamMembers.mockResolvedValue([
-      member('a'),
-      { ...member('b'), email: 'b@gmail.com' },
-    ]);
+    mocks.loadAgencyTeamMembers.mockResolvedValue(
+      team([member('a'), { ...member('b'), email: 'b@gmail.com' }])
+    );
 
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
 
@@ -433,7 +455,7 @@ describe('resolveAgencyTeamTab — agency work', () => {
 
   it('shows the tab for a lone manager with no domain while work awaits an expert', async () => {
     mocks.loadAgencyWork.mockResolvedValue(WORK_FOR_MANAGER);
-    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    mocks.loadAgencyTeamMembers.mockResolvedValue(team([member('a')]));
     mocks.listForPartySettings.mockResolvedValue([]);
 
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);
@@ -443,7 +465,7 @@ describe('resolveAgencyTeamTab — agency work', () => {
   });
 
   it('still hides a lone manager with no domain when nothing awaits an expert', async () => {
-    mocks.loadTeamMembers.mockResolvedValue([member('a')]);
+    mocks.loadAgencyTeamMembers.mockResolvedValue(team([member('a')]));
     mocks.listForPartySettings.mockResolvedValue([]);
 
     const result = await resolveAgencyTeamTab(USER, AGENCY_ID);

@@ -63,6 +63,7 @@ import type {
   RecapReadyPayload,
   ReviewReminderPayload,
   EngagementCaseClosedPayload,
+  EngagementExpertReassignedPayload,
   MeetingGuestInvitedPayload,
   MeetingGuestAddedPayload,
   MeetingGuestRemovedPayload,
@@ -319,6 +320,10 @@ export interface ProjectKickoffApprovedPayload {
   expertName: string; // delivering expert's display name — email/in-app body
   clientName: string; // approving client's display name — email/in-app body
   clientCompanyName: string; // client's company name — email/in-app body
+  // The engagement the kickoff created. The resolver reads it to reroute the expert rules to the
+  // delivering agency's owners and admins once the expert's membership of the pinned agency has
+  // ended. OPTIONAL so a publisher built before the field existed still validates.
+  engagementId?: string;
 }
 
 // BAL-424: `ProjectMessagePostedPayload` / `ProjectFileSharedPayload` were declared here.
@@ -720,6 +725,8 @@ export type NotificationEvent =
   // through the `/notifications/publish` HTTP route web publishes over, whose schema accepts
   // `resolved` only (`routes/notifications/schema.ts`). Both are live.
   | 'engagement.case_closed'
+  // An agency owner/admin handed an engagement to a teammate after its expert left.
+  | 'engagement.expert_reassigned'
   // BAL-390 — the star-rating nudge (+24h / +7d). SERVER-ONLY. NOT the same thing as
   // `engagement.review_reminder` above, which is BAL-338's pre-auto-accept nudge.
   | 'review.reminder'
@@ -1151,6 +1158,7 @@ export interface EventPayloadMap {
   'engagement.auto_accepted': EngagementAutoAcceptedPayload;
   'engagement.review_reminder': EngagementReviewReminderPayload;
   'engagement.case_closed': EngagementCaseClosedPayload;
+  'engagement.expert_reassigned': EngagementExpertReassignedPayload;
   'review.reminder': ReviewReminderPayload;
   'party.member_joined_via_domain': PartyMemberJoinedViaDomainPayload;
   'party.join_request_created': PartyJoinRequestCreatedPayload;

@@ -174,7 +174,7 @@ describe('leaveAgency — leaving', () => {
       signedOut: true,
     });
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
-    expect(mocks.disconnect).toHaveBeenCalledWith('profile-1');
+    expect(mocks.disconnect).toHaveBeenCalledWith('profile-1', 'mem-1');
   });
 
   it('keeps the leaver signed in and revalidates when they keep their login', async () => {

@@ -71,6 +71,20 @@ export interface AgencyWorkItemView {
 export interface AwaitingWorkItemView extends AgencyWorkItemView {
   /** The departed expert's name, or a neutral fallback when it is unknown. */
   fromName: string;
+  /**
+   * Cases only: the departed expert's current client per-minute rate in AUD minor units (fee
+   * applied on the server), for the confirm's "was" figure. Null for a project or when none is set.
+   */
+  clientRatePerMinuteMinor: number | null;
+}
+
+/** A teammate who can take over a piece of awaiting work: an approved expert on this agency. */
+export interface HandoverCandidateView {
+  userId: string;
+  name: string;
+  /** The viewer themselves — shown with a "You" tag; an owner or admin may assign it to themselves. */
+  isViewer: boolean;
+  standing: Extract<ExpertStanding, { kind: 'rated' | 'new' }>;
 }
 
 export interface TeamMembersDto {
@@ -121,4 +135,10 @@ export interface TeamMembersDto {
    * for everyone else; null = the read failed.
    */
   awaitingExpert?: readonly AwaitingWorkItemView[] | null;
+  /**
+   * Agency managers only: user id → the client per-minute rate (AUD minor units, fee applied on the
+   * server) of each approved teammate who has set a rate; a teammate with none is absent. The raw
+   * expert rate never reaches the browser.
+   */
+  clientRates?: Readonly<Record<string, number>> | null;
 }

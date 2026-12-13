@@ -165,6 +165,20 @@ const recipientPhoneVerified: NonNullable<NotificationRule['condition']> = (ctx)
 const rescheduleProposalIsUrgent: NonNullable<NotificationRule['condition']> = (ctx) =>
   typeof ctx.payload.hoursToStart === 'number' && ctx.payload.hoursToStart < 2;
 
+/** `engagement.expert_reassigned`: the new expert is told unless they assigned themselves. */
+const reassignedToSomeoneElse: NonNullable<NotificationRule['condition']> = (ctx) =>
+  ctx.payload.assignedToSelf !== true;
+
+/**
+ * `engagement.expert_reassigned`: the SMS arm fires only when the next consultation is imminent.
+ * Payload-only, for the same fan-out reason as {@link rescheduleProposalIsUrgent}: the per-recipient
+ * phone gate lives in `sms.adapter.ts`.
+ */
+const nextConsultationIsImminent: NonNullable<NotificationRule['condition']> = (ctx) =>
+  typeof ctx.payload.hoursToNextConsultation === 'number' &&
+  ctx.payload.hoursToNextConsultation >= 0 &&
+  ctx.payload.hoursToNextConsultation < 2;
+
 /**
  * BAL-283 (owner amendment) — the flat 24h re-notify window for
  * `conversation.availability_shared`. PAYLOAD-ONLY and CLOCK-FREE: it compares the two
@@ -1223,6 +1237,28 @@ export const notificationRules: Record<string, NotificationRule[]> = {
   'engagement.case_closed': [
     ...emailAndInApp('client', 'engagement-case-closed-client', hasRecipientId),
     ...emailAndInApp('expert', 'engagement-case-closed-expert', closeReasonIsAutoInactive),
+  ],
+  // An agency owner/admin handed an engagement to a teammate. The client side
+  // (`meeting_party_participants`, over the publisher-resolved `payload.recipientUserIds`) hears by
+  // email + in-app, and by SMS only when the next consultation is under 2h away. The NEW expert
+  // (`expert`, via `payload.expertProfileId`) hears by email + in-app unless they assigned
+  // themselves. The departed expert is not told: their membership already ended.
+  'engagement.expert_reassigned': [
+    ...emailAndInApp(
+      'meeting_party_participants',
+      'engagement-expert-reassigned-client',
+      hasPartyRecipients
+    ),
+    ...emailAndInApp('expert', 'engagement-expert-reassigned-expert', reassignedToSomeoneElse),
+    {
+      channel: 'sms',
+      recipient: 'meeting_party_participants',
+      recipientSide: 'client',
+      template: 'engagement-expert-reassigned-sms',
+      timing: 'immediate',
+      priority: 'critical',
+      condition: (ctx) => hasPartyRecipients(ctx) && nextConsultationIsImminent(ctx),
+    },
   ],
   // BAL-390: the star-rating nudge at +24h / +7d off the terminal anchor
   // (server-published by the hourly review-nudge sweep). EMAIL ONLY to the reviewer
