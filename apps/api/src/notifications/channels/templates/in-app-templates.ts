@@ -1164,25 +1164,14 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
   // this is its first in-app entry (no rule existed either — see `engine/rules.ts`). Recipient
   // is the delivering expert. Straight into the calendar tab — the whole point of the nudge.
   //
-  // BAL-414 (D10, addendum) — branches on `stillSearchable`, the SAME derived value the DB
-  // de-list decision used (never recomputed here). BOTH arms are unbookable: the busy check
-  // fails closed (`vendor-busy.ts`), so a broken connection pauses bookings regardless of
-  // whether the expert stays searchable. The arms differ ONLY on search visibility — a
-  // multi-provider expert whose other connection is still ACTIVE stays in search; one with no
-  // other live connection does not.
+  // No booking-state split: any RECONNECT_REQUIRED connection makes the busy read fail closed,
+  // so bookings with the expert are paused for every recipient, including one whose second
+  // connection keeps the DB `bookable` flag true. The body makes no claim about search.
   'calendar-reconnect-required': (data) => {
     const providerLabel = calendarProviderLabel(data.provider);
-    const body =
-      data.stillSearchable === true
-        ? `Balo lost access to your ${providerLabel}. We can't check it for busy time, so bookings with you are paused until it's reconnected. You're still appearing in search.`
-        : // UX WARNING (fix round 1) — the email version already states the public-profile
-          // pause (D1's other consequence); this in-app body previously omitted it, which is
-          // exactly what made the RESTORE notice ("...public profile are live again") read as
-          // referencing a pause this notice never disclosed.
-          `Balo lost access to your ${providerLabel} — your availability is paused, you've stopped appearing in search, and your public profile link is on hold until it's reconnected.`;
     return {
       title: 'Reconnect your calendar',
-      body,
+      body: `Balo lost access to your ${providerLabel}. We can't check it for busy time, so bookings with you are paused until it's reconnected.`,
       actionUrl: EXPERT_CALENDAR_SETTINGS_PATH,
     };
   },

@@ -133,6 +133,6 @@ describe('MARKETING_HOME_PRODUCT_SOURCES', () => {
 
 describe('MARKETING_HOME_SPOTLIGHT_ACTIONS', () => {
   it('is the exact pinned tuple, in order', () => {
-    expect(MARKETING_HOME_SPOTLIGHT_ACTIONS).toEqual(['profile', 'book']);
+    expect(MARKETING_HOME_SPOTLIGHT_ACTIONS).toEqual(['profile', 'book', 'message']);
   });
 });

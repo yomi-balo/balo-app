@@ -10,7 +10,7 @@ updated: 2026-12-13
 related: [connecting-your-calendar, pausing-new-work]
 ---
 
-Once your setup is complete and you've gone live, a small status pill tells you how you appear to
+Once your calendar, weekly schedule and mobile are set up and you've gone live, a small status pill tells you how you appear to
 clients. You'll see it under your name in the sidebar, and a matching dot on your avatar. On a phone,
 open **More** to find it. Select the pill to see what it means and what to do next.
 

@@ -27,10 +27,11 @@ interface ExpertSearchabilityLostEmailProps {
 }
 
 /**
- * BAL-414 (D1/D2) — the NON-calendar de-list (rate / payouts / profile / phone /
- * availability-rules regressing, or the expert's own calendar disconnect). The calendar-CAUSED
- * de-list never reaches this template — it rides the strengthened `calendar-reconnect-required`
- * email instead (one email per underlying cause).
+ * BAL-414 (D1/D2) — the de-list that follows the profile or rate checklist item regressing
+ * (ADR-1065: those two are the only causes of a `searchable` flip). Calendar, availability
+ * rules, phone and payout changes affect only `bookable`, never search listing, so they never
+ * reach this template. A calendar break rides the `calendar-reconnect-required` email instead
+ * (one email per underlying cause).
  *
  * Sent to the DELIVERING EXPERT whose checklist regressed. Gender-neutral, warm, and NEVER
  * adversarial (CLAUDE.md copy rules): this states two quiet facts — the search de-list and the

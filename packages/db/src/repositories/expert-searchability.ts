@@ -458,20 +458,23 @@ async function applySearchableTx(
     .for('update');
   if (current === undefined) return { changed: false };
 
+  // `bookable` implies `searchable` (ADR-1065): the clamped value is what the comparison, the
+  // write and the predicate all use, so a caller can never persist bookable on a delisted row.
+  const targetBookable = input.searchable && input.bookable;
   const searchableMoves = current.searchable !== input.searchable;
-  const bookableMoves = current.bookable !== input.bookable;
+  const bookableMoves = current.bookable !== targetBookable;
   if (!searchableMoves && !bookableMoves) return { changed: false };
 
   const updated = await exec
     .update(expertProfiles)
-    .set({ searchable: input.searchable, bookable: input.bookable, updatedAt: new Date() })
+    .set({ searchable: input.searchable, bookable: targetBookable, updatedAt: new Date() })
     .where(
       and(
         eq(expertProfiles.id, input.expertProfileId),
         // `ne`/`or` are not in @balo/db's drizzle re-export list — imported from 'drizzle-orm'.
         or(
           ne(expertProfiles.searchable, input.searchable),
-          ne(expertProfiles.bookable, input.bookable)
+          ne(expertProfiles.bookable, targetBookable)
         )
       )
     )

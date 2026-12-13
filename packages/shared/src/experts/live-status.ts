@@ -18,14 +18,15 @@ export interface ExpertLiveStatus {
 }
 
 /**
- * Before an expert has first gone live the checklist owns the sidebar. Once the go-live card has
- * been seen, the status stays visible even if a later regression makes the checklist incomplete.
+ * Before an expert has first gone live the checklist owns the sidebar. An expert is live once they
+ * are bookable (ADR-1065); once the go-live card has been seen, the status stays visible even if a
+ * later regression makes them unbookable.
  */
 export function isExpertLiveStatusVisible(input: {
-  allComplete: boolean;
+  bookable: boolean;
   liveCelebrationSeen: boolean;
 }): boolean {
-  return input.allComplete || input.liveCelebrationSeen;
+  return input.bookable || input.liveCelebrationSeen;
 }
 
 /**
@@ -35,7 +36,6 @@ export function isExpertLiveStatusVisible(input: {
  * booked (ADR-1065), where a failing calendar is the item to fix first.
  */
 export function deriveExpertLiveStatus(input: {
-  allComplete: boolean;
   liveCelebrationSeen: boolean;
   searchable: boolean;
   bookable: boolean;

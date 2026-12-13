@@ -4,6 +4,7 @@ const mockListCapabilityEligibleCompanies = vi.fn();
 const mockListOpenForCompanyAndExpert = vi.fn();
 const mockFindDisplayProfileById = vi.fn();
 const mockFindNewWorkEligibility = vi.fn();
+const mockFindBookable = vi.fn();
 const mockFindDisplayById = vi.fn();
 const mockGetSummaryById = vi.fn();
 const mockLogWarn = vi.fn();
@@ -21,6 +22,7 @@ vi.mock('@balo/db', () => ({
   expertsRepository: {
     findDisplayProfileById: (...args: unknown[]) => mockFindDisplayProfileById(...args),
     findNewWorkEligibility: (...args: unknown[]) => mockFindNewWorkEligibility(...args),
+    findBookable: (...args: unknown[]) => mockFindBookable(...args),
   },
   usersRepository: {
     findDisplayById: (...args: unknown[]) => mockFindDisplayById(...args),
@@ -65,9 +67,47 @@ beforeEach(() => {
   });
   mockGetSummaryById.mockResolvedValue(undefined);
   mockFindNewWorkEligibility.mockResolvedValue({ eligible: true });
+  mockFindBookable.mockResolvedValue(true);
 });
 
 describe('loadBookingContext', () => {
+  describe('bookability (ADR-1065)', () => {
+    it('returns expert_not_bookable before any company or open-case read matters', async () => {
+      mockFindBookable.mockResolvedValue(false);
+      mockListCapabilityEligibleCompanies.mockResolvedValue([
+        { id: 'company-1', name: 'Northwind', logoUrl: null },
+      ]);
+      const result = await loadBookingContext(EXPERT_PROFILE_ID, USER_ID);
+      expect(result).toEqual({ arm: 'expert_not_bookable' });
+      expect(mockFindBookable).toHaveBeenCalledWith(EXPERT_PROFILE_ID);
+      expect(mockListOpenForCompanyAndExpert).not.toHaveBeenCalled();
+    });
+
+    it('takes precedence over onboarding_required', async () => {
+      mockFindBookable.mockResolvedValue(false);
+      mockListCapabilityEligibleCompanies.mockResolvedValue([]);
+      const result = await loadBookingContext(EXPERT_PROFILE_ID, USER_ID);
+      expect(result).toEqual({ arm: 'expert_not_bookable' });
+    });
+
+    it('leaves the flow unchanged when the expert is bookable', async () => {
+      mockListCapabilityEligibleCompanies.mockResolvedValue([]);
+      const result = await loadBookingContext(EXPERT_PROFILE_ID, USER_ID);
+      expect(result).toEqual({ arm: 'onboarding_required' });
+    });
+
+    it('fails open and logs a warning when the bookability read throws', async () => {
+      mockFindBookable.mockRejectedValue(new Error('db down'));
+      mockListCapabilityEligibleCompanies.mockResolvedValue([]);
+      const result = await loadBookingContext(EXPERT_PROFILE_ID, USER_ID);
+      expect(result).toEqual({ arm: 'onboarding_required' });
+      expect(mockLogWarn).toHaveBeenCalledWith(
+        'Expert bookability read failed; leaving the booking flow open',
+        expect.objectContaining({ expertProfileId: EXPERT_PROFILE_ID, error: 'db down' })
+      );
+    });
+  });
+
   it('returns onboarding_required when the actor has zero eligible companies', async () => {
     mockListCapabilityEligibleCompanies.mockResolvedValue([]);
     const result = await loadBookingContext(EXPERT_PROFILE_ID, USER_ID);

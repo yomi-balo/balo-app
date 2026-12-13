@@ -865,6 +865,44 @@ describe('expertSearchabilityRepository.applySearchable — searchable and booka
     expect(await auditRowsFor(expert.id)).toHaveLength(0);
   });
 
+  it('clamps bookable to false when the input is not searchable', async () => {
+    const expert = await expertDraftFactory();
+    await setFlags(expert.id, { searchable: false, bookable: false });
+
+    const result = await expertSearchabilityRepository.applySearchable({
+      expertProfileId: expert.id,
+      searchable: false,
+      bookable: true,
+      actorUserId: null,
+      source: 'listing_flags_backfill',
+      failingItems: ['profile'],
+    });
+
+    expect(result).toEqual({ changed: false });
+    expect(await readFlags(expert.id)).toEqual({ searchable: false, bookable: false });
+  });
+
+  it('writes bookable false when delisting a bookable expert even if the input says bookable', async () => {
+    const expert = await expertDraftFactory();
+    await setFlags(expert.id, { searchable: true, bookable: true });
+
+    const result = await expertSearchabilityRepository.applySearchable({
+      expertProfileId: expert.id,
+      searchable: false,
+      bookable: true,
+      actorUserId: null,
+      source: 'listing_flags_backfill',
+      failingItems: ['profile'],
+    });
+
+    expect(result).toMatchObject({
+      changed: true,
+      searchableTransition: { previousSearchable: true },
+      bookableTransition: { previousBookable: true },
+    });
+    expect(await readFlags(expert.id)).toEqual({ searchable: false, bookable: false });
+  });
+
   it('reports both transitions from one write and appends exactly one audit row', async () => {
     const expert = await expertDraftFactory();
 

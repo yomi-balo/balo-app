@@ -31,6 +31,12 @@ import { log } from '@/lib/logging';
  * read). A failure there degrades to an empty open-case list — the booking flow still works,
  * it just offers new-case only instead of an attach chooser.
  *
+ * ⚠ THE BOOKABILITY READ COMES FIRST (ADR-1065). A case consultation needs `expert_profiles
+ * .bookable` on a public profile; when it does not hold, the context is `expert_not_bookable`
+ * and the dialog opens straight on its unavailable panel, before a slot or a brief. It fails
+ * OPEN — a transport hiccup must not hide a bookable expert — because `book-consultation`
+ * re-checks the same predicate server-side and refuses with `expert_unavailable`.
+ *
  * THE THREE ELIGIBLE-COMPANY ARMS (D1a):
  *   0 companies  → `onboarding_required` — not a booking error, route to onboarding.
  *   1 company    → `single_company` — used silently, no picker; the open-case read runs
@@ -60,6 +66,7 @@ type OpenCasesForExpert = Awaited<
 export type OpenCaseForExpert = OpenCasesForExpert['openCases'][number];
 
 export type BookingContext =
+  | { readonly arm: 'expert_not_bookable' }
   | { readonly arm: 'onboarding_required' }
   | { readonly arm: 'company_read_failed' }
   | {
@@ -167,11 +174,25 @@ async function resolveOpenCases(
   }
 }
 
+/** Fail-open bookability read: the server guard in `book-consultation` is the authority. */
+async function resolveExpertBookable(expertProfileId: string): Promise<boolean> {
+  try {
+    return await expertsRepository.findBookable(expertProfileId);
+  } catch (error) {
+    log.warn('Expert bookability read failed; leaving the booking flow open', {
+      expertProfileId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return true;
+  }
+}
+
 export async function loadBookingContext(
   expertProfileId: string,
   userId: string
 ): Promise<BookingContext> {
-  const [companies, expert] = await Promise.all([
+  const [bookable, companies, expert] = await Promise.all([
+    resolveExpertBookable(expertProfileId),
     (async (): Promise<readonly EligibleCompany[] | undefined> => {
       try {
         return await partyMembershipsRepository.listCapabilityEligibleCompanies(
@@ -191,6 +212,9 @@ export async function loadBookingContext(
     resolveBookingExpertDisplay(expertProfileId, { from: 'expert_profile' }),
   ]);
 
+  if (!bookable) {
+    return { arm: 'expert_not_bookable' };
+  }
   if (companies === undefined) {
     return { arm: 'company_read_failed' };
   }

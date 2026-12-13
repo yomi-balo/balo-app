@@ -21,10 +21,14 @@ vi.mock('@/components/expert', () => ({
     expert,
     onViewProfile,
     onBook,
+    messageHref,
+    onMessageClick,
   }: {
     expert: { id: string; name: string; username: string | null };
     onViewProfile?: () => void;
     onBook?: () => void;
+    messageHref?: string;
+    onMessageClick?: () => void;
   }) => (
     <div data-testid={`expert-card-${expert.id}`}>
       <span>{expert.name}</span>
@@ -42,6 +46,11 @@ vi.mock('@/components/expert', () => ({
       ) : (
         <span>Book a call</span>
       )}
+      {messageHref ? (
+        <a href={messageHref} onClick={onMessageClick}>
+          Message
+        </a>
+      ) : null}
     </div>
   ),
 }));
@@ -115,6 +124,48 @@ describe('SpotlightGrid — spotlight_expert_clicked (AC-6)', () => {
       position: 0,
     });
     expect(mockPush).toHaveBeenCalledWith('/experts/anil?book=1&src=home_spotlight');
+  });
+
+  it('a not-bookable expert gets a Message link to the profile composer that fires action:"message"', async () => {
+    const user = userEvent.setup();
+    render(
+      <SpotlightGrid
+        experts={[makeExpert({ id: 'e1', username: 'anil', bookable: false })]}
+        className="mk-experts"
+      />
+    );
+
+    const link = screen.getByRole('link', { name: 'Message' });
+    expect(link).toHaveAttribute('href', '/experts/anil?message=1');
+    link.addEventListener('click', (event) => event.preventDefault());
+    await user.click(link);
+
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.SPOTLIGHT_EXPERT_CLICKED, {
+      expert_id: 'e1',
+      action: 'message',
+      position: 0,
+    });
+  });
+
+  it('a bookable expert gets no Message link', () => {
+    render(
+      <SpotlightGrid
+        experts={[makeExpert({ id: 'e1', username: 'anil', bookable: true })]}
+        className="mk-experts"
+      />
+    );
+    expect(screen.queryByRole('link', { name: 'Message' })).toBeNull();
+  });
+
+  it('a not-bookable expert with no username gets no Message link', () => {
+    render(
+      <SpotlightGrid
+        experts={[makeExpert({ id: 'e1', username: null, bookable: false })]}
+        className="mk-experts mk-experts--1"
+      />
+    );
+    expect(screen.queryByRole('link', { name: 'Message' })).toBeNull();
   });
 
   it('the second card in the grid reports position 1, not 0', async () => {

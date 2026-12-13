@@ -155,7 +155,6 @@ export const getChecklistStatus = cache(async (): Promise<ChecklistStatus> => {
   const liveCelebrationSeen = snapshot.liveCelebrationSeenAt !== null;
   const liveStatus = await resolveLiveStatus({
     expertProfileId,
-    allComplete: derivation.allComplete,
     failingItems: derivation.failingItems,
     liveCelebrationSeen,
     searchable,
@@ -192,7 +191,6 @@ export const getChecklistStatus = cache(async (): Promise<ChecklistStatus> => {
  */
 async function resolveLiveStatus(input: {
   expertProfileId: string;
-  allComplete: boolean;
   failingItems: readonly ExpertChecklistItemKey[];
   liveCelebrationSeen: boolean;
   searchable: boolean;

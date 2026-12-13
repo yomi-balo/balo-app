@@ -69,8 +69,8 @@ export type MarketingHomeBenchRow = (typeof MARKETING_HOME_BENCH_ROWS)[number];
 export const MARKETING_HOME_PRODUCT_SOURCES = ['facet', 'chip'] as const;
 export type MarketingHomeProductSource = (typeof MARKETING_HOME_PRODUCT_SOURCES)[number];
 
-/** Which of a spotlight card's two CTAs was taken. */
-export const MARKETING_HOME_SPOTLIGHT_ACTIONS = ['profile', 'book'] as const;
+/** Which of a spotlight card's CTAs was taken: Book for a bookable expert, Message for one who isn't. */
+export const MARKETING_HOME_SPOTLIGHT_ACTIONS = ['profile', 'book', 'message'] as const;
 export type MarketingHomeSpotlightAction = (typeof MARKETING_HOME_SPOTLIGHT_ACTIONS)[number];
 
 /**
@@ -103,7 +103,7 @@ export const MARKETING_HOME_EVENTS = {
   HERO_PRODUCT_TOGGLED: 'marketing_home_hero_product_toggled',
   /** One of the 18 bench tiles was activated. */
   PRODUCT_TILE_CLICKED: 'marketing_home_product_tile_clicked',
-  /** A spotlight expert card's profile or book CTA was activated. */
+  /** A spotlight expert card's profile, book or message CTA was activated. */
   SPOTLIGHT_EXPERT_CLICKED: 'marketing_home_spotlight_expert_clicked',
   /** A page CTA was activated. See the placement union's omission notes. */
   CTA_CLICKED: 'marketing_home_cta_clicked',

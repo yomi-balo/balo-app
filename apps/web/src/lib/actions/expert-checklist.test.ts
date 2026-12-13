@@ -397,6 +397,9 @@ describe('getChecklistStatus', () => {
 
     it('is not_listed when the reconcile throws and the snapshot says unlisted', async () => {
       mockReconcileFromRead.mockRejectedValue(new Error('db unavailable'));
+      mockLoadInputs.mockResolvedValue(
+        completeSnapshot({ liveCelebrationSeenAt: new Date('2026-02-01T00:00:00Z') })
+      );
       const status = await getChecklistStatus();
       expect(status.searchable).toBe(false);
       expect(status.liveStatus?.state).toBe('not_listed');
@@ -429,16 +432,30 @@ describe('getChecklistStatus', () => {
       expect(mockListBusyReadTargets).not.toHaveBeenCalled();
     });
 
-    it('is hidden before first go-live, with no busy read', async () => {
+    it('is hidden before first go-live while not bookable, with no busy read', async () => {
+      mockLoadInputs.mockResolvedValue(
+        completeSnapshot({
+          inputs: { ...completeSnapshot().inputs, calendarConnections: [] },
+        })
+      );
+      const status = await getChecklistStatus();
+      expect(status.bookable).toBe(false);
+      expect(status.liveStatus).toBeNull();
+      expect(status.liveCelebrationSeen).toBe(false);
+      expect(mockListBusyReadTargets).not.toHaveBeenCalled();
+    });
+
+    it('is visible before first go-live once bookable, even with payouts unfinished', async () => {
       mockLoadInputs.mockResolvedValue(
         completeSnapshot({
           inputs: { ...completeSnapshot().inputs, hasPayoutDetails: false },
         })
       );
       const status = await getChecklistStatus();
-      expect(status.liveStatus).toBeNull();
+      expect(status.allComplete).toBe(false);
+      expect(status.bookable).toBe(true);
       expect(status.liveCelebrationSeen).toBe(false);
-      expect(mockListBusyReadTargets).not.toHaveBeenCalled();
+      expect(status.liveStatus).toEqual({ state: 'live', fixItem: null });
     });
 
     it('shows not_listed with the failing item after a post-live regression', async () => {

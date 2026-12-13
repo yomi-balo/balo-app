@@ -101,7 +101,7 @@ function buildConnection(overrides: Partial<CalendarConnection> = {}): CalendarC
 }
 
 /** A plan whose derivation still leaves the expert bookable (D4: a second ACTIVE connection). */
-function stillSearchablePlan(overrides: Record<string, unknown> = {}) {
+function stillBookablePlan(overrides: Record<string, unknown> = {}) {
   return {
     expertProfileId: 'expert-1',
     derivation: {
@@ -156,7 +156,7 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
     });
     // Default: the multi-item plan still keeps the expert listed and needs no write — most
     // tests below aren't exercising the searchability half at all.
-    mockPlanSearchabilityReconciliation.mockResolvedValue(stillSearchablePlan());
+    mockPlanSearchabilityReconciliation.mockResolvedValue(stillBookablePlan());
     mockEmitSearchabilityChange.mockResolvedValue(undefined);
   });
 
@@ -199,7 +199,7 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
     expect(mockSetCredentialStatus).toHaveBeenCalledWith('conn-1', 'EXPIRED', FAKE_TX);
   });
 
-  it('publishes calendar.auth_error with provider, stillSearchable, then marks notified — only when not yet notified', async () => {
+  it('publishes calendar.auth_error with provider only, then marks notified — only when not yet notified', async () => {
     mockEndUserAccountsGet.mockResolvedValue({ status: 'EXPIRED' });
     mockPlanSearchabilityReconciliation.mockResolvedValue(unbookablePlan());
     mockCommitSearchabilityPlan.mockResolvedValue({
@@ -218,7 +218,6 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
       correlationId: 'conn-1',
       expertProfileId: 'expert-1',
       provider: 'google',
-      stillSearchable: true,
     });
     expect(mockMarkReconnectNotified).toHaveBeenCalledWith('conn-1', expect.any(Date));
   });
@@ -394,9 +393,9 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
       );
     });
 
-    it('T3.4: multi-provider safety — a second ACTIVE connection ⇒ no searchability write, stillSearchable true', async () => {
+    it('T3.4: multi-provider safety — a second ACTIVE connection ⇒ no flag write, same payload as every other break', async () => {
       mockEndUserAccountsGet.mockResolvedValue({ status: 'EXPIRED' });
-      const plan = stillSearchablePlan();
+      const plan = stillBookablePlan();
       mockPlanSearchabilityReconciliation.mockResolvedValue(plan);
 
       await applyCredentialFailure(
@@ -406,10 +405,11 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
       );
 
       expect(mockCommitSearchabilityPlan).not.toHaveBeenCalled();
-      expect(mockPublish).toHaveBeenCalledWith(
-        'calendar.auth_error',
-        expect.objectContaining({ stillSearchable: true })
-      );
+      expect(mockPublish).toHaveBeenCalledWith('calendar.auth_error', {
+        correlationId: 'conn-1',
+        expertProfileId: 'expert-1',
+        provider: 'google',
+      });
     });
 
     it('does not call the searchability service at all when the profile/user row is gone', async () => {
@@ -426,11 +426,11 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
       expect(mockEmitSearchabilityChange).not.toHaveBeenCalled();
       // The credential flip still proceeds — this is a rare race, not a reason to abort it.
       expect(mockSetCredentialStatus).toHaveBeenCalledWith('conn-1', 'EXPIRED', FAKE_TX);
-      // stillSearchable defaults to the safe direction (true — never a false reassurance).
-      expect(mockPublish).toHaveBeenCalledWith(
-        'calendar.auth_error',
-        expect.objectContaining({ stillSearchable: true })
-      );
+      expect(mockPublish).toHaveBeenCalledWith('calendar.auth_error', {
+        correlationId: 'conn-1',
+        expertProfileId: 'expert-1',
+        provider: 'google',
+      });
     });
   });
 });

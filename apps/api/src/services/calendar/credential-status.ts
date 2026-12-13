@@ -128,7 +128,7 @@ async function flipToReconnectRequired(
   // busy-time subtraction) expert, which is precisely BAL-414's harm.
   await db.transaction(async (tx) => {
     await calendarRepository.setCredentialStatus(connection.id, status, tx);
-    if (plan !== null && plan.needsWrite) {
+    if (plan?.needsWrite === true) {
       searchabilityResult = await commitSearchabilityPlan(
         plan,
         { source: 'calendar_credential_break', actorUserId: null },
@@ -156,12 +156,6 @@ async function flipToReconnectRequired(
     'apiroc_credential_reconnect_required'
   );
 
-  // BAL-414 (D10, addendum) — the SAME derived value the de-list decision above used, never
-  // recomputed. `plan === null` only when the profile/user row is gone (loadInputs found
-  // nothing) — no searchability write happened in that case, so there is nothing to claim a
-  // pause on; default to `true` (the safe direction: a false reassurance never ships).
-  const stillSearchable = plan === null ? true : plan.targetSearchable;
-
   // Notify at most once per breakage — the caller owns suppression, the engine does not
   // (BAL-396 §7.2). `reconnectNotifiedAt` is cleared by `upsertApirocConnection` on
   // reconnect and by the health probe's recovery path, which is what lets a SECOND breakage
@@ -172,15 +166,14 @@ async function flipToReconnectRequired(
         correlationId: connection.id,
         expertProfileId: connection.expertProfileId,
         provider: connection.provider,
-        stillSearchable,
       });
       await calendarRepository.markReconnectNotified(connection.id, new Date());
-    } catch (publishErr: unknown) {
+    } catch (error: unknown) {
       log.error(
         {
           connectionId: connection.id,
           expertProfileId: connection.expertProfileId,
-          error: publishErr instanceof Error ? publishErr.message : String(publishErr),
+          error: error instanceof Error ? error.message : String(error),
         },
         'Failed to publish calendar.auth_error notification event'
       );

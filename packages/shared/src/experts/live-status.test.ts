@@ -2,8 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { deriveExpertLiveStatus, isExpertLiveStatusVisible } from './live-status';
 
 const base = {
-  allComplete: true,
-  liveCelebrationSeen: false,
+  liveCelebrationSeen: true,
   searchable: true,
   bookable: true,
   availableForWork: true,
@@ -17,15 +16,24 @@ describe('isExpertLiveStatusVisible', () => {
     [true, false, true],
     [false, true, true],
     [true, true, true],
-  ])('allComplete=%s seen=%s -> %s', (allComplete, liveCelebrationSeen, expected) => {
-    expect(isExpertLiveStatusVisible({ allComplete, liveCelebrationSeen })).toBe(expected);
+  ])('bookable=%s seen=%s -> %s', (bookable, liveCelebrationSeen, expected) => {
+    expect(isExpertLiveStatusVisible({ bookable, liveCelebrationSeen })).toBe(expected);
   });
 });
 
 describe('deriveExpertLiveStatus', () => {
   it('is null before go-live', () => {
     expect(
-      deriveExpertLiveStatus({ ...base, allComplete: false, liveCelebrationSeen: false })
+      deriveExpertLiveStatus({ ...base, bookable: false, liveCelebrationSeen: false })
+    ).toBeNull();
+
+    expect(
+      deriveExpertLiveStatus({
+        ...base,
+        liveCelebrationSeen: false,
+        searchable: false,
+        bookable: false,
+      })
     ).toBeNull();
   });
 
@@ -33,7 +41,6 @@ describe('deriveExpertLiveStatus', () => {
     expect(
       deriveExpertLiveStatus({
         ...base,
-        allComplete: false,
         liveCelebrationSeen: true,
         searchable: false,
         bookable: false,

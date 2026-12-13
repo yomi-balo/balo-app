@@ -128,16 +128,9 @@ export interface CalendarAuthErrorPayload {
   // reached from the calendar health probe) always holds `connection.provider`. Drives the
   // template's `providerLabel` copy.
   provider: string;
-  /**
-   * BAL-414 (D10, addendum) — whether the expert REMAINS searchable despite this ONE
-   * connection breaking (D4 ANY-ACTIVE: a second healthy provider keeps `calendar` true, so
-   * `allComplete` can stay true too). `flipToReconnectRequired` computes this from the SAME
-   * derived state it uses to decide the DB de-list — never recompute it separately here or in
-   * a template, or the email and the DB can disagree. The reconnect email and its in-app
-   * counterpart branch on this to avoid a false "you've stopped appearing in search" claim for
-   * a multi-provider expert.
-   */
-  stillSearchable: boolean;
+  // No "still bookable" field: any RECONNECT_REQUIRED connection makes the busy read fail
+  // closed, so bookings with the expert pause even when a second healthy connection keeps the
+  // DB `bookable` flag true. Every recipient therefore gets the same message.
 }
 
 /**

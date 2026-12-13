@@ -141,10 +141,10 @@ describe('ExpertDashboard (BAL-566 R2/D13)', () => {
     expect(column.indexOf(earnings)).toBeLessThan(column.indexOf(clients));
   });
 
-  it('renders the checklist when incomplete, the celebration card when complete', () => {
+  it('renders the checklist while not bookable, the celebration card once bookable', () => {
     const { rerender } = render(
       <ExpertDashboard
-        checklistStatus={status({ allComplete: false })}
+        checklistStatus={status({ allComplete: false, bookable: false })}
         userName="Priya"
         upNext={null}
         yourMove={null}
@@ -161,6 +161,31 @@ describe('ExpertDashboard (BAL-566 R2/D13)', () => {
       />
     );
     expect(screen.getByTestId('celebration')).toBeInTheDocument();
+  });
+
+  it('celebrates a bookable expert whose payouts are still unfinished, and keeps the checklist', () => {
+    render(
+      <ExpertDashboard
+        checklistStatus={status({ allComplete: false, bookable: true })}
+        userName="Priya"
+        upNext={null}
+        yourMove={null}
+      />
+    );
+    expect(screen.getByTestId('celebration')).toBeInTheDocument();
+    expect(screen.getByTestId('checklist')).toBeInTheDocument();
+  });
+
+  it('does not celebrate an all-complete expert who is not bookable', () => {
+    render(
+      <ExpertDashboard
+        checklistStatus={status({ allComplete: true, bookable: false })}
+        userName="Priya"
+        upNext={null}
+        yourMove={null}
+      />
+    );
+    expect(screen.queryByTestId('celebration')).not.toBeInTheDocument();
   });
 
   describe('BAL-603 — one-time go-live card', () => {
@@ -194,7 +219,11 @@ describe('ExpertDashboard (BAL-566 R2/D13)', () => {
       render(
         <ExpertDashboard
           {...base}
-          checklistStatus={status({ allComplete: false, liveCelebrationSeen: true })}
+          checklistStatus={status({
+            allComplete: false,
+            bookable: false,
+            liveCelebrationSeen: true,
+          })}
         />
       );
       expect(screen.getByTestId('checklist')).toBeInTheDocument();

@@ -28,15 +28,16 @@ export function ExpertDashboard({
   yourMove,
 }: Readonly<ExpertDashboardProps>): React.JSX.Element {
   const isAllComplete = checklistStatus?.allComplete ?? false;
+  const isBookable = checklistStatus?.bookable ?? false;
   const liveCelebrationSeen = checklistStatus?.liveCelebrationSeen ?? false;
   // The card stamps "seen" as it mounts, and `DashboardRefreshOnFocus` then re-reads the status
   // with `liveCelebrationSeen: true`. Latch so the card is not pulled out mid-visit.
   const [celebrationLatched, setCelebrationLatched] = useState(false);
-  const shouldCelebrate = isAllComplete && !liveCelebrationSeen;
+  const shouldCelebrate = isBookable && !liveCelebrationSeen;
   useEffect(() => {
     if (shouldCelebrate) setCelebrationLatched(true);
   }, [shouldCelebrate]);
-  const showCelebration = isAllComplete && (!liveCelebrationSeen || celebrationLatched);
+  const showCelebration = isBookable && (!liveCelebrationSeen || celebrationLatched);
   const prevItems = useRef<ChecklistStatus['items'] | null>(null);
   const prevAllComplete = useRef<boolean | null>(null);
 

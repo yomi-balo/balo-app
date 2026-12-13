@@ -14,7 +14,11 @@ import type { BookingContext as ClientBookingContext } from '@/components/bookin
  * two failure arms `BookingContext` itself cannot carry an `expert` on.
  */
 export function serializeBookingContext(context: ServerBookingContext): ClientBookingContext {
-  if (context.arm === 'onboarding_required' || context.arm === 'company_read_failed') {
+  if (
+    context.arm === 'expert_not_bookable' ||
+    context.arm === 'onboarding_required' ||
+    context.arm === 'company_read_failed'
+  ) {
     return { arm: context.arm };
   }
   if (context.arm === 'choose_company') {
