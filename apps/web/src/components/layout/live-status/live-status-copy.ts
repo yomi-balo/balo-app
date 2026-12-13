@@ -51,8 +51,8 @@ const LIVE_STATUS_COPY: Record<ExpertLiveState, LiveStatusCopy> = {
   not_listed: {
     pill: 'Not listed',
     title: "You're not in search right now",
-    body: "Clients can't find you until your calendar is reconnected.",
-    primary: RECONNECT_CALENDAR,
+    body: "Clients can't find you until your setup is complete.",
+    primary: null,
   },
 };
 
@@ -64,7 +64,7 @@ export const LIVE_STATUS_TOKENS: Record<ExpertLiveState, { dot: string; pill: st
   not_listed: { dot: 'bg-subtle-foreground', pill: 'bg-paused-surface text-muted-foreground' },
 };
 
-/** `not_listed` for a cause the design does not cover: a failing non-calendar item, or none. */
+/** `not_listed` for a failing profile or rate item, or for none. */
 function notListedCopy(fixItem: ExpertChecklistItemKey | null): LiveStatusCopy {
   const base = LIVE_STATUS_COPY.not_listed;
   const item = CHECKLIST_ITEMS.find((entry) => entry.key === fixItem);
@@ -77,7 +77,18 @@ function notListedCopy(fixItem: ExpertChecklistItemKey | null): LiveStatusCopy {
   }
   return {
     ...base,
-    body: "Clients can't find you until your setup is complete.",
+    primary: { label: item.label, action: 'finish_setup', href: expertSettingsHrefFor(item.key) },
+  };
+}
+
+/** `paused` for a failing setup item other than the calendar: the expert is in search but not bookable. */
+function pausedSetupCopy(fixItem: ExpertChecklistItemKey): LiveStatusCopy {
+  const base = LIVE_STATUS_COPY.paused;
+  const item = CHECKLIST_ITEMS.find((entry) => entry.key === fixItem);
+  if (item === undefined) return base;
+  return {
+    ...base,
+    body: "You still appear in search, but clients can't book you until your setup is complete.",
     primary: { label: item.label, action: 'finish_setup', href: expertSettingsHrefFor(item.key) },
   };
 }
@@ -86,8 +97,11 @@ export function liveStatusCopyFor(status: {
   readonly state: ExpertLiveState;
   readonly fixItem: ExpertChecklistItemKey | null;
 }): LiveStatusCopy {
-  if (status.state === 'not_listed' && status.fixItem !== 'calendar') {
+  if (status.state === 'not_listed') {
     return notListedCopy(status.fixItem);
+  }
+  if (status.state === 'paused' && status.fixItem !== null && status.fixItem !== 'calendar') {
+    return pausedSetupCopy(status.fixItem);
   }
   return LIVE_STATUS_COPY[status.state];
 }

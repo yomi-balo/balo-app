@@ -32,7 +32,9 @@ export function mapRowToExpertSearchResult(row: ExpertSearchRow, now: Date): Exp
     countryCode: row.countryCode,
     // BAL-493 / D1 — client all-in, Balo fee included at the DEFAULT bps. See the docblock.
     rate: publicDisplayRatePerMinute(row.rateCents),
-    nextAvailableAt: row.earliestAvailableAt?.toISOString() ?? null,
+    bookable: row.bookable,
+    // A stale cached slot never surfaces for an expert who cannot be booked.
+    nextAvailableAt: row.bookable ? (row.earliestAvailableAt?.toISOString() ?? null) : null,
     availableForWork: row.availableForWork,
     languages: row.languages.map((l) => ({ name: l.name, flagEmoji: l.flagEmoji })),
     agency: row.agencyName ? { name: row.agencyName, logoUrl: row.agencyLogoUrl ?? null } : null,

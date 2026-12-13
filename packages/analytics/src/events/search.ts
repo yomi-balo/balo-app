@@ -57,12 +57,25 @@ export const SEARCH_RESULT_PROFILE_TARGETS = ['card', 'button', 'more_products']
 
 export type SearchResultProfileTarget = (typeof SEARCH_RESULT_PROFILE_TARGETS)[number];
 
+/**
+ * Which results section a clicked card sat in: `in_window` (bookable with a slot inside the
+ * chosen timeframe), `more` (the rest, after the in-window block) or `all` (no timeframe, so a
+ * single unheaded list). The tuple is the source; the union is derived from it.
+ */
+export const SEARCH_RESULT_SECTIONS = ['in_window', 'more', 'all'] as const;
+
+export type SearchResultSection = (typeof SEARCH_RESULT_SECTIONS)[number];
+
 export interface SearchEventMap {
   [SEARCH_EVENTS.RESULT_CLICKED]: {
     expert_id: string;
     position: number;
     sort: string;
     page: number;
+    /**
+     * ⚠ Added 2026-12 (BAL-704). Earlier events carry no `section`.
+     */
+    section: SearchResultSection;
   } & (
     | {
         /**
@@ -88,10 +101,15 @@ export interface SearchEventMap {
      * ⚠ Added 2026-12; the button did not exist before then.
      */
     | { action: 'quote'; target?: never }
+    /**
+     * Message: the CTA shown instead of Book a call for an expert who is not bookable. Opens the
+     * expert's profile with the message panel open.
+     * ⚠ Added 2026-12 (BAL-704); the button did not exist before then.
+     */
+    | { action: 'message'; target?: never }
   );
   [SEARCH_EVENTS.ZERO_RESULTS_VIEWED]: {
     filters: Record<string, unknown>;
-    was_availability_gated: boolean;
   };
   [SEARCH_EVENTS.LAYOUT_TOGGLED]: { to: 'grid' | 'list' };
   [SEARCH_EVENTS.FILTERS_OPENED]: Record<string, never>;
@@ -123,6 +141,10 @@ export interface SearchServerEventMap {
     has_query: boolean;
     filter_count: number;
     result_count: number;
+    /** Bookable experts across the whole result set, not just the page. */
+    bookable_count: number;
+    /** The in-window band total; null when no timeframe is set. */
+    in_window_count: number | null;
     sort: string;
     vertical: string;
     distinct_id: string;

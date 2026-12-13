@@ -56,9 +56,10 @@ export function mapPublicProfileToCardData(
     bio: view.bio,
     countryCode: view.countryCode,
     rate: view.rate,
-    // No live-calendar promise on the marketing home — `AvailabilityPill` renders its
-    // no-claim state. Deliberate deviation from the ref's "Available" badge (§8.2).
+    // No live-calendar promise on the marketing home — `bookable` alone picks the CTA, and
+    // there is no slot to show. Deliberate deviation from the ref's "Available" badge (§8.2).
     nextAvailableAt: null,
+    bookable: row.bookable,
     languages: view.languages,
     agency: view.agency,
     distinctions: NO_DISTINCTIONS,

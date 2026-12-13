@@ -26,6 +26,7 @@ const mockLogWarn = vi.fn();
 const mockLogError = vi.fn();
 const mockEnforceBookingFunding = vi.fn();
 const mockFindNewWorkEligibility = vi.fn();
+const mockFindBookable = vi.fn();
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/auth/session', () => ({
@@ -47,6 +48,7 @@ vi.mock('@balo/db', () => ({
   },
   expertsRepository: {
     findNewWorkEligibility: (...args: unknown[]) => mockFindNewWorkEligibility(...args),
+    findBookable: (...args: unknown[]) => mockFindBookable(...args),
   },
   companiesRepository: {
     findNameById: (...args: unknown[]) => mockFindNameById(...args),
@@ -219,6 +221,7 @@ beforeEach(() => {
   mockFindCaseByEngagementId.mockResolvedValue({ deliveringAgencyId: 'agency-pinned' });
   mockEnforceBookingFunding.mockResolvedValue({ ok: true });
   mockFindNewWorkEligibility.mockResolvedValue({ eligible: true });
+  mockFindBookable.mockResolvedValue(true);
 });
 
 describe('bookConsultationAction', () => {
@@ -685,6 +688,73 @@ describe('bookConsultationAction', () => {
     const replayed = await bookConsultationAction(NEW_CASE_INPUT);
     expect(replayed).toMatchObject({ ok: true });
     expect(mockCountByActorAndActionSince).not.toHaveBeenCalled();
+  });
+
+  describe('bookable guard (BAL-704)', () => {
+    it('a NEW case against an expert who is not bookable is refused before any write or funding read', async () => {
+      mockFindBookable.mockResolvedValue(false);
+      const result = await bookConsultationAction(NEW_CASE_INPUT);
+      expect(result).toEqual({ ok: false, stage: 'case', code: 'expert_unavailable' });
+      expect(mockFindBookable).toHaveBeenCalledWith(EXPERT_PROFILE_ID);
+      expect(mockCreate).not.toHaveBeenCalled();
+      expect(mockEnforceBookingFunding).not.toHaveBeenCalled();
+      expect(mockPostBookMeeting).not.toHaveBeenCalled();
+      expect(mockLogInfo).toHaveBeenCalledWith(
+        'Booking refused — expert is not bookable',
+        expect.objectContaining({ expertProfileId: EXPERT_PROFILE_ID, caseKind: 'create' })
+      );
+    });
+
+    it('a follow-up on an OPEN case with an expert who is not bookable is refused too', async () => {
+      mockFindBookable.mockResolvedValue(false);
+      const result = await bookConsultationAction(EXISTING_CASE_INPUT);
+      expect(result).toEqual({ ok: false, stage: 'case', code: 'expert_unavailable' });
+      expect(mockEnforceBookingFunding).not.toHaveBeenCalled();
+      expect(mockPostBookMeeting).not.toHaveBeenCalled();
+      expect(mockLogInfo).toHaveBeenCalledWith(
+        'Booking refused — expert is not bookable',
+        expect.objectContaining({ caseKind: 'existing' })
+      );
+    });
+
+    it('a new-case submit whose key already names a case but no meeting still refuses a non-bookable expert', async () => {
+      mockFindBookable.mockResolvedValue(false);
+      mockFindByBookingIdempotencyKey.mockResolvedValue({
+        id: ENGAGEMENT_ID,
+        companyId: COMPANY_ID,
+        expertProfileId: EXPERT_PROFILE_ID,
+        title: 'Already created case',
+      });
+      mockMeetingFindByKey.mockResolvedValue(undefined);
+      const result = await bookConsultationAction(NEW_CASE_INPUT);
+      expect(result).toEqual({ ok: false, stage: 'case', code: 'expert_unavailable' });
+      expect(mockFindBookable).toHaveBeenCalledWith(EXPERT_PROFILE_ID);
+      expect(mockEnforceBookingFunding).not.toHaveBeenCalled();
+      expect(mockPostBookMeeting).not.toHaveBeenCalled();
+    });
+
+    it('a replayed booking key is not refused', async () => {
+      mockFindBookable.mockResolvedValue(false);
+      mockMeetingFindByKey.mockResolvedValue({
+        id: MEETING_ID,
+        scheduledStart: new Date(EXISTING_CASE_INPUT.slot.startIso),
+        scheduledEnd: new Date(EXISTING_CASE_INPUT.slot.endIso),
+      });
+      mockMeetingFindWithContexts.mockResolvedValue({
+        meeting: { id: MEETING_ID },
+        contexts: [{ contextType: 'case', contextId: ENGAGEMENT_ID }],
+      });
+      const result = await bookConsultationAction(EXISTING_CASE_INPUT);
+      expect(result).toMatchObject({ ok: true });
+      expect(mockFindBookable).not.toHaveBeenCalled();
+    });
+
+    it('a bookable expert passes the guard and opens the case', async () => {
+      const result = await bookConsultationAction(NEW_CASE_INPUT);
+      expect(result).toMatchObject({ ok: true });
+      expect(mockFindBookable).toHaveBeenCalledWith(EXPERT_PROFILE_ID);
+      expect(mockCreate).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('new-work eligibility (BAL-591)', () => {

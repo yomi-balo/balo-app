@@ -45,6 +45,8 @@ export interface ChecklistStatus {
   availableForWork: boolean;
   /** BAL-603 — the post-reconcile `searchable` value: what search and the public profile now see. */
   searchable: boolean;
+  /** ADR-1065 — the post-reconcile `bookable` value: whether clients can book this expert. */
+  bookable: boolean;
   /** BAL-603 — the public-profile slug; `null` until the expert picks one. */
   username: string | null;
   /** BAL-603 — the one-time go-live card has been shown (`live_celebration_seen_at` is set). */
@@ -65,11 +67,11 @@ export interface ChecklistStatus {
 
 /**
  * BAL-414 (D1/D3.2) — server-side function to compute checklist status. Called from server
- * components. `searchable` now derives from `allComplete` in BOTH directions (D1) — this is
- * the READ-PATH RECONCILIATION BACKSTOP for the five non-calendar items; the API-side triggers
- * (§B/§C of the plan) own the calendar-credential half and can de-list a dormant expert who
- * never opens this dashboard at all, which is what makes this backstop safe to leave
- * idempotent and best-effort here.
+ * components. `searchable` and `bookable` (ADR-1065) derive from the checklist in BOTH
+ * directions (D1) — this is the READ-PATH RECONCILIATION BACKSTOP for the five non-calendar
+ * items; the API-side triggers (§B/§C of the plan) own the calendar-credential half and can make
+ * a dormant expert unbookable who never opens this dashboard at all, which is what makes this
+ * backstop safe to leave idempotent and best-effort here.
  *
  * The fetch is now ONE repository call (`expertSearchabilityRepository.loadInputs`), not a
  * five-repository fan-out — see that repository's docblock for the D4 ANY-ACTIVE semantics
@@ -127,17 +129,20 @@ export const getChecklistStatus = cache(async (): Promise<ChecklistStatus> => {
   // BOTH the write and its post-commit effects are inside this one try/catch rather than
   // letting it propagate.
   let searchable = snapshot.currentSearchable;
+  let bookable = snapshot.currentBookable;
   try {
     await reconcileFromRead({
       expertProfileId,
       actorUserId: user.id,
       derivation,
       currentSearchable: snapshot.currentSearchable,
+      currentBookable: snapshot.currentBookable,
       actorImpersonating,
       actorImpersonatorUserId,
     });
     // D4 — post-reconcile: the value this very render just wrote, not the stale snapshot.
-    searchable = derivation.allComplete;
+    searchable = derivation.searchable;
+    bookable = derivation.bookable;
   } catch (error) {
     log.error('Expert searchability reconcile failed', {
       expertProfileId,
@@ -154,6 +159,7 @@ export const getChecklistStatus = cache(async (): Promise<ChecklistStatus> => {
     failingItems: derivation.failingItems,
     liveCelebrationSeen,
     searchable,
+    bookable,
     availableForWork: snapshot.availableForWork,
   });
 
@@ -171,6 +177,7 @@ export const getChecklistStatus = cache(async (): Promise<ChecklistStatus> => {
     calendarNeedsReconnect: calendarConnectionNeedsReconnect(snapshot.inputs.calendarConnections),
     availableForWork: snapshot.availableForWork,
     searchable,
+    bookable,
     username: snapshot.username,
     liveCelebrationSeen,
     liveStatus,
@@ -179,8 +186,8 @@ export const getChecklistStatus = cache(async (): Promise<ChecklistStatus> => {
 });
 
 /**
- * BAL-603 — the busy-read lookup only runs where it can change the answer (visible, listed and
- * accepting work). A failed lookup yields `null` so the badge hides instead of claiming "Live".
+ * BAL-603 — the busy-read lookup only runs where it can change the answer (visible, listed,
+ * accepting work and bookable). A failed lookup yields `null` so the badge hides instead of claiming "Live".
  * ⚠ Read-only: the go-live stamp is never written here, because this also runs on a Link prefetch.
  */
 async function resolveLiveStatus(input: {
@@ -189,11 +196,17 @@ async function resolveLiveStatus(input: {
   failingItems: readonly ExpertChecklistItemKey[];
   liveCelebrationSeen: boolean;
   searchable: boolean;
+  bookable: boolean;
   availableForWork: boolean;
 }): Promise<ExpertLiveStatus | null> {
   const { expertProfileId, ...rest } = input;
   let hasUnreadableBusyTarget = false;
-  if (isExpertLiveStatusVisible(rest) && rest.searchable && rest.availableForWork) {
+  if (
+    isExpertLiveStatusVisible(rest) &&
+    rest.searchable &&
+    rest.availableForWork &&
+    rest.bookable
+  ) {
     try {
       const targets = await calendarRepository.listBusyReadTargets(expertProfileId);
       hasUnreadableBusyTarget = unreadableBusyReadTargets(targets).length > 0;

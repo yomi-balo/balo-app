@@ -40,8 +40,9 @@ support for help. Support moves your approval, expertise, ratings, reviews and p
 own account. Support can help from the sign-in page, which tells you what to do.
 
 Once your profile is on your own account, open **Expert Settings** and finish the setup checklist:
-your calendar, availability, payout details and the rest. You appear in search again when it's
-done.
+your profile and rate, then your calendar, availability, mobile and payout details. You appear in
+search again once your profile and rate are done, and clients can book you again once your calendar,
+availability and mobile are done.
 
 If you still have an open proposal on a client's project, it needs to close first. The client can
 decline it, or Balo staff can close it from the project, and then support can move your profile.
@@ -49,4 +50,4 @@ decline it, or Balo staff can close it from the project, and then support can mo
 ## If you signed in with your own email
 
 If your login was on an email of your own, you keep it and stay signed in. You carry on as an
-independent expert. You'll need to add your payout details again before you appear in search.
+independent expert. You'll need to add your payout details again before your first payout.

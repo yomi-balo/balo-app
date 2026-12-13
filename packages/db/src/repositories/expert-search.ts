@@ -43,8 +43,7 @@ export interface ExpertSearchParams {
   sort: 'best_match' | 'soonest' | 'lowest_rate' | 'most_experienced';
   page: number;
   pageSize: number;
-  availabilityGateEnabled: boolean; // route passes isAvailabilityGateEnabled()
-  now: Date; // injected for deterministic gate/timeframe boundaries
+  now: Date; // injected for a deterministic timeframe band boundary
 }
 
 /** One expert_competency row joined to its product name + support-type slug. */
@@ -66,6 +65,11 @@ export interface ExpertSearchRow {
   bio: string | null;
   rateCents: number | null;
   earliestAvailableAt: Date | null;
+  /**
+   * ADR-1065 — `expert_profiles.bookable`: searchable AND calendar, availability and phone all
+   * hold. A searchable expert who is not bookable is listed and messageable but cannot be booked.
+   */
+  bookable: boolean;
   /**
    * BAL-591 — the expert's "Available for new work" switch. A paused expert stays searchable;
    * consumers that target new work (the project invite picker) render them as unavailable.
@@ -121,22 +125,30 @@ export function timeframeBoundary(
   return new Date(now.getTime() + TIMEFRAME_DAYS[timeframe] * DAY_MS);
 }
 
-// ── Shared gate predicate (single source of truth) ───────────────
+// ── Timeframe bands (ordering only, never filtering) ─────────────
 
 /**
- * The two SQL fragments that implement the availability gate: a cached slot must
- * exist AND be in the future. Used by BOTH `buildWhereConditions` (the search
- * gate) and `facetEligibilityConditions` (the facet-count gate) so the gate
- * semantics live in one place. The boundary is bound as an ISO string + cast to
- * timestamptz — `ac.earliest_available_at` is a raw SQL fragment (not a typed
- * Drizzle column), so the Date needs an explicit encoder via the cast.
+ * True for a bookable expert whose cached earliest slot falls after `now` and on or before
+ * `boundary`. A slot already in the past is stale, so it never places an expert in the window.
+ * The bounds are bound as an ISO string and cast to timestamptz: `ac.earliest_available_at` is a raw
+ * SQL fragment (not a typed Drizzle column), so the Date needs an explicit encoder via the cast.
+ * Requiring `bookable` keeps a stale cached slot from placing an expert who cannot be booked
+ * inside the window.
  */
-function availabilityGatePredicates(now: Date): SQL[] {
-  return [
-    sql`ac.earliest_available_at IS NOT NULL`,
-    sql`ac.earliest_available_at > ${now.toISOString()}::timestamptz`,
-  ];
+export function inWindowPredicate(boundary: Date, now: Date): SQL {
+  return sql`(${expertProfiles.bookable} AND ac.earliest_available_at IS NOT NULL AND ac.earliest_available_at > ${now.toISOString()}::timestamptz AND ac.earliest_available_at <= ${boundary.toISOString()}::timestamptz)`;
 }
+
+/**
+ * The band a timeframe assigns each result: 0 = bookable with a slot inside the window,
+ * 1 = bookable but no slot inside it, 2 = not bookable.
+ */
+export function searchBandExpression(boundary: Date, now: Date): SQL {
+  return sql`CASE WHEN ${inWindowPredicate(boundary, now)} THEN 0 WHEN ${expertProfiles.bookable} THEN 1 ELSE 2 END`;
+}
+
+/** The cached earliest slot, read only for a bookable expert so a stale slot never ranks anyone else. */
+const bookableEarliest = sql`CASE WHEN ${expertProfiles.bookable} THEN ac.earliest_available_at END`;
 
 // ── Query-shape and rating-floor helpers ─────────────────────────
 
@@ -183,9 +195,9 @@ function ratingCountsInSearch(proficiency: AnyColumn | SQL): SQL {
  *     `and(...)`). Empty facet arrays are skipped (no invalid `IN ()`). Products and support
  *     types share ONE competency term carrying the rating floor, so a single rating row at or
  *     above `SEARCH_MIN_PROFICIENCY` must match both. Languages and industries are one term each.
- *   - Availability gate (env-flagged): when enabled, require a future cached slot.
- *   - Timeframe (user filter, gate-independent): require a cached slot on/before
- *     `now + N days` — self-gates even when the availability flag is off.
+ *   - A timeframe never filters: every searchable expert stays in the results and the
+ *     timeframe only sets the band order (see `searchBandExpression`). Availability and
+ *     bookability affect order, never membership.
  *   - Rate bounds exclude null-rate experts only when a bound is set.
  *   - Full-text match (only when `q` present): strict FTS @@ OR trigram fuzzy on the expert's
  *     name OR, for short queries only, trigram fuzzy on the headline OR a product name
@@ -195,7 +207,7 @@ function ratingCountsInSearch(proficiency: AnyColumn | SQL): SQL {
  * NOTE: `expert_profiles` has NO `deleted_at` column — do NOT filter it here. The owner's
  * soft delete lives on `users` and is covered by `expertOwnerIsLive`.
  */
-export function buildWhereConditions(params: ExpertSearchParams, now: Date): SQL[] {
+export function buildWhereConditions(params: ExpertSearchParams): SQL[] {
   const conditions: SQL[] = [
     eq(expertProfiles.verticalId, params.verticalId),
     eq(expertProfiles.searchable, true),
@@ -265,20 +277,6 @@ export function buildWhereConditions(params: ExpertSearchParams, now: Date): SQL
   }
   if (params.rateMaxCents != null) {
     conditions.push(lte(expertProfiles.rateCents, params.rateMaxCents));
-  }
-
-  // Availability gate (env-flagged): require a future cached slot. Shared with
-  // facet counts via availabilityGatePredicates (single source of truth).
-  if (params.availabilityGateEnabled) {
-    conditions.push(...availabilityGatePredicates(now));
-  }
-
-  // Timeframe (user filter, independent of the gate flag): require a cached slot
-  // on/before the boundary. Implies future availability.
-  if (params.timeframe) {
-    const boundary = timeframeBoundary(params.timeframe, now);
-    conditions.push(sql`ac.earliest_available_at IS NOT NULL`);
-    conditions.push(sql`ac.earliest_available_at <= ${boundary.toISOString()}::timestamptz`);
   }
 
   // Full-text match: strict FTS OR trigram fuzzy (name + headline) OR product match.
@@ -355,21 +353,37 @@ export function buildWhereConditions(params: ExpertSearchParams, now: Date): SQL
  * sort appends `expert_profiles.id ASC` as a stable final tiebreaker so
  * pagination is deterministic.
  *
+ * `band` is `searchBandExpression(...)` when a timeframe is set, else null. A non-null band leads
+ * the list for every sort mode, so the timeframe groups the results and the chosen sort orders
+ * within each band. Wherever a band applies, or the sort is `soonest`, the slot key is
+ * `bookableEarliest`, so a stale cached slot never ranks an expert who cannot be booked. With no
+ * timeframe and any other sort, the keys are unchanged from before bands existed.
+ *
  * `best_match` references the `rank` relevance alias (0 when `q` absent → falls
  * through to the browse order: soonest, then most consultations).
  */
-export function buildOrderBy(sort: ExpertSearchParams['sort']): SQL[] {
+export function buildOrderBy(sort: ExpertSearchParams['sort'], band: SQL | null): SQL[] {
   const idTiebreaker = sql`${expertProfiles.id} ASC`;
+  const leadingBand = band ? [sql`${band} ASC`] : [];
+  const slot = band || sort === 'soonest' ? bookableEarliest : availabilityCacheEarliest;
 
   switch (sort) {
     case 'soonest':
-      return [sql`${availabilityCacheEarliest} ASC NULLS LAST`, idTiebreaker];
+      return [
+        ...leadingBand,
+        sql`${expertProfiles.bookable} DESC`,
+        sql`${slot} ASC NULLS LAST`,
+        sql`rank DESC NULLS LAST`,
+        sql`consultation_count DESC`,
+        idTiebreaker,
+      ];
 
     case 'lowest_rate':
-      return [sql`${expertProfiles.rateCents} ASC NULLS LAST`, idTiebreaker];
+      return [...leadingBand, sql`${expertProfiles.rateCents} ASC NULLS LAST`, idTiebreaker];
 
     case 'most_experienced':
       return [
+        ...leadingBand,
         sql`${expertProfiles.yearStartedSalesforce} ASC NULLS LAST`,
         sql`${expertProfiles.projectCountMin} DESC NULLS LAST`,
         sql`consultation_count DESC`,
@@ -379,8 +393,9 @@ export function buildOrderBy(sort: ExpertSearchParams['sort']): SQL[] {
     case 'best_match':
     default:
       return [
+        ...leadingBand,
         sql`rank DESC NULLS LAST`,
-        sql`${availabilityCacheEarliest} ASC NULLS LAST`,
+        sql`${slot} ASC NULLS LAST`,
         sql`consultation_count DESC`,
         idTiebreaker,
       ];
@@ -392,7 +407,7 @@ export function buildOrderBy(sort: ExpertSearchParams['sort']): SQL[] {
 /**
  * Correlated reference to `availability_cache.earliest_available_at` for the
  * expert currently in scope. The main query LEFT JOINs availability_cache, so
- * this column is selectable + sortable even when the gate is off.
+ * this column is selectable and sortable for every expert, cached slot or not.
  */
 const availabilityCacheEarliest = sql`ac.earliest_available_at`;
 
@@ -467,24 +482,16 @@ const languagesJsonExpression = sql<{ name: string; flagEmoji: string | null }[]
 // ── Internal: visibility predicate for facet counts ──────────────
 
 /**
- * Base eligibility predicate for facet counts: visibility (incl. a live owner) + (optional)
- * gate. Selection-INDEPENDENT — never narrowed by `q` or facet selections.
+ * Base eligibility predicate for facet counts: base visibility (incl. a live owner).
+ * Selection-INDEPENDENT — never narrowed by `q` or facet selections.
  */
-function facetEligibilityConditions(
-  verticalId: string,
-  availabilityGateEnabled: boolean,
-  now: Date
-): SQL[] {
-  const conditions: SQL[] = [
+function facetEligibilityConditions(verticalId: string): SQL[] {
+  return [
     eq(expertProfiles.verticalId, verticalId),
     eq(expertProfiles.searchable, true),
     isNotNull(expertProfiles.approvedAt),
     expertOwnerIsLive,
   ];
-  if (availabilityGateEnabled) {
-    conditions.push(...availabilityGatePredicates(now));
-  }
-  return conditions;
 }
 
 function toFacet(r: { id: string; name: string; count: number }): FacetCount {
@@ -509,6 +516,7 @@ interface SearchSelectRow {
   bio: string | null;
   rateCents: number | null;
   earliestAvailableAt: Date | null;
+  bookable: boolean;
   availableForWork: boolean;
   isSalesforceMvp: boolean;
   isSalesforceCta: boolean;
@@ -523,6 +531,8 @@ interface SearchSelectRow {
   languages: { name: string; flagEmoji: string | null }[];
   rank: number;
   totalCount: number;
+  bookableTotal: number;
+  inWindowTotal: number;
 }
 
 // ── Internal: per-expert products for the result page ──────────────
@@ -582,15 +592,29 @@ export const expertSearchRepository = {
   },
 
   /**
-   * Ranked, paginated rows + total. Single query using `count(*) OVER ()` for a
-   * snapshot-consistent total vs the returned page. LEFT JOINs availability_cache
-   * so earliest_available_at is selectable for the mapper + `soonest` sort even
-   * when the gate is off.
+   * Ranked, paginated rows plus whole-result-set counts. Single query using window counts for a
+   * snapshot-consistent `total`, `bookableCount` and `inWindowTotal` vs the returned page. LEFT
+   * JOINs availability_cache so earliest_available_at is selectable for the mapper, the bands and
+   * the `soonest` sort.
+   *
+   * `inWindowTotal` is the band-0 count (bookable with a slot inside the timeframe) and is null
+   * when no timeframe is set. A timeframe orders the results and never removes anyone.
    */
-  async search(params: ExpertSearchParams): Promise<{ rows: ExpertSearchRow[]; total: number }> {
+  async search(params: ExpertSearchParams): Promise<{
+    rows: ExpertSearchRow[];
+    total: number;
+    bookableCount: number;
+    inWindowTotal: number | null;
+  }> {
     const q = normalizeQuery(params.query);
-    const conditions = buildWhereConditions(params, params.now);
-    const orderBy = buildOrderBy(params.sort);
+    const conditions = buildWhereConditions(params);
+    const boundary = params.timeframe ? timeframeBoundary(params.timeframe, params.now) : null;
+    const band = boundary ? searchBandExpression(boundary, params.now) : null;
+    const orderBy = buildOrderBy(params.sort, band);
+    const inWindowCount = (): SQL<number> =>
+      boundary
+        ? sql<number>`count(*) FILTER (WHERE ${inWindowPredicate(boundary, params.now)})`
+        : sql<number>`0`;
 
     const rows = (await db
       .select({
@@ -604,6 +628,7 @@ export const expertSearchRepository = {
         bio: expertProfiles.bio,
         rateCents: expertProfiles.rateCents,
         earliestAvailableAt: sql<Date | null>`ac.earliest_available_at`,
+        bookable: expertProfiles.bookable,
         availableForWork: expertProfiles.availableForWork,
         isSalesforceMvp: expertProfiles.isSalesforceMvp,
         isSalesforceCta: expertProfiles.isSalesforceCta,
@@ -621,6 +646,14 @@ export const expertSearchRepository = {
         languages: languagesJsonExpression,
         rank: relevanceExpression(q).as('rank'),
         totalCount: sql<number>`count(*) OVER ()`.as('total_count'),
+        bookableTotal: sql<number>`count(*) FILTER (WHERE ${expertProfiles.bookable}) OVER ()`.as(
+          'bookable_total'
+        ),
+        inWindowTotal: boundary
+          ? sql<number>`count(*) FILTER (WHERE ${inWindowPredicate(boundary, params.now)}) OVER ()`.as(
+              'in_window_total'
+            )
+          : sql<number>`0`.as('in_window_total'),
       })
       .from(expertProfiles)
       .innerJoin(sql`users u`, sql`u.id = ${expertProfiles.userId}`)
@@ -631,18 +664,27 @@ export const expertSearchRepository = {
       .limit(params.pageSize)
       .offset((params.page - 1) * params.pageSize)) as unknown as SearchSelectRow[];
 
-    // `count(*) OVER ()` rides on the returned rows, so a page entirely beyond
-    // the result set (zero rows) carries no total. Fall back to a dedicated
-    // COUNT for that case so `total` stays correct (e.g. page 4 of a 5-row set).
-    let total = rows.length > 0 ? Number(rows[0]!.totalCount) : 0;
-    if (rows.length === 0) {
-      const countRows = (await db
-        .select({ total: sql<number>`count(*)::int` })
+    // The window counts ride on the returned rows, so a page entirely beyond the result set
+    // (zero rows) carries none. Fall back to a dedicated COUNT for that case so the counts stay
+    // correct (e.g. page 4 of a 5-row set).
+    const [first] = rows;
+    let total = first ? Number(first.totalCount) : 0;
+    let bookableCount = first ? Number(first.bookableTotal) : 0;
+    let inWindowTotal = first ? Number(first.inWindowTotal) : 0;
+    if (!first) {
+      const [countRow] = (await db
+        .select({
+          total: sql<number>`count(*)::int`,
+          bookable: sql<number>`(count(*) FILTER (WHERE ${expertProfiles.bookable}))::int`,
+          inWindow: sql<number>`(${inWindowCount()})::int`,
+        })
         .from(expertProfiles)
         .innerJoin(sql`users u`, sql`u.id = ${expertProfiles.userId}`)
         .leftJoin(sql`availability_cache ac`, sql`ac.expert_profile_id = ${expertProfiles.id}`)
-        .where(and(...conditions))) as Array<{ total: number }>;
-      total = Number(countRows[0]?.total ?? 0);
+        .where(and(...conditions))) as Array<{ total: number; bookable: number; inWindow: number }>;
+      total = Number(countRow?.total ?? 0);
+      bookableCount = Number(countRow?.bookable ?? 0);
+      inWindowTotal = Number(countRow?.inWindow ?? 0);
     }
 
     // Per-expert competencies for the page (one extra query; skipped when the
@@ -662,6 +704,7 @@ export const expertSearchRepository = {
       bio: r.bio,
       rateCents: r.rateCents,
       earliestAvailableAt: r.earliestAvailableAt ? new Date(r.earliestAvailableAt) : null,
+      bookable: r.bookable,
       availableForWork: r.availableForWork,
       isSalesforceMvp: r.isSalesforceMvp,
       isSalesforceCta: r.isSalesforceCta,
@@ -681,59 +724,26 @@ export const expertSearchRepository = {
       competencies: productsByExpert.get(r.id) ?? [],
     }));
 
-    return { rows: mapped, total };
-  },
-
-  /**
-   * Count experts matching the SAME filters as `search` (FTS + facets + rate) but
-   * with the availability gate and self-gating timeframe ignored — the caller is
-   * expected to pass `availabilityGateEnabled: false` and `timeframe: undefined`.
-   *
-   * Powers the route's additive `wasAvailabilityGated` flag: when a gated search
-   * returns zero rows, a result of `>= 1` here means matches exist that are simply
-   * not currently bookable. Reuses `buildWhereConditions` and the exact
-   * `from(expertProfiles).innerJoin(users).leftJoin(availability_cache)` shape of
-   * the zero-rows COUNT fallback in `search`. Pure SQL, deterministic with the
-   * injected `now`, no env reads.
-   */
-  async countMatchingIgnoringGate(params: ExpertSearchParams): Promise<number> {
-    const conditions = buildWhereConditions(params, params.now);
-
-    const countRows = (await db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(expertProfiles)
-      .innerJoin(sql`users u`, sql`u.id = ${expertProfiles.userId}`)
-      .leftJoin(sql`availability_cache ac`, sql`ac.expert_profile_id = ${expertProfiles.id}`)
-      .where(and(...conditions))) as Array<{ total: number }>;
-
-    return Number(countRows[0]?.total ?? 0);
+    return { rows: mapped, total, bookableCount, inWindowTotal: boundary ? inWindowTotal : null };
   },
 
   /**
    * Selection-INDEPENDENT product and support-type totals (one GROUP BY per facet group).
-   * Respects base visibility + availability gate ONLY — EXCLUDES `q` and all facet
-   * selections, so the result depends solely on `(verticalId, gateOn)`.
+   * Respects base visibility ONLY — EXCLUDES `q`, the timeframe and all facet
+   * selections, so the result depends solely on `verticalId`.
    * `count(DISTINCT expert_profile_id)` prevents double-counting an expert with
    * multiple competencies mapping to one facet value. Totals count only ratings at or above
    * `SEARCH_MIN_PROFICIENCY`, so a single option's count equals the result count for
    * selecting it. Language totals are result-scoped instead: see `languageFacetCounts`.
    */
-  async facetCounts(
-    verticalId: string,
-    availabilityGateEnabled: boolean,
-    now: Date
-  ): Promise<{
+  async facetCounts(verticalId: string): Promise<{
     products: FacetCount[];
     supportTypes: FacetCount[];
   }> {
-    const eligible = facetEligibilityConditions(verticalId, availabilityGateEnabled, now);
-    const eligibleWhere = and(...eligible);
-
     const eligibleSet = db
       .select({ id: expertProfiles.id })
       .from(expertProfiles)
-      .leftJoin(sql`availability_cache ac`, sql`ac.expert_profile_id = ${expertProfiles.id}`)
-      .where(eligibleWhere);
+      .where(and(...facetEligibilityConditions(verticalId)));
 
     const [productRows, supportTypeRows] = await Promise.all([
       db
@@ -785,15 +795,13 @@ export const expertSearchRepository = {
    * Ordered by the curated `languages.sort_order`, then name, so the pill order is stable.
    */
   async languageFacetCounts(params: ExpertSearchParams): Promise<FacetCount[]> {
-    const conditions = buildWhereConditions({ ...params, languageIds: [] }, params.now);
+    const conditions = buildWhereConditions({ ...params, languageIds: [] });
 
-    // Same `users u` + `availability_cache ac` join shape as `search`: the conditions
-    // reference both aliases.
+    // Same `users u` join as `search`: the conditions reference that alias.
     const matchedSet = db
       .select({ id: expertProfiles.id })
       .from(expertProfiles)
       .innerJoin(sql`users u`, sql`u.id = ${expertProfiles.userId}`)
-      .leftJoin(sql`availability_cache ac`, sql`ac.expert_profile_id = ${expertProfiles.id}`)
       .where(and(...conditions));
 
     const spokenInResults = isNotNull(expertLanguages.expertProfileId);

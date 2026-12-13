@@ -16,6 +16,7 @@ function buildRow(overrides: Partial<ExpertSearchRow> = {}): ExpertSearchRow {
     bio: 'Ten years of platform work.',
     rateCents: 250,
     earliestAvailableAt: new Date('2026-06-03T09:30:00.000Z'),
+    bookable: true,
     availableForWork: true,
     isSalesforceMvp: true,
     isSalesforceCta: false,
@@ -77,9 +78,18 @@ describe('mapRowToExpertSearchResult', () => {
     expect(mapRowToExpertSearchResult(buildRow({ rateCents: 0 }), NOW).rate).toBe(0);
   });
 
+  it.each([true, false])('passes bookable=%s through unchanged', (bookable) => {
+    expect(mapRowToExpertSearchResult(buildRow({ bookable }), NOW).bookable).toBe(bookable);
+  });
+
   it('serializes nextAvailableAt to ISO', () => {
     const result = mapRowToExpertSearchResult(buildRow(), NOW);
     expect(result.nextAvailableAt).toBe('2026-06-03T09:30:00.000Z');
+  });
+
+  it('withholds a cached nextAvailableAt for an expert who is not bookable', () => {
+    const result = mapRowToExpertSearchResult(buildRow({ bookable: false }), NOW);
+    expect(result.nextAvailableAt).toBeNull();
   });
 
   it('maps null availability to null', () => {
@@ -229,6 +239,7 @@ describe('public serializer boundary (BAL-493 AC-5)', () => {
       'availableForWork',
       'avatarUrl',
       'bio',
+      'bookable',
       'competencies',
       'consultationCount',
       'countryCode',

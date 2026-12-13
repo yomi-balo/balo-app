@@ -104,6 +104,7 @@ vi.mock('./profile-preview-panel', () => ({
       rating: number | null;
       ratingCount: number;
       countryCode: string | null;
+      bookable: boolean;
     };
   }) => (
     <div data-testid="preview-panel">
@@ -112,6 +113,7 @@ vi.mock('./profile-preview-panel', () => ({
       <div data-testid="preview-rating">{String(expert.rating)}</div>
       <div data-testid="preview-review-count">{String(expert.ratingCount)}</div>
       <div data-testid="preview-country">{String(expert.countryCode)}</div>
+      <div data-testid="preview-bookable">{String(expert.bookable)}</div>
     </div>
   ),
 }));
@@ -172,7 +174,8 @@ function renderTab(
     initialPhone: null,
     phoneVerifiedAt: null,
   },
-  username?: string
+  username?: string,
+  bookable = false
 ): ReturnType<typeof render> {
   return render(
     <ProfileTab
@@ -180,6 +183,7 @@ function renderTab(
       referenceData={REFERENCE_DATA}
       initialPhone={phone.initialPhone}
       phoneVerifiedAt={phone.phoneVerifiedAt}
+      bookable={bookable}
     />
   );
 }
@@ -196,6 +200,17 @@ beforeEach(() => {
 });
 
 // ── Tests ────────────────────────────────────────────────────────
+
+describe('ProfileTab — preview bookability', () => {
+  it.each([true, false])(
+    'hands the preview bookable=%s so its CTA matches the live card',
+    (bookable) => {
+      renderTab(313, undefined, undefined, undefined, bookable);
+
+      expect(screen.getByTestId('preview-bookable')).toHaveTextContent(String(bookable));
+    }
+  );
+});
 
 describe('ProfileTab — preview rate computation', () => {
   it('passes the client-marked-up dollar rate to the preview when rateCents is set', () => {
@@ -335,6 +350,7 @@ describe('ProfileTab — save', () => {
         referenceData={REFERENCE_DATA}
         initialPhone={null}
         phoneVerifiedAt={null}
+        bookable={false}
       />
     );
 
@@ -487,6 +503,7 @@ describe('ProfileTab — save', () => {
         referenceData={REFERENCE_DATA}
         initialPhone={null}
         phoneVerifiedAt={null}
+        bookable={false}
       />
     );
 

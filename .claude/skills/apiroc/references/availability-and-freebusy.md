@@ -111,11 +111,15 @@ WRITE TRIGGERS (anything that can move an expert's calendar, or Balo's read of i
 READ (what a client actually sees today)
   GET /experts/search  →  expertSearchRepository
         · LEFT JOIN availability_cache ac
-        · gate  (env EXPERT_SEARCH_AVAILABILITY_GATE === 'on'):
-              ac.earliest_available_at IS NOT NULL AND > now
-        · sort  'soonest' / 'best_match' → ac.earliest_available_at ASC NULLS LAST
-        · filter 'timeframe' → ac.earliest_available_at <= now + N days
-  expert card → computeAvailability(nextAvailableAt, now)   ("Available now" / "Free in ~3h" / …)
+        · no availability gate: every searchable expert is returned, cached slot or not
+        · 'timeframe' orders and never filters — band 0 = bookable AND
+              ac.earliest_available_at <= now + N days, band 1 = bookable otherwise,
+              band 2 = not bookable; the chosen sort orders within each band
+        · sort  'soonest' / 'best_match' → bookable experts' ac.earliest_available_at ASC NULLS LAST
+              (the slot is read only when expert_profiles.bookable, so a stale cached slot
+              never ranks an expert who cannot be booked)
+  expert card → bookable ? computeAvailability(nextAvailableAt, now)   ("Available now" / "Free in ~3h" / …)
+              : "Message to arrange"
 
 BOOK
   POST /meetings

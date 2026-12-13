@@ -100,26 +100,47 @@ function buildConnection(overrides: Partial<CalendarConnection> = {}): CalendarC
   };
 }
 
-/** A plan whose derivation still leaves the expert searchable (D4: a second ACTIVE connection). */
+/** A plan whose derivation still leaves the expert bookable (D4: a second ACTIVE connection). */
 function stillSearchablePlan(overrides: Record<string, unknown> = {}) {
   return {
     expertProfileId: 'expert-1',
-    derivation: { items: {}, completedCount: 6, allComplete: true, failingItems: [] },
+    derivation: {
+      items: {},
+      completedCount: 6,
+      allComplete: true,
+      failingItems: [],
+      searchable: true,
+      bookable: true,
+    },
     currentSearchable: true,
+    currentBookable: true,
     targetSearchable: true,
+    targetBookable: true,
     needsWrite: false,
     rateCents: 313,
     ...overrides,
   };
 }
 
-/** A plan whose derivation de-lists the expert (this connection was the only live one). */
-function deListPlan(overrides: Record<string, unknown> = {}) {
+/**
+ * A plan whose derivation makes the expert unbookable but keeps them in search (this connection
+ * was the only live one — a calendar only gates `bookable`, ADR-1065).
+ */
+function unbookablePlan(overrides: Record<string, unknown> = {}) {
   return {
     expertProfileId: 'expert-1',
-    derivation: { items: {}, completedCount: 5, allComplete: false, failingItems: ['calendar'] },
+    derivation: {
+      items: {},
+      completedCount: 5,
+      allComplete: false,
+      failingItems: ['calendar'],
+      searchable: true,
+      bookable: false,
+    },
     currentSearchable: true,
-    targetSearchable: false,
+    currentBookable: true,
+    targetSearchable: true,
+    targetBookable: false,
     needsWrite: true,
     rateCents: 313,
     ...overrides,
@@ -180,11 +201,11 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
 
   it('publishes calendar.auth_error with provider, stillSearchable, then marks notified — only when not yet notified', async () => {
     mockEndUserAccountsGet.mockResolvedValue({ status: 'EXPIRED' });
-    mockPlanSearchabilityReconciliation.mockResolvedValue(deListPlan());
+    mockPlanSearchabilityReconciliation.mockResolvedValue(unbookablePlan());
     mockCommitSearchabilityPlan.mockResolvedValue({
       changed: true,
-      auditEventId: 'audit-1',
-      previousSearchable: true,
+      searchableTransition: null,
+      bookableTransition: { previousBookable: true },
     });
 
     await applyCredentialFailure(
@@ -197,7 +218,7 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
       correlationId: 'conn-1',
       expertProfileId: 'expert-1',
       provider: 'google',
-      stillSearchable: false,
+      stillSearchable: true,
     });
     expect(mockMarkReconnectNotified).toHaveBeenCalledWith('conn-1', expect.any(Date));
   });
@@ -301,14 +322,14 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
   // ── BAL-414 (D1/D3.1) — the server-side searchability trigger ────────────────────────
 
   describe('BAL-414 — the searchability half', () => {
-    it('T3.1: de-lists a dormant, currently-searchable expert (no dashboard render anywhere)', async () => {
+    it('T3.1: makes a dormant, currently-bookable expert unbookable (no dashboard render anywhere)', async () => {
       mockEndUserAccountsGet.mockResolvedValue({ status: 'EXPIRED' });
-      const plan = deListPlan();
+      const plan = unbookablePlan();
       mockPlanSearchabilityReconciliation.mockResolvedValue(plan);
       mockCommitSearchabilityPlan.mockResolvedValue({
         changed: true,
-        auditEventId: 'audit-1',
-        previousSearchable: true,
+        searchableTransition: null,
+        bookableTransition: { previousBookable: true },
       });
 
       await applyCredentialFailure(
@@ -331,11 +352,11 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
 
     it('T3.2: setCredentialStatus and commitSearchabilityPlan receive the SAME executor handle', async () => {
       mockEndUserAccountsGet.mockResolvedValue({ status: 'EXPIRED' });
-      mockPlanSearchabilityReconciliation.mockResolvedValue(deListPlan());
+      mockPlanSearchabilityReconciliation.mockResolvedValue(unbookablePlan());
       mockCommitSearchabilityPlan.mockResolvedValue({
         changed: true,
-        auditEventId: 'a',
-        previousSearchable: true,
+        searchableTransition: null,
+        bookableTransition: { previousBookable: true },
       });
 
       await applyCredentialFailure(
@@ -353,11 +374,11 @@ describe('applyCredentialFailure (BAL-396 §10.4)', () => {
 
     it('T3.3: never publishes expert.searchability_lost from this path — calendar.auth_error is the notice', async () => {
       mockEndUserAccountsGet.mockResolvedValue({ status: 'EXPIRED' });
-      mockPlanSearchabilityReconciliation.mockResolvedValue(deListPlan());
+      mockPlanSearchabilityReconciliation.mockResolvedValue(unbookablePlan());
       mockCommitSearchabilityPlan.mockResolvedValue({
         changed: true,
-        auditEventId: 'a',
-        previousSearchable: true,
+        searchableTransition: null,
+        bookableTransition: { previousBookable: true },
       });
 
       await applyCredentialFailure(

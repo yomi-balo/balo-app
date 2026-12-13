@@ -197,6 +197,7 @@ export const EXPERT_SEARCHABILITY_SOURCE_LABEL: Record<ExpertSearchabilitySource
   calendar_sync_pending: 'a calendar sync still pending',
   dashboard_read: 'a dashboard visit',
   agency_membership_ended: 'an agency membership ending',
+  listing_flags_backfill: 'the listing-flags backfill',
 };
 
 /** Falls back to the raw value for anything outside the union — defensive over genuinely

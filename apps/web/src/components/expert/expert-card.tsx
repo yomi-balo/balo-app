@@ -20,6 +20,7 @@ import {
   Target,
   ChevronRight,
   Loader2,
+  MessageCircle,
   type LucideIcon,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -41,7 +42,7 @@ import {
   getOrderedExpertise,
   buildTagline,
   highlightTagline,
-  computeAvailability,
+  cardAvailability,
   getCountryDisplay,
   getDistinctionList,
   SKILL_LABELS,
@@ -146,12 +147,30 @@ function AvatarHeader({
 
 // ── Availability pill (top-left) ─────────────────────────────────
 
+function AvailabilityPillIcon({
+  bookable,
+  tone,
+}: Readonly<{ bookable: boolean; tone: AvailabilityTone }>): React.JSX.Element {
+  if (!bookable) return <MessageCircle className="h-[11px] w-[11px]" />;
+  if (tone === 'live') {
+    return (
+      <span className="relative flex h-2 w-2">
+        <span className="bg-success absolute inline-flex h-full w-full animate-ping rounded-full opacity-75" />
+        <span className="bg-success relative inline-flex h-2 w-2 rounded-full" />
+      </span>
+    );
+  }
+  return <Clock className="h-[11px] w-[11px]" />;
+}
+
 function AvailabilityPill({
+  bookable,
   nextAvailableAt,
 }: Readonly<{
+  bookable: boolean;
   nextAvailableAt: string | null;
 }>): React.JSX.Element {
-  const { text, tone } = computeAvailability(nextAvailableAt);
+  const { text, tone } = cardAvailability(bookable, nextAvailableAt);
   const color = AVAILABILITY_TONE_COLOR[tone];
 
   return (
@@ -162,14 +181,7 @@ function AvailabilityPill({
         color
       )}
     >
-      {tone === 'live' ? (
-        <span className="relative flex h-2 w-2">
-          <span className="bg-success absolute inline-flex h-full w-full animate-ping rounded-full opacity-75" />
-          <span className="bg-success relative inline-flex h-2 w-2 rounded-full" />
-        </span>
-      ) : (
-        <Clock className="h-[11px] w-[11px]" />
-      )}
+      <AvailabilityPillIcon bookable={bookable} tone={tone} />
       <span>{text}</span>
     </div>
   );
@@ -724,6 +736,60 @@ function BookCallButton({
   );
 }
 
+/**
+ * The primary CTA for an expert who isn't bookable. A link to the profile's message composer
+ * when the card has one, otherwise a static label (the card is not interactive).
+ */
+function MessageButton({
+  href,
+  onClick,
+}: Readonly<{ href?: string; onClick?: () => void }>): React.JSX.Element {
+  const className =
+    'bg-primary text-primary-foreground hover:bg-primary/90 relative z-[2] flex h-11 flex-1 items-center justify-center gap-2 rounded-lg text-xs font-semibold shadow-sm transition-all active:scale-[.98] motion-reduce:active:scale-100';
+  if (href) {
+    return (
+      <Link
+        href={href}
+        onClick={onClick}
+        onAuxClick={(event) => {
+          if (event.button === 1) onClick?.();
+        }}
+        className={cn(
+          className,
+          'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none'
+        )}
+      >
+        <MessageCircle className="h-4 w-4" />
+        Message
+      </Link>
+    );
+  }
+  return (
+    <span className={className}>
+      <MessageCircle className="h-4 w-4" />
+      Message
+    </span>
+  );
+}
+
+/** Book a call for a bookable expert, Message for one who isn't. */
+function PrimaryCta({
+  bookable,
+  onBook,
+  bookPending,
+  messageHref,
+  onMessageClick,
+}: Readonly<{
+  bookable: boolean;
+  onBook?: () => void;
+  bookPending?: boolean;
+  messageHref?: string;
+  onMessageClick?: () => void;
+}>): React.JSX.Element {
+  if (bookable) return <BookCallButton onClick={onBook} pending={bookPending} />;
+  return <MessageButton href={messageHref} onClick={onMessageClick} />;
+}
+
 // ── Grid variant ─────────────────────────────────────────────────
 
 function GridCard({
@@ -738,6 +804,8 @@ function GridCard({
   onProfileLinkClick,
   quoteHref,
   onQuoteClick,
+  messageHref,
+  onMessageClick,
 }: Readonly<{
   expert: ExpertCardData;
   orderedExpertise: ExpertiseItem[];
@@ -750,6 +818,8 @@ function GridCard({
   onProfileLinkClick?: ProfileLinkCallback;
   quoteHref?: string;
   onQuoteClick?: () => void;
+  messageHref?: string;
+  onMessageClick?: () => void;
 }>): React.JSX.Element {
   const moreHref = profileHref ? `${profileHref}${PROFILE_EXPERTISE_HASH}` : undefined;
 
@@ -763,7 +833,7 @@ function GridCard({
         {/* Photo header */}
         <div className="relative aspect-[5/4]">
           <AvatarHeader expert={expert} initialsTextClass="text-3xl" />
-          <AvailabilityPill nextAvailableAt={expert.nextAvailableAt} />
+          <AvailabilityPill bookable={expert.bookable} nextAvailableAt={expert.nextAvailableAt} />
           <HeartButton />
           <AgencyBadge agency={expert.agency} />
           <RatingBadge rating={expert.rating} ratingCount={expert.ratingCount} />
@@ -831,7 +901,13 @@ function GridCard({
             profileHref={profileHref}
             onProfileLinkClick={onProfileLinkClick}
           />
-          <BookCallButton onClick={onBook} pending={bookPending} />
+          <PrimaryCta
+            bookable={expert.bookable}
+            onBook={onBook}
+            bookPending={bookPending}
+            messageHref={messageHref}
+            onMessageClick={onMessageClick}
+          />
         </div>
       </Card>
     </motion.div>
@@ -852,6 +928,8 @@ function ListRow({
   onProfileLinkClick,
   quoteHref,
   onQuoteClick,
+  messageHref,
+  onMessageClick,
 }: Readonly<{
   expert: ExpertCardData;
   orderedExpertise: ExpertiseItem[];
@@ -864,6 +942,8 @@ function ListRow({
   onProfileLinkClick?: ProfileLinkCallback;
   quoteHref?: string;
   onQuoteClick?: () => void;
+  messageHref?: string;
+  onMessageClick?: () => void;
 }>): React.JSX.Element {
   const meta = buildListMeta(expert);
   const moreHref = profileHref ? `${profileHref}${PROFILE_EXPERTISE_HASH}` : undefined;
@@ -873,7 +953,7 @@ function ListRow({
       {/* Photo panel */}
       <div className="relative w-60 shrink-0 self-stretch overflow-hidden">
         <AvatarHeader expert={expert} initialsTextClass="text-[28px]" />
-        <AvailabilityPill nextAvailableAt={expert.nextAvailableAt} />
+        <AvailabilityPill bookable={expert.bookable} nextAvailableAt={expert.nextAvailableAt} />
         <HeartButton />
         <AgencyBadge agency={expert.agency} />
         <RatingBadge rating={expert.rating} ratingCount={expert.ratingCount} />
@@ -938,7 +1018,13 @@ function ListRow({
             />
           </div>
           <div className="flex max-w-[200px] flex-1">
-            <BookCallButton onClick={onBook} pending={bookPending} />
+            <PrimaryCta
+              bookable={expert.bookable}
+              onBook={onBook}
+              bookPending={bookPending}
+              messageHref={messageHref}
+              onMessageClick={onMessageClick}
+            />
           </div>
         </div>
       </div>
@@ -959,6 +1045,8 @@ export function ExpertCard({
   onProfileLinkClick,
   quoteHref,
   onQuoteClick,
+  messageHref,
+  onMessageClick,
 }: Readonly<ExpertCardProps>): React.JSX.Element {
   const orderedExpertise = useMemo(
     () => getOrderedExpertise(expert.expertise, orderBy),
@@ -983,6 +1071,8 @@ export function ExpertCard({
         onProfileLinkClick={onProfileLinkClick}
         quoteHref={quoteHref}
         onQuoteClick={onQuoteClick}
+        messageHref={messageHref}
+        onMessageClick={onMessageClick}
       />
     );
   }
@@ -1000,6 +1090,8 @@ export function ExpertCard({
       onProfileLinkClick={onProfileLinkClick}
       quoteHref={quoteHref}
       onQuoteClick={onQuoteClick}
+      messageHref={messageHref}
+      onMessageClick={onMessageClick}
     />
   );
 }

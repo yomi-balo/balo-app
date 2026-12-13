@@ -19,6 +19,8 @@ vi.mock('@/components/expert', () => ({
     bookPending,
     quoteHref,
     onQuoteClick,
+    messageHref,
+    onMessageClick,
   }: {
     expert: { name: string };
     profileHref?: string;
@@ -27,12 +29,20 @@ vi.mock('@/components/expert', () => ({
     bookPending?: boolean;
     quoteHref?: string;
     onQuoteClick?: () => void;
+    messageHref?: string;
+    onMessageClick?: () => void;
   }) => (
     <div
       data-book-pending={String(bookPending)}
       data-profile-href={profileHref ?? ''}
       data-quote-href={quoteHref ?? ''}
+      data-message-href={messageHref ?? ''}
     >
+      {onMessageClick && (
+        <button type="button" onClick={onMessageClick}>
+          Message
+        </button>
+      )}
       {onQuoteClick && (
         <button type="button" onClick={onQuoteClick}>
           Request a quote
@@ -78,6 +88,7 @@ function expert(overrides: Partial<ExpertCardData> = {}): ExpertCardData {
     countryCode: null,
     rate: null,
     nextAvailableAt: null,
+    bookable: true,
     languages: [],
     agency: null,
     distinctions: { isSalesforceMvp: false, isSalesforceCta: false, isCertifiedTrainer: false },
@@ -99,6 +110,7 @@ describe('SearchResultCard', () => {
         expert={expert()}
         variant="grid"
         position={1}
+        section="all"
         sort="best_match"
         page={1}
         onBook={mockOnBook}
@@ -117,6 +129,7 @@ describe('SearchResultCard', () => {
           expert={expert()}
           variant="grid"
           position={3}
+          section="all"
           sort="soonest"
           page={2}
           onBook={mockOnBook}
@@ -130,6 +143,7 @@ describe('SearchResultCard', () => {
         action: 'profile',
         target,
         position: 3,
+        section: 'all',
         sort: 'soonest',
         page: 2,
       });
@@ -142,6 +156,7 @@ describe('SearchResultCard', () => {
         expert={expert({ username: null })}
         variant="grid"
         position={1}
+        section="all"
         sort="best_match"
         page={1}
         onBook={mockOnBook}
@@ -159,6 +174,7 @@ describe('SearchResultCard', () => {
         expert={expert()}
         variant="grid"
         position={1}
+        section="all"
         sort="soonest"
         page={1}
         onBook={mockOnBook}
@@ -177,6 +193,7 @@ describe('SearchResultCard', () => {
         expert={expert()}
         variant="grid"
         position={4}
+        section="all"
         sort="soonest"
         page={2}
         onBook={mockOnBook}
@@ -192,6 +209,7 @@ describe('SearchResultCard', () => {
       expert_id: 'e1',
       action: 'book',
       position: 4,
+      section: 'all',
       sort: 'soonest',
       page: 2,
     });
@@ -203,6 +221,7 @@ describe('SearchResultCard', () => {
         expert={expert()}
         variant="grid"
         position={1}
+        section="all"
         sort="soonest"
         page={1}
         onBook={mockOnBook}
@@ -218,6 +237,7 @@ describe('SearchResultCard', () => {
         expert={expert()}
         variant="list"
         position={1}
+        section="all"
         sort="best_match"
         page={1}
         onBook={mockOnBook}
@@ -237,6 +257,7 @@ describe('SearchResultCard', () => {
         expert={expert()}
         variant="grid"
         position={4}
+        section="all"
         sort="lowest_rate"
         page={3}
         onBook={mockOnBook}
@@ -248,6 +269,7 @@ describe('SearchResultCard', () => {
       expert_id: 'e1',
       action: 'quote',
       position: 4,
+      section: 'all',
       sort: 'lowest_rate',
       page: 3,
     });
@@ -260,6 +282,7 @@ describe('SearchResultCard', () => {
         expert={expert({ username: null })}
         variant="grid"
         position={1}
+        section="all"
         sort="best_match"
         page={1}
         onBook={mockOnBook}
@@ -276,6 +299,7 @@ describe('SearchResultCard', () => {
         expert={expert({ username: null })}
         variant="grid"
         position={1}
+        section="all"
         sort="best_match"
         page={1}
         onBook={mockOnBook}
@@ -284,5 +308,74 @@ describe('SearchResultCard', () => {
     );
     expect(screen.queryByRole('button', { name: 'Book' })).not.toBeInTheDocument();
     expect(screen.getByText('Book')).toBeInTheDocument();
+  });
+
+  it('links Message to the profile composer and tracks action message with the section', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <SearchResultCard
+        expert={expert({ bookable: false })}
+        variant="grid"
+        position={2}
+        section="more"
+        sort="best_match"
+        page={1}
+        onBook={mockOnBook}
+        bookPending={false}
+      />
+    );
+    expect(container.querySelector('[data-message-href]')).toHaveAttribute(
+      'data-message-href',
+      '/experts/anil?message=1'
+    );
+    await user.click(screen.getByRole('button', { name: 'Message' }));
+    expect(mockTrack).toHaveBeenCalledExactlyOnceWith(SEARCH_EVENTS.RESULT_CLICKED, {
+      expert_id: 'e1',
+      action: 'message',
+      position: 2,
+      section: 'more',
+      sort: 'best_match',
+      page: 1,
+    });
+    expect(mockOnBook).not.toHaveBeenCalled();
+  });
+
+  it('carries the section on every other action', async () => {
+    const user = userEvent.setup();
+    render(
+      <SearchResultCard
+        expert={expert()}
+        variant="grid"
+        position={1}
+        section="in_window"
+        sort="soonest"
+        page={1}
+        onBook={mockOnBook}
+        bookPending={false}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Request a quote' }));
+    await user.click(screen.getByRole('button', { name: 'profile card' }));
+    expect(mockTrack).toHaveBeenCalledTimes(2);
+    for (const [, props] of mockTrack.mock.calls) {
+      expect(props).toMatchObject({ section: 'in_window' });
+    }
+  });
+
+  it('passes no message link or handler when the expert has no username', () => {
+    const { container } = render(
+      <SearchResultCard
+        expert={expert({ username: null, bookable: false })}
+        variant="grid"
+        position={1}
+        section="all"
+        sort="best_match"
+        page={1}
+        onBook={mockOnBook}
+        bookPending={false}
+      />
+    );
+    expect(container.querySelector('[data-message-href=""]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Message' })).not.toBeInTheDocument();
   });
 });

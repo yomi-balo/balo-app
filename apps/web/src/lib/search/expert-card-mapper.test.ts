@@ -40,6 +40,7 @@ const baseDto: ExpertSearchResultDTO = {
   countryCode: 'CA',
   rate: 3.13,
   nextAvailableAt: '2026-06-03T09:00:00Z',
+  bookable: true,
   availableForWork: true,
   languages: [{ name: 'English', flagEmoji: '🇬🇧' }],
   agency: { name: 'MIDCAI', logoUrl: null },
@@ -155,5 +156,10 @@ describe('mapSearchResultToCardData', () => {
     expect(card.avatarUrl).toBeNull();
     expect(card.agency).toBeNull();
     expect(card.username).toBeNull();
+  });
+
+  it('passes bookable through, so the card can choose Book a call or Message', () => {
+    expect(mapSearchResultToCardData(baseDto).bookable).toBe(true);
+    expect(mapSearchResultToCardData({ ...baseDto, bookable: false }).bookable).toBe(false);
   });
 });

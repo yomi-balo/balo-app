@@ -103,7 +103,7 @@ const SEARCH_RESULT = {
     supportTypes: [],
     languages: [],
   },
-  wasAvailabilityGated: false,
+  inWindowTotal: null,
 };
 
 /**
@@ -122,6 +122,7 @@ const REAL_EXPERT_CARD_FIXTURE = {
   countryCode: 'AU',
   rate: 4.5,
   nextAvailableAt: '2026-09-28T09:00:00.000Z',
+  bookable: true,
   languages: [{ name: 'English', flagEmoji: '🇬🇧' }],
   agency: { name: 'CloudPeak', logoUrl: 'https://cdn.example.com/logos/cloudpeak.png' },
   distinctions: { isSalesforceMvp: true, isSalesforceCta: false, isCertifiedTrainer: true },
@@ -178,7 +179,6 @@ describe('loadHomeData — happy path', () => {
     );
     expect(data.taxonomy).toBe(TAXONOMY);
     expect(data.expertTotal).toBe(214);
-    expect(data.wasAvailabilityGated).toBe(false);
     expect(data.chips).toEqual([{ id: 'p-1', name: 'Agentforce' }]);
     expect(data.benchTiles).toEqual([{ productId: 'p-1' }]);
     expect(data.productNameMap).toEqual({ 'p-1': 'Agentforce' });
@@ -192,7 +192,6 @@ describe('loadHomeData — search-fetch failure degrades, never throws', () => {
     const data = await loadHomeData();
 
     expect(data.expertTotal).toBeNull();
-    expect(data.wasAvailabilityGated).toBe(false);
     expect(mockResolveBenchTiles).toHaveBeenCalledWith(TAXONOMY, []);
     expect(log.error).toHaveBeenCalledWith(
       'Marketing home search fetch failed',

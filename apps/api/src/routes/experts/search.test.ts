@@ -8,7 +8,6 @@ const {
   mockSearch,
   mockFacetCounts,
   mockLanguageFacetCounts,
-  mockCountMatchingIgnoringGate,
   mockCheckRateLimit,
   mockTrackServer,
   mockRedisGet,
@@ -22,7 +21,6 @@ const {
     mockSearch: vi.fn(),
     mockFacetCounts: vi.fn(),
     mockLanguageFacetCounts: vi.fn(),
-    mockCountMatchingIgnoringGate: vi.fn(),
     mockCheckRateLimit: vi.fn(),
     mockTrackServer: vi.fn(),
     mockRedisGet: redisGet,
@@ -39,7 +37,6 @@ vi.mock('@balo/db', () => ({
     search: mockSearch,
     facetCounts: mockFacetCounts,
     languageFacetCounts: mockLanguageFacetCounts,
-    countMatchingIgnoringGate: mockCountMatchingIgnoringGate,
   },
 }));
 
@@ -99,6 +96,7 @@ function buildRow(overrides: Partial<ExpertSearchRow> = {}): ExpertSearchRow {
     bio: null,
     rateCents: 250,
     earliestAvailableAt: new Date('2026-06-03T09:30:00.000Z'),
+    bookable: true,
     availableForWork: true,
     isSalesforceMvp: false,
     isSalesforceCta: false,
@@ -123,6 +121,18 @@ function buildRow(overrides: Partial<ExpertSearchRow> = {}): ExpertSearchRow {
   };
 }
 
+/** What `search` resolves with: the page rows plus the whole-result-set counts. */
+function searchResult(
+  overrides: Partial<{
+    rows: ExpertSearchRow[];
+    total: number;
+    bookableCount: number;
+    inWindowTotal: number | null;
+  }> = {}
+) {
+  return { rows: [buildRow()], total: 1, bookableCount: 1, inWindowTotal: null, ...overrides };
+}
+
 const EMPTY_FACETS = { products: [], supportTypes: [], languages: [] };
 /** What `facetCounts` (the cached, selection-independent half) returns: no languages. */
 const EMPTY_CACHED_FACETS = { products: [], supportTypes: [] };
@@ -142,11 +152,9 @@ describe('GET /experts/search', () => {
     vi.clearAllMocks();
     mockCheckRateLimit.mockResolvedValue({ allowed: true, current: 1, ttlSeconds: 60 });
     mockResolveVerticalId.mockResolvedValue(VERTICAL_ID);
-    mockSearch.mockResolvedValue({ rows: [buildRow()], total: 1 });
+    mockSearch.mockResolvedValue(searchResult());
     mockFacetCounts.mockResolvedValue(EMPTY_CACHED_FACETS);
     mockLanguageFacetCounts.mockResolvedValue([]);
-    mockCountMatchingIgnoringGate.mockResolvedValue(0);
-    delete process.env.EXPERT_SEARCH_AVAILABILITY_GATE;
     // Facet cache: miss by default → route computes live via facetCounts.
     mockRedisGet.mockResolvedValue(null);
     mockRedisSet.mockResolvedValue('OK');
@@ -222,22 +230,12 @@ describe('GET /experts/search', () => {
     expect(mockSearch).toHaveBeenCalledOnce();
   });
 
-  it('passes the gate flag (false by default) through to the repo', async () => {
-    delete process.env.EXPERT_SEARCH_AVAILABILITY_GATE;
+  it('passes the resolved vertical to the repo and the facet cache, with no gate flag', async () => {
     await inject();
-    expect(mockSearch).toHaveBeenCalledWith(
-      expect.objectContaining({ availabilityGateEnabled: false, verticalId: VERTICAL_ID })
-    );
-    expect(mockFacetCounts).toHaveBeenCalledWith(VERTICAL_ID, false, expect.any(Date));
-  });
-
-  it('derives availabilityGateEnabled=true when env is "on"', async () => {
-    process.env.EXPERT_SEARCH_AVAILABILITY_GATE = 'on';
-    await inject();
-    expect(mockSearch).toHaveBeenCalledWith(
-      expect.objectContaining({ availabilityGateEnabled: true })
-    );
-    delete process.env.EXPERT_SEARCH_AVAILABILITY_GATE;
+    const searchParams = mockSearch.mock.calls[0]?.[0];
+    expect(searchParams).toMatchObject({ verticalId: VERTICAL_ID });
+    expect(searchParams).not.toHaveProperty('availabilityGateEnabled');
+    expect(mockFacetCounts).toHaveBeenCalledWith(VERTICAL_ID);
   });
 
   it('forwards parsed filters to the repo', async () => {
@@ -260,6 +258,8 @@ describe('GET /experts/search', () => {
       expect.objectContaining({
         has_query: true,
         result_count: 1,
+        bookable_count: 1,
+        in_window_count: null,
         sort: 'best_match',
         vertical: 'salesforce',
         distinct_id: expect.stringMatching(/^search:[0-9a-f]{64}$/),
@@ -273,7 +273,7 @@ describe('GET /experts/search', () => {
   });
 
   it('emits both events when total is 0', async () => {
-    mockSearch.mockResolvedValue({ rows: [], total: 0 });
+    mockSearch.mockResolvedValue(searchResult({ rows: [], total: 0, bookableCount: 0 }));
     await inject('?q=nomatch');
     expect(mockTrackServer).toHaveBeenCalledWith(
       'search_performed',
@@ -304,9 +304,9 @@ describe('GET /experts/search', () => {
     const res = await inject();
     expect(res.statusCode).toBe(200);
     expect(mockFacetCounts).toHaveBeenCalledOnce();
-    expect(mockRedisGet).toHaveBeenCalledWith('search:facets:vertical-uuid-1:off');
+    expect(mockRedisGet).toHaveBeenCalledWith('search:facets:vertical-uuid-1');
     expect(mockRedisSet).toHaveBeenCalledWith(
-      'search:facets:vertical-uuid-1:off',
+      'search:facets:vertical-uuid-1',
       JSON.stringify(EMPTY_CACHED_FACETS),
       'EX',
       60
@@ -368,48 +368,42 @@ describe('GET /experts/search', () => {
     expect(res.json()).toHaveProperty('total', 1);
   });
 
-  // ── wasAvailabilityGated (additive zero-results probe) ──────────────────────
+  // ── Bands: inWindowTotal and the section counts ─────────────────────────────
 
-  describe('wasAvailabilityGated', () => {
-    it('is false (no probe) when there are results', async () => {
-      process.env.EXPERT_SEARCH_AVAILABILITY_GATE = 'on';
-      mockSearch.mockResolvedValue({ rows: [buildRow()], total: 1 });
-      const res = await inject('?q=agentforce');
-      expect(res.statusCode).toBe(200);
-      expect(res.json().wasAvailabilityGated).toBe(false);
-      expect(mockCountMatchingIgnoringGate).not.toHaveBeenCalled();
+  describe('timeframe bands', () => {
+    it('returns inWindowTotal null and no wasAvailabilityGated when no timeframe is set', async () => {
+      const body = (await inject()).json();
+      expect(body.inWindowTotal).toBeNull();
+      expect(body).not.toHaveProperty('wasAvailabilityGated');
     });
 
-    it('is false (no probe) when total is 0 but the gate is off', async () => {
-      delete process.env.EXPERT_SEARCH_AVAILABILITY_GATE;
-      mockSearch.mockResolvedValue({ rows: [], total: 0 });
-      const res = await inject('?q=nomatch');
-      expect(res.statusCode).toBe(200);
-      expect(res.json().wasAvailabilityGated).toBe(false);
-      expect(mockCountMatchingIgnoringGate).not.toHaveBeenCalled();
-    });
-
-    it('is true when total is 0, gate is on, and the ungated probe finds matches', async () => {
-      process.env.EXPERT_SEARCH_AVAILABILITY_GATE = 'on';
-      mockSearch.mockResolvedValue({ rows: [], total: 0 });
-      mockCountMatchingIgnoringGate.mockResolvedValue(3);
-      const res = await inject('?q=nomatch&timeframe=today');
-      expect(res.statusCode).toBe(200);
-      expect(res.json().wasAvailabilityGated).toBe(true);
-      // Probe ignores the gate and the self-gating timeframe filter.
-      expect(mockCountMatchingIgnoringGate).toHaveBeenCalledWith(
-        expect.objectContaining({ availabilityGateEnabled: false, timeframe: undefined })
+    it('returns the in-window band total and reports it with bookable_count to analytics', async () => {
+      mockSearch.mockResolvedValue(searchResult({ total: 9, bookableCount: 6, inWindowTotal: 4 }));
+      const res = await inject('?timeframe=week');
+      expect(res.json()).toMatchObject({ total: 9, inWindowTotal: 4 });
+      expect(mockTrackServer).toHaveBeenCalledWith(
+        'search_performed',
+        expect.objectContaining({ result_count: 9, bookable_count: 6, in_window_count: 4 })
       );
     });
 
-    it('is false when total is 0, gate is on, and the ungated probe finds nothing', async () => {
-      process.env.EXPERT_SEARCH_AVAILABILITY_GATE = 'on';
-      mockSearch.mockResolvedValue({ rows: [], total: 0 });
-      mockCountMatchingIgnoringGate.mockResolvedValue(0);
-      const res = await inject('?q=nomatch');
-      expect(res.statusCode).toBe(200);
-      expect(res.json().wasAvailabilityGated).toBe(false);
-      expect(mockCountMatchingIgnoringGate).toHaveBeenCalledOnce();
+    it('keeps an in-window total of 0 (not null) so the UI can show the after-window copy', async () => {
+      mockSearch.mockResolvedValue(searchResult({ total: 3, bookableCount: 3, inWindowTotal: 0 }));
+      const res = await inject('?timeframe=today');
+      expect(res.json().inWindowTotal).toBe(0);
+    });
+
+    it('serializes bookable on each expert', async () => {
+      mockSearch.mockResolvedValue(
+        searchResult({ rows: [buildRow({ bookable: false })], bookableCount: 0 })
+      );
+      const res = await inject();
+      expect(res.json().experts[0].bookable).toBe(false);
+    });
+
+    it('does not filter by timeframe: the repo receives it as an ordering input', async () => {
+      await inject('?timeframe=3days');
+      expect(mockSearch).toHaveBeenCalledWith(expect.objectContaining({ timeframe: '3days' }));
     });
   });
 });

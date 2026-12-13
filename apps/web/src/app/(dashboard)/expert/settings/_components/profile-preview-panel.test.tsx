@@ -41,6 +41,7 @@ function makeExpert(overrides: Partial<ExpertCardData> = {}): ExpertCardData {
     countryCode: 'AU',
     rate: null,
     nextAvailableAt: null,
+    bookable: true,
     languages: [],
     agency: null,
     distinctions: {

@@ -12,7 +12,7 @@ describe('liveStatusCopyFor', () => {
   });
 
   it('paused points at calendar reconnection', () => {
-    const copy = liveStatusCopyFor({ state: 'paused', fixItem: null });
+    const copy = liveStatusCopyFor({ state: 'paused', fixItem: 'calendar' });
     expect(copy.pill).toBe('Bookings paused');
     expect(copy.title).toBe('Bookings are paused');
     expect(copy.body).toBe(
@@ -23,6 +23,41 @@ describe('liveStatusCopyFor', () => {
       action: 'reconnect_calendar',
       href: '/expert/settings?tab=schedule&setup=calendar',
     });
+  });
+
+  it('paused with no failing item keeps the calendar copy', () => {
+    const copy = liveStatusCopyFor({ state: 'paused', fixItem: null });
+    expect(copy.primary?.action).toBe('reconnect_calendar');
+  });
+
+  it('paused from the phone points at the profile tab and says setup is incomplete', () => {
+    const copy = liveStatusCopyFor({ state: 'paused', fixItem: 'phone' });
+    expect(copy.pill).toBe('Bookings paused');
+    expect(copy.body).toBe(
+      "You still appear in search, but clients can't book you until your setup is complete."
+    );
+    expect(copy.primary).toEqual({
+      label: 'Verify your mobile',
+      action: 'finish_setup',
+      href: '/expert/settings?tab=profile&setup=phone',
+    });
+  });
+
+  it('paused from the weekly schedule points at the schedule tab', () => {
+    const copy = liveStatusCopyFor({ state: 'paused', fixItem: 'availability' });
+    expect(copy.primary).toEqual({
+      label: 'Set your weekly availability',
+      action: 'finish_setup',
+      href: '/expert/settings?tab=schedule&setup=availability',
+    });
+  });
+
+  it('paused with an unknown item key falls back to the calendar copy', () => {
+    const copy = liveStatusCopyFor({
+      state: 'paused',
+      fixItem: 'bogus' as unknown as 'payouts',
+    });
+    expect(copy.primary?.action).toBe('reconnect_calendar');
   });
 
   it('away points at the schedule tab', () => {
@@ -39,21 +74,24 @@ describe('liveStatusCopyFor', () => {
     });
   });
 
-  it('not_listed from a calendar break uses the design copy as-is', () => {
-    const copy = liveStatusCopyFor({ state: 'not_listed', fixItem: 'calendar' });
+  it('not_listed from the profile names that item and deep-links to it', () => {
+    const copy = liveStatusCopyFor({ state: 'not_listed', fixItem: 'profile' });
     expect(copy.pill).toBe('Not listed');
     expect(copy.title).toBe("You're not in search right now");
-    expect(copy.body).toBe("Clients can't find you until your calendar is reconnected.");
-    expect(copy.primary?.label).toBe('Reconnect calendar');
-  });
-
-  it('not_listed from another item names that item and deep-links to it', () => {
-    const copy = liveStatusCopyFor({ state: 'not_listed', fixItem: 'payouts' });
     expect(copy.body).toBe("Clients can't find you until your setup is complete.");
     expect(copy.primary).toEqual({
-      label: 'Set up payouts',
+      label: 'Complete your profile',
       action: 'finish_setup',
-      href: '/expert/settings?tab=payouts&setup=payouts',
+      href: '/expert/settings?tab=profile&setup=profile',
+    });
+  });
+
+  it('not_listed from the rate deep-links to the rate tab', () => {
+    const copy = liveStatusCopyFor({ state: 'not_listed', fixItem: 'rate' });
+    expect(copy.primary).toEqual({
+      label: 'Set your rate',
+      action: 'finish_setup',
+      href: '/expert/settings?tab=rate&setup=rate',
     });
   });
 

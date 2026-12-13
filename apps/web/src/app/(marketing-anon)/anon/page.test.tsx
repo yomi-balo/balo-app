@@ -34,7 +34,6 @@ function makeHomeData(overrides: Partial<MarketingHomeData> = {}): MarketingHome
     chips: [{ id: 'p1', name: 'Agentforce' }],
     benchTiles: [],
     expertTotal: 42,
-    wasAvailabilityGated: false,
     spotlight: [],
     ...overrides,
   };

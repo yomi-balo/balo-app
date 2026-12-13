@@ -456,7 +456,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "calls"
     },
     "order": 1,
-    "updated": "2026-11-19",
+    "updated": "2026-12-13",
     "related": [
       "your-cases",
       "joining-a-call",
@@ -476,7 +476,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<ol>\n<li>Open the expert's profile and choose <strong>Book a consultation</strong>, or choose <strong>Book a call</strong> on\ntheir card in the search results.</li>\n<li>On <strong>Choose a time</strong>, answer <strong>How long do you need?</strong> first: choose 15, 30, 45 or 60 minutes.\n60 minutes is preselected when the expert has room for it, otherwise the longest length that\nfits. You can change it at any point.</li>\n<li>Pick a day, then a time. Times show as ranges at that length, in your device's timezone. If an\nearlier slot only fits a shorter call, it's offered under <strong>Need it sooner?</strong>, and you can\nswitch to it in one click. Choose <strong>Continue with</strong> your time range when you've found the one you want.</li>\n<li>On <strong>Review &amp; confirm</strong>, check the details and choose <strong>Confirm &amp; book</strong>. Choose <strong>Change</strong> to\ngo back and pick a different length or time.</li>\n</ol>\n<p>After you book, you can choose to get text updates about your consultation. It's optional, and you can turn it off any time under <strong>Account</strong>.</p>\n<p>You pay for the minutes you use, not the length you pick. There's a 15-minute minimum.</p>\n<p>You can also book from an open case's page with <strong>Book with {name} again</strong>. Their calendar opens\nright there, with that case already chosen.</p>",
+            "html": "<ol>\n<li>Open the expert's profile and choose <strong>Book a consultation</strong>, or choose <strong>Book a call</strong> on\ntheir card in the search results.</li>\n<li>On <strong>Choose a time</strong>, answer <strong>How long do you need?</strong> first: choose 15, 30, 45 or 60 minutes.\n60 minutes is preselected when the expert has room for it, otherwise the longest length that\nfits. You can change it at any point.</li>\n<li>Pick a day, then a time. Times show as ranges at that length, in your device's timezone. If an\nearlier slot only fits a shorter call, it's offered under <strong>Need it sooner?</strong>, and you can\nswitch to it in one click. Choose <strong>Continue with</strong> your time range when you've found the one you want.</li>\n<li>On <strong>Review &amp; confirm</strong>, check the details and choose <strong>Confirm &amp; book</strong>. Choose <strong>Change</strong> to\ngo back and pick a different length or time.</li>\n</ol>\n<p>After you book, you can choose to get text updates about your consultation. It's optional, and you can turn it off any time under <strong>Account</strong>.</p>\n<p>You pay for the minutes you use, not the length you pick. There's a 15-minute minimum.</p>\n<p>Some experts show <strong>Message</strong> instead of <strong>Book a call</strong>. They're still setting up their calendar\nor schedule, so send them a message to arrange a time, and book a call once they're set up.</p>\n<p>You can also book from an open case's page with <strong>Book with {name} again</strong>. Their calendar opens\nright there, with that case already chosen.</p>",
             "id": "s1-b0"
           }
         ],
@@ -929,7 +929,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "getting-booked"
     },
     "order": 0,
-    "updated": "2026-11-02",
+    "updated": "2026-12-13",
     "related": [
       "weekly-schedule",
       "pausing-new-work"
@@ -937,7 +937,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
     "intro": [
       {
         "kind": "html",
-        "html": "<p>Connect your calendar and Balo stops offering times when you're already busy. Confirmed\nconsultations are added to the calendar you choose.</p>",
+        "html": "<p>Connect your calendar and Balo stops offering times when you're already busy. Confirmed\nconsultations are added to the calendar you choose.</p>\n<p>You appear in search as soon as your profile and rate are done, even without a calendar. A\nconnected calendar, your weekly schedule and a verified mobile are what make you bookable, so\nclients see <strong>Book a call</strong> on your card instead of <strong>Message</strong>.</p>",
         "id": "intro-b0"
       }
     ],
@@ -984,7 +984,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Sometimes a sign-in doesn't finish. You'll then see \"That sign-in didn't finish — nothing\nchanged\", with a <strong>Try again</strong> button.</p>\n<p>Other times the account connects but we can't read its calendars yet. You'll see \"We're still\nsetting up this calendar\" and a <strong>Fix permissions</strong> button, which runs the sign-in again without\ncreating a new account. This often clears on its own within a few minutes.</p>\n<p>If we lose access to a calendar — usually after a password change, or when calendar access is\nturned off — you'll see a <strong>Reconnect</strong> button. If it's your only connected account, you won't\nappear in search until you reconnect. If another account is still connected, you stay listed, but\nif the lost calendar is checked for busy time, bookings with you are paused until you reconnect.</p>\n<p>If the permission boxes don't come back for Google, remove Balo in your Google account's\npermissions and connect again.</p>",
+            "html": "<p>Sometimes a sign-in doesn't finish. You'll then see \"That sign-in didn't finish — nothing\nchanged\", with a <strong>Try again</strong> button.</p>\n<p>Other times the account connects but we can't read its calendars yet. You'll see \"We're still\nsetting up this calendar\" and a <strong>Fix permissions</strong> button, which runs the sign-in again without\ncreating a new account. This often clears on its own within a few minutes.</p>\n<p>If we lose access to a calendar — usually after a password change, or when calendar access is\nturned off — you'll see a <strong>Reconnect</strong> button. You stay in search either way. If it's your only\nconnected account, bookings with you are paused until you reconnect, and clients can message you\nin the meantime. If another account is still connected, bookings only pause when the lost calendar\nis checked for busy time.</p>\n<p>If the permission boxes don't come back for Google, remove Balo in your Google account's\npermissions and connect again.</p>",
             "id": "s3-b0"
           }
         ],
@@ -1065,7 +1065,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "getting-started"
     },
     "order": 4,
-    "updated": "2026-11-02",
+    "updated": "2026-12-13",
     "related": [
       "your-cases"
     ],
@@ -1111,7 +1111,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           },
           {
             "kind": "html",
-            "html": "<p>While your setup is incomplete and nothing is booked yet, a setup preview shows here\ninstead.</p>\n<p>If your calendar connection stops working, a Calendar card appears in Your move on your\ndashboard, linking to <strong>Expert Settings</strong> to reconnect it. While your calendar is disconnected,\nyou won't appear in expert search.</p>",
+            "html": "<p>While your setup is incomplete and nothing is booked yet, a setup preview shows here\ninstead.</p>\n<p>If your calendar connection stops working, a Calendar card appears in Your move on your\ndashboard, linking to <strong>Expert Settings</strong> to reconnect it. While your calendar is disconnected,\nbookings with you pause until you reconnect, and you stay in search.</p>",
             "id": "s2-b1"
           }
         ],
@@ -1136,7 +1136,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "getting-started"
     },
     "order": 5,
-    "updated": "2026-10-31",
+    "updated": "2026-12-13",
     "related": [
       "dashboard-up-next",
       "project-requests-for-experts"
@@ -1155,7 +1155,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<ul>\n<li>Invitations to a project request you haven't answered yet.</li>\n<li>Interest you've sent where the client is waiting on a reply or on your availability for an\nintro call.</li>\n<li>A proposal the client has asked you to send, or asked you to revise.</li>\n<li>Change requests on work you're delivering.</li>\n<li>Open action items assigned to you on your active cases and projects.</li>\n<li>Unread messages from your clients.</li>\n<li>A calendar connection that needs reconnecting. While it's disconnected, you won't appear in\nexpert search.</li>\n</ul>\n<p>When more than one kind is waiting, filter chips above the row narrow it down.</p>",
+            "html": "<ul>\n<li>Invitations to a project request you haven't answered yet.</li>\n<li>Interest you've sent where the client is waiting on a reply or on your availability for an\nintro call.</li>\n<li>A proposal the client has asked you to send, or asked you to revise.</li>\n<li>Change requests on work you're delivering.</li>\n<li>Open action items assigned to you on your active cases and projects.</li>\n<li>Unread messages from your clients.</li>\n<li>A calendar connection that needs reconnecting. While it's disconnected, bookings with you\npause until you reconnect, and you stay in search.</li>\n</ul>\n<p>When more than one kind is waiting, filter chips above the row narrow it down.</p>",
             "id": "s1-b0"
           }
         ],
@@ -1972,7 +1972,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "getting-paid"
     },
     "order": 1,
-    "updated": "2026-12-12",
+    "updated": "2026-12-13",
     "related": [
       "what-happens-after-you-apply",
       "connecting-your-calendar"
@@ -2009,7 +2009,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>What you see on <strong>Expert Settings → Payouts</strong> (<strong>Agency settings → Payouts</strong> if you don't consult)\ndepends on how you work on Balo.</p>\n<p><strong>If you work on your own,</strong> pick the country your bank account is in — popular countries are\nlisted first, then <strong>All countries</strong> — and the form asks for the bank details that country uses.\nFill them in and save. Once they're saved you'll see \"Your bank details are saved and will be used\nfor payout disbursements.\" To change them later, choose <strong>Edit payout details</strong>.</p>\n<p><strong>If you're an owner or admin of an agency,</strong> the payout details belong to the agency, and you\nmanage them. The form is the same, with one line above it that names your agency. For CloudPeak\nConsulting it reads: \"These are CloudPeak Consulting's payout details. Balo pays CloudPeak\nConsulting for all work its experts deliver.\" Details you add or change here apply to every expert\non the agency, so you only need to add them once. Payout details open once one of your agency's\nexperts is approved. You don't need to be an approved expert yourself.</p>\n<p><strong>If you're an expert on an agency,</strong> there's no form. You'll see who Balo pays and who manages the\npayout details. For an expert at CloudPeak Consulting, whose owner is Priya Raman, it reads: \"Balo\npays CloudPeak Consulting for your work. Priya Raman and the other admins manage the payout\ndetails.\" When the owner is the only person who manages them, it reads \"Priya Raman manages the\npayout details.\" If the agency hasn't added them yet, the page tells you so, and that you can't\nappear in search until it does, then names who to ask: \"Ask Priya Raman to add them.\" Your <strong>Set up\npayouts</strong> step on the setup list shows \"Payouts: waiting on CloudPeak Consulting\" until then.</p>",
+            "html": "<p>What you see on <strong>Expert Settings → Payouts</strong> (<strong>Agency settings → Payouts</strong> if you don't consult)\ndepends on how you work on Balo.</p>\n<p><strong>If you work on your own,</strong> pick the country your bank account is in — popular countries are\nlisted first, then <strong>All countries</strong> — and the form asks for the bank details that country uses.\nFill them in and save. Once they're saved you'll see \"Your bank details are saved and will be used\nfor payout disbursements.\" To change them later, choose <strong>Edit payout details</strong>.</p>\n<p><strong>If you're an owner or admin of an agency,</strong> the payout details belong to the agency, and you\nmanage them. The form is the same, with one line above it that names your agency. For CloudPeak\nConsulting it reads: \"These are CloudPeak Consulting's payout details. Balo pays CloudPeak\nConsulting for all work its experts deliver.\" Details you add or change here apply to every expert\non the agency, so you only need to add them once. Payout details open once one of your agency's\nexperts is approved. You don't need to be an approved expert yourself.</p>\n<p><strong>If you're an expert on an agency,</strong> there's no form. You'll see who Balo pays and who manages the\npayout details. For an expert at CloudPeak Consulting, whose owner is Priya Raman, it reads: \"Balo\npays CloudPeak Consulting for your work. Priya Raman and the other admins manage the payout\ndetails.\" When the owner is the only person who manages them, it reads \"Priya Raman manages the\npayout details.\" If the agency hasn't added them yet, the page tells you so, and that you'll need\nthem before your first payout, then names who to ask: \"Ask Priya Raman to add them.\" Your <strong>Set up\npayouts</strong> step on the setup list shows \"Payouts: waiting on CloudPeak Consulting\" until then.</p>",
             "id": "s2-b0"
           }
         ],
@@ -2027,7 +2027,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p><strong>Set your rate</strong> and <strong>Set up payouts</strong> are two of the six steps on your setup list, alongside your\nprofile, phone, calendar and availability. Until all six are done, Expert Settings shows that you're\nnot visible to clients yet. When they are, it says \"You're appearing in search.\"</p>\n<p>If you're an expert on an agency, your payouts step is done once the agency has added its payout\ndetails, so you don't need to add any yourself.</p>",
+            "html": "<p><strong>Set your rate</strong> and <strong>Set up payouts</strong> are two of the six steps on your setup list, alongside your\nprofile, phone, calendar and availability. The steps are grouped by what they unlock:</p>\n<ul>\n<li>Your profile and rate put you in search.</li>\n<li>Your calendar, weekly availability and verified mobile let clients book you.</li>\n<li>Payout details are needed before your first payout, not before you appear in search.</li>\n</ul>\n<p>Expert Settings shows the stage you're at, from \"Not visible to clients yet\" to \"You're appearing\nin search.\"</p>\n<p>If you're an expert on an agency, your payouts step is done once the agency has added its payout\ndetails, so you don't need to add any yourself.</p>",
             "id": "s3-b0"
           }
         ],
@@ -2688,7 +2688,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "getting-booked"
     },
     "order": 1,
-    "updated": "2026-11-06",
+    "updated": "2026-12-13",
     "related": [
       "connecting-your-calendar",
       "pausing-new-work"
@@ -2696,7 +2696,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
     "intro": [
       {
         "kind": "html",
-        "html": "<p>Your weekly schedule is the set of hours clients can book you. Set it once and it repeats every\nweek, with time off for anything out of the ordinary.</p>",
+        "html": "<p>Your weekly schedule is the set of hours clients can book you. Set it once and it repeats every\nweek, with time off for anything out of the ordinary.</p>\n<p>Your schedule isn't needed to appear in search. Together with a connected calendar and a verified\nmobile, it's what makes you bookable, so clients see <strong>Book a call</strong> on your card instead of\n<strong>Message</strong>.</p>",
         "id": "intro-b0"
       }
     ],
@@ -2879,7 +2879,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "getting-started"
     },
     "order": 1,
-    "updated": "2026-11-10",
+    "updated": "2026-12-13",
     "related": [
       "applying-to-become-an-expert",
       "rate-and-payouts",
@@ -2930,7 +2930,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>You'll get an email letting you know you're in. The next step is finishing your expert setup in\n<strong>Expert Settings</strong>. There are six steps:</p>\n<ul>\n<li><strong>Complete your profile</strong></li>\n<li><strong>Verify your phone</strong></li>\n<li><strong>Set your rate</strong></li>\n<li><strong>Connect calendar</strong></li>\n<li><strong>Set your availability</strong></li>\n<li><strong>Set up payouts</strong></li>\n</ul>\n<p>Until all six are done, <strong>Expert Settings</strong> tells you that you're not visible to clients yet and\nshows which step is next, with a <strong>Continue setup</strong> button that takes you straight to it. If you're\nan expert on an agency and the next step is payouts, it names your agency instead, for example\n\"Not visible to clients yet — waiting on CloudPeak Consulting to add payout details\", and has no\nbutton, because the agency's owner or an admin adds them. Once\neverything is done, it changes to \"You're appearing in search.\" It only takes a few minutes. The\nguides below walk through the longer steps.</p>",
+            "html": "<p>You'll get an email letting you know you're in. The next step is finishing your expert setup in\n<strong>Expert Settings</strong>. There are six steps:</p>\n<ul>\n<li><strong>Complete your profile</strong> — to appear in search</li>\n<li><strong>Set your rate</strong> — to appear in search</li>\n<li><strong>Connect calendar</strong> — to take bookings</li>\n<li><strong>Set your weekly availability</strong> — to take bookings</li>\n<li><strong>Verify your mobile</strong> — to take bookings</li>\n<li><strong>Set up payouts</strong> — to get paid</li>\n</ul>\n<p>Until your profile and rate are done, <strong>Expert Settings</strong> tells you that you're not visible to\nclients yet and shows which step is next, with a <strong>Continue setup</strong> button that takes you straight\nto it. Once they are, you appear in search, and the banner says you're in search but not bookable\nyet until your calendar, availability and mobile are done. Payout details come last: you can be in\nsearch and taking bookings before you add them, and they're needed before your first payout. If\nyou're an expert on an agency and the next step is payouts, it names your agency instead, for\nexample \"waiting on CloudPeak Consulting to add payout details before your first payout\", and has\nno button, because the agency's owner or an admin adds them. Once everything is done, it changes\nto \"You're appearing in search.\" It only takes a few minutes. The guides below walk through the\nlonger steps.</p>",
             "id": "s3-b0"
           },
           {
@@ -3241,7 +3241,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "getting-booked"
     },
     "order": 3,
-    "updated": "2026-10-31",
+    "updated": "2026-12-13",
     "related": [
       "connecting-your-calendar",
       "pausing-new-work"
@@ -3260,7 +3260,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<ul>\n<li><strong>Live.</strong> Clients can find you in search and book you. Nothing to do.</li>\n<li><strong>Bookings paused.</strong> You still appear in search, but clients can't book you until your calendar is\nreconnected. Choose <strong>Reconnect calendar</strong>.</li>\n<li><strong>Not taking work.</strong> You still appear in search, but clients are offered a similar expert instead\nof booking you. Choose <strong>Change availability</strong> to turn new work back on.</li>\n<li><strong>Not listed.</strong> Clients can't find you right now, and clients you already work with can't book a\nfollow-up until you're listed again. If your calendar has disconnected, choose\n<strong>Reconnect calendar</strong>. If another setup step needs attention, the pill points you to it. If\nnothing is missing, this usually clears up within a few minutes; if it doesn't, get in touch.</li>\n</ul>",
+            "html": "<ul>\n<li><strong>Live.</strong> Clients can find you in search and book you. Nothing to do.</li>\n<li><strong>Bookings paused.</strong> You still appear in search, but clients can't book you until your setup is\ncomplete: a connected calendar, your weekly schedule and a verified mobile. Clients can message\nyou in the meantime. If your calendar has disconnected, choose <strong>Reconnect calendar</strong>; otherwise\nthe pill points you to the step that's missing.</li>\n<li><strong>Not taking work.</strong> You still appear in search, but clients are offered a similar expert instead\nof booking you. Choose <strong>Change availability</strong> to turn new work back on.</li>\n<li><strong>Not listed.</strong> Clients can't find you right now, and clients you already work with can't book a\nfollow-up until you're listed again. This means your profile or rate needs finishing, and the\npill points you to it. If nothing is missing, this usually clears up within a few minutes; if it\ndoesn't, get in touch.</li>\n</ul>",
             "id": "s1-b0"
           }
         ],

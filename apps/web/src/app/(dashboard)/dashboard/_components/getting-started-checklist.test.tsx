@@ -31,7 +31,8 @@ function status(overrides: Partial<ChecklistStatus> = {}): ChecklistStatus {
     rateCents: 313,
     calendarNeedsReconnect: false,
     availableForWork: true,
-    searchable: false,
+    searchable: true,
+    bookable: true,
     username: 'dana',
     liveCelebrationSeen: false,
     liveStatus: null,
@@ -41,10 +42,19 @@ function status(overrides: Partial<ChecklistStatus> = {}): ChecklistStatus {
 }
 
 describe('GettingStartedChecklist', () => {
+  it('describes the three stages in the subtitle and gives rows a visible focus ring', () => {
+    render(<GettingStartedChecklist status={status()} />);
+
+    expect(screen.getByText('Appear in search, take bookings, then get paid.')).toBeInTheDocument();
+    expect(screen.queryByText('Complete these steps to go live')).not.toBeInTheDocument();
+    const row = screen.getByRole('button', { name: /Set up payouts/ });
+    expect(row).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-offset-2');
+  });
+
   it('shows the availability row as normal while available', () => {
     render(<GettingStartedChecklist status={status()} />);
 
-    expect(screen.getByText('Set your availability')).toBeInTheDocument();
+    expect(screen.getByText('Set your weekly availability')).toBeInTheDocument();
     expect(screen.getByText("Tell clients when you're free")).toBeInTheDocument();
     expect(screen.queryByText('Paused for new work')).not.toBeInTheDocument();
   });
@@ -55,7 +65,7 @@ describe('GettingStartedChecklist', () => {
 
     expect(screen.getByText('Paused for new work')).toBeInTheDocument();
     expect(screen.getByText('Turn availability back on in Schedule')).toBeInTheDocument();
-    expect(screen.queryByText('Set your availability')).not.toBeInTheDocument();
+    expect(screen.queryByText('Set your weekly availability')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Paused for new work/ }));
     expect(mockPush).toHaveBeenCalledWith(expertSettingsHrefFor('availability'));
@@ -64,7 +74,7 @@ describe('GettingStartedChecklist', () => {
   it('leaves the other rows and the completion count untouched while paused', () => {
     render(<GettingStartedChecklist status={status({ availableForWork: false })} />);
 
-    expect(screen.getByText('4/5')).toBeInTheDocument();
+    expect(screen.getByText('4/6')).toBeInTheDocument();
     expect(screen.getByText('Complete your profile')).toBeInTheDocument();
     expect(screen.getByText('Set up payouts')).toBeInTheDocument();
     expect(screen.getByText('Add your payout details to get paid')).toBeInTheDocument();
@@ -102,6 +112,89 @@ describe('GettingStartedChecklist', () => {
     expect(pausedRow).not.toHaveTextContent(/^\d/);
     expect(screen.getByRole('button', { name: /Complete your profile/ })).toHaveTextContent('1');
     expect(screen.getByRole('button', { name: /Set up payouts/ })).toHaveTextContent('2');
+  });
+
+  describe('setup stages', () => {
+    it('groups the rows under three headings in order, with the payout note', () => {
+      render(<GettingStartedChecklist status={status()} />);
+
+      const headings = screen.getAllByRole('heading', { level: 4 });
+      expect(headings.map((heading) => heading.textContent)).toEqual([
+        'Appear in search',
+        'Take bookings',
+        'Get paid',
+      ]);
+      expect(screen.getByText('Needed before your first payout')).toBeInTheDocument();
+    });
+
+    it('places each row under its own stage', () => {
+      render(<GettingStartedChecklist status={status()} />);
+
+      const search = screen.getByRole('region', { name: 'Appear in search' });
+      const bookings = screen.getByRole('region', { name: 'Take bookings' });
+      const paid = screen.getByRole('region', { name: 'Get paid' });
+      expect(search).toHaveTextContent('Complete your profile');
+      expect(search).toHaveTextContent('Set your rate');
+      expect(search).not.toHaveTextContent('Connect calendar');
+      expect(bookings).toHaveTextContent('Connect calendar');
+      expect(bookings).toHaveTextContent('Set your weekly availability');
+      expect(bookings).toHaveTextContent('Verify your mobile');
+      expect(paid).toHaveTextContent('Set up payouts');
+    });
+
+    it('shows the mobile row with its description and deep-links to the profile tab', async () => {
+      const user = userEvent.setup();
+      mockPush.mockClear();
+      render(
+        <GettingStartedChecklist
+          status={status({
+            items: {
+              profile: true,
+              phone: false,
+              rate: true,
+              calendar: true,
+              availability: true,
+              payouts: true,
+            },
+            completedCount: 5,
+          })}
+        />
+      );
+
+      expect(screen.getByText('So clients can reach you when a call starts')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /Verify your mobile/ }));
+      expect(mockPush).toHaveBeenCalledWith('/expert/settings?tab=profile&setup=phone');
+    });
+
+    it('numbers the to-do rows across stages in display order', () => {
+      render(
+        <GettingStartedChecklist
+          status={status({
+            items: {
+              profile: true,
+              phone: false,
+              rate: true,
+              calendar: false,
+              availability: true,
+              payouts: false,
+            },
+            completedCount: 3,
+          })}
+        />
+      );
+
+      expect(screen.getByRole('button', { name: /Connect calendar/ })).toHaveTextContent('1');
+      expect(screen.getByRole('button', { name: /Verify your mobile/ })).toHaveTextContent('2');
+      expect(screen.getByRole('button', { name: /Set up payouts/ })).toHaveTextContent('3');
+    });
+
+    it('counts the completed steps out of six and sizes the progress bar to match', () => {
+      const { container } = render(<GettingStartedChecklist status={status()} />);
+
+      expect(screen.getByText('4/6')).toBeInTheDocument();
+      const fill = container.querySelector<HTMLElement>('[style*="progressFill"]');
+      expect(fill?.style.width).toBe(`${(4 / 6) * 100}%`);
+    });
   });
 
   describe('payouts waiting on the agency', () => {

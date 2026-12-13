@@ -10,8 +10,8 @@ const mockTrack = vi.mocked(track);
 beforeEach(() => vi.clearAllMocks());
 
 describe('SearchEmptyState', () => {
-  it('renders the not-found copy and a clear-all link when not gated', () => {
-    render(<SearchEmptyState wasAvailabilityGated={false} filters={{ products: ['p1'] }} />);
+  it('renders the not-found copy and a clear-all link', () => {
+    render(<SearchEmptyState filters={{ products: ['p1'] }} />);
     expect(screen.getByText('No experts match those filters')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Clear all filters' })).toHaveAttribute(
       'href',
@@ -19,17 +19,17 @@ describe('SearchEmptyState', () => {
     );
   });
 
-  it('renders the availability copy when gated', () => {
-    render(<SearchEmptyState wasAvailabilityGated filters={{ timeframe: 'today' }} />);
-    expect(screen.getByText('No experts available in that window')).toBeInTheDocument();
+  it('says nothing about availability, even with a timeframe', () => {
+    render(<SearchEmptyState filters={{ timeframe: 'today' }} />);
+    expect(screen.queryByText('No experts available in that window')).not.toBeInTheDocument();
+    expect(screen.getByText('No experts match those filters')).toBeInTheDocument();
   });
 
-  it('fires search_zero_results_viewed once with was_availability_gated', () => {
-    render(<SearchEmptyState wasAvailabilityGated filters={{ q: 'x' }} />);
+  it('fires search_zero_results_viewed once with just the filters', () => {
+    render(<SearchEmptyState filters={{ q: 'x' }} />);
     expect(mockTrack).toHaveBeenCalledTimes(1);
     expect(mockTrack).toHaveBeenCalledWith(SEARCH_EVENTS.ZERO_RESULTS_VIEWED, {
       filters: { q: 'x' },
-      was_availability_gated: true,
     });
   });
 });

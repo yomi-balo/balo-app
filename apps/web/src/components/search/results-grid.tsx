@@ -1,11 +1,15 @@
 'use client';
 
+import { useId } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 import type { ExpertCardData } from '@/components/expert';
 import { BookingFlowDialog } from '@/components/booking';
+import type { SearchResultSection } from '@balo/analytics/events';
 import type { ProductTaxonomy } from '@/lib/search/taxonomy';
 import type { ResultsLayout } from '@/lib/search/layout';
+import type { TimeframeValue } from '@/lib/search/filters';
+import { buildResultSections, type ResultSectionBlock } from '@/lib/search/result-sections';
 import { SearchResultCard } from './search-result-card';
 import { useSearchBooking } from './use-search-booking';
 
@@ -14,6 +18,14 @@ interface ResultsGridProps {
   layout: ResultsLayout;
   sort: string;
   page: number;
+  /** Results per page, to place the in-window boundary on a later page. */
+  pageSize: number;
+  /** The chosen timeframe; it orders and splits the results but never removes anyone. */
+  timeframe: TimeframeValue | null;
+  /** Experts bookable with a slot inside the window, across all pages. `null` without a timeframe. */
+  inWindowTotal: number | null;
+  /** Experts matching the filters, across all pages. */
+  total: number;
   /** The booking flow's new-case product picker. */
   productsTaxonomy: ProductTaxonomy;
 }
@@ -22,6 +34,9 @@ interface BlockProps {
   experts: ExpertCardData[];
   sort: string;
   page: number;
+  section: SearchResultSection;
+  /** 1-based page position of this block's first card. */
+  startPosition: number;
   onBook: (username: string, onStart: () => void) => void;
   pendingUsername: string | null;
 }
@@ -34,6 +49,8 @@ function GridBlock({
   experts,
   sort,
   page,
+  section,
+  startPosition,
   onBook,
   pendingUsername,
 }: Readonly<BlockProps>): React.JSX.Element {
@@ -44,7 +61,8 @@ function GridBlock({
           key={expert.id}
           expert={expert}
           variant="grid"
-          position={i + 1}
+          position={startPosition + i}
+          section={section}
           sort={sort}
           page={page}
           onBook={onBook}
@@ -59,6 +77,8 @@ function ListBlock({
   experts,
   sort,
   page,
+  section,
+  startPosition,
   onBook,
   pendingUsername,
 }: Readonly<BlockProps>): React.JSX.Element {
@@ -72,7 +92,8 @@ function ListBlock({
           key={expert.id}
           expert={expert}
           variant="list"
-          position={i + 1}
+          position={startPosition + i}
+          section={section}
           sort={sort}
           page={page}
           onBook={onBook}
@@ -80,6 +101,57 @@ function ListBlock({
         />
       ))}
     </div>
+  );
+}
+
+/** One headed run of cards: heading, section-wide count and subcopy, then the cards. */
+function ResultSection({
+  block,
+  layout,
+  sort,
+  page,
+  onBook,
+  pendingUsername,
+  isFirst,
+}: Readonly<{
+  block: ResultSectionBlock;
+  layout: ResultsLayout;
+  sort: string;
+  page: number;
+  onBook: BlockProps['onBook'];
+  pendingUsername: string | null;
+  isFirst: boolean;
+}>): React.JSX.Element {
+  const headingId = useId();
+  return (
+    <section
+      aria-labelledby={block.heading ? headingId : undefined}
+      className={isFirst ? undefined : 'border-border mt-8 border-t pt-6'}
+    >
+      {block.heading && (
+        <div className="mb-4">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <h2 id={headingId} className="text-foreground text-lg font-semibold">
+              {block.heading}
+            </h2>
+            {block.count !== null && (
+              <span className="text-muted-foreground text-sm">{block.count}</span>
+            )}
+          </div>
+          {block.subcopy && <p className="text-muted-foreground mt-0.5 text-sm">{block.subcopy}</p>}
+        </div>
+      )}
+      <ResultsBlocks
+        experts={block.experts}
+        layout={layout}
+        sort={sort}
+        page={page}
+        section={block.section}
+        startPosition={block.startPosition}
+        onBook={onBook}
+        pendingUsername={pendingUsername}
+      />
+    </section>
   );
 }
 
@@ -134,10 +206,15 @@ export function ResultsGrid({
   layout,
   sort,
   page,
+  pageSize,
+  timeframe,
+  inWindowTotal,
+  total,
   productsTaxonomy,
 }: Readonly<ResultsGridProps>): React.JSX.Element {
   const reduceMotion = useReducedMotion();
   const booking = useSearchBooking();
+  const blocks = buildResultSections({ experts, timeframe, inWindowTotal, total, page, pageSize });
 
   return (
     <>
@@ -149,14 +226,18 @@ export function ResultsGrid({
           exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
           transition={{ duration: reduceMotion ? 0.12 : 0.2, ease: 'easeOut' }}
         >
-          <ResultsBlocks
-            experts={experts}
-            layout={layout}
-            sort={sort}
-            page={page}
-            onBook={booking.book}
-            pendingUsername={booking.pendingUsername}
-          />
+          {blocks.map((block, index) => (
+            <ResultSection
+              key={block.section}
+              block={block}
+              layout={layout}
+              sort={sort}
+              page={page}
+              onBook={booking.book}
+              pendingUsername={booking.pendingUsername}
+              isFirst={index === 0}
+            />
+          ))}
         </motion.div>
       </AnimatePresence>
 

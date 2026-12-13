@@ -58,6 +58,7 @@ function makeExpert(overrides: Partial<ExpertCardData> = {}): ExpertCardData {
     countryCode: null,
     rate: null,
     nextAvailableAt: null,
+    bookable: true,
     languages: [],
     agency: null,
     distinctions: { isSalesforceMvp: false, isSalesforceCta: false, isCertifiedTrainer: false },

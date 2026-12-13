@@ -143,6 +143,8 @@ interface SettingsTabsProps {
   certCategories: CertificationsByCategory[] | null;
   initialPhone: string | null;
   phoneVerifiedAt: string | null;
+  /** Whether clients can book this expert today (the profile preview shows the matching CTA). */
+  bookable: boolean;
   /**
    * An agency member with no expert profile: the tabs are Team and Payouts only, with no Profile
    * sub-tabs (BAL-699).
@@ -164,6 +166,7 @@ export function SettingsTabs({
   certCategories,
   initialPhone,
   phoneVerifiedAt,
+  bookable,
   showTeamTab,
   agencyTeam,
   agencyOnly = false,
@@ -295,6 +298,7 @@ export function SettingsTabs({
           certCategories={certCategories}
           initialPhone={initialPhone}
           phoneVerifiedAt={phoneVerifiedAt}
+          bookable={bookable}
           initialRateCents={initialRateCents}
           initialPayoutDetails={initialPayoutDetails}
           payoutsViewer={payoutsViewer}
@@ -319,6 +323,7 @@ interface TabPanelContentProps {
   certCategories: CertificationsByCategory[] | null;
   initialPhone: string | null;
   phoneVerifiedAt: string | null;
+  bookable: boolean;
   initialRateCents: number | null;
   initialPayoutDetails: PayoutDetailsSummary | null;
   payoutsViewer: PayoutsViewer;
@@ -333,6 +338,7 @@ function ProfileSubTabContent({
   certCategories,
   initialPhone,
   phoneVerifiedAt,
+  bookable,
 }: Readonly<TabPanelContentProps>): React.JSX.Element | null {
   if (tab === 'profile') {
     if (profileData && referenceData) {
@@ -342,6 +348,7 @@ function ProfileSubTabContent({
           referenceData={referenceData}
           initialPhone={initialPhone}
           phoneVerifiedAt={phoneVerifiedAt}
+          bookable={bookable}
         />
       );
     }

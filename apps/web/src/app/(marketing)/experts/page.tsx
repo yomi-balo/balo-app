@@ -80,7 +80,7 @@ export default async function ExpertsPage({
     );
   }
 
-  const { experts: rawExperts, total, facetCounts, wasAvailabilityGated } = response;
+  const { experts: rawExperts, total, facetCounts, inWindowTotal } = response;
   const experts = rawExperts.map(mapSearchResultToCardData);
   const productNameMap = buildProductNameMap(taxonomy);
   const labelMaps = buildLabelMaps(productNameMap, facetCounts);
@@ -128,9 +128,7 @@ export default async function ExpertsPage({
             />
             <ActiveFilterChips filters={filters} labels={labelMaps} />
 
-            {total === 0 && (
-              <SearchEmptyState wasAvailabilityGated={wasAvailabilityGated} filters={rawParams} />
-            )}
+            {total === 0 && <SearchEmptyState filters={rawParams} />}
 
             {isPageBeyondRange && (
               <div className="flex flex-col items-center justify-center py-16 text-center">
@@ -155,6 +153,10 @@ export default async function ExpertsPage({
                   layout={layout}
                   sort={filters.sort}
                   page={filters.page}
+                  pageSize={DEFAULT_PAGE_SIZE}
+                  timeframe={filters.timeframe}
+                  inWindowTotal={inWindowTotal}
+                  total={total}
                   productsTaxonomy={taxonomy}
                 />
                 <SearchPagination page={filters.page} total={total} pageSize={DEFAULT_PAGE_SIZE} />

@@ -39,9 +39,10 @@ const VIEW: ExpertProfileView = {
   workHistory: [],
 };
 
-// Only `competencies` is read by the mapper — cast rather than enumerate every
+// Only `competencies` and `bookable` are read by the mapper — cast rather than enumerate every
 // `PublicExpertProfile` column the fixture doesn't exercise.
 const ROW = {
+  bookable: true,
   competencies: [
     {
       productId: 'p-1',
@@ -79,6 +80,7 @@ describe('mapPublicProfileToCardData', () => {
       countryCode: 'AU',
       rate: 11.88,
       nextAvailableAt: null,
+      bookable: true,
       languages: [{ name: 'English', flagEmoji: '🇬🇧' }],
       agency: {
         name: 'CloudPeak',
@@ -128,6 +130,12 @@ describe('mapPublicProfileToCardData', () => {
   it('makes no live-calendar promise — nextAvailableAt is always null', () => {
     const card = mapPublicProfileToCardData(ROW, { ...VIEW, availableForWork: true }, 'dana', null);
     expect(card.nextAvailableAt).toBeNull();
+  });
+
+  it('carries bookable straight from the row, so an unbookable expert offers Message', () => {
+    expect(mapPublicProfileToCardData(ROW, VIEW, 'dana', null).bookable).toBe(true);
+    const notBookable = { ...ROW, bookable: false } as unknown as PublicExpertProfile;
+    expect(mapPublicProfileToCardData(notBookable, VIEW, 'dana', null).bookable).toBe(false);
   });
 
   it('never fabricates distinctions — always the all-false object', () => {

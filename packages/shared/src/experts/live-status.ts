@@ -1,4 +1,4 @@
-import type { ExpertChecklistItemKey } from './checklist';
+import { BOOKABLE_ITEM_KEYS, SEARCHABLE_ITEM_KEYS, type ExpertChecklistItemKey } from './checklist';
 
 export const LIVE_STATUS_ACTIONS = [
   'reconnect_calendar',
@@ -13,7 +13,7 @@ export type ExpertLiveState = (typeof EXPERT_LIVE_STATES)[number];
 
 export interface ExpertLiveStatus {
   readonly state: ExpertLiveState;
-  /** Non-null only for `not_listed`: the checklist item the expert should fix first. */
+  /** Non-null for `not_listed` and `paused`: the checklist item the expert should fix first. */
   readonly fixItem: ExpertChecklistItemKey | null;
 }
 
@@ -28,22 +28,33 @@ export function isExpertLiveStatusVisible(input: {
   return input.allComplete || input.liveCelebrationSeen;
 }
 
-/** Derives the marketplace status; first matching rule wins. `null` means "show no badge". */
+/**
+ * Derives the marketplace status; first matching rule wins. `null` means "show no badge".
+ *
+ * `not_listed` is about search (profile or rate); `paused` covers a listed expert who cannot be
+ * booked (ADR-1065), where a failing calendar is the item to fix first.
+ */
 export function deriveExpertLiveStatus(input: {
   allComplete: boolean;
   liveCelebrationSeen: boolean;
   searchable: boolean;
+  bookable: boolean;
   availableForWork: boolean;
   failingItems: readonly ExpertChecklistItemKey[];
   hasUnreadableBusyTarget: boolean;
 }): ExpertLiveStatus | null {
   if (!isExpertLiveStatusVisible(input)) return null;
   if (!input.searchable) {
-    const [first] = input.failingItems;
-    const fixItem = input.failingItems.includes('calendar') ? 'calendar' : (first ?? null);
+    const fixItem = SEARCHABLE_ITEM_KEYS.find((key) => input.failingItems.includes(key)) ?? null;
     return { state: 'not_listed', fixItem };
   }
   if (!input.availableForWork) return { state: 'away', fixItem: null };
+  if (!input.bookable) {
+    const fixItem = input.failingItems.includes('calendar')
+      ? 'calendar'
+      : (BOOKABLE_ITEM_KEYS.find((key) => input.failingItems.includes(key)) ?? null);
+    return { state: 'paused', fixItem };
+  }
   if (input.hasUnreadableBusyTarget) return { state: 'paused', fixItem: null };
   return { state: 'live', fixItem: null };
 }

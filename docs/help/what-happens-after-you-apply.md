@@ -6,7 +6,7 @@ category:
   expert: getting-started
 order: 1
 published: true
-updated: 2026-11-10
+updated: 2026-12-13
 related: [applying-to-become-an-expert, rate-and-payouts, connecting-your-calendar, weekly-schedule]
 ---
 
@@ -36,20 +36,23 @@ When we review an application, it comes down to four things:
 You'll get an email letting you know you're in. The next step is finishing your expert setup in
 **Expert Settings**. There are six steps:
 
-- **Complete your profile**
-- **Verify your phone**
-- **Set your rate**
-- **Connect calendar**
-- **Set your availability**
-- **Set up payouts**
+- **Complete your profile** — to appear in search
+- **Set your rate** — to appear in search
+- **Connect calendar** — to take bookings
+- **Set your weekly availability** — to take bookings
+- **Verify your mobile** — to take bookings
+- **Set up payouts** — to get paid
 
-Until all six are done, **Expert Settings** tells you that you're not visible to clients yet and
-shows which step is next, with a **Continue setup** button that takes you straight to it. If you're
-an expert on an agency and the next step is payouts, it names your agency instead, for example
-"Not visible to clients yet — waiting on CloudPeak Consulting to add payout details", and has no
-button, because the agency's owner or an admin adds them. Once
-everything is done, it changes to "You're appearing in search." It only takes a few minutes. The
-guides below walk through the longer steps.
+Until your profile and rate are done, **Expert Settings** tells you that you're not visible to
+clients yet and shows which step is next, with a **Continue setup** button that takes you straight
+to it. Once they are, you appear in search, and the banner says you're in search but not bookable
+yet until your calendar, availability and mobile are done. Payout details come last: you can be in
+search and taking bookings before you add them, and they're needed before your first payout. If
+you're an expert on an agency and the next step is payouts, it names your agency instead, for
+example "waiting on CloudPeak Consulting to add payout details before your first payout", and has
+no button, because the agency's owner or an admin adds them. Once everything is done, it changes
+to "You're appearing in search." It only takes a few minutes. The guides below walk through the
+longer steps.
 
 ![The setup banner on Expert Settings, with the not-visible-yet message and the Continue setup button highlighted.](03)
 

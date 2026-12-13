@@ -17,8 +17,7 @@ import { filtersToSearchRequest, type SearchFilters, type SearchRequest } from '
 
 // ── Web mirror of apps/api/src/routes/experts/types.ts ────────────────
 // Cross-app import is forbidden, so these mirror the API interfaces field-for-
-// field. The `wasAvailabilityGated` field is added independently here (the API is
-// adding it server-side in parallel). Mirror — do not re-derive.
+// field. Mirror — do not re-derive.
 
 export interface ExpertSearchLanguageDTO {
   name: string;
@@ -65,8 +64,13 @@ export interface ExpertSearchResultDTO {
    * `null` if the rate is unset; `0` stays `0`.
    */
   rate: number | null;
-  /** ISO 8601; `null` when gate OFF + no cache. */
+  /** ISO 8601; `null` when there is no cached slot. Read only when `bookable`. */
   nextAvailableAt: string | null;
+  /**
+   * Profile, rate, calendar, availability and a verified mobile are all in place (ADR-1065).
+   * Decides Book a call versus Message; a cached `nextAvailableAt` never overrides it.
+   */
+  bookable: boolean;
   /**
    * False when the expert has paused new work. A paused expert stays searchable (their profile
    * and existing work carry on) but takes no new bookings, requests or invites.
@@ -106,12 +110,11 @@ export interface ExpertSearchResponseDTO {
     languages: FacetCountDTO[];
   };
   /**
-   * `true` only when `total === 0` because the availability gate is on AND at
-   * least one expert would have matched the same filters with the gate ignored.
-   * Lets the zero-results UI distinguish "no competencies match" from "matched but none
-   * currently bookable". Always `false` when `total > 0` or the gate is off.
+   * Experts bookable with a slot inside the chosen timeframe, across all pages; they lead the
+   * list. `null` when no timeframe is set. A timeframe orders the results and never removes
+   * anyone from them.
    */
-  wasAvailabilityGated: boolean;
+  inWindowTotal: number | null;
 }
 
 // Matches the seed-action precedent (apps/web/src/app/dev/_actions/seed.ts).

@@ -6,12 +6,16 @@ category:
   expert: getting-booked
 order: 1
 published: true
-updated: 2026-11-06
+updated: 2026-12-13
 related: [connecting-your-calendar, pausing-new-work]
 ---
 
 Your weekly schedule is the set of hours clients can book you. Set it once and it repeats every
 week, with time off for anything out of the ordinary.
+
+Your schedule isn't needed to appear in search. Together with a connected calendar and a verified
+mobile, it's what makes you bookable, so clients see **Book a call** on your card instead of
+**Message**.
 
 ## Set your weekly hours
 

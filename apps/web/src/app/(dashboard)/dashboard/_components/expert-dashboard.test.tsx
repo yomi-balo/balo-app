@@ -40,6 +40,7 @@ function status(overrides: Partial<ChecklistStatus> = {}): ChecklistStatus {
     calendarNeedsReconnect: false,
     payoutsWaitingOn: null,
     searchable: true,
+    bookable: true,
     username: 'dana',
     liveCelebrationSeen: false,
     liveStatus: null,

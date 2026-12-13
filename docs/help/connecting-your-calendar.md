@@ -6,12 +6,16 @@ category:
   expert: getting-booked
 order: 0
 published: true
-updated: 2026-11-02
+updated: 2026-12-13
 related: [weekly-schedule, pausing-new-work]
 ---
 
 Connect your calendar and Balo stops offering times when you're already busy. Confirmed
 consultations are added to the calendar you choose.
+
+You appear in search as soon as your profile and rate are done, even without a calendar. A
+connected calendar, your weekly schedule and a verified mobile are what make you bookable, so
+clients see **Book a call** on your card instead of **Message**.
 
 ## Add a calendar
 
@@ -45,9 +49,10 @@ setting up this calendar" and a **Fix permissions** button, which runs the sign-
 creating a new account. This often clears on its own within a few minutes.
 
 If we lose access to a calendar — usually after a password change, or when calendar access is
-turned off — you'll see a **Reconnect** button. If it's your only connected account, you won't
-appear in search until you reconnect. If another account is still connected, you stay listed, but
-if the lost calendar is checked for busy time, bookings with you are paused until you reconnect.
+turned off — you'll see a **Reconnect** button. You stay in search either way. If it's your only
+connected account, bookings with you are paused until you reconnect, and clients can message you
+in the meantime. If another account is still connected, bookings only pause when the lost calendar
+is checked for busy time.
 
 If the permission boxes don't come back for Google, remove Balo in your Google account's
 permissions and connect again.

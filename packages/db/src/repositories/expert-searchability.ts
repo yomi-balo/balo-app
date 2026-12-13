@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, or, sql } from 'drizzle-orm';
 import { db } from '../client';
 import {
   availabilityRules,
@@ -16,23 +16,27 @@ import type {
 } from '@balo/shared/experts';
 
 /**
- * BAL-414 — the data layer behind "expert searchability must be revocable".
+ * BAL-414 — the data layer behind "expert searchability must be revocable", and since ADR-1065
+ * behind the second listing flag, `bookable`.
  *
  * `expert_profiles.searchable` gates BOTH discovery (`expert-search.ts`) AND the public
- * profile detail page (a non-searchable expert 404s). Before this ticket it was written in
- * exactly one place and only ever to `true`, so a provider-side calendar revocation left a
- * broken expert listed and bookable with no busy-time subtraction running.
+ * profile detail page (a non-searchable expert 404s). `expert_profiles.bookable` decides whether
+ * a listed expert can take a case booking; it is never true while `searchable` is false.
  *
- * This module is THE ONLY WRITER OF `expert_profiles.searchable` OUTSIDE SEEDS, and the one
- * place the six checklist inputs are read. It owns two things and deliberately nothing else:
+ * This module is THE ONLY WRITER OF `expert_profiles.searchable` AND `expert_profiles.bookable`
+ * OUTSIDE SEEDS, and the one place the six checklist inputs are read. It owns three things and
+ * deliberately nothing else:
  *
  *   1. {@link expertSearchabilityRepository.loadInputs} — ONE round trip that returns every
  *      input the checklist derivation needs, with the soft-delete filters and the D4
  *      multi-connection semantics applied at the SQL layer where an integration test can pin
  *      them against real Postgres.
- *   2. {@link expertSearchabilityRepository.applySearchable} — a CONDITIONAL compare-and-set
- *      on the boolean plus, when and only when the row actually changed, one append-only
- *      `audit_events` row, both in ONE transaction.
+ *   2. {@link expertSearchabilityRepository.applySearchable} — a row lock, then a CONDITIONAL
+ *      compare-and-set on both booleans plus, when and only when `searchable` actually changed,
+ *      one append-only `audit_events` row, all in ONE transaction. A `bookable`-only change
+ *      writes no audit row.
+ *   3. {@link expertSearchabilityRepository.listAllProfileIds} — every profile id, for the
+ *      one-off listing-flags backfill.
  *
  * ⚠⚠ THE RULE IS NOT HERE. "What makes an expert complete" is a pure function over the shape
  * `loadInputs` returns, and it lives in `@balo/shared/experts` because BOTH apps need it
@@ -40,7 +44,7 @@ import type {
  * definition of "complete" is exactly the failure mode this codebase keeps ADRs about — do not
  * re-derive any checklist item here, and do not add a `derive*` export to this file.
  *
- * ⚠ NO SCHEMA CHANGE, NO MIGRATION. Attribution rides the existing generic `audit_events`
+ * ⚠ NO ATTRIBUTION COLUMNS. Attribution rides the existing generic `audit_events`
  * table (BAL-344), whose `actor_user_id` is NULLABLE with the documented ADR-1030 system-actor
  * rationale — three of BAL-414's four triggers (provider revocation, probe heal, OAuth
  * callback) genuinely have no human actor. `expert_profiles` gains no attribution columns:
@@ -103,6 +107,8 @@ export interface ExpertSearchabilitySnapshot {
   readonly inputs: ExpertSearchabilityChecklistInputs;
   /** The committed value of `expert_profiles.searchable` at read time. */
   readonly currentSearchable: boolean;
+  /** The committed value of `expert_profiles.bookable` at read time (ADR-1065). */
+  readonly currentBookable: boolean;
   /** Returned so `apps/web`'s settings tabs need no second query for the same column. */
   readonly rateCents: number | null;
   /**
@@ -154,33 +160,52 @@ export const EXPERT_SEARCHABILITY_REVOKED_ACTION = 'expert_profile.searchability
 
 // ── The write result ─────────────────────────────────────────────
 
+/** A `searchable` flip: the audit row it appended and the value it replaced. */
+export interface ExpertSearchableTransition {
+  /** `audit_events.id` — one transition, one uuid, so it doubles as a dedup key. */
+  readonly auditEventId: string;
+  readonly previousSearchable: boolean;
+}
+
+/** A `bookable` flip: the value it replaced. No audit row is written for it. */
+export interface ExpertBookableTransition {
+  readonly previousBookable: boolean;
+}
+
 /**
- * Whether the compare-and-set actually moved the row.
+ * Whether the compare-and-set actually moved the row and, per flag, which one moved. When
+ * `changed` is true at least one transition is non-null.
  *
- * ⚠⚠ EVERY DOWNSTREAM EFFECT GATES ON `changed`, NEVER ON A CALLER-SIDE "does it need a
- * write?" pre-check. That is what makes a retried BullMQ job, a re-rendered dashboard and a
+ * ⚠⚠ EVERY DOWNSTREAM EFFECT GATES ON THESE TRANSITIONS, NEVER ON A CALLER-SIDE "does it need
+ * a write?" pre-check. That is what makes a retried BullMQ job, a re-rendered dashboard and a
  * stable state silent: no second audit row, no second notification, no second analytics event.
+ * Only `searchableTransition` carries the audit row and the searchability notification.
  */
 export type ExpertSearchabilityWriteResult =
   | { readonly changed: false }
   | {
       readonly changed: true;
-      /** `audit_events.id` — one transition, one uuid, so it doubles as a dedup key. */
-      readonly auditEventId: string;
-      readonly previousSearchable: boolean;
+      readonly searchableTransition: ExpertSearchableTransition | null;
+      readonly bookableTransition: ExpertBookableTransition | null;
     };
 
 /** Everything one transition needs to record itself. */
 export interface ApplySearchableInput {
   readonly expertProfileId: string;
   readonly searchable: boolean;
+  /**
+   * The target for `expert_profiles.bookable` (the derivation's `bookable`). Must be false
+   * whenever `searchable` is false; the shared derivation guarantees that.
+   */
+  readonly bookable: boolean;
   /** NULL for a system actor — the ADR-1030 exemption. See the module docblock. */
   readonly actorUserId: string | null;
   readonly source: ExpertSearchabilitySource;
   /**
-   * The checklist keys that are currently `false`, recorded verbatim into the audit row so a
-   * de-listing is explainable without re-deriving it. Typed `readonly string[]` because the
-   * key vocabulary's single home is `@balo/shared/experts`; this module only serialises it.
+   * The checklist keys that are currently `false` (all six, not just the searchable subset),
+   * recorded verbatim into the audit row so a de-listing is explainable without re-deriving it.
+   * Typed `readonly string[]` because the key vocabulary's single home is
+   * `@balo/shared/experts`; this module only serialises it.
    */
   readonly failingItems: readonly string[];
   /**
@@ -256,7 +281,7 @@ export const expertSearchabilityRepository = {
    *
    * ⚠ EXPLICIT `columns:` PROJECTION, NOT A RELATIONAL `with:`. A relational hydrate would
    * pull the FULL joined `users` row — `workos_id`, `email`, `phone` — into a value that flows
-   * into an RSC render tree. Exactly twelve columns and three derived expressions are selected,
+   * into an RSC render tree. Exactly thirteen columns and three derived expressions are selected,
    * and `expert-searchability.integration.test.ts` asserts the returned object has no
    * `workosId` or `email` key.
    *
@@ -299,6 +324,7 @@ export const expertSearchabilityRepository = {
         bio: expertProfiles.bio,
         rateCents: expertProfiles.rateCents,
         searchable: expertProfiles.searchable,
+        bookable: expertProfiles.bookable,
         availableForWork: expertProfiles.availableForWork,
         username: expertProfiles.username,
         liveCelebrationSeenAt: expertProfiles.liveCelebrationSeenAt,
@@ -341,6 +367,7 @@ export const expertSearchabilityRepository = {
         agencyDepartedAt: row.agencyDepartedAt,
       },
       currentSearchable: row.searchable,
+      currentBookable: row.bookable,
       rateCents: row.rateCents,
       availableForWork: row.availableForWork,
       username: row.username,
@@ -350,29 +377,32 @@ export const expertSearchabilityRepository = {
   },
 
   /**
-   * THE ONLY WRITER OF `expert_profiles.searchable` OUTSIDE SEEDS. A conditional
-   * compare-and-set plus, when and only when the row actually changed, one append-only
-   * `audit_events` row — both in ONE transaction. Self-wraps in `db.transaction` when
-   * `executor` is omitted; pass a `tx` to join a caller's transaction.
+   * THE ONLY WRITER OF `expert_profiles.searchable` AND `expert_profiles.bookable` OUTSIDE
+   * SEEDS. A row lock, a conditional compare-and-set on both flags and, when and only when
+   * `searchable` actually changed, one append-only `audit_events` row — all in ONE transaction.
+   * Self-wraps in `db.transaction` when `executor` is omitted; pass a `tx` to join a caller's
+   * transaction.
    *
-   * ⚠⚠ THE UPDATE CARRIES THE VALUE PREDICATE, AND THAT IS NOT OPTIONAL:
+   * ⚠⚠ LOCK, THEN COMPARE-AND-SET. Both steps are needed:
    *
-   *     UPDATE expert_profiles SET searchable = $1, updated_at = now()
-   *      WHERE id = $2 AND searchable <> $1
+   *     SELECT searchable, bookable FROM expert_profiles WHERE id = $1 FOR UPDATE
+   *     UPDATE expert_profiles SET searchable = $2, bookable = $3, updated_at = now()
+   *      WHERE id = $1 AND (searchable <> $2 OR bookable <> $3)
    *  RETURNING id
    *
-   * Two triggers now write this column (the API credential-break/repair paths and the web
-   * dashboard read path). Under READ COMMITTED a concurrent UPDATE on the same row blocks on
-   * the row lock and then RE-EVALUATES its predicate against the newly committed version — so
-   * of two racers targeting the same value exactly one matches a row and the loser matches
-   * zero. That is a compare-and-set, not a read-then-write, and it needs no advisory lock, no
-   * `SELECT … FOR UPDATE` and no version column. It buys three things at once: no lost update,
-   * idempotence (a retried job writes nothing and appends no second audit row), and no
-   * notification spam (a stable state is silent forever).
+   * The locked read supplies each flag's previous value. With two flags the UPDATE's predicate
+   * no longer implies which one moved, and Postgres 16 has no `OLD` in `RETURNING`. The lock
+   * also serialises concurrent reconcilers on the row: the second blocks until the first
+   * commits, then reads the committed values, so each transition is reported exactly once. The
+   * value predicate stays on the UPDATE so a write that matches the row changes nothing even if
+   * a caller skips the read. Together they buy no lost update, idempotence (a retried job writes
+   * nothing and appends no second audit row), and no notification spam (a stable state is
+   * silent forever).
    *
    * ⚠ THE RESIDUAL RACE, STATED HONESTLY. Two reconcilers can read DIFFERENT input snapshots
    * and compute OPPOSITE targets; both then legitimately "change" the row and the last writer
-   * wins. This is a genuine TOCTOU and it is not eliminated here. It is bounded and
+   * wins. The row lock orders the two writes; it does not make their input snapshots agree.
+   * This is a genuine TOCTOU and it is not eliminated here. It is bounded and
    * self-correcting: the credential-break path supplies its own post-flip status override so
    * it never computes a stale `calendar`, and whichever value is wrong is recomputed on the
    * next probe tick, dashboard render, or connect/disconnect. It CANNOT be proven in the
@@ -383,11 +413,12 @@ export const expertSearchabilityRepository = {
    * ⚠ FORBIDDEN "FIXES", call these out in review: a retry-until-stable loop (that IS the
    * flapping write loop); an unconditional `updateProfile({ searchable })` (reintroduces both
    * the lost update and the notification spam); a debounce/cooldown table (new schema, new
-   * failure mode, and a stable state is already silent).
+   * failure mode, and a stable state is already silent); deriving a previous value as the
+   * negation of the target (wrong once two flags share one UPDATE).
    *
    * ⚠ NO PUBLISH HERE, EVER. A repository does not notify: a publish from inside
    * `db.transaction` fires BEFORE commit and does not roll back. The caller emits post-commit,
-   * gated on `changed`.
+   * gated on the returned transitions.
    */
   async applySearchable(
     input: ApplySearchableInput,
@@ -396,37 +427,69 @@ export const expertSearchabilityRepository = {
     if (executor !== undefined) return applySearchableTx(executor, input);
     return db.transaction((tx) => applySearchableTx(tx, input));
   },
+
+  /**
+   * Every expert profile id, ordered by id, for the one-off listing-flags backfill that
+   * reconciles both flags for every expert. `expert_profiles` has no `deleted_at`; a profile
+   * whose user is deleted is included so the reconcile can clear its flags.
+   */
+  async listAllProfileIds(executor?: DbExecutor): Promise<string[]> {
+    const exec = executor ?? db;
+    const rows = await exec
+      .select({ id: expertProfiles.id })
+      .from(expertProfiles)
+      .orderBy(asc(expertProfiles.id));
+    return rows.map((row) => row.id);
+  },
 };
 
 /**
- * The conditional flip + its audit row, on one executor. Extracted so the self-wrapping and
- * the compose-under-a-caller's-tx arms run byte-identical bodies.
+ * The locked read, the conditional flip and the audit row, on one executor. Extracted so the
+ * self-wrapping and the compose-under-a-caller's-tx arms run byte-identical bodies.
  */
 async function applySearchableTx(
   exec: DbExecutor,
   input: ApplySearchableInput
 ): Promise<ExpertSearchabilityWriteResult> {
+  const [current] = await exec
+    .select({ searchable: expertProfiles.searchable, bookable: expertProfiles.bookable })
+    .from(expertProfiles)
+    .where(eq(expertProfiles.id, input.expertProfileId))
+    .for('update');
+  if (current === undefined) return { changed: false };
+
+  const searchableMoves = current.searchable !== input.searchable;
+  const bookableMoves = current.bookable !== input.bookable;
+  if (!searchableMoves && !bookableMoves) return { changed: false };
+
   const updated = await exec
     .update(expertProfiles)
-    .set({ searchable: input.searchable, updatedAt: new Date() })
+    .set({ searchable: input.searchable, bookable: input.bookable, updatedAt: new Date() })
     .where(
       and(
         eq(expertProfiles.id, input.expertProfileId),
-        // `ne` is not in @balo/db's drizzle re-export list — imported from 'drizzle-orm' directly.
-        ne(expertProfiles.searchable, input.searchable)
+        // `ne`/`or` are not in @balo/db's drizzle re-export list — imported from 'drizzle-orm'.
+        or(
+          ne(expertProfiles.searchable, input.searchable),
+          ne(expertProfiles.bookable, input.bookable)
+        )
       )
     )
     .returning({ id: expertProfiles.id });
 
-  // `noUncheckedIndexedAccess`: destructure + guard. Zero rows means the row already held the
-  // target value (or does not exist) — either way there is nothing to record and nothing to
-  // announce.
+  // `noUncheckedIndexedAccess`: destructure + guard. The row is locked and differs, so zero rows
+  // cannot happen here; the guard keeps the predicate the source of truth regardless.
   const [row] = updated;
   if (row === undefined) return { changed: false };
 
-  // The predicate above guarantees the committed value we replaced was the opposite one, so
-  // this is exact rather than a snapshot the caller read earlier and might have raced.
-  const previousSearchable = !input.searchable;
+  const bookableTransition = bookableMoves ? { previousBookable: current.bookable } : null;
+  if (!searchableMoves) {
+    return { changed: true, searchableTransition: null, bookableTransition };
+  }
+
+  // The locked read is the committed value this write replaced, so this is exact rather than a
+  // snapshot the caller read earlier and might have raced.
+  const previousSearchable = current.searchable;
 
   const auditEvent = await auditEventsRepository.record(
     {
@@ -452,5 +515,9 @@ async function applySearchableTx(
     exec
   );
 
-  return { changed: true, auditEventId: auditEvent.id, previousSearchable };
+  return {
+    changed: true,
+    searchableTransition: { auditEventId: auditEvent.id, previousSearchable },
+    bookableTransition,
+  };
 }

@@ -93,6 +93,8 @@ interface ProfileTabProps {
   };
   initialPhone: string | null;
   phoneVerifiedAt: string | null;
+  /** Whether clients can book this expert today; the preview card shows Book a call or Message to match. */
+  bookable: boolean;
 }
 
 export function ProfileTab({
@@ -100,6 +102,7 @@ export function ProfileTab({
   referenceData,
   initialPhone,
   phoneVerifiedAt,
+  bookable,
 }: Readonly<ProfileTabProps>): React.JSX.Element {
   const router = useRouter();
   const [isSaving, setIsSaving] = useState(false);
@@ -148,6 +151,7 @@ export function ProfileTab({
         ? centsToDollars(calculateClientRate(initialProfile.rateCents))
         : null,
       nextAvailableAt: null,
+      bookable,
       languages: initialProfile.languages.map((l) => ({
         name: l.language.name,
         flagEmoji: l.language.flagEmoji,
@@ -180,6 +184,7 @@ export function ProfileTab({
       watchedValues.headline,
       watchedValues.bio,
       countryCode,
+      bookable,
     ]
   );
 

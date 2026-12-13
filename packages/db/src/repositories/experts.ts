@@ -650,6 +650,8 @@ export interface ApplicationAgency {
  *  - `agencyDepartedAt` — the agency-departure marker (ADR-1062), a checklist input and staff
  *    state; no application surface renders it. Cleared only by
  *    {@link expertsRepository.clearAgencyDeparture}, for its two callers (BAL-692).
+ *  - `bookable` — the derived listing flag (ADR-1065), read by search, the public profile and
+ *    the booking guard; no application surface renders it.
  *
  * KEPT, AND WHY (each decision column earns its place on an applicant-facing read):
  *  - `applicationStatus` — `/expert/apply/page.tsx` routes on it; the staff page gates its
@@ -665,7 +667,12 @@ export interface ApplicationAgency {
  */
 export type ApplicationProfile = Omit<
   ExpertProfile,
-  'declineNote' | 'stripeConnectId' | 'searchVector' | 'liveCelebrationSeenAt' | 'agencyDepartedAt'
+  | 'declineNote'
+  | 'stripeConnectId'
+  | 'searchVector'
+  | 'liveCelebrationSeenAt'
+  | 'agencyDepartedAt'
+  | 'bookable'
 >;
 
 /**
@@ -1529,6 +1536,8 @@ export const expertsRepository = {
         rateCents: true,
         yearStartedSalesforce: true,
         availableForWork: true,
+        // ADR-1065 — the card and booking surfaces offer Book a call only when bookable.
+        bookable: true,
         ratingAverage: true,
         ratingCount: true,
       },
@@ -1647,6 +1656,25 @@ export const expertsRepository = {
     if (!row.searchable) return { eligible: false, reason: 'not_searchable' };
     if (!row.availableForWork) return { eligible: false, reason: 'not_available' };
     return { eligible: true };
+  },
+
+  /**
+   * ADR-1065 — can a client book a case consultation with this expert? True only when
+   * `expert_profiles.bookable` holds AND the profile is public (`expertProfileIsPublic`), so a
+   * bookable flag left over on a delisted, unapproved or dead-owner profile never opens a
+   * booking. False when the profile does not exist.
+   *
+   * Narrower than {@link findNewWorkEligibility}, which keeps reading `searchable` for project
+   * requests and invites. The case-booking guard calls both: eligibility first, then this.
+   * `expert_profiles` has no `deleted_at`.
+   */
+  async findBookable(expertProfileId: string): Promise<boolean> {
+    const [row] = await db
+      .select({ bookable: expertProfiles.bookable })
+      .from(expertProfiles)
+      .where(and(eq(expertProfiles.id, expertProfileId), expertProfileIsPublic))
+      .limit(1);
+    return row?.bookable ?? false;
   },
 
   /**

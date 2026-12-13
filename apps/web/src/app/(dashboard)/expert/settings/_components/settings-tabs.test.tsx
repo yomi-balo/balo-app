@@ -23,7 +23,11 @@ vi.mock('./payouts-tab', () => ({
     <div data-testid="payouts-tab" data-viewer={viewer.kind} />
   ),
 }));
-vi.mock('./profile-tab', () => ({ ProfileTab: () => <div data-testid="profile-tab" /> }));
+vi.mock('./profile-tab', () => ({
+  ProfileTab: ({ bookable }: { bookable: boolean }) => (
+    <div data-testid="profile-tab" data-bookable={String(bookable)} />
+  ),
+}));
 vi.mock('./expertise-tab', () => ({ ExpertiseTab: () => <div data-testid="expertise-tab" /> }));
 vi.mock('./work-history-tab', () => ({
   WorkHistoryTab: () => <div data-testid="work-history-tab" />,
@@ -69,6 +73,7 @@ interface RenderOptions {
   profileData?: ProfileSettingsData | null;
   referenceData?: { languages: never[]; industries: never[] } | null;
   certCategories?: never[] | null;
+  bookable?: boolean;
 }
 
 function tabsElement(over: RenderOptions = {}): React.JSX.Element {
@@ -85,6 +90,7 @@ function tabsElement(over: RenderOptions = {}): React.JSX.Element {
       certCategories={over.certCategories ?? null}
       initialPhone={null}
       phoneVerifiedAt={null}
+      bookable={over.bookable ?? false}
       showTeamTab={over.showTeamTab ?? false}
       agencyTeam={over.agencyTeam ?? null}
     />
@@ -227,6 +233,16 @@ describe('SettingsTabs — content routing', () => {
   it('renders the ProfileTab when profile data is present', () => {
     renderTabs({ defaultTab: 'profile', profileData: PROFILE, referenceData: REFERENCE });
     expect(screen.getByTestId('profile-tab')).toBeInTheDocument();
+  });
+
+  it('hands the ProfileTab the bookable flag it was given', () => {
+    renderTabs({
+      defaultTab: 'profile',
+      profileData: PROFILE,
+      referenceData: REFERENCE,
+      bookable: true,
+    });
+    expect(screen.getByTestId('profile-tab')).toHaveAttribute('data-bookable', 'true');
   });
 
   it('renders a data-load error when profile data is missing', () => {

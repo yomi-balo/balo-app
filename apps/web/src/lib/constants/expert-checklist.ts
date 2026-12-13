@@ -1,11 +1,24 @@
-export const CHECKLIST_ITEMS = [
-  { key: 'profile', label: 'Complete your profile' },
-  { key: 'phone', label: 'Verify your phone' },
-  { key: 'rate', label: 'Set your rate' },
-  { key: 'calendar', label: 'Connect calendar' },
-  { key: 'availability', label: 'Set your availability' },
-  { key: 'payouts', label: 'Set up payouts' },
+/**
+ * The three setup stages, in display order. `search` puts an expert in search, `bookings` makes
+ * them bookable (ADR-1065) and `paid` is needed only before the first payout, so it carries a note.
+ */
+export const CHECKLIST_GROUPS = [
+  { key: 'search', heading: 'Appear in search', note: null },
+  { key: 'bookings', heading: 'Take bookings', note: null },
+  { key: 'paid', heading: 'Get paid', note: 'Needed before your first payout' },
 ] as const;
+
+export type ChecklistGroupKey = (typeof CHECKLIST_GROUPS)[number]['key'];
+
+/** Every checklist item in display order, grouped by stage. */
+export const CHECKLIST_ITEMS = [
+  { key: 'profile', label: 'Complete your profile', group: 'search' },
+  { key: 'rate', label: 'Set your rate', group: 'search' },
+  { key: 'calendar', label: 'Connect calendar', group: 'bookings' },
+  { key: 'availability', label: 'Set your weekly availability', group: 'bookings' },
+  { key: 'phone', label: 'Verify your mobile', group: 'bookings' },
+  { key: 'payouts', label: 'Set up payouts', group: 'paid' },
+] as const satisfies readonly { key: string; label: string; group: ChecklistGroupKey }[];
 
 export type ChecklistItemKey = (typeof CHECKLIST_ITEMS)[number]['key'];
 

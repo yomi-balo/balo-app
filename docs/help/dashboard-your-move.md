@@ -6,7 +6,7 @@ category:
   expert: getting-started
 order: 5
 published: true
-updated: 2026-10-31
+updated: 2026-12-13
 related: [dashboard-up-next, project-requests-for-experts]
 ---
 
@@ -22,8 +22,8 @@ one row of cards, most pressing first. Scroll sideways to see them all.
 - Change requests on work you're delivering.
 - Open action items assigned to you on your active cases and projects.
 - Unread messages from your clients.
-- A calendar connection that needs reconnecting. While it's disconnected, you won't appear in
-  expert search.
+- A calendar connection that needs reconnecting. While it's disconnected, bookings with you
+  pause until you reconnect, and you stay in search.
 
 When more than one kind is waiting, filter chips above the row narrow it down.
 

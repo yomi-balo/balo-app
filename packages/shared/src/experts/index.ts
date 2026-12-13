@@ -3,6 +3,8 @@
 // apps/api. See packages/shared/src/calendar/index.ts for the established precedent.
 export {
   EXPERT_CHECKLIST_ITEM_KEYS,
+  SEARCHABLE_ITEM_KEYS,
+  BOOKABLE_ITEM_KEYS,
   type ExpertChecklistItemKey,
   type ExpertCalendarConnectionState,
   type ExpertChecklistInputs,
@@ -18,6 +20,7 @@ export {
   searchabilityTriggerFor,
   type ExpertSearchabilitySource,
   buildSearchabilityAnalyticsProperties,
+  buildBookabilityAnalyticsProperties,
 } from './checklist';
 
 // BAL-549 — the expert-application DECISION vocabulary (the client-safe restatement of the
