@@ -108,10 +108,9 @@ export function TransferConfirm({
   }, [busy, submit]);
 
   return (
-    <div
-      role="group"
+    <fieldset
       aria-label={`Transfer ownership to ${target.name}`}
-      className="border-primary/25 bg-primary/5 mt-3 flex flex-col gap-3.5 rounded-xl border px-4 py-3.5 sm:ml-12"
+      className="border-primary/25 bg-primary/5 mt-3 flex min-w-0 flex-col gap-3.5 rounded-xl border px-4 py-3.5 sm:ml-12"
     >
       <p className="text-foreground text-sm font-semibold">
         {`Transfer ownership of ${party.name} to ${target.name}?`}
@@ -172,6 +171,6 @@ export function TransferConfirm({
           </Button>
         </div>
       </div>
-    </div>
+    </fieldset>
   );
 }

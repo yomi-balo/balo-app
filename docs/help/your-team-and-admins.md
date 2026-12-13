@@ -56,7 +56,7 @@ is changed by the owner, not by you. To hand ownership to someone else, contact 
 we'll help.
 
 When Balo moves ownership, the previous owner becomes an admin and keeps managing billing; the new
-owner decides whether they stay.
+owner decides whether the previous owner stays an admin.
 
 ## Inviting someone
 

@@ -52,7 +52,7 @@ Each agency has one owner, and the owner's role can't be changed from the Team p
 ownership to someone else, contact Balo support.
 
 When Balo moves ownership, the previous owner becomes an admin and keeps managing payout details; the
-new owner decides whether they stay.
+new owner decides whether the previous owner stays an admin.
 
 ## Inviting someone
 

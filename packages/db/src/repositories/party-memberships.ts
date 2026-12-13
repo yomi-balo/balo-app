@@ -881,8 +881,9 @@ async function swapLiveRole(exec: DbExecutor, input: ChangeRoleInput): Promise<v
  *   4. `fromUserId` is not the live owner → `stale_owner` (a repeat of the same transfer lands
  *      here, so it writes no second audit row)
  *   5. the target is the owner or not a live member → `target_not_member`
- *   6. demote the owner to `admin`, THEN promote the target to `owner` — the single-owner
- *      unique indexes are checked at statement end, so the reverse order would trip them
+ *   6. demote the owner to `admin`, THEN promote the target to `owner`, as two statements —
+ *      Postgres checks the single-owner unique indexes row by row, so the reverse order, or
+ *      both rows in one statement, would trip them
  *   7. audit `{company,agency}.ownership_transferred` with the reason
  *
  * Every refusal returns before the first write. After it, a failed write throws so the whole

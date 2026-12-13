@@ -418,7 +418,7 @@ describe('usersRepository.createWithWorkspace accepted User T&Cs version (BAL-68
     expect(audits[0]?.metadata).toEqual({ document: 'user-terms', version: '2025-07-23' });
     expect(recordSpy).toHaveBeenCalledTimes(1);
     expect(recordSpy.mock.calls[0]?.[1]).toBeDefined();
-    expect(recordSpy.mock.calls[0]?.[1] === db).toBe(false);
+    expect(recordSpy.mock.calls[0]?.[1]).not.toBe(db);
   });
 
   it('leaves the column NULL and records no audit row when no version is passed', async () => {

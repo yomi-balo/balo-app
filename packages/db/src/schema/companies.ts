@@ -156,8 +156,9 @@ export const companyMembers = pgTable(
     // BAL-691: at most one LIVE owner per company, symmetric with `agency_owner_unique_idx`.
     // Ownership is derived from the role='owner' membership row (companies has no owner
     // column), so this partial unique is the single-owner invariant and makes
-    // `transferOwnership` a role swap (demote-then-promote; the index is checked at statement
-    // end) rather than membership churn. A company with NO live owner is allowed. `'owner'` is
+    // `transferOwnership` a role swap (demote, then promote in a separate statement; Postgres
+    // checks a non-deferrable unique index row by row, not at statement end) rather than
+    // membership churn. A company with NO live owner is allowed. `'owner'` is
     // an existing enum value, so there is no ADD-VALUE/same-tx cast hazard. The only writers of
     // an owner row are a new personal workspace and the owner invite, which grants `owner` only
     // to a company with none, so no live company has two owners — safe on a populated table.

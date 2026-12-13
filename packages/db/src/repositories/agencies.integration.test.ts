@@ -733,7 +733,7 @@ describe('agenciesRepository without an expert profile', () => {
       })
     ).rejects.toBeInstanceOf(AgencyDomainCaptureConflictError);
 
-    expect((await db.select({ id: agencies.id }).from(agencies)).length).toBe(agenciesBefore);
+    expect(await db.select({ id: agencies.id }).from(agencies)).toHaveLength(agenciesBefore);
   });
 
   it('joinExisting creates the base-role membership via domain_match and no profile', async () => {

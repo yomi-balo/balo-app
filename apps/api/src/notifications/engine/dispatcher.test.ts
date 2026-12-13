@@ -1084,9 +1084,9 @@ describe('departed delivering expert reroute (BAL-687)', () => {
         timing: 'immediate',
       };
 
-      expect(departedExpertRerouteTargets(clientRule, departedContext('engagement.accepted'))).toBe(
-        null
-      );
+      expect(
+        departedExpertRerouteTargets(clientRule, departedContext('engagement.accepted'))
+      ).toBeNull();
     });
 
     it.each([
@@ -1101,7 +1101,7 @@ describe('departed delivering expert reroute (BAL-687)', () => {
       }
 
       for (const rule of expertRules('engagement.accepted')) {
-        expect(departedExpertRerouteTargets(rule, context)).toBe(null);
+        expect(departedExpertRerouteTargets(rule, context)).toBeNull();
       }
     });
 
