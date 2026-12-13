@@ -30,6 +30,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { RequestCard } from './request-card';
+import { EmailRepliesSection } from './email-replies-section';
 
 interface BaloPanelProps {
   requestId: string;
@@ -40,7 +41,8 @@ interface BaloPanelProps {
 const UNASSIGNED = 'unassigned';
 
 /**
- * The "Balo" staff panel (BAL-541) — who owns this request, and the staff-internal notebook.
+ * The "Balo" staff panel (BAL-541) — who owns this request, the staff-internal notebook, and
+ * (BAL-697) the client's email replies.
  * Structure mapped 1:1 from `request-close.jsx:1035-1192` (BaloPanel). Renders on LIVE and
  * CLOSED requests alike (D5) — the shell decides WHERE this mounts, never whether it exists.
  *
@@ -211,6 +213,14 @@ export function BaloPanel({ requestId, view }: Readonly<BaloPanelProps>): React.
             </p>
           )}
         </div>
+      )}
+
+      {view.emailReplies !== null && view.emailReplies.length > 0 && (
+        <EmailRepliesSection
+          requestId={requestId}
+          replies={view.emailReplies}
+          separated={view.canWriteNotes}
+        />
       )}
 
       <AlertDialog

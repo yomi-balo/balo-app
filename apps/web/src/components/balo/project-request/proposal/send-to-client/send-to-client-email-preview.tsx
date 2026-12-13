@@ -14,6 +14,8 @@ interface SendToClientEmailPreviewProps {
   contactFirstName: string;
   ownerName: string;
   ownerFirstName: string;
+  /** True when a reply is saved with the request, so the footer says so. */
+  repliesFiled: boolean;
   proposalTitle: string;
   proposalVersion: number;
   expertName: string;
@@ -37,6 +39,7 @@ export function SendToClientEmailPreview({
   contactFirstName,
   ownerName,
   ownerFirstName,
+  repliesFiled,
   proposalTitle,
   proposalVersion,
   expertName,
@@ -134,7 +137,9 @@ export function SendToClientEmailPreview({
             Review proposal on Balo
           </span>
           <p className="border-t border-slate-200 pt-3 text-xs text-slate-600">
-            Questions? Reply to this email. It goes to {ownerFirstName}.
+            {repliesFiled
+              ? `Questions? Reply to this email. It goes to ${ownerFirstName} and is saved with your proposal on Balo.`
+              : `Questions? Reply to this email. It goes to ${ownerFirstName}.`}
           </p>
         </div>
       </div>

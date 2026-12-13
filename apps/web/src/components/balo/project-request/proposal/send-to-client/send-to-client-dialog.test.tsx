@@ -63,6 +63,7 @@ function view(overrides: Partial<SendToClientCardView> = {}): SendToClientCardVi
     viewerIsOwner: true,
     companyName: 'Northwind Industrial',
     companyDomains: ['northwind.example'],
+    repliesFiled: false,
     canSend: true,
     sent: null,
     previewSummary: { total: 'A$78,000, fixed price', timeline: '12 weeks', payment: '30/70' },
@@ -101,6 +102,13 @@ describe('SendToClientDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSend.mockResolvedValue({ ok: true, contactFirstName: 'Dana' });
+  });
+
+  it('says replies are saved with the request once replies are filed', () => {
+    renderDialog({ view: view({ repliesFiled: true }) });
+    expect(
+      screen.getByText('Alex Rivera via Balo. Replies go to Alex and are saved with the request.')
+    ).toBeInTheDocument();
   });
 
   it('renders screen 2: title, To with the warning, From, note, PDF, status line and buttons', () => {

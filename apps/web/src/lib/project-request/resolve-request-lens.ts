@@ -72,11 +72,11 @@ export interface RequestViewerContext {
    */
   canSeeStaffOnly: boolean;
   /**
-   * BAL-541 (D13) — true when the viewer holds EITHER BAL-541 staff-surface token, i.e. the
+   * BAL-541 (D13) — true when the viewer holds ANY of the three staff-surface tokens (owner, notes, email replies), i.e. the
    * "Balo" panel exists for them at all. A purpose-named SIBLING of `canSeeStaffOnly`, NOT a
    * widening of it: that flag is hard-wired to `CLOSE_ANY_REQUEST` / `close_note` semantics and
-   * must keep meaning exactly that. OR'd across the two tokens so it stays honest if they ever
-   * diverge (both sit in the staff bundle today); the panel's INDIVIDUAL affordances re-resolve
+   * must keep meaning exactly that. OR'd across the tokens so it stays honest if they ever
+   * diverge (all sit in the staff bundle today); the panel's INDIVIDUAL affordances re-resolve
    * their own token server-side in `load-balo-panel.ts`.
    */
   canSeeBaloPanel: boolean;
@@ -122,7 +122,8 @@ export function expertParticipantContext(
     canSeeStaffOnly: hasPlatformCapability(user, PLATFORM_CAPABILITIES.CLOSE_ANY_REQUEST),
     canSeeBaloPanel:
       hasPlatformCapability(user, PLATFORM_CAPABILITIES.MANAGE_INTERNAL_NOTES) ||
-      hasPlatformCapability(user, PLATFORM_CAPABILITIES.ASSIGN_ANY_REQUEST_OWNER),
+      hasPlatformCapability(user, PLATFORM_CAPABILITIES.ASSIGN_ANY_REQUEST_OWNER) ||
+      hasPlatformCapability(user, PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES),
   };
 }
 
@@ -165,7 +166,8 @@ export function classifyRequestLens(
   // BAL-541 (D13) — pure + sync, computed once; every branch below carries it.
   const canSeeBaloPanel =
     hasPlatformCapability(user, PLATFORM_CAPABILITIES.MANAGE_INTERNAL_NOTES) ||
-    hasPlatformCapability(user, PLATFORM_CAPABILITIES.ASSIGN_ANY_REQUEST_OWNER);
+    hasPlatformCapability(user, PLATFORM_CAPABILITIES.ASSIGN_ANY_REQUEST_OWNER) ||
+    hasPlatformCapability(user, PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES);
 
   // 1. Admin → observer (precedence over ownership/invite).
   if (ADMIN_ROLES.has(user.platformRole)) {

@@ -36,6 +36,11 @@ export interface SendToClientCardView {
    * never be accepted.
    */
   companyDomains: string[];
+  /**
+   * True when the email's Reply-To routes a reply onto this request (the receiving domain is
+   * configured), so the copy says replies are saved with the request.
+   */
+  repliesFiled: boolean;
   /** A session-only render hint; the send action re-resolves the capability server-side. */
   canSend: boolean;
   /** The live contact link, or null before the first send (and after a revoke). */

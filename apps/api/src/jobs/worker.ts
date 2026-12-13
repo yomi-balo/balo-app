@@ -36,6 +36,7 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     { startRecordingCaptureWorker },
     { startRecordingIngestWorker },
     { startRecordingCleanupSourceWorker },
+    { startInboundEmailAttachmentsWorker },
     { startTranscriptCaptureWorker },
     { startAdminAlertSweepWorker, registerAdminAlertSweepCron },
     { startProjectBriefParseWorker },
@@ -75,6 +76,7 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     import('./recording-capture.js'),
     import('./recording-ingest.js'),
     import('./recording-cleanup-source.js'),
+    import('./inbound-email-attachments.js'),
     import('./transcript-capture.js'),
     import('./admin-alert-sweep.js'),
     import('./project-brief-parse.js'),
@@ -166,6 +168,10 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
   startRecordingCaptureWorker();
   startRecordingIngestWorker();
   startRecordingCleanupSourceWorker();
+  // BAL-697 (ADR-1064): copies a filed client email reply's attachments into private R2.
+  // Enqueued post-commit by the inbound webhook, no cron. ⚠ Its `vi.mock` in `worker.test.ts`
+  // must land in THIS commit.
+  startInboundEmailAttachmentsWorker();
   // BAL-483: the Daily Batch Processor transcription producer (submit + ingest). Event-driven,
   // no cron. ⚠ Its `vi.mock` in `worker.test.ts` must land in THIS commit.
   startTranscriptCaptureWorker();

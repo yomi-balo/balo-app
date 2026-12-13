@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   prepareKey: vi.fn(),
   loadDoc: vi.fn(),
   expertOrg: vi.fn(),
+  mint: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({ proposalsRepository: { findExpertOrgName: mocks.expertOrg } }));
@@ -16,6 +17,7 @@ vi.mock('@/lib/project-request/proposal/pdf/ensure-client-pdf', () => ({
   proposalPdfFileName: (title: string, version: number) => `${title}-v${version}.pdf`,
 }));
 vi.mock('./load-client-doc', () => ({ loadClientReviewDoc: mocks.loadDoc }));
+vi.mock('./reply-route', () => ({ mintReplyAddress: mocks.mint }));
 vi.mock('./email-summary', () => ({ buildContactEmailSummary: () => ({ summary: true }) }));
 
 import {
@@ -35,6 +37,7 @@ beforeEach(() => {
   mocks.loadDoc.mockResolvedValue(CLIENT_DOC);
   mocks.expertOrg.mockResolvedValue('CloudPeak');
   mocks.publish.mockResolvedValue(undefined);
+  mocks.mint.mockResolvedValue(null);
 });
 
 function prepare(attachPdf: boolean): ReturnType<typeof prepareContactProposalEmail> {
@@ -108,6 +111,7 @@ describe('publishContactProposalEmail', () => {
       contactFirstName: 'Dana',
       rawToken: 'raw-token',
       noteHtml: over.noteHtml === undefined ? null : over.noteHtml,
+      routeCreatedByUserId: 'staff-1',
     } as unknown as Parameters<typeof publishContactProposalEmail>[0]);
   }
 
@@ -122,6 +126,7 @@ describe('publishContactProposalEmail', () => {
       ownerName: 'Riley Chen',
       ownerFirstName: 'Riley',
       senderIdentity: { displayName: 'Riley Chen via Balo', replyToUserId: 'owner-1' },
+      repliesFiled: false,
       proposalTitle: 'CPQ rollout',
       expertName: 'Sam Lee',
       expertOrgName: 'CloudPeak',
@@ -129,6 +134,42 @@ describe('publishContactProposalEmail', () => {
       noteHtml: '<p>Hi</p>',
       attachments: prepared.attachments,
     });
+  });
+
+  it('routes replies to a minted reply address when one is available', async () => {
+    mocks.mint.mockResolvedValue('r+abc@reply.getbalo.com');
+
+    await publish();
+
+    expect(mocks.mint).toHaveBeenCalledWith({
+      projectRequestId: 'req-1',
+      proposalShareLinkId: 'link-1',
+      createdByUserId: 'staff-1',
+    });
+    const payload = mocks.publish.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(payload.senderIdentity).toEqual({
+      displayName: 'Riley Chen via Balo',
+      replyToAddress: 'r+abc@reply.getbalo.com',
+    });
+    expect(payload.repliesFiled).toBe(true);
+  });
+
+  it('records no creator on the route when the contact refreshed their own link', async () => {
+    mocks.mint.mockResolvedValue(null);
+
+    await publishContactProposalEmail({
+      prepared,
+      request,
+      owner: { id: 'owner-1', firstName: 'Riley', lastName: 'Chen', email: 'r@getbalo.com' },
+      linkId: 'link-2',
+      recipientEmail: 'dana@gmail.com',
+      contactFirstName: 'Dana',
+      rawToken: 'raw-token',
+      noteHtml: null,
+      routeCreatedByUserId: null,
+    } as unknown as Parameters<typeof publishContactProposalEmail>[0]);
+
+    expect(mocks.mint).toHaveBeenCalledWith(expect.objectContaining({ createdByUserId: null }));
   });
 
   it('omits the note when there is none', async () => {

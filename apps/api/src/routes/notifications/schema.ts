@@ -351,12 +351,20 @@ const proposalSharedPayload = z.object({
   attachments: z.array(emailAttachmentSpecSchema).max(3),
 });
 
+const senderDisplayName = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[^\p{Cc}\p{Cf}]+$/u);
+
 // BAL-694 proposal sent to the client's pending owner contact (Balo staff → EXTERNAL contact).
 // `correlationId` is the contact's proposal_share_links row id. `recipientEmail` + `shareToken`
 // are the same deliberate PII-in-queue exception as `proposal.shared`. `senderIdentity` is the
-// From display name + the Balo owner whose address becomes Reply-To (resolved at send time, so
-// no address rides here). `noteHtml` is sanitised by the publisher and again at render. Every summary figure is
-// CLIENT price. Mirrors packages/shared/src/notifications/index.ts.
+// From display name plus exactly ONE Reply-To: the Balo owner (`replyToUserId`, resolved at send
+// time so no address rides here) or, BAL-697, a per-send reply address (`replyToAddress`) that
+// routes the reply onto the request. `repliesFiled` selects the footer copy. `noteHtml` is
+// sanitised by the publisher and again at render. Every summary figure is CLIENT price. Mirrors
+// packages/shared/src/notifications/index.ts.
 const proposalSentToContactPayload = z.object({
   correlationId: z.uuid(),
   recipientEmail: z.email().max(254),
@@ -364,14 +372,11 @@ const proposalSentToContactPayload = z.object({
   contactFirstName: z.string().min(1).max(80),
   ownerName: z.string().min(1).max(160),
   ownerFirstName: z.string().min(1).max(80),
-  senderIdentity: z.object({
-    displayName: z
-      .string()
-      .min(1)
-      .max(120)
-      .regex(/^[^\p{Cc}\p{Cf}]+$/u),
-    replyToUserId: z.uuid(),
-  }),
+  senderIdentity: z.union([
+    z.strictObject({ displayName: senderDisplayName, replyToUserId: z.uuid() }),
+    z.strictObject({ displayName: senderDisplayName, replyToAddress: z.email().max(254) }),
+  ]),
+  repliesFiled: z.boolean().optional(),
   proposalTitle: z.string().min(1).max(300),
   expertName: z.string().min(1).max(160),
   expertOrgName: z.string().min(1).max(200).nullable(),

@@ -107,6 +107,40 @@ describe('enforceWebhookIpRateLimit', () => {
     expect(reply.send).toHaveBeenCalledWith({ error: 'rate_limit_unavailable' });
     expect(log.error).toHaveBeenCalled();
   });
+
+  it("answers with the caller's refusalStatus when over the limit", async () => {
+    mockCheckRateLimit.mockResolvedValue({ allowed: false, current: 101, ttlSeconds: 10 });
+    const reply = fakeReply();
+
+    const result = await enforceWebhookIpRateLimit(
+      CONFIG,
+      '1.2.3.4',
+      reply as unknown as Parameters<typeof enforceWebhookIpRateLimit>[2],
+      fakeLog() as unknown as Parameters<typeof enforceWebhookIpRateLimit>[3],
+      { refusalStatus: 429 }
+    );
+
+    expect(result).toBe(true);
+    expect(reply.code).toHaveBeenCalledWith(429);
+    expect(reply.send).toHaveBeenCalledWith({ error: 'rate_limited' });
+  });
+
+  it("answers with the caller's refusalStatus on a Redis fault", async () => {
+    mockCheckRateLimit.mockRejectedValue(new Error('ECONNREFUSED'));
+    const reply = fakeReply();
+
+    const result = await enforceWebhookIpRateLimit(
+      CONFIG,
+      '1.2.3.4',
+      reply as unknown as Parameters<typeof enforceWebhookIpRateLimit>[2],
+      fakeLog() as unknown as Parameters<typeof enforceWebhookIpRateLimit>[3],
+      { refusalStatus: 429 }
+    );
+
+    expect(result).toBe(true);
+    expect(reply.code).toHaveBeenCalledWith(429);
+    expect(reply.send).toHaveBeenCalledWith({ error: 'rate_limit_unavailable' });
+  });
 });
 
 /**

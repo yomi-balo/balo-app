@@ -823,6 +823,7 @@ function baloPanelView(
     canAssignOwner: true,
     canWriteNotes: true,
     canDeleteAnyNote: false,
+    emailReplies: null,
     ...overrides,
   };
 }

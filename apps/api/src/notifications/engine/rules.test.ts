@@ -2543,6 +2543,17 @@ describe('proposal contact rules (BAL-694)', () => {
     }
   );
 
+  it('request.email_reply_received: one immediate in-app notice to the owner, no email', () => {
+    expect(notificationRules['request.email_reply_received']).toEqual([
+      {
+        channel: 'in-app',
+        recipient: 'self',
+        template: 'request-email-reply-received',
+        timing: 'immediate',
+      },
+    ]);
+  });
+
   it('names templates the registries render', () => {
     const email = getEmailTemplate('proposal-sent-to-contact', {
       proposalTitle: 'CPQ rollout',

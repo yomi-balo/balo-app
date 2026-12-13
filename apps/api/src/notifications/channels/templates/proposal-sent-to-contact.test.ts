@@ -21,6 +21,7 @@ const props = {
   },
   noteHtml: '<p>Take a <strong>look</strong> when you can.</p>' as string | undefined,
   attachmentFileName: 'proposal.pdf' as string | undefined,
+  repliesFiled: undefined as boolean | undefined,
   viewUrl: VIEW_URL,
   baseUrl: BASE,
 };
@@ -52,6 +53,16 @@ describe('ProposalSentToContactEmail (BAL-694)', () => {
     }
     expect(out).toContain('Questions? Reply to this email. It goes to Jordan.');
     expect(out).not.toContain('support@getbalo.com');
+  });
+
+  it('says replies are saved with the proposal only when repliesFiled is true', async () => {
+    const filed = 'It goes to Jordan and is saved with your proposal on Balo.';
+    expect(await html({ repliesFiled: true })).toContain(filed);
+    for (const overrides of [{ repliesFiled: false }, {}]) {
+      const out = await html(overrides);
+      expect(out).toContain('Questions? Reply to this email. It goes to Jordan.');
+      expect(out).not.toContain('saved with your proposal');
+    }
   });
 
   it('puts the magic link on the button and never prints a raw token line', async () => {
@@ -114,6 +125,17 @@ describe('getEmailTemplate — proposal-sent-to-contact factory (BAL-694)', () =
     expect(out).toContain('Hi Casey,');
     expect(out).toContain('proposal.pdf');
     expect(out).toContain('Take a look. Full PDF attached.');
+  });
+
+  it('passes repliesFiled through to the footer copy', async () => {
+    const filed = getEmailTemplate('proposal-sent-to-contact', { ...data, repliesFiled: true });
+    expect((await render(filed.component)).replaceAll('<!-- -->', '')).toContain(
+      'saved with your proposal on Balo'
+    );
+    const plain = getEmailTemplate('proposal-sent-to-contact', data);
+    expect((await render(plain.component)).replaceAll('<!-- -->', '')).not.toContain(
+      'saved with your proposal'
+    );
   });
 
   it('strips control characters from the title in the subject', () => {

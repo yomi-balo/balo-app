@@ -91,13 +91,14 @@ export interface ProposalSharedPayload {
   attachments: EmailAttachmentSpec[]; // current client PDF
 }
 
-// BAL-694 — the identity an email is sent under: the From display name (the address is
-// unchanged) and the Balo user whose address becomes Reply-To. Only the standard email adapter
-// reads it; every other email keeps the plain "Balo" sender and no Reply-To.
-export interface ProposalSenderIdentity {
-  displayName: string; // `${ownerName} via Balo`
-  replyToUserId: string; // the Balo owner; the adapter resolves their address at send time
-}
+// BAL-694 / BAL-697 — the identity an email is sent under: the From display name (the address is
+// unchanged) and where replies go. Exactly one of the two Reply-To fields is set: the Balo user
+// whose address becomes Reply-To (resolved at send time), or an exact per-send reply address that
+// routes the reply onto the request. Only the standard email adapter reads it; every other email
+// keeps the plain "Balo" sender and no Reply-To.
+export type ProposalSenderIdentity =
+  | { displayName: string; replyToUserId: string; replyToAddress?: never }
+  | { displayName: string; replyToAddress: string; replyToUserId?: never };
 
 // BAL-694 — the three-line summary box in the contact's email. Every figure is CLIENT price.
 export interface ProposalContactEmailSummary {
@@ -125,6 +126,10 @@ export interface ProposalSentToContactPayload {
   summary: ProposalContactEmailSummary;
   noteHtml?: string;
   attachments: EmailAttachmentSpec[];
+  // BAL-697 — true when the Reply-To is a per-send reply address, so the email can say replies
+  // are saved with the proposal. Optional so a web build and an API build deployed at different
+  // times both parse the payload.
+  repliesFiled?: boolean;
 }
 
 // BAL-694 — the contact opened their link on Balo for the first time. Targets the Balo owner

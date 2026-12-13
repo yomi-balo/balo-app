@@ -45,6 +45,7 @@ const mockStartBookingCalendarProjection = vi.fn();
 const mockStartRecordingCapture = vi.fn();
 const mockStartRecordingIngest = vi.fn();
 const mockStartRecordingCleanupSource = vi.fn();
+const mockStartInboundEmailAttachments = vi.fn();
 const mockStartTranscriptCapture = vi.fn();
 const mockStartAdminAlertSweep = vi.fn();
 const mockRegisterAdminAlertSweepCron = vi.fn().mockResolvedValue(undefined);
@@ -194,6 +195,13 @@ vi.mock('./recording-ingest.js', () => ({
 vi.mock('./recording-cleanup-source.js', () => ({
   startRecordingCleanupSourceWorker: () => mockStartRecordingCleanupSource(),
 }));
+// BAL-697: mocking this is MANDATORY — otherwise the REDIS_URL-set test loads the real module,
+// which constructs a Worker on a live Redis connection and hangs (5s CI timeout). It stays green
+// locally whenever a dev Redis happens to be running. Must land in the SAME commit as the
+// `worker.ts` registration.
+vi.mock('./inbound-email-attachments.js', () => ({
+  startInboundEmailAttachmentsWorker: () => mockStartInboundEmailAttachments(),
+}));
 // BAL-483: mocking this is MANDATORY — otherwise the REDIS_URL-set test loads the real
 // module, which constructs a Worker on a live Redis connection and HANGS at the 5s CI timeout.
 // It stays GREEN LOCALLY whenever a dev Redis happens to be running, which is exactly how it
@@ -291,6 +299,7 @@ describe('startWorkers', () => {
     expect(mockStartRecordingCapture).not.toHaveBeenCalled();
     expect(mockStartRecordingIngest).not.toHaveBeenCalled();
     expect(mockStartRecordingCleanupSource).not.toHaveBeenCalled();
+    expect(mockStartInboundEmailAttachments).not.toHaveBeenCalled();
     expect(mockStartTranscriptCapture).not.toHaveBeenCalled();
     expect(mockStartAdminAlertSweep).not.toHaveBeenCalled();
     expect(mockRegisterAdminAlertSweepCron).not.toHaveBeenCalled();
@@ -357,6 +366,7 @@ describe('startWorkers', () => {
     expect(mockStartRecordingCapture).toHaveBeenCalled();
     expect(mockStartRecordingIngest).toHaveBeenCalled();
     expect(mockStartRecordingCleanupSource).toHaveBeenCalled();
+    expect(mockStartInboundEmailAttachments).toHaveBeenCalled();
     expect(mockStartTranscriptCapture).toHaveBeenCalled();
     expect(mockStartAdminAlertSweep).toHaveBeenCalled();
     expect(mockRegisterAdminAlertSweepCron).toHaveBeenCalled();

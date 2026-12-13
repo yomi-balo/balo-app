@@ -1,5 +1,5 @@
 {
-  "id": "d68d97fa-704f-4f97-9f6e-1d87861c7961",
+  "id": "55a905a3-14bb-4aa0-b020-e93d69149009",
   "prevId": "f9c130ae-84e0-4ef8-99f7-a7e412c8c9a1",
   "version": "7",
   "dialect": "postgresql",
@@ -587,22 +587,6 @@
           ],
           "isUnique": true,
           "where": "\"company_members\".\"deleted_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "company_owner_unique_idx": {
-          "name": "company_owner_unique_idx",
-          "columns": [
-            {
-              "expression": "company_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"company_members\".\"role\" = 'owner' AND \"company_members\".\"deleted_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -18133,6 +18117,499 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.email_reply_routes": {
+      "name": "email_reply_routes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "project_request_id": {
+          "name": "project_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "proposal_share_link_id": {
+          "name": "proposal_share_link_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "email_reply_routes_token_hash_idx": {
+          "name": "email_reply_routes_token_hash_idx",
+          "columns": [
+            {
+              "expression": "token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "email_reply_routes_project_request_idx": {
+          "name": "email_reply_routes_project_request_idx",
+          "columns": [
+            {
+              "expression": "project_request_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "email_reply_routes_proposal_share_link_idx": {
+          "name": "email_reply_routes_proposal_share_link_idx",
+          "columns": [
+            {
+              "expression": "proposal_share_link_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "email_reply_routes_created_by_idx": {
+          "name": "email_reply_routes_created_by_idx",
+          "columns": [
+            {
+              "expression": "created_by_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "email_reply_routes_project_request_id_project_requests_id_fk": {
+          "name": "email_reply_routes_project_request_id_project_requests_id_fk",
+          "tableFrom": "email_reply_routes",
+          "tableTo": "project_requests",
+          "columnsFrom": ["project_request_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "email_reply_routes_created_by_user_id_users_id_fk": {
+          "name": "email_reply_routes_created_by_user_id_users_id_fk",
+          "tableFrom": "email_reply_routes",
+          "tableTo": "users",
+          "columnsFrom": ["created_by_user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "email_reply_routes_proposal_share_link_fk": {
+          "name": "email_reply_routes_proposal_share_link_fk",
+          "tableFrom": "email_reply_routes",
+          "tableTo": "proposal_share_links",
+          "columnsFrom": ["proposal_share_link_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.inbound_email_attachments": {
+      "name": "inbound_email_attachments",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "inbound_email_reply_id": {
+          "name": "inbound_email_reply_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_type": {
+          "name": "content_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "declared_size_bytes": {
+          "name": "declared_size_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "inbound_email_attachment_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "provider_download_token": {
+          "name": "provider_download_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "r2_key": {
+          "name": "r2_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "inbound_email_attachments_reply_idx": {
+          "name": "inbound_email_attachments_reply_idx",
+          "columns": [
+            {
+              "expression": "inbound_email_reply_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "inbound_email_attachments_r2_key_idx": {
+          "name": "inbound_email_attachments_r2_key_idx",
+          "columns": [
+            {
+              "expression": "r2_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "inbound_email_attachments_reply_fk": {
+          "name": "inbound_email_attachments_reply_fk",
+          "tableFrom": "inbound_email_attachments",
+          "tableTo": "inbound_email_replies",
+          "columnsFrom": ["inbound_email_reply_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "inbound_email_attachments_r2_key_iff_stored": {
+          "name": "inbound_email_attachments_r2_key_iff_stored",
+          "value": "(\"inbound_email_attachments\".\"status\" = 'stored') = (\"inbound_email_attachments\".\"r2_key\" IS NOT NULL)"
+        },
+        "inbound_email_attachments_token_only_pending": {
+          "name": "inbound_email_attachments_token_only_pending",
+          "value": "\"inbound_email_attachments\".\"status\" = 'pending' OR \"inbound_email_attachments\".\"provider_download_token\" IS NULL"
+        },
+        "inbound_email_attachments_declared_size_nonneg": {
+          "name": "inbound_email_attachments_declared_size_nonneg",
+          "value": "\"inbound_email_attachments\".\"declared_size_bytes\" >= 0"
+        },
+        "inbound_email_attachments_size_nonneg": {
+          "name": "inbound_email_attachments_size_nonneg",
+          "value": "\"inbound_email_attachments\".\"size_bytes\" IS NULL OR \"inbound_email_attachments\".\"size_bytes\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.inbound_email_replies": {
+      "name": "inbound_email_replies",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "email_reply_route_id": {
+          "name": "email_reply_route_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "project_request_id": {
+          "name": "project_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_message_id": {
+          "name": "provider_message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_address": {
+          "name": "sender_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_name": {
+          "name": "sender_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sender_class": {
+          "name": "sender_class",
+          "type": "inbound_email_sender_class",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "inbound_email_reply_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "spam_score": {
+          "name": "spam_score",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "inbound_email_replies_message_route_idx": {
+          "name": "inbound_email_replies_message_route_idx",
+          "columns": [
+            {
+              "expression": "provider_message_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "email_reply_route_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "inbound_email_replies_request_received_idx": {
+          "name": "inbound_email_replies_request_received_idx",
+          "columns": [
+            {
+              "expression": "project_request_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "inbound_email_replies_route_idx": {
+          "name": "inbound_email_replies_route_idx",
+          "columns": [
+            {
+              "expression": "email_reply_route_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "inbound_email_replies_route_fk": {
+          "name": "inbound_email_replies_route_fk",
+          "tableFrom": "inbound_email_replies",
+          "tableTo": "email_reply_routes",
+          "columnsFrom": ["email_reply_route_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "inbound_email_replies_project_request_fk": {
+          "name": "inbound_email_replies_project_request_fk",
+          "tableFrom": "inbound_email_replies",
+          "tableTo": "project_requests",
+          "columnsFrom": ["project_request_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.admin_alerts": {
       "name": "admin_alerts",
       "schema": "",
@@ -19152,6 +19629,21 @@
       "name": "guest_access_scope",
       "schema": "public",
       "values": ["meeting", "engagement"]
+    },
+    "public.inbound_email_attachment_status": {
+      "name": "inbound_email_attachment_status",
+      "schema": "public",
+      "values": ["pending", "stored", "failed"]
+    },
+    "public.inbound_email_reply_status": {
+      "name": "inbound_email_reply_status",
+      "schema": "public",
+      "values": ["filed", "held"]
+    },
+    "public.inbound_email_sender_class": {
+      "name": "inbound_email_sender_class",
+      "schema": "public",
+      "values": ["contact", "member", "domain", "outside"]
     },
     "public.internal_note_entity_type": {
       "name": "internal_note_entity_type",

@@ -1749,8 +1749,37 @@ describe('publishBodySchema', () => {
         'a non-UUID replyToUserId',
         { senderIdentity: { ...valid.senderIdentity, replyToUserId: 'nope' } },
       ],
+      [
+        'both replyToUserId and replyToAddress',
+        { senderIdentity: { ...valid.senderIdentity, replyToAddress: 'r+abc@reply.balo.expert' } },
+      ],
+      ['neither replyToUserId nor replyToAddress', { senderIdentity: { displayName: 'Jordan' } }],
+      [
+        'an invalid replyToAddress',
+        { senderIdentity: { displayName: 'Jordan Lee via Balo', replyToAddress: 'not-an-email' } },
+      ],
+      [
+        'an over-long replyToAddress',
+        {
+          senderIdentity: {
+            displayName: 'Jordan Lee via Balo',
+            replyToAddress: `${'a'.repeat(250)}@balo.expert`,
+          },
+        },
+      ],
+      ['a non-boolean repliesFiled', { repliesFiled: 'yes' }],
     ])('rejects %s', (_label, override) => {
       expect(parse({ ...valid, ...override })).toBe(false);
+    });
+
+    it('accepts the reply-address identity arm, with repliesFiled true or false', () => {
+      const senderIdentity = {
+        displayName: 'Jordan Lee via Balo',
+        replyToAddress: 'r+abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst@reply.balo.expert',
+      };
+      expect(parse({ ...valid, senderIdentity, repliesFiled: true })).toBe(true);
+      expect(parse({ ...valid, senderIdentity, repliesFiled: false })).toBe(true);
+      expect(parse({ ...valid, senderIdentity })).toBe(true);
     });
   });
 

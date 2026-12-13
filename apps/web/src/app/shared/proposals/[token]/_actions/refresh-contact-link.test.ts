@@ -105,6 +105,7 @@ describe('requestFreshContactLink', () => {
         contactFirstName: 'Dana',
         noteHtml: '<p>Note</p>',
         rawToken: expect.any(String),
+        routeCreatedByUserId: null,
       })
     );
   });

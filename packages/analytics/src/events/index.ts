@@ -140,6 +140,13 @@ export {
 export { PARTY_DOMAIN_SERVER_EVENTS, type PartyDomainServerEventMap } from './party-domains';
 export { ADMIN_COMPANY_SERVER_EVENTS, type AdminCompanyServerEventMap } from './admin-company';
 export {
+  INBOUND_EMAIL_SERVER_EVENTS,
+  type InboundEmailServerEventMap,
+  type InboundReplySenderClass,
+  type InboundReplyStatus,
+  type InboundReplyDropReason,
+} from './inbound-email';
+export {
   ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS,
   type AdminPartyOwnershipServerEventMap,
 } from './admin-party-ownership';

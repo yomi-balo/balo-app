@@ -498,6 +498,24 @@ export interface CreditSavedCardDetachedPayload {
 }
 
 /**
+ * BAL-697 — a client's emailed reply was filed on a request, to the request's Balo owner. SERVER-ONLY:
+ * published from the inbound-email webhook post-commit, never from apps/web. Carries no body,
+ * subject or sender: the owner reads the reply on the request, so the queue never holds client mail.
+ *
+ * `correlationId` is the filed reply's id. `recipientUserId` is the Balo owner (the `self`
+ * recipient). There is deliberately no `userId` / `companyId` key: either would trigger resolver
+ * hydration this event has no use for.
+ */
+export interface RequestEmailReplyReceivedPayload {
+  correlationId: string;
+  recipientUserId: string;
+  projectRequestId: string;
+  requestTitle: string;
+  /** True when the sender is an outside address, so the reply is held rather than filed. */
+  held: boolean;
+}
+
+/**
  * BAL-522 — an EXPLICIT change to the company's billing email from `/settings/billing`
  * (`companiesRepository.setBillingEmail`'s `'changed'` outcome). The SEED (the first-purchaser
  * capture inside `ensureCustomer`) gets NO notification — decision 2: the value is visible in
@@ -668,6 +686,9 @@ export type NotificationEvent =
   // BAL-694: the day-3 staff follow-up while the contact link is still unopened. SERVER-ONLY (see
   // `ServerOnlyNotificationEvent` below).
   | 'proposal.contact_unopened_reminder'
+  // BAL-697: a client's emailed reply was filed on a request (in-app alert to the Balo owner).
+  // SERVER-ONLY (see `ServerOnlyNotificationEvent` below).
+  | 'request.email_reply_received'
   | 'billing.details_confirmed'
   | 'engagement.milestone_completed'
   | 'engagement.milestone_estimate_exceeded'
@@ -972,6 +993,9 @@ export type ServerOnlyNotificationEvent =
   // BAL-694: scheduled by the reminder-sequence sweep and published by the dispatch tick only —
   // no `publishBodySchema` arm; adding one would be a `StraySchemaArm` and fail `tsc`.
   | 'proposal.contact_unopened_reminder'
+  // BAL-697: published from the inbound-email webhook post-commit — never from apps/web, so it
+  // has no `publishBodySchema` arm; adding one would be a `StraySchemaArm` and fail `tsc`.
+  | 'request.email_reply_received'
   // BAL-521 §3: published from BOTH doors in apps/api — the Stripe webhook applier
   // (`services/stripe/dispatch.ts`) and `detachSavedCard` (`services/stripe/mandate.ts`) —
   // never from apps/web, so it has NO `publishBodySchema` arm; adding one would be a
@@ -1096,6 +1120,7 @@ export interface EventPayloadMap {
   'proposal.sent_to_contact': ProposalSentToContactPayload;
   'proposal.contact_opened': ProposalContactOpenedPayload;
   'proposal.contact_unopened_reminder': ProposalContactUnopenedReminderPayload;
+  'request.email_reply_received': RequestEmailReplyReceivedPayload;
   'billing.details_confirmed': BillingDetailsConfirmedPayload;
   'engagement.milestone_completed': EngagementMilestoneCompletedPayload;
   'engagement.milestone_estimate_exceeded': EngagementMilestoneEstimateExceededPayload;

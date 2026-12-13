@@ -2481,6 +2481,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         summary: data.summary as ProposalContactEmailSummary,
         noteHtml,
         attachmentFileName,
+        repliesFiled: data.repliesFiled === true,
         viewUrl: `${BASE_URL}/shared/proposals/${shareToken}`,
         baseUrl: BASE_URL,
       }),

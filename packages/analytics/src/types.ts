@@ -20,6 +20,7 @@ import type { ProjectsInboxEventMap } from './events/projects-inbox';
 import type { BillingEventMap, BillingServerEventMap } from './events/billing';
 import type { PartyDomainServerEventMap } from './events/party-domains';
 import type { AdminCompanyServerEventMap } from './events/admin-company';
+import type { InboundEmailServerEventMap } from './events/inbound-email';
 import type { AdminPartyOwnershipServerEventMap } from './events/admin-party-ownership';
 import type {
   ProposalSharingEventMap,
@@ -195,6 +196,8 @@ export type ServerEvents = ExpertServerEventMap &
   PartyMembersServerEventMap &
   PartyInviteServerEventMap &
   AdminCompanyServerEventMap &
+  // BAL-697 — SERVER-ONLY: apps/api's inbound reply webhook; absent from `AllEvents`.
+  InboundEmailServerEventMap &
   AdminPartyOwnershipServerEventMap &
   // BAL-694 / BAL-695 — SERVER-ONLY: deliberately absent from `AllEvents` (its client
   // counterpart is `ProposalSharingEventMap`).

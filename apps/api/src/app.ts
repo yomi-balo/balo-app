@@ -15,6 +15,7 @@ import { callNowRoutes } from './routes/call-now/index.js';
 import { meetingsRoutes } from './routes/meetings/index.js';
 import { dailyRoutes } from './routes/daily/index.js';
 import { muxRoutes } from './routes/mux/index.js';
+import { inboundEmailRoutes } from './routes/inbound-email/index.js';
 import { adminRoutes } from './routes/admin/index.js';
 import { projectBriefRoutes } from './routes/project-briefs/index.js';
 import { proposalDraftRoutes } from './routes/proposal-drafts/index.js';
@@ -92,6 +93,9 @@ export async function buildApp(opts?: { logger?: boolean }) {
   // BAL-473 — the Mux ingest webhook (video.asset.ready / video.asset.errored). Own raw-body
   // scope, own rate-limit budget — nothing inherited from the Daily or Stripe plugins.
   await fastify.register(muxRoutes);
+  // BAL-697 (ADR-1064) — Brevo's inbound-parsing webhook: client replies to proposal emails,
+  // filed on the request. Bearer-authenticated; answers 429 (never 503) on a transient refusal.
+  await fastify.register(inboundEmailRoutes);
   // BAL-550 — the admin re-drive route (REDRIVE_JOB, super_admin only). Its own plugin: the
   // money-block admin route predates `routes/admin/` and is deliberately left where it is.
   await fastify.register(adminRoutes);
