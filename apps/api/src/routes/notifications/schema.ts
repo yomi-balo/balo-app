@@ -752,6 +752,21 @@ const partyMemberRemovedPayload = z.strictObject({
   continuesSolo: z.boolean().optional(),
 });
 
+// BAL-691 staff moved ownership. `correlationId` = the `{company,agency}.ownership_transferred`
+// audit_events row id; `userId` is the new owner, `previousOwnerUserId` the previous one; names
+// are publisher snapshots.
+const partyOwnershipTransferredPayload = z.strictObject({
+  correlationId: z.uuid(),
+  partyType: z.enum(['company', 'agency']),
+  partyId: z.uuid(),
+  partyName: z.string().min(1).max(200),
+  userId: z.uuid(),
+  previousOwnerUserId: z.uuid(),
+  newOwnerName: z.string().min(1).max(200),
+  previousOwnerName: z.string().min(1).max(200),
+  newOwnerWasAdmin: z.boolean(),
+});
+
 // BAL-685 agency member left. `correlationId` = the `party_membership.left` audit_events row id;
 // `userId` is the leaver; names are publisher snapshots.
 const partyMemberLeftPayload = z.strictObject({
@@ -1361,6 +1376,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('party.member_removed'),
     payload: partyMemberRemovedPayload,
+  }),
+  z.object({
+    event: z.literal('party.ownership_transferred'),
+    payload: partyOwnershipTransferredPayload,
   }),
   z.object({
     event: z.literal('party.member_left'),

@@ -418,7 +418,7 @@ describe('usersRepository.createWithWorkspace accepted User T&Cs version (BAL-68
     expect(audits[0]?.metadata).toEqual({ document: 'user-terms', version: '2025-07-23' });
     expect(recordSpy).toHaveBeenCalledTimes(1);
     expect(recordSpy.mock.calls[0]?.[1]).toBeDefined();
-    expect(recordSpy.mock.calls[0]?.[1] === db).toBe(false);
+    expect(recordSpy.mock.calls[0]?.[1]).not.toBe(db);
   });
 
   it('leaves the column NULL and records no audit row when no version is passed', async () => {
@@ -1594,14 +1594,14 @@ describe(`users.platform_capabilities — the CHECK (${STAFF_ARRAY_CHECK}) (BAL-
   });
 
   it('LENGTH: the full axis is ACCEPTED — the bound has real slack above it', async () => {
-    // ⚠ 24 is `Object.keys(PLATFORM_CAPABILITIES).length` at BAL-697 and the CHECK does NOT
+    // ⚠ 25 is `Object.keys(PLATFORM_CAPABILITIES).length` at BAL-691 and the CHECK does NOT
     // track it. Until fix round 3 (R8) the bound WAS 17 (the count at the time), so an 18th
     // platform token would have made this exact write fail with a mystifying 23514 — a silent
     // migration obligation on every new token. 64 is deliberate slack so that stops being true.
     // If the axis ever exceeds 64, the fix is a MIGRATION bumping the bound, not a smaller
     // fixture here.
     const user = await userFactory({ platformRole: 'super_admin' });
-    expect(FULL_AXIS).toHaveLength(24);
+    expect(FULL_AXIS).toHaveLength(25);
 
     await db
       .update(users)

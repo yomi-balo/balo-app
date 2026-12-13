@@ -55,6 +55,9 @@ Each company has one owner, and the owner's role can't be changed from the Team 
 is changed by the owner, not by you. To hand ownership to someone else, contact Balo support and
 we'll help.
 
+When Balo moves ownership, the previous owner becomes an admin and keeps managing billing; the new
+owner decides whether the previous owner stays an admin.
+
 ## Inviting someone
 
 Owners and admins can invite a colleague by email, which is the way in when joining by domain is

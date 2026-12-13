@@ -51,6 +51,9 @@ the owner, so an admin can't remove another admin.
 Each agency has one owner, and the owner's role can't be changed from the Team page. To hand
 ownership to someone else, contact Balo support.
 
+When Balo moves ownership, the previous owner becomes an admin and keeps managing payout details; the
+new owner decides whether the previous owner stays an admin.
+
 ## Inviting someone
 
 Owners and admins can invite an expert by email.

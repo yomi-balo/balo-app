@@ -252,6 +252,43 @@ describe('dispatch', () => {
     expect(mockAdd.mock.calls[0][1].recipientId).toBe('req-1');
   });
 
+  describe('previous_owner recipient (BAL-691)', () => {
+    const previousOwnerRule: NotificationRule = {
+      ...baseRule,
+      recipient: 'previous_owner',
+      template: 'party-ownership-transferred-previous-owner',
+    };
+
+    it('resolves payload.previousOwnerUserId through the single-recipient path', async () => {
+      await dispatch(previousOwnerRule, {
+        event: 'party.ownership_transferred',
+        payload: {
+          correlationId: 'audit-1',
+          userId: 'new-owner-1',
+          previousOwnerUserId: 'old-owner-1',
+        },
+        data: {},
+      });
+
+      expect(mockAdd).toHaveBeenCalledOnce();
+      const [name, deliveryPayload] = mockAdd.mock.calls[0];
+      expect(name).toBe('party-ownership-transferred-previous-owner');
+      expect(deliveryPayload.recipientId).toBe('old-owner-1');
+    });
+
+    it('skips when payload.previousOwnerUserId is absent or not a string', async () => {
+      for (const previousOwnerUserId of [undefined, 42]) {
+        await dispatch(previousOwnerRule, {
+          event: 'party.ownership_transferred',
+          payload: { correlationId: 'audit-1', userId: 'new-owner-1', previousOwnerUserId },
+          data: {},
+        });
+      }
+
+      expect(mockAdd).not.toHaveBeenCalled();
+    });
+  });
+
   describe('callee recipient (BAL-652)', () => {
     const calleeRule: NotificationRule = {
       ...baseRule,
@@ -1072,9 +1109,9 @@ describe('departed delivering expert reroute (BAL-687)', () => {
         timing: 'immediate',
       };
 
-      expect(departedExpertRerouteTargets(clientRule, departedContext('engagement.accepted'))).toBe(
-        null
-      );
+      expect(
+        departedExpertRerouteTargets(clientRule, departedContext('engagement.accepted'))
+      ).toBeNull();
     });
 
     it.each([
@@ -1089,7 +1126,7 @@ describe('departed delivering expert reroute (BAL-687)', () => {
       }
 
       for (const rule of expertRules('engagement.accepted')) {
-        expect(departedExpertRerouteTargets(rule, context)).toBe(null);
+        expect(departedExpertRerouteTargets(rule, context)).toBeNull();
       }
     });
 

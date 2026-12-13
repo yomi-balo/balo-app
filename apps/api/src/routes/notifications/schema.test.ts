@@ -73,6 +73,37 @@ describe('publishBodySchema — BAL-690 party member removed', () => {
   });
 });
 
+describe('publishBodySchema — BAL-691 party ownership transferred', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440000',
+    partyType: 'company',
+    partyId: '550e8400-e29b-41d4-a716-446655440001',
+    partyName: 'Northwind Industrial',
+    userId: '550e8400-e29b-41d4-a716-446655440002',
+    previousOwnerUserId: '550e8400-e29b-41d4-a716-446655440003',
+    newOwnerName: 'Sam Lee',
+    previousOwnerName: 'Dana Okoro',
+    newOwnerWasAdmin: true,
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'party.ownership_transferred', payload: p }).success;
+
+  it('accepts a valid company and agency payload', () => {
+    expect(parse(payload)).toBe(true);
+    expect(parse({ ...payload, partyType: 'agency', newOwnerWasAdmin: false })).toBe(true);
+  });
+
+  it('rejects an extra key, a non-uuid id, an unknown party type, an empty name and a missing flag', () => {
+    expect(parse({ ...payload, actorUserId: payload.userId })).toBe(false);
+    expect(parse({ ...payload, previousOwnerUserId: 'dana' })).toBe(false);
+    expect(parse({ ...payload, partyType: 'team' })).toBe(false);
+    expect(parse({ ...payload, newOwnerName: '' })).toBe(false);
+    expect(parse({ ...payload, previousOwnerName: 'x'.repeat(201) })).toBe(false);
+    expect(parse({ ...payload, newOwnerWasAdmin: undefined })).toBe(false);
+    expect(parse({ ...payload, newOwnerWasAdmin: 'yes' })).toBe(false);
+  });
+});
+
 describe('publishBodySchema — BAL-685 party member left', () => {
   const payload = {
     correlationId: '550e8400-e29b-41d4-a716-446655440000',

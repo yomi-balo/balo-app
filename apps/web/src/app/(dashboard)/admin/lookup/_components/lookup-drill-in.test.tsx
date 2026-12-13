@@ -174,6 +174,21 @@ describe('LookupDrillIn — the Open-link matrix', () => {
     expect(screen.queryByRole('link', { name: 'Domains' })).not.toBeInTheDocument();
   });
 
+  it.each(['company', 'agency'] as const)('BAL-691 — a %s renders an Ownership link', (type) => {
+    render(<LookupDrillIn selection={selection({ type, id: 'p1' })} onTabSelect={vi.fn()} />);
+    expect(screen.getByRole('link', { name: 'Ownership' })).toHaveAttribute(
+      'href',
+      `/admin/ownership/${type}/p1`
+    );
+  });
+
+  it('BAL-691 — a user renders no Ownership link', () => {
+    render(
+      <LookupDrillIn selection={selection({ type: 'user', id: 'u1' })} onTabSelect={vi.fn()} />
+    );
+    expect(screen.queryByRole('link', { name: 'Ownership' })).not.toBeInTheDocument();
+  });
+
   it('BAL-630 — a company renders a Company details link', () => {
     render(
       <LookupDrillIn selection={selection({ type: 'company', id: 'co1' })} onTabSelect={vi.fn()} />

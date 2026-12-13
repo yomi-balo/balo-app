@@ -344,6 +344,17 @@ describe('describeAuditEvent — mapped actions', () => {
     { action: 'agency.created', metadata: {}, expected: 'Agency created' },
     { action: 'agency.ownership_transferred', metadata: {}, expected: 'Ownership transferred' },
     {
+      action: 'agency.ownership_transferred',
+      metadata: { reason: 'Founder asked by email' },
+      expected: 'Ownership transferred — "Founder asked by email"',
+    },
+    { action: 'company.ownership_transferred', metadata: {}, expected: 'Ownership transferred' },
+    {
+      action: 'company.ownership_transferred',
+      metadata: { reason: 'Owner left the business' },
+      expected: 'Ownership transferred — "Owner left the business"',
+    },
+    {
       action: 'project_request.balo_fee_overridden',
       metadata: { previous_bps: 2500, new_bps: 2000 },
       expected: 'Balo fee overridden',

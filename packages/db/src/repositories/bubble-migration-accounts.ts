@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { pgSchema, text, uuid, type PgColumn } from 'drizzle-orm/pg-core';
 import { normalizeDomain } from '@balo/shared/domains';
 import { db } from '../client';
@@ -97,6 +97,10 @@ export interface MigratedCompanyInput {
 export interface MigratedCompanyResult {
   companyId: string;
   company: MigrationWriteOutcome;
+  /**
+   * One count per input member, plus one `updated` for a replaced owner who is no longer in the
+   * input (demoted to `admin`, see `upsertCompanyWithMembers` step 3).
+   */
   memberships: Record<MigrationWriteOutcome, number>;
   /** NULL when no domain claim was requested, or the claim was skipped (see `skippedDeleted`). */
   domain: DomainCaptureResult | null;
@@ -304,6 +308,55 @@ async function upsertMembers(
   return { created, updated, unchanged: members.length - rows.length };
 }
 
+/**
+ * Demotes the company's live owner to `admin` when the input names someone else as owner, and
+ * returns the demoted user's id. It runs as its own statement before `upsertMembers`: Postgres
+ * checks `company_owner_unique_idx` row by row, so promoting the new owner in the same statement
+ * fails whenever that row comes first, and an old owner who left the input is never written by
+ * `upsertMembers` at all.
+ */
+async function demoteReplacedOwner(
+  tx: DbExecutor,
+  companyId: string,
+  members: readonly MigratedMemberInput[]
+): Promise<string | undefined> {
+  const incoming = members.find((member) => member.role === 'owner');
+  if (incoming === undefined) return undefined;
+  const [demoted] = await tx
+    .update(companyMembers)
+    .set({ role: 'admin' })
+    .where(
+      and(
+        eq(companyMembers.companyId, companyId),
+        eq(companyMembers.role, 'owner'),
+        isNull(companyMembers.deletedAt),
+        ne(companyMembers.userId, incoming.userId)
+      )
+    )
+    .returning({ userId: companyMembers.userId });
+  return demoted?.userId;
+}
+
+/**
+ * Counts the demotion as an `updated` membership. `upsertMembers` saw the demoted row already at
+ * `admin`, so when the input also proposes `admin` it counted it `unchanged`; when the input
+ * proposes `member` it already counted it `updated`; when the user left the input it counted
+ * nothing.
+ */
+function countOwnerDemotion(
+  counts: Record<MigrationWriteOutcome, number>,
+  demotedUserId: string | undefined,
+  members: readonly MigratedMemberInput[]
+): Record<MigrationWriteOutcome, number> {
+  if (demotedUserId === undefined) return counts;
+  const proposed = members.find((member) => member.userId === demotedUserId);
+  if (proposed === undefined) return { ...counts, updated: counts.updated + 1 };
+  if (proposed.role === 'admin') {
+    return { ...counts, updated: counts.updated + 1, unchanged: counts.unchanged - 1 };
+  }
+  return counts;
+}
+
 async function setActiveCompanyWhereUnset(
   tx: DbExecutor,
   companyId: string,
@@ -437,14 +490,18 @@ export const bubbleMigrationAccountsRepository = {
    *  1. Resolve the company id from `bubble_migration.id_map`, minting one on first sight.
    *  2. Upsert the `companies` row (name and `is_personal`). `domain`, `domain_join_mode` and
    *     `membership_authority` keep their column defaults.
-   *  3. Upsert each member's live membership (role and join method; `joined_at` on insert only),
+   *  3. When the input names a different owner, demote the live owner to `admin` first, in its
+   *     own statement, so the single-owner index never sees two owners. An old owner who is
+   *     still in the input then takes the role the input gives them; one who left it stays
+   *     `admin`.
+   *  4. Upsert each member's live membership (role and join method; `joined_at` on insert only),
    *     except a member whose membership was soft-removed.
-   *  4. Point `active_company_id` at this company for each written member with
+   *  5. Point `active_company_id` at this company for each written member with
    *     `setActiveWhenUnset`, only where it is NULL and the user is live.
-   *  5. Claim the domain through `partyDomainsRepository.capture`, which skips a blocked domain and one
+   *  6. Claim the domain through `partyDomainsRepository.capture`, which skips a blocked domain and one
    *     another party already holds, unless this company claimed and released it before.
    *
-   * A membership that is no longer in the input is left in place.
+   * Apart from that demotion, a membership that is no longer in the input is left in place.
    */
   upsertCompanyWithMembers: async (input: MigratedCompanyInput): Promise<MigratedCompanyResult> => {
     return db.transaction(async (tx) => {
@@ -456,7 +513,12 @@ export const bubbleMigrationAccountsRepository = {
         input.members.map((member) => member.userId)
       );
       const members = input.members.filter((member) => !removed.has(member.userId));
-      const memberships = await upsertMembers(tx, companyId, members);
+      const demotedOwner = await demoteReplacedOwner(tx, companyId, members);
+      const memberships = countOwnerDemotion(
+        await upsertMembers(tx, companyId, members),
+        demotedOwner,
+        members
+      );
       await setActiveCompanyWhereUnset(tx, companyId, members);
       const releasedDomain =
         input.claimDomain !== null &&

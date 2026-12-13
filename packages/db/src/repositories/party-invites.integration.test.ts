@@ -1524,7 +1524,10 @@ describe('cancelInviteInTx (BAL-694)', () => {
 
 describe('acceptForCompany honours grants_role (BAL-694)', () => {
   it('joins as owner from an issued owner invite, and audits role owner', async () => {
-    const { companyId, inviterId } = await seedCompany();
+    // An owner invite is only staged for an unclaimed company (no live members), so the
+    // inviter here is staff with no membership — a seeded owner would trip company_owner_unique_idx.
+    const companyId = (await companyFactory()).id;
+    const inviterId = (await userFactory({ firstName: 'Ines', lastName: 'Inviter' })).id;
     const now = new Date();
     const email = address('dana');
     const inviteId = await stageOwnerInvite(companyId, inviterId, email, now);

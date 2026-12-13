@@ -450,6 +450,21 @@ export const PLATFORM_CAPABILITIES = {
    * Granted to BOTH staff roles via `PLATFORM_STAFF_BUNDLE`.
    */
   VIEW_REQUEST_EMAIL_REPLIES: 'view_request_email_replies',
+  /**
+   * BAL-691 — move ownership of a company or agency to another live member: the previous owner
+   * becomes an admin, the chosen member becomes owner (`transferPartyOwnershipInTx`).
+   *
+   * ⚠ A NEW TOKEN RATHER THAN A REUSED ONE, DELIBERATELY — the MANAGE_PARTY_DOMAINS argument.
+   * It is NOT `VIEW_PLATFORM_ADMIN` (reachability, not a per-surface grant) and NOT
+   * `MANAGE_PARTY_DOMAINS` (that token decides who joins a tenant; this one decides who controls
+   * it). Ownership is the one role no member-side capability can hand over, so the act has no
+   * membership-axis expression.
+   *
+   * ADR-1035 §A1.3: granted to `super_admin` ONLY, OUTSIDE `PLATFORM_STAFF_BUNDLE`, so a staff
+   * `admin` cannot transfer. No DB restriction — `users_platform_capabilities_staff_array` pins
+   * only the shape. Every transfer action resolves this token itself, live.
+   */
+  TRANSFER_PARTY_OWNERSHIP: 'transfer_party_ownership',
 } as const;
 
 export type PlatformCapability = (typeof PLATFORM_CAPABILITIES)[keyof typeof PLATFORM_CAPABILITIES];
@@ -567,6 +582,10 @@ export const PLATFORM_CAPABILITY_LABELS: Readonly<
   },
   [PLATFORM_CAPABILITIES.MANAGE_PARTY_DOMAINS]: {
     name: 'Manage party domains',
+    group: 'platform',
+  },
+  [PLATFORM_CAPABILITIES.TRANSFER_PARTY_OWNERSHIP]: {
+    name: 'Transfer party ownership',
     group: 'platform',
   },
   [PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS]: {
@@ -692,6 +711,7 @@ export const PLATFORM_ROLE_CAPABILITIES: Record<string, readonly PlatformCapabil
     PLATFORM_CAPABILITIES.IMPERSONATE_USER,
     PLATFORM_CAPABILITIES.REDRIVE_JOB,
     PLATFORM_CAPABILITIES.MANAGE_STAFF_CAPABILITIES,
+    PLATFORM_CAPABILITIES.TRANSFER_PARTY_OWNERSHIP,
   ],
 };
 
@@ -877,6 +897,7 @@ export const PLATFORM_CAPABILITY_SEAL_ORDER: readonly PlatformCapability[] = Obj
   PLATFORM_CAPABILITIES.PROVISION_CLIENT_COMPANY, //            21 (BAL-693)
   PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT, //             22 (BAL-694)
   PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES, //          23 (BAL-697)
+  PLATFORM_CAPABILITIES.TRANSFER_PARTY_OWNERSHIP, //            24 (BAL-691)
 ]);
 
 export type SealedPlatformCapabilityIndexes = number[];

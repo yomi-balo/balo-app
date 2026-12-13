@@ -21,6 +21,8 @@ export type {
   SetCompanyIndustryResult,
   SetCompanyReviewNameHiddenInput,
   SetCompanyReviewNameHiddenResult,
+  // BAL-691 — the staff ownership transfer's company input.
+  CompanyTransferOwnershipInput,
 } from './companies';
 export { agenciesRepository, AgencyDomainCaptureConflictError } from './agencies';
 export type {
@@ -590,6 +592,12 @@ export type {
   ChangeRoleResult,
   EndCompanyMembershipInput,
   EndCompanyMembershipResult,
+  // BAL-691 — the staff ownership transfer's shared input and discriminated result. Its
+  // transaction body (`transferPartyOwnershipInTx`) is reached through the company and agency
+  // `transferOwnership` wrappers, not re-exported.
+  TransferPartyOwnershipInput,
+  TransferOwnershipRefusal,
+  TransferOwnershipResult,
 } from './party-memberships';
 export { agencyDeparturesRepository } from './agency-departures';
 export type {
