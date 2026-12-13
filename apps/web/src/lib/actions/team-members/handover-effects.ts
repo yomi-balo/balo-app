@@ -7,7 +7,7 @@ import {
   type ReassignDeliveringExpertResult,
 } from '@balo/db';
 import { mapWithConcurrency } from '@balo/shared/async';
-import { applyBaloFee, DEFAULT_BALO_FEE_BPS } from '@balo/shared/pricing';
+import { deriveSessionEstimate } from '@balo/shared/credit';
 import { log } from '@/lib/logging';
 import { ENGAGEMENT_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 import { postExpertHandover } from '@/lib/meetings/expert-handover-api-client';
@@ -122,7 +122,8 @@ function hoursToNextConsultation(reassigned: ReassignedHandover, now: number): n
 function clientRatePerMinuteMinor(reassigned: ReassignedHandover): number | undefined {
   const rate = reassigned.toExpertRateCents;
   if (reassigned.engagementType !== 'case' || rate === null || rate <= 0) return undefined;
-  return applyBaloFee(rate, DEFAULT_BALO_FEE_BPS);
+  return deriveSessionEstimate({ expertRateMinorPerMinute: rate, estimatedMinutes: 0 })
+    .clientRateMinorPerMinute;
 }
 
 async function publishReassigned(ctx: HandoverEffectsContext): Promise<void> {

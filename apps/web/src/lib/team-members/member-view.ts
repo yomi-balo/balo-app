@@ -1,5 +1,5 @@
 import { roleIsOwner } from '@balo/shared/authz';
-import { applyBaloFee, DEFAULT_BALO_FEE_BPS } from '@balo/shared/pricing';
+import { deriveSessionEstimate } from '@balo/shared/credit';
 import { parseRatingAverage } from '@balo/shared/reviews';
 import type { PartyMemberForSettings } from '@balo/db';
 import type { ExpertStanding, MemberOrigin, TeamMemberView } from './types';
@@ -86,7 +86,10 @@ export function toClientRates(rows: readonly PartyMemberForSettings[]): Record<s
     const expert = row.expert;
     if (expert?.applicationStatus !== 'approved') continue;
     if (expert.rateCents === null || expert.rateCents <= 0) continue;
-    rates[row.userId] = applyBaloFee(expert.rateCents, DEFAULT_BALO_FEE_BPS);
+    rates[row.userId] = deriveSessionEstimate({
+      expertRateMinorPerMinute: expert.rateCents,
+      estimatedMinutes: 0,
+    }).clientRateMinorPerMinute;
   }
   return rates;
 }

@@ -35,7 +35,7 @@ export function HandoverConfirm({
   onConfirm,
 }: Readonly<HandoverConfirmProps>): React.JSX.Element {
   const handleKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
+    (event: React.KeyboardEvent<HTMLFieldSetElement>) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
         onCancel();
@@ -45,11 +45,10 @@ export function HandoverConfirm({
   );
 
   return (
-    <div
-      role="group"
+    <fieldset
       aria-label={`Hand ${title} to ${name}`}
       onKeyDown={handleKeyDown}
-      className="border-border bg-muted/60 mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 rounded-2xl border px-4 py-3.5"
+      className="border-border bg-muted/60 mb-3 flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 rounded-2xl border px-4 py-3.5"
     >
       <div className="min-w-[220px] flex-1">
         <p className="text-foreground text-sm font-semibold">
@@ -79,6 +78,6 @@ export function HandoverConfirm({
           Hand over
         </Button>
       </div>
-    </div>
+    </fieldset>
   );
 }
