@@ -15,88 +15,74 @@ import {
 const NOW = new Date('2026-06-02T09:00:00Z');
 
 describe('computeAvailability', () => {
-  it('row 1: null input short-circuits to "No availability" / none', () => {
-    const result = computeAvailability(null, NOW);
-    expect(result.tone).toBe('none');
-    expect(result.text).toBe('No availability');
+  it('row 1: null input short-circuits to null (no pill)', () => {
+    expect(computeAvailability(null, NOW)).toBeNull();
   });
 
-  it('returns "No availability" / none for an unparseable timestamp (NaN guard)', () => {
-    const result = computeAvailability('not-a-date', NOW);
-    expect(result.tone).toBe('none');
-    expect(result.text).toBe('No availability');
+  it('returns null (no pill) for an unparseable timestamp (NaN guard)', () => {
+    expect(computeAvailability('not-a-date', NOW)).toBeNull();
   });
 
   it('row 2: a past slot (−1h) is treated as "Available now" / live', () => {
     const result = computeAvailability('2026-06-02T08:00:00Z', NOW);
-    expect(result.tone).toBe('live');
-    expect(result.text).toBe('Available now');
+    expect(result).toEqual({ text: 'Available now', tone: 'live' });
   });
 
   it('row 3: +5m (inside the 15m live window) → "Available now" / live', () => {
     const result = computeAvailability('2026-06-02T09:05:00Z', NOW);
-    expect(result.tone).toBe('live');
-    expect(result.text).toBe('Available now');
+    expect(result).toEqual({ text: 'Available now', tone: 'live' });
   });
 
   it('row 4: +14m (just under the 15m edge) → "Available now" / live', () => {
     const result = computeAvailability('2026-06-02T09:14:00Z', NOW);
-    expect(result.tone).toBe('live');
-    expect(result.text).toBe('Available now');
+    expect(result).toEqual({ text: 'Available now', tone: 'live' });
   });
 
   it('exactly +15m (the live boundary, diffMin <= 15) → "Available now" / live', () => {
     const result = computeAvailability('2026-06-02T09:15:00Z', NOW);
-    expect(result.tone).toBe('live');
-    expect(result.text).toBe('Available now');
+    expect(result).toEqual({ text: 'Available now', tone: 'live' });
   });
 
   it('+20m (over 15m, rounds to 0h but floor pins it) → "Free in ~1h" / soon (Math.max(1, 0))', () => {
     const result = computeAvailability('2026-06-02T09:20:00Z', NOW);
-    expect(result.tone).toBe('soon');
-    expect(result.text).toBe('Free in ~1h');
+    expect(result).toEqual({ text: 'Free in ~1h', tone: 'soon' });
   });
 
   it('row 5: +30m (over 15m, same day) → "Free in ~1h" / soon (rounds to 1)', () => {
     const result = computeAvailability('2026-06-02T09:30:00Z', NOW);
-    expect(result.tone).toBe('soon');
-    expect(result.text).toBe('Free in ~1h');
+    expect(result).toEqual({ text: 'Free in ~1h', tone: 'soon' });
   });
 
   it('row 6: +2h (mid same-day) → "Free in ~2h" / soon', () => {
     const result = computeAvailability('2026-06-02T11:00:00Z', NOW);
-    expect(result.tone).toBe('soon');
-    expect(result.text).toBe('Free in ~2h');
+    expect(result).toEqual({ text: 'Free in ~2h', tone: 'soon' });
   });
 
   it('row 7: +5h30 (under the 6h edge) → "Free in ~6h" / soon (rounds to 6)', () => {
     const result = computeAvailability('2026-06-02T14:30:00Z', NOW);
-    expect(result.tone).toBe('soon');
-    expect(result.text).toBe('Free in ~6h');
+    expect(result).toEqual({ text: 'Free in ~6h', tone: 'soon' });
   });
 
   it('row 8: +6h (the 6h edge, diffMin >= 360) → "Available today" / soon', () => {
     const result = computeAvailability('2026-06-02T15:00:00Z', NOW);
-    expect(result.tone).toBe('soon');
-    expect(result.text).toBe('Available today');
+    expect(result).toEqual({ text: 'Available today', tone: 'soon' });
   });
 
   it('row 9: +12h same day → "Available today" / soon', () => {
     const result = computeAvailability('2026-06-02T21:00:00Z', NOW);
-    expect(result.tone).toBe('soon');
-    expect(result.text).toBe('Available today');
+    expect(result).toEqual({ text: 'Available today', tone: 'soon' });
   });
 
   it('row 10: +1d (next local day) → "Next: tomorrow <time>" / later', () => {
     const result = computeAvailability('2026-06-03T09:00:00Z', NOW);
-    expect(result.tone).toBe('later');
-    expect(result.text).toMatch(/^Next: tomorrow \d/);
+    expect(result?.tone).toBe('later');
+    expect(result?.text).toMatch(/^Next: tomorrow \d/);
   });
 
   it('row 11: +3d (Friday) → "Next: Fri <time>" / later', () => {
     const result = computeAvailability('2026-06-05T14:00:00Z', NOW);
-    expect(result.tone).toBe('later');
-    expect(result.text).toMatch(/^Next: Fri /);
+    expect(result?.tone).toBe('later');
+    expect(result?.text).toMatch(/^Next: Fri /);
   });
 });
 
@@ -112,8 +98,8 @@ describe('cardAvailability', () => {
     );
   });
 
-  it('keeps "No availability" for a bookable expert with no slot', () => {
-    expect(cardAvailability(true, null, NOW)).toEqual({ text: 'No availability', tone: 'none' });
+  it('returns null (no pill) for a bookable expert with no slot', () => {
+    expect(cardAvailability(true, null, NOW)).toBeNull();
   });
 });
 

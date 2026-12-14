@@ -66,7 +66,6 @@ const AVAILABILITY_TONE_COLOR: Record<AvailabilityTone, string> = {
   live: 'text-success',
   soon: 'text-success',
   later: 'text-amber-700 dark:text-warning',
-  none: 'text-muted-foreground',
 };
 
 type ProfileLinkCallback = ((target: ExpertCardProfileTarget) => void) | undefined;

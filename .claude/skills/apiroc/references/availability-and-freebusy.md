@@ -118,8 +118,10 @@ READ (what a client actually sees today)
         · sort  'soonest' / 'best_match' → bookable experts' ac.earliest_available_at ASC NULLS LAST
               (the slot is read only when expert_profiles.bookable, so a stale cached slot
               never ranks an expert who cannot be booked)
-  expert card → bookable ? computeAvailability(nextAvailableAt, now)   ("Available now" / "Free in ~3h" / …)
-              : no pill (the Message button is the call to action)
+  expert card → bookable AND a slot ? computeAvailability(nextAvailableAt, now)   ("Available now" / "Free in ~3h" / …)
+              : no pill. Not bookable: Message is the call to action. Bookable with no slot in the
+                14-day window: Book a call opens the calendar, which offers "Look further ahead"
+                and "Message instead".
 
 BOOK
   POST /meetings

@@ -93,10 +93,11 @@
  *     section heading where the partition flips. Pagination carries on across the boundary
  *     (a page that starts mid-section repeats the heading). With no timeframe: one list by best
  *     match; bookability does not change rank. Sort "Soonest" puts not-bookable last.
- *   CARD. `computeAvailability(null)` reads "No availability", which is wrong for an expert who
- *     can be messaged. With `bookable: false` the card shows no availability pill (the Message
- *     CTA already says how to reach them) and the primary CTA is Message. The secondary CTA
- *     (View profile / Request a quote) stays.
+ *   CARD. The availability pill shows only when there is a real time to show. With
+ *     `bookable: false` there is no pill (the Message CTA already says how to reach them) and the
+ *     primary CTA is Message. A bookable expert with no slot also shows no pill: the slot covers
+ *     only the 14-day advertise window, and Book a call opens a calendar that handles an empty
+ *     window. The secondary CTA (View profile / Request a quote) stays.
  *   PROFILE. `BookingCard` gains `bookable`. Bookable: unchanged. Not bookable: Message is the
  *     primary, with the reply line under it, and "Send a message first" drops (it would repeat
  *     the button). The paused state is unchanged. `onMessage` is BAL-255's "Coming soon" stub
@@ -887,7 +888,8 @@ function Avatar({ person, size = 40, radius }) {
 // ═════════════════════════════════════════════════════════════════════════════════════════════
 
 function ExpertCard({ expert, onMessage, onProfile }) {
-  // CHANGED: a not-bookable expert shows no pill — never "No availability"; they can be messaged.
+  // CHANGED: no pill without a real time — not bookable, or bookable with no slot. Never
+  // "No availability".
   const pill = expert.bookable ? expert.next : null;
   return (
     <article className="mf-xcard">

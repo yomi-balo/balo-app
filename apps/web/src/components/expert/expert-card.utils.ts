@@ -164,7 +164,7 @@ export function highlightTagline(tagline: string, orderBy?: string[]): ReactNode
 
 // ── Render-time availability ─────────────────────────────────────
 
-export type AvailabilityTone = 'live' | 'soon' | 'later' | 'none';
+export type AvailabilityTone = 'live' | 'soon' | 'later';
 export interface AvailabilityState {
   text: string;
   tone: AvailabilityTone;
@@ -201,16 +201,17 @@ function formatWeekday(d: Date): string {
 }
 
 /**
- * Render-time availability state from a single ISO timestamp.
- * Computed, never stored. `now` is injectable for deterministic tests.
+ * Render-time availability state from a single ISO timestamp, or null when there is no time to
+ * show (no timestamp, or one that doesn't parse). Computed, never stored. `now` is injectable
+ * for deterministic tests.
  */
 export function computeAvailability(
   nextAvailableAt: string | null,
   now: Date = new Date()
-): AvailabilityState {
-  if (!nextAvailableAt) return { text: 'No availability', tone: 'none' };
+): AvailabilityState | null {
+  if (!nextAvailableAt) return null;
   const next = new Date(nextAvailableAt);
-  if (Number.isNaN(next.getTime())) return { text: 'No availability', tone: 'none' };
+  if (Number.isNaN(next.getTime())) return null;
 
   const diffMin = (next.getTime() - now.getTime()) / MIN;
 
@@ -232,9 +233,14 @@ export function computeAvailability(
 }
 
 /**
- * Availability a card shows, or null for no pill. An expert who isn't bookable shows no pill,
- * not even a cached slot: their Message button already says how to reach them. A bookable
- * expert goes through `computeAvailability`.
+ * Availability a card shows, or null for no pill. The pill shows only when there is a real time
+ * to show:
+ * - Not bookable: no pill, not even a cached slot. The Message button says how to reach them.
+ * - Bookable with no slot: no pill. `nextAvailableAt` comes from the availability cache, resolved
+ *   over the 14-day advertise window while bookings reach 365 days out, so null means "nothing in
+ *   the next 14 days", not "no availability". It is also null before the expert's cache row is
+ *   built (search LEFT JOINs `availability_cache`). Book a call still opens the calendar, which
+ *   handles an empty window with "Look further ahead" and a Message-instead link.
  */
 export function cardAvailability(
   bookable: boolean,
