@@ -94,8 +94,9 @@
  *     (a page that starts mid-section repeats the heading). With no timeframe: one list by best
  *     match; bookability does not change rank. Sort "Soonest" puts not-bookable last.
  *   CARD. `computeAvailability(null)` reads "No availability", which is wrong for an expert who
- *     can be messaged. With `bookable: false` the pill reads "Message to arrange" (neutral tone)
- *     and the primary CTA is Message. The secondary CTA (View profile / Request a quote) stays.
+ *     can be messaged. With `bookable: false` the card shows no availability pill (the Message
+ *     CTA already says how to reach them) and the primary CTA is Message. The secondary CTA
+ *     (View profile / Request a quote) stays.
  *   PROFILE. `BookingCard` gains `bookable`. Bookable: unchanged. Not bookable: Message is the
  *     primary, with the reply line under it, and "Send a message first" drops (it would repeat
  *     the button). The paused state is unchanged. `onMessage` is BAL-255's "Coming soon" stub
@@ -886,20 +887,18 @@ function Avatar({ person, size = 40, radius }) {
 // ═════════════════════════════════════════════════════════════════════════════════════════════
 
 function ExpertCard({ expert, onMessage, onProfile }) {
-  // CHANGED: a not-bookable expert never reads "No availability" — they can be messaged.
-  const pill = expert.bookable ? expert.next : { text: 'Message to arrange', tone: 'none' };
+  // CHANGED: a not-bookable expert shows no pill — never "No availability"; they can be messaged.
+  const pill = expert.bookable ? expert.next : null;
   return (
     <article className="mf-xcard">
       <div className={`mf-xphoto mf-av-${expert.hue}`}>
         <span className="mf-xinit">{expert.initials}</span>
-        <span className={`mf-apill mf-tone-${pill.tone}`}>
-          {pill.tone === 'soon' ? (
-            <span className="mf-dot" />
-          ) : (
-            <Icon name={expert.bookable ? 'clock' : 'message'} size={11} />
-          )}
-          {pill.text}
-        </span>
+        {pill && (
+          <span className={`mf-apill mf-tone-${pill.tone}`}>
+            {pill.tone === 'soon' ? <span className="mf-dot" /> : <Icon name="clock" size={11} />}
+            {pill.text}
+          </span>
+        )}
         <span className="mf-rbadge">
           <Icon name="star" size={11} fill /> {expert.rating.toFixed(1)}{' '}
           <small>({expert.ratingCount})</small>

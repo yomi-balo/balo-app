@@ -119,7 +119,7 @@ READ (what a client actually sees today)
               (the slot is read only when expert_profiles.bookable, so a stale cached slot
               never ranks an expert who cannot be booked)
   expert card → bookable ? computeAvailability(nextAvailableAt, now)   ("Available now" / "Free in ~3h" / …)
-              : "Message to arrange"
+              : no pill (the Message button is the call to action)
 
 BOOK
   POST /meetings

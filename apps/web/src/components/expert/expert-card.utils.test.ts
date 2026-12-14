@@ -7,7 +7,6 @@ import {
   buildExpertise,
   cardAvailability,
   computeAvailability,
-  MESSAGE_TO_ARRANGE,
   getCountryDisplay,
   type ExpertiseCompetencyInput,
 } from './expert-card.utils';
@@ -102,12 +101,9 @@ describe('computeAvailability', () => {
 });
 
 describe('cardAvailability', () => {
-  it('returns "Message to arrange" / none when not bookable, whatever the slot', () => {
-    expect(cardAvailability(false, '2026-06-02T09:05:00Z', NOW)).toEqual({
-      text: 'Message to arrange',
-      tone: 'none',
-    });
-    expect(cardAvailability(false, null, NOW)).toBe(MESSAGE_TO_ARRANGE);
+  it('returns null (no pill) when not bookable, whatever the slot', () => {
+    expect(cardAvailability(false, '2026-06-02T09:05:00Z', NOW)).toBeNull();
+    expect(cardAvailability(false, null, NOW)).toBeNull();
   });
 
   it('defers to computeAvailability for a bookable expert', () => {

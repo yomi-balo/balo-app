@@ -231,22 +231,17 @@ export function computeAvailability(
   return { text: `Next: ${formatWeekday(next)} ${formatTime(next)}`, tone: 'later' };
 }
 
-/** What a card says in place of a slot when the expert can't be booked. */
-export const MESSAGE_TO_ARRANGE: AvailabilityState = {
-  text: 'Message to arrange',
-  tone: 'none',
-};
-
 /**
- * Availability a card shows. An expert who isn't bookable never shows a slot, even a cached
- * one; a bookable expert goes through `computeAvailability`.
+ * Availability a card shows, or null for no pill. An expert who isn't bookable shows no pill,
+ * not even a cached slot: their Message button already says how to reach them. A bookable
+ * expert goes through `computeAvailability`.
  */
 export function cardAvailability(
   bookable: boolean,
   nextAvailableAt: string | null,
   now?: Date
-): AvailabilityState {
-  if (!bookable) return MESSAGE_TO_ARRANGE;
+): AvailabilityState | null {
+  if (!bookable) return null;
   return computeAvailability(nextAvailableAt, now);
 }
 
