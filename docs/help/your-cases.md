@@ -7,7 +7,7 @@ category:
   expert: calls-cases
 order: 1
 published: true
-updated: 2026-12-13
+updated: 2026-12-14
 related: [booking-a-consultation, joining-a-call, turning-a-case-into-a-project]
 ---
 
@@ -22,7 +22,7 @@ collapsed section underneath.
 
 ## For clients
 
-The list is company-wide: it shows every case your company has booked with an expert, not just
+The list is company-wide: it shows every case your company has opened with an expert, not just
 the ones you started yourself.
 
 Your next consultation is promoted to a ticket at the top of the list, with the day, the time and
@@ -37,7 +37,8 @@ Every other open case shows as a card with what's happening next on it:
 
 - **A booked time** — the day and time of the next consultation.
 - **"Nothing booked"** — the case is open and waiting on a next step. **Book another** opens the
-  case, where you can pick a time.
+  case. If the expert takes bookings you can pick a time there; if not, you can arrange a time with
+  the expert in the conversation.
 - **"No consultation booked"** — nothing has been scheduled on this case yet. **Book a time** gets it
   started.
 
@@ -98,6 +99,13 @@ Cards read the same way as on the client side, with two differences:
 Where you've asked something and are waiting, the card says so — "You've asked if this is
 sorted", or "You suggested new times". If a colleague at your agency made the ask, the card names
 them instead, so it's clear who's waiting on what.
+
+Some cases start with a message rather than a booking. When a client messages you from your
+profile, a case opens with their message as the first thing in it, and you're told by email and in
+the app. The case shows the client's name and asks you to reply; clients are told you usually
+reply within 2 hours. Your reply goes in the case's conversation. There's no consultation on the
+case until a time is booked, and if you can't be booked yet, the client is asked to arrange a time
+with you in the conversation.
 
 Nothing here yet? If your expert setup is still incomplete, the page points you at **Continue
 setup** — clients can book you once it's finished. If setup is done, new bookings will show up

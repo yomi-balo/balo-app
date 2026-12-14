@@ -31,7 +31,8 @@ function row(overrides: Partial<AdminQueueRowView> = {}): AdminQueueRowView {
     firstSeenAtIso: '2026-09-05T12:00:00.000Z',
     ageLabel: '3d',
     ageDays: 3,
-    ageEmphasised: true,
+    ageTone: 'destructive',
+    tags: [],
     closes: 'Closes itself once the application is approved or rejected',
     selfCloses: true,
     noteCloseable: false,
@@ -69,6 +70,53 @@ describe('AlertRow kind icons', () => {
       expect(container.querySelector('svg.lucide-layers')).toBeNull();
     }
   );
+});
+
+describe('AlertRow tags and age tone', () => {
+  const renderRow = (overrides: Partial<AdminQueueRowView>): ReturnType<typeof render> =>
+    render(
+      <AlertRow
+        row={row(overrides)}
+        index={0}
+        last
+        expanded={false}
+        onToggle={noop}
+        canResolve
+        onClosed={noop}
+      />
+    );
+
+  it('renders each tag as a badge', () => {
+    renderRow({ tags: ['Not signed in to new Balo', 'No calendar'] });
+    expect(screen.getByText('Not signed in to new Balo')).toBeInTheDocument();
+    expect(screen.getByText('No calendar')).toBeInTheDocument();
+  });
+
+  it('keeps tag text on a foreground token, not the small warning colour', () => {
+    renderRow({ tags: ['No calendar'] });
+    const badge = screen.getByText('No calendar');
+    expect(badge).toHaveClass('text-foreground');
+    expect(badge).not.toHaveClass('text-warning');
+  });
+
+  it('renders no warnings list when there are no tags', () => {
+    renderRow({ tags: [] });
+    expect(screen.queryByRole('list', { name: 'Warnings' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['warning', 'text-warning'],
+    ['destructive', 'text-destructive'],
+    ['default', 'text-muted-foreground'],
+  ] as const)('colours a %s age with %s', (ageTone, expectedClass) => {
+    renderRow({ ageTone, ageLabel: '4h' });
+    expect(screen.getByText('4h').closest('span')).toHaveClass(expectedClass);
+  });
+
+  it('gives the awaiting-reply kind its own icon', () => {
+    const { container } = renderRow({ kind: 'case.awaiting_expert_reply' });
+    expect(container.querySelector('svg.lucide-layers')).toBeNull();
+  });
 });
 
 describe('AlertRow', () => {

@@ -28,6 +28,7 @@ const {
   mockListOverEstimateForAlerts,
   mockListReviewCandidates,
   mockListReminderWaitRows,
+  mockListAwaitingExpertReplyForAlerts,
 } = vi.hoisted(() => ({
   mockListPendingApplicationsForAlerts: vi.fn(),
   mockListOpen: vi.fn(),
@@ -48,9 +49,13 @@ const {
   mockListOverEstimateForAlerts: vi.fn(),
   mockListReviewCandidates: vi.fn(),
   mockListReminderWaitRows: vi.fn(),
+  mockListAwaitingExpertReplyForAlerts: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
+  caseEngagementsRepository: {
+    listAwaitingExpertReplyForAlerts: mockListAwaitingExpertReplyForAlerts,
+  },
   proposalsRepository: { listReviewCandidates: mockListReviewCandidates },
   reminderWaitsRepository: { listRows: mockListReminderWaitRows },
   clientPartyRecipientsRepository: { bookerStillParticipatesInCompany: vi.fn() },
@@ -135,6 +140,7 @@ beforeEach(() => {
   mockListActiveConnectionsWithoutSubscription.mockResolvedValue([]);
   mockListConnectionAlertLabels.mockResolvedValue(new Map());
   mockListUnprovisionedScheduled.mockResolvedValue([]);
+  mockListAwaitingExpertReplyForAlerts.mockResolvedValue([]);
   mockListStrandedLive.mockResolvedValue([]);
   mockListPresenceOverrunning.mockResolvedValue([]);
   mockFindPresenceUnsettled.mockResolvedValue([]);
@@ -1350,6 +1356,131 @@ describe('projectProposalReviewStalled', () => {
       limit: LIMIT,
     });
 
+    expect(outcome.batchFilled).toBe(true);
+  });
+});
+
+describe('caseAwaitingExpertReply', () => {
+  const awaitingRow = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    engagementId: 'eng_1',
+    caseTitle: 'Flow migration',
+    companyId: 'co_1',
+    companyName: 'Northwind',
+    companyIsPersonal: false,
+    expertProfileId: 'ep_1',
+    expertFirstName: 'Priya',
+    expertLastName: 'Nair',
+    agencyName: null,
+    expertLegacyBubbleId: null,
+    expertLastActiveAt: null,
+    expertHasActiveCalendar: true,
+    firstClientMessageAt: new Date('2026-09-08T09:30:00.000Z'),
+    clientSenderFirstName: 'Dana',
+    clientSenderLastName: 'Lee',
+    ...overrides,
+  });
+
+  it('reads one row past the limit so a full batch is detectable', async () => {
+    await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(mockListAwaitingExpertReplyForAlerts).toHaveBeenCalledWith(LIMIT + 1);
+  });
+
+  it('maps a row to an engagement-grain finding with no tags when nothing is wrong', async () => {
+    mockListAwaitingExpertReplyForAlerts.mockResolvedValue([awaitingRow()]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(outcome.batchFilled).toBe(false);
+    const [finding] = outcome.findings;
+    expect(finding?.entityType).toBe('engagement');
+    expect(finding?.entityId).toBe('eng_1');
+    expect(finding?.detail.title).toBe('Dana Lee @ Northwind messaged Priya Nair');
+    expect(finding?.detail.entityLabel).toBe('Flow migration');
+    expect(finding?.detail.evidence).toBe('Opened a case with a message');
+    expect(finding?.detail.facts.map(([label]) => label)).toEqual([
+      'Case',
+      'Expert',
+      'First message',
+    ]);
+    expect(finding?.detail.tags).toEqual([]);
+  });
+
+  it('appends the delivering agency to the title', async () => {
+    mockListAwaitingExpertReplyForAlerts.mockResolvedValue([
+      awaitingRow({ agencyName: 'CloudPeak' }),
+    ]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings[0]?.detail.title).toBe(
+      'Dana Lee @ Northwind messaged Priya Nair @ CloudPeak'
+    );
+  });
+
+  it('names a personal-workspace client by name alone', async () => {
+    mockListAwaitingExpertReplyForAlerts.mockResolvedValue([
+      awaitingRow({ companyName: 'Dana Lee', companyIsPersonal: true }),
+    ]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings[0]?.detail.title).toBe('Dana Lee messaged Priya Nair');
+  });
+
+  it("drops the agency when it carries the expert's own name", async () => {
+    mockListAwaitingExpertReplyForAlerts.mockResolvedValue([
+      awaitingRow({ agencyName: 'Priya Nair' }),
+    ]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings[0]?.detail.title).toBe('Dana Lee @ Northwind messaged Priya Nair');
+  });
+
+  it('tags a migrated expert who never signed in, and one with no calendar', async () => {
+    mockListAwaitingExpertReplyForAlerts.mockResolvedValue([
+      awaitingRow({ expertLegacyBubbleId: 'bubble_1', expertHasActiveCalendar: false }),
+    ]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings[0]?.detail.tags).toEqual(['Not signed in to new Balo', 'No calendar']);
+  });
+
+  it('treats a migrated expert with a recorded sign-in as signed in', async () => {
+    mockListAwaitingExpertReplyForAlerts.mockResolvedValue([
+      awaitingRow({ expertLegacyBubbleId: 'bubble_1', expertLastActiveAt: NOW }),
+    ]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings[0]?.detail.tags).toEqual([]);
+  });
+
+  it('falls back to neutral names when the sender or expert has none', async () => {
+    mockListAwaitingExpertReplyForAlerts.mockResolvedValue([
+      awaitingRow({
+        expertFirstName: null,
+        expertLastName: null,
+        clientSenderFirstName: null,
+        clientSenderLastName: null,
+      }),
+    ]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings[0]?.detail.title).toBe('A client @ Northwind messaged An expert');
+  });
+
+  it('trims to the limit and reports batchFilled when the read overflows', async () => {
+    mockListAwaitingExpertReplyForAlerts.mockResolvedValue(
+      Array.from({ length: LIMIT + 1 }, (_, i) => awaitingRow({ engagementId: `eng_${i}` }))
+    );
+
+    const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings).toHaveLength(LIMIT);
     expect(outcome.batchFilled).toBe(true);
   });
 });

@@ -95,3 +95,9 @@ export {
   type ExpertIdentityState,
   type ExpertIdentityStateInput,
 } from './identity-state';
+
+// BAL-705 — the one reply promise every message-an-expert surface reads, and the one definition
+// of "the expert has signed in to the new Balo" the open-case action, the admin-alert finder and
+// the first-reply analytics share.
+export { REPLY_PROMISE_COPY, expertReplyLine } from './reply-promise';
+export { expertHasSignedInToNewBalo, type ExpertSignInFacts } from './signed-in-to-new-balo';

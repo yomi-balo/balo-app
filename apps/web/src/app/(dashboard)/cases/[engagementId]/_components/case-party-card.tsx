@@ -56,8 +56,14 @@ interface CasePartyCardProps {
   engagementId: string;
   expertProfileId: string;
   caseTitle: string;
+  /** Consultation ROWS on the case; zero ⇒ the CTA reads "Book a call" rather than "again". */
   consultationCount: number;
   openedAtIso: string;
+  /**
+   * The expert can be booked right now. On the client lens the Book CTA and the slot quick-pick
+   * render only when true; an expert nobody can book gets a line pointing at the conversation.
+   */
+  expertBookable: boolean;
   /**
    * UX-2 (BAL-400 round 2) — the viewer's SESSION-derived email domain, passed through
    * unchanged to `CaseSlotQuickPick` → the guest composer. NOT case-view PII (`CasePartyView`
@@ -93,6 +99,7 @@ export function CasePartyCard({
   caseTitle,
   consultationCount,
   openedAtIso,
+  expertBookable,
   viewerEmailDomain,
   productsTaxonomy,
   onBookFollowUp,
@@ -110,6 +117,9 @@ export function CasePartyCard({
   }, [onBookAnother, onBookFollowUp]);
 
   const avatarSrc = getAvatarUrl(party.avatarUrl, 'thumbnail');
+  const clientCannotBook = lens === 'client' && !expertBookable;
+  const bookLabel =
+    consultationCount === 0 ? 'Book a call' : `Book with ${counterpartyFirstName} again`;
 
   // BAL-400 — the quick-pick's `BookingFlowExpert`, built from the party view's already-loaded
   // fields. `verified` has no equivalent on `CasePartyView`, so it defaults rather than
@@ -172,21 +182,21 @@ export function CasePartyCard({
         never uses the href, so it renders regardless. The expert lens never has either: only a
         client can book.
       */}
-      {(onBookFollowUp !== undefined || party.profileHref !== null) && (
+      {!clientCannotBook && (onBookFollowUp !== undefined || party.profileHref !== null) && (
         <div className="mt-4">
           {onBookFollowUp === undefined ? (
             party.profileHref !== null && (
               <Button asChild className="min-h-11 w-full gap-2">
                 <Link href={`${party.profileHref}?book=1&src=book_again`} onClick={onBookAnother}>
                   <Video className="h-4 w-4" aria-hidden="true" />
-                  Book with {counterpartyFirstName} again
+                  {bookLabel}
                 </Link>
               </Button>
             )
           ) : (
             <Button type="button" className="min-h-11 w-full gap-2" onClick={handleBookFollowUp}>
               <Video className="h-4 w-4" aria-hidden="true" />
-              Book with {counterpartyFirstName} again
+              {bookLabel}
             </Button>
           )}
           {!isOpen && (
@@ -197,10 +207,16 @@ export function CasePartyCard({
         </div>
       )}
 
+      {clientCannotBook && isOpen && (
+        <p className="text-muted-foreground mt-4 text-sm leading-relaxed">
+          Arrange a time with {counterpartyFirstName} in the conversation.
+        </p>
+      )}
+
       {/* BAL-400 (D4a entry point 3) — the next-available-slot quick-pick strip. Client lens,
           open case, publicly listed expert only; silently renders nothing without ready
           availability. */}
-      {lens === 'client' && isOpen && party.profileHref !== null && (
+      {lens === 'client' && isOpen && expertBookable && party.profileHref !== null && (
         <CaseSlotQuickPick
           engagementId={engagementId}
           caseTitle={caseTitle}

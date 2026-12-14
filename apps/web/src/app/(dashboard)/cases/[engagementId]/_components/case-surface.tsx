@@ -174,11 +174,36 @@ export function CaseSurface({
   );
   // In-page booking reads the public availability route, so it follows the same rule as the
   // profile link: an expert who is no longer publicly listed is not bookable from here.
-  const bookFollowUpInPage = canBookInPage({
-    lens: view.lens,
-    isOpen: view.header.isOpen,
-    hasPublicProfile: view.party.profileHref !== null,
-  });
+  // An expert nobody can book gets no in-page booking either: the button would be dead.
+  const bookFollowUpInPage =
+    view.expertBookable &&
+    canBookInPage({
+      lens: view.lens,
+      isOpen: view.header.isOpen,
+      hasPublicProfile: view.party.profileHref !== null,
+    });
+
+  // The expert's Reply asks the conversation composer to focus; a counter so each tap fires.
+  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
+  const handleReply = useCallback(() => {
+    setComposerFocusRequest((previous) => previous + 1);
+  }, []);
+
+  // Sending does not refresh the page, so the expert's own reply clears `reply_needed` locally.
+  // `awaiting_reply` is a server-side predicate the panel cannot evaluate (it cannot tell the
+  // expert's side from a client colleague's), so while that nudge shows, a message from anyone but
+  // the viewer refreshes the page and the nudge recomputes. Keyed by nudge kind so a later server
+  // refresh with a different nudge shows.
+  const [clearedNudgeKind, setClearedNudgeKind] = useState<string | null>(null);
+  const handleThreadMessage = useCallback(
+    (own: boolean) => {
+      const kind = view.nudge?.kind;
+      if (kind === 'reply_needed' && own) setClearedNudgeKind(kind);
+      if (kind === 'awaiting_reply' && !own) router.refresh();
+    },
+    [view.nudge?.kind, router]
+  );
+  const nudge = view.nudge?.kind === clearedNudgeKind ? null : view.nudge;
 
   // BAL-651 — Call now's confirm. "Book a time" there closes the dialog and asks the quick-pick
   // for the same in-page follow-up the party card's CTA uses.
@@ -457,6 +482,13 @@ export function CaseSurface({
   // Item 18 — same posture, for the Withdraw button's holder set (see `RescheduleProposalCard`).
   const canManageReschedule = view.lens === 'expert' && view.canManageReschedule;
 
+  // The card is the record of calls. With none yet it earns its place only as an invitation, so
+  // it is unmounted wherever that invitation would be dead: an expert lens, a closed case, or an
+  // expert nobody can book.
+  const showConsultationList =
+    view.consultations.length > 0 ||
+    (view.lens === 'client' && view.header.isOpen && view.expertBookable);
+
   return (
     <div className="from-background to-muted/30 min-h-full bg-gradient-to-b">
       <div className="mx-auto w-full max-w-[1060px] px-4 py-8 sm:px-6 lg:px-8">
@@ -471,9 +503,11 @@ export function CaseSurface({
               edges as every other card on the surface. */}
           <div>
             <CaseNudge
-              nudge={view.nudge}
+              nudge={nudge}
               lens={view.lens}
               counterpartyLabel={counterpartyFirstName}
+              counterpartyFirstName={counterpartyFirstName}
+              onReply={handleReply}
               profileHref={view.party.profileHref}
               onBookFollowUp={bookFollowUpInPage ? handleNudgeBookFollowUp : undefined}
               onMarkResolved={handleMarkResolved}
@@ -622,18 +656,24 @@ export function CaseSurface({
                 conversation={view.conversation}
                 lens={view.lens}
                 viewerUserId={view.viewerUserId}
+                focusRequest={composerFocusRequest}
+                hasConsultations={view.consultations.length > 0}
+                onThreadMessage={handleThreadMessage}
               />
             </Reveal>
-            <Reveal delay={0.1}>
-              <ConsultationList
-                consultations={view.consultations}
-                lens={view.lens}
-                counterpartyLabel={counterpartyFirstName}
-                onRowAction={handleRowAction}
-                registerTrigger={registerTrigger}
-                headingRef={consultationsHeadingRef}
-              />
-            </Reveal>
+            {showConsultationList && (
+              <Reveal delay={0.1}>
+                <ConsultationList
+                  consultations={view.consultations}
+                  lens={view.lens}
+                  counterpartyLabel={counterpartyFirstName}
+                  onRowAction={handleRowAction}
+                  registerTrigger={registerTrigger}
+                  headingRef={consultationsHeadingRef}
+                  onBookCall={bookFollowUpInPage ? handlePartyBookFollowUp : undefined}
+                />
+              </Reveal>
+            )}
           </div>
 
           {/* Rail */}
@@ -649,6 +689,7 @@ export function CaseSurface({
                 expertProfileId={view.expertProfileId}
                 caseTitle={view.header.title}
                 consultationCount={view.header.consultationCount}
+                expertBookable={view.expertBookable}
                 openedAtIso={view.header.openedAtIso}
                 viewerEmailDomain={viewerEmailDomain}
                 productsTaxonomy={productsTaxonomy}

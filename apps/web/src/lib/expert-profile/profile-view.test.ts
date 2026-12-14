@@ -18,6 +18,7 @@ function makeProfile(overrides: Partial<PublicExpertProfile> = {}): PublicExpert
     headline: 'Salesforce Architect',
     bio: 'A bio.',
     availableForWork: true,
+    bookable: true,
     vertical: { name: 'Salesforce', slug: 'salesforce' },
     consultationCount: 0,
     // ⚠ `rating_average` is `numeric(2,1)`, so Drizzle's relational `columns:` allow-list
@@ -44,6 +45,13 @@ function makeProfile(overrides: Partial<PublicExpertProfile> = {}): PublicExpert
   };
   return { ...base, ...overrides } as unknown as PublicExpertProfile;
 }
+
+describe('mapProfileToView — bookable', () => {
+  it('carries the profile’s bookable flag through, both ways', () => {
+    expect(mapProfileToView(makeProfile({ bookable: true })).bookable).toBe(true);
+    expect(mapProfileToView(makeProfile({ bookable: false })).bookable).toBe(false);
+  });
+});
 
 describe('mapProfileToView — names & basics', () => {
   it('joins first + last into name and exposes firstName', () => {

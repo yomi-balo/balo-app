@@ -115,4 +115,46 @@ export const WEB_RATE_LIMIT_BUCKET_CONFIGS: Record<RateLimitBucket, RateLimitCon
     maxRequests: 10,
     windowSeconds: 3600,
   },
+  // BAL-705 — a client company opening cases by messaging experts. The subject is the paying
+  // company's id (the route keys on any opaque uuid), so the ceiling is per company per day, not
+  // per person: colleagues share it.
+  'case-message-open': {
+    keyPrefix: 'ratelimit:web:case-message-open:user',
+    maxRequests: 10,
+    windowSeconds: 86_400,
+  },
+  // The emailed sign-in code for an existing account (BAL-705). The subject is a hash of the typed
+  // address or of the client address, never a person, so these are per-address and per-IP pairs.
+  'sign-in-code-send-email': {
+    keyPrefix: 'ratelimit:web:sign-in-code-send-email:user',
+    maxRequests: 5,
+    windowSeconds: 900,
+  },
+  // The daily ceiling on emails sent to one address, which the 15-minute bucket alone resets 96 times a day.
+  'sign-in-code-send-email-day': {
+    keyPrefix: 'ratelimit:web:sign-in-code-send-email-day:user',
+    maxRequests: 20,
+    windowSeconds: 86_400,
+  },
+  'sign-in-code-send-ip': {
+    keyPrefix: 'ratelimit:web:sign-in-code-send-ip:user',
+    maxRequests: 20,
+    windowSeconds: 900,
+  },
+  'sign-in-code-verify-email': {
+    keyPrefix: 'ratelimit:web:sign-in-code-verify-email:user',
+    maxRequests: 5,
+    windowSeconds: 900,
+  },
+  // The daily ceiling on one address's code guesses, which the 15-minute bucket alone resets 96 times a day.
+  'sign-in-code-verify-email-day': {
+    keyPrefix: 'ratelimit:web:sign-in-code-verify-email-day:user',
+    maxRequests: 20,
+    windowSeconds: 86_400,
+  },
+  'sign-in-code-verify-ip': {
+    keyPrefix: 'ratelimit:web:sign-in-code-verify-ip:user',
+    maxRequests: 20,
+    windowSeconds: 900,
+  },
 };

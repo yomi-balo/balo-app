@@ -2,11 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { toast } from 'sonner';
 import {
   track,
   EXPERT_PROFILE_EVENTS,
-  type ExpertProfileCta,
+  type ExpertMessageComposerSource,
   type ExpertProfileSection,
 } from '@/lib/analytics';
 import type { ExpertProfileView, ProfileSectionKey } from '@/components/expert/profile';
@@ -24,6 +23,7 @@ import { QuickStartsSection } from './quick-starts-section';
 import { WorkSection } from './work-section';
 import { ReviewsSection } from './reviews-section';
 import { BookingCard } from './booking-card';
+import { MessageComposerDialog } from './message-composer-dialog';
 import { ExpertProfileAnalytics } from './expert-profile-analytics';
 import {
   ProjectRequestPanel,
@@ -50,14 +50,16 @@ interface ExpertProfileClientProps {
   autoOpenProject: boolean;
   /** Where the `?project=1` visitor came from (`?src=search` → `'search'`), for the panel funnel. */
   autoOpenProjectEntryPoint: ProjectRequestEntryPoint;
+  /** `?message=1` deep link (a search card or the home spotlight's Message) — opens the composer. */
+  autoOpenMessage: boolean;
 }
 
 /** The deep-link parameters this page acts on once. */
-const DEEP_LINK_PARAMS = ['book', 'project', 'src'] as const;
+const DEEP_LINK_PARAMS = ['book', 'project', 'message', 'src'] as const;
 
 /**
- * Drops the deep-link parameters from the address bar once the booking flow or the panel has
- * actually OPENED, so a reload, or Back to this page from a later one, does not open it again.
+ * Drops the deep-link parameters from the address bar once the booking flow, the project panel or
+ * the message composer has actually OPENED, so a reload, or Back to this page from a later one, does not open it again.
  *
  * ⚠ Never before then: a signed-out visitor who picks Google or Microsoft in the sign-in modal
  * leaves the page, and the OAuth round trip returns them to `pathname + search` as it stood at
@@ -114,6 +116,7 @@ export function ExpertProfileClient({
   autoOpenBookingSource,
   autoOpenProject,
   autoOpenProjectEntryPoint,
+  autoOpenMessage,
 }: Readonly<ExpertProfileClientProps>): React.JSX.Element {
   const isMobile = useIsMobile(820);
   const router = useRouter();
@@ -201,22 +204,11 @@ export function ExpertProfileClient({
     return () => observer.disconnect();
   }, [sections]);
 
-  // ── Stubbed CTA handlers — the seam BAL-252/255 still replace (book/message) ──
-  const fireCta = useCallback(
-    (cta: ExpertProfileCta) => {
-      track(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, { expert_id: view.expertId, cta });
-      toast('Coming soon', {
-        description: 'This flow is on its way.',
-      });
-    },
-    [view.expertId]
-  );
-
-  const onMessage = useCallback(() => fireCta('message'), [fireCta]);
-
   // ── BAL-400 — booking wrapper (entry points 1/2/4, D4a) ──
   const [bookingOpen, setBookingOpen] = useState(false);
   const [bookingSource, setBookingSource] = useState<BookingSource>('profile');
+  const [messageOpen, setMessageOpen] = useState(false);
+  const [messageSource, setMessageSource] = useState<ExpertMessageComposerSource>('profile');
   /**
    * ⚠⚠ ONE ref for BOTH surfaces, not one each. A signed-out visitor can arm more than one
    * intent before authenticating — click Book, dismiss the modal, click Request a quote, sign
@@ -226,7 +218,7 @@ export function ExpertProfileClient({
    * win, which is what the visitor actually asked for, and cures the stale-after-dismiss case
    * for both at once.
    */
-  const pendingOpenRef = useRef<'book' | 'project' | null>(null);
+  const pendingOpenRef = useRef<'book' | 'project' | 'message' | null>(null);
   const autoOpenFiredRef = useRef(false);
 
   // Opens booking without tracking: a profile button tracks its own click (`onBook`), while a
@@ -262,6 +254,7 @@ export function ExpertProfileClient({
     pendingOpenRef.current = null;
     stripDeepLinkParams();
     if (pending === 'book') setBookingOpen(true);
+    else if (pending === 'message') setMessageOpen(true);
     else setProjectOpen(true);
   }, [isLoggedIn]);
 
@@ -281,8 +274,44 @@ export function ExpertProfileClient({
 
   const chooserContext: BookingContext = bookingContext ?? { arm: 'onboarding_required' };
 
+  // The message composer. Auth gate first, exactly like the project panel: the action behind it
+  // needs a signed-in, onboarded user, and a signed-out visitor has nothing to lose yet. The deep
+  // link parameters are stripped only once the composer opens, so an OAuth round trip that
+  // returns to this URL still finds `?message=1`.
+  const openMessageComposer = useCallback(
+    (openSource: ExpertMessageComposerSource) => {
+      setMessageSource(openSource);
+      if (!isLoggedIn) {
+        pendingOpenRef.current = 'message';
+        authModal.open({ onSuccess: () => router.refresh() });
+        return;
+      }
+      stripDeepLinkParams();
+      setMessageOpen(true);
+    },
+    [isLoggedIn, authModal, router]
+  );
+
+  const onMessage = useCallback(() => {
+    track(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, {
+      expert_id: view.expertId,
+      cta: 'message',
+    });
+    openMessageComposer(view.availableForWork ? 'profile' : 'paused');
+  }, [view.expertId, view.availableForWork, openMessageComposer]);
+
+  // `?message=1` deep link — opens the composer once, through the same auth gate as the button.
+  // Not a profile click, so no `profile_cta_clicked`; the composer's own open event carries the
+  // `search` source (a search card and the home spotlight both link here).
+  const autoOpenMessageFiredRef = useRef(false);
+  useEffect(() => {
+    if (!autoOpenMessage || autoOpenMessageFiredRef.current) return;
+    autoOpenMessageFiredRef.current = true;
+    openMessageComposer('search');
+  }, [autoOpenMessage, openMessageComposer]);
+
   // `project` is wired (BAL-253): keep the profile-level CTA event, then open
-  // the ProjectRequestPanel instead of the "Coming soon" toast.
+  // the ProjectRequestPanel.
   //
   // ⚠⚠ AUTH GATE — every server action behind this panel (`request-`/`confirm-project-document
   // -upload`, `start-`/`get-project-brief-parse`, `submit-project-request`) is `withAuth` with
@@ -388,6 +417,7 @@ export function ExpertProfileClient({
             expertId={view.expertId}
             rate={view.rate}
             availableForWork={view.availableForWork}
+            bookable={view.bookable}
             firstName={view.firstName}
             verticalName={view.vertical.name}
             similarExpertsHref={bookingExpert.similarExpertsHref}
@@ -425,9 +455,24 @@ export function ExpertProfileClient({
         viewerEmailDomain={viewerEmailDomain}
         onMessage={() => {
           setBookingOpen(false);
-          onMessage();
+          openMessageComposer('profile');
         }}
         productsTaxonomy={productsTaxonomy}
+      />
+
+      <MessageComposerDialog
+        open={messageOpen}
+        onClose={() => setMessageOpen(false)}
+        source={messageSource}
+        bookable={view.bookable}
+        expert={{
+          expertProfileId: view.expertId,
+          firstName: view.firstName,
+          headline: view.headline,
+          agencyName: view.agency?.name ?? null,
+          avatarUrl: bookingAvatarUrl,
+          initials: view.initials,
+        }}
       />
 
       <ExpertProfileAnalytics

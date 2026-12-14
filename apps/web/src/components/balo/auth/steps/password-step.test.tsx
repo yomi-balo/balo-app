@@ -18,8 +18,10 @@ vi.mock('next/navigation', () => ({
 }));
 
 const mockSignInAction = vi.fn();
+const mockSendSignInCodeAction = vi.fn();
 vi.mock('@/lib/auth/actions', () => ({
   signInAction: (...args: unknown[]) => mockSignInAction(...args),
+  sendSignInCodeAction: (...args: unknown[]) => mockSendSignInCodeAction(...args),
 }));
 
 const mockForgetSetupIntent = vi.fn();
@@ -45,6 +47,7 @@ function makeProps(overrides: Partial<React.ComponentProps<typeof PasswordStep>>
     formError: null,
     onSuccess: vi.fn(),
     onForgotPassword: vi.fn(),
+    onSignInCodeSent: vi.fn(),
     onCreateAccount: vi.fn(),
     onBack: vi.fn(),
     onError: vi.fn(),
@@ -194,5 +197,72 @@ describe('PasswordStep — legal consent', () => {
   it('does not show the Terms & Conditions consent line', () => {
     render(<PasswordStep {...makeProps()} />);
     expect(screen.queryByRole('link', { name: /Terms & Conditions/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('PasswordStep — email me a sign-in code (BAL-705)', () => {
+  const CODE_BUTTON = { name: 'Email me a sign-in code' };
+
+  it('sends a code to the typed email, tracks it, then moves to the code step', async () => {
+    mockSendSignInCodeAction.mockResolvedValue({ ok: true });
+    const props = makeProps();
+
+    render(<PasswordStep {...props} />);
+    await userEvent.click(screen.getByRole('button', CODE_BUTTON));
+
+    expect(mockSendSignInCodeAction).toHaveBeenCalledWith({ email: EMAIL });
+    expect(track).toHaveBeenCalledWith(AUTH_EVENTS.SIGN_IN_CODE_REQUESTED, { resend: false });
+    expect(props.onSignInCodeSent).toHaveBeenCalledTimes(1);
+    expect(props.onError).not.toHaveBeenCalled();
+  });
+
+  it('is disabled with a spinner while the request is pending', async () => {
+    let resolveSend: (value: { ok: true }) => void = () => undefined;
+    mockSendSignInCodeAction.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSend = resolve;
+      })
+    );
+
+    render(<PasswordStep {...makeProps()} />);
+    await userEvent.click(screen.getByRole('button', CODE_BUTTON));
+
+    expect(screen.getByRole('button', { name: /sending code/i })).toBeDisabled();
+    resolveSend({ ok: true });
+    expect(await screen.findByRole('button', CODE_BUTTON)).toBeEnabled();
+  });
+
+  it('shows the rate-limit copy and stays on the step when the send is refused', async () => {
+    mockSendSignInCodeAction.mockResolvedValue({ ok: false, error: 'rate_limited' });
+    const props = makeProps();
+
+    render(<PasswordStep {...props} />);
+    await userEvent.click(screen.getByRole('button', CODE_BUTTON));
+
+    expect(props.onError).toHaveBeenCalledWith(
+      'Too many attempts. Wait a few minutes, then try again.'
+    );
+    expect(props.onSignInCodeSent).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalledWith(AUTH_EVENTS.SIGN_IN_CODE_REQUESTED, expect.anything());
+  });
+
+  it('reports a rejected action and stays on the step', async () => {
+    mockSendSignInCodeAction.mockRejectedValue(new Error('network'));
+    const props = makeProps();
+
+    render(<PasswordStep {...props} />);
+    await userEvent.click(screen.getByRole('button', CODE_BUTTON));
+
+    expect(mockCaptureException).toHaveBeenCalled();
+    expect(props.onError).toHaveBeenCalledWith('Something went wrong. Please try again.');
+    expect(props.onSignInCodeSent).not.toHaveBeenCalled();
+  });
+
+  it('offers the code alongside the password in its subtitle', () => {
+    render(<PasswordStep {...makeProps()} />);
+
+    expect(
+      screen.getByText('Enter your password, or get a sign-in code by email')
+    ).toBeInTheDocument();
   });
 });

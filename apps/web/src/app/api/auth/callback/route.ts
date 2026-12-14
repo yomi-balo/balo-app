@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { usersRepository } from '@balo/db';
 import { getWorkOS, clientId } from '@/lib/auth/config';
 import { isValidReturnTo } from '@/lib/auth/validation';
 import { onboardingUrlFor } from '@/lib/auth/onboarding-return-to';
@@ -130,6 +131,15 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     if (resolved.isNewUser) {
       await runNewAccountEffects(resolved, workosUser.emailVerified === true);
     }
+
+    // Stamp `last_active_at` for every sign-in method, so "has signed in to the new Balo" can
+    // turn true for an OAuth-only expert. Fire-and-forget: never delays the redirect.
+    usersRepository.touch(resolved.user.id).catch((error: unknown) => {
+      log.warn('Failed to update last active timestamp', {
+        userId: resolved.user.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
 
     log.info('OAuth callback succeeded', {
       userId: resolved.user.id,

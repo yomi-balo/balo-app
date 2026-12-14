@@ -66,6 +66,7 @@ function renderCard(over: Readonly<Partial<React.ComponentProps<typeof CaseParty
       expertProfileId="expert-1"
       caseTitle="Flow interview loop"
       consultationCount={2}
+      expertBookable
       openedAtIso="2026-06-12T09:00:00Z"
       viewerEmailDomain={null}
       {...over}
@@ -448,5 +449,28 @@ describe('CasePartyCard — the open-case follow-up for a paused expert (BAL-591
       '/experts/amara-okafor?book=1&src=book_again'
     );
     expect(screen.queryByRole('button', { name: BOOK_AGAIN })).not.toBeInTheDocument();
+  });
+});
+
+describe('CasePartyCard — not bookable / no calls (BAL-705)', () => {
+  it('shows "Book a call" when the case has no consultation rows', () => {
+    renderCard({ consultationCount: 0, onBookFollowUp: vi.fn() });
+    expect(screen.getByRole('button', { name: 'Book a call' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: BOOK_AGAIN })).not.toBeInTheDocument();
+  });
+
+  it('replaces the CTA and the quick-pick with a conversation line on an open case', () => {
+    renderCard({ expertBookable: false, onBookFollowUp: vi.fn() });
+    expect(screen.queryByRole('button', { name: BOOK_AGAIN })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: BOOK_AGAIN })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('quick-pick-stub')).not.toBeInTheDocument();
+    expect(screen.getByText('Arrange a time with Amara in the conversation.')).toBeInTheDocument();
+  });
+
+  it('shows nothing about booking on a closed case with a non-bookable expert', () => {
+    renderCard({ expertBookable: false, isOpen: false });
+    expect(screen.queryByRole('link', { name: BOOK_AGAIN })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Arrange a time/)).not.toBeInTheDocument();
+    expect(screen.queryByText(NEW_CASE_NOTE)).not.toBeInTheDocument();
   });
 });

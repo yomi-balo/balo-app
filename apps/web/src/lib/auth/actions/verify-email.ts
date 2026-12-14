@@ -169,6 +169,15 @@ export async function verifyEmailAction(
     session.refreshToken = authResponse.refreshToken;
     await session.save();
 
+    // Stamp `last_active_at` for every sign-in method, so "has signed in to the new Balo" can
+    // turn true for an email-verified expert. Fire-and-forget: never delays the response.
+    usersRepository.touch(user.id).catch((error: unknown) => {
+      log.warn('Failed to update last active timestamp', {
+        userId: user.id,
+        error: errorMessage(error),
+      });
+    });
+
     // BAL-362: a returning user whose workosId was re-linked onto their live
     // verified-email row (post-commit — the re-link tx already committed). Mutually
     // exclusive with isNewUser below, so the welcome email / domain-join are skipped.

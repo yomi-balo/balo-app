@@ -66,6 +66,10 @@ export {
   // BAL-478 — the booking flow's first server event. `enforceBookingFunding`
   // (`@/lib/booking/booking-funding-gate.ts`) is the ONE dispatch point.
   BOOKING_SERVER_EVENTS,
+  // BAL-705 — `openCaseByMessageAction` fires CASE_OPENED_BY_MESSAGE and `postCaseMessageAction`
+  // fires CASE_FIRST_EXPERT_REPLY. NOT in the client `@/lib/analytics` barrel and NOT in
+  // `src/test/setup.mocks.ts`'s client mock list — this family is server-only.
+  CASE_MESSAGING_SERVER_EVENTS,
 } from '@balo/analytics/server';
 export type { BookingFundingBlockReason } from '@balo/analytics/server';
 export type {

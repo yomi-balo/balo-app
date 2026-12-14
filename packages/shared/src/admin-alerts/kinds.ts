@@ -1,14 +1,15 @@
+import { CASE_AWAITING_REPLY_AGE_EMPHASIS_MINUTES } from './constants';
 import type { AdminAlertDetail } from './detail';
 import type { AdminAlertGroup, AdminAlertCadence } from './groups';
 
 /**
- * BAL-548 / ADR-1055 — the kind registry: THE twenty-three-row table (twenty-three registered kinds,
+ * BAL-548 / ADR-1055 — the kind registry: THE twenty-four-row table (twenty-four registered kinds,
  * ten of which — the eight event-driven kinds plus the `sweep.failed` and
  * `scheduled_notification.failed` sentinels — have no finder) that a `packages/db` invariant
  * (`admin-alert-kinds-have-exactly-one-writer.test.ts`) value-imports to prove every kind has
  * EXACTLY one writer: a finder XOR a `raise()` call site.
  *
- * ⚠ THIRTEEN FINDER KINDS, EIGHT EVENT-DRIVEN, PLUS TWO NO-FINDER SENTINELS (`sweep.failed`,
+ * ⚠ FOURTEEN FINDER KINDS, EIGHT EVENT-DRIVEN, PLUS TWO NO-FINDER SENTINELS (`sweep.failed`,
  * `scheduled_notification.failed`).
  * `calendar.subscription_lapse` is ONE kind consuming THREE finder reads;
  * `session.presence_stuck` is ONE kind consuming TWO (overrunning and unsettled).
@@ -37,6 +38,7 @@ export const ADMIN_ALERT_KIND_KEYS = [
   'sweep.failed',
   'project.proposal_review_stalled',
   'scheduled_notification.failed',
+  'case.awaiting_expert_reply',
 ] as const;
 
 export type AdminAlertKind = (typeof ADMIN_ALERT_KIND_KEYS)[number];
@@ -65,6 +67,12 @@ export interface AdminAlertKindMeta {
   /** The row's "how it closes" sentence. */
   readonly closes: string;
   readonly target: (input: AdminAlertTargetInput) => AdminAlertTarget;
+  /**
+   * Waiting time, in minutes, at or above which a row of THIS kind has its age emphasised. Absent
+   * ⇒ the queue's general rule (`ADMIN_ALERT_AGE_EMPHASIS_DAYS`). For a kind whose SLA is
+   * measured in hours, three days is far too late to say "this is late".
+   */
+  readonly ageEmphasisAfterMinutes?: number;
 }
 
 // ── Shared target builders ───────────────────────────────────────────────
@@ -97,6 +105,15 @@ function targetCompanyCatalogue(): AdminAlertTarget {
 /** The `project.*` kinds — keyed on `engagements.id`, which is the project's page. */
 function targetEngagement(input: AdminAlertTargetInput): AdminAlertTarget {
   return { label: 'the project', href: `/engagements/${input.entityId}` };
+}
+
+/**
+ * `case.awaiting_expert_reply` — keyed on `engagements.id`, which is the case's own page.
+ * ⚠ `/cases/{id}` resolves only for a party to the case (or staff impersonating one): a staff
+ * member without impersonation gets a 404. Shipped as specified.
+ */
+function targetCase(input: AdminAlertTargetInput): AdminAlertTarget {
+  return { label: 'the case', href: `/cases/${input.entityId}` };
 }
 
 function targetMeeting(input: AdminAlertTargetInput): AdminAlertTarget {
@@ -336,6 +353,14 @@ export const ADMIN_ALERT_KINDS: Readonly<Record<AdminAlertKind, AdminAlertKindMe
     cadence: null,
     closes: 'No row to re-check — closes with a note once the failed send is understood',
     target: targetQueue,
+  },
+  'case.awaiting_expert_reply': {
+    group: 'marketplace',
+    finder: 'caseAwaitingExpertReply',
+    cadence: '1m',
+    closes: 'Closes itself once the expert replies, a call is booked or the case closes.',
+    target: targetCase,
+    ageEmphasisAfterMinutes: CASE_AWAITING_REPLY_AGE_EMPHASIS_MINUTES,
   },
 };
 

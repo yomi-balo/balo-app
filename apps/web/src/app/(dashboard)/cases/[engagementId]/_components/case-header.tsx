@@ -104,11 +104,17 @@ export function CaseHeader({
             <span>
               Opened <LocalDateTime iso={header.openedAtIso} variant="day-month" />
             </span>
-            <Dot />
-            <span>
-              {header.heldConsultationCount} consultation
-              {header.heldConsultationCount === 1 ? '' : 's'} completed
-            </span>
+            {/* A case opened by a message has no consultation rows yet; "0 completed" would read
+                as a failure rather than a case that has not needed a call. */}
+            {header.consultationCount > 0 && (
+              <>
+                <Dot />
+                <span>
+                  {header.heldConsultationCount} consultation
+                  {header.heldConsultationCount === 1 ? '' : 's'} completed
+                </span>
+              </>
+            )}
             <Dot />
             {/* `truncate` sits ON the link (a blockified flex item), so the label ellipsizes
                 as the last item of the meta line. */}

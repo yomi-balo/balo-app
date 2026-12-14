@@ -58,12 +58,22 @@ export function CaseConversationPanel({
   conversation,
   lens,
   viewerUserId,
+  focusRequest = 0,
+  hasConsultations = false,
+  onThreadMessage,
 }: Readonly<{
   engagementId: string;
   conversation: CaseConversationView;
   lens: 'client' | 'expert';
   viewerUserId: string;
+  /** A counter: each bump moves focus into the composer (the nudge's Reply button). */
+  focusRequest?: number;
+  /** The case has consultation rows; only then is "between calls" a true description. */
+  hasConsultations?: boolean;
+  /** Fired when a message lands in the thread — `own` is true for the viewer's own send. */
+  onThreadMessage?: (own: boolean) => void;
 }>): React.JSX.Element {
+  const containerRef = useRef<HTMLElement>(null);
   const [messages, setMessages] = useState<ConversationMessageView[]>(conversation.initialMessages);
   const [files, setFiles] = useState<ConversationFileView[]>(conversation.initialFiles);
   const [hasEarlier, setHasEarlier] = useState(conversation.initialHasEarlier);
@@ -77,11 +87,23 @@ export function CaseConversationPanel({
   const [viewing, setViewing] = useState<{ fileName: string; url: string } | null>(null);
 
   // ── realtime ────────────────────────────────────────────────────────────────────────────
-  const handleRealtimeMessage = useCallback((incoming: ConversationMessageView) => {
-    setMessages((current) =>
-      current.some((message) => message.id === incoming.id) ? current : [...current, incoming]
-    );
-  }, []);
+  const handleRealtimeMessage = useCallback(
+    (incoming: ConversationMessageView) => {
+      setMessages((current) =>
+        current.some((message) => message.id === incoming.id) ? current : [...current, incoming]
+      );
+      onThreadMessage?.(incoming.senderUserId === viewerUserId);
+    },
+    [onThreadMessage, viewerUserId]
+  );
+
+  // Skips the first run so mounting never steals focus; each later bump focuses the composer.
+  const lastFocusRequestRef = useRef(focusRequest);
+  useEffect(() => {
+    if (lastFocusRequestRef.current === focusRequest) return;
+    lastFocusRequestRef.current = focusRequest;
+    containerRef.current?.querySelector('textarea')?.focus();
+  }, [focusRequest]);
 
   const handleRealtimeFile = useCallback((incoming: ConversationFileView) => {
     setFiles((current) =>
@@ -215,6 +237,7 @@ export function CaseConversationPanel({
             ? current
             : [...current, result.message]
         );
+        onThreadMessage?.(true);
         return true;
       } catch {
         toast.error('Could not send your message. Please try again.');
@@ -223,7 +246,7 @@ export function CaseConversationPanel({
         setSending(false);
       }
     },
-    [engagementId]
+    [engagementId, onThreadMessage]
   );
 
   // ── attaching ───────────────────────────────────────────────────────────────────────────
@@ -307,8 +330,12 @@ export function CaseConversationPanel({
   }, [viewing]);
 
   return (
-    <section className="bg-card border-border rounded-xl border px-5 py-4">
-      <SectionHead icon={MessageSquare} title="Conversation" meta="Free — between calls" />
+    <section ref={containerRef} className="bg-card border-border rounded-xl border px-5 py-4">
+      <SectionHead
+        icon={MessageSquare}
+        title="Conversation"
+        meta={hasConsultations ? 'Free — between calls' : undefined}
+      />
 
       {/*
        * ⚠ THIS BOUND IS LOAD-BEARING, NOT COSMETIC. `MessageList` is `flex flex-1 flex-col

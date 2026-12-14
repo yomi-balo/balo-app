@@ -47,6 +47,7 @@ const mockFindByWorkosId = vi.fn();
 const mockFindByEmail = vi.fn();
 const mockRelinkWorkosId = vi.fn();
 const mockFindWithCompany = vi.fn();
+const mockTouch = vi.fn();
 // BAL-362: the real `resolveLinkedUser` runs against this mocked repository — so the
 // mock must expose findByEmail + relinkWorkosId (the resolver's re-link seam).
 vi.mock('@balo/db', () => ({
@@ -57,6 +58,7 @@ vi.mock('@balo/db', () => ({
     findByEmail: (...args: unknown[]) => mockFindByEmail(...args),
     relinkWorkosId: (...args: unknown[]) => mockRelinkWorkosId(...args),
     findWithCompany: (...args: unknown[]) => mockFindWithCompany(...args),
+    touch: (...args: unknown[]) => mockTouch(...args),
   },
 }));
 
@@ -194,6 +196,7 @@ describe('verifyEmailAction — claimed owner invite', () => {
     mockFindByWorkosId.mockResolvedValue(null);
     mockAuthenticateWithEmailVerification.mockResolvedValue(mockAuthResponse());
     mockSave.mockResolvedValue(undefined);
+    mockTouch.mockResolvedValue(undefined);
     mockFindClaimable.mockResolvedValue(CLAIMABLE);
     mockCreateClaimed.mockResolvedValue({
       outcome: 'claimed',
@@ -280,6 +283,7 @@ describe('verifyEmailAction', () => {
     // BAL-362: default the email fallback to a miss so the create path is
     // unaffected. Re-link / conflict tests override per-case.
     mockFindByEmail.mockResolvedValue(null);
+    mockTouch.mockResolvedValue(undefined);
   });
 
   describe('input validation', () => {
@@ -458,6 +462,25 @@ describe('verifyEmailAction', () => {
       await verifyEmailAction(validInput());
       expect(mockSessionObj.accessToken).toBe('at_test');
       expect(mockSessionObj.refreshToken).toBe('rt_test');
+    });
+
+    it('stamps last_active_at once the session is saved', async () => {
+      setupHappyPath();
+      await verifyEmailAction(validInput());
+      expect(mockTouch).toHaveBeenCalledWith('user-1');
+    });
+
+    it('a failed stamp is logged and the verification still succeeds', async () => {
+      setupHappyPath();
+      mockTouch.mockRejectedValue(new Error('db down'));
+      const result = await verifyEmailAction(validInput());
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(result).toMatchObject({ success: true });
+      expect(vi.mocked(mockLog.warn)).toHaveBeenCalledWith(
+        'Failed to update last active timestamp',
+        expect.objectContaining({ userId: 'user-1', error: 'db down' })
+      );
     });
 
     it('calls session.save()', async () => {

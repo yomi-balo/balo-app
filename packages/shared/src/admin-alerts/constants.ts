@@ -20,6 +20,13 @@ export const ADMIN_ALERT_PAGE_SIZE = 50;
 /** Age at or above which a row's age is EMPHASISED (ADR-1055: ">= 3 days"). Severity is NOT modelled in v1. */
 export const ADMIN_ALERT_AGE_EMPHASIS_DAYS = 3;
 
+/**
+ * `case.awaiting_expert_reply` — minutes a client's first message may wait before its row's age is
+ * emphasised. Mirrors `REPLY_PROMISE_COPY` ("within 2 hours", `../experts/reply-promise`): once the
+ * wait passes what the client was told, the row turns amber. Keep the two in step.
+ */
+export const CASE_AWAITING_REPLY_AGE_EMPHASIS_MINUTES = 120;
+
 /** Resolution-note bounds. `min` is the ticket's AC; `max` keeps a paste out of the column. */
 export const ADMIN_ALERT_NOTE_MIN = 8;
 export const ADMIN_ALERT_NOTE_MAX = 2000;

@@ -119,6 +119,8 @@ export async function recordEngagementCreated(
     engagementId: string;
     engagementType: EngagementType;
     actorUserId: string | null;
+    /** Extra keys merged into the row's metadata; `engagement_type` always wins. */
+    extraMetadata?: Record<string, unknown>;
   }
 ): Promise<void> {
   await recordDeliveryAudit(exec, {
@@ -130,6 +132,6 @@ export async function recordEngagementCreated(
     // THE DISCRIMINATOR ON THE AUDIT ROW. `audit_events.action` is deliberately
     // type-agnostic, so this is the only thing that tells a downstream reader whether a
     // Case or a Project was created.
-    metadata: { engagement_type: input.engagementType },
+    metadata: { ...input.extraMetadata, engagement_type: input.engagementType },
   });
 }

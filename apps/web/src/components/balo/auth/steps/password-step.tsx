@@ -1,16 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, Loader2, Pencil } from 'lucide-react';
+import { ArrowLeft, Loader2, Mail, Pencil } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Form, FormField, FormItem, FormControl, FormMessage } from '@/components/ui/form';
+import { Button } from '@/components/ui/button';
 import { InputPassword } from '@/components/enhanced/input-password';
 import { ShimmerButton } from '@/components/magicui/shimmer-button';
 import { AuthHeader } from '../auth-header';
 import { reportAuthActionFailure } from '../report-auth-action-failure';
-import { signInAction } from '@/lib/auth/actions';
+import { sendSignInCodeAction, signInAction } from '@/lib/auth/actions';
 import { track, AUTH_EVENTS, analytics } from '@/lib/analytics';
 import { forgetSetupIntent } from '@/lib/stripe/setup-intent-return';
 import { signInSchema, type SignInFormData } from '../schemas';
@@ -22,6 +23,8 @@ interface PasswordStepProps {
   returnTo?: string;
   onSuccess: () => void;
   onForgotPassword: () => void;
+  /** The emailed sign-in code was requested; the caller moves to the code step. */
+  onSignInCodeSent: () => void;
   onCreateAccount: () => void;
   onBack: () => void;
   onError: (error: string) => void;
@@ -33,12 +36,14 @@ export function PasswordStep({
   returnTo,
   onSuccess,
   onForgotPassword,
+  onSignInCodeSent,
   onCreateAccount,
   onBack,
   onError,
 }: Readonly<PasswordStepProps>): React.JSX.Element {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSendingCode, setIsSendingCode] = useState(false);
 
   const form = useForm<SignInFormData>({
     resolver: zodResolver(signInSchema),
@@ -101,6 +106,33 @@ export function PasswordStep({
     }
   };
 
+  const handleSendCode = useCallback(async (): Promise<void> => {
+    setIsSendingCode(true);
+    try {
+      const result = await sendSignInCodeAction({ email });
+      if (result.ok) {
+        track(AUTH_EVENTS.SIGN_IN_CODE_REQUESTED, { resend: false });
+        onSignInCodeSent();
+      } else {
+        onError(
+          result.error === 'rate_limited'
+            ? 'Too many attempts. Wait a few minutes, then try again.'
+            : 'Enter a valid email address.'
+        );
+      }
+    } catch (error) {
+      onError(reportAuthActionFailure(error, 'sign_in_code_send'));
+    } finally {
+      setIsSendingCode(false);
+    }
+  }, [email, onError, onSignInCodeSent]);
+
+  const handleSendCodeClick = useCallback((): void => {
+    handleSendCode().catch(() => {
+      // handleSendCode reports its own failures.
+    });
+  }, [handleSendCode]);
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-start">
@@ -114,7 +146,10 @@ export function PasswordStep({
         </button>
       </div>
 
-      <AuthHeader title="Welcome back" subtitle="Enter your password to sign in" />
+      <AuthHeader
+        title="Welcome back"
+        subtitle="Enter your password, or get a sign-in code by email"
+      />
 
       {/* Email pill display */}
       <div className="bg-muted/50 flex items-center justify-between rounded-lg px-4 py-3">
@@ -187,6 +222,26 @@ export function PasswordStep({
           </ShimmerButton>
         </form>
       </Form>
+
+      <Button
+        type="button"
+        variant="outline"
+        className="h-11 w-full rounded-lg"
+        disabled={isSendingCode || isSubmitting}
+        onClick={handleSendCodeClick}
+      >
+        {isSendingCode ? (
+          <>
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Sending code...
+          </>
+        ) : (
+          <>
+            <Mail className="h-4 w-4" />
+            Email me a sign-in code
+          </>
+        )}
+      </Button>
 
       <p className="text-muted-foreground text-center text-sm">
         Don&apos;t have an account?{' '}

@@ -73,6 +73,8 @@ const m = {
   inPlaceBookedStarts: vi.fn(),
   listProductIds: vi.fn(),
   findNewWorkEligibility: vi.fn(),
+  findAwaitingExpertReply: vi.fn(),
+  findBookable: vi.fn(),
 };
 
 vi.mock('@balo/db', () => ({
@@ -83,6 +85,7 @@ vi.mock('@balo/db', () => ({
   caseEngagementsRepository: {
     findByEngagementId: (...a: unknown[]) => m.findCase(...a),
     listProductIds: (...a: unknown[]) => m.listProductIds(...a),
+    findAwaitingExpertReply: (...a: unknown[]) => m.findAwaitingExpertReply(...a),
   },
   companiesRepository: { findNameById: (...a: unknown[]) => m.findCompany(...a) },
   conversationsRepository: {
@@ -96,6 +99,7 @@ vi.mock('@balo/db', () => ({
     findDisplayProfileById: (...a: unknown[]) => m.findProfile(...a),
     findResolverSettings: (...a: unknown[]) => m.findResolverSettings(...a),
     findNewWorkEligibility: (...a: unknown[]) => m.findNewWorkEligibility(...a),
+    findBookable: (...a: unknown[]) => m.findBookable(...a),
   },
   meetingContextsRepository: { listMeetingsForContext: (...a: unknown[]) => m.listMeetings(...a) },
   meetingFilesRepository: { listByMeeting: (...a: unknown[]) => m.listMeetingFiles(...a) },
@@ -300,6 +304,8 @@ function seed(over: { access?: Partial<Access>; caseRow?: Record<string, unknown
   m.inPlaceBookedStarts.mockResolvedValue([]);
   m.listProductIds.mockResolvedValue([]);
   m.findNewWorkEligibility.mockResolvedValue({ eligible: true });
+  m.findAwaitingExpertReply.mockResolvedValue(undefined);
+  m.findBookable.mockResolvedValue(true);
   mockReadRatingCard.mockResolvedValue(null);
   mockLoadCasePeople.mockResolvedValue(PEOPLE_GROUPS);
 }
@@ -2610,5 +2616,103 @@ describe('loadCase — the in-app rating card', () => {
     expect(mockReadRatingCard).not.toHaveBeenCalled();
     expect(view.lens).toBe('expert');
     expect('rating' in view).toBe(false);
+  });
+});
+
+/**
+ * BAL-705 — the case surface before any call: the awaiting-reply nudge pair, `expertBookable`,
+ * and the rule that a closed case reads no awaiting state at all.
+ */
+describe('loadCase — message-first case (BAL-705)', () => {
+  const AWAITING_ROW = {
+    engagementId: ENGAGEMENT_ID,
+    caseTitle: 'Flow interview loop',
+    companyId: 'company-1',
+    companyName: 'Northwind Industrial',
+    companyIsPersonal: false,
+    expertProfileId: PROFILE_ID,
+    firstClientMessageAt: new Date('2026-08-19T09:00:00Z'),
+    clientSenderFirstName: 'Jordan',
+    clientSenderLastName: 'Lee',
+  };
+
+  it('shows the client awaiting_reply while the expert has not answered', async () => {
+    m.findAwaitingExpertReply.mockResolvedValue(AWAITING_ROW);
+    const view = await loadOrThrow();
+    expect(view.nudge).toEqual({ kind: 'awaiting_reply' });
+    expect(m.findAwaitingExpertReply).toHaveBeenCalledWith(ENGAGEMENT_ID);
+  });
+
+  it('shows the expert reply_needed, labelled "{sender} @ {company}"', async () => {
+    seed({ access: { lens: 'expert' } });
+    m.findAwaitingExpertReply.mockResolvedValue(AWAITING_ROW);
+    const view = await loadOrThrow();
+    expect(view.nudge).toEqual({
+      kind: 'reply_needed',
+      clientLabel: 'Jordan Lee @ Northwind Industrial',
+    });
+  });
+
+  it('labels a personal-workspace sender by name alone', async () => {
+    seed({ access: { lens: 'expert' } });
+    m.findAwaitingExpertReply.mockResolvedValue({
+      ...AWAITING_ROW,
+      companyName: 'Jordan Lee',
+      companyIsPersonal: true,
+    });
+    const view = await loadOrThrow();
+    expect(view.nudge).toEqual({ kind: 'reply_needed', clientLabel: 'Jordan Lee' });
+  });
+
+  it('falls back to "A client" when the sender has no name', async () => {
+    seed({ access: { lens: 'expert' } });
+    m.findAwaitingExpertReply.mockResolvedValue({
+      ...AWAITING_ROW,
+      clientSenderFirstName: null,
+      clientSenderLastName: null,
+    });
+    const view = await loadOrThrow();
+    expect(view.nudge).toEqual({
+      kind: 'reply_needed',
+      clientLabel: 'A client @ Northwind Industrial',
+    });
+  });
+
+  it('reads no awaiting state for a CLOSED case', async () => {
+    seed({ caseRow: { closedAt: new Date('2026-08-01T00:00:00Z'), closeReason: 'resolved' } });
+    m.findAwaitingExpertReply.mockResolvedValue(AWAITING_ROW);
+    const view = await loadOrThrow();
+    expect(m.findAwaitingExpertReply).not.toHaveBeenCalled();
+    expect(view.nudge).toBeNull();
+  });
+
+  it('exposes expertBookable on the client lens', async () => {
+    m.findBookable.mockResolvedValue(false);
+    const view = await loadOrThrow();
+    expect(view.expertBookable).toBe(false);
+    expect(m.findBookable).toHaveBeenCalledWith(PROFILE_ID);
+  });
+
+  it('suppresses the nothing_booked nudge for a client whose expert cannot be booked', async () => {
+    m.findBookable.mockResolvedValue(false);
+    const view = await loadOrThrow();
+    expect(view.nudge).toBeNull();
+  });
+
+  it('is false on the expert lens and never reads bookability', async () => {
+    seed({ access: { lens: 'expert' } });
+    const view = await loadOrThrow();
+    expect(view.expertBookable).toBe(false);
+    expect(m.findBookable).not.toHaveBeenCalled();
+  });
+
+  it('degrades a failed bookable read to false with a warning, and still renders', async () => {
+    m.findBookable.mockRejectedValue(new Error('db down'));
+    const view = await loadOrThrow();
+    expect(view.expertBookable).toBe(false);
+    expect(log.warn).toHaveBeenCalledWith(
+      'Case surface bookable read failed',
+      expect.objectContaining({ expertProfileId: PROFILE_ID })
+    );
   });
 });

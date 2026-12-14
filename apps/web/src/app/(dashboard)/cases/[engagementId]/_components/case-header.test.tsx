@@ -250,3 +250,16 @@ describe('CaseHeader — the org label link', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 });
+
+describe('CaseHeader — no consultation rows (BAL-705)', () => {
+  it('drops the "consultations completed" segment when the case has no rows', () => {
+    render(<CaseHeader header={{ ...BASE, heldConsultationCount: 0, consultationCount: 0 }} />);
+    expect(screen.queryByText(/consultations? completed/)).not.toBeInTheDocument();
+    expect(screen.getByText('CloudPeak')).toBeInTheDocument();
+  });
+
+  it('keeps the segment, even at zero held, once a row exists', () => {
+    render(<CaseHeader header={{ ...BASE, heldConsultationCount: 0, consultationCount: 1 }} />);
+    expect(screen.getByText(/0 consultations completed/)).toBeInTheDocument();
+  });
+});

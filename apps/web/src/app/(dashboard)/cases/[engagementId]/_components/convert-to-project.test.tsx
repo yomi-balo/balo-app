@@ -87,6 +87,7 @@ function clientView(
     ],
     counterpartyPartyLabel: 'CloudPeak Consulting',
     clientCompanyName: 'Northwind Industrial',
+    expertBookable: true,
     lens: 'client',
     canClose: true,
     caseScopeDomains: [],

@@ -1311,3 +1311,49 @@ describe('CaseNudge — the nothing-booked CTA for a paused expert on an open ca
     expect(screen.queryByRole('button', { name: 'Book a consultation' })).not.toBeInTheDocument();
   });
 });
+
+describe('CaseNudge — message-first nudges (BAL-705)', () => {
+  it('awaiting_reply names the expert, states the reply promise and offers no action', () => {
+    render(
+      <CaseNudge
+        {...BASE}
+        nudge={{ kind: 'awaiting_reply' }}
+        lens="client"
+        counterpartyFirstName="Amara"
+      />
+    );
+    expect(screen.getByText('Message sent to Amara')).toBeInTheDocument();
+    expect(
+      screen.getByText("Amara usually replies within 2 hours. We'll email you when Amara replies.")
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('reply_needed names the client and its Reply button calls onReply', async () => {
+    const user = userEvent.setup();
+    const onReply = vi.fn();
+    render(
+      <CaseNudge
+        {...BASE}
+        nudge={{ kind: 'reply_needed', clientLabel: 'Jordan Lee @ Northwind' }}
+        lens="expert"
+        onReply={onReply}
+      />
+    );
+    expect(screen.getByText('Jordan Lee @ Northwind messaged you')).toBeInTheDocument();
+    expect(screen.getByText('Reply to get things moving.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reply' }));
+    expect(onReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('reply_needed renders no button when there is no handler', () => {
+    render(
+      <CaseNudge
+        {...BASE}
+        nudge={{ kind: 'reply_needed', clientLabel: 'Jordan Lee @ Northwind' }}
+        lens="expert"
+      />
+    );
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});

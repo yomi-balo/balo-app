@@ -566,6 +566,30 @@ export const usersRepository = {
   },
 
   /**
+   * BAL-705 — the live, active account an emailed sign-in code may be sent to, found by address.
+   *
+   * Case-insensitive (`users_email_lower_unique`). Soft-deleted and non-`active` rows get the same
+   * `undefined` a miss does, so the caller can answer every address alike. Explicit `{ id, email }`
+   * projection: never the whole row, `workosId` and `phone` included.
+   */
+  findSignInCandidateByEmail: async (
+    email: string
+  ): Promise<{ id: string; email: string } | undefined> => {
+    const [row] = await db
+      .select({ id: users.id, email: users.email })
+      .from(users)
+      .where(
+        and(
+          sql`lower(${users.email}) = lower(${email})`,
+          isNull(users.deletedAt),
+          eq(users.status, 'active')
+        )
+      )
+      .limit(1);
+    return row;
+  },
+
+  /**
    * BAL-561 — SAVE ONE PERSON'S STAFF ACCESS: their `platform_role` and their custom list
    * (`platform_capabilities`) together, with the audit rows, in ONE transaction — or nothing.
    *

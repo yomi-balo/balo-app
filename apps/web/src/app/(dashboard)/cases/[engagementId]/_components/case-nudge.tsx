@@ -2,7 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CalendarClock, CalendarSync, MessageSquare, Sparkles, Video, X } from 'lucide-react';
+import {
+  CalendarClock,
+  CalendarSync,
+  Clock,
+  MessageSquare,
+  Sparkles,
+  Video,
+  X,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LocalDateTime } from '@/components/balo/date/local-date-time';
@@ -20,6 +28,7 @@ import {
 import { insideCaseJoinWindow } from '@/lib/cases/case-join-window';
 import { track, RECAP_EVENTS } from '@/lib/analytics';
 import { resolutionAskPendingTitle } from '@/lib/cases/actor-attribution';
+import { expertReplyLine } from '@balo/shared/experts';
 import { useServerAnchoredClock } from '@/hooks/use-server-anchored-clock';
 import type { CaseNudgeView } from '@/lib/cases/case-view-types';
 import { useRoomReadyRefresh } from './use-room-ready-refresh';
@@ -80,6 +89,10 @@ interface CaseNudgeProps {
   onProposeReschedule: () => void;
   /** True while the close/dismiss mutation is in flight. */
   busy: boolean;
+  /** The expert's first name, for the client lens's `awaiting_reply` copy. */
+  counterpartyFirstName?: string;
+  /** EXPERT lens `reply_needed` — moves focus into the conversation composer. */
+  onReply?: () => void;
 }
 
 export function CaseNudge({
@@ -95,6 +108,8 @@ export function CaseNudge({
   canProposeReschedule,
   onProposeReschedule,
   busy,
+  counterpartyFirstName,
+  onReply,
 }: Readonly<CaseNudgeProps>): React.JSX.Element | null {
   if (nudge === null) {
     return null;
@@ -173,6 +188,32 @@ export function CaseNudge({
         // "you" was simply false for most of them. The contraction now belongs to the actor.
         title={resolutionAskPendingTitle(nudge.actorLabel)}
         body={`${counterpartyLabel} will see the question on their case. Nothing to do until they answer — and you can keep replying here in the meantime.`}
+      />
+    );
+  }
+  if (nudge.kind === 'awaiting_reply') {
+    const first = counterpartyFirstName ?? counterpartyLabel;
+    return (
+      <NudgeShell
+        icon={Clock}
+        title={`Message sent to ${first}`}
+        body={`${expertReplyLine(first)}. We'll email you when ${first} replies.`}
+      />
+    );
+  }
+  if (nudge.kind === 'reply_needed') {
+    return (
+      <NudgeShell
+        icon={MessageSquare}
+        title={`${nudge.clientLabel} messaged you`}
+        body="Reply to get things moving."
+        actions={
+          onReply === undefined ? undefined : (
+            <Button type="button" size="sm" onClick={onReply}>
+              Reply
+            </Button>
+          )
+        }
       />
     );
   }

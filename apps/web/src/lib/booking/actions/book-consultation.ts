@@ -3,7 +3,6 @@ import 'server-only';
 
 import { z } from 'zod';
 import {
-  auditEventsRepository,
   caseEngagementsRepository,
   companiesRepository,
   expertsRepository,
@@ -27,6 +26,7 @@ import { deriveBookingIdempotencyKey } from '../booking-idempotency';
 import { bookingSlotSchema, MS_PER_MINUTE } from '../booking-slot-schema';
 import { sanitizeCaseDescription } from '../sanitize-case-description';
 import { authorizeCaseAttach } from '../authorize-case-attach';
+import { enforceCaseCreateRateLimit } from '../case-create-rate-limit';
 import { resolveBillingCompanyId } from '../resolve-billing-company';
 import {
   enforceBookingFunding,
@@ -83,22 +83,6 @@ const MAX_GUESTS = 8;
  * parse synchronously on the Next server before anything else looks at the value.
  */
 const MAX_DESCRIPTION_HTML = 20_000;
-
-/**
- * S6 — the per-user hourly cap on HOP 1, mirroring `apps/api`'s `BOOKING_USER_RATE_LIMIT`
- * (30/hour) so the two hops are bounded alike. Counted over `engagement.created` audit rows,
- * because `apps/web` has no Redis. See `auditEventsRepository.countByActorAndActionSince` for
- * why a counter (not a reservation) is the right trade here.
- *
- * ⚠ N2 (reverify round 3) — SCOPED TO CASES ONLY. `engagement.created` is emitted by every
- * engagement-creation path (case bookings AND project kickoffs — `_shared/delivery-audit.ts`),
- * so counting the bare action would let a burst of approved project kickoffs consume a client's
- * CASE-booking budget with no case involved. `enforceCaseCreateRateLimit` passes
- * `engagementType: 'case'`, which filters on `metadata.engagement_type` — this budget covers
- * ONLY hop-1 case creation, never project work.
- */
-const CASE_CREATE_MAX_PER_WINDOW = 30;
-const CASE_CREATE_WINDOW_MS = 3_600_000;
 
 const caseChoiceSchema = z.discriminatedUnion('kind', [
   z
@@ -271,53 +255,6 @@ async function validateProductIds(
     return { ok: true };
   } catch (error) {
     log.error('Product taxonomy read failed during booking', {
-      userId,
-      error: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : undefined,
-    });
-    return { ok: false, code: 'booking_failed' };
-  }
-}
-
-/**
- * S6 — bound HOP 1. `POST /meetings` is rate limited per-user and per-(user, expert); this
- * Server Action was not, and it does its most expensive work (an engagements row, a
- * case_engagements row, up to 39 product rows, an audit row and a conversation thread) BEFORE
- * reaching the API — against any `expert_profiles.id` the caller names, with a ratified
- * resting state of "leave the orphan" (D4b).
- *
- * ⚠ ONLY THE CREATE PATH IS COUNTED. A replay or an attach writes no engagement, so neither
- * consumes budget and neither can be blocked by it — a user at their cap can still retry a
- * booking they have already started, which is exactly the path the idempotency key exists for.
- *
- * ⚠ N2 (reverify round 3) — ONLY CASE CREATES ARE COUNTED. `engagement.created` is emitted by
- * BOTH case bookings and project kickoffs (`_shared/delivery-audit.ts`'s `recordEngagementCreated`
- * — the action is deliberately type-agnostic; the product is distinguished by
- * `metadata.engagement_type`). Without the `engagementType: 'case'` filter below, a client who
- * approves many project kickoffs in an hour would be refused their next CASE booking for a budget
- * project work never touched. The filter scopes the count to hop-1 case creation only, so this
- * budget is never shared with project work.
- *
- * ⚠ FAILS CLOSED on a read error, matching `apps/api`'s limiter (which answers `503` rather
- * than "carry on unlimited"). A booking whose budget cannot be checked is refused.
- */
-async function enforceCaseCreateRateLimit(
-  userId: string
-): Promise<{ readonly ok: true } | { readonly ok: false; readonly code: BookingFailureCode }> {
-  try {
-    const recent = await auditEventsRepository.countByActorAndActionSince({
-      actorUserId: userId,
-      action: 'engagement.created',
-      engagementType: 'case',
-      since: new Date(Date.now() - CASE_CREATE_WINDOW_MS),
-    });
-    if (recent >= CASE_CREATE_MAX_PER_WINDOW) {
-      log.warn('Booking rate-limited at the case hop', { userId, recent });
-      return { ok: false, code: 'rate_limited' };
-    }
-    return { ok: true };
-  } catch (error) {
-    log.error('Booking rate-limit read failed — failing CLOSED', {
       userId,
       error: error instanceof Error ? error.message : String(error),
       stack: error instanceof Error ? error.stack : undefined,

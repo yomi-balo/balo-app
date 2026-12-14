@@ -107,6 +107,9 @@ export { GUEST_SERVER_EVENTS } from '../events/guest';
 // `@balo/analytics/server` ONLY.
 export { CALL_NOW_SERVER_EVENTS } from '../events/call-now';
 export type { CallNowRingOutcome } from '../events/call-now';
+// BAL-705 — THE SAME FOURTH STEP: `apps/web`'s open-case and post-message actions emit from
+// `@balo/analytics/server`.
+export { CASE_MESSAGING_SERVER_EVENTS } from '../events/case-messaging';
 export type { GuestInviteEntryPoint, GuestJoinMethod } from '../events/guest';
 export type { EngagementWorkspaceLens, EngagementWorkspaceEntry } from '../events/engagement';
 // BAL-416 — the MOVED BAL-235 date-override events. `apps/api`'s routes import from
