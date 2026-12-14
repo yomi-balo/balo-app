@@ -87,6 +87,7 @@ const STATUS: ChecklistStatus = {
   rateCents: 313,
   availableForWork: true,
   calendarNeedsReconnect: false,
+  calendarState: 'not_connected',
   searchable: false,
   bookable: false,
   username: 'dana',

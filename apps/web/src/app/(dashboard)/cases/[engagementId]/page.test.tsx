@@ -581,6 +581,7 @@ describe('CasePage — bookable setup (BAL-706)', () => {
     blockedBeyondSteps: null,
     viewerIsExpert: true,
     unverifiedPhone: null,
+    calendarState: 'not_connected',
   };
   const EXPERT_USER = { id: USER_ID, email: USER_EMAIL, expertProfileId: 'expert-1' };
 

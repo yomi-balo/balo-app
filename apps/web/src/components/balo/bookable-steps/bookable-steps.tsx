@@ -13,6 +13,8 @@ import { expertSettingsHrefFor } from '@/lib/constants/expert-checklist';
 import {
   AVAILABILITY_STEP_HINT,
   BOOKABLE_STEP_COPY,
+  CALENDAR_PENDING_HINT,
+  CALENDAR_RECONNECT_COPY,
   EOI_CALENDAR_DRAFT_NOTE,
   PHONE_STEP_HINT,
   calendarStepHint,
@@ -175,6 +177,64 @@ function PhoneRow({
   );
 }
 
+/** The calendar row while the step is still open: connect, reconnect, or wait for setup. */
+function OpenCalendarRow({
+  view,
+  surface,
+  justConnected,
+  companyName,
+  returnTo,
+}: Readonly<{
+  view: BookableStepsView;
+  surface: BookableStepsSurface;
+  justConnected: BookableStepsState['justConnected'];
+  companyName: string;
+  returnTo: string | null;
+}>): React.JSX.Element {
+  const router = useRouter();
+  const copy = BOOKABLE_STEP_COPY.calendar;
+  // A connect that just came back pending outranks the loaded state, which may predate it.
+  const calendarState = justConnected?.syncPending ? 'pending' : view.calendarState;
+  const reconnect = calendarState === 'needs_reconnect';
+
+  if (!view.viewerIsExpert) {
+    return (
+      <StepRow tint="muted" icon={Calendar}>
+        <StepTitle>
+          {reconnect ? CALENDAR_RECONNECT_COPY.teammateTitle : copy.teammateTitle}
+        </StepTitle>
+        <StepSub>{copy.teammateHint}</StepSub>
+      </StepRow>
+    );
+  }
+  if (calendarState === 'pending') {
+    return (
+      <StepRow tint="primary" icon={Calendar}>
+        <StepTitle>{copy.title}</StepTitle>
+        <StepSub>
+          {CALENDAR_PENDING_HINT} <TextLink onClick={() => router.refresh()}>Check again</TextLink>
+        </StepSub>
+      </StepRow>
+    );
+  }
+  return (
+    <StepRow tint="primary" icon={Calendar}>
+      <StepTitle>{reconnect ? CALENDAR_RECONNECT_COPY.title : copy.title}</StepTitle>
+      <StepSub>
+        {reconnect ? CALENDAR_RECONNECT_COPY.hint : calendarStepHint(surface, companyName)}
+      </StepSub>
+      <CalendarStepButtons
+        surface={surface}
+        returnTo={returnTo}
+        source={reconnect ? 'reconnect' : 'first_connect'}
+      />
+      {surface === 'eoi' && (
+        <p className="text-muted-foreground mt-2 text-[13px]">{EOI_CALENDAR_DRAFT_NOTE}</p>
+      )}
+    </StepRow>
+  );
+}
+
 function CalendarRow({
   view,
   surface,
@@ -190,40 +250,18 @@ function CalendarRow({
   returnTo: string | null;
   showCompleted: boolean;
 }>): React.JSX.Element | null {
-  const router = useRouter();
   const copy = BOOKABLE_STEP_COPY.calendar;
-  const missing = view.missing.includes('calendar');
   const { justConnected } = state;
 
-  if (missing) {
-    if (!view.viewerIsExpert) {
-      return (
-        <StepRow tint="muted" icon={Calendar}>
-          <StepTitle>{copy.teammateTitle}</StepTitle>
-          <StepSub>{copy.teammateHint}</StepSub>
-        </StepRow>
-      );
-    }
-    if (justConnected?.syncPending) {
-      return (
-        <StepRow tint="primary" icon={Calendar}>
-          <StepTitle>{copy.title}</StepTitle>
-          <StepSub>
-            We&apos;re finishing setting up this calendar.{' '}
-            <TextLink onClick={() => router.refresh()}>Check again</TextLink>
-          </StepSub>
-        </StepRow>
-      );
-    }
+  if (view.missing.includes('calendar')) {
     return (
-      <StepRow tint="primary" icon={Calendar}>
-        <StepTitle>{copy.title}</StepTitle>
-        <StepSub>{calendarStepHint(surface, companyName)}</StepSub>
-        <CalendarStepButtons surface={surface} returnTo={returnTo} />
-        {surface === 'eoi' && (
-          <p className="text-muted-foreground mt-2 text-[13px]">{EOI_CALENDAR_DRAFT_NOTE}</p>
-        )}
-      </StepRow>
+      <OpenCalendarRow
+        view={view}
+        surface={surface}
+        justConnected={justConnected}
+        companyName={companyName}
+        returnTo={returnTo}
+      />
     );
   }
 

@@ -12,9 +12,10 @@ vi.mock('sonner', () => ({
 let mockSearchParams = new URLSearchParams();
 const mockReplace = vi.fn();
 const mockRefresh = vi.fn();
+const mockPush = vi.fn();
 vi.mock('next/navigation', () => ({
   useSearchParams: () => mockSearchParams,
-  useRouter: () => ({ replace: mockReplace, refresh: mockRefresh }),
+  useRouter: () => ({ replace: mockReplace, refresh: mockRefresh, push: mockPush }),
   usePathname: () => '/projects/0b8a5f3c-1d2e-4f6a-9b7c-8d9e0f1a2b3c',
 }));
 
@@ -29,6 +30,7 @@ function view(overrides: Partial<BookableStepsView> = {}): BookableStepsView {
     blockedBeyondSteps: null,
     viewerIsExpert: true,
     unverifiedPhone: null,
+    calendarState: 'not_connected',
     ...overrides,
   };
 }
@@ -162,6 +164,35 @@ describe('useBookableSteps — OAuth return', () => {
     renderHook(() => useBookableSteps({ view: view(), surface: 'case' }));
 
     expect(toast.error).toHaveBeenCalledWith("That sign-in didn't finish — nothing changed.");
+  });
+
+  it('explains an account mismatch the way Settings does, with a way to Settings', () => {
+    setParams('calendar_error=account_mismatch&calendar_provider=google');
+
+    renderHook(() => useBookableSteps({ view: view(), surface: 'eoi' }));
+
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    const [message, options] = vi.mocked(toast.error).mock.calls[0] ?? [];
+    expect(message).toBe(
+      'You signed in with a different account from the one already connected, so nothing changed. To switch accounts, disconnect Google Calendar first, then choose Add calendar.'
+    );
+    expect(options).toMatchObject({ duration: 10000, action: { label: 'Open Settings' } });
+    const action = options?.action;
+    if (typeof action !== 'object' || action === null || !('onClick' in action)) {
+      throw new Error('expected an Open Settings action');
+    }
+    action.onClick({} as React.MouseEvent<HTMLButtonElement>);
+    expect(mockPush).toHaveBeenCalledWith('/expert/settings?tab=schedule&setup=calendar');
+  });
+
+  it('falls back to the generic message for a mismatch with no known provider', () => {
+    setParams('calendar_error=account_mismatch');
+
+    renderHook(() => useBookableSteps({ view: view(), surface: 'eoi' }));
+
+    expect(vi.mocked(toast.error).mock.calls[0]?.[0]).toBe(
+      "That sign-in didn't finish — nothing changed."
+    );
   });
 
   it('consumes the return once, even across re-renders', () => {

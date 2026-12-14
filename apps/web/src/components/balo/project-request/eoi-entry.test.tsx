@@ -491,6 +491,7 @@ const MISSING_ALL: BookableStepsView = {
   blockedBeyondSteps: null,
   viewerIsExpert: true,
   unverifiedPhone: null,
+  calendarState: 'not_connected',
 };
 
 function stepsView(overrides: Partial<BookableStepsView> = {}): BookableStepsView {

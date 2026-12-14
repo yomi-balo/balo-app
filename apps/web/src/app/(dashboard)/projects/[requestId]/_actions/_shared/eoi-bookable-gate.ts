@@ -33,7 +33,11 @@ export async function resolveEoiBookableRefusal(
   const snapshot = await expertSearchabilityRepository.loadInputs(expertProfileId);
   if (!snapshot) {
     log.warn('EOI bookable gate: expert profile not found', { expertProfileId });
-    return { reason: HELD_REASON, missing: [], blockedBeyondSteps: 'held' };
+    return {
+      reason: HELD_REASON[firstPerson ? 'first' : 'third'],
+      missing: [],
+      blockedBeyondSteps: 'held',
+    };
   }
 
   const derivation = deriveExpertChecklist(snapshot.inputs);

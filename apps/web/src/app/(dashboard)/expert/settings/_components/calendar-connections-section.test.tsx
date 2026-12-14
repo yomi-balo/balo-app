@@ -121,12 +121,12 @@ vi.mock('./calendar-target-calendar-panel', () => ({
 
 import {
   CalendarConnectionsSection,
-  accountMismatchMessage,
   buildAddMenuOptions,
   buildCalendarRows,
   mergeConnectionsByProvider,
   occupiesSlot,
 } from './calendar-connections-section';
+import { accountMismatchMessage } from '../_lib/calendar-providers';
 
 // ── Helpers ─────────────────────────────────────────────────────
 

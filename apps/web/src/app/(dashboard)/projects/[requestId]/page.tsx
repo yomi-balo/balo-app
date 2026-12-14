@@ -67,6 +67,8 @@ interface RequestDetailPageProps {
     thread?: string | string[];
     open?: string | string[];
     welcome?: string | string[];
+    calendar_connected?: string | string[];
+    calendar_error?: string | string[];
   }>;
 }
 
@@ -76,6 +78,18 @@ const WELCOME_SIGN_IN_METHOD: Partial<Record<AuthMethodSignal, WelcomeSignInMeth
 };
 
 const INITIAL_ACTIONS: readonly InitialStageAction[] = ['message', 'call'];
+
+/**
+ * The page arrived from a calendar sign-in started on the EOI card's steps. Only meaningful when
+ * the card has steps to show the result in.
+ */
+function isCalendarReturn(
+  query: { calendar_connected?: string | string[]; calendar_error?: string | string[] },
+  hasSteps: boolean
+): boolean {
+  if (!hasSteps) return false;
+  return query.calendar_connected !== undefined || query.calendar_error !== undefined;
+}
 
 /** The deep-link action a sign-in landing asks for; anything else is ignored. */
 function parseInitialAction(raw: string | string[] | undefined): InitialStageAction | undefined {
@@ -581,6 +595,7 @@ export default async function RequestDetailPage({
         canDecline={canDecline}
         baloPanel={baloPanel}
         initialAction={parseInitialAction(query.open)}
+        calendarReturn={isCalendarReturn(query, bookableSteps !== null)}
         acceptedWelcome={buildAcceptedWelcome(query.welcome, ctx, view, kickoffUpfront, user)}
       />
     </>

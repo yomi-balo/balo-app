@@ -56,14 +56,18 @@ describe('bookableSendBlockReason', () => {
     );
   });
 
-  it('uses the held copy in both voices', () => {
+  it("uses the held copy in the viewer's voice", () => {
     const held = status({ blockedBeyondSteps: 'held' });
-    expect(bookableSendBlockReason(held, true)).toBe(HELD_REASON);
-    expect(bookableSendBlockReason(held, false)).toBe(HELD_REASON);
+    expect(bookableSendBlockReason(held, true)).toBe(
+      'You can no longer send interest for this request.'
+    );
+    expect(bookableSendBlockReason(held, false)).toBe(
+      'Your teammate can no longer send interest for this request.'
+    );
   });
 
   it('falls back to the held copy when nothing is named but the expert is not bookable', () => {
-    expect(bookableSendBlockReason(status({}), true)).toBe(HELD_REASON);
+    expect(bookableSendBlockReason(status({}), true)).toBe(HELD_REASON.first);
   });
 });
 
@@ -76,7 +80,7 @@ describe('calendarStepHint', () => {
 
   it('keeps the return promise on the case surface only', () => {
     expect(calendarStepHint('case', 'Northwind')).toContain("You'll come straight back here.");
-    expect(calendarStepHint('settings', 'Northwind')).toBe(
+    expect(calendarStepHint('dashboard', 'Northwind')).toBe(
       "So Balo only offers times you're free."
     );
   });

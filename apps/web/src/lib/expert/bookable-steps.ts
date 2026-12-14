@@ -1,5 +1,6 @@
 import { parsePhoneNumber } from 'libphonenumber-js/min';
 import type {
+  BookableCalendarState,
   BookableStepKey,
   BookableStepsStatus,
   BookableStepsSurface,
@@ -15,6 +16,8 @@ export interface BookableStepsView extends BookableStepsStatus {
   readonly viewerIsExpert: boolean;
   /** The saved but unverified number, E.164. `null` unless the viewer owns the profile. */
   readonly unverifiedPhone: string | null;
+  /** Why the calendar step is open: never connected, still being set up, or broken. */
+  readonly calendarState: BookableCalendarState;
 }
 
 const STEP_REASONS: Record<BookableStepKey, { first: string; third: string }> = {
@@ -37,7 +40,10 @@ const PROFILE_REASON = {
   third: 'Your teammate needs to finish their profile first',
 } as const;
 
-export const HELD_REASON = 'You can no longer send interest for this request.';
+export const HELD_REASON = {
+  first: 'You can no longer send interest for this request.',
+  third: 'Your teammate can no longer send interest for this request.',
+} as const;
 
 /**
  * Why Send is unavailable, or `null` when the expert is bookable. The first failing step wins, in
@@ -54,7 +60,7 @@ export function bookableSendBlockReason(
   const [firstMissing] = status.missing;
   if (firstMissing !== undefined) return STEP_REASONS[firstMissing][voice];
   if (status.blockedBeyondSteps === 'profile') return PROFILE_REASON[voice];
-  return HELD_REASON;
+  return HELD_REASON[voice];
 }
 
 export const BOOKABLE_STEP_COPY: Record<
@@ -91,10 +97,20 @@ export function calendarStepHint(surface: BookableStepsSurface, companyName: str
       return `${companyName} books discovery calls from your interest, so Balo needs to know when you're free.`;
     case 'case':
       return "So Balo only offers times you're free. You'll come straight back here.";
-    case 'settings':
+    case 'dashboard':
       return "So Balo only offers times you're free.";
   }
 }
+
+/** The calendar row when a connection worked once and has since broken (EXPIRED or REVOKED). */
+export const CALENDAR_RECONNECT_COPY = {
+  title: 'Reconnect your calendar',
+  hint: "Your calendar stopped syncing, so Balo can't see when you're free. Sign in again to fix it.",
+  teammateTitle: 'Your teammate needs to reconnect their calendar',
+} as const;
+
+/** The calendar row while a connection exists but is still being set up. */
+export const CALENDAR_PENDING_HINT = "We're finishing setting up this calendar.";
 
 /** Shown under the calendar buttons on the EOI card only, where an unsent draft is at stake. */
 export const EOI_CALENDAR_DRAFT_NOTE = "Your draft is kept. You'll come straight back here.";

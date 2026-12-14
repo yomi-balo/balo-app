@@ -19,6 +19,8 @@ interface CalendarStepButtonsProps {
   readonly surface: BookableStepsSurface;
   /** The page the OAuth callback returns to. `null` lands on Settings → Schedule. */
   readonly returnTo: string | null;
+  /** `reconnect` when an existing connection has broken; analytics only. */
+  readonly source: 'first_connect' | 'reconnect';
 }
 
 /**
@@ -29,6 +31,7 @@ interface CalendarStepButtonsProps {
 export function CalendarStepButtons({
   surface,
   returnTo,
+  source,
 }: Readonly<CalendarStepButtonsProps>): React.JSX.Element {
   const [pending, setPending] = useState<CalendarProvider | null>(null);
   const [guidanceOpen, setGuidanceOpen] = useState(false);
@@ -46,7 +49,7 @@ export function CalendarStepButtons({
   const connect = useCallback(
     async (provider: CalendarProvider): Promise<void> => {
       setPending(provider);
-      track(CALENDAR_EVENTS.CONNECT_INITIATED, { provider, source: 'first_connect', surface });
+      track(CALENDAR_EVENTS.CONNECT_INITIATED, { provider, source, surface });
       try {
         const result = await initiateCalendarConnectAction(provider, returnTo ?? undefined);
         if (result.success && result.connectUrl) {
@@ -60,7 +63,7 @@ export function CalendarStepButtons({
       }
       setPending(null);
     },
-    [surface, returnTo]
+    [surface, returnTo, source]
   );
 
   const handleClick = useCallback(

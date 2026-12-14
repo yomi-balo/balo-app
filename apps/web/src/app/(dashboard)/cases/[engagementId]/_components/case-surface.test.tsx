@@ -1954,6 +1954,7 @@ describe('CaseSurface — BAL-706 the bookable strip', () => {
     blockedBeyondSteps: null,
     viewerIsExpert: true,
     unverifiedPhone: null,
+    calendarState: 'not_connected',
   } as const;
 
   it('mounts the strip with the counterparty party label and the engagement id', () => {

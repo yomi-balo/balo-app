@@ -37,7 +37,7 @@ describe('CalendarStepButtons', () => {
   it('re-enables the buttons when the page is restored from the bfcache', async () => {
     mockInitiate.mockResolvedValue({ success: true, connectUrl: 'https://oauth.example.com/go' });
     const user = userEvent.setup();
-    render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} />);
+    render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} source="first_connect" />);
 
     await user.click(screen.getByRole('button', { name: 'Google Calendar' }));
     await waitFor(() => {
@@ -57,7 +57,9 @@ describe('CalendarStepButtons', () => {
   });
 
   it('renders both provider buttons with their official logos', () => {
-    const { container } = render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} />);
+    const { container } = render(
+      <CalendarStepButtons surface="eoi" returnTo={RETURN_TO} source="first_connect" />
+    );
 
     expect(screen.getByRole('button', { name: 'Google Calendar' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Microsoft Outlook' })).toBeInTheDocument();
@@ -67,7 +69,7 @@ describe('CalendarStepButtons', () => {
   it('sends Google straight to OAuth with the return path, tracking the surface', async () => {
     mockInitiate.mockResolvedValue({ success: true, connectUrl: 'https://oauth.example.com/go' });
     const user = userEvent.setup();
-    render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} />);
+    render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} source="first_connect" />);
 
     await user.click(screen.getByRole('button', { name: 'Google Calendar' }));
 
@@ -85,7 +87,7 @@ describe('CalendarStepButtons', () => {
   it('sends no return path when there is none, so the callback lands on Settings', async () => {
     mockInitiate.mockResolvedValue({ success: true, connectUrl: 'https://oauth.example.com/go' });
     const user = userEvent.setup();
-    render(<CalendarStepButtons surface="settings" returnTo={null} />);
+    render(<CalendarStepButtons surface="dashboard" returnTo={null} source="first_connect" />);
 
     await user.click(screen.getByRole('button', { name: 'Google Calendar' }));
 
@@ -95,7 +97,7 @@ describe('CalendarStepButtons', () => {
   it('shows the admin-approval guidance before Microsoft, and connects on Continue', async () => {
     mockInitiate.mockResolvedValue({ success: true, connectUrl: 'https://oauth.example.com/ms' });
     const user = userEvent.setup();
-    render(<CalendarStepButtons surface="case" returnTo={RETURN_TO} />);
+    render(<CalendarStepButtons surface="case" returnTo={RETURN_TO} source="first_connect" />);
 
     await user.click(screen.getByRole('button', { name: 'Microsoft Outlook' }));
     expect(track).toHaveBeenCalledWith(CALENDAR_EVENTS.O365_GUIDANCE_SHOWN, {});
@@ -114,7 +116,7 @@ describe('CalendarStepButtons', () => {
 
   it('does not connect when the guidance is cancelled', async () => {
     const user = userEvent.setup();
-    render(<CalendarStepButtons surface="case" returnTo={RETURN_TO} />);
+    render(<CalendarStepButtons surface="case" returnTo={RETURN_TO} source="first_connect" />);
 
     await user.click(screen.getByRole('button', { name: 'Microsoft Outlook' }));
     await user.click(await screen.findByRole('button', { name: /cancel/i }));
@@ -129,7 +131,7 @@ describe('CalendarStepButtons', () => {
       error: 'Failed to initiate calendar connection',
     });
     const user = userEvent.setup();
-    render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} />);
+    render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} source="first_connect" />);
 
     await user.click(screen.getByRole('button', { name: 'Google Calendar' }));
 
@@ -143,7 +145,7 @@ describe('CalendarStepButtons', () => {
     const boom = new Error('boom');
     mockInitiate.mockRejectedValue(boom);
     const user = userEvent.setup();
-    render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} />);
+    render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} source="first_connect" />);
 
     await user.click(screen.getByRole('button', { name: 'Google Calendar' }));
 
@@ -154,7 +156,7 @@ describe('CalendarStepButtons', () => {
   it('disables both buttons while a connect is in flight', async () => {
     mockInitiate.mockReturnValue(new Promise(() => {}));
     const user = userEvent.setup();
-    render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} />);
+    render(<CalendarStepButtons surface="eoi" returnTo={RETURN_TO} source="first_connect" />);
 
     await user.click(screen.getByRole('button', { name: 'Google Calendar' }));
 

@@ -244,7 +244,13 @@ function declinedRelationship(): ProjectRequestWithRelations['relationships'][nu
   return { ...liveRelationship(), status: 'declined' };
 }
 
-type PageQuery = { thread?: string | string[]; open?: string | string[]; welcome?: string };
+type PageQuery = {
+  thread?: string | string[];
+  open?: string | string[];
+  welcome?: string;
+  calendar_connected?: string;
+  calendar_error?: string;
+};
 
 async function renderPage(requestId = REQUEST_ID, query: PageQuery = {}) {
   const ui = await RequestDetailPage({
@@ -1131,6 +1137,7 @@ describe('RequestDetailPage (RSC) — BAL-706 EOI bookable steps', () => {
     blockedBeyondSteps: null,
     viewerIsExpert: true,
     unverifiedPhone: null,
+    calendarState: 'not_connected',
   };
 
   function expertUser(): SessionUser {
@@ -1155,6 +1162,48 @@ describe('RequestDetailPage (RSC) — BAL-706 EOI bookable steps', () => {
 
     expect(mockLoadBookableStepsView).toHaveBeenCalledWith(viewer, EXPERT_PROFILE_ID);
     expect(screen.getAllByTestId('bookable-steps').length).toBeGreaterThan(0);
+  });
+
+  async function calendarReturnProp(query: PageQuery): Promise<unknown> {
+    const ui = await RequestDetailPage({
+      params: Promise.resolve({ requestId: REQUEST_ID }),
+      searchParams: Promise.resolve(query),
+    });
+    let value: unknown;
+    const walk = (n: unknown): void => {
+      if (n === null || n === undefined || typeof n !== 'object' || value !== undefined) return;
+      if (Array.isArray(n)) {
+        n.forEach(walk);
+        return;
+      }
+      const el = n as React.ReactElement<Record<string, unknown>>;
+      if (el.props && 'calendarReturn' in el.props) value = el.props.calendarReturn;
+      walk(el.props?.children);
+    };
+    walk(ui);
+    return value;
+  }
+
+  it.each([
+    [{ calendar_connected: 'true' }, true],
+    [{ calendar_error: 'callback_failed' }, true],
+    [{}, false],
+  ] as const)(
+    'flags a calendar return for the steps when the query is %j',
+    async (query, expected) => {
+      mockGetCurrentUser.mockResolvedValue(expertUser());
+      mockFindByIdWithRelations.mockResolvedValue(invitedRequest());
+      mockLoadBookableStepsView.mockResolvedValue(STEPS_VIEW);
+
+      expect(await calendarReturnProp(query)).toBe(expected);
+    }
+  );
+
+  it('flags no calendar return when there are no steps to show it', async () => {
+    mockGetCurrentUser.mockResolvedValue(expertUser());
+    mockFindByIdWithRelations.mockResolvedValue(invitedRequest());
+
+    expect(await calendarReturnProp({ calendar_connected: 'true' })).toBe(false);
   });
 
   it('renders the card without a block when the loader returns null', async () => {

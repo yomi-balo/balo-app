@@ -42,6 +42,7 @@ function status(overrides: Partial<ChecklistStatus> = {}): ChecklistStatus {
     rateCents: 313,
     availableForWork: true,
     calendarNeedsReconnect: false,
+    calendarState: 'not_connected',
     payoutsWaitingOn: null,
     searchable: true,
     bookable: true,
@@ -243,6 +244,7 @@ describe('ExpertDashboard — bookable steps (BAL-706)', () => {
     blockedBeyondSteps: null,
     viewerIsExpert: true,
     unverifiedPhone: null,
+    calendarState: 'not_connected',
   } as const;
   const rest = {
     userName: 'Priya',

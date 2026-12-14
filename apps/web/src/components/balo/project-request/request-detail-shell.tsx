@@ -133,6 +133,11 @@ interface RequestDetailShellProps {
   /** A deep-link action for the conversation stage to run once on arrival. */
   initialAction?: InitialStageAction;
   /**
+   * The page arrived from a calendar sign-in started on the EOI card's steps, so on mobile the
+   * request sheet holding that card opens to show the result. Defaults `false`.
+   */
+  calendarReturn?: boolean;
+  /**
    * The welcome card for a client who just accepted from the emailed link. The page resolves it
    * (client lens, accepted proposal, `?welcome=accepted`); `null` renders nothing.
    */
@@ -347,6 +352,7 @@ export function RequestDetailShell({
   canDecline = false,
   baloPanel = null,
   initialAction,
+  calendarReturn = false,
   acceptedWelcome = null,
 }: Readonly<RequestDetailShellProps>): React.JSX.Element {
   const phase = requestPhase(view.status);
@@ -660,7 +666,10 @@ export function RequestDetailShell({
                   server-rendered compact panel the desktop right column shows
                   (RSC composition through the client sheet wrapper). */}
                   <div className="lg:hidden">
-                    <MobileRequestSheet title={view.title}>
+                    <MobileRequestSheet
+                      title={view.title}
+                      openOnArrival={calendarReturn && ctx.lens === 'expert'}
+                    >
                       <div className="space-y-5">
                         {ctx.lens === 'expert' && (
                           <>

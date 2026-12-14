@@ -6,11 +6,13 @@ import { toast } from 'sonner';
 import type { BookableStepKey, BookableStepsSurface } from '@balo/shared/experts';
 import {
   PROVIDER_META,
+  accountMismatchMessage,
   isCalendarProvider,
 } from '@/app/(dashboard)/expert/settings/_lib/calendar-providers';
 import type { CalendarProvider } from '@/app/(dashboard)/expert/settings/_types/calendar';
 import { track, EXPERT_SETUP_EVENTS } from '@/lib/analytics';
 import type { BookableStepsView } from '@/lib/expert/bookable-steps';
+import { expertSettingsHrefFor } from '@/lib/constants/expert-checklist';
 
 export interface JustConnected {
   readonly provider: CalendarProvider | undefined;
@@ -39,6 +41,36 @@ export interface BookableStepsState {
 const ADMIN_APPROVAL_MESSAGE =
   'Your Microsoft 365 admin needs to approve Balo first. Ask them, then connect again — or use a Google calendar.';
 const SIGN_IN_FAILED_MESSAGE = "That sign-in didn't finish — nothing changed.";
+
+/** The toast for a callback `calendar_error`, worded like Settings for the codes it names. */
+function calendarErrorMessage(errorCode: string, providerParam: string | null): string {
+  if (errorCode === 'o365_admin_approval') return ADMIN_APPROVAL_MESSAGE;
+  if (errorCode === 'account_mismatch' && isCalendarProvider(providerParam)) {
+    return accountMismatchMessage(providerParam, null);
+  }
+  return SIGN_IN_FAILED_MESSAGE;
+}
+
+/**
+ * Toasts a callback error. An account mismatch keeps its toast up longer and links to Settings,
+ * because switching accounts means disconnecting first, which only Settings offers.
+ */
+function toastCalendarError(
+  errorCode: string,
+  providerParam: string | null,
+  navigate: (href: string) => void
+): void {
+  const message = calendarErrorMessage(errorCode, providerParam);
+  if (errorCode !== 'account_mismatch') {
+    toast.error(message);
+    return;
+  }
+  const settingsHref = expertSettingsHrefFor('calendar');
+  toast.error(message, {
+    duration: 10000,
+    action: { label: 'Open Settings', onClick: () => navigate(settingsHref) },
+  });
+}
 
 /**
  * BAL-706 — state for the shared "Before you send" steps block. It consumes the one-shot
@@ -70,8 +102,8 @@ export function useBookableSteps({
     if (connected === null && errorCode === null) return;
     consumedReturnRef.current = true;
 
+    const providerParam = searchParams.get('calendar_provider');
     if (connected === 'true') {
-      const providerParam = searchParams.get('calendar_provider');
       const provider = isCalendarProvider(providerParam) ? providerParam : undefined;
       const syncPending = searchParams.get('calendar_status') === 'SYNC_PENDING';
 
@@ -85,9 +117,7 @@ export function useBookableSteps({
       setJustConnected({ provider, syncPending });
       onStepCompleted?.('calendar');
     } else if (errorCode !== null) {
-      toast.error(
-        errorCode === 'o365_admin_approval' ? ADMIN_APPROVAL_MESSAGE : SIGN_IN_FAILED_MESSAGE
-      );
+      toastCalendarError(errorCode, providerParam, (href) => router.push(href));
     }
 
     router.replace(pathname, { scroll: false });

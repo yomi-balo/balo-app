@@ -84,6 +84,7 @@ describe('loadBookableStepsView', () => {
       blockedBeyondSteps: null,
       viewerIsExpert: true,
       unverifiedPhone: '+61412345678',
+      calendarState: 'not_connected',
     });
     expect(mocks.loadInputs).toHaveBeenCalledWith('profile-1', undefined, { userId: 'user-1' });
   });
@@ -114,6 +115,21 @@ describe('loadBookableStepsView', () => {
     expect(mocks.findById).not.toHaveBeenCalled();
     expect(view).toMatchObject({ viewerIsExpert: false, unverifiedPhone: null });
   });
+
+  it.each([
+    [[{ id: 'c1', credentialStatus: 'SYNC_PENDING' }], 'pending'],
+    [[{ id: 'c1', credentialStatus: 'EXPIRED' }], 'needs_reconnect'],
+  ] as const)(
+    'reports the calendar state from the live connections (%#)',
+    async (connections, expected) => {
+      mocks.loadInputs.mockResolvedValue(snapshot({ calendarConnections: connections }));
+
+      expect((await loadBookableStepsView(viewer(), 'profile-1'))?.calendarState).toBe(expected);
+      expect(
+        (await loadBookableStepsView(viewer({ id: 'admin-1' }), 'profile-2'))?.calendarState
+      ).toBe(expected);
+    }
+  );
 
   it('skips the phone read when the number is already verified', async () => {
     mocks.loadInputs.mockResolvedValue(snapshot({ phoneVerifiedAt: new Date() }));

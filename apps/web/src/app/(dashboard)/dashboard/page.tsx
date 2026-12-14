@@ -50,7 +50,12 @@ async function resolveBookableSteps(
       });
     }
   }
-  return { ...deriveBookableSteps(checklistStatus), viewerIsExpert: true, unverifiedPhone };
+  return {
+    ...deriveBookableSteps(checklistStatus),
+    viewerIsExpert: true,
+    unverifiedPhone,
+    calendarState: checklistStatus.calendarState,
+  };
 }
 
 /**

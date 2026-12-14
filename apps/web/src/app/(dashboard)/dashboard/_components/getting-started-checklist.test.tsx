@@ -43,6 +43,7 @@ function status(overrides: Partial<ChecklistStatus> = {}): ChecklistStatus {
     allComplete: false,
     rateCents: 313,
     calendarNeedsReconnect: false,
+    calendarState: 'not_connected',
     availableForWork: true,
     searchable: true,
     bookable: true,
@@ -317,6 +318,7 @@ describe('GettingStartedChecklist — bookable steps (BAL-706)', () => {
       blockedBeyondSteps: null,
       viewerIsExpert: true,
       unverifiedPhone: null,
+      calendarState: 'not_connected',
       ...overrides,
     };
   }
@@ -344,10 +346,10 @@ describe('GettingStartedChecklist — bookable steps (BAL-706)', () => {
     expect(screen.getByTestId('bookable-steps')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Connect calendar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Verify your mobile/ })).not.toBeInTheDocument();
-    expect(mockUseBookableSteps).toHaveBeenCalledWith({ view, surface: 'settings' });
+    expect(mockUseBookableSteps).toHaveBeenCalledWith({ view, surface: 'dashboard' });
     expect(mockBookableSteps).toHaveBeenCalledWith(
       expect.objectContaining({
-        surface: 'settings',
+        surface: 'dashboard',
         returnTo: null,
         showCompleted: true,
         state: STATE,

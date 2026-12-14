@@ -28,6 +28,7 @@ function view(overrides: Partial<BookableStepsView> = {}): BookableStepsView {
     blockedBeyondSteps: null,
     viewerIsExpert: true,
     unverifiedPhone: null,
+    calendarState: 'not_connected',
     ...overrides,
   };
 }

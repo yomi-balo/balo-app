@@ -103,4 +103,10 @@ describe('resolveEoiBookableRefusal', () => {
       expertProfileId: 'profile-1',
     });
   });
+
+  it('words the held refusal for a covering admin in the third person', async () => {
+    mocks.loadInputs.mockResolvedValue(undefined);
+    const refusal = await resolveEoiBookableRefusal('profile-1', false);
+    expect(refusal?.reason).toBe('Your teammate can no longer send interest for this request.');
+  });
 });

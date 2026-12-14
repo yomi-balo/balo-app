@@ -221,12 +221,12 @@ function ChecklistRowButton({
  * It sends no `returnTo`, so a calendar connect lands on Settings → Schedule.
  */
 function BookingsGroupSteps({ view }: Readonly<{ view: BookableStepsView }>): React.JSX.Element {
-  const state = useBookableSteps({ view, surface: 'settings' });
+  const state = useBookableSteps({ view, surface: 'dashboard' });
   return (
     <div className="px-6 py-4">
       <BookableSteps
         view={view}
-        surface="settings"
+        surface="dashboard"
         state={state}
         companyName=""
         returnTo={null}

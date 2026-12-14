@@ -128,6 +128,7 @@ function checklistStatus(
     completedCount: 6,
     allComplete: true,
     calendarNeedsReconnect: false,
+    calendarState: 'not_connected',
     searchable: true,
     bookable: true,
     ...overrides,
@@ -408,6 +409,7 @@ describe('DashboardPage — expert branch', () => {
       allComplete: true,
       rateCents: 313,
       calendarNeedsReconnect: false,
+      calendarState: 'not_connected',
     });
 
     const element = await DashboardPage();
@@ -485,6 +487,7 @@ describe('DashboardPage — expert branch bookable steps (BAL-706)', () => {
       blockedBeyondSteps: null,
       viewerIsExpert: true,
       unverifiedPhone: '+61400000000',
+      calendarState: 'not_connected',
     });
   });
 

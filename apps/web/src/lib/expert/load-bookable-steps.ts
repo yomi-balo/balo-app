@@ -1,7 +1,11 @@
 import 'server-only';
 
 import { expertSearchabilityRepository, usersRepository } from '@balo/db';
-import { deriveBookableSteps, deriveExpertChecklist } from '@balo/shared/experts';
+import {
+  deriveBookableCalendarState,
+  deriveBookableSteps,
+  deriveExpertChecklist,
+} from '@balo/shared/experts';
 import type { SessionUser } from '@/lib/auth/session';
 import { isImpersonatedSession } from '@/lib/auth/impersonation';
 import { log } from '@/lib/logging';
@@ -49,9 +53,10 @@ export async function loadBookableStepsView(
 
   const derivation = deriveExpertChecklist(snapshot.inputs);
   const status = deriveBookableSteps(derivation);
+  const calendarState = deriveBookableCalendarState(snapshot.inputs.calendarConnections);
 
   if (!viewerIsExpert) {
-    return { ...status, viewerIsExpert, unverifiedPhone: null };
+    return { ...status, viewerIsExpert, unverifiedPhone: null, calendarState };
   }
 
   try {
@@ -77,5 +82,5 @@ export async function loadBookableStepsView(
     ? await loadUnverifiedPhone(user.id)
     : null;
 
-  return { ...status, viewerIsExpert, unverifiedPhone };
+  return { ...status, viewerIsExpert, unverifiedPhone, calendarState };
 }

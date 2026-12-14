@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { BOOKABLE_STEP_KEYS, BOOKABLE_STEPS_SURFACES, deriveBookableSteps } from './bookable-steps';
+import {
+  BOOKABLE_STEP_KEYS,
+  BOOKABLE_STEPS_SURFACES,
+  deriveBookableCalendarState,
+  deriveBookableSteps,
+} from './bookable-steps';
 import { deriveBookableSteps as deriveFromBarrel } from './index';
 import type { ExpertChecklistItems } from './checklist';
 
@@ -29,7 +34,7 @@ describe('bookable step vocabulary', () => {
   });
 
   it('names the three mounting surfaces', () => {
-    expect([...BOOKABLE_STEPS_SURFACES]).toEqual(['eoi', 'case', 'settings']);
+    expect([...BOOKABLE_STEPS_SURFACES]).toEqual(['eoi', 'case', 'dashboard']);
   });
 
   it('is re-exported from the experts barrel', () => {
@@ -78,5 +83,29 @@ describe('deriveBookableSteps', () => {
   it('passes the supplied bookable flag through untouched', () => {
     expect(derive({ phone: false }, { bookable: false }).bookable).toBe(false);
     expect(derive({}, { bookable: true }).bookable).toBe(true);
+  });
+});
+
+describe('deriveBookableCalendarState', () => {
+  const conn = (credentialStatus: string, id = credentialStatus) => ({ id, credentialStatus });
+
+  it('is not_connected with no connections', () => {
+    expect(deriveBookableCalendarState([])).toBe('not_connected');
+  });
+
+  it('is pending while the only connection is still being set up', () => {
+    expect(deriveBookableCalendarState([conn('SYNC_PENDING')])).toBe('pending');
+  });
+
+  it.each(['EXPIRED', 'REVOKED'])('needs a reconnect when the only connection is %s', (status) => {
+    expect(deriveBookableCalendarState([conn(status)])).toBe('needs_reconnect');
+  });
+
+  it('prefers pending over a broken connection, as the newer attempt', () => {
+    expect(deriveBookableCalendarState([conn('EXPIRED'), conn('SYNC_PENDING')])).toBe('pending');
+  });
+
+  it('is not_connected once any connection is ACTIVE (the step is done)', () => {
+    expect(deriveBookableCalendarState([conn('REVOKED'), conn('ACTIVE')])).toBe('not_connected');
   });
 });

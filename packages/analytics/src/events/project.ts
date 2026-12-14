@@ -266,8 +266,10 @@ export interface ProjectEventMap {
      */
     time_to_eoi_ms?: number;
     /**
-     * BAL-706 — true when the expert finished a bookable step (verify mobile, connect a calendar)
-     * inline on the EOI card before sending, rather than arriving already bookable.
+     * BAL-706 — true when the EOI card showed the "Before you send" steps (the expert was not yet
+     * bookable when the card loaded) and the expert then sent. It does not say which step was
+     * finished or where: availability is always set in Settings, and a covering admin's teammate
+     * finishes their own steps elsewhere. It measures "saw the gate, then sent".
      */
     became_bookable_in_flow: boolean;
   };

@@ -17,7 +17,13 @@ vi.mock('@/lib/phone/actions', () => ({
 vi.mock('@/app/(dashboard)/expert/settings/_actions/initiate-calendar-connect', () => ({
   initiateCalendarConnectAction: vi.fn(),
 }));
+vi.mock('@/lib/analytics', () => ({
+  track: vi.fn(),
+  CALENDAR_EVENTS: { CONNECT_INITIATED: 'calendar_connect_initiated' },
+}));
 
+import { track } from '@/lib/analytics';
+import { initiateCalendarConnectAction } from '@/app/(dashboard)/expert/settings/_actions/initiate-calendar-connect';
 import { BookableSteps } from './bookable-steps';
 import type { BookableStepsState } from './use-bookable-steps';
 
@@ -28,6 +34,7 @@ function view(overrides: Partial<BookableStepsView> = {}): BookableStepsView {
     blockedBeyondSteps: null,
     viewerIsExpert: true,
     unverifiedPhone: null,
+    calendarState: 'not_connected',
     ...overrides,
   };
 }
@@ -208,7 +215,7 @@ describe('BookableSteps — done rows', () => {
     rerender(
       <BookableSteps
         view={done}
-        surface="settings"
+        surface="dashboard"
         state={state()}
         companyName="Northwind"
         returnTo={null}
@@ -259,5 +266,51 @@ describe('BookableSteps — covering admin', () => {
 
     expect(screen.getByText('Mobile verified')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
+  });
+});
+
+describe('BookableSteps — calendar state from the loaded view', () => {
+  it('shows the setting-up row for a connection that is still pending on load', () => {
+    renderSteps(view({ missing: ['calendar'], calendarState: 'pending' }), state());
+
+    expect(screen.getByText(/We're finishing setting up this calendar/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Google Calendar' })).not.toBeInTheDocument();
+  });
+
+  it('asks for a reconnect, and counts it as one, when the connection has broken', async () => {
+    vi.mocked(initiateCalendarConnectAction).mockResolvedValue({ success: false, error: 'x' });
+    const user = userEvent.setup();
+    renderSteps(view({ missing: ['calendar'], calendarState: 'needs_reconnect' }), state());
+
+    expect(screen.getByText('Reconnect your calendar')).toBeInTheDocument();
+    expect(screen.getByText(/Your calendar stopped syncing/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Google Calendar' }));
+    expect(track).toHaveBeenCalledWith('calendar_connect_initiated', {
+      provider: 'google',
+      source: 'reconnect',
+      surface: 'eoi',
+    });
+  });
+
+  it('counts a never-connected calendar as a first connect', async () => {
+    vi.mocked(initiateCalendarConnectAction).mockResolvedValue({ success: false, error: 'x' });
+    const user = userEvent.setup();
+    renderSteps(view({ missing: ['calendar'] }), state());
+
+    await user.click(screen.getByRole('button', { name: 'Google Calendar' }));
+    expect(track).toHaveBeenCalledWith('calendar_connect_initiated', {
+      provider: 'google',
+      source: 'first_connect',
+      surface: 'eoi',
+    });
+  });
+
+  it('tells a covering admin the teammate must reconnect', () => {
+    renderSteps(
+      view({ viewerIsExpert: false, missing: ['calendar'], calendarState: 'needs_reconnect' }),
+      state()
+    );
+
+    expect(screen.getByText('Your teammate needs to reconnect their calendar')).toBeInTheDocument();
   });
 });

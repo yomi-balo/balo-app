@@ -27,6 +27,7 @@ function statusWithOpen(...open: ItemKey[]): ChecklistStatus {
     rateCents: 10000,
     availableForWork: true,
     calendarNeedsReconnect: false,
+    calendarState: 'not_connected',
     searchable,
     bookable,
     username: 'dana',

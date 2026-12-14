@@ -1,4 +1,10 @@
-import type { ExpertChecklistItemKey, ExpertChecklistItems } from './checklist';
+import {
+  calendarConnectionNeedsReconnect,
+  hasLiveCalendarConnection,
+  type ExpertCalendarConnectionState,
+  type ExpertChecklistItemKey,
+  type ExpertChecklistItems,
+} from './checklist';
 
 /**
  * BAL-706 — the three checklist items an expert can finish in place to become bookable, in the
@@ -13,8 +19,11 @@ export const BOOKABLE_STEP_KEYS = [
 
 export type BookableStepKey = (typeof BOOKABLE_STEP_KEYS)[number];
 
-/** Where the shared "Before you send" steps block is mounted. */
-export const BOOKABLE_STEPS_SURFACES = ['eoi', 'case', 'settings'] as const;
+/**
+ * Where the shared "Before you send" steps block is mounted. `dashboard` is the expert dashboard's
+ * getting-started checklist; the Settings page itself never mounts the block.
+ */
+export const BOOKABLE_STEPS_SURFACES = ['eoi', 'case', 'dashboard'] as const;
 
 export type BookableStepsSurface = (typeof BOOKABLE_STEPS_SURFACES)[number];
 
@@ -49,4 +58,26 @@ export function deriveBookableSteps(input: {
   }
 
   return { bookable, missing, blockedBeyondSteps };
+}
+
+/**
+ * Why the calendar step is still open, read from the expert's live (non-deleted) connections:
+ * - `not_connected`: no connection at all, so the step offers a first connect.
+ * - `pending`: a connection is still being set up (`SYNC_PENDING`) and none is `ACTIVE`.
+ * - `needs_reconnect`: a connection worked once and has since broken (`EXPIRED`/`REVOKED`), per
+ *   {@link calendarConnectionNeedsReconnect}.
+ *
+ * A pending connection wins over a broken one: it is the newer attempt. Only meaningful while the
+ * calendar step is missing; with an `ACTIVE` connection the step is done and this is ignored.
+ */
+export type BookableCalendarState = 'not_connected' | 'pending' | 'needs_reconnect';
+
+export function deriveBookableCalendarState(
+  connections: readonly ExpertCalendarConnectionState[]
+): BookableCalendarState {
+  if (hasLiveCalendarConnection(connections)) return 'not_connected';
+  if (connections.some((connection) => connection.credentialStatus === 'SYNC_PENDING')) {
+    return 'pending';
+  }
+  return calendarConnectionNeedsReconnect(connections) ? 'needs_reconnect' : 'not_connected';
 }

@@ -153,6 +153,7 @@ import { track, BILLING_EVENTS } from '@/lib/analytics';
 import { ConversationStage } from './conversation/conversation-stage';
 import type { AcceptedWelcomeView } from './accepted-welcome-card';
 import { EoiEntry } from './eoi-entry';
+import { MobileRequestSheet } from './conversation/mobile-request-sheet';
 import { PassOnRequestControl } from './pass-on-request-control';
 import { BaloPanel } from './balo-panel';
 import { thread as conversationThread } from '@/test/fixtures/conversation';
@@ -445,6 +446,7 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
       blockedBeyondSteps: null,
       viewerIsExpert: true,
       unverifiedPhone: null,
+      calendarState: 'not_connected' as const,
     };
     const expertCtx = ctx({ lens: 'expert', isOwner: false });
     const phase1 = RequestDetailShell({
@@ -472,6 +474,28 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
       expect(entry.props).toMatchObject({ bookableSteps, companyName: view().companyName });
     }
   });
+
+  it.each([
+    ['expert', true, true],
+    ['expert', false, false],
+    ['client', true, false],
+  ] as const)(
+    'Phase 2 (%s lens, calendar return %s) opens the mobile sheet on arrival: %s',
+    (lens, calendarReturn, expected) => {
+      const tree = RequestDetailShell({
+        viewerUserId: VIEWER_USER_ID,
+        view: view({
+          status: 'eoi_submitted',
+          viewerEoi: { hasLiveEoi: false, messageHtml: null },
+        }),
+        ctx: ctx({ lens, isOwner: lens === 'client' }),
+        conversation: conversation(),
+        calendarReturn,
+      });
+      const [sheet] = findAllOfType(tree, MobileRequestSheet);
+      expect(sheet?.props).toMatchObject({ openOnArrival: expected });
+    }
+  );
 
   it('Phase 2 renders the mobile slim request bar that opens the details sheet', () => {
     render(
