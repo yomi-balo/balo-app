@@ -11,6 +11,7 @@ import { MAX_PARSE_DOCUMENT_BYTES } from '@balo/shared/project-requests';
 import { r2Client, R2_BUCKET } from '@/lib/storage/r2';
 import { attachmentDisposition } from '@/lib/storage/content-disposition';
 import { log } from '@/lib/logging';
+import { describeR2ErrorForLog } from '@/lib/storage/r2-error-log';
 import { CONVERSATION_FILE_PREFIX } from '@/lib/storage/conversation-file';
 import { MEETING_FILE_PREFIX } from '@/lib/storage/meeting-file';
 
@@ -134,10 +135,10 @@ export async function copyCaseFileIntoProjectDocuments(
       })
     );
   } catch (error) {
-    // ⚠ Never log the R2 key; the origin + message are enough to debug.
+    // ⚠ Never the R2 key, and never the vendor message (it can echo the key).
     log.warn('Failed to copy case file into project documents', {
       sourceOrigin,
-      error: error instanceof Error ? error.message : String(error),
+      ...describeR2ErrorForLog(error),
     });
     throw error;
   }
@@ -156,10 +157,7 @@ export async function deleteProjectDocumentFromR2(key: string): Promise<void> {
       })
     );
   } catch (error) {
-    // ⚠ Neither the key nor `error.message`: an S3 error message is vendor text that can echo
-    // the key back, and the key must not reach the logs. The error name is the diagnostic.
-    log.warn('Failed to delete project document from R2', {
-      errorName: error instanceof Error ? error.name : 'unknown',
-    });
+    // ⚠ Neither the key nor `error.message` — see describeR2ErrorForLog.
+    log.warn('Failed to delete project document from R2', describeR2ErrorForLog(error));
   }
 }

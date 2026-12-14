@@ -9,6 +9,7 @@ import {
   ALLOWED_CONTENT_TYPES,
   MAX_DOCUMENT_BYTES,
 } from '@/lib/storage/project-document';
+import { describeR2ErrorForLog } from '@/lib/storage/r2-error-log';
 import { isSessionOwnedProjectDocumentKey } from '@balo/shared/project-requests';
 import { log } from '@/lib/logging';
 
@@ -95,7 +96,7 @@ export const confirmProjectDocumentUploadAction = withAuth(
       log.error('Failed to confirm project document upload', {
         userId: session.user.id,
         companyId: session.user.companyId,
-        errorName: error instanceof Error ? error.name : 'unknown',
+        ...describeR2ErrorForLog(error),
       });
       return { success: false, error: 'Failed to save document. Please try again.' };
     }

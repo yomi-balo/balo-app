@@ -401,6 +401,10 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
     noopFallback: source.noopFallback,
   });
 
+  // Before the outcome branch: the tokens are spent whatever the model decided, so a huge
+  // unrelated upload that ends as `no_project_content` still trips the budget warning.
+  warnIfOverInputBudget(parseId, usage);
+
   // ── Outcome (BAL-708) ───────────────────────────────────────────────────────────────────
   // The model found no work to scope. ⚠ NOT a throw: a `ProjectBriefParseError` becomes an
   // `UnrecoverableError`, and the failed handler records neither the model nor the usage. The
@@ -419,6 +423,16 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
     productChoices,
     productLabelIndex,
   });
+}
+
+/** Budget observability: flag a model call whose input crossed the per-parse threshold. */
+function warnIfOverInputBudget(parseId: string, usage: BriefGeneration['usage']): void {
+  if (usage.inputTokens !== null && usage.inputTokens > PROJECT_BRIEF_BUDGET_INPUT_TOKENS) {
+    log.warn(
+      { parseId, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
+      'Project brief parse — input tokens exceeded the budget-observability threshold'
+    );
+  }
 }
 
 /** The model's `insufficient_content` outcome: a stored, non-retried failure that keeps the audit. */
@@ -448,7 +462,7 @@ async function persistNoProjectContent(input: {
   );
 }
 
-/** The drafted outcome: floor check, slug mapping, the budget warning and the terminal write. */
+/** The drafted outcome: floor check, slug mapping and the terminal write. */
 async function persistDraftedBrief(input: {
   parseId: string;
   value: BriefParseOutput;
@@ -497,13 +511,6 @@ async function persistDraftedBrief(input: {
     resolution.unresolvedLabels
   );
 
-  if (usage.inputTokens !== null && usage.inputTokens > PROJECT_BRIEF_BUDGET_INPUT_TOKENS) {
-    log.warn(
-      { parseId, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
-      'Project brief parse — input tokens exceeded the budget-observability threshold'
-    );
-  }
-
   const succeeded = await projectBriefParsesRepository.markSucceeded({
     parseId,
     result: {
@@ -518,6 +525,8 @@ async function persistDraftedBrief(input: {
     usage,
   });
   trackProjectBriefParseCompleted(succeeded);
+  // A lost compare-and-set means another write already settled the row: nothing succeeded here.
+  if (succeeded === undefined) return;
 
   log.info(
     {

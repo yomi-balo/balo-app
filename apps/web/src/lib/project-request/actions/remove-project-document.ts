@@ -3,6 +3,7 @@ import 'server-only';
 
 import { withAuth } from '@/lib/auth/with-auth';
 import { deleteProjectDocumentFromR2 } from '@/lib/storage/project-document';
+import { describeR2ErrorForLog } from '@/lib/storage/r2-error-log';
 import { isSessionOwnedProjectDocumentKey } from '@balo/shared/project-requests';
 import { log } from '@/lib/logging';
 
@@ -45,7 +46,7 @@ export const removeProjectDocumentAction = withAuth(
       log.error('Failed to remove project document', {
         userId: session.user.id,
         companyId: session.user.companyId,
-        errorName: error instanceof Error ? error.name : 'unknown',
+        ...describeR2ErrorForLog(error),
       });
       return { success: false, error: 'Failed to remove document. Please try again.' };
     }

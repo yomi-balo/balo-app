@@ -60,7 +60,7 @@ describe('removeProjectDocumentAction', () => {
     expect(mockDelete).not.toHaveBeenCalled();
   });
 
-  // BAL-708 — the R2 key carries the company and user ids and must never reach the logs.
+  // BAL-708 — an R2 object key is never logged (BAL-254 plan §12.10); the ids go in their own fields.
   function loggedText(): string {
     return JSON.stringify([
       ...vi.mocked(log.info).mock.calls,

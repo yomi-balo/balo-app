@@ -69,7 +69,7 @@ vi.mock('../../lib/storage/r2.js', () => ({
   headR2ObjectSize: (...args: unknown[]) => headR2ObjectSize(...args),
 }));
 
-const { logInfo } = vi.hoisted(() => ({ logInfo: vi.fn() }));
+const { logInfo, logWarn } = vi.hoisted(() => ({ logInfo: vi.fn(), logWarn: vi.fn() }));
 const trackServer = vi.hoisted(() => vi.fn());
 
 vi.mock('@balo/analytics/server', () => ({
@@ -78,7 +78,7 @@ vi.mock('@balo/analytics/server', () => ({
 }));
 
 vi.mock('@balo/shared/logging', () => ({
-  createLogger: () => ({ warn: vi.fn(), info: logInfo, error: vi.fn(), debug: vi.fn() }),
+  createLogger: () => ({ warn: logWarn, info: logInfo, error: vi.fn(), debug: vi.fn() }),
 }));
 
 const OWNER_COMPANY = '11111111-1111-1111-1111-111111111111';
@@ -140,6 +140,10 @@ function rowWithKey(r2Key: string): Record<string, unknown> {
 /** Run one parse whose model returns {@link validModelOutput} merged with `overrides`. */
 async function runWithModelOutput(overrides: Partial<BriefParseOutput>): Promise<void> {
   findById.mockResolvedValue(baseRow());
+  // The winning terminal write — a lost CAS (`undefined`) skips the success log.
+  markSucceeded.mockResolvedValue(
+    terminalRow({ failureReason: null, result: { tagIds: [], productIds: [] } })
+  );
   const ai = fakeAi(
     vi.fn().mockResolvedValue({
       value: { ...validModelOutput, ...overrides },
@@ -220,15 +224,17 @@ function terminalRow(overrides: Record<string, unknown> = {}): Record<string, un
 }
 
 describe('the outcome branch (BAL-708)', () => {
-  function aiReturning(value: BriefParseOutput): {
+  function aiReturning(
+    value: BriefParseOutput,
+    usage: { inputTokens: number | null; outputTokens: number | null } = {
+      inputTokens: 10,
+      outputTokens: 5,
+    }
+  ): {
     ai: AiClient;
     generateObject: ReturnType<typeof vi.fn>;
   } {
-    const generateObject = vi.fn().mockResolvedValue({
-      value,
-      audit: V4_AUDIT,
-      usage: { inputTokens: 10, outputTokens: 5 },
-    });
+    const generateObject = vi.fn().mockResolvedValue({ value, audit: V4_AUDIT, usage });
     return { ai: fakeAi(generateObject), generateObject };
   }
 
@@ -350,6 +356,42 @@ describe('the outcome branch (BAL-708)', () => {
 
     expect(markSucceeded).toHaveBeenCalledTimes(1);
     expect(trackServer).not.toHaveBeenCalled();
+  });
+
+  it('a drafted success whose markSucceeded lost the CAS logs no success line', async () => {
+    findById.mockResolvedValue(baseRow());
+    markSucceeded.mockResolvedValue(undefined);
+    const { ai } = aiReturning(validModelOutput);
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(logInfo).not.toHaveBeenCalledWith(expect.anything(), 'Project brief parse succeeded');
+  });
+
+  it('warns on an over-budget input even when the outcome is no_project_content', async () => {
+    findById.mockResolvedValue(baseRow());
+    markFailed.mockResolvedValue(terminalRow());
+    const { ai } = aiReturning(NO_CONTENT_OUTPUT, { inputTokens: 70_000, outputTokens: 5 });
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(logWarn).toHaveBeenCalledWith(
+      { parseId: PARSE_ID, inputTokens: 70_000, outputTokens: 5 },
+      'Project brief parse — input tokens exceeded the budget-observability threshold'
+    );
+  });
+
+  it('does not warn when the input is within budget', async () => {
+    findById.mockResolvedValue(baseRow());
+    markFailed.mockResolvedValue(terminalRow());
+    const { ai } = aiReturning(NO_CONTENT_OUTPUT);
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(logWarn).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'Project brief parse — input tokens exceeded the budget-observability threshold'
+    );
   });
 
   it('an already-terminal row fires no event and makes no model call', async () => {

@@ -166,16 +166,19 @@ describe('project-document storage', () => {
     });
 
     // BAL-708 — neither the key nor the vendor message (which can echo it) may reach the logs.
-    it('logs only the error name on failure, never the key or the vendor message', async () => {
+    it('logs only the S3 code and status on failure, never the key or the vendor message', async () => {
       const key = `${PROJECT_DOCUMENT_PREFIX}${COMPANY}/${USER}/abc`;
-      const failure = new Error(`AccessDenied: ${key}`);
-      failure.name = 'AccessDenied';
+      const failure = Object.assign(new Error(`AccessDenied: ${key}`), {
+        name: 'AccessDenied',
+        $metadata: { httpStatusCode: 403 },
+      });
       mockSend.mockRejectedValue(failure);
 
       await deleteProjectDocumentFromR2(key);
 
       expect(mockWarn).toHaveBeenCalledWith('Failed to delete project document from R2', {
         errorName: 'AccessDenied',
+        httpStatus: 403,
       });
       expect(JSON.stringify(mockWarn.mock.calls)).not.toContain(key);
       expect(JSON.stringify(mockWarn.mock.calls)).not.toContain('abc');
@@ -186,6 +189,7 @@ describe('project-document storage', () => {
       await deleteProjectDocumentFromR2(`${PROJECT_DOCUMENT_PREFIX}${COMPANY}/${USER}/abc`);
       expect(mockWarn).toHaveBeenCalledWith('Failed to delete project document from R2', {
         errorName: 'unknown',
+        httpStatus: null,
       });
     });
   });
@@ -241,7 +245,8 @@ describe('project-document storage', () => {
       );
       expect(mockWarn).toHaveBeenCalledWith('Failed to copy case file into project documents', {
         sourceOrigin: 'conversation',
-        error: 'R2 down',
+        errorName: 'Error',
+        httpStatus: null,
       });
       const [, context] = mockWarn.mock.calls[0] as [string, Record<string, unknown>];
       expect(context).not.toHaveProperty('srcKey');
@@ -253,7 +258,8 @@ describe('project-document storage', () => {
       await expect(copyCaseFileIntoProjectDocuments(SRC_MEETING, DEST)).rejects.toThrow('R2 down');
       expect(mockWarn).toHaveBeenCalledWith('Failed to copy case file into project documents', {
         sourceOrigin: 'meeting',
-        error: 'R2 down',
+        errorName: 'Error',
+        httpStatus: null,
       });
     });
 
