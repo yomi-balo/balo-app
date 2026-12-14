@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const queueAdd = vi.hoisted(() => vi.fn());
 const markFailed = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const trackProjectBriefParseCompleted = vi.hoisted(() => vi.fn());
 const runProjectBriefParse = vi.hoisted(() => vi.fn());
 const createAiClient = vi.hoisted(() => vi.fn(() => ({ client: true })));
 
@@ -79,6 +80,9 @@ vi.mock('../services/ai/index.js', () => ({ createAiClient }));
 vi.mock('../services/project-brief/parse.js', () => ({
   runProjectBriefParse,
   ProjectBriefParseError: MockProjectBriefParseError,
+}));
+vi.mock('../services/project-brief/completion-event.js', () => ({
+  trackProjectBriefParseCompleted,
 }));
 vi.mock('@balo/db', () => ({
   projectBriefParsesRepository: { markFailed },
@@ -185,8 +189,8 @@ describe('startProjectBriefParseWorker', () => {
     let thrown: unknown;
     try {
       await wired.processor?.(job);
-    } catch (err) {
-      thrown = err;
+    } catch (error) {
+      thrown = error;
     }
 
     wired.failedHandler?.(job, thrown as Error);
@@ -204,10 +208,29 @@ describe('startProjectBriefParseWorker', () => {
     );
   });
 
+  it('fires the completion event from the row markFailed returned (BAL-708)', async () => {
+    const row = { id: 'p5', failureReason: 'unknown' };
+    markFailed.mockResolvedValueOnce(row);
+    startProjectBriefParseWorker();
+    const job = { data: { parseId: 'p5' }, attemptsMade: 1, opts: { attempts: 2 } };
+    wired.failedHandler?.(job, new MockUnrecoverableError('nope'));
+    await vi.waitFor(() => expect(trackProjectBriefParseCompleted).toHaveBeenCalledTimes(1));
+    expect(trackProjectBriefParseCompleted).toHaveBeenCalledWith(row);
+  });
+
+  it('hands the helper undefined when the CAS was lost, so no event fires (BAL-708)', async () => {
+    markFailed.mockResolvedValueOnce(undefined);
+    startProjectBriefParseWorker();
+    const job = { data: { parseId: 'p6' }, attemptsMade: 1, opts: { attempts: 2 } };
+    wired.failedHandler?.(job, new MockUnrecoverableError('nope'));
+    await vi.waitFor(() => expect(trackProjectBriefParseCompleted).toHaveBeenCalledWith(undefined));
+  });
+
   it('does NOT mark failed when attempts remain and the error is not unrecoverable', () => {
     startProjectBriefParseWorker();
     const job = { data: { parseId: 'p4' }, attemptsMade: 1, opts: { attempts: 2 } };
     wired.failedHandler?.(job, new MockNoObjectGeneratedError('bad'));
     expect(markFailed).not.toHaveBeenCalled();
+    expect(trackProjectBriefParseCompleted).not.toHaveBeenCalled();
   });
 });

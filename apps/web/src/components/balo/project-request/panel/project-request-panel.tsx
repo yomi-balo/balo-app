@@ -14,7 +14,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { track, PROJECT_EVENTS, type ProjectStep } from '@/lib/analytics';
-import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
+import {
+  isNothingToDraftFailure,
+  type ProjectBriefFailureReason,
+} from '@balo/shared/project-requests';
 import { Drawer, DrawerHeader, DrawerBody, DrawerFooter, FlowStepper } from '@/components/flow';
 import { InputFloating } from '@/components/enhanced/input-floating';
 import {
@@ -2270,16 +2273,17 @@ function CaseBriefSkeleton(): React.JSX.Element {
 /**
  * "Redraft from case" is live once a case brief has actually landed and nothing is in flight;
  * disabled the rest of the time (including the auto-start's own `generating` phase, before
- * `hasAiDraft` is even relevant) — EXCEPT a `no_case_history` failure, which also enables it
- * despite there being no AI draft yet: the client may have added messages to the case since the
- * failure, and clicking it lets them retry without closing and reopening the panel.
+ * `hasAiDraft` is even relevant) — EXCEPT a nothing-to-draft failure (`no_case_history` or
+ * `no_project_content`), which also enables it despite there being no AI draft yet: the client
+ * may have added messages to the case since the failure, and clicking it lets them retry without
+ * closing and reopening the panel.
  */
 function canRedraftCaseBrief(
   hasAiDraft: boolean,
   phase: CaseBriefPhase,
   failureReason: ProjectBriefFailureReason | null
 ): boolean {
-  if (phase === 'failed' && failureReason === 'no_case_history') return true;
+  if (phase === 'failed' && isNothingToDraftFailure(failureReason)) return true;
   return hasAiDraft && (phase === 'idle' || phase === 'failed');
 }
 

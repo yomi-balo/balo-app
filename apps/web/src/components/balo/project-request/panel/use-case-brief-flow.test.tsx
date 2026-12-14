@@ -414,6 +414,33 @@ describe('useCaseBriefFlow', () => {
       expect(mockStart).toHaveBeenCalledTimes(2);
     });
 
+    // BAL-708 — no_project_content is a nothing-to-draft failure too: the same case history
+    // gives the same answer, so the same open must not spend another model call.
+    it('does not auto-retry within the same open after a no_project_content failure', () => {
+      const { view } = renderFlow();
+      expect(mockStart).toHaveBeenCalledTimes(1);
+
+      genState = { phase: 'failed', failureReason: 'no_project_content', startError: null };
+      view.rerender({ sourceCase: SOURCE_CASE, open: true, isFlowActive: true, draft: DRAFT });
+      view.rerender({ sourceCase: SOURCE_CASE, open: true, isFlowActive: true, draft: DRAFT });
+
+      expect(mockStart).toHaveBeenCalledTimes(1);
+    });
+
+    it('a reopen auto-starts again after a no_project_content failure', () => {
+      const { view } = renderFlow();
+      expect(mockStart).toHaveBeenCalledTimes(1);
+
+      genState = { phase: 'failed', failureReason: 'no_project_content', startError: null };
+      view.rerender({ sourceCase: SOURCE_CASE, open: true, isFlowActive: true, draft: DRAFT });
+
+      view.rerender({ sourceCase: SOURCE_CASE, open: false, isFlowActive: false, draft: DRAFT });
+      genState = { phase: 'idle', failureReason: null, startError: null };
+      view.rerender({ sourceCase: SOURCE_CASE, open: true, isFlowActive: true, draft: DRAFT });
+
+      expect(mockStart).toHaveBeenCalledTimes(2);
+    });
+
     // X4c — the start action's own error string passes straight through.
     it("exposes the generation hook's startError unchanged", () => {
       genState = { phase: 'failed', failureReason: 'enqueue_failed', startError: 'denied' };

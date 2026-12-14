@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { track, CASE_BRIEF_EVENTS } from '@/lib/analytics';
-import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
+import {
+  isNothingToDraftFailure,
+  type ProjectBriefFailureReason,
+} from '@balo/shared/project-requests';
 import type { ProjectBriefDraftPatch } from '@/lib/project-request/actions/get-project-brief-parse';
 import { isDescriptionEmpty } from '@/components/balo/rich-text/plain-text';
 import {
@@ -131,12 +134,12 @@ export function useCaseBriefFlow({
   const openAutoStartedRef = useRef(false);
   /**
    * BAL-589 fix round 4 (coordinator correction) — PER-OPEN, not persisted: true once THIS
-   * open's generation has failed with `no_case_history`. Reset to `false` whenever the panel
+   * open's generation has failed with a nothing-to-draft reason. Reset to `false` whenever the panel
    * closes (see the auto-start effect below), so a later open always gets a fresh attempt —
    * unlike the earlier draft-persisted flag, which never cleared and left a case that later
    * gained messages permanently stuck on auto-start.
    */
-  const [noHistoryThisOpen, setNoHistoryThisOpen] = useState(false);
+  const [nothingToDraftThisOpen, setNothingToDraftThisOpen] = useState(false);
 
   // ⚠ `hasAiDraft`/`hasEditsSinceGenerate` are DERIVED from the PERSISTED
   // `draft.caseBriefSnapshot`, not mount-scoped hook state, so a reload still knows a brief
@@ -162,7 +165,7 @@ export function useCaseBriefFlow({
     open &&
     !openAutoStartedRef.current &&
     !isResumingCaseDraft(draft) &&
-    !noHistoryThisOpen;
+    !nothingToDraftThisOpen;
 
   const handleGenerationSucceeded = useCallback(
     (patch: ProjectBriefDraftPatch) => {
@@ -246,8 +249,8 @@ export function useCaseBriefFlow({
         }
         // ⚠ BAL-589 fix round 4 — per-open only (`willAutoStart` reads it); reset on the
         // NEXT close so a case that later gains messages isn't stuck forever.
-        if (briefGeneration.failureReason === 'no_case_history') {
-          setNoHistoryThisOpen(true);
+        if (isNothingToDraftFailure(briefGeneration.failureReason)) {
+          setNothingToDraftThisOpen(true);
         }
       }
     } else {
@@ -272,10 +275,10 @@ export function useCaseBriefFlow({
   useEffect(() => {
     if (!open) {
       openAutoStartedRef.current = false;
-      // ⚠ BAL-589 fix round 4 — THE PER-OPEN RESET. Forgets any no_case_history failure from
+      // ⚠ BAL-589 fix round 4 — THE PER-OPEN RESET. Forgets any nothing-to-draft failure from
       // the open that just ended, so the NEXT open gets a fresh auto-start attempt instead of
       // staying stuck forever (the bug in the earlier draft-persisted version of this flag).
-      setNoHistoryThisOpen(false);
+      setNothingToDraftThisOpen(false);
       return;
     }
     if (openAutoStartedRef.current) return;
@@ -288,7 +291,7 @@ export function useCaseBriefFlow({
     // branch above resets it before any later open reaches this point — so this only trips
     // when that reset is skipped, which is exactly what guards against a case with no history
     // staying stuck on every reopen.
-    if (noHistoryThisOpen) return;
+    if (nothingToDraftThisOpen) return;
 
     if (draftRef.current.title.trim() === '') setField('title', sourceCaseNow.title);
     if (draftRef.current.productIds.length === 0) {
@@ -298,7 +301,7 @@ export function useCaseBriefFlow({
     runGenerate();
     // `sourceCase`/`draft` are read through refs (fresh at the instant this effect first runs
     // for a given `open`); only `open` itself should re-trigger it.
-  }, [open, runGenerate, setField, noHistoryThisOpen]);
+  }, [open, runGenerate, setField, nothingToDraftThisOpen]);
 
   const runRedraft = useCallback(() => {
     const sourceCaseNow = sourceCaseRef.current;

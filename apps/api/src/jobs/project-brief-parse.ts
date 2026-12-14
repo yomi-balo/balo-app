@@ -7,6 +7,7 @@ import { createRedisConnection } from '../lib/redis.js';
 import { buildJobId, getQueue } from '../lib/queue.js';
 import { createAiClient } from '../services/ai/index.js';
 import { runProjectBriefParse, ProjectBriefParseError } from '../services/project-brief/parse.js';
+import { trackProjectBriefParseCompleted } from '../services/project-brief/completion-event.js';
 
 const log = createLogger('project-brief-parse-job');
 
@@ -73,6 +74,18 @@ function classifyFailure(err: unknown): ProjectBriefFailureReason {
   return 'unknown';
 }
 
+/**
+ * BAL-708 — the terminal failure write, then the completion event from the row it returned. A
+ * lost compare-and-set returns `undefined` and fires nothing.
+ */
+async function persistTerminalFailure(
+  parseId: string,
+  reason: ProjectBriefFailureReason
+): Promise<void> {
+  const row = await projectBriefParsesRepository.markFailed({ parseId, failureReason: reason });
+  trackProjectBriefParseCompleted(row);
+}
+
 export function startProjectBriefParseWorker(): Worker<ProjectBriefParseJobData> {
   const worker = new Worker<ProjectBriefParseJobData>(
     PROJECT_BRIEF_PARSE_QUEUE,
@@ -81,13 +94,13 @@ export function startProjectBriefParseWorker(): Worker<ProjectBriefParseJobData>
         await runProjectBriefParse(job.data.parseId, {
           ai: createAiClient({ productionRequirementLabel: 'the project brief parser' }),
         });
-      } catch (err) {
-        if (err instanceof ProjectBriefParseError) {
+      } catch (error) {
+        if (error instanceof ProjectBriefParseError) {
           // Deterministic/classified failures never benefit from a retry — fail fast, and
           // carry the classified reason across the UnrecoverableError boundary.
-          throw new UnrecoverableProjectBriefError(err.reason, err.message);
+          throw new UnrecoverableProjectBriefError(error.reason, error.message);
         }
-        throw err;
+        throw error;
       }
     },
     { connection: createRedisConnection(), concurrency: 3 }
@@ -100,19 +113,17 @@ export function startProjectBriefParseWorker(): Worker<ProjectBriefParseJobData>
     if (!terminal) return;
 
     const reason = classifyFailure(err);
-    projectBriefParsesRepository
-      .markFailed({ parseId: job.data.parseId, failureReason: reason })
-      .catch((markErr: unknown) => {
-        // ⚠ `err`, NOT a hand-flattened message (BAL-254 W6). This is the log line that explains
-        // why a row is stuck `pending` until the client's own deadline derivation rescues it, so
-        // it is the one that most needs the driver's error type and stack. `String(markErr)` gave
-        // `[object Object]` for any non-`Error` rejection. The write is `{ parseId,
-        // failureReason }` — a closed literal — so there is nothing sensitive to leak.
-        log.error(
-          { err: markErr, parseId: job.data.parseId },
-          'Project brief parse — failed to persist the terminal failure'
-        );
-      });
+    persistTerminalFailure(job.data.parseId, reason).catch((error: unknown) => {
+      // ⚠ `err`, NOT a hand-flattened message (BAL-254 W6). This is the log line that explains
+      // why a row is stuck `pending` until the client's own deadline derivation rescues it, so
+      // it is the one that most needs the driver's error type and stack. `String(error)` gave
+      // `[object Object]` for any non-`Error` rejection. The write is `{ parseId,
+      // failureReason }` — a closed literal — so there is nothing sensitive to leak.
+      log.error(
+        { err: error, parseId: job.data.parseId },
+        'Project brief parse — failed to persist the terminal failure'
+      );
+    });
   });
 
   return worker;

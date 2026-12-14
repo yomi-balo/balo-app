@@ -60,6 +60,15 @@ function input(overrides: Record<string, unknown> = {}): {
   };
 }
 
+// BAL-708 — an R2 object key is never logged (BAL-254 plan §12.10); the ids go in their own fields.
+function loggedText(): string {
+  return JSON.stringify([
+    ...vi.mocked(log.info).mock.calls,
+    ...vi.mocked(log.warn).mock.calls,
+    ...vi.mocked(log.error).mock.calls,
+  ]);
+}
+
 describe('confirmProjectDocumentUploadAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -85,6 +94,8 @@ describe('confirmProjectDocumentUploadAction', () => {
       },
     });
     expect(mockDelete).not.toHaveBeenCalled();
+    expect(loggedText()).not.toContain(VALID_KEY);
+    expect(loggedText()).not.toContain(DOC_ID);
   });
 
   it('rejects a key that does not match the uuid-scoped pattern', async () => {
@@ -131,12 +142,14 @@ describe('confirmProjectDocumentUploadAction', () => {
   });
 
   it('returns a friendly error and logs when HEAD throws', async () => {
-    mockSend.mockRejectedValue(new Error('R2 timeout'));
+    mockSend.mockRejectedValue(new Error(`R2 timeout for ${VALID_KEY}`));
     const result = await confirmProjectDocumentUploadAction(input());
     expect(result).toEqual({ success: false, error: 'Failed to save document. Please try again.' });
     expect(log.error).toHaveBeenCalledWith(
       'Failed to confirm project document upload',
-      expect.objectContaining({ error: 'R2 timeout' })
+      expect.objectContaining({ errorName: 'Error' })
     );
+    expect(loggedText()).not.toContain(VALID_KEY);
+    expect(loggedText()).not.toContain(DOC_ID);
   });
 });

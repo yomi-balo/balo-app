@@ -24,6 +24,11 @@ describe('projectBriefNoopResult', () => {
     );
   });
 
+  it('reports the drafted outcome, so the dev/CI path is never a no-content failure', () => {
+    expect(projectBriefNoopResult(['rfp.pdf']).outcome).toBe('drafted');
+    expect(projectBriefCaseNoopResult('Case').outcome).toBe('drafted');
+  });
+
   it('the result carries the marker, so a stub can never be mistaken for a real draft', () => {
     const result = projectBriefNoopResult(['rfp.pdf']);
     expect(result.title).toBe('Draft brief (development placeholder)');

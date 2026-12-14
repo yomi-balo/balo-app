@@ -69,10 +69,16 @@ vi.mock('../../lib/storage/r2.js', () => ({
   headR2ObjectSize: (...args: unknown[]) => headR2ObjectSize(...args),
 }));
 
-const { logInfo } = vi.hoisted(() => ({ logInfo: vi.fn() }));
+const { logInfo, logWarn } = vi.hoisted(() => ({ logInfo: vi.fn(), logWarn: vi.fn() }));
+const trackServer = vi.hoisted(() => vi.fn());
+
+vi.mock('@balo/analytics/server', () => ({
+  trackServer,
+  PROJECT_SERVER_EVENTS: { BRIEF_PARSE_COMPLETED: 'project_brief_parse_completed' },
+}));
 
 vi.mock('@balo/shared/logging', () => ({
-  createLogger: () => ({ warn: vi.fn(), info: logInfo, error: vi.fn(), debug: vi.fn() }),
+  createLogger: () => ({ warn: logWarn, info: logInfo, error: vi.fn(), debug: vi.fn() }),
 }));
 
 const OWNER_COMPANY = '11111111-1111-1111-1111-111111111111';
@@ -134,6 +140,10 @@ function rowWithKey(r2Key: string): Record<string, unknown> {
 /** Run one parse whose model returns {@link validModelOutput} merged with `overrides`. */
 async function runWithModelOutput(overrides: Partial<BriefParseOutput>): Promise<void> {
   findById.mockResolvedValue(baseRow());
+  // The winning terminal write — a lost CAS (`undefined`) skips the success log.
+  markSucceeded.mockResolvedValue(
+    terminalRow({ failureReason: null, result: { tagIds: [], productIds: [] } })
+  );
   const ai = fakeAi(
     vi.fn().mockResolvedValue({
       value: { ...validModelOutput, ...overrides },
@@ -159,6 +169,7 @@ function fakeAi(generateObjectImpl: AiClient['generateObject']): AiClient {
 }
 
 const validModelOutput: BriefParseOutput = {
+  outcome: 'drafted',
   title: 'A drafted title',
   descriptionMarkdown: 'A drafted description.',
   tagSlugs: ['data-migration'],
@@ -180,6 +191,218 @@ beforeEach(() => {
   getR2ObjectBytes.mockResolvedValue(new Uint8Array([1, 2, 3]));
   headR2ObjectSize.mockResolvedValue(3);
   getMemberRole.mockResolvedValue('member');
+});
+
+const NO_CONTENT_OUTPUT: BriefParseOutput = {
+  outcome: 'insufficient_content',
+  title: '',
+  descriptionMarkdown: '',
+  tagSlugs: [],
+  productSlugs: [],
+  unmatchedTagLabels: [],
+  unmatchedProductLabels: [],
+};
+
+const V4_AUDIT = {
+  modelId: 'claude-opus-5',
+  modelVersion: null,
+  promptId: 'project-brief.parse',
+  promptVersion: 'v4',
+};
+
+/** A terminal row as the repository returns it from the winning write. */
+function terminalRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ...baseRow({ completedAt: new Date(), failureReason: 'no_project_content' }),
+    modelId: 'claude-opus-5',
+    promptVersion: 'v4',
+    inputTokens: 10,
+    outputTokens: 5,
+    createdAt: new Date('2026-12-01T10:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+describe('the outcome branch (BAL-708)', () => {
+  function aiReturning(
+    value: BriefParseOutput,
+    usage: { inputTokens: number | null; outputTokens: number | null } = {
+      inputTokens: 10,
+      outputTokens: 5,
+    }
+  ): {
+    ai: AiClient;
+    generateObject: ReturnType<typeof vi.fn>;
+  } {
+    const generateObject = vi.fn().mockResolvedValue({ value, audit: V4_AUDIT, usage });
+    return { ai: fakeAi(generateObject), generateObject };
+  }
+
+  it('insufficient_content stores no_project_content with audit and usage, once, without throwing or drafting', async () => {
+    findById.mockResolvedValue(baseRow());
+    markFailed.mockResolvedValue(terminalRow());
+    const { ai, generateObject } = aiReturning(NO_CONTENT_OUTPUT);
+
+    await expect(runProjectBriefParse(PARSE_ID, { ai })).resolves.toBeUndefined();
+
+    expect(generateObject).toHaveBeenCalledTimes(1);
+    expect(markSucceeded).not.toHaveBeenCalled();
+    expect(markFailed).toHaveBeenCalledTimes(1);
+    expect(markFailed).toHaveBeenCalledWith({
+      parseId: PARSE_ID,
+      failureReason: 'no_project_content',
+      audit: V4_AUDIT,
+      usage: { inputTokens: 10, outputTokens: 5 },
+    });
+    expect(logInfo).toHaveBeenCalledWith(
+      {
+        parseId: PARSE_ID,
+        modelId: 'claude-opus-5',
+        inputTokens: 10,
+        outputTokens: 5,
+        promptVersion: 'v4',
+      },
+      'Project brief parse found no project content'
+    );
+  });
+
+  it('the outcome wins over text the model also wrote, which is never persisted', async () => {
+    findById.mockResolvedValue(baseRow());
+    markFailed.mockResolvedValue(terminalRow());
+    const { ai } = aiReturning({
+      ...NO_CONTENT_OUTPUT,
+      title: 'A photo of a dog',
+      descriptionMarkdown: 'A dog on a beach.',
+    });
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(markSucceeded).not.toHaveBeenCalled();
+    expect(JSON.stringify(markFailed.mock.calls)).not.toContain('dog');
+  });
+
+  it('fires one event for a no_project_content write that won the CAS', async () => {
+    findById.mockResolvedValue(baseRow());
+    markFailed.mockResolvedValue(terminalRow());
+    const { ai } = aiReturning(NO_CONTENT_OUTPUT);
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(trackServer).toHaveBeenCalledTimes(1);
+    expect(trackServer).toHaveBeenCalledWith(
+      'project_brief_parse_completed',
+      expect.objectContaining({
+        status: 'failed',
+        failure_reason: 'no_project_content',
+        source: 'documents',
+        document_count: 1,
+        tag_count: 0,
+        product_count: 0,
+        model_id: 'claude-opus-5',
+        prompt_version: 'v4',
+        input_tokens: 10,
+        output_tokens: 5,
+        company_id: OWNER_COMPANY,
+        distinct_id: OWNER_USER,
+      })
+    );
+  });
+
+  it('fires nothing and logs nothing when markFailed lost the CAS', async () => {
+    findById.mockResolvedValue(baseRow());
+    markFailed.mockResolvedValue(undefined);
+    const { ai } = aiReturning(NO_CONTENT_OUTPUT);
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(trackServer).not.toHaveBeenCalled();
+    expect(logInfo).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'Project brief parse found no project content'
+    );
+  });
+
+  it('a drafted success fires one event carrying the mapped counts', async () => {
+    findById.mockResolvedValue(baseRow());
+    markSucceeded.mockResolvedValue(
+      terminalRow({
+        failureReason: null,
+        result: { tagIds: ['tag-id-1'], productIds: [] },
+      })
+    );
+    const { ai } = aiReturning(validModelOutput);
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(markFailed).not.toHaveBeenCalled();
+    expect(trackServer).toHaveBeenCalledTimes(1);
+    expect(trackServer).toHaveBeenCalledWith(
+      'project_brief_parse_completed',
+      expect.objectContaining({
+        status: 'succeeded',
+        failure_reason: null,
+        tag_count: 1,
+        product_count: 0,
+      })
+    );
+  });
+
+  it('a drafted success whose markSucceeded lost the CAS fires nothing', async () => {
+    findById.mockResolvedValue(baseRow());
+    markSucceeded.mockResolvedValue(undefined);
+    const { ai } = aiReturning(validModelOutput);
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(markSucceeded).toHaveBeenCalledTimes(1);
+    expect(trackServer).not.toHaveBeenCalled();
+  });
+
+  it('a drafted success whose markSucceeded lost the CAS logs no success line', async () => {
+    findById.mockResolvedValue(baseRow());
+    markSucceeded.mockResolvedValue(undefined);
+    const { ai } = aiReturning(validModelOutput);
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(logInfo).not.toHaveBeenCalledWith(expect.anything(), 'Project brief parse succeeded');
+  });
+
+  it('warns on an over-budget input even when the outcome is no_project_content', async () => {
+    findById.mockResolvedValue(baseRow());
+    markFailed.mockResolvedValue(terminalRow());
+    const { ai } = aiReturning(NO_CONTENT_OUTPUT, { inputTokens: 70_000, outputTokens: 5 });
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(logWarn).toHaveBeenCalledWith(
+      { parseId: PARSE_ID, inputTokens: 70_000, outputTokens: 5 },
+      'Project brief parse — input tokens exceeded the budget-observability threshold'
+    );
+  });
+
+  it('does not warn when the input is within budget', async () => {
+    findById.mockResolvedValue(baseRow());
+    markFailed.mockResolvedValue(terminalRow());
+    const { ai } = aiReturning(NO_CONTENT_OUTPUT);
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(logWarn).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'Project brief parse — input tokens exceeded the budget-observability threshold'
+    );
+  });
+
+  it('an already-terminal row fires no event and makes no model call', async () => {
+    findById.mockResolvedValue(baseRow({ completedAt: new Date() }));
+    const { ai, generateObject } = aiReturning(validModelOutput);
+
+    await runProjectBriefParse(PARSE_ID, { ai });
+
+    expect(generateObject).not.toHaveBeenCalled();
+    expect(trackServer).not.toHaveBeenCalled();
+  });
 });
 
 describe('runProjectBriefParse', () => {

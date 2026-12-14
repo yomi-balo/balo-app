@@ -569,6 +569,11 @@ export const PROJECT_SERVER_EVENTS = {
   // A proposal attachment was opened. SERVER-SIDE, from the download action once the gate has
   // passed and the signed URL is minted.
   PROPOSAL_ATTACHMENT_DOWNLOADED: 'project_proposal_attachment_downloaded',
+  // BAL-708: an AI brief parse reached a terminal status. SERVER-SIDE, from the api worker (or
+  // the web enqueue path when the hop fails), fired only by the write that won the row's
+  // compare-and-set, so a redelivered job never counts twice. Carries counts, ids and model
+  // metadata only: never a title, description, file name or label.
+  BRIEF_PARSE_COMPLETED: 'project_brief_parse_completed',
 } as const;
 
 /** Why a would-be participant was denied. Extend as more terminal-negative
@@ -706,6 +711,23 @@ export interface ProjectServerEventMap {
     proposal_id: string;
     /** The viewer's side of the proposal: the client party, the delivering expert, or Balo staff. */
     lens: 'client' | 'expert' | 'admin';
+    distinct_id: string;
+  };
+  // BAL-708: never carries a title, description, file name or label. `latency_ms` is the row's
+  // `completed_at − created_at`; the counts are 0 on a failure.
+  [PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED]: {
+    status: 'succeeded' | 'failed';
+    failure_reason: ProjectBriefFailureReason | null;
+    source: 'documents' | 'case';
+    document_count: number;
+    tag_count: number;
+    product_count: number;
+    model_id: string | null;
+    prompt_version: string | null;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    latency_ms: number;
+    company_id: string;
     distinct_id: string;
   };
 }

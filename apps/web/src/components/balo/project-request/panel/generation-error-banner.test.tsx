@@ -26,7 +26,35 @@ describe('GenerationErrorBanner', () => {
     });
   });
 
+  // BAL-708 — the model found no project in the uploaded files.
+  describe('upload variant, no_project_content', () => {
+    it('shows the no-project copy and only "Write it myself instead"', async () => {
+      const onWriteItMyself = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <GenerationErrorBanner
+          reason="no_project_content"
+          variant="upload"
+          onWriteItMyself={onWriteItMyself}
+        />
+      );
+
+      expect(screen.getByText("We couldn't find a project in these files.")).toBeInTheDocument();
+      expect(
+        screen.getByText('Try a brief, RFP or scoping notes, or write it yourself.')
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /write it myself instead/i }));
+      expect(onWriteItMyself).toHaveBeenCalled();
+    });
+  });
+
   describe('review variant', () => {
+    it('keeps the regenerate-failure copy for no_project_content', () => {
+      render(<GenerationErrorBanner reason="no_project_content" variant="review" />);
+      expect(screen.getByText(/your previous draft is unchanged/i)).toBeInTheDocument();
+    });
+
     it('shows the fixed regenerate-failure copy and a Dismiss action', async () => {
       const onDismiss = vi.fn();
       const user = userEvent.setup();
@@ -40,7 +68,7 @@ describe('GenerationErrorBanner', () => {
 
   // BAL-589 — the case-conversion manual step's failure state.
   describe('case variant', () => {
-    it('shows the SAME generic copy for every reason but no_case_history', () => {
+    it('shows the SAME generic copy for every reason but the nothing-to-draft reasons', () => {
       const { rerender } = render(
         <GenerationErrorBanner reason="case_unavailable" variant="case" />
       );
@@ -90,6 +118,43 @@ describe('GenerationErrorBanner', () => {
       expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: /dismiss/i }));
       expect(onDismiss).toHaveBeenCalled();
+    });
+
+    // BAL-708 — the model found no piece of work in the case history.
+    it('no_project_content gets its own copy and drops Try again', async () => {
+      const onDismiss = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <GenerationErrorBanner reason="no_project_content" variant="case" onDismiss={onDismiss} />
+      );
+
+      expect(
+        screen.getByText(
+          "We couldn't find a piece of work to scope in this case yet — write the brief yourself below."
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /dismiss/i }));
+      expect(onDismiss).toHaveBeenCalled();
+    });
+
+    it('no_project_content takes priority over a startError', () => {
+      render(
+        <GenerationErrorBanner
+          reason="no_project_content"
+          variant="case"
+          startError="Switch to the workspace this case belongs to."
+        />
+      );
+
+      expect(
+        screen.getByText(
+          "We couldn't find a piece of work to scope in this case yet — write the brief yourself below."
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText('Switch to the workspace this case belongs to.')
+      ).not.toBeInTheDocument();
     });
 
     // X4c — the start action's own error (rate limit, wrong workspace) replaces the generic copy.

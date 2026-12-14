@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 3
 published: true
-updated: 2026-12-10
+updated: 2026-12-15
 related: [requesting-a-project, your-cases]
 ---
 
@@ -38,8 +38,8 @@ case…" while it works, then the draft fills in a section at a time.
 The title and any products from the case carry over automatically. Tags aren't carried over, but
 the draft may suggest some for you to review.
 
-If the case doesn't have enough history to draft from, we'll let you know and leave the
-description blank for you to write yourself.
+If the case doesn't have enough history to draft from, or doesn't yet describe a piece of work to
+scope, we'll let you know and leave the description blank for you to write yourself.
 
 If you close the form and come back to it, you'll pick up where you left off — we only draft
 automatically while the description is still blank and no files are attached.

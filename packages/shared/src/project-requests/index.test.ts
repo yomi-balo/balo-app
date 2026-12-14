@@ -9,6 +9,7 @@ import {
   narrowToProjectRequestCloseReason,
   PROJECT_BRIEF_FAILURE_REASONS,
   narrowToProjectBriefFailureReason,
+  isNothingToDraftFailure,
   MAX_PARSE_INPUT_BYTES,
   MAX_PARSE_DOCUMENT_BYTES,
   MAX_BRIEF_DESCRIPTION_HTML_LENGTH,
@@ -114,6 +115,23 @@ describe('narrowToProjectBriefFailureReason (BAL-254)', () => {
    */
   it('returns null for an unrecognised string', () => {
     expect(narrowToProjectBriefFailureReason('anthropic_overloaded_529')).toBeNull();
+  });
+});
+
+describe('isNothingToDraftFailure (BAL-708)', () => {
+  it.each(['no_case_history', 'no_project_content'] as const)('is true for %s', (reason) => {
+    expect(isNothingToDraftFailure(reason)).toBe(true);
+  });
+
+  it.each(['unknown', 'empty_extraction', 'enqueue_failed'] as const)(
+    'is false for %s',
+    (reason) => {
+      expect(isNothingToDraftFailure(reason)).toBe(false);
+    }
+  );
+
+  it('is false for null', () => {
+    expect(isNothingToDraftFailure(null)).toBe(false);
   });
 });
 

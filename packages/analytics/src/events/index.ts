@@ -111,6 +111,7 @@ export {
   type ProjectTermsOpenSurface,
   type ProjectTermsPdfSurface,
 } from './project';
+export { buildProjectBriefParseCompletedProperties } from './project-brief-parse';
 export {
   CONVERSATION_EVENTS,
   type ConversationEventMap,
