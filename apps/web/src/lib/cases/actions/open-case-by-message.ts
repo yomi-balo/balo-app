@@ -113,7 +113,7 @@ async function resolveReplay(
 }
 
 type MessageTarget = NonNullable<Awaited<ReturnType<typeof expertsRepository.findMessageTarget>>>;
-type CompanyRow = NonNullable<Awaited<ReturnType<typeof companiesRepository.findNameById>>>;
+type CompanyRow = Awaited<ReturnType<typeof companiesRepository.findSummariesByIds>>[number];
 
 type Parties =
   | { ok: true; target: MessageTarget; companyRow: CompanyRow }
@@ -125,9 +125,9 @@ async function loadParties(
   companyId: string,
   expertProfileId: string
 ): Promise<Parties> {
-  const [target, companyRow] = await Promise.all([
+  const [target, [companyRow]] = await Promise.all([
     expertsRepository.findMessageTarget(expertProfileId),
-    companiesRepository.findNameById(companyId),
+    companiesRepository.findSummariesByIds([companyId]),
   ]);
   if (target === null) return { ok: false, code: 'expert_unavailable' };
   if (companyRow === undefined) return { ok: false, code: 'failed' };
@@ -162,7 +162,7 @@ async function checkOpenLimits(
 async function afterCommit(args: {
   user: SessionUser;
   clientName: string;
-  clientCompanyName: string;
+  clientCompanyName: string | null;
   companyId: string;
   expertProfileId: string;
   expertName: string;
@@ -302,7 +302,8 @@ export async function openCaseByMessageAction(
     await afterCommit({
       user,
       clientName: fullName(user.firstName ?? null, user.lastName ?? null, 'A client'),
-      clientCompanyName: companyRow.name,
+      // A personal workspace is named for its owner, so the label is the person alone.
+      clientCompanyName: companyRow.isPersonal ? null : companyRow.name,
       companyId,
       expertProfileId,
       expertName: fullName(target.firstName, target.lastName, 'the expert'),

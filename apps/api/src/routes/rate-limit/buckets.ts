@@ -130,6 +130,12 @@ export const WEB_RATE_LIMIT_BUCKET_CONFIGS: Record<RateLimitBucket, RateLimitCon
     maxRequests: 5,
     windowSeconds: 900,
   },
+  // The daily ceiling on emails sent to one address, which the 15-minute bucket alone resets 96 times a day.
+  'sign-in-code-send-email-day': {
+    keyPrefix: 'ratelimit:web:sign-in-code-send-email-day:user',
+    maxRequests: 20,
+    windowSeconds: 86_400,
+  },
   'sign-in-code-send-ip': {
     keyPrefix: 'ratelimit:web:sign-in-code-send-ip:user',
     maxRequests: 20,

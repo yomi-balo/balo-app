@@ -1,3 +1,4 @@
+import { personWithOrgLabel } from '@balo/shared/parties';
 import { EmailShell, Greeting, Notice, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
 /**
@@ -10,18 +11,21 @@ export const EXPERT_MOVED_NOTE =
 const EXPERT_SUPPORT_LINE =
   "You're getting this because you're an approved expert on Balo. Replies to clients happen on Balo so your conversation and any calls stay in one place.";
 
-/** The email subject and heading: retrospective copy names the person with "@ company". */
+/**
+ * The email subject and heading: retrospective copy names the person with "@ company". A null
+ * company (a personal workspace) leaves the person's name alone.
+ */
 export function caseOpenedByMessageExpertHeading(
   clientName: string,
-  clientCompanyName: string
+  clientCompanyName: string | null
 ): string {
-  return `${clientName} @ ${clientCompanyName} sent you a message`;
+  return `${personWithOrgLabel(clientName, clientCompanyName)} sent you a message`;
 }
 
 export interface CaseOpenedByMessageExpertEmailProps {
   readonly firstName: string;
   readonly clientName: string;
-  readonly clientCompanyName: string;
+  readonly clientCompanyName: string | null;
   readonly caseTitle: string;
   /** Plain text, at most 160 characters; the publisher has already cut it. */
   readonly messagePreview: string;

@@ -41,6 +41,7 @@ export const RATE_LIMIT_BUCKETS = [
   'contact-refresh-ip',
   'case-message-open',
   'sign-in-code-send-email',
+  'sign-in-code-send-email-day',
   'sign-in-code-send-ip',
   'sign-in-code-verify-email',
   'sign-in-code-verify-email-day',

@@ -72,9 +72,11 @@ export async function sendSignInCodeAction(input: {
   const { email } = parsed.data;
 
   const ipSubject = contactSubjectId(contactRequestIp(await headers()));
+  const emailSubject = contactSubjectId(email);
   const refused = await contactLimitExceeded([
     { bucket: 'sign-in-code-send-ip', subject: ipSubject },
-    { bucket: 'sign-in-code-send-email', subject: contactSubjectId(email) },
+    { bucket: 'sign-in-code-send-email', subject: emailSubject },
+    { bucket: 'sign-in-code-send-email-day', subject: emailSubject },
   ]);
   if (refused) {
     log.warn('Sign-in code request rate limited');

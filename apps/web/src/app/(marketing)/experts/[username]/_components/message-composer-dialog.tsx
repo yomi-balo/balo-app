@@ -140,10 +140,12 @@ export function MessageComposerDialog({
           </Avatar>
           <div className="min-w-0 flex-1">
             <DialogTitle className="text-base">Message {firstName}</DialogTitle>
-            <DialogDescription className="truncate text-xs">
-              {expert.headline ?? 'Salesforce expert'}
-              {expert.agencyName === null ? '' : ` @ ${expert.agencyName}`}
-            </DialogDescription>
+            {expert.headline !== null && (
+              <DialogDescription className="truncate text-xs">
+                {expert.headline}
+                {expert.agencyName === null ? '' : ` @ ${expert.agencyName}`}
+              </DialogDescription>
+            )}
           </div>
         </DialogHeader>
 

@@ -76,6 +76,7 @@ describe('contactLimitExceeded', () => {
     ['sign-in-code-verify-email-day', 20],
     ['sign-in-code-verify-ip', 20],
     ['sign-in-code-send-email', 5],
+    ['sign-in-code-send-email-day', 20],
     ['sign-in-code-send-ip', 20],
   ] as const)(
     'refuses %s past its floor even while the shared counter admits',

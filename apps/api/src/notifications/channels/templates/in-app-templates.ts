@@ -1647,10 +1647,10 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
   // body is the case title. The link is the case (not `conversationActionUrl`).
   'case-opened-by-message-expert': (data) => {
     const clientName = (data.clientName as string) ?? 'A client';
-    const clientCompanyName = (data.clientCompanyName as string) ?? 'their company';
+    const clientCompanyName = optionalText(data.clientCompanyName) ?? null;
     const engagementId = (data.engagementId as string) ?? '';
     return {
-      title: `${clientName} @ ${clientCompanyName} sent you a message`,
+      title: `${personWithOrgLabel(clientName, clientCompanyName)} sent you a message`,
       body: (data.caseTitle as string) ?? 'A new case',
       actionUrl: `/cases/${engagementId}`,
     };

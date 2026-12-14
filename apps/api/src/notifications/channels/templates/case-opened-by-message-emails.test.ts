@@ -19,7 +19,7 @@ function clean(html: string): string {
 const expertProps = {
   firstName: 'Priya',
   clientName: 'Dana Whitfield',
-  clientCompanyName: 'Northwind Industrial',
+  clientCompanyName: 'Northwind Industrial' as string | null,
   caseTitle: 'Flow interview loop',
   messagePreview: 'We are rebuilding our intake flow and would love your view.',
   expertSignedIn: true,
@@ -29,7 +29,7 @@ const expertProps = {
 
 const adminProps = {
   clientName: 'Dana Whitfield',
-  clientCompanyName: 'Northwind Industrial',
+  clientCompanyName: 'Northwind Industrial' as string | null,
   expertName: 'Priya Nair',
   expertAgencyName: 'CloudPeak Consulting' as string | null,
   caseTitle: 'Flow interview loop',
@@ -65,6 +65,12 @@ describe('CaseOpenedByMessageExpertEmail', () => {
     expect(html).toContain("You're getting this because you're an approved expert on Balo.");
   });
 
+  it('names a personal-workspace client by name alone', async () => {
+    const html = await renderExpert({ clientCompanyName: null });
+    expect(html).toContain('Dana Whitfield sent you a message');
+    expect(html).not.toContain('Dana Whitfield @');
+  });
+
   it('adds the moved note only when the expert has not signed in', async () => {
     expect(await renderExpert({ expertSignedIn: false })).toContain(EXPERT_MOVED_NOTE);
     expect(await renderExpert()).not.toContain('Balo has moved to a new platform');
@@ -87,6 +93,12 @@ describe('CaseOpenedByMessageAdminEmail', () => {
     expect(html).toContain('Flow interview loop');
     expect(html).toContain('Open case');
     expect(html).toContain(`href="${CASE_URL}"`);
+  });
+
+  it('names a personal-workspace client by name alone', async () => {
+    const html = await renderAdmin({ clientCompanyName: null });
+    expect(html).toContain('Dana Whitfield messaged Priya Nair @ CloudPeak Consulting');
+    expect(html).not.toContain('Dana Whitfield @');
   });
 
   it('omits the agency for an independent expert', async () => {
@@ -132,6 +144,16 @@ describe('registry', () => {
   it('registers the admin template with the who-messaged-whom subject', () => {
     const result = getEmailTemplate('case-opened-by-message-admin', data);
     expect(result.subject).toBe('Dana Whitfield @ Northwind Industrial messaged Priya Nair');
+  });
+
+  it('registers both templates with the client name alone for a null company', () => {
+    const personal = { ...data, clientCompanyName: null };
+    expect(getEmailTemplate('case-opened-by-message-expert', personal).subject).toBe(
+      'Dana Whitfield sent you a message'
+    );
+    expect(getEmailTemplate('case-opened-by-message-admin', personal).subject).toBe(
+      'Dana Whitfield messaged Priya Nair'
+    );
   });
 
   it('degrades on an empty payload instead of throwing', () => {

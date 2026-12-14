@@ -1570,7 +1570,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
   // rate anywhere in the copy.
   'case-opened-by-message-expert': (data) => {
     const clientName = (data.clientName as string) ?? 'A client';
-    const clientCompanyName = (data.clientCompanyName as string) ?? 'their company';
+    const clientCompanyName = optionalText(data.clientCompanyName) ?? null;
     const engagementId = (data.engagementId as string) ?? '';
     return {
       component: React.createElement(CaseOpenedByMessageExpertEmail, {
@@ -1593,7 +1593,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
   // though only a party (or impersonating staff) can open it today.
   'case-opened-by-message-admin': (data) => {
     const clientName = (data.clientName as string) ?? 'A client';
-    const clientCompanyName = (data.clientCompanyName as string) ?? 'a company';
+    const clientCompanyName = optionalText(data.clientCompanyName) ?? null;
     const expertName = (data.expertName as string) ?? 'an expert';
     const expertAgencyName =
       typeof data.expertAgencyName === 'string' ? data.expertAgencyName : null;

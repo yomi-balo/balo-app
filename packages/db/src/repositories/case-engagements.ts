@@ -451,6 +451,8 @@ export interface AwaitingExpertReplyRow {
   caseTitle: string;
   companyId: string;
   companyName: string;
+  /** The client company is a personal workspace, so its name is the person's own. */
+  companyIsPersonal: boolean;
   expertProfileId: string;
   expertFirstName: string | null;
   expertLastName: string | null;
@@ -460,7 +462,7 @@ export interface AwaitingExpertReplyRow {
   expertLastActiveAt: Date | null;
   /**
    * Whether the expert had signed in to the new Balo when the case was opened: the
-   * `expertSignedIn` flag stored on the case's `engagement.created` audit row, or, for a case
+   * `expert_signed_in` flag stored on the case's `engagement.created` audit row, or, for a case
    * opened without one, the expert's state now.
    */
   expertSignedInAtOpen: boolean;
@@ -567,6 +569,7 @@ async function selectAwaitingExpertReply(
       caseTitle: caseEngagements.title,
       companyId: engagements.companyId,
       companyName: companies.name,
+      companyIsPersonal: companies.isPersonal,
       expertProfileId: engagements.expertProfileId,
       expertFirstName: users.firstName,
       expertLastName: users.lastName,
@@ -574,7 +577,7 @@ async function selectAwaitingExpertReply(
       expertLegacyBubbleId: users.legacyBubbleId,
       expertLastActiveAt: users.lastActiveAt,
       expertSignedInAtOpenRecorded: sql<boolean | null>`(
-        select (${auditEvents.metadata} ->> 'expertSignedIn')::boolean
+        select (${auditEvents.metadata} ->> 'expert_signed_in')::boolean
         from ${auditEvents}
         where ${auditEvents.action} = 'engagement.created'
           and ${auditEvents.entityType} = 'engagement'
@@ -1316,7 +1319,7 @@ export const caseEngagementsRepository = {
    * The 23505 contract on `bookingIdempotencyKey` is {@link create}'s: a duplicate key raises a
    * bare `23505` for the caller to catch and re-read via `findByBookingIdempotencyKey`.
    *
-   * The `engagement.created` audit row records `expertSignedIn`: whether the expert had signed in
+   * The `engagement.created` audit row records `expert_signed_in`: whether the expert had signed in
    * to the new Balo at this moment, which {@link findAwaitingExpertReply} returns as
    * `expertSignedInAtOpen`.
    *
@@ -1344,7 +1347,7 @@ export const caseEngagementsRepository = {
         caseInput,
         expertUser === undefined
           ? undefined
-          : { expertSignedIn: expertHasSignedInToNewBalo(expertUser) }
+          : { expert_signed_in: expertHasSignedInToNewBalo(expertUser) }
       );
       const message = await conversationsRepository.postMessage(
         { conversationId, senderUserId: firstMessage.senderUserId, body: firstMessage.body },

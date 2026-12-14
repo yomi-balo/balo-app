@@ -78,7 +78,9 @@ describe('ADMIN_ALERT_KINDS — case.awaiting_expert_reply (BAL-705)', () => {
 
   it('closes itself and emphasises its age after the reply promise', () => {
     const meta = ADMIN_ALERT_KINDS['case.awaiting_expert_reply'];
-    expect(meta.closes).toBe('Closes itself once the expert replies');
+    expect(meta.closes).toBe(
+      'Closes itself once the expert replies, a call is booked or the case closes.'
+    );
     expect(meta.ageEmphasisAfterMinutes).toBe(120);
   });
 });

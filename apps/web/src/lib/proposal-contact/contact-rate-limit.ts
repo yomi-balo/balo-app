@@ -35,6 +35,7 @@ const MEMORY_FLOOR: Partial<Record<RateLimitBucket, { max: number; windowMs: num
   'sign-in-code-verify-email-day': { max: 20, windowMs: 86_400_000 },
   'sign-in-code-verify-ip': { max: 20, windowMs: 900_000 },
   'sign-in-code-send-email': { max: 5, windowMs: 900_000 },
+  'sign-in-code-send-email-day': { max: 20, windowMs: 86_400_000 },
   'sign-in-code-send-ip': { max: 20, windowMs: 900_000 },
 };
 

@@ -9,7 +9,7 @@ const mockRequireOnboardedUser = vi.fn();
 const mockIsImpersonated = vi.fn();
 const mockListEligible = vi.fn();
 const mockFindMessageTarget = vi.fn();
-const mockFindNameById = vi.fn();
+const mockFindSummariesByIds = vi.fn();
 const mockOpenWithFirstMessage = vi.fn();
 const mockFindByKey = vi.fn();
 const mockMarkThreadRead = vi.fn();
@@ -28,7 +28,9 @@ vi.mock('@balo/db', () => ({
     openWithFirstMessage: (...a: unknown[]) => mockOpenWithFirstMessage(...a),
     findByBookingIdempotencyKey: (...a: unknown[]) => mockFindByKey(...a),
   },
-  companiesRepository: { findNameById: (...a: unknown[]) => mockFindNameById(...a) },
+  companiesRepository: {
+    findSummariesByIds: (...a: unknown[]) => mockFindSummariesByIds(...a),
+  },
   conversationsRepository: { markThreadRead: (...a: unknown[]) => mockMarkThreadRead(...a) },
   expertsRepository: { findMessageTarget: (...a: unknown[]) => mockFindMessageTarget(...a) },
   partyMembershipsRepository: {
@@ -107,7 +109,9 @@ beforeEach(() => {
   mockIsImpersonated.mockReturnValue(false);
   mockListEligible.mockResolvedValue([{ id: COMPANY_ID, name: 'Northwind', logoUrl: null }]);
   mockFindMessageTarget.mockResolvedValue(TARGET);
-  mockFindNameById.mockResolvedValue({ id: COMPANY_ID, name: 'Northwind' });
+  mockFindSummariesByIds.mockResolvedValue([
+    { id: COMPANY_ID, name: 'Northwind', isPersonal: false },
+  ]);
   mockCheckRateLimit.mockResolvedValue({ allowed: true });
   mockEnforceCaseCreate.mockResolvedValue({ ok: true });
   mockOpenWithFirstMessage.mockResolvedValue({
@@ -227,6 +231,20 @@ describe('openCaseByMessageAction', () => {
     expect(mockOpenWithFirstMessage).not.toHaveBeenCalled();
   });
 
+  it('publishes a null client company for a personal workspace', async () => {
+    mockFindSummariesByIds.mockResolvedValue([
+      { id: COMPANY_ID, name: 'Dana Lee', isPersonal: true },
+    ]);
+
+    await openCaseByMessageAction(input());
+
+    expect(mockFindSummariesByIds).toHaveBeenCalledWith([COMPANY_ID]);
+    expect(mockPublish).toHaveBeenCalledWith(
+      'case.opened_by_message',
+      expect.objectContaining({ clientName: 'Dana Lee', clientCompanyName: null })
+    );
+  });
+
   it('returns no_company when the sender holds participate on no company', async () => {
     mockListEligible.mockResolvedValue([]);
     expect(await openCaseByMessageAction(input())).toEqual({ ok: false, code: 'no_company' });
@@ -235,7 +253,9 @@ describe('openCaseByMessageAction', () => {
 
   it('takes the only eligible company when the active one is not eligible', async () => {
     mockListEligible.mockResolvedValue([{ id: 'other-co', name: 'Other', logoUrl: null }]);
-    mockFindNameById.mockResolvedValue({ id: 'other-co', name: 'Other' });
+    mockFindSummariesByIds.mockResolvedValue([
+      { id: 'other-co', name: 'Other', isPersonal: false },
+    ]);
     await openCaseByMessageAction(input());
     expect(mockOpenWithFirstMessage).toHaveBeenCalledWith(
       expect.objectContaining({ companyId: 'other-co' })
@@ -273,7 +293,7 @@ describe('openCaseByMessageAction', () => {
   });
 
   it('returns failed, not expert_unavailable, when the company cannot be read', async () => {
-    mockFindNameById.mockResolvedValue(undefined);
+    mockFindSummariesByIds.mockResolvedValue([]);
     expect(await openCaseByMessageAction(input())).toEqual({ ok: false, code: 'failed' });
     expect(mockOpenWithFirstMessage).not.toHaveBeenCalled();
   });

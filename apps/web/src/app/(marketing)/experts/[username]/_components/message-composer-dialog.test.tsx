@@ -74,6 +74,13 @@ describe('MessageComposerDialog', () => {
     expect(screen.getByText('Salesforce Solution Architect')).toBeInTheDocument();
   });
 
+  it('renders no headline line when the expert has no headline', () => {
+    renderComposer({ expert: { ...EXPERT, headline: null } });
+    expect(screen.getByRole('heading', { name: 'Message Anil' })).toBeInTheDocument();
+    expect(screen.queryByText(/Salesforce expert/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cloud Partners/)).not.toBeInTheDocument();
+  });
+
   it('focuses the title on open and caps it at 120 characters', () => {
     renderComposer();
     const title = screen.getByLabelText(TITLE_LABEL);

@@ -638,7 +638,7 @@ const caseOpenedByMessagePayload = z.object({
   companyId: z.uuid(),
   clientUserId: z.uuid(),
   clientName: z.string().min(1).max(200),
-  clientCompanyName: z.string().min(1).max(200),
+  clientCompanyName: z.string().min(1).max(200).nullable(),
   expertName: z.string().min(1).max(200),
   expertAgencyName: z.string().min(1).max(200).nullable(),
   caseTitle: z.string().min(1).max(120),

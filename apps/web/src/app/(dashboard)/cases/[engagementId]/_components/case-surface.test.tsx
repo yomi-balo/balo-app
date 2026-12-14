@@ -1978,19 +1978,53 @@ describe('CaseSurface — a case with no calls yet (BAL-705)', () => {
     expect(screen.getByText(/Amara usually replies within 2 hours/)).toBeInTheDocument();
   });
 
-  it('keeps the awaiting-reply nudge when a message arrives, whichever side sent it', () => {
+  it('refreshes the page when someone other than the viewer posts while the awaiting-reply nudge shows', () => {
     render(<CaseSurface view={clientView({ nudge: { kind: 'awaiting_reply' } })} />);
+    mockRouterRefresh.mockClear();
     act(() => {
       realtimeCapture.onMessage?.({
-        id: 'msg-colleague',
+        id: 'msg-expert',
         conversationId: 'v-1',
-        bodyHtml: '<p>Adding context</p>',
+        bodyHtml: '<p>Happy to help</p>',
         senderUserId: 'u0000000-0000-4000-8000-0000000000aa',
-        senderName: 'Colleague',
+        senderName: 'Amara',
         createdAtIso: '2026-06-12T10:00:00Z',
       });
     });
+    expect(mockRouterRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refresh for the viewer’s own message while the awaiting-reply nudge shows', () => {
+    render(<CaseSurface view={clientView({ nudge: { kind: 'awaiting_reply' } })} />);
+    mockRouterRefresh.mockClear();
+    act(() => {
+      realtimeCapture.onMessage?.({
+        id: 'msg-own',
+        conversationId: 'v-1',
+        bodyHtml: '<p>One more thing</p>',
+        senderUserId: VIEWER_ID,
+        senderName: 'Me',
+        createdAtIso: '2026-06-12T10:00:00Z',
+      });
+    });
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
     expect(screen.getByText('Message sent to Amara')).toBeInTheDocument();
+  });
+
+  it('does not refresh on an incoming message when no awaiting-reply nudge shows', () => {
+    render(<CaseSurface view={clientView({ nudge: null })} />);
+    mockRouterRefresh.mockClear();
+    act(() => {
+      realtimeCapture.onMessage?.({
+        id: 'msg-other',
+        conversationId: 'v-1',
+        bodyHtml: '<p>Hi</p>',
+        senderUserId: 'u0000000-0000-4000-8000-0000000000aa',
+        senderName: 'Amara',
+        createdAtIso: '2026-06-12T10:00:00Z',
+      });
+    });
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
   });
 
   it('hides the in-page Book CTA on the party card when the expert is not bookable', () => {

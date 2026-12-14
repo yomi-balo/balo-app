@@ -954,6 +954,17 @@ describe('getInAppTemplate', () => {
       });
     });
 
+    it('titles with the person alone for a null company (a personal workspace)', () => {
+      expect(
+        getInAppTemplate('case-opened-by-message-expert', {
+          clientName: 'Dana Whitfield',
+          clientCompanyName: null,
+          caseTitle: 'Flow interview loop',
+          engagementId: 'eng-1',
+        }).title
+      ).toBe('Dana Whitfield sent you a message');
+    });
+
     it('degrades on an empty payload', () => {
       const result = getInAppTemplate('case-opened-by-message-expert', {});
       expect(result.title).not.toBe('Notification');

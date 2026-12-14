@@ -1366,6 +1366,7 @@ describe('caseAwaitingExpertReply', () => {
     caseTitle: 'Flow migration',
     companyId: 'co_1',
     companyName: 'Northwind',
+    companyIsPersonal: false,
     expertProfileId: 'ep_1',
     expertFirstName: 'Priya',
     expertLastName: 'Nair',
@@ -1415,6 +1416,26 @@ describe('caseAwaitingExpertReply', () => {
     expect(outcome.findings[0]?.detail.title).toBe(
       'Dana Lee @ Northwind messaged Priya Nair @ CloudPeak'
     );
+  });
+
+  it('names a personal-workspace client by name alone', async () => {
+    mockListAwaitingExpertReplyForAlerts.mockResolvedValue([
+      awaitingRow({ companyName: 'Dana Lee', companyIsPersonal: true }),
+    ]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings[0]?.detail.title).toBe('Dana Lee messaged Priya Nair');
+  });
+
+  it("drops the agency when it carries the expert's own name", async () => {
+    mockListAwaitingExpertReplyForAlerts.mockResolvedValue([
+      awaitingRow({ agencyName: 'Priya Nair' }),
+    ]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings[0]?.detail.title).toBe('Dana Lee @ Northwind messaged Priya Nair');
   });
 
   it('tags a migrated expert who never signed in, and one with no calendar', async () => {

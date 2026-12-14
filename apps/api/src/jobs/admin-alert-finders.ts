@@ -23,6 +23,7 @@ import {
   type AdminAlertDetail,
 } from '@balo/shared/admin-alerts';
 import { expertHasSignedInToNewBalo } from '@balo/shared/experts';
+import { personWithOrgLabel } from '@balo/shared/parties';
 import { LIFECYCLE_LOOKBACK_MS } from '@balo/shared/meetings';
 import {
   groupReminderWaits,
@@ -623,12 +624,16 @@ async function caseAwaitingExpertReply(
   const findings: AdminAlertFinding[] = rows.slice(0, ctx.limit).map((row) => {
     const expertName = personName(row.expertFirstName, row.expertLastName);
     const clientName = personName(row.clientSenderFirstName, row.clientSenderLastName, 'A client');
-    const agencySuffix = row.agencyName === null ? '' : ` @ ${row.agencyName}`;
+    const clientWho = personWithOrgLabel(
+      clientName,
+      row.companyIsPersonal ? null : row.companyName
+    );
+    const expertWho = personWithOrgLabel(expertName, row.agencyName);
     return {
       entityType: 'engagement',
       entityId: row.engagementId,
       detail: {
-        title: `${clientName} @ ${row.companyName} messaged ${expertName}${agencySuffix}`,
+        title: `${clientWho} messaged ${expertWho}`,
         entityLabel: row.caseTitle,
         evidence: 'Opened a case with a message',
         facts: [

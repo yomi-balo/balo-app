@@ -1,23 +1,25 @@
 import { caseAwaitingReplyTags } from '@balo/shared/admin-alerts';
+import { personWithOrgLabel } from '@balo/shared/parties';
 import { EmailShell, Lead, Notice, Paragraph, PrimaryButton, Title } from './email-kit.js';
 
-/** "{client} @ {company} messaged {expert}[ @ {agency}]": the email subject and heading. */
+/**
+ * "{client}[ @ {company}] messaged {expert}[ @ {agency}]": the email subject and heading. A null
+ * company (a personal workspace) leaves the client's name alone.
+ */
 export function caseOpenedByMessageAdminHeading(input: {
   readonly clientName: string;
-  readonly clientCompanyName: string;
+  readonly clientCompanyName: string | null;
   readonly expertName: string;
   readonly expertAgencyName: string | null;
 }): string {
-  const expertWho =
-    input.expertAgencyName === null
-      ? input.expertName
-      : `${input.expertName} @ ${input.expertAgencyName}`;
-  return `${input.clientName} @ ${input.clientCompanyName} messaged ${expertWho}`;
+  const clientWho = personWithOrgLabel(input.clientName, input.clientCompanyName);
+  const expertWho = personWithOrgLabel(input.expertName, input.expertAgencyName);
+  return `${clientWho} messaged ${expertWho}`;
 }
 
 export interface CaseOpenedByMessageAdminEmailProps {
   readonly clientName: string;
-  readonly clientCompanyName: string;
+  readonly clientCompanyName: string | null;
   readonly expertName: string;
   readonly expertAgencyName: string | null;
   readonly caseTitle: string;

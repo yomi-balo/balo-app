@@ -2238,7 +2238,7 @@ describe('caseEngagementsRepository.openWithFirstMessage (BAL-705)', () => {
         .where(eq(users.id, expert.userId));
       const engagementId = await openAgainstExpert(expert.id);
 
-      expect(await createdMetadata(engagementId)).toMatchObject({ expertSignedIn: false });
+      expect(await createdMetadata(engagementId)).toMatchObject({ expert_signed_in: false });
 
       await db.update(users).set({ lastActiveAt: new Date() }).where(eq(users.id, expert.userId));
       const row = await caseEngagementsRepository.findAwaitingExpertReply(engagementId);
@@ -2255,7 +2255,7 @@ describe('caseEngagementsRepository.openWithFirstMessage (BAL-705)', () => {
         .where(eq(users.id, expert.userId));
       const engagementId = await openAgainstExpert(expert.id);
 
-      expect(await createdMetadata(engagementId)).toMatchObject({ expertSignedIn: true });
+      expect(await createdMetadata(engagementId)).toMatchObject({ expert_signed_in: true });
       expect(
         (await caseEngagementsRepository.findAwaitingExpertReply(engagementId))
           ?.expertSignedInAtOpen
@@ -2266,7 +2266,7 @@ describe('caseEngagementsRepository.openWithFirstMessage (BAL-705)', () => {
       const expert = await expertDraftFactory();
       const engagementId = await openAgainstExpert(expert.id);
 
-      expect(await createdMetadata(engagementId)).toMatchObject({ expertSignedIn: true });
+      expect(await createdMetadata(engagementId)).toMatchObject({ expert_signed_in: true });
     });
 
     it("falls back to the expert's current state for a case with no recorded flag", async () => {
@@ -2353,8 +2353,10 @@ describe('caseEngagementsRepository — awaiting expert reply (BAL-705)', () => 
   const T0 = new Date('2026-12-01T10:00:00.000Z');
   const minutesAfter = (m: number): Date => new Date(T0.getTime() + m * 60_000);
 
-  async function seedScenario(opts: { agencyId?: string } = {}): Promise<Scenario> {
-    const company = await companyFactory();
+  async function seedScenario(
+    opts: { agencyId?: string; companyIsPersonal?: boolean } = {}
+  ): Promise<Scenario> {
+    const company = await companyFactory({ isPersonal: opts.companyIsPersonal ?? false });
     const clientUser = await userFactory({ firstName: 'Dana', lastName: 'Client' });
     await companyMemberFactory({ companyId: company.id, userId: clientUser.id });
     const expert = await expertDraftFactory();
@@ -2402,6 +2404,18 @@ describe('caseEngagementsRepository — awaiting expert reply (BAL-705)', () => 
       expertHasActiveCalendar: false,
     });
     expect(row?.firstClientMessageAt).toEqual(minutesAfter(1));
+  });
+
+  it.each([
+    ['a personal workspace', true],
+    ['a team company', false],
+  ])('reports companyIsPersonal for %s', async (_label, isPersonal) => {
+    const sc = await seedScenario({ companyIsPersonal: isPersonal });
+    await say(sc, sc.clientUserId, 1);
+
+    const row = await caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId);
+
+    expect(row?.companyIsPersonal).toBe(isPersonal);
   });
 
   it('is undefined with no client message at all', async () => {

@@ -32,7 +32,11 @@ import {
   resolveCancelRefusal,
   type CallRingFacts,
 } from '@balo/shared/meetings';
-import { expertPartyDisplayName, personDisplayName } from '@balo/shared/parties';
+import {
+  expertPartyDisplayName,
+  personDisplayName,
+  personWithOrgLabel,
+} from '@balo/shared/parties';
 import { expertCounterpartyLabels } from '@/lib/meetings/expert-counterparty';
 import {
   CASE_INACTIVITY_DAYS,
@@ -422,13 +426,14 @@ async function readExpertBookable(
 
 /**
  * The expert-lens `reply_needed` label: "{sender full name} @ {company}". RETROSPECTIVE copy (a
- * person wrote), so it names the person with "@ company" — see CLAUDE.md's attribution rule.
- * Empty when no row is awaiting a reply, because nothing renders it then.
+ * person wrote), so it names the person with "@ company" — see CLAUDE.md's attribution rule. A
+ * personal workspace is named for its owner, so the label is the sender's name alone. Empty when
+ * no row is awaiting a reply, because nothing renders it then.
  */
 function buildReplyNeededLabel(row: AwaitingExpertReplyRow | undefined): string {
   if (row === undefined) return '';
   const sender = personDisplayName(row.clientSenderFirstName, row.clientSenderLastName, 'A client');
-  return `${sender} @ ${row.companyName}`;
+  return personWithOrgLabel(sender, row.companyIsPersonal ? null : row.companyName);
 }
 
 /**

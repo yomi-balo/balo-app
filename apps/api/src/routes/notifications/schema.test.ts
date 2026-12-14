@@ -2794,6 +2794,12 @@ describe('publishBodySchema — BAL-705 case.opened_by_message', () => {
     expect(parse({ ...payload, expertAgencyName: null })).toBe(true);
   });
 
+  it('accepts a null client company for a personal workspace, but not an empty or missing one', () => {
+    expect(parse({ ...payload, clientCompanyName: null })).toBe(true);
+    expect(parse({ ...payload, clientCompanyName: '' })).toBe(false);
+    expect(parse({ ...payload, clientCompanyName: undefined })).toBe(false);
+  });
+
   it('rejects a preview over 160 characters and a title over 120', () => {
     expect(parse({ ...payload, messagePreview: 'x'.repeat(161) })).toBe(false);
     expect(parse({ ...payload, caseTitle: 'x'.repeat(121) })).toBe(false);

@@ -2629,6 +2629,7 @@ describe('loadCase — message-first case (BAL-705)', () => {
     caseTitle: 'Flow interview loop',
     companyId: 'company-1',
     companyName: 'Northwind Industrial',
+    companyIsPersonal: false,
     expertProfileId: PROFILE_ID,
     firstClientMessageAt: new Date('2026-08-19T09:00:00Z'),
     clientSenderFirstName: 'Jordan',
@@ -2650,6 +2651,17 @@ describe('loadCase — message-first case (BAL-705)', () => {
       kind: 'reply_needed',
       clientLabel: 'Jordan Lee @ Northwind Industrial',
     });
+  });
+
+  it('labels a personal-workspace sender by name alone', async () => {
+    seed({ access: { lens: 'expert' } });
+    m.findAwaitingExpertReply.mockResolvedValue({
+      ...AWAITING_ROW,
+      companyName: 'Jordan Lee',
+      companyIsPersonal: true,
+    });
+    const view = await loadOrThrow();
+    expect(view.nudge).toEqual({ kind: 'reply_needed', clientLabel: 'Jordan Lee' });
   });
 
   it('falls back to "A client" when the sender has no name', async () => {

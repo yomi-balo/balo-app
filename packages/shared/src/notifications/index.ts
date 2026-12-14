@@ -1146,7 +1146,7 @@ export interface CaseOpenedByMessagePayload {
   companyId: string; // the messaging client's company
   clientUserId: string; // the sender
   clientName: string; // retrospective copy names the person
-  clientCompanyName: string; // "{clientName} @ {clientCompanyName}"
+  clientCompanyName: string | null; // "{clientName} @ {clientCompanyName}"; null for a personal workspace (the person alone)
   expertName: string;
   expertAgencyName: string | null; // the delivering agency, when the expert works through one
   caseTitle: string; // the client's subject line

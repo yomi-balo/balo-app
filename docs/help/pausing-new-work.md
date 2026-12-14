@@ -45,7 +45,8 @@ Your profile stays visible. While you're paused, search won't show you as availa
   that's still open, booked from that case's page.
 - **Requests already sent to you.** Intro and discovery calls on a project request you've already
   received can still be booked.
-- **Messages.** Clients on an open case or project can still message you.
+- **Messages.** Clients on an open case or project can still message you. New clients can also
+  message you from your profile, which opens a case.
 - **Your calendar connection.** It keeps syncing, so existing bookings and conflict checks stay
   correct.
 

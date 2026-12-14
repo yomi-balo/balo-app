@@ -190,16 +190,18 @@ export function CaseSurface({
   }, []);
 
   // Sending does not refresh the page, so the expert's own reply clears `reply_needed` locally.
-  // `awaiting_reply` is never cleared here: the panel cannot tell the expert's side from a client
-  // colleague's, so the next load recomputes it. Keyed by nudge kind so a later server refresh
-  // with a different nudge shows.
+  // `awaiting_reply` is a server-side predicate the panel cannot evaluate (it cannot tell the
+  // expert's side from a client colleague's), so while that nudge shows, a message from anyone but
+  // the viewer refreshes the page and the nudge recomputes. Keyed by nudge kind so a later server
+  // refresh with a different nudge shows.
   const [clearedNudgeKind, setClearedNudgeKind] = useState<string | null>(null);
   const handleThreadMessage = useCallback(
     (own: boolean) => {
       const kind = view.nudge?.kind;
       if (kind === 'reply_needed' && own) setClearedNudgeKind(kind);
+      if (kind === 'awaiting_reply' && !own) router.refresh();
     },
-    [view.nudge?.kind]
+    [view.nudge?.kind, router]
   );
   const nudge = view.nudge?.kind === clearedNudgeKind ? null : view.nudge;
 

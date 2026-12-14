@@ -161,9 +161,13 @@ describe('sendSignInCodeAction', () => {
       bucket: 'sign-in-code-send-email',
       subject: 'subject:a@x.com',
     });
+    expect(first?.[0]).toContainEqual({
+      bucket: 'sign-in-code-send-email-day',
+      subject: 'subject:a@x.com',
+    });
   });
 
-  it.each(['sign-in-code-send-ip', 'sign-in-code-send-email'])(
+  it.each(['sign-in-code-send-ip', 'sign-in-code-send-email', 'sign-in-code-send-email-day'])(
     'answers rate_limited and calls no WorkOS when %s refuses',
     async (bucket) => {
       refuseBucket(bucket);
