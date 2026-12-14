@@ -63,6 +63,14 @@ import { AutoAcceptedEmail } from './engagement-auto-accepted.js';
 import { AcceptedClientEmail } from './engagement-accepted-emails.js';
 import { CaseClosedEmail } from './engagement-case-closed.js';
 import { CaseClosedExpertEmail } from './engagement-case-closed-expert.js';
+import {
+  CaseOpenedByMessageExpertEmail,
+  caseOpenedByMessageExpertHeading,
+} from './case-opened-by-message-expert.js';
+import {
+  CaseOpenedByMessageAdminEmail,
+  caseOpenedByMessageAdminHeading,
+} from './case-opened-by-message-admin.js';
 import { ReviewNudgeEmail } from './review-nudge.js';
 import {
   EngagementAcceptedExpertEmail,
@@ -1554,6 +1562,63 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `We've closed ${sanitizeSubjectTitle(caseTitle)}`,
+    };
+  },
+
+  // BAL-705 — a client opened a case by messaging the expert. The CTA is the case URL, so a first
+  // sign-in lands in the case. `expertSignedIn: false` adds the "Balo has moved" note. No fee or
+  // rate anywhere in the copy.
+  'case-opened-by-message-expert': (data) => {
+    const clientName = (data.clientName as string) ?? 'A client';
+    const clientCompanyName = optionalText(data.clientCompanyName) ?? null;
+    const engagementId = (data.engagementId as string) ?? '';
+    return {
+      component: React.createElement(CaseOpenedByMessageExpertEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        clientName,
+        clientCompanyName,
+        caseTitle: (data.caseTitle as string) ?? 'a new case',
+        messagePreview: (data.messagePreview as string) ?? '',
+        expertSignedIn: data.expertSignedIn !== false,
+        caseUrl: `${BASE_URL}/cases/${engagementId}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: sanitizeSubjectTitle(
+        caseOpenedByMessageExpertHeading(clientName, clientCompanyName)
+      ),
+    };
+  },
+
+  // BAL-705 — the Balo-staff copy of the same event. The link is `/cases/{id}` as specified, even
+  // though only a party (or impersonating staff) can open it today.
+  'case-opened-by-message-admin': (data) => {
+    const clientName = (data.clientName as string) ?? 'A client';
+    const clientCompanyName = optionalText(data.clientCompanyName) ?? null;
+    const expertName = (data.expertName as string) ?? 'an expert';
+    const expertAgencyName =
+      typeof data.expertAgencyName === 'string' ? data.expertAgencyName : null;
+    const engagementId = (data.engagementId as string) ?? '';
+    return {
+      component: React.createElement(CaseOpenedByMessageAdminEmail, {
+        clientName,
+        clientCompanyName,
+        expertName,
+        expertAgencyName,
+        caseTitle: (data.caseTitle as string) ?? 'a new case',
+        messagePreview: (data.messagePreview as string) ?? '',
+        expertSignedIn: data.expertSignedIn !== false,
+        expertHasCalendar: data.expertHasCalendar !== false,
+        caseUrl: `${BASE_URL}/cases/${engagementId}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: sanitizeSubjectTitle(
+        caseOpenedByMessageAdminHeading({
+          clientName,
+          clientCompanyName,
+          expertName,
+          expertAgencyName,
+        })
+      ),
     };
   },
 

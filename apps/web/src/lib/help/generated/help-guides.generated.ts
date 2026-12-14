@@ -476,7 +476,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<ol>\n<li>Open the expert's profile and choose <strong>Book a consultation</strong>, or choose <strong>Book a call</strong> on\ntheir card in the search results.</li>\n<li>On <strong>Choose a time</strong>, answer <strong>How long do you need?</strong> first: choose 15, 30, 45 or 60 minutes.\n60 minutes is preselected when the expert has room for it, otherwise the longest length that\nfits. You can change it at any point.</li>\n<li>Pick a day, then a time. Times show as ranges at that length, in your device's timezone. If an\nearlier slot only fits a shorter call, it's offered under <strong>Need it sooner?</strong>, and you can\nswitch to it in one click. Choose <strong>Continue with</strong> your time range when you've found the one you want.</li>\n<li>On <strong>Review &amp; confirm</strong>, check the details and choose <strong>Confirm &amp; book</strong>. Choose <strong>Change</strong> to\ngo back and pick a different length or time.</li>\n</ol>\n<p>After you book, you can choose to get text updates about your consultation. It's optional, and you can turn it off any time under <strong>Account</strong>.</p>\n<p>You pay for the minutes you use, not the length you pick. There's a 15-minute minimum.</p>\n<p>Some experts show <strong>Message</strong> instead of <strong>Book a call</strong>. They're still setting up their calendar\nor schedule, so send them a message to arrange a time, and book a call once they're set up.</p>\n<p>You can also book from an open case's page with <strong>Book with {name} again</strong>. Their calendar opens\nright there, with that case already chosen.</p>",
+            "html": "<ol>\n<li>Open the expert's profile and choose <strong>Book a consultation</strong>, or choose <strong>Book a call</strong> on\ntheir card in the search results.</li>\n<li>On <strong>Choose a time</strong>, answer <strong>How long do you need?</strong> first: choose 15, 30, 45 or 60 minutes.\n60 minutes is preselected when the expert has room for it, otherwise the longest length that\nfits. You can change it at any point.</li>\n<li>Pick a day, then a time. Times show as ranges at that length, in your device's timezone. If an\nearlier slot only fits a shorter call, it's offered under <strong>Need it sooner?</strong>, and you can\nswitch to it in one click. Choose <strong>Continue with</strong> your time range when you've found the one you want.</li>\n<li>On <strong>Review &amp; confirm</strong>, check the details and choose <strong>Confirm &amp; book</strong>. Choose <strong>Change</strong> to\ngo back and pick a different length or time.</li>\n</ol>\n<p>After you book, you can choose to get text updates about your consultation. It's optional, and you can turn it off any time under <strong>Account</strong>.</p>\n<p>You pay for the minutes you use, not the length you pick. There's a 15-minute minimum.</p>\n<p>Some experts show <strong>Message</strong> instead of <strong>Book a call</strong>. They're still setting up their calendar\nor schedule, so send them a message to arrange a time, and book a call once they're set up.</p>\n<p>You can also book from an open case's page with <strong>Book with {name} again</strong> (it reads <strong>Book a call</strong> on a case that has no calls yet). Their calendar opens\nright there, with that case already chosen.</p>",
             "id": "s1-b0"
           }
         ],
@@ -578,7 +578,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Experts can pause new work for a while. When they do, their profile shows \"Not taking on new work\nright now\" instead of open times, and you can't start a new case with them. You can:</p>\n<ul>\n<li><strong>Find a similar expert</strong>, which searches for experts with similar experience who are available.</li>\n<li><strong>Get matched for a project</strong>, and our team introduces a matched expert.</li>\n</ul>\n<p>If you already have an open case with that expert, you can still message them on it and book\nfollow-up consultations. Book from that case's page, using <strong>Book with {name} again</strong> or <strong>Book a\nconsultation</strong>, which opens their calendar right there, already attached to the case. You can\nswitch to another of your open cases with them, but not start a new one.</p>",
+            "html": "<p>Experts can pause new work for a while. When they do, their profile shows \"Not taking on new work\nright now\" instead of open times, and you can't start a new case with them. You can:</p>\n<ul>\n<li><strong>Find a similar expert</strong>, which searches for experts with similar experience who are available.</li>\n<li><strong>Get matched for a project</strong>, and our team introduces a matched expert.</li>\n</ul>\n<p>If you already have an open case with that expert, you can still message them on it and book\nfollow-up consultations. Book from that case's page, using <strong>Book with {name} again</strong> (<strong>Book a call</strong> when the case has no calls yet) or <strong>Book a\nconsultation</strong>, which opens their calendar right there, already attached to the case. You can\nswitch to another of your open cases with them, but not start a new one.</p>",
             "id": "s7-b0"
           }
         ],
@@ -1627,6 +1627,68 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
     ]
   },
   {
+    "slug": "messaging-an-expert",
+    "title": "Messaging an expert",
+    "summary": "Send an expert a message from their profile, where their reply arrives and how to book a call later in the same case.",
+    "audience": [
+      "client"
+    ],
+    "category": {
+      "client": "cases-projects"
+    },
+    "order": 2,
+    "updated": "2026-12-14",
+    "related": [
+      "your-cases",
+      "booking-a-consultation"
+    ],
+    "intro": [
+      {
+        "kind": "html",
+        "html": "<p>You don't have to book a call to get in touch. Every expert on Balo can be messaged from their\nprofile, so you can explain what you need and let them respond before you decide on a time.</p>",
+        "id": "intro-b0"
+      }
+    ],
+    "sections": [
+      {
+        "n": 1,
+        "title": "Send a message",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<ol>\n<li>Open the expert's profile and start a message. On an expert you can book, choose <strong>Send a\nmessage first</strong>, which sits under <strong>Book a consultation</strong>. On an expert who can't be booked\nyet, choose <strong>Message</strong> followed by the expert's first name. If the expert isn't taking on new\nwork right now, the card offers <strong>Send</strong> followed by their first name and <strong>a message</strong>.\nIf you aren't signed in, you'll be asked to sign in first, and the message form opens once\nyou're back.</li>\n<li>Under <strong>What do you need help with?</strong>, add a short line, at least 6 characters. This becomes the\ntitle of your case.</li>\n<li>Under <strong>Message</strong>, say what you need. Your organisation, what you've tried and when you'd like\nto talk all help. It needs at least 20 characters.</li>\n<li>Choose <strong>Send message</strong>.</li>\n</ol>\n<p>If something is missing, the message points to the field it's about, and everything you've typed\nstays where it is.</p>\n<p>Sending a message doesn't use any of your credit.</p>",
+            "id": "s1-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 2,
+        "title": "What happens next",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Your message opens a new case with the expert, and you land on it straight away. The case holds\nthe conversation, so your message is the first thing in it. The expert is told by email and in\nthe app that you've written.</p>\n<p>The case page tells you the expert is expected to reply soon, and Balo emails you when they do.\nExperts usually reply within 2 hours. Their reply arrives in the same conversation, so you can\nkeep going there. You'll find the case under <strong>Cases</strong> at any time, with every later message and\nfile.</p>",
+            "id": "s2-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 3,
+        "title": "Booking a call later",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>When an expert can be booked, the case has a <strong>Consultations</strong> section where <strong>Book a call</strong> sits\nready for when you want one. The call lands in the same case, so the messages before it and the\nnotes after it stay together.</p>\n<p>Some experts can't be booked for calls yet. On those cases there's no <strong>Book a call</strong> button, and\nyou can arrange a time with the expert in the conversation instead.</p>\n<p>Whether or not you book, the case stays open until you mark it resolved or it closes on its own\nafter a quiet spell. See <strong>Your cases</strong> for how that works.</p>",
+            "id": "s3-b0"
+          }
+        ],
+        "screenshot": null
+      }
+    ]
+  },
+  {
     "slug": "pausing-new-work",
     "title": "Pausing new work",
     "summary": "Stop new bookings for a while without losing your setup.",
@@ -1693,7 +1755,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<ul>\n<li><strong>Upcoming consultations and active projects.</strong> Everything already booked or underway goes\nahead exactly as planned, and you can join, reschedule and deliver as usual.</li>\n<li><strong>Open cases.</strong> Clients you're already working with can book follow-up consultations on a case\nthat's still open, booked from that case's page.</li>\n<li><strong>Requests already sent to you.</strong> Intro and discovery calls on a project request you've already\nreceived can still be booked.</li>\n<li><strong>Messages.</strong> Clients on an open case or project can still message you.</li>\n<li><strong>Your calendar connection.</strong> It keeps syncing, so existing bookings and conflict checks stay\ncorrect.</li>\n</ul>",
+            "html": "<ul>\n<li><strong>Upcoming consultations and active projects.</strong> Everything already booked or underway goes\nahead exactly as planned, and you can join, reschedule and deliver as usual.</li>\n<li><strong>Open cases.</strong> Clients you're already working with can book follow-up consultations on a case\nthat's still open, booked from that case's page.</li>\n<li><strong>Requests already sent to you.</strong> Intro and discovery calls on a project request you've already\nreceived can still be booked.</li>\n<li><strong>Messages.</strong> Clients on an open case or project can still message you. New clients can also\nmessage you from your profile, which opens a case.</li>\n<li><strong>Your calendar connection.</strong> It keeps syncing, so existing bookings and conflict checks stay\ncorrect.</li>\n</ul>",
             "id": "s3-b0"
           }
         ],
@@ -3172,7 +3234,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "calls-cases"
     },
     "order": 1,
-    "updated": "2026-12-13",
+    "updated": "2026-12-14",
     "related": [
       "booking-a-consultation",
       "joining-a-call",
@@ -3192,7 +3254,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>The list is company-wide: it shows every case your company has booked with an expert, not just\nthe ones you started yourself.</p>\n<p>Your next consultation is promoted to a ticket at the top of the list, with the day, the time and\nhow long it runs. <strong>Join call</strong> appears 3 minutes before it starts and takes you straight into\nthe call — you're already signed in, so there's no name or email step. Outside that window the\nticket says when Join opens instead. Join stays available until 30 minutes after the scheduled\nend, or until the call itself ends, whichever comes first. A call started without a booking is\nmarked <strong>Unscheduled call</strong> in the case's list of consultations, and <strong>Join</strong> opens the call room\nstraight away while it's ringing.</p>\n<p>Every other open case shows as a card with what's happening next on it:</p>\n<ul>\n<li><strong>A booked time</strong> — the day and time of the next consultation.</li>\n<li><strong>\"Nothing booked\"</strong> — the case is open and waiting on a next step. <strong>Book another</strong> opens the\ncase, where you can pick a time.</li>\n<li><strong>\"No consultation booked\"</strong> — nothing has been scheduled on this case yet. <strong>Book a time</strong> gets it\nstarted.</li>\n</ul>\n<p>Two situations put a coloured band across the top of a card, because both are waiting on you:</p>\n<ul>\n<li><strong>Amber, \"{Name} suggested {n} new times\"</strong> — the expert has asked to move a booked\nconsultation. <strong>Choose a time</strong> opens the case, where you can pick one of their times or keep\nthe one you have. If you do nothing, your original time simply stands.</li>\n<li><strong>Violet, \"{Name} thinks this one's sorted\"</strong> — the expert believes the work is done and has\nasked whether you agree. <strong>Review</strong> opens the case, where you can mark it resolved or say not\nyet. Only you can close a case; an expert can only ask.</li>\n</ul>\n<p>The name on a band is the person who actually did it. If they work through an agency and aren't\nthe expert delivering your case, their agency is named after them — \"Priya @ CloudPeak\".</p>\n<p>Each card also shows how many consultations are completed, how many open action items are\nassigned to your side, and whether there are messages you haven't read.</p>\n<p>The row of dots is the case's consultation history, oldest first:</p>\n<ul>\n<li><strong>Filled</strong> — completed.</li>\n<li><strong>Outlined</strong> — booked, still to come.</li>\n<li><strong>Dashed</strong> — cancelled.</li>\n<li><strong>Solid grey</strong> — missed: the call was due, but one side didn't arrive.</li>\n<li><strong>Pale grey</strong> — the call ended, but what happened wasn't recorded.</li>\n</ul>\n<p>If you use a screen reader, the row reads as a summary — \"Consultations: 2 completed, 1 booked\".</p>\n<p><strong>Resolved</strong> holds closed cases. Each says whether it was resolved or closed automatically after\n30 days with no consultations, bookings or messages, and how many consultations were completed.\nEverything in a resolved case stays readable. <strong>Book again</strong> starts a new case with the same\nexpert, as long as they're still listed on Balo — the closed one stays as it is.</p>\n<p>If your expert works with an agency, the agency may assign a different expert to your work.\nYou'll be told when it does. From your next consultation the case bills at the new expert's\nrate, which the notice shows.</p>\n<p>Nothing here yet? <strong>Book a consultation</strong> takes you to expert search.</p>",
+            "html": "<p>The list is company-wide: it shows every case your company has opened with an expert, not just\nthe ones you started yourself.</p>\n<p>Your next consultation is promoted to a ticket at the top of the list, with the day, the time and\nhow long it runs. <strong>Join call</strong> appears 3 minutes before it starts and takes you straight into\nthe call — you're already signed in, so there's no name or email step. Outside that window the\nticket says when Join opens instead. Join stays available until 30 minutes after the scheduled\nend, or until the call itself ends, whichever comes first. A call started without a booking is\nmarked <strong>Unscheduled call</strong> in the case's list of consultations, and <strong>Join</strong> opens the call room\nstraight away while it's ringing.</p>\n<p>Every other open case shows as a card with what's happening next on it:</p>\n<ul>\n<li><strong>A booked time</strong> — the day and time of the next consultation.</li>\n<li><strong>\"Nothing booked\"</strong> — the case is open and waiting on a next step. <strong>Book another</strong> opens the\ncase. If the expert takes bookings you can pick a time there; if not, you can arrange a time with\nthe expert in the conversation.</li>\n<li><strong>\"No consultation booked\"</strong> — nothing has been scheduled on this case yet. <strong>Book a time</strong> gets it\nstarted.</li>\n</ul>\n<p>Two situations put a coloured band across the top of a card, because both are waiting on you:</p>\n<ul>\n<li><strong>Amber, \"{Name} suggested {n} new times\"</strong> — the expert has asked to move a booked\nconsultation. <strong>Choose a time</strong> opens the case, where you can pick one of their times or keep\nthe one you have. If you do nothing, your original time simply stands.</li>\n<li><strong>Violet, \"{Name} thinks this one's sorted\"</strong> — the expert believes the work is done and has\nasked whether you agree. <strong>Review</strong> opens the case, where you can mark it resolved or say not\nyet. Only you can close a case; an expert can only ask.</li>\n</ul>\n<p>The name on a band is the person who actually did it. If they work through an agency and aren't\nthe expert delivering your case, their agency is named after them — \"Priya @ CloudPeak\".</p>\n<p>Each card also shows how many consultations are completed, how many open action items are\nassigned to your side, and whether there are messages you haven't read.</p>\n<p>The row of dots is the case's consultation history, oldest first:</p>\n<ul>\n<li><strong>Filled</strong> — completed.</li>\n<li><strong>Outlined</strong> — booked, still to come.</li>\n<li><strong>Dashed</strong> — cancelled.</li>\n<li><strong>Solid grey</strong> — missed: the call was due, but one side didn't arrive.</li>\n<li><strong>Pale grey</strong> — the call ended, but what happened wasn't recorded.</li>\n</ul>\n<p>If you use a screen reader, the row reads as a summary — \"Consultations: 2 completed, 1 booked\".</p>\n<p><strong>Resolved</strong> holds closed cases. Each says whether it was resolved or closed automatically after\n30 days with no consultations, bookings or messages, and how many consultations were completed.\nEverything in a resolved case stays readable. <strong>Book again</strong> starts a new case with the same\nexpert, as long as they're still listed on Balo — the closed one stays as it is.</p>\n<p>If your expert works with an agency, the agency may assign a different expert to your work.\nYou'll be told when it does. From your next consultation the case bills at the new expert's\nrate, which the notice shows.</p>\n<p>Nothing here yet? <strong>Book a consultation</strong> takes you to expert search.</p>",
             "id": "s1-b0"
           }
         ],
@@ -3210,7 +3272,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>The list shows every case clients have booked with you — your own deliveries, across every\nclient company. It doesn't show cases where you're the client; those are in your company\nworkspace, which you can switch to from the sidebar.</p>\n<p>Your next consultation is promoted to a ticket at the top, with the same <strong>Join call</strong> window as\nabove. Each card names the client company rather than a person, because a company's rights sit\nwith the company and outlast any one member of it.</p>\n<p>Cards read the same way as on the client side, with two differences:</p>\n<ul>\n<li>There are no coloured bands. Both of the situations that raise one are things <em>you</em> asked for,\nso there's nothing there to tell you.</li>\n<li>There are no booking buttons. Only a client can book time with you.</li>\n</ul>\n<p>Where you've asked something and are waiting, the card says so — \"You've asked if this is\nsorted\", or \"You suggested new times\". If a colleague at your agency made the ask, the card names\nthem instead, so it's clear who's waiting on what.</p>\n<p>Nothing here yet? If your expert setup is still incomplete, the page points you at <strong>Continue\nsetup</strong> — clients can book you once it's finished. If setup is done, new bookings will show up\nhere and in Calendar as they arrive.</p>",
+            "html": "<p>The list shows every case clients have booked with you — your own deliveries, across every\nclient company. It doesn't show cases where you're the client; those are in your company\nworkspace, which you can switch to from the sidebar.</p>\n<p>Your next consultation is promoted to a ticket at the top, with the same <strong>Join call</strong> window as\nabove. Each card names the client company rather than a person, because a company's rights sit\nwith the company and outlast any one member of it.</p>\n<p>Cards read the same way as on the client side, with two differences:</p>\n<ul>\n<li>There are no coloured bands. Both of the situations that raise one are things <em>you</em> asked for,\nso there's nothing there to tell you.</li>\n<li>There are no booking buttons. Only a client can book time with you.</li>\n</ul>\n<p>Where you've asked something and are waiting, the card says so — \"You've asked if this is\nsorted\", or \"You suggested new times\". If a colleague at your agency made the ask, the card names\nthem instead, so it's clear who's waiting on what.</p>\n<p>Some cases start with a message rather than a booking. When a client messages you from your\nprofile, a case opens with their message as the first thing in it, and you're told by email and in\nthe app. The case shows the client's name and asks you to reply; clients are told you usually\nreply within 2 hours. Your reply goes in the case's conversation. There's no consultation on the\ncase until a time is booked, and if you can't be booked yet, the client is asked to arrange a time\nwith you in the conversation.</p>\n<p>Nothing here yet? If your expert setup is still incomplete, the page points you at <strong>Continue\nsetup</strong> — clients can book you once it's finished. If setup is done, new bookings will show up\nhere and in Calendar as they arrive.</p>",
             "id": "s2-b0"
           }
         ],
@@ -3272,7 +3334,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<ul>\n<li><strong>Live.</strong> Clients can find you in search and book you. Nothing to do.</li>\n<li><strong>Bookings paused.</strong> You still appear in search, but clients can't book you until your setup is\ncomplete: a connected calendar, your weekly schedule and a verified mobile. Clients can message\nyou in the meantime. If your calendar has disconnected, choose <strong>Reconnect calendar</strong>; otherwise\nthe pill points you to the step that's missing.</li>\n<li><strong>Not taking work.</strong> You still appear in search, but clients are offered a similar expert instead\nof booking you. Choose <strong>Change availability</strong> to turn new work back on.</li>\n<li><strong>Not listed.</strong> Clients can't find you right now, and clients you already work with can't book a\nfollow-up until you're listed again. This means your profile or rate needs finishing, and the\npill points you to it. If nothing is missing, this usually clears up within a few minutes; if it\ndoesn't, get in touch.</li>\n</ul>",
+            "html": "<ul>\n<li><strong>Live.</strong> Clients can find you in search and book you. Nothing to do.</li>\n<li><strong>Bookings paused.</strong> You still appear in search, but clients can't book you until your setup is\ncomplete: a connected calendar, your weekly schedule and a verified mobile. Clients can message\nyou in the meantime. If your calendar has disconnected, choose <strong>Reconnect calendar</strong>; otherwise\nthe pill points you to the step that's missing.</li>\n<li><strong>Not taking work.</strong> You still appear in search, but clients are offered a similar expert instead\nof booking you, though they can still send you a message from your profile. Choose <strong>Change\navailability</strong> to turn new work back on.</li>\n<li><strong>Not listed.</strong> Clients can't find you right now, and clients you already work with can't book a\nfollow-up until you're listed again. This means your profile or rate needs finishing, and the\npill points you to it. If nothing is missing, this usually clears up within a few minutes; if it\ndoesn't, get in touch.</li>\n</ul>",
             "id": "s1-b0"
           }
         ],

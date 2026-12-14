@@ -74,6 +74,9 @@ const ADMIN_FANOUT_EVENTS = new Set<string>([
   // staff get the same email + in-app pair the target expert does. Same silent-drop hazard as
   // the line above: the `admin_users` rules in rules.ts do nothing without this entry.
   'project.request_submitted',
+  // BAL-705 — staff are emailed when a client opens a case by messaging an expert. Same
+  // silent-drop hazard as the entries above: the `admin_users` rule resolves to nobody without it.
+  'case.opened_by_message',
 ]);
 
 /**

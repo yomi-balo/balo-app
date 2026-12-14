@@ -22,7 +22,8 @@ open **More** to find it. Select the pill to see what it means and what to do ne
   you in the meantime. If your calendar has disconnected, choose **Reconnect calendar**; otherwise
   the pill points you to the step that's missing.
 - **Not taking work.** You still appear in search, but clients are offered a similar expert instead
-  of booking you. Choose **Change availability** to turn new work back on.
+  of booking you, though they can still send you a message from your profile. Choose **Change
+  availability** to turn new work back on.
 - **Not listed.** Clients can't find you right now, and clients you already work with can't book a
   follow-up until you're listed again. This means your profile or rate needs finishing, and the
   pill points you to it. If nothing is missing, this usually clears up within a few minutes; if it

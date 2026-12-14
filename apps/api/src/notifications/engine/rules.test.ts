@@ -108,6 +108,42 @@ describe('notificationRules', () => {
     });
   });
 
+  describe('case.opened_by_message (BAL-705)', () => {
+    const rules = notificationRules['case.opened_by_message']!;
+
+    it('tells the expert by email and in-app', () => {
+      const expertRules = rules.filter((r) => r.recipient === 'expert');
+      expect(expertRules.map((r) => r.channel).sort((a, b) => a.localeCompare(b))).toEqual([
+        'email',
+        'in-app',
+      ]);
+      expect(expertRules.every((r) => r.template === 'case-opened-by-message-expert')).toBe(true);
+    });
+
+    it('tells Balo staff by email only, through admin_users and never the ops inbox', () => {
+      const adminRules = rules.filter((r) => r.recipient === 'admin_users');
+      expect(adminRules).toHaveLength(1);
+      expect(adminRules[0]).toMatchObject({
+        channel: 'email',
+        template: 'case-opened-by-message-admin',
+      });
+      expect(rules.some((r) => r.recipient === 'admin')).toBe(false);
+    });
+
+    it('sends no SMS, fires immediately, and registers every template on its channel', () => {
+      expect(rules).toHaveLength(3);
+      expect(rules.some((r) => r.channel === 'sms')).toBe(false);
+      expect(rules.every((r) => r.timing === 'immediate')).toBe(true);
+      for (const rule of rules) {
+        if (rule.channel === 'email') {
+          expect(() => getEmailTemplate(rule.template, {})).not.toThrow();
+        } else {
+          expect(getInAppTemplate(rule.template, {}).title).not.toBe('Notification');
+        }
+      }
+    });
+  });
+
   it('user.welcome rule has correct config', () => {
     const [rule] = notificationRules['user.welcome']!;
     expect(rule.channel).toBe('email');

@@ -31,6 +31,8 @@ const mockPostMessage = vi.fn();
 const mockMarkThreadRead = vi.fn();
 const mockFindCase = vi.fn();
 const mockFindOwner = vi.fn();
+const mockFindAwaiting = vi.fn();
+const mockTrackServer = vi.fn();
 
 vi.mock('@balo/db', () => ({
   conversationsRepository: {
@@ -39,10 +41,16 @@ vi.mock('@balo/db', () => ({
   },
   caseEngagementsRepository: {
     findByEngagementId: (...a: unknown[]) => mockFindCase(...a),
+    findAwaitingExpertReply: (...a: unknown[]) => mockFindAwaiting(...a),
   },
   companiesRepository: {
     findOwnerUserIdByCompanyId: (...a: unknown[]) => mockFindOwner(...a),
   },
+}));
+
+vi.mock('@/lib/analytics/server', () => ({
+  CASE_MESSAGING_SERVER_EVENTS: { CASE_FIRST_EXPERT_REPLY: 'case_first_expert_reply' },
+  trackServerAndFlush: (...a: unknown[]) => mockTrackServer(...a),
 }));
 
 const mockRequireOnboardedUser = vi.fn();
@@ -132,6 +140,7 @@ function seed(over: { access?: Partial<Access> } = {}): void {
   mockMarkThreadRead.mockResolvedValue({ lastReadAt: CREATED_AT });
   mockFindCase.mockResolvedValue({ title: 'Flow interview loop' });
   mockFindOwner.mockResolvedValue(OWNER_ID);
+  mockFindAwaiting.mockResolvedValue(undefined);
 }
 
 beforeEach(() => {
@@ -435,6 +444,72 @@ describe('postCaseMessageAction — who gets notified', () => {
     expect(log.info).toHaveBeenCalledWith(
       'Case conversation message posted',
       expect.objectContaining({ engagementId: ENGAGEMENT_ID, messageId: MESSAGE_ID })
+    );
+  });
+});
+
+describe('postCaseMessageAction — case_first_expert_reply (BAL-705)', () => {
+  const AWAITING = {
+    engagementId: ENGAGEMENT_ID,
+    firstClientMessageAt: new Date('2026-08-12T07:30:00Z'),
+    expertSignedInAtOpen: true,
+  };
+
+  it('fires when the post ended the awaiting state, with whole minutes to reply', async () => {
+    mockFindAwaiting.mockResolvedValueOnce(AWAITING).mockResolvedValueOnce(undefined);
+    await postCaseMessageAction(INPUT);
+    expect(mockTrackServer).toHaveBeenCalledTimes(1);
+    expect(mockTrackServer).toHaveBeenCalledWith('case_first_expert_reply', {
+      minutes_to_reply: 90,
+      expert_signed_in: true,
+      engagement_id: ENGAGEMENT_ID,
+      distinct_id: USER_ID,
+    });
+  });
+
+  it('reports whether the expert was signed in when the case was opened', async () => {
+    mockFindAwaiting
+      .mockResolvedValueOnce({ ...AWAITING, expertSignedInAtOpen: false })
+      .mockResolvedValueOnce(undefined);
+    await postCaseMessageAction(INPUT);
+    expect(mockTrackServer).toHaveBeenCalledWith(
+      'case_first_expert_reply',
+      expect.objectContaining({ expert_signed_in: false })
+    );
+  });
+
+  it('does not fire when the case is still awaiting after the post (a client message)', async () => {
+    mockFindAwaiting.mockResolvedValue(AWAITING);
+    await postCaseMessageAction(INPUT);
+    expect(mockFindAwaiting).toHaveBeenCalledTimes(2);
+    expect(mockTrackServer).not.toHaveBeenCalled();
+  });
+
+  it('reads once and never fires when the case was not awaiting before the post', async () => {
+    await postCaseMessageAction(INPUT);
+    expect(mockFindAwaiting).toHaveBeenCalledTimes(1);
+    expect(mockTrackServer).not.toHaveBeenCalled();
+  });
+
+  it('a failed pre-post read degrades to no analytics and still posts', async () => {
+    mockFindAwaiting.mockRejectedValue(new Error('db down'));
+    const result = await postCaseMessageAction(INPUT);
+    expect(result.success).toBe(true);
+    expect(mockTrackServer).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledWith(
+      'Awaiting-reply read failed before case post',
+      expect.objectContaining({ engagementId: ENGAGEMENT_ID })
+    );
+  });
+
+  it('a failed post-post read never fails the post', async () => {
+    mockFindAwaiting.mockResolvedValueOnce(AWAITING).mockRejectedValueOnce(new Error('db down'));
+    const result = await postCaseMessageAction(INPUT);
+    expect(result.success).toBe(true);
+    expect(mockTrackServer).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledWith(
+      'First expert reply analytics failed',
+      expect.objectContaining({ engagementId: ENGAGEMENT_ID })
     );
   });
 });

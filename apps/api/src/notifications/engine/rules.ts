@@ -1238,6 +1238,25 @@ export const notificationRules: Record<string, NotificationRule[]> = {
     ...emailAndInApp('client', 'engagement-case-closed-client', hasRecipientId),
     ...emailAndInApp('expert', 'engagement-case-closed-expert', closeReasonIsAutoInactive),
   ],
+  // BAL-705: a client opened a case by messaging an expert. The expert (email + in-app) is the one
+  // who has to reply; Balo staff get an email so a case no one answers is noticed.
+  //
+  // ⚠ NO ordinary `conversation.message_posted` is published for the opening message, so this
+  // event is the ONLY notice: the expert must not get two emails for one message.
+  //
+  // ⚠ `admin_users`, NOT `admin` — `admin` resolves to OPS_NOTIFICATION_EMAIL, which is silently
+  // skipped when the env var is unset. `admin_users` also needs the event in
+  // `ADMIN_FANOUT_EVENTS` (resolver.ts). No SMS (not time-critical) and no admin in-app row.
+  'case.opened_by_message': [
+    ...emailAndInApp('expert', 'case-opened-by-message-expert'),
+    {
+      channel: 'email',
+      recipient: 'admin_users',
+      template: 'case-opened-by-message-admin',
+      timing: 'immediate',
+      priority: 'normal',
+    },
+  ],
   // An agency owner/admin handed an engagement to a teammate. The client side
   // (`meeting_party_participants`, over the publisher-resolved `payload.recipientUserIds`) hears by
   // email + in-app, and by SMS only when the next consultation is under 2h away. The NEW expert

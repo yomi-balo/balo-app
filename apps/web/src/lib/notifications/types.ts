@@ -62,6 +62,7 @@ import type {
   ProjectRequestOwnerAssignedPayload,
   ExpertApplicationDeclinedPayload,
   ExpertApplicationEditedPayload,
+  CaseOpenedByMessagePayload,
   // BAL-557 — moved here from a local declaration; defined once in `@balo/shared/notifications`
   // (shared with apps/api). Re-exported below so existing imports of this module keep working.
   ExpertApplicationSubmittedPayload,
@@ -368,7 +369,11 @@ export type NotificationEvent =
   // transaction commits (once per resolved track). Mirror of
   // apps/api/src/notifications/events.ts — keep in lockstep.
   | 'request_file.shared_with_expert'
-  | 'request_file.shared_with_client';
+  | 'request_file.shared_with_client'
+  // BAL-705 — a client opened a case by messaging an expert. Published by `openCaseByMessageAction`
+  // after the case and its first message commit. Mirror of apps/api/src/notifications/events.ts —
+  // keep in lockstep.
+  | 'case.opened_by_message';
 
 export interface EventPayloadMap {
   'user.welcome': UserWelcomePayload;
@@ -376,6 +381,7 @@ export interface EventPayloadMap {
   'expert.approved': ExpertApprovedPayload;
   'expert.application_declined': ExpertApplicationDeclinedPayload;
   'expert.application_edited': ExpertApplicationEditedPayload;
+  'case.opened_by_message': CaseOpenedByMessagePayload;
   'expert.referral_invited': ExpertReferralInvitedPayload;
   'project.request_submitted': ProjectRequestSubmittedPayload;
   'project.match_requested': ProjectMatchRequestedPayload;

@@ -13,6 +13,7 @@ import {
   baseKindOfStormKind,
   isStormKind,
   resolveAdminAlertKind,
+  CASE_AWAITING_REPLY_AGE_EMPHASIS_MINUTES,
   type AdminAlertGroup,
 } from './index';
 
@@ -26,14 +27,38 @@ const ALL_GROUPS: readonly AdminAlertGroup[] = [...ADMIN_ALERT_GROUP_ORDER, 'pla
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 describe('ADMIN_ALERT_KINDS — the registry', () => {
-  it('has exactly the twenty-three kinds (thirteen finder + eight event-driven + two sentinels)', () => {
-    expect(ADMIN_ALERT_KIND_KEYS).toHaveLength(23);
-    expect(new Set(ADMIN_ALERT_KIND_KEYS).size).toBe(23);
+  it('has exactly the twenty-four kinds (fourteen finder + eight event-driven + two sentinels)', () => {
+    expect(ADMIN_ALERT_KIND_KEYS).toHaveLength(24);
+    expect(new Set(ADMIN_ALERT_KIND_KEYS).size).toBe(24);
   });
 
-  it('has exactly thirteen finder kinds', () => {
+  it('has exactly fourteen finder kinds', () => {
     const finderKinds = ADMIN_ALERT_KIND_KEYS.filter((k) => ADMIN_ALERT_KINDS[k].finder !== null);
-    expect(finderKinds).toHaveLength(13);
+    expect(finderKinds).toHaveLength(14);
+  });
+
+  it('case.awaiting_expert_reply is a 1m marketplace finder kind, amber after two hours', () => {
+    const meta = ADMIN_ALERT_KINDS['case.awaiting_expert_reply'];
+    expect(meta.group).toBe('marketplace');
+    expect(meta.finder).toBe('caseAwaitingExpertReply');
+    expect(meta.cadence).toBe('1m');
+    expect(meta.ageEmphasisAfterMinutes).toBe(CASE_AWAITING_REPLY_AGE_EMPHASIS_MINUTES);
+    expect(CASE_AWAITING_REPLY_AGE_EMPHASIS_MINUTES).toBe(120);
+  });
+
+  it('only case.awaiting_expert_reply carries a per-kind age threshold', () => {
+    const withThreshold = ADMIN_ALERT_KIND_KEYS.filter(
+      (k) => ADMIN_ALERT_KINDS[k].ageEmphasisAfterMinutes !== undefined
+    );
+    expect(withThreshold).toEqual(['case.awaiting_expert_reply']);
+  });
+
+  it('case.awaiting_expert_reply targets the case page', () => {
+    const target = ADMIN_ALERT_KINDS['case.awaiting_expert_reply'].target({
+      entityId: 'eng-1',
+      detail: { title: 't', entityLabel: 'e', evidence: 'ev', facts: [] },
+    });
+    expect(target).toEqual({ label: 'the case', href: '/cases/eng-1' });
   });
 
   it('project.proposal_review_stalled is a 15m marketplace finder kind targeting the request', () => {

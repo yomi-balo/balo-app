@@ -4,6 +4,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { caseEngagementsRepository, conversationsRepository } from '@balo/db';
+import { CASE_MESSAGING_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { errorMessage, log } from '@/lib/logging';
 import { publishConversationEvent } from '@/lib/realtime/ably-server';
@@ -22,6 +23,60 @@ import {
   resolveCaseNotifyContext,
 } from '../_lib/case-conversation-notify';
 import type { PostCaseMessageResult } from './_types/case-action-types';
+
+type AwaitingExpertReplyRow = NonNullable<
+  Awaited<ReturnType<typeof caseEngagementsRepository.findAwaitingExpertReply>>
+>;
+
+/**
+ * The case's awaiting-reply row BEFORE this post, or `undefined`. A read failure degrades to
+ * `undefined` (no first-reply analytics) and never fails the post.
+ */
+async function readAwaitingBeforePost(
+  engagementId: string
+): Promise<AwaitingExpertReplyRow | undefined> {
+  try {
+    return await caseEngagementsRepository.findAwaitingExpertReply(engagementId);
+  } catch (error) {
+    log.warn('Awaiting-reply read failed before case post', {
+      engagementId,
+      error: errorMessage(error),
+    });
+    return undefined;
+  }
+}
+
+/**
+ * Fires `case_first_expert_reply` when this post ended the awaiting state. The predicate is
+ * evaluated by the repository (expert side = the delivering expert or an agency colleague), so
+ * no lens is compared here: if the case was awaiting before the post and is not after it, this
+ * post was the first expert-side reply. Never throws.
+ */
+async function trackFirstExpertReply(input: {
+  before: AwaitingExpertReplyRow;
+  postedAt: Date;
+  userId: string;
+}): Promise<void> {
+  const { before, postedAt, userId } = input;
+  try {
+    const after = await caseEngagementsRepository.findAwaitingExpertReply(before.engagementId);
+    if (after !== undefined) return;
+    trackServerAndFlush(CASE_MESSAGING_SERVER_EVENTS.CASE_FIRST_EXPERT_REPLY, {
+      minutes_to_reply: Math.max(
+        0,
+        Math.floor((postedAt.getTime() - before.firstClientMessageAt.getTime()) / 60_000)
+      ),
+      expert_signed_in: before.expertSignedInAtOpen,
+      engagement_id: before.engagementId,
+      distinct_id: userId,
+    });
+  } catch (error) {
+    log.warn('First expert reply analytics failed', {
+      engagementId: before.engagementId,
+      error: errorMessage(error),
+    });
+  }
+}
 
 const inputSchema = z
   .object({
@@ -91,6 +146,7 @@ export async function postCaseMessageAction(
     }
 
     const { conversationId } = access;
+    const awaitingBefore = await readAwaitingBeforePost(engagementId);
     const row = await conversationsRepository.postMessage({
       conversationId,
       senderUserId: user.id,
@@ -128,6 +184,14 @@ export async function postCaseMessageAction(
     }
 
     void publishConversationEvent(conversationId, CONVERSATION_EVENT_MESSAGE, messageView);
+
+    if (awaitingBefore !== undefined) {
+      await trackFirstExpertReply({
+        before: awaitingBefore,
+        postedAt: row.createdAt,
+        userId: user.id,
+      });
+    }
 
     // ── ⚠⚠ POST-COMMIT AND POST-BROADCAST. NOTHING BELOW MAY FAIL THIS MESSAGE. ──
     // The row is persisted and the Ably event is already on the wire, so a failure here would

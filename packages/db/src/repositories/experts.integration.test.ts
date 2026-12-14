@@ -7,6 +7,7 @@ import {
   auditEvents,
   availabilityOverrides,
   availabilityRules,
+  calendarConnections,
   certifications,
   consultations,
   expertCertifications,
@@ -1131,6 +1132,108 @@ describe('expertsRepository.findPublicProfileByUsername', () => {
 });
 
 // ── findPublicVisibility (BAL-236 / BAL-591) ─────────────────────────────
+
+describe('expertsRepository.findMessageTarget (BAL-705)', () => {
+  it('returns the owner, name, bookable flag and sign-in signals for a public expert', async () => {
+    const expert = await searchExpertFactory({
+      username: uniq('msg-target'),
+      searchable: true,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+    });
+
+    const target = await expertsRepository.findMessageTarget(expert.id);
+
+    expect(target).toEqual({
+      userId: expert.userId,
+      firstName: expect.any(String),
+      lastName: expect.any(String),
+      agencyName: null,
+      bookable: true,
+      legacyBubbleId: null,
+      lastActiveAt: null,
+      hasActiveCalendar: false,
+    });
+  });
+
+  it('includes a paused expert (available_for_work is not part of the gate)', async () => {
+    const expert = await searchExpertFactory({ username: uniq('msg-paused'), searchable: true });
+    await expertsRepository.setAvailableForWork({
+      expertProfileId: expert.id,
+      availableForWork: false,
+      actorUserId: expert.userId,
+    });
+
+    expect(await expertsRepository.findMessageTarget(expert.id)).toMatchObject({
+      userId: expert.userId,
+    });
+  });
+
+  it('reports bookable=false for a public expert that is not bookable', async () => {
+    const expert = await searchExpertFactory({
+      username: uniq('msg-nobook'),
+      searchable: true,
+      bookable: false,
+    });
+
+    expect(await expertsRepository.findMessageTarget(expert.id)).toMatchObject({
+      bookable: false,
+    });
+  });
+
+  it('carries the legacy Bubble id and last-active clock of the owning user', async () => {
+    const expert = await searchExpertFactory({ username: uniq('msg-legacy'), searchable: true });
+    const lastActiveAt = new Date('2026-12-01T00:00:00.000Z');
+    await db
+      .update(users)
+      .set({ legacyBubbleId: `bubble-${randomUUID()}`, lastActiveAt })
+      .where(eq(users.id, expert.userId));
+
+    const target = await expertsRepository.findMessageTarget(expert.id);
+
+    expect(target?.legacyBubbleId).toMatch(/^bubble-/);
+    expect(target?.lastActiveAt).toEqual(lastActiveAt);
+  });
+
+  it('names the linked agency', async () => {
+    const agency = await agencyFactory();
+    const expert = await searchExpertFactory({
+      username: uniq('msg-agency'),
+      searchable: true,
+      agencyId: agency.id,
+    });
+
+    expect(await expertsRepository.findMessageTarget(expert.id)).toMatchObject({
+      agencyName: agency.name,
+    });
+  });
+
+  it('counts only a live ACTIVE calendar connection', async () => {
+    const expert = await searchExpertFactory({ username: uniq('msg-cal'), searchable: true });
+    await db.insert(calendarConnections).values({
+      expertProfileId: expert.id,
+      endUserAccountId: `acct-${randomUUID()}`,
+      provider: 'google',
+    });
+
+    expect(await expertsRepository.findMessageTarget(expert.id)).toMatchObject({
+      hasActiveCalendar: true,
+    });
+  });
+
+  it.each(PUBLIC_PROFILE_MATRIX.filter((c) => !c.isPublic && c.label !== 'null username'))(
+    'is null for an expert that is $label',
+    async ({ apply }) => {
+      const { profile } = await seedPublicProfileCase(apply);
+
+      expect(await expertsRepository.findMessageTarget(profile.id)).toBeNull();
+    }
+  );
+
+  it('is null for an unknown profile id', async () => {
+    expect(await expertsRepository.findMessageTarget(randomUUID())).toBeNull();
+  });
+});
 
 describe('expertsRepository.findPublicVisibility', () => {
   it('visible and available for approved + searchable with a live owner', async () => {

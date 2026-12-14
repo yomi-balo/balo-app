@@ -6,11 +6,14 @@ import {
   caseConsultationIsUpcoming,
   deriveCaseConsultationState,
   selectCaseNudge,
+  selectCaseSurfaceNudge,
   withinJoinWindow,
   joinWindowOpensAt,
   MEETING_NOT_OPEN_YET_CODE,
   type CaseConsultationStateLabel,
+  type CaseNudge,
   type CaseNudgeInput,
+  type CaseSurfaceNudgeContext,
   type CaseNudgeRescheduleProposal,
   type MeetingOutcomeLabel,
   type MeetingStatusLabel,
@@ -544,5 +547,68 @@ describe('withinJoinWindow (exported for the API admission-time open — BAL-474
     ['after the start (a late join)', -10, true],
   ])('%s', (_label, minutesUntilStart, expected) => {
     expect(withinJoinWindow(NOW, at(minutesUntilStart))).toBe(expected);
+  });
+});
+
+describe('selectCaseSurfaceNudge', () => {
+  const NOTHING_BOOKED: CaseNudge = { kind: 'nothing_booked' };
+
+  function context(overrides: Partial<CaseSurfaceNudgeContext> = {}): CaseSurfaceNudgeContext {
+    return { lens: 'client', awaitingExpertReply: false, expertBookable: true, ...overrides };
+  }
+
+  const cases: ReadonlyArray<{
+    readonly name: string;
+    readonly ctx: Partial<CaseSurfaceNudgeContext>;
+    readonly expected: string | null;
+  }> = [
+    {
+      name: 'client, awaiting, bookable',
+      ctx: { awaitingExpertReply: true },
+      expected: 'awaiting_reply',
+    },
+    {
+      name: 'client, awaiting, not bookable',
+      ctx: { awaitingExpertReply: true, expertBookable: false },
+      expected: 'awaiting_reply',
+    },
+    {
+      name: 'expert, awaiting',
+      ctx: { lens: 'expert', awaitingExpertReply: true, expertBookable: false },
+      expected: 'reply_needed',
+    },
+    { name: 'client, replied, bookable', ctx: {}, expected: 'nothing_booked' },
+    { name: 'client, replied, not bookable', ctx: { expertBookable: false }, expected: null },
+    {
+      name: 'expert, replied, not bookable',
+      ctx: { lens: 'expert', expertBookable: false },
+      expected: 'nothing_booked',
+    },
+  ];
+
+  it.each(cases)('$name → $expected', ({ ctx, expected }) => {
+    const result = selectCaseSurfaceNudge(NOTHING_BOOKED, context(ctx));
+    expect(result === null ? null : result.kind).toBe(expected);
+  });
+
+  it('passes every other base nudge through, even while awaiting a reply', () => {
+    const upcoming: CaseNudge = {
+      kind: 'upcoming',
+      meetingId: 'm1',
+      scheduledStart: NOW,
+      live: false,
+    };
+    const resolutionAsk: CaseNudge = { kind: 'resolution_ask' };
+    for (const base of [upcoming, resolutionAsk]) {
+      expect(
+        selectCaseSurfaceNudge(base, context({ awaitingExpertReply: true, expertBookable: false }))
+      ).toBe(base);
+    }
+  });
+
+  it('keeps a closed case without a nudge', () => {
+    expect(
+      selectCaseSurfaceNudge(null, context({ awaitingExpertReply: true, expertBookable: false }))
+    ).toBeNull();
   });
 });

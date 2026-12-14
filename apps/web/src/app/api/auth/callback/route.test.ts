@@ -26,6 +26,7 @@ const {
   mockFindWithCompany,
   mockExpertFindFirst,
   mockTrackServerAndFlush,
+  mockTouch,
 } = vi.hoisted(() => ({
   mockFindByWorkosId: vi.fn(),
   mockFindByEmail: vi.fn(),
@@ -36,6 +37,7 @@ const {
   mockFindWithCompany: vi.fn(),
   mockExpertFindFirst: vi.fn(),
   mockTrackServerAndFlush: vi.fn(),
+  mockTouch: vi.fn(),
 }));
 vi.mock('@balo/db', () => ({
   usersRepository: {
@@ -46,6 +48,7 @@ vi.mock('@balo/db', () => ({
     createWithClaimedOwnerInvite: mockCreateClaimed,
     update: mockUpdate,
     findWithCompany: mockFindWithCompany,
+    touch: mockTouch,
   },
   db: { query: { expertProfiles: { findFirst: mockExpertFindFirst } } },
 }));
@@ -222,9 +225,32 @@ beforeEach(() => {
   mockSessionObj = { save: mockSave };
   mockDeriveWorkspacesForUser.mockResolvedValue(null);
   mockIsValidReturnTo.mockReturnValue(false);
+  mockTouch.mockResolvedValue(undefined);
 });
 
 // ── Tests ───────────────────────────────────────────────────────
+
+describe('OAuth callback — last active stamp', () => {
+  it('stamps last_active_at for the signed-in user', async () => {
+    setupNewUser();
+    await GET(makeReq('auth-code'));
+    expect(mockTouch).toHaveBeenCalledWith('user-1');
+  });
+
+  it('a failed stamp is logged and never fails the sign-in', async () => {
+    setupNewUser();
+    mockTouch.mockRejectedValue(new Error('db down'));
+    await GET(makeReq('auth-code'));
+    await Promise.resolve();
+    await Promise.resolve();
+    const redirectedTo = mockRedirect.mock.calls.at(-1)?.[0].toString() ?? '';
+    expect(redirectedTo).not.toContain('error=auth_failed');
+    expect(vi.mocked(mockLog.warn)).toHaveBeenCalledWith(
+      'Failed to update last active timestamp',
+      expect.objectContaining({ userId: 'user-1', error: 'db down' })
+    );
+  });
+});
 
 describe('OAuth callback — domain auto-join wiring (BAL-345)', () => {
   it('runs the match engine for a NEW user with the real WorkOS emailVerified flag (true)', async () => {

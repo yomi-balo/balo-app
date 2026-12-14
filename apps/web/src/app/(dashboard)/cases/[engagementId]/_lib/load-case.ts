@@ -32,14 +32,20 @@ import {
   resolveCancelRefusal,
   type CallRingFacts,
 } from '@balo/shared/meetings';
-import { expertPartyDisplayName, personDisplayName } from '@balo/shared/parties';
+import {
+  expertPartyDisplayName,
+  personDisplayName,
+  personWithOrgLabel,
+} from '@balo/shared/parties';
 import { expertCounterpartyLabels } from '@/lib/meetings/expert-counterparty';
 import {
   CASE_INACTIVITY_DAYS,
   caseConsultationIsUpcoming,
   deriveCaseConsultationState,
   selectCaseNudge,
+  selectCaseSurfaceNudge,
   type CaseNudge,
+  type CaseSurfaceNudge,
 } from '@balo/shared/engagements';
 import { formatLongUtc } from '@/lib/format/utc-date';
 import { errorMessage, log } from '@/lib/logging';
@@ -305,7 +311,7 @@ function isVenueReadyById(meetings: readonly Meeting[], id: string): boolean {
  * defensive only, never reachable in practice.
  */
 function toNudgeView(
-  nudge: CaseNudge,
+  nudge: CaseSurfaceNudge,
   nextScheduled: { meetingId: string; scheduledStart: Date; scheduledEnd: Date } | null,
   /**
    * BAL-567 — WHO acted, already resolved by `resolveActorLabel`. Required rather than
@@ -319,9 +325,15 @@ function toNudgeView(
   /** BAL-581 — `isMeetingVenueReady`, resolved by the caller against the full rows this loader
    *  already read (`isVenueReadyById`); `false` when `nudge.kind !== 'upcoming'`, since the
    *  field only exists on that arm. */
-  roomReady: boolean
+  roomReady: boolean,
+  /** The `reply_needed` arm's "{sender} @ {company}" label (see `buildReplyNeededLabel`). */
+  replyNeededLabel: string
 ): CaseNudgeView {
   if (nudge === null) return null;
+  if (nudge.kind === 'awaiting_reply') return { kind: 'awaiting_reply' };
+  if (nudge.kind === 'reply_needed') {
+    return { kind: 'reply_needed', clientLabel: replyNeededLabel };
+  }
   if (nudge.kind === 'upcoming') {
     const durationMinutes =
       nextScheduled !== null && nextScheduled.meetingId === nudge.meetingId
@@ -370,6 +382,58 @@ function toNudgeView(
     return { kind: 'nothing_booked' };
   }
   return { kind: nudge.kind, actorLabel };
+}
+
+/** One case's "awaiting expert reply" facts, as `findAwaitingExpertReply` returns them. */
+type AwaitingExpertReplyRow = NonNullable<
+  Awaited<ReturnType<typeof caseEngagementsRepository.findAwaitingExpertReply>>
+>;
+
+/**
+ * The "awaiting expert reply" row for an OPEN case, else `undefined`. A closed case reads
+ * nothing: it shows no nudge and no alert, so the predicate has nothing to answer.
+ */
+function readAwaitingExpertReply(
+  isOpen: boolean,
+  engagementId: string
+): Promise<AwaitingExpertReplyRow | undefined> {
+  if (!isOpen) return Promise.resolve(undefined);
+  return caseEngagementsRepository.findAwaitingExpertReply(engagementId);
+}
+
+/**
+ * Whether the expert can be booked right now, CLIENT LENS ONLY (`false` on the expert lens,
+ * which never books).
+ *
+ * ⚠ A READ ERROR IS `false`, NOT A THROWN PAGE. A hidden Book button beats a dead one, and the
+ * booking action enforces bookability itself, so this is a render hint and never a gate.
+ */
+async function readExpertBookable(
+  lens: 'client' | 'expert',
+  expertProfileId: string
+): Promise<boolean> {
+  if (lens !== 'client') return false;
+  try {
+    return await expertsRepository.findBookable(expertProfileId);
+  } catch (error) {
+    log.warn('Case surface bookable read failed', {
+      expertProfileId,
+      error: errorMessage(error),
+    });
+    return false;
+  }
+}
+
+/**
+ * The expert-lens `reply_needed` label: "{sender full name} @ {company}". RETROSPECTIVE copy (a
+ * person wrote), so it names the person with "@ company" — see CLAUDE.md's attribution rule. A
+ * personal workspace is named for its owner, so the label is the sender's name alone. Empty when
+ * no row is awaiting a reply, because nothing renders it then.
+ */
+function buildReplyNeededLabel(row: AwaitingExpertReplyRow | undefined): string {
+  if (row === undefined) return '';
+  const sender = personDisplayName(row.clientSenderFirstName, row.clientSenderLastName, 'A client');
+  return personWithOrgLabel(sender, row.companyIsPersonal ? null : row.companyName);
 }
 
 /**
@@ -725,6 +789,8 @@ export const loadCase = cache(
       conversationFileRows,
       earningsAggregate,
       projectConversion,
+      awaitingReplyRow,
+      expertBookable,
     ] = await Promise.all([
       meetingContextsRepository.listMeetingsForContext('case', engagementId),
       actionItemsRepository.listByEngagement(engagementId),
@@ -747,6 +813,8 @@ export const loadCase = cache(
       // BAL-589 — CLIENT LENS ONLY, the `projectConversion` precedent's own mirror of
       // the `earnings` read immediately above.
       resolveProjectConversionIfClient(lens, engagementId, expertProfileId),
+      readAwaitingExpertReply(caseRow.closedAt === null, engagementId),
+      readExpertBookable(lens, expertProfileId),
     ]);
 
     const meetings = withoutNoAnswerMeetings(allMeetings);
@@ -927,7 +995,7 @@ export const loadCase = cache(
     // projection alone — lets `selectCaseNudge` fall back to whatever it would have chosen with
     // no live proposal (`upcoming`, `resolution_ask`, …) instead of a proposal nudge nothing
     // backs.
-    const nudge = selectCaseNudge({
+    const baseNudge = selectCaseNudge({
       lens,
       isOpen,
       nextScheduled,
@@ -937,6 +1005,13 @@ export const loadCase = cache(
           ? null
           : rescheduleProposalForNudge,
       now,
+    });
+    // Refines only `nothing_booked`; every other nudge passes through. `baseNudge` still feeds
+    // the attribution read below, because only its own four kinds carry an actor.
+    const nudge = selectCaseSurfaceNudge(baseNudge, {
+      lens,
+      awaitingExpertReply: awaitingReplyRow !== undefined,
+      expertBookable,
     });
 
     /**
@@ -999,7 +1074,7 @@ export const loadCase = cache(
     // BAL-567 — WHO acted, for the four attributed nudge arms. One batched name read, name
     // columns only; `null` (and no read at all) for the arms nobody acted on.
     const actorLabel = await resolveNudgeActorLabel({
-      actorUserId: nudgeActorUserId(nudge, caseRow, rescheduleProposalForNudge),
+      actorUserId: nudgeActorUserId(baseNudge, caseRow, rescheduleProposalForNudge),
       lens,
       viewerUserId: userId,
       deliveringExpertUserId: profile?.userId ?? null,
@@ -1067,6 +1142,7 @@ export const loadCase = cache(
        * the composer needs a NAME or null.
        */
       clientCompanyName: company?.name ?? null,
+      expertBookable,
       engagementId,
       expertProfileId,
       viewerUserId: userId,
@@ -1076,7 +1152,8 @@ export const loadCase = cache(
         nextScheduled,
         actorLabel,
         now,
-        nudge?.kind === 'upcoming' ? isVenueReadyById(meetings, nudge.meetingId) : false
+        nudge?.kind === 'upcoming' ? isVenueReadyById(meetings, nudge.meetingId) : false,
+        buildReplyNeededLabel(awaitingReplyRow)
       ),
       consultations,
       rescheduleProposals,

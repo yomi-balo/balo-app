@@ -209,6 +209,7 @@ export function mapProfileToView(
     consultationCount: profile.consultationCount,
     certCount: certifications.length,
     availableForWork: profile.availableForWork,
+    bookable: profile.bookable,
     vertical: { name: profile.vertical.name, slug: profile.vertical.slug },
     baloVerified: true,
     // Still deferred — an editorial badge with no decided threshold. NOT derived from

@@ -1182,6 +1182,39 @@ describe('usersRepository.findEmailById — the PROJECTED actor-address read (BA
   });
 });
 
+describe('usersRepository.findSignInCandidateByEmail (BAL-705)', () => {
+  it('matches the address case-insensitively and returns exactly id + email', async () => {
+    const email = `Dana.${randomUUID()}@Example.com`;
+    const user = await userFactory({ email });
+
+    const row = await usersRepository.findSignInCandidateByEmail(email.toLowerCase());
+
+    if (row === undefined) throw new Error('expected a candidate row');
+    expect(row).toEqual({ id: user.id, email });
+    expect(Object.keys(row).sort((a, b) => a.localeCompare(b))).toEqual(['email', 'id']);
+  });
+
+  it('returns undefined for an unknown address', async () => {
+    await expect(
+      usersRepository.findSignInCandidateByEmail(`nobody.${randomUUID()}@example.com`)
+    ).resolves.toBeUndefined();
+  });
+
+  it('excludes a soft-deleted account', async () => {
+    const user = await userFactory();
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, user.id));
+
+    await expect(usersRepository.findSignInCandidateByEmail(user.email)).resolves.toBeUndefined();
+  });
+
+  it.each(['suspended', 'inactive'] as const)('excludes a %s account', async (status) => {
+    const user = await userFactory();
+    await db.update(users).set({ status }).where(eq(users.id, user.id));
+
+    await expect(usersRepository.findSignInCandidateByEmail(user.email)).resolves.toBeUndefined();
+  });
+});
+
 // ── BAL-494: the workspace column + the widened session-sync projection ───────
 
 describe('usersRepository.findForSessionSync — widened projection (BAL-494 / BAL-553 / BAL-560)', () => {

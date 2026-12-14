@@ -46,6 +46,8 @@ export interface AdminQueueMoneyView {
   readonly extra?: readonly [string, string];
 }
 
+export type AdminQueueAgeTone = 'default' | 'warning' | 'destructive';
+
 export interface AdminQueueCursor {
   readonly firstSeenAtIso: string;
   readonly id: string;
@@ -71,7 +73,10 @@ export interface AdminQueueRowView {
   readonly firstSeenAtIso: string;
   readonly ageLabel: string;
   readonly ageDays: number;
-  readonly ageEmphasised: boolean;
+  /** `warning` past a kind's own `ageEmphasisAfterMinutes`; `destructive` past the 3-day rule. */
+  readonly ageTone: AdminQueueAgeTone;
+  /** The producer's short warning chips (e.g. "No calendar"); empty when it flagged nothing. */
+  readonly tags: readonly string[];
   readonly closes: string;
   /** A finder kind (or a storm row) — the sweep clears it; no manual close affordance. */
   readonly selfCloses: boolean;
@@ -238,6 +243,21 @@ function stripMoney(money: AdminAlertMoney, canSeeFees: boolean): AdminQueueMone
 }
 
 /**
+ * A kind that declares its own `ageEmphasisAfterMinutes` is emphasised (amber) at that threshold
+ * and nowhere else; every other kind keeps the 3-day rule (red).
+ */
+function resolveAgeTone(input: {
+  readonly ageMinutes: number;
+  readonly ageDays: number;
+  readonly emphasisAfterMinutes: number | undefined;
+}): AdminQueueAgeTone {
+  if (input.emphasisAfterMinutes !== undefined) {
+    return input.ageMinutes >= input.emphasisAfterMinutes ? 'warning' : 'default';
+  }
+  return input.ageDays >= ADMIN_ALERT_AGE_EMPHASIS_DAYS ? 'destructive' : 'default';
+}
+
+/**
  * One row's full view — the SINGLE per-row mapping, exported so `load-more-admin-alerts.ts`
  * maps its keyset page through the exact same function `buildAdminQueueView` uses for the
  * first page. That is what makes fee concealment (and every other derived field) structurally
@@ -280,7 +300,12 @@ export function buildAdminQueueRow(
     firstSeenAtIso: toIso(alert.firstSeenAt),
     ageLabel: formatAdminAlertAge(ageMinutes),
     ageDays,
-    ageEmphasised: ageDays >= ADMIN_ALERT_AGE_EMPHASIS_DAYS,
+    ageTone: resolveAgeTone({
+      ageMinutes,
+      ageDays,
+      emphasisAfterMinutes: resolved?.meta.ageEmphasisAfterMinutes,
+    }),
+    tags: alert.detail.tags ?? [],
     closes,
     selfCloses,
     // ⚠ Derived from the SAME registry predicate the close action's `noteCloseableKinds`

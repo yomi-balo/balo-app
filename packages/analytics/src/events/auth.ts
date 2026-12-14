@@ -17,6 +17,8 @@ export const AUTH_EVENTS = {
   STEP_CHANGED: 'auth_step_changed',
   VERIFICATION_CODE_SUBMITTED: 'auth_verification_code_submitted',
   VERIFICATION_CODE_RESENT: 'auth_verification_code_resent',
+  // BAL-705: an existing account asked for an emailed sign-in code (or asked for another).
+  SIGN_IN_CODE_REQUESTED: 'auth_sign_in_code_requested',
   // BAL-350: compulsory company-name capture, reshaped into the onboarding
   // company step. Fired once when the client create branch save succeeds. Value
   // uses the ticket-literal name (intentionally drops the sibling `auth_` prefix).
@@ -27,7 +29,7 @@ export const AUTH_EVENTS = {
   SIGNUP_COMPANY_JOINED: 'signup_company_joined',
 } as const;
 
-export type AuthMethod = 'email' | 'google' | 'microsoft';
+export type AuthMethod = 'email' | 'email_code' | 'google' | 'microsoft';
 
 /**
  * BAL-350 coarse auth-method signal — the SINGLE SOURCE OF TRUTH for the
@@ -39,7 +41,7 @@ export type AuthMethod = 'email' | 'google' | 'microsoft';
  */
 export type AuthMethodSignal = 'email' | 'oauth_google' | 'oauth_microsoft';
 
-export type AuthStepName = 'email' | 'password' | 'signup' | 'verify' | 'forgot';
+export type AuthStepName = 'email' | 'password' | 'signup' | 'verify' | 'forgot' | 'code';
 
 export interface AuthEventMap {
   [AUTH_EVENTS.MODAL_OPENED]: {
@@ -85,6 +87,7 @@ export interface AuthEventMap {
     success: boolean;
   };
   [AUTH_EVENTS.VERIFICATION_CODE_RESENT]: Record<string, never>;
+  [AUTH_EVENTS.SIGN_IN_CODE_REQUESTED]: { resend: boolean };
   // BAL-350: fired once at the onboarding company step when the client create
   // branch save (workspace rename + onboarding completion) succeeds.
   // `domain_type` folds the resolve fail-open case into 'new'. `auth_method` is

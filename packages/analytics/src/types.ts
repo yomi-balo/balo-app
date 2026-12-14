@@ -60,6 +60,7 @@ import type { ReviewServerEventMap, ReviewEventMap } from './events/review';
 import type { MeetingServerEventMap } from './events/meeting';
 import type { GuestServerEventMap } from './events/guest';
 import type { CallNowEventMap, CallNowServerEventMap } from './events/call-now';
+import type { CaseMessagingEventMap, CaseMessagingServerEventMap } from './events/case-messaging';
 import type { AvailabilityEventMap, AvailabilityServerEventMap } from './events/availability';
 import type { BookingEventMap, BookingServerEventMap } from './events/booking';
 import type { WorkspaceEventMap, WorkspaceServerEventMap } from './events/workspace';
@@ -178,6 +179,9 @@ export type AllEvents = AuthEventMap &
   // BAL-650 — the Call now funding gate's CLIENT family. `CallNowServerEventMap` stays in
   // `ServerEvents` below; the two must never cross.
   CallNowEventMap &
+  // BAL-705 — the message composer's CLIENT family. `CaseMessagingServerEventMap` stays in
+  // `ServerEvents` below; the two must never cross.
+  CaseMessagingEventMap &
   // BAL-695 — the contact's action click. ⚠ CLIENT family; `ProposalSharingServerEventMap`
   // stays in `ServerEvents` below.
   ProposalSharingEventMap;
@@ -250,6 +254,9 @@ export type ServerEvents = ExpertServerEventMap &
   BookingServerEventMap &
   // BAL-649 — SERVER-ONLY: deliberately absent from `AllEvents` above. The ring's terminal
   // compare-and-set in `apps/api` is the ONE dispatch point.
-  CallNowServerEventMap;
+  CallNowServerEventMap &
+  // BAL-705 — SERVER-ONLY: deliberately absent from `AllEvents` above. The open-case action and
+  // the expert's first reply are the ONLY dispatch points; no browser code emits them.
+  CaseMessagingServerEventMap;
 
 export type ServerEventName = keyof ServerEvents;

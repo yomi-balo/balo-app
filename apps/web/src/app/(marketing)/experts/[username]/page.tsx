@@ -19,7 +19,7 @@ import { ExpertProfileClient } from './_components/expert-profile-client';
 
 interface ExpertProfilePageProps {
   params: Promise<{ username: string }>;
-  searchParams: Promise<{ book?: string; src?: string; project?: string }>;
+  searchParams: Promise<{ book?: string; src?: string; project?: string; message?: string }>;
 }
 
 /** `?src=` → `BookingSource` (D4a entry points 2 and 4, which deep-link here). Default `'profile'`. */
@@ -77,12 +77,15 @@ export default async function ExpertProfilePage({
   const { username } = await params;
   // ⚠ Next 16: `searchParams` is a Promise — must be awaited (memory
   // `reference_web_searchparams_promise_next16`).
-  const { book, src, project } = await searchParams;
+  const { book, src, project, message } = await searchParams;
   const autoOpenBooking = book === '1';
   const autoOpenBookingSource = resolveBookingSource(src);
   // `?project=1` (a search card's Request a quote) opens the project request panel. When both are
   // set, booking wins, so only one surface opens.
   const autoOpenProject = project === '1' && !autoOpenBooking;
+  // `?message=1` (a search card's or the home spotlight's Message) opens the composer. The
+  // precedence is book > project > message, so only one surface opens.
+  const autoOpenMessage = message === '1' && !autoOpenBooking && !autoOpenProject;
   const autoOpenProjectEntryPoint: ProjectRequestEntryPoint =
     src === 'search' ? 'search' : 'profile';
 
@@ -139,6 +142,7 @@ export default async function ExpertProfilePage({
       autoOpenBookingSource={autoOpenBookingSource}
       autoOpenProject={autoOpenProject}
       autoOpenProjectEntryPoint={autoOpenProjectEntryPoint}
+      autoOpenMessage={autoOpenMessage}
     />
   );
 }

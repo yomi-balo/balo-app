@@ -151,32 +151,17 @@ export interface ResolvedAccount extends CreatedAccount {
 }
 
 /**
- * Resolve a WorkOS user to a live Balo account, creating one when there is none. Throws
- * `AccountExistsError` when a live email is owned under a different identity and either side is
- * unverified. A returning user's profile is synced from the provider on every sign-in: the OAuth
- * avatar unless they uploaded their own (an R2 key, which does not start with `http`), and the
- * verified flag.
+ * Resolve a WorkOS user to the live Balo account it names, or null when none is linked. Never
+ * creates one. Throws `AccountExistsError` when a live email is owned under a different identity
+ * and either side is unverified. A returning user's profile is synced from the provider on every
+ * sign-in: the OAuth avatar unless they uploaded their own (an R2 key, which does not start with
+ * `http`), and the verified flag.
  */
-export async function resolveOrCreateAccount(
-  workosUser: WorkosUserLike,
-  opts: AccountCreationOptions = {}
-): Promise<ResolvedAccount> {
+export async function resolveExistingAccount(
+  workosUser: WorkosUserLike
+): Promise<ResolvedAccount | null> {
   const resolved = await resolveLinkedUser(workosUser);
-
-  if (resolved === null) {
-    const created = await createAccountForIdentity(
-      {
-        workosId: workosUser.id,
-        email: workosUser.email,
-        firstName: workosUser.firstName,
-        lastName: workosUser.lastName,
-        avatarUrl: workosUser.profilePictureUrl ?? null,
-        emailVerified: workosUser.emailVerified ?? false,
-      },
-      opts
-    );
-    return { ...created, isNewUser: true, didRelink: false };
-  }
+  if (resolved === null) return null;
 
   const existing = resolved.user;
   const shouldUpdateAvatar = !existing.avatarUrl || existing.avatarUrl.startsWith('http');
@@ -202,6 +187,31 @@ export async function resolveOrCreateAccount(
     isNewUser: false,
     didRelink: resolved.didRelink,
   };
+}
+
+/**
+ * Resolve a WorkOS user to a live Balo account, creating one when there is none (see
+ * {@link resolveExistingAccount} for the existing-account rules).
+ */
+export async function resolveOrCreateAccount(
+  workosUser: WorkosUserLike,
+  opts: AccountCreationOptions = {}
+): Promise<ResolvedAccount> {
+  const existing = await resolveExistingAccount(workosUser);
+  if (existing !== null) return existing;
+
+  const created = await createAccountForIdentity(
+    {
+      workosId: workosUser.id,
+      email: workosUser.email,
+      firstName: workosUser.firstName,
+      lastName: workosUser.lastName,
+      avatarUrl: workosUser.profilePictureUrl ?? null,
+      emailVerified: workosUser.emailVerified ?? false,
+    },
+    opts
+  );
+  return { ...created, isNewUser: true, didRelink: false };
 }
 
 /**

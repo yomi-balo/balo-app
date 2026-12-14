@@ -63,6 +63,7 @@ import type {
   RecapReadyPayload,
   ReviewReminderPayload,
   EngagementCaseClosedPayload,
+  CaseOpenedByMessagePayload,
   EngagementExpertReassignedPayload,
   MeetingGuestInvitedPayload,
   MeetingGuestAddedPayload,
@@ -718,6 +719,11 @@ export type NotificationEvent =
   // through the `/notifications/publish` HTTP route web publishes over, whose schema accepts
   // `resolved` only (`routes/notifications/schema.ts`). Both are live.
   | 'engagement.case_closed'
+  // BAL-705 — a client opened a case by messaging an expert from their profile. Published by the
+  // web Server Action AFTER the case and its first message commit, so a failed open never
+  // notifies anyone. Publishable from apps/web — deliberately NOT in
+  // `ServerOnlyNotificationEvent` below — so it needs a `publishBodySchema` arm.
+  | 'case.opened_by_message'
   // An agency owner/admin handed an engagement to a teammate after its expert left.
   | 'engagement.expert_reassigned'
   // BAL-390 — the star-rating nudge (+24h / +7d). SERVER-ONLY. NOT the same thing as
@@ -1151,6 +1157,7 @@ export interface EventPayloadMap {
   'engagement.auto_accepted': EngagementAutoAcceptedPayload;
   'engagement.review_reminder': EngagementReviewReminderPayload;
   'engagement.case_closed': EngagementCaseClosedPayload;
+  'case.opened_by_message': CaseOpenedByMessagePayload;
   'engagement.expert_reassigned': EngagementExpertReassignedPayload;
   'review.reminder': ReviewReminderPayload;
   'party.member_joined_via_domain': PartyMemberJoinedViaDomainPayload;

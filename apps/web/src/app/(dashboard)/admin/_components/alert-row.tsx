@@ -36,19 +36,30 @@ import {
   Mail,
   MailX,
   ReceiptText,
+  MessageSquare,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { track, ADMIN_ALERTS_EVENTS } from '@/lib/analytics';
-import { adminAlertAgeBucket, type AdminQueueRowView } from '../_lib/admin-queue-view';
+import {
+  adminAlertAgeBucket,
+  type AdminQueueAgeTone,
+  type AdminQueueRowView,
+} from '../_lib/admin-queue-view';
 import {
   ADMIN_ALERT_GROUPS,
   ADMIN_ALERT_NOTE_MIN,
   type AdminAlertGroup,
 } from '@balo/shared/admin-alerts';
 import { closeAdminAlert } from '../_actions/close-admin-alert';
+
+const AGE_TONE_CLASS: Readonly<Record<AdminQueueAgeTone, string>> = {
+  default: 'text-muted-foreground',
+  warning: 'text-warning',
+  destructive: 'text-destructive',
+};
 
 /**
  * BAL-548 / ADR-1055 — one queue row (design reference `AlertRow`, `admin-home.jsx:1464`).
@@ -85,6 +96,8 @@ const KIND_ICONS: Readonly<Record<string, LucideIcon>> = {
   'scheduled_notification.failed': MailX,
   // BAL-666 — every follow-up has gone and the proposals are still unreviewed.
   'project.proposal_review_stalled': Hourglass,
+  // BAL-705 — a client's first message to an expert nobody has answered yet.
+  'case.awaiting_expert_reply': MessageSquare,
 };
 
 const ENTITY_ICONS: Readonly<Record<string, LucideIcon>> = {
@@ -264,6 +277,18 @@ export function AlertRow({
             {row.entityLabel}
           </p>
           <p className="text-muted-foreground mt-1 text-[12.5px] leading-relaxed">{row.evidence}</p>
+          {row.tags.length > 0 && (
+            <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Warnings">
+              {row.tags.map((tag) => (
+                <li key={tag}>
+                  <Badge variant="outline" className="text-foreground gap-1">
+                    <AlertTriangle className="text-warning size-3" aria-hidden="true" />
+                    {tag}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
             <span>First seen {row.ageLabel} ago</span>
             {row.occurrences > 1 && (
@@ -297,7 +322,7 @@ export function AlertRow({
           <span
             className={cn(
               'inline-flex items-center gap-1 text-[15px] font-extrabold tabular-nums',
-              row.ageEmphasised ? 'text-destructive' : 'text-muted-foreground'
+              AGE_TONE_CLASS[row.ageTone]
             )}
           >
             <Clock className="size-3" aria-hidden="true" />

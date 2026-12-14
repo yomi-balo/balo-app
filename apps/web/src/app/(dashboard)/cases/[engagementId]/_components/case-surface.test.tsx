@@ -282,8 +282,14 @@ vi.mock('./reschedule-proposal-card', () => ({
 }));
 
 // The hook's real return shape with realtime off: the panel reads `typing` off it.
+const realtimeCapture = vi.hoisted(() => ({
+  onMessage: undefined as ((message: unknown) => void) | undefined,
+}));
 vi.mock('@/components/balo/conversation/use-conversation-realtime', () => ({
-  useConversationRealtime: () => ({ status: 'disabled', typing: null }),
+  useConversationRealtime: (args: { onMessage: (message: unknown) => void }) => {
+    realtimeCapture.onMessage = args.onMessage;
+    return { status: 'disabled', typing: null };
+  },
 }));
 
 vi.mock('../_actions/resolve-case', () => ({ resolveCaseAction: vi.fn() }));
@@ -313,6 +319,7 @@ vi.mock('@/app/(dashboard)/engagements/[id]/_actions/submit-engagement-review', 
 }));
 
 import { CaseSurface } from './case-surface';
+import { postCaseMessageAction } from '../_actions/post-case-message';
 
 const BASE = {
   engagementId: ENGAGEMENT_ID,
@@ -381,6 +388,7 @@ const BASE = {
   ],
   counterpartyPartyLabel: 'CloudPeak Consulting',
   clientCompanyName: 'Northwind Industrial',
+  expertBookable: true,
 } satisfies Omit<CaseSurfaceView, 'lens' | 'canClose'>;
 
 function clientView(over: Record<string, unknown> = {}): CaseSurfaceView {
@@ -711,7 +719,7 @@ describe('CaseSurface — the lens is a discriminant all the way down', () => {
  */
 describe('CaseSurface — every section composes on both lens arms', () => {
   it.each(LENSES)('renders the whole section set on the %s lens', (lens) => {
-    render(<CaseSurface view={viewForLens(lens)} />);
+    render(<CaseSurface view={viewForLens(lens, { consultations: [HELD_CONSULTATION] })} />);
     for (const section of ['Conversation', 'Consultations', 'Action items', 'Files', 'People']) {
       expect(screen.getByRole('heading', { name: section })).toBeInTheDocument();
     }
@@ -1058,9 +1066,10 @@ describe('CaseSurface — the conditional regions', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('counts an EMPTY consultation list without inventing an empty state', () => {
+  it('invites a booking, rather than counting zero rows, on a client case with no calls', () => {
     render(<CaseSurface view={clientView({ consultations: [] })} />);
-    expect(screen.getByText('0 · newest last')).toBeInTheDocument();
+    expect(screen.queryByText('0 · newest last')).not.toBeInTheDocument();
+    expect(screen.getByText(/Book a call with Amara when you're ready/)).toBeInTheDocument();
   });
 
   it('renders a held consultation with its recap link and duration', () => {
@@ -1975,5 +1984,136 @@ describe('CaseSurface — BAL-706 the bookable strip', () => {
     render(<CaseSurface view={expertView()} bookableSetup={null} />);
 
     expect(screen.queryByTestId('case-bookable-strip-stub')).not.toBeInTheDocument();
+  });
+});
+
+describe('CaseSurface — a case with no calls yet (BAL-705)', () => {
+  it.each([
+    ['an expert nobody can book', { expertBookable: false }],
+    [
+      'a closed case',
+      { header: { ...BASE.header, isOpen: false, closedAtIso: '2026-06-30T00:00:00Z' } },
+    ],
+  ])('unmounts the Consultations card with zero rows for %s', (_label, over) => {
+    render(<CaseSurface view={clientView({ consultations: [], ...over })} />);
+    expect(screen.queryByRole('heading', { name: 'Consultations' })).not.toBeInTheDocument();
+  });
+
+  it('unmounts the Consultations card with zero rows on the expert lens', () => {
+    render(<CaseSurface view={expertView({ consultations: [] })} />);
+    expect(screen.queryByRole('heading', { name: 'Consultations' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the card when rows exist even if the expert is not bookable', () => {
+    render(
+      <CaseSurface
+        view={clientView({ consultations: [HELD_CONSULTATION], expertBookable: false })}
+      />
+    );
+    expect(screen.getByRole('heading', { name: 'Consultations' })).toBeInTheDocument();
+  });
+
+  it('shows the awaiting-reply nudge to the client, with no action', () => {
+    render(<CaseSurface view={clientView({ nudge: { kind: 'awaiting_reply' } })} />);
+    expect(screen.getByText('Message sent to Amara')).toBeInTheDocument();
+    expect(screen.getByText(/Amara usually replies within 2 hours/)).toBeInTheDocument();
+  });
+
+  it('refreshes the page when someone other than the viewer posts while the awaiting-reply nudge shows', () => {
+    render(<CaseSurface view={clientView({ nudge: { kind: 'awaiting_reply' } })} />);
+    mockRouterRefresh.mockClear();
+    act(() => {
+      realtimeCapture.onMessage?.({
+        id: 'msg-expert',
+        conversationId: 'v-1',
+        bodyHtml: '<p>Happy to help</p>',
+        senderUserId: 'u0000000-0000-4000-8000-0000000000aa',
+        senderName: 'Amara',
+        createdAtIso: '2026-06-12T10:00:00Z',
+      });
+    });
+    expect(mockRouterRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refresh for the viewer’s own message while the awaiting-reply nudge shows', () => {
+    render(<CaseSurface view={clientView({ nudge: { kind: 'awaiting_reply' } })} />);
+    mockRouterRefresh.mockClear();
+    act(() => {
+      realtimeCapture.onMessage?.({
+        id: 'msg-own',
+        conversationId: 'v-1',
+        bodyHtml: '<p>One more thing</p>',
+        senderUserId: VIEWER_ID,
+        senderName: 'Me',
+        createdAtIso: '2026-06-12T10:00:00Z',
+      });
+    });
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
+    expect(screen.getByText('Message sent to Amara')).toBeInTheDocument();
+  });
+
+  it('does not refresh on an incoming message when no awaiting-reply nudge shows', () => {
+    render(<CaseSurface view={clientView({ nudge: null })} />);
+    mockRouterRefresh.mockClear();
+    act(() => {
+      realtimeCapture.onMessage?.({
+        id: 'msg-other',
+        conversationId: 'v-1',
+        bodyHtml: '<p>Hi</p>',
+        senderUserId: 'u0000000-0000-4000-8000-0000000000aa',
+        senderName: 'Amara',
+        createdAtIso: '2026-06-12T10:00:00Z',
+      });
+    });
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
+  });
+
+  it('hides the in-page Book CTA on the party card when the expert is not bookable', () => {
+    render(<CaseSurface view={clientView({ expertBookable: false })} />);
+    expect(screen.queryByRole('button', { name: /Book with Amara again/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Arrange a time with Amara in the conversation.')).toBeInTheDocument();
+  });
+
+  it('clears reply_needed locally once the expert sends their own reply', async () => {
+    const user = userEvent.setup();
+    vi.mocked(postCaseMessageAction).mockResolvedValue({
+      success: true,
+      message: {
+        id: 'msg-new',
+        conversationId: 'v-1',
+        bodyHtml: '<p>On it</p>',
+        senderUserId: VIEWER_ID,
+        senderName: 'Amara Okafor',
+        createdAtIso: '2026-06-12T10:00:00Z',
+      },
+    });
+    render(
+      <CaseSurface
+        view={expertView({
+          nudge: { kind: 'reply_needed', clientLabel: 'Jordan Lee @ Northwind' },
+        })}
+      />
+    );
+    expect(screen.getByText('Jordan Lee @ Northwind messaged you')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox'), 'On it');
+    await user.click(screen.getByRole('button', { name: /send/i }));
+
+    await waitFor(() =>
+      expect(screen.queryByText('Jordan Lee @ Northwind messaged you')).not.toBeInTheDocument()
+    );
+  });
+
+  it('moves focus into the composer when the expert taps Reply', async () => {
+    const user = userEvent.setup();
+    render(
+      <CaseSurface
+        view={expertView({
+          nudge: { kind: 'reply_needed', clientLabel: 'Jordan Lee @ Northwind' },
+        })}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Reply' }));
+    expect(screen.getByRole('textbox')).toHaveFocus();
   });
 });

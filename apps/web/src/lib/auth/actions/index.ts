@@ -1,5 +1,6 @@
 export { signUpAction } from './sign-up';
 export { signInAction } from './sign-in';
+export { sendSignInCodeAction, verifySignInCodeAction } from './sign-in-code';
 export { initiateGoogleOAuth, initiateMicrosoftOAuth } from './oauth';
 export { forgotPasswordAction } from './forgot-password';
 export { resetPasswordAction } from './reset-password';

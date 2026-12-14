@@ -946,3 +946,47 @@ describe('ConsultationList — the Call now note (BAL-651)', () => {
     expect(screen.queryByText(/was booked for/)).not.toBeInTheDocument();
   });
 });
+
+describe('ConsultationList — no calls yet (BAL-705)', () => {
+  it('invites a booking and hides the row count meta', () => {
+    render(
+      <ConsultationList
+        consultations={[]}
+        lens="client"
+        counterpartyLabel={COUNTERPARTY}
+        onRowAction={vi.fn()}
+        registerTrigger={vi.fn()}
+        onBookCall={vi.fn()}
+      />
+    );
+    expect(
+      screen.getByText(`Book a call with ${COUNTERPARTY} when you're ready. It lands here.`)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/newest last/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Consultations' })).toBeInTheDocument();
+  });
+
+  it('the Book a call button calls onBookCall', async () => {
+    const user = userEvent.setup();
+    const onBookCall = vi.fn();
+    render(
+      <ConsultationList
+        consultations={[]}
+        lens="client"
+        counterpartyLabel={COUNTERPARTY}
+        onRowAction={vi.fn()}
+        registerTrigger={vi.fn()}
+        onBookCall={onBookCall}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Book a call' }));
+    expect(onBookCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders nothing without a handler', () => {
+    const { container } = renderList([]);
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole('heading', { name: 'Consultations' })).not.toBeInTheDocument();
+  });
+});

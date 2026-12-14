@@ -627,6 +627,26 @@ const engagementCaseClosedPayload = z
       'engagement.case_closed over HTTP accepts closeReason "resolved" only — auto_inactive is published in-process by the case-inactivity sweep',
   });
 
+// BAL-705 a client opened a case by messaging an expert (web action → expert + Balo staff).
+// `correlationId` is the engagementId. `messagePreview` is the first 160 characters of the plain
+// text (the publisher cuts it); `caseTitle` is the client's 6–120 character subject. Mirrors
+// packages/shared/src/notifications/index.ts.
+const caseOpenedByMessagePayload = z.object({
+  correlationId: z.string().min(1).max(120),
+  engagementId: z.uuid(),
+  expertProfileId: z.uuid(),
+  companyId: z.uuid(),
+  clientUserId: z.uuid(),
+  clientName: z.string().min(1).max(200),
+  clientCompanyName: z.string().min(1).max(200).nullable(),
+  expertName: z.string().min(1).max(200),
+  expertAgencyName: z.string().min(1).max(200).nullable(),
+  caseTitle: z.string().min(1).max(120),
+  messagePreview: z.string().min(1).max(160),
+  expertSignedIn: z.boolean(),
+  expertHasCalendar: z.boolean(),
+});
+
 // BAL-338 (D7) client requested changes (client → expert + admins). `correlationId`
 // = `${engagementId}:changes_requested:${changeRequestedAtMs}` (re-requestable; z.string
 // not z.uuid so the epoch suffix validates). `note` is the client's verbatim change
@@ -1406,6 +1426,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('engagement.case_closed'),
     payload: engagementCaseClosedPayload,
+  }),
+  z.object({
+    event: z.literal('case.opened_by_message'),
+    payload: caseOpenedByMessagePayload,
   }),
   z.object({
     event: z.literal('engagement.expert_reassigned'),
