@@ -405,6 +405,17 @@ async function readStaffEditSnapshot(
 }
 
 /** Input for `expertsRepository.setAvailableForWork`. */
+/** One expert's avatar, for a tool that replaces avatars in bulk (the dev headshot seeder). */
+export interface ExpertAvatarRow {
+  userId: string;
+  username: string | null;
+  firstName: string | null;
+  avatarUrl: string | null;
+}
+
+/** Select by the CURRENT avatar's URL prefix, or one expert by username. */
+export type ExpertAvatarFilter = { avatarUrlPrefix: string } | { username: string };
+
 export interface SetAvailableForWorkInput {
   expertProfileId: string;
   availableForWork: boolean;
@@ -1044,6 +1055,29 @@ export const expertsRepository = {
     return db.query.expertProfiles.findFirst({
       where: eq(expertProfiles.id, expertProfileId),
     });
+  },
+
+  /**
+   * Experts whose user is not soft-deleted, with that user's avatar, filtered by
+   * the avatar URL's prefix or by username, ordered by username. Only the four columns a bulk
+   * avatar replacement needs. The prefix is matched literally: `%` and `_` in it are escaped.
+   */
+  async listExpertAvatars(filter: ExpertAvatarFilter): Promise<ExpertAvatarRow[]> {
+    const match =
+      'username' in filter
+        ? eq(expertProfiles.username, filter.username)
+        : like(users.avatarUrl, `${filter.avatarUrlPrefix.replaceAll(/[\\%_]/g, '\\$&')}%`);
+    return db
+      .select({
+        userId: users.id,
+        username: expertProfiles.username,
+        firstName: users.firstName,
+        avatarUrl: users.avatarUrl,
+      })
+      .from(expertProfiles)
+      .innerJoin(users, eq(users.id, expertProfiles.userId))
+      .where(and(match, isNull(users.deletedAt)))
+      .orderBy(asc(expertProfiles.username));
   },
 
   /**

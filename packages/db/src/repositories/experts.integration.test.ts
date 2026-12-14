@@ -3279,3 +3279,70 @@ describe('expertsRepository.findAgenciesWithOtherDelivery', () => {
     ).resolves.toEqual(new Set());
   });
 });
+
+describe('expertsRepository.listExpertAvatars', () => {
+  const PREFIX = 'https://cdn.example.test/portraits/';
+
+  async function expertWithAvatar(
+    avatarUrl: string | null,
+    username: string
+  ): Promise<{ userId: string }> {
+    const user = await userFactory({ avatarUrl, firstName: `First-${username}` });
+    const profile = await expertFactory({ userId: user.id });
+    await db.update(expertProfiles).set({ username }).where(eq(expertProfiles.id, profile.id));
+    return { userId: user.id };
+  }
+
+  it('returns experts whose avatar starts with the prefix, ordered by username', async () => {
+    const b = await expertWithAvatar(`${PREFIX}male/512/2.jpg`, uniq('avatar-b'));
+    const a = await expertWithAvatar(`${PREFIX}female/512/1.jpg`, uniq('avatar-a'));
+    await expertWithAvatar('avatars/some-user/some-key.webp', uniq('avatar-r2'));
+    await expertWithAvatar(null, uniq('avatar-none'));
+
+    const rows = await expertsRepository.listExpertAvatars({ avatarUrlPrefix: PREFIX });
+
+    expect(rows.map((row) => row.userId)).toEqual([a.userId, b.userId]);
+    expect(rows[0]).toMatchObject({
+      userId: a.userId,
+      avatarUrl: `${PREFIX}female/512/1.jpg`,
+    });
+    expect(rows[0]?.firstName).toMatch(/^First-avatar-a/);
+  });
+
+  it('matches the prefix literally, so % and _ are not wildcards', async () => {
+    const literal = await expertWithAvatar('https://x.test/a_b%/1.jpg', uniq('avatar-literal'));
+    await expertWithAvatar('https://x.test/aXbYZ/1.jpg', uniq('avatar-wild'));
+
+    const rows = await expertsRepository.listExpertAvatars({
+      avatarUrlPrefix: 'https://x.test/a_b%/',
+    });
+
+    expect(rows.map((row) => row.userId)).toEqual([literal.userId]);
+  });
+
+  it('excludes an expert whose user is soft-deleted', async () => {
+    const deleted = await expertWithAvatar(`${PREFIX}male/512/3.jpg`, uniq('avatar-du'));
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, deleted.userId));
+
+    await expect(expertsRepository.listExpertAvatars({ avatarUrlPrefix: PREFIX })).resolves.toEqual(
+      []
+    );
+  });
+
+  it('finds one expert by username whatever their avatar is', async () => {
+    const username = uniq('avatar-only');
+    const target = await expertWithAvatar('avatars/u/k.webp', username);
+    await expertWithAvatar(`${PREFIX}female/512/5.jpg`, uniq('avatar-other'));
+
+    const rows = await expertsRepository.listExpertAvatars({ username });
+
+    expect(rows).toEqual([
+      {
+        userId: target.userId,
+        username,
+        firstName: `First-${username}`,
+        avatarUrl: 'avatars/u/k.webp',
+      },
+    ]);
+  });
+});

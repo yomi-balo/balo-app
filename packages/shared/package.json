@@ -36,6 +36,7 @@
     "./capture-health": "./src/capture-health/index.ts",
     "./rate-limit": "./src/rate-limit/index.ts",
     "./async": "./src/async/index.ts",
+    "./avatars": "./src/avatars/index.ts",
     "./realtime": "./src/realtime/index.ts",
     "./inbound-email": "./src/inbound-email/index.ts"
   },
