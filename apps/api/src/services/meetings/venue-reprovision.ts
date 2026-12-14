@@ -80,7 +80,7 @@ function isProjectRef(value: string): boolean {
  * there the ref is the username `postgres.<ref>`; a direct host is `db.<ref>.supabase.co`. A value
  * is returned only if it is purely `[a-z0-9]`, so an unexpected username can never be echoed.
  */
-function supabaseProjectRef(url: URL): string | null {
+export function supabaseProjectRef(url: URL): string | null {
   const host = url.hostname;
   if (host.endsWith(SUPABASE_POOLER_HOST_SUFFIX)) {
     if (!url.username.startsWith(SUPABASE_POOLER_USER_PREFIX)) return null;
@@ -108,7 +108,8 @@ export function describeDatabaseHost(databaseUrl: string): string {
     return '[unparseable DATABASE_URL]';
   }
   const ref = supabaseProjectRef(url);
-  return `${url.host} ${ref === null ? PROJECT_REF_NOT_AVAILABLE : `(project ref: ${ref})`}`;
+  const refLabel = ref === null ? PROJECT_REF_NOT_AVAILABLE : `(project ref: ${ref})`;
+  return `${url.host} ${refLabel}`;
 }
 
 export interface BlockerClassification {
@@ -187,9 +188,11 @@ export interface VenueReprovisionDeps {
   >;
 }
 
+const DEFAULT_DEPS: VenueReprovisionDeps = { repo: meetingsRepository };
+
 export async function runVenueReprovision(
   input: VenueReprovisionInput,
-  deps: VenueReprovisionDeps = { repo: meetingsRepository }
+  deps: VenueReprovisionDeps = DEFAULT_DEPS
 ): Promise<VenueReprovisionReport> {
   const joinUrlPrefix = joinUrlPrefixForDomain(input.fromDomain);
   const limit = input.limit ?? DEFAULT_LIMIT;
