@@ -34,6 +34,7 @@ import { parseRatingAverage } from '@balo/shared/reviews';
 import { type Database, db } from '../client';
 import { auditEventsRepository } from './audit-events';
 import { expertApplicationDecisionsRepository } from './expert-application-decisions';
+import { escapeLikePattern } from './platform-lookup';
 import { platformSettingsRepository } from './platform-settings';
 import {
   planStaffApplicationEdit,
@@ -404,7 +405,6 @@ async function readStaffEditSnapshot(
   };
 }
 
-/** Input for `expertsRepository.setAvailableForWork`. */
 /** One expert's avatar, for a tool that replaces avatars in bulk (the dev headshot seeder). */
 export interface ExpertAvatarRow {
   userId: string;
@@ -416,6 +416,7 @@ export interface ExpertAvatarRow {
 /** Select by the CURRENT avatar's URL prefix, or one expert by username. */
 export type ExpertAvatarFilter = { avatarUrlPrefix: string } | { username: string };
 
+/** Input for `expertsRepository.setAvailableForWork`. */
 export interface SetAvailableForWorkInput {
   expertProfileId: string;
   availableForWork: boolean;
@@ -1066,7 +1067,7 @@ export const expertsRepository = {
     const match =
       'username' in filter
         ? eq(expertProfiles.username, filter.username)
-        : like(users.avatarUrl, `${filter.avatarUrlPrefix.replaceAll(/[\\%_]/g, '\\$&')}%`);
+        : like(users.avatarUrl, `${escapeLikePattern(filter.avatarUrlPrefix)}%`);
     return db
       .select({
         userId: users.id,

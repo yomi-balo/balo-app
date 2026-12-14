@@ -108,7 +108,8 @@ export function describeDatabaseHost(databaseUrl: string): string {
     return '[unparseable DATABASE_URL]';
   }
   const ref = supabaseProjectRef(url);
-  return `${url.host} ${ref === null ? PROJECT_REF_NOT_AVAILABLE : `(project ref: ${ref})`}`;
+  const refLabel = ref === null ? PROJECT_REF_NOT_AVAILABLE : `(project ref: ${ref})`;
+  return `${url.host} ${refLabel}`;
 }
 
 export interface BlockerClassification {
@@ -187,9 +188,11 @@ export interface VenueReprovisionDeps {
   >;
 }
 
+const DEFAULT_DEPS: VenueReprovisionDeps = { repo: meetingsRepository };
+
 export async function runVenueReprovision(
   input: VenueReprovisionInput,
-  deps: VenueReprovisionDeps = { repo: meetingsRepository }
+  deps: VenueReprovisionDeps = DEFAULT_DEPS
 ): Promise<VenueReprovisionReport> {
   const joinUrlPrefix = joinUrlPrefixForDomain(input.fromDomain);
   const limit = input.limit ?? DEFAULT_LIMIT;
