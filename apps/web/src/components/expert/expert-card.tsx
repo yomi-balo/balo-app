@@ -66,7 +66,6 @@ const AVAILABILITY_TONE_COLOR: Record<AvailabilityTone, string> = {
   live: 'text-success',
   soon: 'text-success',
   later: 'text-amber-700 dark:text-warning',
-  none: 'text-muted-foreground',
 };
 
 type ProfileLinkCallback = ((target: ExpertCardProfileTarget) => void) | undefined;
@@ -147,11 +146,7 @@ function AvatarHeader({
 
 // ── Availability pill (top-left) ─────────────────────────────────
 
-function AvailabilityPillIcon({
-  bookable,
-  tone,
-}: Readonly<{ bookable: boolean; tone: AvailabilityTone }>): React.JSX.Element {
-  if (!bookable) return <MessageCircle className="h-[11px] w-[11px]" />;
+function AvailabilityPillIcon({ tone }: Readonly<{ tone: AvailabilityTone }>): React.JSX.Element {
   if (tone === 'live') {
     return (
       <span className="relative flex h-2 w-2">
@@ -169,8 +164,10 @@ function AvailabilityPill({
 }: Readonly<{
   bookable: boolean;
   nextAvailableAt: string | null;
-}>): React.JSX.Element {
-  const { text, tone } = cardAvailability(bookable, nextAvailableAt);
+}>): React.JSX.Element | null {
+  const availability = cardAvailability(bookable, nextAvailableAt);
+  if (!availability) return null;
+  const { text, tone } = availability;
   const color = AVAILABILITY_TONE_COLOR[tone];
 
   return (
@@ -181,7 +178,7 @@ function AvailabilityPill({
         color
       )}
     >
-      <AvailabilityPillIcon bookable={bookable} tone={tone} />
+      <AvailabilityPillIcon tone={tone} />
       <span>{text}</span>
     </div>
   );

@@ -259,13 +259,23 @@ describe('ExpertCard', () => {
 
   // ── Availability ──────────────────────────────────────────────
 
-  it('shows "No availability" when a bookable expert has no slot', () => {
-    render(<ExpertCard expert={makeExpert({ nextAvailableAt: null })} />);
-    expect(screen.getByText('No availability')).toBeInTheDocument();
-  });
+  it.each(['grid', 'list'] as const)(
+    'shows no availability pill for a bookable expert with no slot, and keeps Book a call (%s)',
+    (variant) => {
+      render(
+        <ExpertCard
+          expert={makeExpert({ bookable: true, nextAvailableAt: null })}
+          variant={variant}
+        />
+      );
+      expect(screen.queryByText('No availability')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Next:|Available/)).not.toBeInTheDocument();
+      expect(screen.getByText('Book a call')).toBeInTheDocument();
+    }
+  );
 
   it.each(['grid', 'list'] as const)(
-    'shows "Message to arrange" instead of a slot when not bookable (%s)',
+    'shows no availability pill when not bookable, even with a cached slot (%s)',
     (variant) => {
       render(
         <ExpertCard
@@ -273,7 +283,7 @@ describe('ExpertCard', () => {
           variant={variant}
         />
       );
-      expect(screen.getByText('Message to arrange')).toBeInTheDocument();
+      expect(screen.queryByText('Message to arrange')).not.toBeInTheDocument();
       expect(screen.queryByText('No availability')).not.toBeInTheDocument();
       expect(screen.queryByText(/Next:|Available/)).not.toBeInTheDocument();
     }

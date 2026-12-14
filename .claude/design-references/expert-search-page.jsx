@@ -148,8 +148,10 @@ function availabilityLabel(kind) {
       return { text: 'Available today', tone: 'soon' };
     case 'tomorrow':
       return { text: 'Next: tomorrow 9 AM', tone: 'later' };
+    // CHANGED: no slot → no pill (null), never "No availability". The slot covers only the
+    // 14-day advertise window; Book a call opens a calendar that handles an empty window.
     default:
-      return { text: 'No availability', tone: 'none' };
+      return null;
   }
 }
 function buildTagline(products) {
@@ -290,8 +292,10 @@ const EXPERTS = [
 
 // -- Card sub-parts ------------------------------------------------
 function AvailabilityPill({ kind }) {
-  const { text, tone } = availabilityLabel(kind);
-  const accent = { live: c.success, soon: c.success, later: c.warning, none: c.textTertiary }[tone];
+  const label = availabilityLabel(kind);
+  if (!label) return null; // CHANGED: render the pill only when there is a time to show.
+  const { text, tone } = label;
+  const accent = { live: c.success, soon: c.success, later: c.warning }[tone];
   return (
     <div
       style={{
