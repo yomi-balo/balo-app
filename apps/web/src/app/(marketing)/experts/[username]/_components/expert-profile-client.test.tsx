@@ -3,7 +3,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, within, waitFor } from '@/test/utils';
 import userEvent from '@testing-library/user-event';
 import { axe } from '@/test/axe';
-import { track, EXPERT_PROFILE_EVENTS, PROJECT_EVENTS } from '@/lib/analytics';
+import {
+  track,
+  CASE_MESSAGING_EVENTS,
+  EXPERT_PROFILE_EVENTS,
+  PROJECT_EVENTS,
+} from '@/lib/analytics';
 import { toast } from 'sonner';
 import type { ExpertProfileView } from '@/components/expert/profile';
 import { EMPTY_TAXONOMY } from '@/lib/search/taxonomy';
@@ -37,6 +42,10 @@ vi.mock('@/lib/booking/actions/book-consultation', () => ({
 }));
 vi.mock('@/lib/booking/actions/refetch-open-cases', () => ({
   refetchOpenCasesAction: vi.fn().mockResolvedValue({ ok: false }),
+}));
+// The mounted MessageComposerDialog imports the open-case Server Action at module load.
+vi.mock('@/lib/cases/actions/open-case-by-message', () => ({
+  openCaseByMessageAction: vi.fn(),
 }));
 vi.mock('@/lib/booking/actions/refetch-booking-context', () => ({
   refetchBookingContextAction: vi.fn().mockResolvedValue({ ok: false }),
@@ -84,6 +93,7 @@ const bookingProps = {
   autoOpenBookingSource: 'profile' as const,
   autoOpenProject: false,
   autoOpenProjectEntryPoint: 'profile' as const,
+  autoOpenMessage: false,
 };
 
 /**
@@ -108,6 +118,7 @@ function makeView(overrides: Partial<ExpertProfileView> = {}): ExpertProfileView
     consultationCount: 124,
     certCount: 2,
     availableForWork: true,
+    bookable: true,
     vertical: { name: 'Salesforce', slug: 'salesforce' },
     baloVerified: true,
     topRated: false,
@@ -418,11 +429,15 @@ describe('ExpertProfileClient — sparse profile', () => {
       expect(screen.queryByText('Book a consultation with Anil Pilania')).not.toBeInTheDocument();
     });
 
-    it('keeps messaging live', async () => {
+    it('keeps messaging live: the paused card opens the composer with the paused source', async () => {
       const user = userEvent.setup();
       renderPaused();
       await user.click(screen.getByRole('button', { name: /send anil a message/i }));
-      expect(mockToast).toHaveBeenCalledWith('Coming soon', expect.anything());
+      expect(await screen.findByRole('heading', { name: 'Message Anil' })).toBeInTheDocument();
+      expect(mockTrack).toHaveBeenCalledWith(CASE_MESSAGING_EVENTS.EXPERT_MESSAGE_COMPOSER_OPENED, {
+        expert_id: 'expert-1',
+        source: 'paused',
+      });
     });
   });
 
@@ -449,7 +464,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
     vi.clearAllMocks();
   });
 
-  it('still toasts "Coming soon" for the still-stubbed message CTA', async () => {
+  it('opens the message composer from "Send a message first" and tracks the click', async () => {
     const user = userEvent.setup();
     render(
       <ExpertProfileClient
@@ -467,7 +482,141 @@ describe('ExpertProfileClient — CTA handlers', () => {
       expert_id: 'expert-1',
       cta: 'message',
     });
-    expect(mockToast).toHaveBeenCalledWith('Coming soon', expect.objectContaining({}));
+    expect(await screen.findByRole('heading', { name: 'Message Anil' })).toBeInTheDocument();
+    expect(mockTrack).toHaveBeenCalledWith(CASE_MESSAGING_EVENTS.EXPERT_MESSAGE_COMPOSER_OPENED, {
+      expert_id: 'expert-1',
+      source: 'profile',
+    });
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('a not-bookable expert shows Message as the primary button, which opens the composer', async () => {
+    const user = userEvent.setup();
+    render(
+      <ExpertProfileClient
+        view={makeView({ bookable: false })}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: /book a consultation/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^message anil$/i }));
+    expect(await screen.findByRole('heading', { name: 'Message Anil' })).toBeInTheDocument();
+  });
+
+  it('a signed-out visitor sees the auth modal, then the composer once signed in', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn={false}
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        bookingContext={null}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /send a message first/i }));
+    expect(mockAuthModalOpen).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('heading', { name: 'Message Anil' })).not.toBeInTheDocument();
+
+    rerender(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+      />
+    );
+    expect(await screen.findByRole('heading', { name: 'Message Anil' })).toBeInTheDocument();
+  });
+
+  it('a later Book intent overrides a Message intent armed while signed out', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn={false}
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        bookingContext={null}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /send a message first/i }));
+    await user.click(screen.getByRole('button', { name: /book a consultation/i }));
+
+    rerender(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+      />
+    );
+    expect(await screen.findByText('Book a consultation with Anil Pilania')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Message Anil' })).not.toBeInTheDocument();
+  });
+
+  it('?message=1 opens the composer once with the search source and strips the parameter', async () => {
+    globalThis.history.replaceState(null, '', '/experts/anil?message=1&ref=x');
+    render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenMessage
+      />
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Message Anil' })).toBeInTheDocument();
+    expect(mockTrack).toHaveBeenCalledWith(CASE_MESSAGING_EVENTS.EXPERT_MESSAGE_COMPOSER_OPENED, {
+      expert_id: 'expert-1',
+      source: 'search',
+    });
+    expect(globalThis.location.search).toBe('?ref=x');
+    globalThis.history.replaceState(null, '', '/');
+  });
+
+  it('keeps ?message=1 while a signed-out visitor signs in, then drops it once the composer opens', async () => {
+    globalThis.history.replaceState(null, '', '/experts/anil?message=1');
+    const { rerender } = render(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn={false}
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        bookingContext={null}
+        autoOpenMessage
+      />
+    );
+
+    expect(mockAuthModalOpen).toHaveBeenCalledOnce();
+    expect(globalThis.location.search).toBe('?message=1');
+
+    rerender(
+      <ExpertProfileClient
+        view={makeView()}
+        portraitUrl={null}
+        isLoggedIn
+        projectTaxonomies={EMPTY_TAXONOMIES}
+        {...bookingProps}
+        autoOpenMessage
+      />
+    );
+    expect(await screen.findByRole('heading', { name: 'Message Anil' })).toBeInTheDocument();
+    expect(globalThis.location.search).toBe('');
+    globalThis.history.replaceState(null, '', '/');
   });
 
   // BAL-400 — "book" is no longer a stub: it opens the BookingFlowDialog directly for a

@@ -191,13 +191,16 @@ describe('invariant: every Server Action reaches a live-checked seam, or is allo
     //
     // ⚠ IF THIS GOES RED, THE ANSWER IS ALMOST NEVER TO CHANGE THE NUMBER. B5 names the new file;
     // gate it, or give it an allowlist entry with a reason that survives being read out loud.
-    expect(unresolved).toHaveLength(16);
-    expect(UNION).toHaveLength(16);
+    //   · 16 → 17 (BAL-705): `lib/auth/actions/sign-in-code.ts` (email-code sign-in) is
+    //     pre-identity and refuses an inactive account itself before `establishSession`; it joined
+    //     `LIVE_CHECK_EXEMPT_ALLOWLIST` with a written reason.
+    expect(unresolved).toHaveLength(17);
+    expect(UNION).toHaveLength(17);
   });
 
   it('B8: each allowlist reason is backed by source', () => {
-    // ⚠ 10 — see B7: 9 after the false-reason entry left, plus `switch-contact-account.ts`.
-    expect(LIVE_CHECK_EXEMPT_ALLOWLIST).toHaveLength(10);
+    // ⚠ 11 — see B7: 10 plus `sign-in-code.ts`.
+    expect(LIVE_CHECK_EXEMPT_ALLOWLIST).toHaveLength(11);
     for (const entry of LIVE_CHECK_EXEMPT_ALLOWLIST) {
       const file = scanned.find((candidate) => candidate.rel === entry.rel);
       expect(file, `${entry.rel} must be in the scan set`).toBeDefined();

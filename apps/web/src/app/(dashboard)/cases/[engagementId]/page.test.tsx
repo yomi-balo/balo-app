@@ -190,6 +190,7 @@ const BASE = {
   ],
   counterpartyPartyLabel: 'CloudPeak Consulting',
   clientCompanyName: 'Northwind Industrial',
+  expertBookable: true,
 };
 
 const CLIENT_VIEW: CaseSurfaceView = {

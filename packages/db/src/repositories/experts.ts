@@ -59,6 +59,7 @@ import {
   workHistory,
   users,
   agencies,
+  calendarConnections,
   type ApplicationStatus,
   type ExpertDeclineReason,
   type ExpertProfile,
@@ -1619,6 +1620,51 @@ export const expertsRepository = {
     const [row] = await db
       .select({ availableForWork: expertProfiles.availableForWork })
       .from(expertProfiles)
+      .where(and(eq(expertProfiles.id, expertProfileId), expertProfileIsPublic))
+      .limit(1);
+    return row ?? null;
+  },
+
+  /**
+   * BAL-705 — the expert a client is messaging: the profile's owner, display name, delivering
+   * agency, whether the profile is `bookable`, and the sign-in signals the "signed in to new Balo"
+   * rule reads. `null` unless the profile is public (`expertProfileIsPublic`, the rule
+   * `findPublicVisibility` applies), so a paused expert IS returned (a message is allowed while
+   * `available_for_work` is off) and an unsearchable, unapproved or dead-owner profile is not.
+   *
+   * `agencyName` is the name of the agency the profile is linked to (`expert_profiles.agency_id`),
+   * `null` for an independent expert. `hasActiveCalendar` is a live `calendar_connections` row with
+   * `credential_status = 'ACTIVE'`. `expert_profiles` has no `deleted_at`.
+   */
+  async findMessageTarget(expertProfileId: string): Promise<{
+    userId: string;
+    firstName: string | null;
+    lastName: string | null;
+    agencyName: string | null;
+    bookable: boolean;
+    legacyBubbleId: string | null;
+    lastActiveAt: Date | null;
+    hasActiveCalendar: boolean;
+  } | null> {
+    const [row] = await db
+      .select({
+        userId: expertProfiles.userId,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        agencyName: agencies.name,
+        bookable: expertProfiles.bookable,
+        legacyBubbleId: users.legacyBubbleId,
+        lastActiveAt: users.lastActiveAt,
+        hasActiveCalendar: sql<boolean>`exists (
+          select 1 from ${calendarConnections}
+          where ${calendarConnections.expertProfileId} = ${expertProfiles.id}
+            and ${calendarConnections.deletedAt} is null
+            and ${calendarConnections.credentialStatus} = 'ACTIVE'
+        )`,
+      })
+      .from(expertProfiles)
+      .innerJoin(users, eq(users.id, expertProfiles.userId))
+      .leftJoin(agencies, eq(agencies.id, expertProfiles.agencyId))
       .where(and(eq(expertProfiles.id, expertProfileId), expertProfileIsPublic))
       .limit(1);
     return row ?? null;

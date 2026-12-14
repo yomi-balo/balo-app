@@ -5,13 +5,14 @@ import { AnimatePresence } from 'motion/react';
 import { BlurFade } from '@/components/magicui/blur-fade';
 import { EmailStep } from './steps/email-step';
 import { PasswordStep } from './steps/password-step';
+import { SignInCodeStep } from './steps/sign-in-code-step';
 import { SignupStep } from './steps/signup-step';
 import { VerifyStep } from './steps/verify-step';
 import { ForgotStep } from './steps/forgot-step';
 import { track, AUTH_EVENTS } from '@/lib/analytics';
 import type { AuthNotice } from '@/lib/auth/auth-error-copy';
 
-export type AuthStep = 'email' | 'password' | 'signup' | 'verify' | 'forgot';
+export type AuthStep = 'email' | 'password' | 'signup' | 'verify' | 'forgot' | 'code';
 
 interface UnifiedAuthFormProps {
   /** Initial step -- used by login page to start at 'email' */
@@ -75,6 +76,7 @@ export function UnifiedAuthForm({
             returnTo={returnTo}
             onSuccess={onSuccess}
             onForgotPassword={() => goToStep('forgot')}
+            onSignInCodeSent={() => goToStep('code')}
             onCreateAccount={() => goToStep('signup')}
             onBack={() => goToStep('email')}
             onError={setFormError}
@@ -117,6 +119,17 @@ export function UnifiedAuthForm({
               setEmail(submittedEmail);
               goToStep('password');
             }}
+            onCreateAccount={() => goToStep('signup')}
+          />
+        )}
+        {step === 'code' && (
+          <SignInCodeStep
+            email={email}
+            formError={formError}
+            returnTo={returnTo}
+            onSuccess={onSuccess}
+            onError={setFormError}
+            onBack={() => goToStep('password')}
             onCreateAccount={() => goToStep('signup')}
           />
         )}

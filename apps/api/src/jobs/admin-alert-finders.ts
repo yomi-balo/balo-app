@@ -1,4 +1,5 @@
 import {
+  caseEngagementsRepository,
   creditReceivablesRepository,
   creditSessionsRepository,
   expertsRepository,
@@ -16,10 +17,12 @@ import {
   type ReminderWaitRow,
 } from '@balo/db';
 import {
+  caseAwaitingReplyTags,
   formatDateTimeShortUtc,
   TRANSCRIPT_SOURCE_WITHHELD_AFTER_MS,
   type AdminAlertDetail,
 } from '@balo/shared/admin-alerts';
+import { expertHasSignedInToNewBalo } from '@balo/shared/experts';
 import { LIFECYCLE_LOOKBACK_MS } from '@balo/shared/meetings';
 import {
   groupReminderWaits,
@@ -602,6 +605,51 @@ async function meetingUnprovisioned(
   return { findings, batchFilled };
 }
 
+// ── case.awaiting_expert_reply ────────────────────────────────────────────
+
+/**
+ * Open cases a client started by message that no expert-side sender has answered, with no call
+ * booked. The "awaiting" predicate lives in one repository query shared with the case page's
+ * nudge, so this finder and the page cannot disagree. A row closes itself when the expert (or an
+ * agency colleague) replies, a call is booked, or the case closes. Reads `limit + 1` rows so a
+ * full batch is detectable without a silent cap.
+ */
+async function caseAwaitingExpertReply(
+  ctx: AdminAlertFinderContext
+): Promise<AdminAlertFinderOutcome> {
+  const rows = await caseEngagementsRepository.listAwaitingExpertReplyForAlerts(ctx.limit + 1);
+  const batchFilled = rows.length > ctx.limit;
+
+  const findings: AdminAlertFinding[] = rows.slice(0, ctx.limit).map((row) => {
+    const expertName = personName(row.expertFirstName, row.expertLastName);
+    const clientName = personName(row.clientSenderFirstName, row.clientSenderLastName, 'A client');
+    const agencySuffix = row.agencyName === null ? '' : ` @ ${row.agencyName}`;
+    return {
+      entityType: 'engagement',
+      entityId: row.engagementId,
+      detail: {
+        title: `${clientName} @ ${row.companyName} messaged ${expertName}${agencySuffix}`,
+        entityLabel: row.caseTitle,
+        evidence: 'Opened a case with a message',
+        facts: [
+          ['Case', row.caseTitle],
+          ['Expert', expertName],
+          ['First message', formatDateTimeShortUtc(row.firstClientMessageAt)],
+        ],
+        tags: caseAwaitingReplyTags({
+          expertSignedIn: expertHasSignedInToNewBalo({
+            legacyBubbleId: row.expertLegacyBubbleId,
+            lastActiveAt: row.expertLastActiveAt,
+          }),
+          expertHasCalendar: row.expertHasActiveCalendar,
+        }),
+      },
+    };
+  });
+
+  return { findings, batchFilled };
+}
+
 // ── meeting.stranded ─────────────────────────────────────────────────────
 
 /** `1 participant still shows` / `2 participants still show`, naming observers when present. */
@@ -913,4 +961,5 @@ export const ADMIN_ALERT_FINDERS: Readonly<Record<string, AdminAlertFinder>> = {
   meetingStranded,
   sessionPresenceStuck,
   projectProposalReviewStalled,
+  caseAwaitingExpertReply,
 };

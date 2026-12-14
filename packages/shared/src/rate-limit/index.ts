@@ -39,6 +39,12 @@ export const RATE_LIMIT_BUCKETS = [
   'contact-code-verify-ip',
   'contact-refresh-link',
   'contact-refresh-ip',
+  'case-message-open',
+  'sign-in-code-send-email',
+  'sign-in-code-send-ip',
+  'sign-in-code-verify-email',
+  'sign-in-code-verify-email-day',
+  'sign-in-code-verify-ip',
 ] as const;
 
 export type RateLimitBucket = (typeof RATE_LIMIT_BUCKETS)[number];

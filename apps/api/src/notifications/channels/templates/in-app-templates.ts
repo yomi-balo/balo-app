@@ -1643,6 +1643,19 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     };
   },
 
+  // BAL-705 — a client opened a case by messaging the expert. Title is the email subject; the
+  // body is the case title. The link is the case (not `conversationActionUrl`).
+  'case-opened-by-message-expert': (data) => {
+    const clientName = (data.clientName as string) ?? 'A client';
+    const clientCompanyName = (data.clientCompanyName as string) ?? 'their company';
+    const engagementId = (data.engagementId as string) ?? '';
+    return {
+      title: `${clientName} @ ${clientCompanyName} sent you a message`,
+      body: (data.caseTitle as string) ?? 'A new case',
+      actionUrl: `/cases/${engagementId}`,
+    };
+  },
+
   // BAL-468 — the daily calendar-subscription monitor's non-zero-arm alert. Mirrors
   // `billing-details-confirmed-admin`'s shape: an ops signal for Balo staff, factual and
   // non-alarming. `actionUrl: undefined` — no admin surface exists for this yet (open

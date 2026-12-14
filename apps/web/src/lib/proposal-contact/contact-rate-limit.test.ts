@@ -71,6 +71,24 @@ describe('contactLimitExceeded', () => {
     expect(verdicts[5]).toBe(true);
   });
 
+  it.each([
+    ['sign-in-code-verify-email', 5],
+    ['sign-in-code-verify-email-day', 20],
+    ['sign-in-code-verify-ip', 20],
+    ['sign-in-code-send-email', 5],
+    ['sign-in-code-send-ip', 20],
+  ] as const)(
+    'refuses %s past its floor even while the shared counter admits',
+    async (bucket, max) => {
+      const check = { bucket, subject: `floor-${bucket}` } as const;
+      const verdicts: boolean[] = [];
+      for (let i = 0; i < max + 1; i += 1) verdicts.push(await contactLimitExceeded([check]));
+
+      expect(verdicts.slice(0, max)).not.toContain(true);
+      expect(verdicts[max]).toBe(true);
+    }
+  );
+
   it('puts no floor under the other buckets', async () => {
     const check = { bucket: 'contact-refresh-link', subject: 'no-floor' } as const;
     const verdicts: boolean[] = [];

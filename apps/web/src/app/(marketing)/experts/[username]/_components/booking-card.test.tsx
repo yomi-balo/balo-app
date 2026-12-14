@@ -13,6 +13,7 @@ function renderCard(overrides: Partial<Parameters<typeof BookingCard>[0]> = {}) 
     expertId: 'expert-1',
     rate: 9.5,
     availableForWork: true,
+    bookable: true,
     firstName: 'Anil',
     verticalName: 'Salesforce',
     similarExpertsHref: '/experts?timeframe=week&sort=soonest',
@@ -146,6 +147,45 @@ describe('BookingCard', () => {
       const { container } = renderCard({ availableForWork: false });
       expect(await axe(container)).toHaveNoViolations();
     });
+  });
+
+  describe('available but not bookable', () => {
+    it('makes Message the primary action with the reply promise, and drops Book and "send a message first"', async () => {
+      const user = userEvent.setup();
+      const { props } = renderCard({ bookable: false });
+
+      expect(
+        screen.queryByRole('button', { name: /book a consultation/i })
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/send a message first/i)).not.toBeInTheDocument();
+      expect(screen.getByText('Anil usually replies within 2 hours')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /^message anil$/i }));
+      expect(props.onMessage).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole('button', { name: /request a quote/i }));
+      expect(props.onStartProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('fires message and project impressions only', () => {
+      renderCard({ bookable: false });
+      const ctas = mockTrack.mock.calls
+        .filter(([event]) => event === EXPERT_PROFILE_EVENTS.PROFILE_CTA_IMPRESSION)
+        .map(([, payload]) => (payload as { cta: string }).cta);
+      expect(ctas).toEqual(['message', 'project']);
+    });
+
+    it('has no accessibility violations', async () => {
+      const { container } = renderCard({ bookable: false });
+      expect(await axe(container)).toHaveNoViolations();
+    });
+  });
+
+  it('keeps the paused card unchanged whether or not the expert is bookable', () => {
+    renderCard({ availableForWork: false, bookable: false });
+    expect(screen.getByRole('link', { name: /find a similar expert/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /send anil a message/i })).toBeInTheDocument();
+    expect(screen.queryByText(/usually replies/i)).not.toBeInTheDocument();
   });
 
   it('drives position/order via CSS responsive utilities on the card root (no JS branch)', () => {

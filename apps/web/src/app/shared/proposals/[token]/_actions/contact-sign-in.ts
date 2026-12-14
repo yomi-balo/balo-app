@@ -7,6 +7,7 @@ import type { AuthenticationResponse } from '@workos-inc/node';
 import type { ContactLanding } from '@balo/shared/project-requests';
 import { clientId, getWorkOS } from '@/lib/auth/config';
 import { initiateGoogleOAuth, initiateMicrosoftOAuth } from '@/lib/auth/actions/oauth';
+import { signInCodeSchema, magicAuthFailure, workosCodeOf } from '@/lib/auth/magic-auth';
 import { log } from '@/lib/logging';
 import { completeContactSignIn } from '@/lib/proposal-contact/complete-contact-sign-in';
 import { contactLimitExceeded, contactSubjectId } from '@/lib/proposal-contact/contact-rate-limit';
@@ -43,46 +44,13 @@ const startOAuthSchema = z.object({
 
 const verifyCodeSchema = z.object({
   token: tokenSchema,
-  code: z
-    .string()
-    .max(16)
-    .transform((value) => value.replaceAll(/\s/g, ''))
-    .pipe(z.string().regex(/^\d{6}$/)),
+  code: signInCodeSchema,
   action: actionSchema,
   termsAgreed: z.boolean().optional(),
   timezone: timezoneSchema,
 });
 
 const tokenOnlySchema = z.object({ token: tokenSchema });
-
-/** HTTP status of a WorkOS SDK error, when it carries one. */
-function statusOf(error: unknown): number | undefined {
-  if (typeof error !== 'object' || error === null || !('status' in error)) return undefined;
-  const { status } = error;
-  return typeof status === 'number' ? status : undefined;
-}
-
-/** WorkOS's own error code (`code`, else `rawData.code`), when the SDK error carries one. */
-function workosCodeOf(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const { code, rawData } = error as { code?: unknown; rawData?: { code?: unknown } };
-  const value = code ?? rawData?.code;
-  return typeof value === 'string' ? value : undefined;
-}
-
-/**
- * WorkOS 4xx codes about the account or its organization, not the code typed. Retrying the code
- * cannot help, so they read as a failed sign-in rather than "That code didn't work".
- */
-const ACCOUNT_STATE_CODES: ReadonlySet<string> = new Set([
-  'user_suspended',
-  'sso_required',
-  'mfa_enrollment',
-  'mfa_challenge',
-  'organization_selection_required',
-  'organization_authentication_methods_required',
-  'email_verification_required',
-]);
 
 /**
  * Start Google or Microsoft sign-in from a contact's proposal link: seal the chosen action into
@@ -152,16 +120,6 @@ export async function sendContactSignInCode(input: {
   }
 }
 
-/** Map a failed code exchange to the refusal the contact sees. */
-function codeFailure(error: unknown): ContactSignInRefusal {
-  const status = statusOf(error);
-  if (status === 429) return refuse('rate_limited');
-  const code = workosCodeOf(error);
-  if (code !== undefined && ACCOUNT_STATE_CODES.has(code)) return refuse('failed');
-  if (status !== undefined && status >= 400 && status < 500) return refuse('invalid_code');
-  return refuse('failed');
-}
-
 /**
  * Verify the emailed code and sign the contact in: resolve or create their Balo account (an
  * owner invite for the bound address is claimed on creation), seal the session and return the
@@ -208,7 +166,7 @@ export async function verifyContactSignInCode(input: {
       code,
     });
   } catch (error) {
-    const failure = codeFailure(error);
+    const failure = refuse(magicAuthFailure(error));
     const workosCode = workosCodeOf(error);
     if (failure.error === 'failed') {
       log.error('Contact sign-in code verification failed', {

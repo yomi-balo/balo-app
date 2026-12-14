@@ -201,6 +201,11 @@ vi.mock('@/lib/analytics', async () => {
     // `reference_web_analytics_test_mock_export_list`). ⚠ `CALL_NOW_SERVER_EVENTS` must NEVER join
     // this list — it is server-only.
     CALL_NOW_EVENTS: events.CALL_NOW_EVENTS,
+    // BAL-705 — the message composer's CLIENT event constant. ⚠ WITHOUT THIS LINE every test whose
+    // module graph reaches the composer throws on an undefined constant (memory
+    // `reference_web_analytics_test_mock_export_list`). ⚠ `CASE_MESSAGING_SERVER_EVENTS` must NEVER
+    // join this list — it is server-only.
+    CASE_MESSAGING_EVENTS: events.CASE_MESSAGING_EVENTS,
     // BAL-695 — the contact's action click. ⚠ WITHOUT THIS LINE every test whose module graph
     // reaches the contact proposal actions throws on an undefined constant (memory
     // `reference_web_analytics_test_mock_export_list`). ⚠ `PROPOSAL_SHARING_SERVER_EVENTS` must

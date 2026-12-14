@@ -207,6 +207,7 @@ describe('isValidReturnTo', () => {
   it('accepts valid relative paths', () => {
     expect(isValidReturnTo('/dashboard')).toBe(true);
     expect(isValidReturnTo('/cases/123')).toBe(true);
+    expect(isValidReturnTo('/cases/5b1f6a0e-8c2d-4f3a-9b7e-1d2c3e4f5a6b')).toBe(true);
     expect(isValidReturnTo('/dashboard?tab=billing')).toBe(true);
     expect(isValidReturnTo('/settings/profile')).toBe(true);
     expect(isValidReturnTo('/expert/dashboard')).toBe(true);

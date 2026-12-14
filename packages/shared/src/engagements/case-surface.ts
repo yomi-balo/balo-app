@@ -224,6 +224,55 @@ export function selectCaseNudge(input: CaseNudgeInput): CaseNudge {
   return { kind: 'nothing_booked' };
 }
 
+/**
+ * The nudge the case SURFACE shows: the generic {@link CaseNudge} plus the two states that exist
+ * only before any call is booked on a case opened by a message.
+ */
+export type CaseSurfaceNudge =
+  | CaseNudge
+  /** CLIENT lens — the first message is sent and the expert has not answered yet. */
+  | { readonly kind: 'awaiting_reply' }
+  /** EXPERT lens — a client's first message is waiting for an answer. */
+  | { readonly kind: 'reply_needed' };
+
+export interface CaseSurfaceNudgeContext {
+  readonly lens: 'client' | 'expert';
+  /** The case is in the "awaiting expert reply" state (see `findAwaitingExpertReply`). */
+  readonly awaitingExpertReply: boolean;
+  /** The expert can be booked right now. Always false on the expert lens. */
+  readonly expertBookable: boolean;
+}
+
+/**
+ * Refines {@link selectCaseNudge}'s result for the case surface. It only ever replaces
+ * `nothing_booked`; every other nudge (a booked call, a proposal, a resolution ask) outranks a
+ * message-first prompt and passes through untouched.
+ *
+ * ```
+ * base is not nothing_booked              → base
+ * awaiting an expert reply                → client: awaiting_reply | expert: reply_needed
+ * client + expert not bookable            → null   (never offer a Book button that cannot work)
+ * otherwise                               → base
+ * ```
+ *
+ * ⚠ `selectCaseNudge` itself is unchanged: the cases index uses it directly and keeps its
+ * `nothing_booked` card.
+ */
+export function selectCaseSurfaceNudge(
+  base: CaseNudge,
+  context: CaseSurfaceNudgeContext
+): CaseSurfaceNudge {
+  if (base?.kind !== 'nothing_booked') return base;
+
+  if (context.awaitingExpertReply) {
+    return context.lens === 'client' ? { kind: 'awaiting_reply' } : { kind: 'reply_needed' };
+  }
+
+  if (context.lens === 'client' && !context.expertBookable) return null;
+
+  return base;
+}
+
 // ── The consultation state ───────────────────────────────────────────────────────────────
 
 /**

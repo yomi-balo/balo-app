@@ -1134,6 +1134,28 @@ export interface EngagementCaseClosedPayload {
 }
 
 /**
+ * BAL-705 — `case.opened_by_message`: a client opened a case by messaging an expert from their
+ * profile. No meeting, no hold, no ordinary `conversation.message_posted`: this event is the one
+ * thing that tells the expert and Balo staff. Published by the web Server Action after the case
+ * and its first message commit.
+ */
+export interface CaseOpenedByMessagePayload {
+  correlationId: string; // the engagementId → BullMQ jobId dedup
+  engagementId: string; // the CTA subject: `/cases/{engagementId}`
+  expertProfileId: string; // → resolver hydrates the expert recipient
+  companyId: string; // the messaging client's company
+  clientUserId: string; // the sender
+  clientName: string; // retrospective copy names the person
+  clientCompanyName: string; // "{clientName} @ {clientCompanyName}"
+  expertName: string;
+  expertAgencyName: string | null; // the delivering agency, when the expert works through one
+  caseTitle: string; // the client's subject line
+  messagePreview: string; // plain text, at most 160 characters
+  expertSignedIn: boolean; // false ⇒ the email adds the "we moved to a new Balo" note
+  expertHasCalendar: boolean; // feeds the admin email's "No calendar" tag
+}
+
+/**
  * An agency owner or admin handed an engagement to a teammate after its delivering expert left.
  * PUBLISHABLE over HTTP (the web action publishes it), so it carries a `publishBodySchema` arm.
  *

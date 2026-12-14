@@ -564,3 +564,13 @@ export {
 // own `case_brief_*` namespace, not folded into `PROJECT_EVENTS`'s `PROJECT_AI_*` family — see
 // this module's own header for why.
 export { CASE_BRIEF_EVENTS, type CaseBriefEventMap } from './case-brief';
+// BAL-705 — message-first cases. `CASE_MESSAGING_EVENTS` is the CLIENT family and joins
+// `AllEvents`; `CASE_MESSAGING_SERVER_EVENTS` is SERVER-ONLY and joins `ServerEvents`, never
+// `AllEvents`.
+export {
+  CASE_MESSAGING_EVENTS,
+  CASE_MESSAGING_SERVER_EVENTS,
+  type CaseMessagingEventMap,
+  type CaseMessagingServerEventMap,
+  type ExpertMessageComposerSource,
+} from './case-messaging';

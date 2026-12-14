@@ -5,14 +5,18 @@ import { db } from '../client';
 import {
   agencyMembers,
   auditEvents,
+  calendarConnections,
   caseEngagementProducts,
   caseEngagements,
   companies,
   companyMembers,
   conversationContexts,
+  conversationMessages,
   engagements,
+  meetingContexts,
   products,
   reviews,
+  users,
   verticals,
   type AuditEvent,
 } from '../schema';
@@ -22,6 +26,7 @@ import {
   caseEngagementFactory,
   companyFactory,
   companyMemberFactory,
+  conversationMessageFactory,
   engagementFactory,
   expertDraftFactory,
   meetingFactory,
@@ -2136,5 +2141,441 @@ describe('caseEngagementsRepository.listOpenForCompanyAndExpert — delivering e
     const result = await caseEngagementsRepository.listOpenForCompanyAndExpert(shared);
 
     expect(result.openCases.map((c) => c.engagementId)).toEqual([unpinned.engagement.id]);
+  });
+});
+
+describe('caseEngagementsRepository.openWithFirstMessage (BAL-705)', () => {
+  async function openInput(): Promise<{
+    companyId: string;
+    expertProfileId: string;
+    senderUserId: string;
+  }> {
+    const company = await companyFactory();
+    const sender = await userFactory();
+    await companyMemberFactory({ companyId: company.id, userId: sender.id });
+    const expert = await expertDraftFactory();
+    return { companyId: company.id, expertProfileId: expert.id, senderUserId: sender.id };
+  }
+
+  it('writes the case, its thread, ONE message and the engagement.created audit row', async () => {
+    const { companyId, expertProfileId, senderUserId } = await openInput();
+
+    const result = await caseEngagementsRepository.openWithFirstMessage({
+      companyId,
+      expertProfileId,
+      title: 'Flow fails on update',
+      description: '<p>Broken.</p>',
+      actorUserId: senderUserId,
+      firstMessage: { senderUserId, body: '<p>Can you help?</p>' },
+    });
+
+    expect(result.caseRow.title).toBe('Flow fails on update');
+    expect(result.caseRow.status).toBe('active');
+    expect(result.messageCreatedAt).toBeInstanceOf(Date);
+
+    const [context] = await db
+      .select()
+      .from(conversationContexts)
+      .where(eq(conversationContexts.contextId, result.caseRow.id));
+    expect(context?.conversationId).toBe(result.conversationId);
+
+    const messages = await db
+      .select()
+      .from(conversationMessages)
+      .where(eq(conversationMessages.conversationId, result.conversationId));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.id).toBe(result.messageId);
+    expect(messages[0]?.senderUserId).toBe(senderUserId);
+    expect(messages[0]?.body).toBe('<p>Can you help?</p>');
+
+    const audit = await auditEventsForEntity(result.caseRow.id);
+    expect(audit.map((a) => a.action)).toContain('engagement.created');
+  });
+
+  it('books nothing: no meeting context row exists for the case', async () => {
+    const { companyId, expertProfileId, senderUserId } = await openInput();
+    const result = await caseEngagementsRepository.openWithFirstMessage({
+      companyId,
+      expertProfileId,
+      title: 'No booking',
+      description: '<p>x</p>',
+      firstMessage: { senderUserId, body: '<p>Hello there, long enough.</p>' },
+    });
+
+    const rows = await db
+      .select({ one: sql`1` })
+      .from(meetingContexts)
+      .where(eq(meetingContexts.contextId, result.caseRow.id));
+    expect(rows).toHaveLength(0);
+  });
+
+  describe('expert sign-in at open', () => {
+    async function openAgainstExpert(expertProfileId: string): Promise<string> {
+      const company = await companyFactory();
+      const sender = await userFactory();
+      await companyMemberFactory({ companyId: company.id, userId: sender.id });
+      const result = await caseEngagementsRepository.openWithFirstMessage({
+        companyId: company.id,
+        expertProfileId,
+        title: 'Sign-in snapshot',
+        description: '<p>x</p>',
+        actorUserId: sender.id,
+        firstMessage: { senderUserId: sender.id, body: '<p>Can you help with this?</p>' },
+      });
+      return result.caseRow.id;
+    }
+
+    async function createdMetadata(engagementId: string): Promise<Record<string, unknown>> {
+      const audit = await auditEventsForEntity(engagementId);
+      return audit.find((a) => a.action === 'engagement.created')?.metadata ?? {};
+    }
+
+    it('records false for a migrated expert who has not signed in, and keeps it after they do', async () => {
+      const expert = await expertDraftFactory();
+      await db
+        .update(users)
+        .set({ legacyBubbleId: `bubble-${randomUUID()}` })
+        .where(eq(users.id, expert.userId));
+      const engagementId = await openAgainstExpert(expert.id);
+
+      expect(await createdMetadata(engagementId)).toMatchObject({ expertSignedIn: false });
+
+      await db.update(users).set({ lastActiveAt: new Date() }).where(eq(users.id, expert.userId));
+      const row = await caseEngagementsRepository.findAwaitingExpertReply(engagementId);
+
+      expect(row?.expertSignedInAtOpen).toBe(false);
+      expect(row?.expertLastActiveAt).toBeInstanceOf(Date);
+    });
+
+    it('records true for a migrated expert who had signed in', async () => {
+      const expert = await expertDraftFactory();
+      await db
+        .update(users)
+        .set({ legacyBubbleId: `bubble-${randomUUID()}`, lastActiveAt: new Date() })
+        .where(eq(users.id, expert.userId));
+      const engagementId = await openAgainstExpert(expert.id);
+
+      expect(await createdMetadata(engagementId)).toMatchObject({ expertSignedIn: true });
+      expect(
+        (await caseEngagementsRepository.findAwaitingExpertReply(engagementId))
+          ?.expertSignedInAtOpen
+      ).toBe(true);
+    });
+
+    it('records true for an expert who never came from the old platform', async () => {
+      const expert = await expertDraftFactory();
+      const engagementId = await openAgainstExpert(expert.id);
+
+      expect(await createdMetadata(engagementId)).toMatchObject({ expertSignedIn: true });
+    });
+
+    it("falls back to the expert's current state for a case with no recorded flag", async () => {
+      const expert = await expertDraftFactory();
+      const company = await companyFactory();
+      const client = await userFactory();
+      await companyMemberFactory({ companyId: company.id, userId: client.id });
+      const seeded = await caseEngagementFactory({
+        companyId: company.id,
+        expertProfileId: expert.id,
+      });
+      await conversationMessageFactory({
+        conversationId: seeded.conversationId,
+        senderUserId: client.id,
+      });
+
+      const row = await caseEngagementsRepository.findAwaitingExpertReply(seeded.engagement.id);
+
+      expect(row?.expertSignedInAtOpen).toBe(true);
+    });
+  });
+
+  it('rolls the whole case back when the message insert fails', async () => {
+    const { companyId, expertProfileId } = await openInput();
+    const title = `Rolled back ${randomUUID()}`;
+
+    await expect(
+      caseEngagementsRepository.openWithFirstMessage({
+        companyId,
+        expertProfileId,
+        title,
+        description: '<p>x</p>',
+        // An unknown sender violates the FK, after the case rows were written in the same tx.
+        firstMessage: { senderUserId: randomUUID(), body: '<p>hi</p>' },
+      })
+    ).rejects.toMatchObject({ code: '23503' });
+
+    const leftovers = await db
+      .select()
+      .from(caseEngagements)
+      .where(eq(caseEngagements.title, title));
+    expect(leftovers).toHaveLength(0);
+  });
+
+  it('raises 23505 on a duplicate booking idempotency key and leaves the first case intact', async () => {
+    const { companyId, expertProfileId, senderUserId } = await openInput();
+    const key = 'b'.repeat(64);
+    const first = await caseEngagementsRepository.openWithFirstMessage({
+      companyId,
+      expertProfileId,
+      title: 'First',
+      description: '<p>x</p>',
+      bookingIdempotencyKey: key,
+      firstMessage: { senderUserId, body: '<p>one</p>' },
+    });
+
+    await expect(
+      caseEngagementsRepository.openWithFirstMessage({
+        companyId,
+        expertProfileId,
+        title: 'Second',
+        description: '<p>x</p>',
+        bookingIdempotencyKey: key,
+        firstMessage: { senderUserId, body: '<p>two</p>' },
+      })
+    ).rejects.toMatchObject({ code: '23505' });
+
+    const replay = await caseEngagementsRepository.findByBookingIdempotencyKey(key);
+    expect(replay?.id).toBe(first.caseRow.id);
+  });
+});
+
+describe('caseEngagementsRepository — awaiting expert reply (BAL-705)', () => {
+  interface Scenario {
+    engagementId: string;
+    conversationId: string;
+    companyId: string;
+    expertProfileId: string;
+    expertUserId: string;
+    clientUserId: string;
+    agencyId: string | null;
+  }
+
+  const T0 = new Date('2026-12-01T10:00:00.000Z');
+  const minutesAfter = (m: number): Date => new Date(T0.getTime() + m * 60_000);
+
+  async function seedScenario(opts: { agencyId?: string } = {}): Promise<Scenario> {
+    const company = await companyFactory();
+    const clientUser = await userFactory({ firstName: 'Dana', lastName: 'Client' });
+    await companyMemberFactory({ companyId: company.id, userId: clientUser.id });
+    const expert = await expertDraftFactory();
+    const agencyId = opts.agencyId ?? null;
+    const seeded = await caseEngagementFactory({
+      companyId: company.id,
+      expertProfileId: expert.id,
+      values: { deliveringAgencyId: agencyId },
+      caseValues: { title: 'Waiting on a reply' },
+    });
+    return {
+      engagementId: seeded.engagement.id,
+      conversationId: seeded.conversationId,
+      companyId: company.id,
+      expertProfileId: expert.id,
+      expertUserId: expert.userId,
+      clientUserId: clientUser.id,
+      agencyId,
+    };
+  }
+
+  async function say(sc: Scenario, senderUserId: string, minutes: number): Promise<void> {
+    await conversationMessageFactory({
+      conversationId: sc.conversationId,
+      senderUserId,
+      createdAt: minutesAfter(minutes),
+    });
+  }
+
+  it('returns the case with the first client message and sender when only the client has spoken', async () => {
+    const sc = await seedScenario();
+    await say(sc, sc.clientUserId, 1);
+    await say(sc, sc.clientUserId, 5);
+
+    const row = await caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId);
+
+    expect(row).toMatchObject({
+      engagementId: sc.engagementId,
+      caseTitle: 'Waiting on a reply',
+      companyId: sc.companyId,
+      expertProfileId: sc.expertProfileId,
+      agencyName: null,
+      clientSenderFirstName: 'Dana',
+      clientSenderLastName: 'Client',
+      expertHasActiveCalendar: false,
+    });
+    expect(row?.firstClientMessageAt).toEqual(minutesAfter(1));
+  });
+
+  it('is undefined with no client message at all', async () => {
+    const sc = await seedScenario();
+    await expect(
+      caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId)
+    ).resolves.toBeUndefined();
+  });
+
+  it('is undefined once the delivering expert has replied', async () => {
+    const sc = await seedScenario();
+    await say(sc, sc.clientUserId, 1);
+    await say(sc, sc.expertUserId, 2);
+    await expect(
+      caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId)
+    ).resolves.toBeUndefined();
+  });
+
+  it('is undefined once an agency colleague of the delivering agency has replied', async () => {
+    const agency = await agencyFactory();
+    const sc = await seedScenario({ agencyId: agency.id });
+    const colleague = await userFactory();
+    await agencyMemberFactory({ agencyId: agency.id, userId: colleague.id });
+    await say(sc, sc.clientUserId, 1);
+    await expect(
+      caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId)
+    ).resolves.toMatchObject({ agencyName: agency.name });
+
+    await say(sc, colleague.id, 3);
+
+    await expect(
+      caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId)
+    ).resolves.toBeUndefined();
+  });
+
+  it("keeps a departed colleague's past message on the expert side (soft-deleted membership still counts)", async () => {
+    const agency = await agencyFactory();
+    const sc = await seedScenario({ agencyId: agency.id });
+    const colleague = await userFactory();
+    await agencyMemberFactory({
+      agencyId: agency.id,
+      userId: colleague.id,
+      deletedAt: new Date('2026-12-02T00:00:00.000Z'),
+    });
+    await say(sc, sc.clientUserId, 1);
+    await say(sc, colleague.id, 3);
+
+    await expect(
+      caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId)
+    ).resolves.toBeUndefined();
+  });
+
+  it("keeps a departed client member's message on the client side", async () => {
+    const sc = await seedScenario();
+    const departed = await userFactory();
+    await companyMemberFactory({
+      companyId: sc.companyId,
+      userId: departed.id,
+      deletedAt: new Date('2026-12-02T00:00:00.000Z'),
+    });
+    await say(sc, departed.id, 1);
+
+    await expect(
+      caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId)
+    ).resolves.toMatchObject({ engagementId: sc.engagementId });
+  });
+
+  it('ignores a soft-deleted expert message', async () => {
+    const sc = await seedScenario();
+    await say(sc, sc.clientUserId, 1);
+    await conversationMessageFactory({
+      conversationId: sc.conversationId,
+      senderUserId: sc.expertUserId,
+      createdAt: minutesAfter(2),
+      deletedAt: minutesAfter(3),
+    });
+
+    await expect(
+      caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId)
+    ).resolves.toMatchObject({ engagementId: sc.engagementId });
+  });
+
+  it.each(['scheduled', 'cancelled', 'ended'] as const)(
+    'is undefined when the case has a %s meeting',
+    async (status) => {
+      const sc = await seedScenario();
+      await say(sc, sc.clientUserId, 1);
+      await meetingFactory({
+        contexts: [{ contextType: 'case', contextId: sc.engagementId }],
+        values: { status },
+      });
+
+      await expect(
+        caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId)
+      ).resolves.toBeUndefined();
+    }
+  );
+
+  it('is undefined for a closed case', async () => {
+    const sc = await seedScenario();
+    await say(sc, sc.clientUserId, 1);
+    await db
+      .update(caseEngagements)
+      .set({ closedAt: new Date(), closeReason: 'resolved', closedByUserId: sc.clientUserId })
+      .where(eq(caseEngagements.engagementId, sc.engagementId));
+
+    await expect(
+      caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId)
+    ).resolves.toBeUndefined();
+  });
+
+  it('reports the calendar flag both ways, counting only a live ACTIVE connection', async () => {
+    const sc = await seedScenario();
+    await say(sc, sc.clientUserId, 1);
+
+    const [connection] = await db
+      .insert(calendarConnections)
+      .values({
+        expertProfileId: sc.expertProfileId,
+        endUserAccountId: `acct-${randomUUID()}`,
+        provider: 'google',
+        credentialStatus: 'EXPIRED',
+      })
+      .returning();
+    expect(
+      (await caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId))
+        ?.expertHasActiveCalendar
+    ).toBe(false);
+
+    await db
+      .update(calendarConnections)
+      .set({ credentialStatus: 'ACTIVE' })
+      .where(eq(calendarConnections.id, connection?.id ?? ''));
+    expect(
+      (await caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId))
+        ?.expertHasActiveCalendar
+    ).toBe(true);
+
+    await db
+      .update(calendarConnections)
+      .set({ deletedAt: new Date() })
+      .where(eq(calendarConnections.id, connection?.id ?? ''));
+    expect(
+      (await caseEngagementsRepository.findAwaitingExpertReply(sc.engagementId))
+        ?.expertHasActiveCalendar
+    ).toBe(false);
+  });
+
+  it('lists awaiting cases oldest first, honouring the limit and skipping answered ones', async () => {
+    const older = await seedScenario();
+    const newer = await seedScenario();
+    const answered = await seedScenario();
+    await say(older, older.clientUserId, 1);
+    await say(newer, newer.clientUserId, 2);
+    await say(answered, answered.clientUserId, 3);
+    await say(answered, answered.expertUserId, 4);
+    await db
+      .update(engagements)
+      .set({ createdAt: minutesAfter(-30) })
+      .where(eq(engagements.id, older.engagementId));
+    await db
+      .update(engagements)
+      .set({ createdAt: minutesAfter(-10) })
+      .where(eq(engagements.id, newer.engagementId));
+
+    const all = await caseEngagementsRepository.listAwaitingExpertReplyForAlerts(100);
+    const ids = all.map((r) => r.engagementId);
+    expect(ids).toContain(older.engagementId);
+    expect(ids).toContain(newer.engagementId);
+    expect(ids).not.toContain(answered.engagementId);
+    expect(ids.indexOf(older.engagementId)).toBeLessThan(ids.indexOf(newer.engagementId));
+
+    const limited = await caseEngagementsRepository.listAwaitingExpertReplyForAlerts(1);
+    expect(limited).toHaveLength(1);
+    expect(limited[0]?.engagementId).toBe(all[0]?.engagementId);
   });
 });

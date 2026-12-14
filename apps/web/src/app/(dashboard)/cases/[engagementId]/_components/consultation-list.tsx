@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { CALL_NOW_COPY } from '@/lib/call-now/call-now-copy';
 import { formatScheduledStartLabel } from '@/lib/meetings/format-scheduled-start';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { NOBODY_JOINED_LABEL, NOBODY_JOINED_NOTE } from '@/lib/meetings/nobody-joined-copy';
 import { ROOM_SETTING_UP_ROW_LABEL } from '@/lib/meetings/room-setting-up-copy';
 import {
@@ -42,9 +43,10 @@ import {
 /**
  * BAL-421 — the consultation list.
  *
- * ⚠⚠ THERE IS NO EMPTY STATE, AND THAT IS CORRECT RATHER THAN AN OMISSION. Booking is what
- * CREATES a case (BAL-400), and a cancelled consultation is MARKED, never deleted — so a case
- * that exists always has at least one row. An empty variant would be unreachable copy.
+ * ⚠ THE EMPTY STATE IS AN INVITATION. A case opened by a message (BAL-705) has no call yet, so
+ * the card says a call can be booked when the client is ready rather than "none yet". The
+ * surface mounts the card with zero rows only where booking is actually possible, so the
+ * invitation never points at a dead end. A cancelled consultation is MARKED, never deleted.
  *
  * ⚠ NEWEST LAST. The list reads as a story of the case, which is the opposite of the Files
  * card's newest-first. Both orderings are applied SERVER-SIDE; this component never sorts.
@@ -60,6 +62,7 @@ export function ConsultationList({
   onRowAction,
   registerTrigger,
   headingRef,
+  onBookCall,
 }: Readonly<{
   consultations: readonly CaseConsultationRowView[];
   lens: 'client' | 'expert';
@@ -80,11 +83,29 @@ export function ConsultationList({
   ) => void;
   /** Forwarded to `SectionHead`, the focus target for a row-sourced cancel. */
   headingRef?: RefObject<HTMLHeadingElement | null>;
-}>): React.JSX.Element {
+  /** Books a call in-page. Omitted ⇒ a list with no rows renders nothing. */
+  onBookCall?: () => void;
+}>): React.JSX.Element | null {
   /* ⚠ ONE CLOCK FOR THE WHOLE LIST, not a timer inside each date. Without a tick the relative
      labels decay: a case left open overnight keeps calling a call that is now today
      "Tomorrow at 9:00 am". `null` until mount, which is the absolute first paint. */
   const clock = useViewerClock();
+
+  if (consultations.length === 0) {
+    // Nothing to book and nothing held: an invitation with no action is a dead end.
+    if (onBookCall === undefined) return null;
+    return (
+      <section className="bg-card border-border rounded-xl border px-5 py-4">
+        <SectionHead icon={Clock} title="Consultations" headingRef={headingRef} />
+        <p className="text-muted-foreground text-sm">
+          Book a call with {counterpartyLabel} when you&apos;re ready. It lands here.
+        </p>
+        <Button type="button" variant="outline" size="sm" className="mt-3" onClick={onBookCall}>
+          Book a call
+        </Button>
+      </section>
+    );
+  }
 
   return (
     <section className="bg-card border-border rounded-xl border px-5 py-4">

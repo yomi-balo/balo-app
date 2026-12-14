@@ -68,3 +68,17 @@ describe('ADMIN_ALERT_KINDS — over-estimate kind (BAL-624)', () => {
     });
   });
 });
+
+describe('ADMIN_ALERT_KINDS — case.awaiting_expert_reply (BAL-705)', () => {
+  it('targets the case page, keyed on the engagement id', () => {
+    expect(
+      ADMIN_ALERT_KINDS['case.awaiting_expert_reply'].target({ entityId: 'eng_1', detail: DETAIL })
+    ).toEqual({ label: 'the case', href: '/cases/eng_1' });
+  });
+
+  it('closes itself and emphasises its age after the reply promise', () => {
+    const meta = ADMIN_ALERT_KINDS['case.awaiting_expert_reply'];
+    expect(meta.closes).toBe('Closes itself once the expert replies');
+    expect(meta.ageEmphasisAfterMinutes).toBe(120);
+  });
+});

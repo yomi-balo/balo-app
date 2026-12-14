@@ -122,6 +122,12 @@ export interface ExpertProfileView {
   certCount: number;
   availableForWork: boolean;
   /**
+   * Whether the expert can be booked for a call (ADR-1065). A public profile read, so a signed-out
+   * visitor gets it too: the booking card offers Book a consultation only when true, and makes
+   * Message the primary action otherwise.
+   */
+  bookable: boolean;
+  /**
    * The expert's vertical (e.g. Salesforce). Names the paused booking card's "similar {vertical}
    * experience" line and scopes its "Find a similar expert" search link.
    */

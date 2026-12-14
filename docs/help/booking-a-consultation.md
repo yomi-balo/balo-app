@@ -34,7 +34,7 @@ You pay for the minutes you use, not the length you pick. There's a 15-minute mi
 Some experts show **Message** instead of **Book a call**. They're still setting up their calendar
 or schedule, so send them a message to arrange a time, and book a call once they're set up.
 
-You can also book from an open case's page with **Book with {name} again**. Their calendar opens
+You can also book from an open case's page with **Book with {name} again** (it reads **Book a call** on a case that has no calls yet). Their calendar opens
 right there, with that case already chosen.
 
 ![The Choose a time step, with the How long do you need? options and the billing note highlighted above the calendar.](01)
@@ -124,7 +124,7 @@ right now" instead of open times, and you can't start a new case with them. You 
 - **Get matched for a project**, and our team introduces a matched expert.
 
 If you already have an open case with that expert, you can still message them on it and book
-follow-up consultations. Book from that case's page, using **Book with {name} again** or **Book a
+follow-up consultations. Book from that case's page, using **Book with {name} again** (**Book a call** when the case has no calls yet) or **Book a
 consultation**, which opens their calendar right there, already attached to the case. You can
 switch to another of your open cases with them, but not start a new one.
 

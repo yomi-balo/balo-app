@@ -938,6 +938,29 @@ describe('getInAppTemplate', () => {
     });
   });
 
+  describe('case-opened-by-message-expert (BAL-705)', () => {
+    it('titles with the person @ company, bodies with the case title, links to the case', () => {
+      expect(
+        getInAppTemplate('case-opened-by-message-expert', {
+          clientName: 'Dana Whitfield',
+          clientCompanyName: 'Northwind Industrial',
+          caseTitle: 'Flow interview loop',
+          engagementId: 'eng-1',
+        })
+      ).toEqual({
+        title: 'Dana Whitfield @ Northwind Industrial sent you a message',
+        body: 'Flow interview loop',
+        actionUrl: '/cases/eng-1',
+      });
+    });
+
+    it('degrades on an empty payload', () => {
+      const result = getInAppTemplate('case-opened-by-message-expert', {});
+      expect(result.title).not.toBe('Notification');
+      expect(result.actionUrl).toBe('/cases/');
+    });
+  });
+
   describe('engagement-case-closed-expert (BAL-572)', () => {
     it('names the client company, states the day count, and reads as tidying up', () => {
       const result = getInAppTemplate('engagement-case-closed-expert', {

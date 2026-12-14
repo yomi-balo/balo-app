@@ -323,7 +323,7 @@ export const GUEST_READ_ALLOWLIST: readonly string[] = [
  * two lists must be disjoint. A new ungated action fails CI; deleting an entry without gating the
  * file fails CI too; an entry whose `proof` has drifted out of the file fails CI as well.
  *
- * ⚠⚠ TWELVE ENTRIES IN TOTAL (nine here + the three on {@link PUBLIC_ACTION_ALLOWLIST}), NOT
+ * ⚠⚠ SEVENTEEN ENTRIES IN TOTAL (eleven here + the six on {@link PUBLIC_ACTION_ALLOWLIST}), NOT
  * FORTY. The forbidden move — deleting the filter and growing the allowlist to absorb every
  * wrapper-gated action — is what import-following exists to make unnecessary. Re-measured
  * 2026-09-19 after merging `origin/main`: of **184** `'use server'` modules, **141 resolve at
@@ -417,6 +417,12 @@ export const LIVE_CHECK_EXEMPT_ALLOWLIST: readonly {
     reason:
       'Only DESTROYS the caller\'s own session, so the standing screen can offer "sign out and switch account". It resolves no actor, reads no users row and writes nothing: a suspended or deleted account must be able to leave exactly as it can through logout, and the destination (the shared page for the same action) is built from the validated token and action alone, never from the session.',
     proof: 'session.destroy()',
+  },
+  {
+    rel: 'lib/auth/actions/sign-in-code.ts',
+    reason:
+      'Email-code sign-in is pre-identity: there is no session and no resolved actor to check when the code is sent or verified. Send answers every address alike and branches on account state only inside after(), once the uniform response is returned. Verify reads the status of the account and refuses an inactive one before resolving or writing to it, so no session ever exists for one.',
+    proof: 'authenticateWithMagicAuth(',
   },
 ];
 

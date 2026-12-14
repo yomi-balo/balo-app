@@ -27,8 +27,13 @@ describe('WEB_RATE_LIMIT_BUCKET_CONFIGS', () => {
     expect(new Set(prefixes).size).toBe(prefixes.length);
   });
 
-  it('every bucket uses a 60-second window, except the anonymous contact buckets', () => {
-    for (const bucket of RATE_LIMIT_BUCKETS.filter((name) => !name.startsWith('contact-'))) {
+  it('every bucket uses a 60-second window, except the contact, sign-in-code and daily case-message buckets', () => {
+    for (const bucket of RATE_LIMIT_BUCKETS.filter(
+      (name) =>
+        !name.startsWith('contact-') &&
+        !name.startsWith('sign-in-code-') &&
+        name !== 'case-message-open'
+    )) {
       expect(WEB_RATE_LIMIT_BUCKET_CONFIGS[bucket].windowSeconds).toBe(60);
     }
   });
@@ -47,6 +52,12 @@ describe('WEB_RATE_LIMIT_BUCKET_CONFIGS', () => {
     ['contact-code-verify-ip', 20],
     ['contact-refresh-link', 3],
     ['contact-refresh-ip', 10],
+    ['case-message-open', 10],
+    ['sign-in-code-send-email', 5],
+    ['sign-in-code-send-ip', 20],
+    ['sign-in-code-verify-email', 5],
+    ['sign-in-code-verify-email-day', 20],
+    ['sign-in-code-verify-ip', 20],
   ] as const)('%s allows %i requests per window', (bucket, maxRequests) => {
     expect(WEB_RATE_LIMIT_BUCKET_CONFIGS[bucket].maxRequests).toBe(maxRequests);
   });
@@ -58,6 +69,12 @@ describe('WEB_RATE_LIMIT_BUCKET_CONFIGS', () => {
     ['contact-code-verify-ip', 900],
     ['contact-refresh-link', 3600],
     ['contact-refresh-ip', 3600],
+    ['case-message-open', 86_400],
+    ['sign-in-code-send-email', 900],
+    ['sign-in-code-send-ip', 900],
+    ['sign-in-code-verify-email', 900],
+    ['sign-in-code-verify-email-day', 86_400],
+    ['sign-in-code-verify-ip', 900],
   ] as const)('%s counts over a %i-second window', (bucket, windowSeconds) => {
     expect(WEB_RATE_LIMIT_BUCKET_CONFIGS[bucket].windowSeconds).toBe(windowSeconds);
   });

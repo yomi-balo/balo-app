@@ -158,18 +158,59 @@ describe('buildAdminQueueRow', () => {
     expect(row.entityHead).toBe('Priya Nair');
   });
 
-  it('marks age emphasised at or beyond the emphasis threshold (3 days)', () => {
+  it('tones age destructive at or beyond the 3-day rule', () => {
     const justUnder = buildAdminQueueRow(
       alert({ firstSeenAt: new Date('2026-09-05T12:00:00.001Z') }),
       { canSeeFees: true, now: NOW }
     );
-    expect(justUnder.ageEmphasised).toBe(false);
+    expect(justUnder.ageTone).toBe('default');
 
     const atThreshold = buildAdminQueueRow(
       alert({ firstSeenAt: new Date('2026-09-05T12:00:00.000Z') }),
       { canSeeFees: true, now: NOW }
     );
-    expect(atThreshold.ageEmphasised).toBe(true);
+    expect(atThreshold.ageTone).toBe('destructive');
+  });
+
+  describe('a kind with its own age threshold', () => {
+    const awaiting = (minutesAgo: number): AdminAlert =>
+      alert({
+        kind: 'case.awaiting_expert_reply',
+        entityType: 'engagement',
+        entityId: 'eng-1',
+        firstSeenAt: new Date(NOW.getTime() - minutesAgo * 60_000),
+      });
+
+    it('is default under 120 minutes and amber from 120', () => {
+      expect(buildAdminQueueRow(awaiting(119), { canSeeFees: true, now: NOW }).ageTone).toBe(
+        'default'
+      );
+      expect(buildAdminQueueRow(awaiting(120), { canSeeFees: true, now: NOW }).ageTone).toBe(
+        'warning'
+      );
+    });
+
+    it('never goes destructive, even past 3 days', () => {
+      expect(
+        buildAdminQueueRow(awaiting(5 * 24 * 60), { canSeeFees: true, now: NOW }).ageTone
+      ).toBe('warning');
+    });
+
+    it('targets the case', () => {
+      expect(buildAdminQueueRow(awaiting(5), { canSeeFees: true, now: NOW }).target.href).toBe(
+        '/cases/eng-1'
+      );
+    });
+  });
+
+  it('maps detail tags, and defaults to none', () => {
+    expect(
+      buildAdminQueueRow(alert({ detail: detail({ tags: ['No calendar'] }) }), {
+        canSeeFees: true,
+        now: NOW,
+      }).tags
+    ).toEqual(['No calendar']);
+    expect(buildAdminQueueRow(alert(), { canSeeFees: true, now: NOW }).tags).toEqual([]);
   });
 
   it('has no money block when the kind carries none', () => {

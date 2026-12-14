@@ -414,6 +414,17 @@ export type CaseNudgeView =
   | { kind: 'resolution_ask'; actorLabel: string }
   | { kind: 'resolution_ask_pending'; actorLabel: string }
   | { kind: 'nothing_booked' }
+  /**
+   * CLIENT lens — the case was opened by a message and the expert has not answered yet. Carries
+   * nothing: the copy names the expert PARTY the surface already holds (`counterpartyFirstName`).
+   */
+  | { kind: 'awaiting_reply' }
+  /**
+   * EXPERT lens — a client's first message is waiting. `clientLabel` is RETROSPECTIVE
+   * attribution (a person did something): "{sender full name} @ {company}", resolved server-side
+   * from name columns only.
+   */
+  | { kind: 'reply_needed'; clientLabel: string }
   | null;
 
 // ── Reschedule proposal cards ────────────────────────────────────────────────────────────
@@ -489,6 +500,13 @@ interface CaseSurfaceViewBase {
    * org.
    */
   clientCompanyName: string | null;
+  /**
+   * The expert can be booked right now (`expertsRepository.findBookable`). Always `false` on the
+   * expert lens, which never books. Gates every client-side "Book a call" affordance: a case
+   * opened by a message can sit with an expert nobody can book, and a Book button there would be
+   * dead.
+   */
+  expertBookable: boolean;
 }
 
 /**

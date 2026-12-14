@@ -54,6 +54,12 @@ export interface AdminAlertDetail {
    * deep-link to the meeting. Absent ⇒ the target is `entity_id` itself.
    */
   readonly targetId?: string;
+  /**
+   * Short warning chips rendered after the evidence line (e.g. "No calendar"). Present only when
+   * the producer has something to flag; stored in the same jsonb, so absent on every older row.
+   * Plain strings like every other field here.
+   */
+  readonly tags?: readonly string[];
   /** Present only on `group: 'money'` kinds. Pre-formatted currency strings. */
   readonly money?: AdminAlertMoney;
 }

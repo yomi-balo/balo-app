@@ -4,7 +4,7 @@
  *
  * ⚠ `packages/shared` imports NO db, no `node:crypto`, no React, no I/O. This module is pure
  * data + pure functions: the evidence snapshot type (`./detail`), the group/cadence/entity-type
- * vocabularies (`./groups`), the KIND REGISTRY (`./kinds` — twelve kinds, `target()`, the
+ * vocabularies (`./groups`), the KIND REGISTRY (`./kinds` — twenty-four kinds, `target()`, the
  * note-closeable set, the per-cadence partition), the sweep sentinel + storm helpers
  * (`./storm`), and the tuned constants (`./constants`).
  *
@@ -53,8 +53,15 @@ export {
   ADMIN_ALERT_STORM_SAMPLE_LIMIT,
   ADMIN_ALERT_PAGE_SIZE,
   ADMIN_ALERT_AGE_EMPHASIS_DAYS,
+  CASE_AWAITING_REPLY_AGE_EMPHASIS_MINUTES,
   ADMIN_ALERT_NOTE_MIN,
   ADMIN_ALERT_NOTE_MAX,
   ADMIN_ALERT_FINDER_BATCH_LIMIT,
   TRANSCRIPT_SOURCE_WITHHELD_AFTER_MS,
 } from './constants';
+
+export {
+  CASE_AWAITING_REPLY_TAGS,
+  caseAwaitingReplyTags,
+  type CaseAwaitingReplyTagInput,
+} from './case-awaiting-reply';

@@ -45,6 +45,7 @@ vi.mock('@/lib/guest-conversion/run-guest-conversion', () => ({
 
 import {
   createAccountForIdentity,
+  resolveExistingAccount,
   resolveOrCreateAccount,
   runNewAccountEffects,
   type AccountIdentity,
@@ -296,6 +297,42 @@ describe('resolveOrCreateAccount', () => {
     await expect(resolveOrCreateAccount(WORKOS_USER)).rejects.toThrow(
       'User has no company membership'
     );
+  });
+});
+
+describe('resolveExistingAccount', () => {
+  const WORKOS_USER = {
+    id: 'workos-1',
+    email: 'dana@gmail.com',
+    firstName: 'Dana',
+    lastName: null,
+    profilePictureUrl: null,
+    emailVerified: true,
+  };
+
+  it('returns null, creating nothing, when no account is linked', async () => {
+    mocks.findByWorkosId.mockResolvedValue(null);
+    mocks.findByEmail.mockResolvedValue(null);
+
+    expect(await resolveExistingAccount(WORKOS_USER)).toBeNull();
+    expect(mocks.createWithWorkspace).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it('returns the linked account with its first company, not flagged as new', async () => {
+    mocks.findByWorkosId.mockResolvedValue({ id: 'user-1', avatarUrl: null, emailVerified: true });
+    mocks.update.mockResolvedValue({ id: 'user-1', email: 'dana@gmail.com' });
+    mocks.findWithCompany.mockResolvedValue({
+      companyMemberships: [{ role: 'member', company: { id: 'co-2', name: 'Acme' } }],
+    });
+
+    expect(await resolveExistingAccount(WORKOS_USER)).toMatchObject({
+      isNewUser: false,
+      didRelink: false,
+      companyId: 'co-2',
+      companyRole: 'member',
+      claimed: null,
+    });
   });
 });
 

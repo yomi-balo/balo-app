@@ -2769,3 +2769,39 @@ describe('BAL-631 optional agency-notice fields', () => {
     ).toBe(false);
   });
 });
+
+describe('publishBodySchema — BAL-705 case.opened_by_message', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440001',
+    engagementId: '550e8400-e29b-41d4-a716-446655440001',
+    expertProfileId: '550e8400-e29b-41d4-a716-446655440002',
+    companyId: '550e8400-e29b-41d4-a716-446655440003',
+    clientUserId: '550e8400-e29b-41d4-a716-446655440004',
+    clientName: 'Dana Whitfield',
+    clientCompanyName: 'Northwind Industrial',
+    expertName: 'Priya Nair',
+    expertAgencyName: 'CloudPeak Consulting',
+    caseTitle: 'Flow interview loop',
+    messagePreview: 'We are rebuilding our intake flow and would love your view on the approach.',
+    expertSignedIn: false,
+    expertHasCalendar: true,
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'case.opened_by_message', payload: p }).success;
+
+  it('accepts a full payload, with and without an agency', () => {
+    expect(parse(payload)).toBe(true);
+    expect(parse({ ...payload, expertAgencyName: null })).toBe(true);
+  });
+
+  it('rejects a preview over 160 characters and a title over 120', () => {
+    expect(parse({ ...payload, messagePreview: 'x'.repeat(161) })).toBe(false);
+    expect(parse({ ...payload, caseTitle: 'x'.repeat(121) })).toBe(false);
+  });
+
+  it('rejects an empty preview, a non-uuid id and a missing flag', () => {
+    expect(parse({ ...payload, messagePreview: '' })).toBe(false);
+    expect(parse({ ...payload, engagementId: 'not-a-uuid' })).toBe(false);
+    expect(parse({ ...payload, expertSignedIn: undefined })).toBe(false);
+  });
+});

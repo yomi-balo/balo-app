@@ -133,7 +133,8 @@ function conversation(over: Partial<CaseConversationView> = {}): CaseConversatio
 
 function renderPanel(
   over: Partial<CaseConversationView> = {},
-  lens: 'client' | 'expert' = 'client'
+  lens: 'client' | 'expert' = 'client',
+  hasConsultations?: boolean
 ) {
   return render(
     <CaseConversationPanel
@@ -141,6 +142,7 @@ function renderPanel(
       conversation={conversation(over)}
       lens={lens}
       viewerUserId={VIEWER_ID}
+      hasConsultations={hasConsultations}
     />
   );
 }
@@ -992,5 +994,59 @@ describe('CaseConversationPanel — typing indicator', () => {
     expect(typing.onKeystroke).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(mockPostMessage).toHaveBeenCalled());
     expect(typing.onStopped).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CaseConversationPanel — Reply focus and thread callback (BAL-705)', () => {
+  it('focuses the composer when focusRequest is bumped, but not on mount', () => {
+    const { rerender } = render(
+      <CaseConversationPanel
+        engagementId={ENGAGEMENT_ID}
+        conversation={conversation()}
+        lens="expert"
+        viewerUserId={VIEWER_ID}
+        focusRequest={0}
+      />
+    );
+    expect(screen.getByRole('textbox')).not.toHaveFocus();
+    rerender(
+      <CaseConversationPanel
+        engagementId={ENGAGEMENT_ID}
+        conversation={conversation()}
+        lens="expert"
+        viewerUserId={VIEWER_ID}
+        focusRequest={1}
+      />
+    );
+    expect(screen.getByRole('textbox')).toHaveFocus();
+  });
+
+  it("reports the viewer's own send to onThreadMessage", async () => {
+    const user = userEvent.setup();
+    const onThreadMessage = vi.fn();
+    mockPostMessage.mockResolvedValue({ success: true, message: messageView('msg-9') });
+    render(
+      <CaseConversationPanel
+        engagementId={ENGAGEMENT_ID}
+        conversation={conversation()}
+        lens="expert"
+        viewerUserId={VIEWER_ID}
+        onThreadMessage={onThreadMessage}
+      />
+    );
+    await sendDraft(user, 'On it');
+    await waitFor(() => expect(onThreadMessage).toHaveBeenCalledWith(true));
+  });
+});
+
+describe('CaseConversationPanel — between-calls meta', () => {
+  it('shows "Free — between calls" only when the case has consultation rows', () => {
+    renderPanel({}, 'client', true);
+    expect(screen.getByText('Free — between calls')).toBeInTheDocument();
+  });
+
+  it('omits it when the case has no consultation rows', () => {
+    renderPanel({}, 'client', false);
+    expect(screen.queryByText('Free — between calls')).not.toBeInTheDocument();
   });
 });

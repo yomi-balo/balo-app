@@ -1,12 +1,36 @@
-import { and, asc, desc, eq, gt, isNotNull, isNull, lte, notExists, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notExists,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import { expertHasSignedInToNewBalo } from '@balo/shared/experts';
 import { db } from '../client';
 import {
+  agencies,
+  agencyMembers,
+  auditEvents,
+  calendarConnections,
   caseEngagementProducts,
   caseEngagements,
+  companies,
+  companyMembers,
+  conversationContexts,
+  conversationMessages,
   engagements,
+  expertProfiles,
   meetingContexts,
   meetings,
   reviews,
+  users,
   type CaseEngagement,
   type Engagement,
 } from '../schema';
@@ -17,6 +41,7 @@ import { engagementsRepository } from './engagements';
 import { deliveringExpertStandsInPinnedAgency } from './_shared/delivering-expert-standing';
 import { recordDeliveryAudit, recordEngagementCreated } from './_shared/delivery-audit';
 import { insertEngagementRowTx, lockEngagementRowTx } from './_shared/engagement-supertype';
+import type { DbTx } from './_shared/engagement-lock';
 
 /**
  * The CASE engagement repository (BAL-417 / ADR-1045 §1). A Case is the per-minute
@@ -307,6 +332,335 @@ async function findClosureSubject(
   };
 }
 
+/** The input of {@link caseEngagementsRepository.create} (see its docblock for the contract). */
+export interface CreateCaseInput {
+  companyId: string;
+  expertProfileId: string;
+  title: string;
+  description: string;
+  currency?: string;
+  activatedAt?: Date;
+  /**
+   * The human who created the case, for the `engagement.created` audit row. OPTIONAL:
+   * BAL-417 ships no live producer (D4), so every current caller is a test and there
+   * is no actor to name — an omitted/`null` value is the ADR-1030 SYSTEM-ACTOR
+   * ATTRIBUTION EXEMPTION (the same shape `createFromExtraction` uses), NOT a
+   * fabricated one. BAL-400's booking surface should pass the booking user.
+   */
+  actorUserId?: string | null;
+  /**
+   * BAL-400 — the BOOKING-LEVEL idempotency key (a lowercase 64-char sha256 hex digest,
+   * hashed SERVER-SIDE from the actor id and a stable client nonce). Stamped so a retry
+   * after a failed meeting hop re-enters against THIS case instead of opening a second
+   * one with the same title.
+   *
+   * ⚠ THE CALLER OWNS THE COLLISION, and deliberately so. This method does NOT use
+   * `ON CONFLICT`: the arbiter `case_engagement_booking_idempotency_key_idx` is a PARTIAL
+   * index, so a Drizzle `eq()` predicate there fails 42P10 at runtime (memory
+   * `reference_pg_partial_index_arbiter_param_42p10`), and swallowing the conflict would
+   * hand back a case the caller never inspected. A concurrent duplicate raises a bare
+   * `23505`; the booking action catches it and re-reads via
+   * {@link findByBookingIdempotencyKey}. THAT IS THE SAFE SHAPE — catch-and-reread, never
+   * conflict-and-guess. (⚠ The link is UNQUALIFIED on purpose: a
+   * `caseEngagementsRepository.x` reference from INSIDE this object literal makes the
+   * literal reference its own initializer and TypeScript infers it as `any` — TS7022.)
+   */
+  bookingIdempotencyKey?: string | null;
+  /**
+   * BAL-400 — `products` taxonomy ids to tag this case with, written to
+   * `case_engagement_products` inside this transaction. Empty/omitted writes no rows.
+   *
+   * DE-DUPLICATED IN PROCESS before insert. A multi-select can legitimately post the same
+   * id twice, and the partial unique would turn that client artefact into a `23505` that
+   * rolls the WHOLE case back. De-duplicating is the forgiving-in-what-you-accept side of
+   * the contract; the unique index remains the guarantee.
+   *
+   * ⚠ AN UNKNOWN PRODUCT ID ROLLS THE WHOLE CASE BACK (23503 on the `restrict` FK). That
+   * is correct: a case tagged with a product that does not exist is worse than no case,
+   * and the caller is validating against a taxonomy it just rendered.
+   */
+  productIds?: readonly string[];
+}
+
+/**
+ * The body of `create`, on a caller-supplied transaction: supertype row, child row, product
+ * tags, `engagement.created` audit row and the case's thread. Shared by `create` and
+ * `openWithFirstMessage` so both commit the same rows. Returns the thread id alongside the case.
+ */
+async function createCaseTx(
+  tx: DbTx,
+  input: CreateCaseInput,
+  auditMetadata?: Record<string, unknown>
+): Promise<{ row: CaseEngagementRow; conversationId: string }> {
+  const parent = await insertEngagementRowTx(tx, {
+    engagementType: 'case',
+    companyId: input.companyId,
+    expertProfileId: input.expertProfileId,
+    currency: input.currency,
+    // EXPLICIT NULL — see the `balo_fee_bps` docblock on `engagements`.
+    baloFeeBps: null,
+    activatedAt: input.activatedAt ?? new Date(),
+  });
+
+  const [child] = await tx
+    .insert(caseEngagements)
+    .values({
+      engagementId: parent.id,
+      title: input.title,
+      description: input.description,
+      bookingIdempotencyKey: input.bookingIdempotencyKey ?? null,
+    })
+    .returning();
+
+  if (child === undefined) {
+    throw new Error('Failed to create case engagement');
+  }
+
+  // BAL-400 — the product tags, on `tx`. De-duplicated (see the `productIds` docblock);
+  // an empty set issues no statement at all rather than an INSERT with no VALUES.
+  const productIds = [...new Set(input.productIds ?? [])];
+  if (productIds.length > 0) {
+    await tx
+      .insert(caseEngagementProducts)
+      .values(productIds.map((productId) => ({ engagementId: parent.id, productId })));
+  }
+
+  await recordEngagementCreated(tx, {
+    engagementId: parent.id,
+    engagementType: 'case',
+    actorUserId: input.actorUserId ?? null,
+    extraMetadata: auditMetadata,
+  });
+
+  // BAL-424 — the case's thread, anchored to the SUPERTYPE id. Same transaction: a case
+  // that exists without a thread would be a case whose parties cannot talk.
+  const { conversation } = await conversationsRepository.ensureForContext(
+    { contextType: 'engagement', contextId: parent.id },
+    tx
+  );
+
+  return { row: toCaseRow(parent, child), conversationId: conversation.id };
+}
+
+/**
+ * A case that is waiting on its expert's first reply: the input of the case surface's "reply
+ * needed / awaiting reply" nudges and of the admin alert. See {@link awaitingExpertReplyWhere}.
+ */
+export interface AwaitingExpertReplyRow {
+  engagementId: string;
+  caseTitle: string;
+  companyId: string;
+  companyName: string;
+  expertProfileId: string;
+  expertFirstName: string | null;
+  expertLastName: string | null;
+  /** The delivering agency's name; `null` for an independent expert. */
+  agencyName: string | null;
+  expertLegacyBubbleId: string | null;
+  expertLastActiveAt: Date | null;
+  /**
+   * Whether the expert had signed in to the new Balo when the case was opened: the
+   * `expertSignedIn` flag stored on the case's `engagement.created` audit row, or, for a case
+   * opened without one, the expert's state now.
+   */
+  expertSignedInAtOpen: boolean;
+  /** A live `calendar_connections` row for the profile with `credential_status = 'ACTIVE'`. */
+  expertHasActiveCalendar: boolean;
+  /** The earliest live client message in the case's thread. */
+  firstClientMessageAt: Date;
+  clientSenderFirstName: string | null;
+  clientSenderLastName: string | null;
+}
+
+/**
+ * Whether the sender of the `conversation_messages` row in scope is on the CLIENT side of the
+ * case in scope: any `company_members` row on `engagements.company_id`.
+ *
+ * ⚠ SOFT-DELETED MEMBERSHIP ROWS ARE READ ON PURPOSE, an exemption from the soft-delete rule.
+ * A message keeps the side its sender held when they wrote it, so a person who has since left
+ * the company or agency does not flip a case between "awaiting" and "answered".
+ */
+const senderIsClientSide: SQL = sql`exists (
+  select 1 from ${companyMembers}
+  where ${companyMembers.companyId} = ${engagements.companyId}
+    and ${companyMembers.userId} = ${conversationMessages.senderUserId}
+)`;
+
+/**
+ * Whether the sender of the message in scope is on the EXPERT side: the delivering expert's own
+ * user, or any member of the engagement's delivering agency. Soft-deleted agency memberships
+ * are read for the same reason as {@link senderIsClientSide}.
+ */
+const senderIsExpertSide: SQL = sql`(
+  ${conversationMessages.senderUserId} = (
+    select ${expertProfiles.userId} from ${expertProfiles}
+    where ${expertProfiles.id} = ${engagements.expertProfileId}
+  )
+  or exists (
+    select 1 from ${agencyMembers}
+    where ${agencyMembers.agencyId} = ${engagements.deliveringAgencyId}
+      and ${agencyMembers.userId} = ${conversationMessages.senderUserId}
+  )
+)`;
+
+/**
+ * Live, written messages in the engagement's thread whose sender satisfies `side`. A request-share
+ * card or an empty-bodied message (a file with no text) is not a message in this sense.
+ */
+function threadHasMessageFrom(side: SQL): SQL {
+  return sql`exists (
+    select 1 from ${conversationMessages}
+    inner join ${conversationContexts}
+      on ${conversationContexts.conversationId} = ${conversationMessages.conversationId}
+    where ${conversationContexts.contextType} = 'engagement'
+      and ${conversationContexts.contextId} = ${engagements.id}
+      and ${conversationContexts.deletedAt} is null
+      and ${conversationMessages.deletedAt} is null
+      and ${conversationMessages.requestSharedFileId} is null
+      and ${conversationMessages.body} <> ''
+      and ${side}
+  )`;
+}
+
+/**
+ * THE one "awaiting expert reply" predicate, over `engagements` joined to `case_engagements`:
+ * an open case with no meeting of any status, at least one client message and no expert-side
+ * message in its thread. The no-meeting clause keeps booked cases, and every case that predates
+ * message-first, from reading as awaiting.
+ */
+function awaitingExpertReplyWhere(): SQL {
+  const clause = and(
+    eq(engagements.engagementType, 'case'),
+    eq(engagements.status, 'active'),
+    isNull(engagements.deletedAt),
+    isNull(caseEngagements.closedAt),
+    isNull(caseEngagements.deletedAt),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(meetingContexts)
+        .where(
+          and(
+            eq(meetingContexts.contextType, 'case'),
+            eq(meetingContexts.contextId, engagements.id),
+            isNull(meetingContexts.deletedAt)
+          )
+        )
+    ),
+    threadHasMessageFrom(senderIsClientSide),
+    sql`not ${threadHasMessageFrom(senderIsExpertSide)}`
+  );
+  if (clause === undefined) {
+    throw new Error('awaitingExpertReplyWhere produced no clause');
+  }
+  return clause;
+}
+
+/** The rows matching {@link awaitingExpertReplyWhere} plus `extra`, oldest case first. */
+async function selectAwaitingExpertReply(
+  extra: SQL | undefined,
+  limit: number
+): Promise<AwaitingExpertReplyRow[]> {
+  const rows = await db
+    .select({
+      engagementId: engagements.id,
+      caseTitle: caseEngagements.title,
+      companyId: engagements.companyId,
+      companyName: companies.name,
+      expertProfileId: engagements.expertProfileId,
+      expertFirstName: users.firstName,
+      expertLastName: users.lastName,
+      agencyName: agencies.name,
+      expertLegacyBubbleId: users.legacyBubbleId,
+      expertLastActiveAt: users.lastActiveAt,
+      expertSignedInAtOpenRecorded: sql<boolean | null>`(
+        select (${auditEvents.metadata} ->> 'expertSignedIn')::boolean
+        from ${auditEvents}
+        where ${auditEvents.action} = 'engagement.created'
+          and ${auditEvents.entityType} = 'engagement'
+          and ${auditEvents.entityId} = ${engagements.id}
+        order by ${auditEvents.createdAt} asc, ${auditEvents.seq} asc
+        limit 1
+      )`,
+      expertHasActiveCalendar: sql<boolean>`exists (
+        select 1 from ${calendarConnections}
+        where ${calendarConnections.expertProfileId} = ${engagements.expertProfileId}
+          and ${calendarConnections.deletedAt} is null
+          and ${calendarConnections.credentialStatus} = 'ACTIVE'
+      )`,
+    })
+    .from(engagements)
+    .innerJoin(caseEngagements, eq(caseEngagements.engagementId, engagements.id))
+    .innerJoin(companies, eq(companies.id, engagements.companyId))
+    .innerJoin(expertProfiles, eq(expertProfiles.id, engagements.expertProfileId))
+    .innerJoin(users, eq(users.id, expertProfiles.userId))
+    .leftJoin(agencies, eq(agencies.id, engagements.deliveringAgencyId))
+    .where(and(awaitingExpertReplyWhere(), extra))
+    .orderBy(asc(engagements.createdAt), asc(engagements.id))
+    .limit(limit);
+
+  if (rows.length === 0) {
+    return [];
+  }
+
+  // The first client message and its sender, one row per case.
+  const firstMessages = await db
+    .selectDistinctOn([conversationContexts.contextId], {
+      engagementId: conversationContexts.contextId,
+      createdAt: conversationMessages.createdAt,
+      firstName: users.firstName,
+      lastName: users.lastName,
+    })
+    .from(conversationContexts)
+    .innerJoin(
+      conversationMessages,
+      eq(conversationMessages.conversationId, conversationContexts.conversationId)
+    )
+    .innerJoin(engagements, eq(engagements.id, conversationContexts.contextId))
+    .innerJoin(users, eq(users.id, conversationMessages.senderUserId))
+    .where(
+      and(
+        eq(conversationContexts.contextType, 'engagement'),
+        inArray(
+          conversationContexts.contextId,
+          rows.map((row) => row.engagementId)
+        ),
+        isNull(conversationContexts.deletedAt),
+        isNull(conversationMessages.deletedAt),
+        isNull(conversationMessages.requestSharedFileId),
+        sql`${conversationMessages.body} <> ''`,
+        senderIsClientSide
+      )
+    )
+    .orderBy(
+      asc(conversationContexts.contextId),
+      asc(conversationMessages.createdAt),
+      asc(conversationMessages.id)
+    );
+
+  const firstByEngagement = new Map(firstMessages.map((m) => [m.engagementId, m]));
+  return rows.flatMap(({ expertSignedInAtOpenRecorded, ...row }) => {
+    const first = firstByEngagement.get(row.engagementId);
+    if (first === undefined) {
+      return [];
+    }
+    return [
+      {
+        ...row,
+        expertSignedInAtOpen:
+          expertSignedInAtOpenRecorded ??
+          expertHasSignedInToNewBalo({
+            legacyBubbleId: row.expertLegacyBubbleId,
+            lastActiveAt: row.expertLastActiveAt,
+          }),
+        firstClientMessageAt: first.createdAt,
+        clientSenderFirstName: first.firstName,
+        clientSenderLastName: first.lastName,
+      },
+    ];
+  });
+}
+
 export const caseEngagementsRepository = {
   findClosureSubject,
 
@@ -342,103 +696,8 @@ export const caseEngagementsRepository = {
    * `description` or a malformed `bookingIdempotencyKey`; UNIQUE violation (23505) on a
    * `bookingIdempotencyKey` that a live case already holds.
    */
-  async create(input: {
-    companyId: string;
-    expertProfileId: string;
-    title: string;
-    description: string;
-    currency?: string;
-    activatedAt?: Date;
-    /**
-     * The human who created the case, for the `engagement.created` audit row. OPTIONAL:
-     * BAL-417 ships no live producer (D4), so every current caller is a test and there
-     * is no actor to name — an omitted/`null` value is the ADR-1030 SYSTEM-ACTOR
-     * ATTRIBUTION EXEMPTION (the same shape `createFromExtraction` uses), NOT a
-     * fabricated one. BAL-400's booking surface should pass the booking user.
-     */
-    actorUserId?: string | null;
-    /**
-     * BAL-400 — the BOOKING-LEVEL idempotency key (a lowercase 64-char sha256 hex digest,
-     * hashed SERVER-SIDE from the actor id and a stable client nonce). Stamped so a retry
-     * after a failed meeting hop re-enters against THIS case instead of opening a second
-     * one with the same title.
-     *
-     * ⚠ THE CALLER OWNS THE COLLISION, and deliberately so. This method does NOT use
-     * `ON CONFLICT`: the arbiter `case_engagement_booking_idempotency_key_idx` is a PARTIAL
-     * index, so a Drizzle `eq()` predicate there fails 42P10 at runtime (memory
-     * `reference_pg_partial_index_arbiter_param_42p10`), and swallowing the conflict would
-     * hand back a case the caller never inspected. A concurrent duplicate raises a bare
-     * `23505`; the booking action catches it and re-reads via
-     * {@link findByBookingIdempotencyKey}. THAT IS THE SAFE SHAPE — catch-and-reread, never
-     * conflict-and-guess. (⚠ The link is UNQUALIFIED on purpose: a
-     * `caseEngagementsRepository.x` reference from INSIDE this object literal makes the
-     * literal reference its own initializer and TypeScript infers it as `any` — TS7022.)
-     */
-    bookingIdempotencyKey?: string | null;
-    /**
-     * BAL-400 — `products` taxonomy ids to tag this case with, written to
-     * `case_engagement_products` inside this transaction. Empty/omitted writes no rows.
-     *
-     * DE-DUPLICATED IN PROCESS before insert. A multi-select can legitimately post the same
-     * id twice, and the partial unique would turn that client artefact into a `23505` that
-     * rolls the WHOLE case back. De-duplicating is the forgiving-in-what-you-accept side of
-     * the contract; the unique index remains the guarantee.
-     *
-     * ⚠ AN UNKNOWN PRODUCT ID ROLLS THE WHOLE CASE BACK (23503 on the `restrict` FK). That
-     * is correct: a case tagged with a product that does not exist is worse than no case,
-     * and the caller is validating against a taxonomy it just rendered.
-     */
-    productIds?: readonly string[];
-  }): Promise<CaseEngagementRow> {
-    return db.transaction(async (tx) => {
-      const parent = await insertEngagementRowTx(tx, {
-        engagementType: 'case',
-        companyId: input.companyId,
-        expertProfileId: input.expertProfileId,
-        currency: input.currency,
-        // EXPLICIT NULL — see the `balo_fee_bps` docblock on `engagements`.
-        baloFeeBps: null,
-        activatedAt: input.activatedAt ?? new Date(),
-      });
-
-      const [child] = await tx
-        .insert(caseEngagements)
-        .values({
-          engagementId: parent.id,
-          title: input.title,
-          description: input.description,
-          bookingIdempotencyKey: input.bookingIdempotencyKey ?? null,
-        })
-        .returning();
-
-      if (child === undefined) {
-        throw new Error('Failed to create case engagement');
-      }
-
-      // BAL-400 — the product tags, on `tx`. De-duplicated (see the `productIds` docblock);
-      // an empty set issues no statement at all rather than an INSERT with no VALUES.
-      const productIds = [...new Set(input.productIds ?? [])];
-      if (productIds.length > 0) {
-        await tx
-          .insert(caseEngagementProducts)
-          .values(productIds.map((productId) => ({ engagementId: parent.id, productId })));
-      }
-
-      await recordEngagementCreated(tx, {
-        engagementId: parent.id,
-        engagementType: 'case',
-        actorUserId: input.actorUserId ?? null,
-      });
-
-      // BAL-424 — the case's thread, anchored to the SUPERTYPE id. Same transaction: a case
-      // that exists without a thread would be a case whose parties cannot talk.
-      await conversationsRepository.ensureForContext(
-        { contextType: 'engagement', contextId: parent.id },
-        tx
-      );
-
-      return toCaseRow(parent, child);
-    });
+  async create(input: CreateCaseInput): Promise<CaseEngagementRow> {
+    return db.transaction(async (tx) => (await createCaseTx(tx, input)).row);
   },
 
   /** Live case by engagement id (parent + child, both `deleted_at IS NULL`). */
@@ -1046,5 +1305,76 @@ export const caseEngagementsRepository = {
         },
       ];
     });
+  },
+
+  /**
+   * Open a case AND post its first message in ONE transaction (BAL-705): the case, its thread, the
+   * audit row and the message commit together or not at all. Nothing is booked and no credit is
+   * held. `firstMessage.body` MUST already be sanitised HTML, as `description` must (see
+   * {@link create}).
+   *
+   * The 23505 contract on `bookingIdempotencyKey` is {@link create}'s: a duplicate key raises a
+   * bare `23505` for the caller to catch and re-read via `findByBookingIdempotencyKey`.
+   *
+   * The `engagement.created` audit row records `expertSignedIn`: whether the expert had signed in
+   * to the new Balo at this moment, which {@link findAwaitingExpertReply} returns as
+   * `expertSignedInAtOpen`.
+   *
+   * ⚠ POSTS NO NOTIFICATION. The caller publishes its own event after this commits.
+   */
+  async openWithFirstMessage(
+    input: CreateCaseInput & { firstMessage: { senderUserId: string; body: string } }
+  ): Promise<{
+    caseRow: CaseEngagementRow;
+    conversationId: string;
+    messageId: string;
+    messageCreatedAt: Date;
+  }> {
+    const { firstMessage, ...caseInput } = input;
+    return db.transaction(async (tx) => {
+      const [expertUser] = await tx
+        .select({ legacyBubbleId: users.legacyBubbleId, lastActiveAt: users.lastActiveAt })
+        .from(expertProfiles)
+        .innerJoin(users, eq(users.id, expertProfiles.userId))
+        .where(eq(expertProfiles.id, caseInput.expertProfileId))
+        .limit(1);
+      // An unknown expert profile fails the engagement insert below with its own 23503.
+      const { row, conversationId } = await createCaseTx(
+        tx,
+        caseInput,
+        expertUser === undefined
+          ? undefined
+          : { expertSignedIn: expertHasSignedInToNewBalo(expertUser) }
+      );
+      const message = await conversationsRepository.postMessage(
+        { conversationId, senderUserId: firstMessage.senderUserId, body: firstMessage.body },
+        tx
+      );
+      return {
+        caseRow: row,
+        conversationId,
+        messageId: message.id,
+        messageCreatedAt: message.createdAt,
+      };
+    });
+  },
+
+  /**
+   * The case, if it is waiting on its expert's first reply (see {@link awaitingExpertReplyWhere}),
+   * else `undefined`. A case that is closed, booked, unknown or already answered is `undefined`.
+   *
+   * ⚠ A LOOKUP, NOT AN AUTHORIZATION GATE: the caller has resolved access to the case.
+   */
+  async findAwaitingExpertReply(engagementId: string): Promise<AwaitingExpertReplyRow | undefined> {
+    const [row] = await selectAwaitingExpertReply(eq(engagements.id, engagementId), 1);
+    return row;
+  },
+
+  /**
+   * Every case waiting on its expert's first reply, oldest case first, capped at `limit` — the
+   * admin alert's input. The same predicate as {@link findAwaitingExpertReply}.
+   */
+  async listAwaitingExpertReplyForAlerts(limit: number): Promise<AwaitingExpertReplyRow[]> {
+    return selectAwaitingExpertReply(undefined, limit);
   },
 };

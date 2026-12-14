@@ -155,6 +155,9 @@ export {
   // Omitting a name here fails in a DIFFERENT package (`apps/web` cannot import it), not in this
   // one. ⚠ `CALL_NOW_SERVER_EVENTS` must NEVER join this list — it is server-only.
   CALL_NOW_EVENTS,
+  // BAL-705 — the message composer's CLIENT event constant. ⚠ THE RE-EXPORT ALLOWLIST. ⚠
+  // `CASE_MESSAGING_SERVER_EVENTS` must NEVER join this list — it is server-only.
+  CASE_MESSAGING_EVENTS,
   // BAL-695 — the contact's action click. ⚠ THE RE-EXPORT ALLOWLIST. ⚠
   // `PROPOSAL_SHARING_SERVER_EVENTS` must NEVER join this list — it is server-only.
   PROPOSAL_SHARING_EVENTS,
@@ -330,6 +333,9 @@ export type {
   CallNowEventMap,
   CallNowFundingGateReason,
   CallNowFundingGateResolution,
+  // BAL-705 — the message composer's event payload and its `source` vocabulary.
+  CaseMessagingEventMap,
+  ExpertMessageComposerSource,
   // BAL-695 — the contact's action click payload.
   ProposalSharingEventMap,
 } from '../events';

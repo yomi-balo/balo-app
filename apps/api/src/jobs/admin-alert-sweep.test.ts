@@ -43,6 +43,7 @@ const {
   mockSessionPresenceStuck,
   mockProjectChangeOrderStale,
   mockProjectOverEstimate,
+  mockCaseAwaitingExpertReply,
 } = vi.hoisted(() => ({
   mockExpertApplicationPending: vi.fn(),
   mockReceivableOpen: vi.fn(),
@@ -56,6 +57,7 @@ const {
   mockSessionPresenceStuck: vi.fn(),
   mockProjectChangeOrderStale: vi.fn(),
   mockProjectOverEstimate: vi.fn(),
+  mockCaseAwaitingExpertReply: vi.fn(),
 }));
 
 vi.mock('./admin-alert-finders.js', () => ({
@@ -74,6 +76,7 @@ vi.mock('./admin-alert-finders.js', () => ({
     sessionPresenceStuck: mockSessionPresenceStuck,
     projectChangeOrderStale: mockProjectChangeOrderStale,
     projectOverEstimate: mockProjectOverEstimate,
+    caseAwaitingExpertReply: mockCaseAwaitingExpertReply,
   },
 }));
 
@@ -105,6 +108,7 @@ beforeEach(() => {
     mockSessionPresenceStuck,
     mockProjectChangeOrderStale,
     mockProjectOverEstimate,
+    mockCaseAwaitingExpertReply,
   ]) {
     mock.mockResolvedValue(EMPTY_OUTCOME);
   }
@@ -124,6 +128,8 @@ describe('runAdminAlertSweep', () => {
     expect(mockMeetingUnprovisioned).toHaveBeenCalledTimes(1);
     // BAL-586 — `session.presence_stuck`, also 1m.
     expect(mockSessionPresenceStuck).toHaveBeenCalledTimes(1);
+    // BAL-705 — `case.awaiting_expert_reply`, also 1m.
+    expect(mockCaseAwaitingExpertReply).toHaveBeenCalledTimes(1);
     // 5m / 15m finders never called on a 1m tick.
     expect(mockMeetingStranded).not.toHaveBeenCalled();
     expect(mockRecordingFailed).not.toHaveBeenCalled();
@@ -131,7 +137,7 @@ describe('runAdminAlertSweep', () => {
     expect(mockTranscriptCaptureWithheldSource).not.toHaveBeenCalled();
     expect(mockCalendarSubscriptionLapse).not.toHaveBeenCalled();
 
-    expect(mockReconcileKind).toHaveBeenCalledTimes(5);
+    expect(mockReconcileKind).toHaveBeenCalledTimes(6);
     const kindsCalled = mockReconcileKind.mock.calls.map(([input]) => input.kind);
     expect(new Set(kindsCalled)).toEqual(
       new Set([
@@ -140,6 +146,7 @@ describe('runAdminAlertSweep', () => {
         'session.settled_no_ledger_credit',
         'meeting.unprovisioned',
         'session.presence_stuck',
+        'case.awaiting_expert_reply',
       ])
     );
   });
@@ -156,6 +163,7 @@ describe('runAdminAlertSweep', () => {
     expect(mockExpertApplicationPending).not.toHaveBeenCalled();
     expect(mockCalendarSubscriptionLapse).not.toHaveBeenCalled();
     expect(mockMeetingUnprovisioned).not.toHaveBeenCalled();
+    expect(mockCaseAwaitingExpertReply).not.toHaveBeenCalled();
   });
 
   it('calls reconcileKind once for the 15m cadence', async () => {
@@ -195,8 +203,8 @@ describe('runAdminAlertSweep', () => {
     const result = await runAdminAlertSweep('1m', NOW);
 
     expect(result.failures).toBe(1);
-    // The other four 1m kinds still reconciled.
-    expect(mockReconcileKind).toHaveBeenCalledTimes(4);
+    // The other five 1m kinds still reconciled.
+    expect(mockReconcileKind).toHaveBeenCalledTimes(5);
     const kindsCalled = mockReconcileKind.mock.calls.map(([input]) => input.kind);
     expect(kindsCalled).not.toContain('receivable.open');
   });
