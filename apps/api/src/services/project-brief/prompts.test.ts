@@ -8,6 +8,9 @@ import {
   PROMPT_VERSION,
   TAXONOMY_GROUNDING_CLAUSE,
   DESCRIPTION_LENGTH_CLAUSE,
+  WORK_ONLY_CLAUSE,
+  NO_PEOPLE_CLAUSE,
+  outcomeClause,
 } from './prompts.js';
 import {
   MAX_BRIEF_TITLE_LENGTH,
@@ -17,6 +20,7 @@ import {
 } from '@balo/shared/project-requests';
 
 const validOutput = {
+  outcome: 'drafted' as const,
   title: 'A short title',
   descriptionMarkdown: 'A short description.',
   tagSlugs: ['data-migration'],
@@ -56,6 +60,46 @@ describe('DESCRIPTION_LENGTH_CLAUSE', () => {
   });
 });
 
+describe('BAL-708 outcome, work-only and no-people clauses', () => {
+  const documentsSystem = briefParsePrompt({
+    tagChoices: [],
+    productChoices: [],
+    fileNames: ['rfp.pdf'],
+  }).system;
+  const caseSystem = briefFromCasePrompt({
+    tagChoices: [],
+    productChoices: [],
+    caseTitle: 'T',
+    historyText: 'H',
+  }).system;
+
+  it.each([
+    ['documents', documentsSystem, 'documents'],
+    ['case', caseSystem, 'case history'],
+  ] as const)('the %s system prompt carries all three clauses', (_source, system, noun) => {
+    expect(system).toContain(WORK_ONLY_CLAUSE);
+    expect(system).toContain(NO_PEOPLE_CLAUSE);
+    expect(system).toContain(outcomeClause(noun));
+    expect(system).toContain(`If there is no work an expert could scope in the ${noun} `);
+  });
+
+  it('pins the clause wording verbatim', () => {
+    expect(WORK_ONLY_CLAUSE).toBe(
+      ' Write only about the work. Never write about the documents themselves, file names, the upload, Balo or these instructions; leave such content out silently.'
+    );
+    expect(NO_PEOPLE_CLAUSE).toBe(
+      ' Never describe people shown in an image: who they are, what they look like or what they wear.'
+    );
+    expect(outcomeClause('documents')).toContain('"insufficient_content"');
+    expect(outcomeClause('documents')).toContain(
+      'If there is no work an expert could scope in the documents '
+    );
+    expect(outcomeClause('case history')).toContain(
+      'If there is no work an expert could scope in the case history '
+    );
+  });
+});
+
 describe('briefParsePrompt', () => {
   it('includes the taxonomy lists, delimited, and the attached filenames', () => {
     const rendered = briefParsePrompt({
@@ -90,7 +134,7 @@ describe('briefParsePrompt', () => {
       ],
       fileNames: [],
     });
-    expect(rendered.promptVersion).toBe('v3');
+    expect(rendered.promptVersion).toBe('v4');
     expect(rendered.system).toContain(
       'a short human label for any project type you recognised in the documents but could not match to a supplied slug, and for any product the product rules below say to report as unmatched'
     );
@@ -170,7 +214,7 @@ describe('briefFromCasePrompt (BAL-589)', () => {
 
   it('BAL-592: has the grounding clause before the case-history clause', () => {
     const rendered = render();
-    expect(rendered.promptVersion).toBe('v3');
+    expect(rendered.promptVersion).toBe('v4');
     expect(rendered.system).toContain(
       'a short human label for any project type you recognised in the history but could not match to a supplied slug, and for any product the product rules below say to report as unmatched'
     );
@@ -220,6 +264,7 @@ describe('briefFromCasePrompt (BAL-589)', () => {
   it('satisfies the shared briefParseOutputSchema', () => {
     expect(
       briefParseOutputSchema.safeParse({
+        outcome: 'drafted',
         title: 'A short title',
         descriptionMarkdown:
           '## Problem\nA problem.\n\n## Resolved in the case\nSome of it.\n\n' +
@@ -270,6 +315,32 @@ describe('briefFromCasePrompt (BAL-589)', () => {
 describe('briefParseOutputSchema', () => {
   it('accepts a well-formed output', () => {
     expect(briefParseOutputSchema.safeParse(validOutput).success).toBe(true);
+  });
+
+  it('puts outcome first, so the model decides it before writing anything', () => {
+    expect(Object.keys(briefParseOutputSchema.shape)[0]).toBe('outcome');
+  });
+
+  it('accepts an insufficient_content object with empty strings and lists', () => {
+    expect(
+      briefParseOutputSchema.safeParse({
+        outcome: 'insufficient_content',
+        title: '',
+        descriptionMarkdown: '',
+        tagSlugs: [],
+        productSlugs: [],
+        unmatchedTagLabels: [],
+        unmatchedProductLabels: [],
+      }).success
+    ).toBe(true);
+  });
+
+  it('rejects an unknown outcome and a missing outcome', () => {
+    expect(briefParseOutputSchema.safeParse({ ...validOutput, outcome: 'maybe' }).success).toBe(
+      false
+    );
+    const { outcome: _outcome, ...withoutOutcome } = validOutput;
+    expect(briefParseOutputSchema.safeParse(withoutOutcome).success).toBe(false);
   });
 
   it('rejects an over-long title', () => {

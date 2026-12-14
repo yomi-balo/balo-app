@@ -8,6 +8,7 @@ import {
 } from '@balo/shared/project-requests';
 import { createLogger } from '@balo/shared/logging';
 import { getR2ObjectBytes, headR2ObjectSize } from '../../lib/storage/r2.js';
+import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
 import { AiModelNotAllowedError, LlmOutputTruncatedError, type AiClient } from '../ai/index.js';
 import {
   resolveProjectBriefModel,
@@ -33,6 +34,7 @@ import {
 import { projectBriefNoopResult, projectBriefCaseNoopResult } from './noop-fallback.js';
 import { loadCaseSource } from './case-source.js';
 import { ProjectBriefParseError } from './errors.js';
+import { trackProjectBriefParseCompleted } from './completion-event.js';
 import { decodeHtmlEntities } from './decode-entities.js';
 
 const log = createLogger('project-brief-parse');
@@ -120,8 +122,10 @@ async function assertRealBytesWithinCap(row: ParseRow, parseId: string): Promise
     throw new ProjectBriefParseError('too_large', 'Declared source document bytes exceed the cap');
   }
 
+  // Order is load-bearing: the running total must stop at the first file that breaches, so this
+  // is strictly sequential (`mapWithConcurrency` at limit 1; a rejection stops later claims).
   let headTotal = 0;
-  for (const doc of row.sourceDocuments) {
+  await mapWithConcurrency(row.sourceDocuments, 1, async (doc) => {
     let size: number;
     try {
       size = await headR2ObjectSize(doc.r2Key);
@@ -143,7 +147,7 @@ async function assertRealBytesWithinCap(row: ParseRow, parseId: string): Promise
     if (headTotal > MAX_PARSE_INPUT_BYTES) {
       throw new ProjectBriefParseError('too_large', 'Real source document bytes exceed the cap');
     }
-  }
+  });
 }
 
 /**
@@ -155,9 +159,9 @@ async function assertRealBytesWithinCap(row: ParseRow, parseId: string): Promise
  * fully buffered before anyone objected. The running total stops at the first file that breaches.
  */
 async function readSourceDocuments(row: ParseRow, parseId: string): Promise<ParseFilePart[]> {
-  const files: ParseFilePart[] = [];
   let actualTotal = 0;
-  for (const doc of row.sourceDocuments) {
+  // Strictly sequential (limit 1): the byte accounting stops at the first breach.
+  return mapWithConcurrency(row.sourceDocuments, 1, async (doc): Promise<ParseFilePart> => {
     let bytes: Uint8Array;
     try {
       bytes = await getR2ObjectBytes(doc.r2Key);
@@ -173,9 +177,8 @@ async function readSourceDocuments(row: ParseRow, parseId: string): Promise<Pars
     if (actualTotal > MAX_PARSE_INPUT_BYTES) {
       throw new ProjectBriefParseError('too_large', 'Actual source document bytes exceed the cap');
     }
-    files.push({ data: bytes, mediaType: doc.contentType, filename: doc.fileName });
-  }
-  return files;
+    return { data: bytes, mediaType: doc.contentType, filename: doc.fileName };
+  });
 }
 
 /** Everything `generateBrief` needs, regardless of which arm produced it. */
@@ -329,7 +332,7 @@ async function generateBrief(input: {
  */
 async function isStillClaimable(parseId: string): Promise<boolean> {
   const row = await projectBriefParsesRepository.findById(parseId);
-  return row !== undefined && row.completedAt === null;
+  return row?.completedAt === null;
 }
 
 /**
@@ -340,6 +343,7 @@ async function isStillClaimable(parseId: string): Promise<boolean> {
  *     case arm (the case gate + the history build), dispatched on `source_engagement_id`.
  *  4. Re-check the row is still claimable (W8 — never spend a paid call on a settled row).
  *  5. Call the model (multimodal for documents, text-only for a case; schema-bound either way).
+ *  5a. Outcome: `insufficient_content` stores `no_project_content` and returns (BAL-708).
  *  6. Usable-output floor.
  *  7. Slug → id mapping + the unmatched-label footnote.
  *  8. Persist the outcome.
@@ -397,6 +401,64 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
     noopFallback: source.noopFallback,
   });
 
+  // ── Outcome (BAL-708) ───────────────────────────────────────────────────────────────────
+  // The model found no work to scope. ⚠ NOT a throw: a `ProjectBriefParseError` becomes an
+  // `UnrecoverableError`, and the failed handler records neither the model nor the usage. The
+  // outcome wins even if the model also filled the text fields — that text is never persisted.
+  if (value.outcome === 'insufficient_content') {
+    await persistNoProjectContent({ parseId, audit, usage });
+    return;
+  }
+
+  await persistDraftedBrief({
+    parseId,
+    value,
+    audit,
+    usage,
+    tagChoices,
+    productChoices,
+    productLabelIndex,
+  });
+}
+
+/** The model's `insufficient_content` outcome: a stored, non-retried failure that keeps the audit. */
+async function persistNoProjectContent(input: {
+  parseId: string;
+  audit: BriefGeneration['audit'];
+  usage: BriefGeneration['usage'];
+}): Promise<void> {
+  const { parseId, audit, usage } = input;
+  const row = await projectBriefParsesRepository.markFailed({
+    parseId,
+    failureReason: 'no_project_content',
+    audit,
+    usage,
+  });
+  trackProjectBriefParseCompleted(row);
+  if (row === undefined) return;
+  log.info(
+    {
+      parseId,
+      modelId: audit.modelId,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      promptVersion: audit.promptVersion,
+    },
+    'Project brief parse found no project content'
+  );
+}
+
+/** The drafted outcome: floor check, slug mapping, the budget warning and the terminal write. */
+async function persistDraftedBrief(input: {
+  parseId: string;
+  value: BriefParseOutput;
+  audit: BriefGeneration['audit'];
+  usage: BriefGeneration['usage'];
+  tagChoices: readonly TaxonomyChoice[];
+  productChoices: readonly TaxonomyChoice[];
+  productLabelIndex: ReturnType<typeof buildProductLabelIndex>;
+}): Promise<void> {
+  const { parseId, value, audit, usage, tagChoices, productChoices, productLabelIndex } = input;
   const title = decodeHtmlEntities(value.title);
   const descriptionMarkdown = decodeHtmlEntities(value.descriptionMarkdown);
 
@@ -442,7 +504,7 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
     );
   }
 
-  await projectBriefParsesRepository.markSucceeded({
+  const succeeded = await projectBriefParsesRepository.markSucceeded({
     parseId,
     result: {
       title,
@@ -455,6 +517,7 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
     audit,
     usage,
   });
+  trackProjectBriefParseCompleted(succeeded);
 
   log.info(
     {

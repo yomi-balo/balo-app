@@ -2548,7 +2548,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "cases-projects"
     },
     "order": 3,
-    "updated": "2026-12-10",
+    "updated": "2026-12-15",
     "related": [
       "requesting-a-project",
       "your-cases"
@@ -2585,7 +2585,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>As soon as the form opens, we read through the case's messages and consultation transcripts and\nput together a first draft of the project description — what the problem is, what's already been\nresolved in the case, what's left, and the likely scope. You'll see \"Drafting a brief from your\ncase…\" while it works, then the draft fills in a section at a time.</p>\n<p>The title and any products from the case carry over automatically. Tags aren't carried over, but\nthe draft may suggest some for you to review.</p>\n<p>If the case doesn't have enough history to draft from, we'll let you know and leave the\ndescription blank for you to write yourself.</p>\n<p>If you close the form and come back to it, you'll pick up where you left off — we only draft\nautomatically while the description is still blank and no files are attached.</p>",
+            "html": "<p>As soon as the form opens, we read through the case's messages and consultation transcripts and\nput together a first draft of the project description — what the problem is, what's already been\nresolved in the case, what's left, and the likely scope. You'll see \"Drafting a brief from your\ncase…\" while it works, then the draft fills in a section at a time.</p>\n<p>The title and any products from the case carry over automatically. Tags aren't carried over, but\nthe draft may suggest some for you to review.</p>\n<p>If the case doesn't have enough history to draft from, or doesn't yet describe a piece of work to\nscope, we'll let you know and leave the description blank for you to write yourself.</p>\n<p>If you close the form and come back to it, you'll pick up where you left off — we only draft\nautomatically while the description is still blank and no files are attached.</p>",
             "id": "s2-b0"
           }
         ],

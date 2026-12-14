@@ -2,10 +2,8 @@
 import 'server-only';
 
 import { withAuth } from '@/lib/auth/with-auth';
-import {
-  deleteProjectDocumentFromR2,
-  PROJECT_DOCUMENT_PREFIX,
-} from '@/lib/storage/project-document';
+import { deleteProjectDocumentFromR2 } from '@/lib/storage/project-document';
+import { isSessionOwnedProjectDocumentKey } from '@balo/shared/project-requests';
 import { log } from '@/lib/logging';
 
 export interface RemoveProjectDocumentInput {
@@ -19,14 +17,19 @@ export interface RemoveProjectDocumentResult {
 
 /**
  * Best-effort removal of a not-yet-persisted project document from R2 (the draft
- * holds the ref until submit). Validates the key is scoped to the session's
- * company + user before deleting. No DB delete — the row does not exist yet.
+ * holds the ref until submit). Validates the key's shape and that it is scoped
+ * to the session's company + user before deleting (the shared Ruling A gate).
+ * No DB delete — the row does not exist yet.
  */
 export const removeProjectDocumentAction = withAuth(
   async (session, input: RemoveProjectDocumentInput): Promise<RemoveProjectDocumentResult> => {
     try {
-      const expectedPrefix = `${PROJECT_DOCUMENT_PREFIX}${session.user.companyId}/${session.user.id}/`;
-      if (!input.key.startsWith(expectedPrefix)) {
+      if (
+        !isSessionOwnedProjectDocumentKey(input.key, {
+          companyId: session.user.companyId,
+          userId: session.user.id,
+        })
+      ) {
         return { success: false, error: 'Invalid upload key.' };
       }
 
@@ -35,7 +38,6 @@ export const removeProjectDocumentAction = withAuth(
       log.info('Project document removed', {
         userId: session.user.id,
         companyId: session.user.companyId,
-        key: input.key,
       });
 
       return { success: true };
@@ -43,9 +45,7 @@ export const removeProjectDocumentAction = withAuth(
       log.error('Failed to remove project document', {
         userId: session.user.id,
         companyId: session.user.companyId,
-        key: input.key,
-        error: error instanceof Error ? error.message : String(error),
-        stack: error instanceof Error ? error.stack : undefined,
+        errorName: error instanceof Error ? error.name : 'unknown',
       });
       return { success: false, error: 'Failed to remove document. Please try again.' };
     }

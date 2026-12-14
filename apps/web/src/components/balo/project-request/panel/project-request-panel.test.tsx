@@ -2609,6 +2609,28 @@ describe('ProjectRequestPanel', () => {
       expect(mockStartCaseBrief).toHaveBeenCalledWith({ caseId: CASE_SOURCE.id });
     }, 8000);
 
+    // BAL-708 — a no_project_content failure enables "Redraft from case" the same way.
+    it('enables "Redraft from case" during a no_project_content failure, and clicking it starts a new run', async () => {
+      mockStartCaseBrief.mockResolvedValue({ success: true, parseId: 'case-parse-1' });
+      mockGetBrief.mockResolvedValue({ status: 'failed', failureReason: 'no_project_content' });
+      const user = userEvent.setup();
+      renderCasePanel();
+
+      await screen.findByText(
+        "We couldn't find a piece of work to scope in this case yet — write the brief yourself below.",
+        {},
+        { timeout: 4000 }
+      );
+
+      const redraftButton = screen.getByRole('button', { name: /redraft from case/i });
+      expect(redraftButton).toBeEnabled();
+
+      mockStartCaseBrief.mockClear();
+      await user.click(redraftButton);
+
+      expect(mockStartCaseBrief).toHaveBeenCalledWith({ caseId: CASE_SOURCE.id });
+    }, 8000);
+
     // X4c — a start-action error (rate limit, wrong workspace) replaces the generic case copy.
     it('a start-action error (not no_case_history) shows startError as the banner copy', async () => {
       mockStartCaseBrief.mockResolvedValue({

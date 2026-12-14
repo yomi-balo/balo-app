@@ -79,7 +79,6 @@ export const confirmProjectDocumentUploadAction = withAuth(
       log.info('Project document upload confirmed', {
         userId: session.user.id,
         companyId: session.user.companyId,
-        key: input.key,
         sizeBytes: contentLength,
       });
 
@@ -96,9 +95,7 @@ export const confirmProjectDocumentUploadAction = withAuth(
       log.error('Failed to confirm project document upload', {
         userId: session.user.id,
         companyId: session.user.companyId,
-        key: input.key,
-        error: error instanceof Error ? error.message : String(error),
-        stack: error instanceof Error ? error.stack : undefined,
+        errorName: error instanceof Error ? error.name : 'unknown',
       });
       return { success: false, error: 'Failed to save document. Please try again.' };
     }

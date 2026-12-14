@@ -164,6 +164,30 @@ describe('project-document storage', () => {
       ).resolves.toBeUndefined();
       expect(mockWarn).toHaveBeenCalled();
     });
+
+    // BAL-708 — neither the key nor the vendor message (which can echo it) may reach the logs.
+    it('logs only the error name on failure, never the key or the vendor message', async () => {
+      const key = `${PROJECT_DOCUMENT_PREFIX}${COMPANY}/${USER}/abc`;
+      const failure = new Error(`AccessDenied: ${key}`);
+      failure.name = 'AccessDenied';
+      mockSend.mockRejectedValue(failure);
+
+      await deleteProjectDocumentFromR2(key);
+
+      expect(mockWarn).toHaveBeenCalledWith('Failed to delete project document from R2', {
+        errorName: 'AccessDenied',
+      });
+      expect(JSON.stringify(mockWarn.mock.calls)).not.toContain(key);
+      expect(JSON.stringify(mockWarn.mock.calls)).not.toContain('abc');
+    });
+
+    it('logs "unknown" for a non-Error rejection', async () => {
+      mockSend.mockRejectedValue('boom');
+      await deleteProjectDocumentFromR2(`${PROJECT_DOCUMENT_PREFIX}${COMPANY}/${USER}/abc`);
+      expect(mockWarn).toHaveBeenCalledWith('Failed to delete project document from R2', {
+        errorName: 'unknown',
+      });
+    });
   });
 
   it('exposes the documented size limit', () => {

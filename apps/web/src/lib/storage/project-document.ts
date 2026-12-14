@@ -156,9 +156,10 @@ export async function deleteProjectDocumentFromR2(key: string): Promise<void> {
       })
     );
   } catch (error) {
+    // ⚠ Neither the key nor `error.message`: an S3 error message is vendor text that can echo
+    // the key back, and the key must not reach the logs. The error name is the diagnostic.
     log.warn('Failed to delete project document from R2', {
-      key,
-      error: error instanceof Error ? error.message : String(error),
+      errorName: error instanceof Error ? error.name : 'unknown',
     });
   }
 }

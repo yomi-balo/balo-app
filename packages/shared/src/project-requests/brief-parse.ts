@@ -138,6 +138,8 @@ export const PROJECT_BRIEF_FAILURE_REASONS = [
   'case_unavailable',
   /** Case source: the case has no messages and no transcripts to draft from. */
   'no_case_history',
+  /** The model found no work an expert could scope in the source (prompt v4+). Stored. */
+  'no_project_content',
   /** ⚠ DERIVED at read from `created_at`; never stored. */
   'timed_out',
   /** ⚠ DERIVED at read; never stored. Also the answer for a cross-tenant `parseId` (Gate 4). */
@@ -163,6 +165,19 @@ export function narrowToProjectBriefFailureReason(
 ): ProjectBriefFailureReason | null {
   if (typeof value !== 'string') return null;
   return PROJECT_BRIEF_FAILURE_REASONS.find((candidate) => candidate === value) ?? null;
+}
+
+/**
+ * The failures where the source itself has nothing to draft from, so a retry would give the same
+ * answer. The banner, the panel's redraft control and the case-flow hook share this one list.
+ */
+export const NOTHING_TO_DRAFT_FAILURE_REASONS = [
+  'no_case_history',
+  'no_project_content',
+] as const satisfies readonly ProjectBriefFailureReason[];
+
+export function isNothingToDraftFailure(reason: ProjectBriefFailureReason | null): boolean {
+  return NOTHING_TO_DRAFT_FAILURE_REASONS.some((candidate) => candidate === reason);
 }
 
 // ── The two persisted shapes ───────────────────────────────────────────────────────────

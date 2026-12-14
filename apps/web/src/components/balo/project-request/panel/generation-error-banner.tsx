@@ -2,7 +2,10 @@
 
 import { motion, useReducedMotion } from 'motion/react';
 import { AlertCircle } from 'lucide-react';
-import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
+import {
+  isNothingToDraftFailure,
+  type ProjectBriefFailureReason,
+} from '@balo/shared/project-requests';
 import { cn } from '@/lib/utils';
 
 interface CopyEntry {
@@ -64,14 +67,20 @@ const COPY_BY_REASON: Record<ProjectBriefFailureReason, CopyEntry> = {
     headline: 'This case has no messages or call notes to draft from yet.',
     clause: 'Write your brief yourself below.',
   },
+  // BAL-708 — the model found no work to scope in the uploaded files. Nothing a retry fixes.
+  no_project_content: {
+    headline: "We couldn't find a project in these files.",
+    clause: 'Try a brief, RFP or scoping notes, or write it yourself.',
+  },
 };
 
 export interface GenerationErrorBannerProps {
   reason: ProjectBriefFailureReason;
   /** BAL-589 — `'case'` is the case-conversion manual step's failure state: one copy for every
-   *  reason but `no_case_history` (the client never sees which internal check failed), Try
-   *  again + Dismiss. `no_case_history` gets its own copy and drops Try again (fix round 4,
-   *  X4a) — there is nothing to retry until the case itself has more history. */
+   *  reason but the nothing-to-draft ones (the client never sees which internal check failed), Try
+   *  again + Dismiss. Both nothing-to-draft reasons (`no_case_history`, `no_project_content` —
+   *  see `isNothingToDraftFailure`) get their own copy and drop Try again (fix round 4, X4a) —
+   *  there is nothing to retry until the case itself has more history. */
   variant: 'upload' | 'review' | 'case';
   /**
    * BAL-589 fix round 4 (X4c) — the case variant's start-action error (the hourly rate limit,
@@ -99,6 +108,20 @@ const CASE_NO_HISTORY_COPY: CopyEntry = {
   clause: '',
 };
 
+/** BAL-708 — the model found no piece of work to scope in the case history: like
+ *  {@link CASE_NO_HISTORY_COPY}, no retry changes the answer, so the banner offers none. */
+const CASE_NO_PROJECT_CONTENT_COPY: CopyEntry = {
+  headline:
+    "We couldn't find a piece of work to scope in this case yet — write the brief yourself below.",
+  clause: '',
+};
+
+/** Case-variant copy keyed by the reasons that have their own message. */
+const CASE_COPY_BY_REASON: Partial<Record<ProjectBriefFailureReason, CopyEntry>> = {
+  no_case_history: CASE_NO_HISTORY_COPY,
+  no_project_content: CASE_NO_PROJECT_CONTENT_COPY,
+};
+
 /** The review variant's copy — a regenerate attempt failed, the prior draft is untouched. */
 const REVIEW_VARIANT_COPY: CopyEntry = {
   headline: "Couldn't regenerate — your previous draft is unchanged.",
@@ -114,7 +137,8 @@ function copyFor(
   startError: string | null | undefined
 ): CopyEntry {
   if (variant === 'case') {
-    if (reason === 'no_case_history') return CASE_NO_HISTORY_COPY;
+    const reasonCopy = CASE_COPY_BY_REASON[reason];
+    if (reasonCopy !== undefined) return reasonCopy;
     if (startError !== null && startError !== undefined && startError.length > 0) {
       return { headline: startError, clause: '' };
     }
@@ -144,13 +168,15 @@ function ErrorBannerActions({
   if (variant === 'upload') {
     return (
       <div className="flex flex-col gap-2 sm:flex-row">
-        <button
-          type="button"
-          onClick={onRetry}
-          className="border-border bg-card text-foreground hover:bg-muted focus-visible:ring-ring inline-flex min-h-11 w-full items-center justify-center rounded-[11px] border px-4 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none sm:w-auto"
-        >
-          Try again
-        </button>
+        {!isNothingToDraftFailure(reason) && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="border-border bg-card text-foreground hover:bg-muted focus-visible:ring-ring inline-flex min-h-11 w-full items-center justify-center rounded-[11px] border px-4 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none sm:w-auto"
+          >
+            Try again
+          </button>
+        )}
         <button
           type="button"
           onClick={onWriteItMyself}
@@ -164,8 +190,8 @@ function ErrorBannerActions({
     );
   }
 
-  // X4a — no_case_history has nothing a retry can fix: Dismiss only, same as `review`.
-  if (variant === 'case' && reason !== 'no_case_history') {
+  // X4a — a nothing-to-draft reason has nothing a retry can fix: Dismiss only, same as `review`.
+  if (variant === 'case' && !isNothingToDraftFailure(reason)) {
     return (
       <div className="flex flex-col gap-2 sm:flex-row">
         <button

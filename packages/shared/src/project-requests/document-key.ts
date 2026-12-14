@@ -53,8 +53,9 @@ export interface ProjectDocumentKeyOwner {
  *     rejects any submitted document whose key is not owned by that session.
  *  4. `apps/api`'s `runProjectBriefParse` (Gate 3) — owner ids from the PERSISTED ROW, because a
  *     BullMQ processor has no session and the job payload is `{ parseId }` alone.
+ *  5. `removeProjectDocumentAction` — owner ids from the SESSION.
  *
- * A fifth caller means someone re-derived the prefix; make sure its ids come from one of those
+ * A sixth caller means someone re-derived the prefix; make sure its ids come from one of those
  * two trusted places and add it to the pin deliberately.
  */
 export function isSessionOwnedProjectDocumentKey(

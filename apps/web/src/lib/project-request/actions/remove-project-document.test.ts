@@ -19,9 +19,12 @@ vi.mock('@/lib/auth/session', () => ({
 
 import { removeProjectDocumentAction } from './remove-project-document';
 
-const USER_ID = 'user-1';
-const COMPANY_ID = 'company-1';
-const OWN_KEY = `project-documents/${COMPANY_ID}/${USER_ID}/doc-1`;
+const USER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const COMPANY_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const DOC_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const OTHER_COMPANY_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const OTHER_USER_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const OWN_KEY = `project-documents/${COMPANY_ID}/${USER_ID}/${DOC_ID}`;
 
 describe('removeProjectDocumentAction', () => {
   beforeEach(() => {
@@ -43,10 +46,45 @@ describe('removeProjectDocumentAction', () => {
 
   it('refuses a key scoped to another company/user', async () => {
     const result = await removeProjectDocumentAction({
-      key: 'project-documents/other-company/other-user/doc-1',
+      key: `project-documents/${OTHER_COMPANY_ID}/${OTHER_USER_ID}/${DOC_ID}`,
     });
     expect(result).toEqual({ success: false, error: 'Invalid upload key.' });
     expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it('refuses a ..-traversal key under the session’s own prefix', async () => {
+    const result = await removeProjectDocumentAction({
+      key: `project-documents/${COMPANY_ID}/${USER_ID}/../../${OTHER_COMPANY_ID}/${OTHER_USER_ID}/${DOC_ID}`,
+    });
+    expect(result).toEqual({ success: false, error: 'Invalid upload key.' });
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  // BAL-708 — the R2 key carries the company and user ids and must never reach the logs.
+  function loggedText(): string {
+    return JSON.stringify([
+      ...vi.mocked(log.info).mock.calls,
+      ...vi.mocked(log.warn).mock.calls,
+      ...vi.mocked(log.error).mock.calls,
+    ]);
+  }
+
+  it('logs the user and company but never the key on success', async () => {
+    await removeProjectDocumentAction({ key: OWN_KEY });
+    expect(log.info).toHaveBeenCalledWith('Project document removed', {
+      userId: USER_ID,
+      companyId: COMPANY_ID,
+    });
+    expect(loggedText()).not.toContain(OWN_KEY);
+    expect(loggedText()).not.toContain(DOC_ID);
+  });
+
+  it('never logs the key on failure either, even when the error text echoes it', async () => {
+    mockDelete.mockRejectedValue(new Error(`NoSuchKey: ${OWN_KEY}`));
+    await removeProjectDocumentAction({ key: OWN_KEY });
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(loggedText()).not.toContain(OWN_KEY);
+    expect(loggedText()).not.toContain(DOC_ID);
   });
 
   it('returns a friendly error and logs when delete throws', async () => {
@@ -58,7 +96,7 @@ describe('removeProjectDocumentAction', () => {
     });
     expect(log.error).toHaveBeenCalledWith(
       'Failed to remove project document',
-      expect.objectContaining({ error: 'R2 down' })
+      expect.objectContaining({ errorName: 'Error' })
     );
   });
 });

@@ -5,6 +5,8 @@ import {
   MAX_PARSES_PER_HOUR,
   type ProjectBriefParseSourceDocument,
 } from '@balo/shared/project-requests';
+import { buildProjectBriefParseCompletedProperties } from '@balo/analytics/events';
+import { PROJECT_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 import { postBaloApiJson } from '@/lib/api/balo-api-client';
 import { log } from '@/lib/logging';
 
@@ -96,10 +98,18 @@ export async function enqueueProjectBriefParse(
   );
 
   if (!result.ok) {
-    await projectBriefParsesRepository.markFailed({
+    const failed = await projectBriefParsesRepository.markFailed({
       parseId: row.id,
       failureReason: 'enqueue_failed',
     });
+    // A lost compare-and-set (the api finished the parse first) returns `undefined`: that write
+    // did not terminate the row, so it counts nothing.
+    if (failed !== undefined) {
+      trackServerAndFlush(
+        PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED,
+        buildProjectBriefParseCompletedProperties(failed)
+      );
+    }
     log.error('Project brief parse enqueue failed', {
       userId,
       companyId,

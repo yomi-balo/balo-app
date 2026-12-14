@@ -1,4 +1,5 @@
 import { describe, it, expect, expectTypeOf } from 'vitest';
+import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
 import {
   PROJECT_EVENTS,
   PROJECT_SERVER_EVENTS,
@@ -207,6 +208,33 @@ describe('proposal clause events', () => {
   });
 });
 
+describe('PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED (BAL-708)', () => {
+  it('maps to the feature-prefixed snake_case event name', () => {
+    expect(PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED).toBe('project_brief_parse_completed');
+    expect(PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED).toMatch(/^project_[a-z]+(_[a-z]+)*$/);
+  });
+
+  it('has exactly the documented property shape', () => {
+    expectTypeOf<
+      ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED]
+    >().toEqualTypeOf<{
+      status: 'succeeded' | 'failed';
+      failure_reason: ProjectBriefFailureReason | null;
+      source: 'documents' | 'case';
+      document_count: number;
+      tag_count: number;
+      product_count: number;
+      model_id: string | null;
+      prompt_version: string | null;
+      input_tokens: number | null;
+      output_tokens: number | null;
+      latency_ms: number;
+      company_id: string;
+      distinct_id: string;
+    }>();
+  });
+});
+
 describe('PROJECT_SERVER_EVENTS', () => {
   it('has the request-access-denied, server-emitted proposal, admin-fee, PDF-download, and share events (BAL-276 / BAL-357 / BAL-358 / BAL-385 / BAL-386 / BAL-604)', () => {
     expect(Object.keys(PROJECT_SERVER_EVENTS)).toEqual([
@@ -221,6 +249,7 @@ describe('PROJECT_SERVER_EVENTS', () => {
       'PROJECT_TRACK_PASSED',
       'PROPOSAL_DRAFT_GENERATED',
       'PROPOSAL_ATTACHMENT_DOWNLOADED',
+      'BRIEF_PARSE_COMPLETED',
     ]);
   });
 

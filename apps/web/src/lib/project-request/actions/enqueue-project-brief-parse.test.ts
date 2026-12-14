@@ -18,6 +18,12 @@ vi.mock('@/lib/api/balo-api-client', () => ({
   postBaloApiJson: (...args: unknown[]) => mockPostBaloApiJson(...args),
 }));
 
+const mockTrackServerAndFlush = vi.fn();
+vi.mock('@/lib/analytics/server', () => ({
+  PROJECT_SERVER_EVENTS: { BRIEF_PARSE_COMPLETED: 'project_brief_parse_completed' },
+  trackServerAndFlush: (...args: unknown[]) => mockTrackServerAndFlush(...args),
+}));
+
 import { log } from '@/lib/logging';
 import { enqueueProjectBriefParse } from './enqueue-project-brief-parse';
 
@@ -122,6 +128,107 @@ describe('enqueueProjectBriefParse', () => {
       failureReason: 'enqueue_failed',
     });
     expect(log.error).toHaveBeenCalled();
+  });
+
+  describe('the completion event (BAL-708)', () => {
+    const CREATED = new Date('2026-12-01T10:00:00.000Z');
+    const failedRow = (overrides: Record<string, unknown>): Record<string, unknown> => ({
+      id: 'parse-5',
+      companyId: COMPANY_ID,
+      requestedByUserId: USER_ID,
+      sourceEngagementId: null,
+      sourceDocuments: [],
+      result: null,
+      failureReason: 'enqueue_failed',
+      modelId: null,
+      promptVersion: null,
+      inputTokens: null,
+      outputTokens: null,
+      createdAt: CREATED,
+      completedAt: new Date(CREATED.getTime() + 300),
+      ...overrides,
+    });
+
+    it('fires one event from the row markFailed returned — documents arm', async () => {
+      mockCreate.mockResolvedValue({ id: 'parse-5' });
+      mockPostBaloApiJson.mockResolvedValue({ ok: false, status: 503, code: 'enqueue_failed' });
+      mockMarkFailed.mockResolvedValue(
+        failedRow({ sourceDocuments: [{ r2Key: 'k' }, { r2Key: 'k2' }] })
+      );
+
+      await enqueueProjectBriefParse({
+        companyId: COMPANY_ID,
+        userId: USER_ID,
+        source: { source: 'documents', sourceDocuments: [] },
+        logContext: {},
+      });
+
+      expect(mockTrackServerAndFlush).toHaveBeenCalledTimes(1);
+      expect(mockTrackServerAndFlush).toHaveBeenCalledWith('project_brief_parse_completed', {
+        status: 'failed',
+        failure_reason: 'enqueue_failed',
+        source: 'documents',
+        document_count: 2,
+        tag_count: 0,
+        product_count: 0,
+        model_id: null,
+        prompt_version: null,
+        input_tokens: null,
+        output_tokens: null,
+        latency_ms: 300,
+        company_id: COMPANY_ID,
+        distinct_id: USER_ID,
+      });
+    });
+
+    it('reports source "case" on the case arm', async () => {
+      mockCreate.mockResolvedValue({ id: 'parse-5' });
+      mockPostBaloApiJson.mockResolvedValue({ ok: false, status: 503, code: 'enqueue_failed' });
+      mockMarkFailed.mockResolvedValue(failedRow({ sourceEngagementId: CASE_ID }));
+
+      await enqueueProjectBriefParse({
+        companyId: COMPANY_ID,
+        userId: USER_ID,
+        source: { source: 'case', sourceEngagementId: CASE_ID },
+        logContext: {},
+      });
+
+      expect(mockTrackServerAndFlush).toHaveBeenCalledWith(
+        'project_brief_parse_completed',
+        expect.objectContaining({ source: 'case', document_count: 0 })
+      );
+    });
+
+    it('fires nothing when markFailed lost the compare-and-set', async () => {
+      mockCreate.mockResolvedValue({ id: 'parse-5' });
+      mockPostBaloApiJson.mockResolvedValue({ ok: false, status: 503, code: 'enqueue_failed' });
+      mockMarkFailed.mockResolvedValue(undefined);
+
+      const result = await enqueueProjectBriefParse({
+        companyId: COMPANY_ID,
+        userId: USER_ID,
+        source: { source: 'case', sourceEngagementId: CASE_ID },
+        logContext: {},
+      });
+
+      expect(result.success).toBe(false);
+      expect(mockTrackServerAndFlush).not.toHaveBeenCalled();
+    });
+
+    it('fires nothing on success', async () => {
+      mockCreate.mockResolvedValue({ id: 'parse-5' });
+      mockPostBaloApiJson.mockResolvedValue({ ok: true, data: { enqueued: true } });
+
+      await enqueueProjectBriefParse({
+        companyId: COMPANY_ID,
+        userId: USER_ID,
+        source: { source: 'case', sourceEngagementId: CASE_ID },
+        logContext: {},
+      });
+
+      expect(mockMarkFailed).not.toHaveBeenCalled();
+      expect(mockTrackServerAndFlush).not.toHaveBeenCalled();
+    });
   });
 
   it('happy path returns the parseId and folds logContext into the success log', async () => {
