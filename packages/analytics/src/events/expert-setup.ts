@@ -1,4 +1,6 @@
 import type {
+  BookableStepKey,
+  BookableStepsSurface,
   ExpertChecklistItemKey,
   ExpertLiveState,
   ExpertSearchabilitySource,
@@ -11,6 +13,7 @@ export const EXPERT_SETUP_EVENTS = {
   SETUP_ALL_COMPLETE: 'expert_setup_all_complete',
   LIVE_STATUS_OPENED: 'expert_live_status_opened',
   LIVE_STATUS_ACTION: 'expert_live_status_action',
+  BOOKABLE_STEPS_SHOWN: 'bookable_steps_shown',
 } as const;
 
 export interface ExpertSetupEventMap {
@@ -25,6 +28,11 @@ export interface ExpertSetupEventMap {
   [EXPERT_SETUP_EVENTS.LIVE_STATUS_ACTION]: {
     state: ExpertLiveState;
     action: LiveStatusAction;
+  };
+  /** BAL-706 — the "Before you send" steps block first rendered with something still missing. */
+  [EXPERT_SETUP_EVENTS.BOOKABLE_STEPS_SHOWN]: {
+    surface: BookableStepsSurface;
+    missing: BookableStepKey[];
   };
 }
 

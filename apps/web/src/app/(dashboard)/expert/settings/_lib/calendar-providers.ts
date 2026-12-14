@@ -46,3 +46,21 @@ export function isCalendarCredentialStatus(
     value === 'ACTIVE' || value === 'SYNC_PENDING' || value === 'EXPIRED' || value === 'REVOKED'
   );
 }
+
+/**
+ * BAL-575 copy for `calendar_error=account_mismatch` — the callback refused to repoint a
+ * live connection at a different vendor account, so nothing changed. Names the connected
+ * account when its email is known (every row persisted since BAL-575); falls back to generic
+ * wording for a row that has never reconnected since (`providerEmail` is never backfilled).
+ * Names the way out: Disconnect, then Add calendar.
+ */
+export function accountMismatchMessage(
+  provider: CalendarProvider,
+  providerEmail: string | null
+): string {
+  const label = PROVIDER_META[provider].label;
+  if (providerEmail) {
+    return `You signed in with a different account, so ${label} is still connected to ${providerEmail} — nothing changed. To switch accounts, disconnect ${label} first, then choose Add calendar.`;
+  }
+  return `You signed in with a different account from the one already connected, so nothing changed. To switch accounts, disconnect ${label} first, then choose Add calendar.`;
+}

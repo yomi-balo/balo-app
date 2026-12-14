@@ -96,6 +96,19 @@ export {
   type ExpertIdentityStateInput,
 } from './identity-state';
 
+// BAL-706 — the three in-place steps (phone, calendar, availability) that make an expert
+// bookable, reduced from the live checklist derivation.
+export {
+  BOOKABLE_STEP_KEYS,
+  BOOKABLE_STEPS_SURFACES,
+  type BookableStepKey,
+  type BookableStepsSurface,
+  type BookableStepsStatus,
+  type BookableCalendarState,
+  deriveBookableSteps,
+  deriveBookableCalendarState,
+} from './bookable-steps';
+
 // BAL-705 — the one reply promise every message-an-expert surface reads, and the one definition
 // of "the expert has signed in to the new Balo" the open-case action, the admin-alert finder and
 // the first-reply analytics share.

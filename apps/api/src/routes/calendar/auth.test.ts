@@ -127,6 +127,8 @@ import { calendarConnectNonceCookieName } from '../../services/calendar/connect-
 const TEST_SECRET = 'test-internal-secret';
 const EXPERT_UUID = '550e8400-e29b-41d4-a716-446655440000';
 const VALID_NONCE = 'nonce-abc-123';
+const RETURN_TO_PROJECT = '/projects/7d0f6a52-3c1e-4b8e-9a47-2f1d5c8e9b01';
+const RETURN_TO_CASE = '/cases/0b9d2c3e-5f4a-4e6b-8c7d-1a2b3c4d5e6f';
 
 describe('calendar auth routes (BAL-396)', () => {
   let app: FastifyInstance;
@@ -278,13 +280,44 @@ describe('calendar auth routes (BAL-396)', () => {
         authUrl: 'https://api.apiroc.com/oauth/authorize?test=1',
         nonce: VALID_NONCE,
       });
-      expect(mockSignConnectState).toHaveBeenCalledWith(EXPERT_UUID, 'google');
+      expect(mockSignConnectState).toHaveBeenCalledWith(EXPERT_UUID, 'google', undefined);
       expect(mockBuildApirocAuthorizeUrl).toHaveBeenCalledWith({
         provider: 'google',
         state: 'signed-state',
         externalId: EXPERT_UUID,
       });
     });
+
+    it('signs the state with an allowed returnTo (BAL-706)', async () => {
+      mockSignConnectState.mockReturnValue('signed-state');
+      mockVerifyConnectState.mockReturnValue({
+        expertProfileId: EXPERT_UUID,
+        provider: 'google',
+        nonce: VALID_NONCE,
+      });
+      mockBuildApirocAuthorizeUrl.mockReturnValue('https://api.apiroc.com/oauth/authorize?test=1');
+
+      const res = await injectConnect(
+        { expertProfileId: EXPERT_UUID, provider: 'google', returnTo: RETURN_TO_PROJECT },
+        { 'x-internal-api-key': TEST_SECRET }
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(mockSignConnectState).toHaveBeenCalledWith(EXPERT_UUID, 'google', RETURN_TO_PROJECT);
+    });
+
+    it.each(['/dashboard', '//evil.example', `${RETURN_TO_PROJECT}?x=1`, `${RETURN_TO_PROJECT}/`])(
+      'returns 400 for a returnTo off the allow-list: %s (BAL-706)',
+      async (returnTo) => {
+        const res = await injectConnect(
+          { expertProfileId: EXPERT_UUID, provider: 'google', returnTo },
+          { 'x-internal-api-key': TEST_SECRET }
+        );
+
+        expect(res.statusCode).toBe(400);
+        expect(mockSignConnectState).not.toHaveBeenCalled();
+      }
+    );
 
     // BAL-575 — the login/account-chooser prefill hint.
     it('passes loginHint when the stored connection has a known providerEmail', async () => {
@@ -600,6 +633,132 @@ describe('calendar auth routes (BAL-396)', () => {
       const res = await injectCallback({ error: 'access_denied', state: 'garbage' });
       expect(res.headers.location).not.toContain('script');
       expect(res.headers.location).not.toContain('calendar_provider=');
+    });
+
+    // ── BAL-706 — returnTo carried in the signed state ────────────
+
+    describe('returnTo (BAL-706)', () => {
+      function verifiedState(returnTo?: string): void {
+        mockVerifyConnectState.mockReturnValue({
+          expertProfileId: EXPERT_UUID,
+          provider: 'google',
+          nonce: VALID_NONCE,
+          ...(returnTo === undefined ? {} : { returnTo }),
+        });
+      }
+
+      it('SHAPE 2 success returns to the originating page with the params appended', async () => {
+        verifiedState(RETURN_TO_PROJECT);
+        mockPersistedConnection();
+        mockProvisionConnection.mockResolvedValue('ACTIVE');
+
+        const res = await injectCallback(
+          { endUserAccountId: 'eua-1', state: 'valid-state' },
+          nonceCookieHeader()
+        );
+
+        expect(res.headers.location).toBe(
+          `https://app.balo.test${RETURN_TO_PROJECT}?calendar_connected=true` +
+            '&calendar_status=ACTIVE&calendar_provider=google'
+        );
+      });
+
+      it('SHAPE 2 failure after verification returns to the originating page', async () => {
+        verifiedState(RETURN_TO_CASE);
+        mockPersistedConnection();
+        mockProvisionConnection.mockRejectedValue(new Error('boom'));
+
+        const res = await injectCallback(
+          { endUserAccountId: 'eua-1', state: 'valid-state' },
+          nonceCookieHeader()
+        );
+
+        expect(res.headers.location).toBe(
+          `https://app.balo.test${RETURN_TO_CASE}?calendar_error=callback_failed` +
+            '&calendar_provider=google'
+        );
+      });
+
+      it('the CSRF-mismatch redirect keeps the return path', async () => {
+        verifiedState(RETURN_TO_CASE);
+
+        const res = await injectCallback({ endUserAccountId: 'eua-1', state: 'valid-state' });
+
+        expect(res.headers.location).toBe(
+          `https://app.balo.test${RETURN_TO_CASE}?calendar_error=state_csrf_mismatch` +
+            '&calendar_provider=google'
+        );
+      });
+
+      it('a state without returnTo still lands on Settings → Schedule', async () => {
+        verifiedState();
+        mockPersistedConnection();
+        mockProvisionConnection.mockResolvedValue('ACTIVE');
+
+        const res = await injectCallback(
+          { endUserAccountId: 'eua-1', state: 'valid-state' },
+          nonceCookieHeader()
+        );
+
+        expect(res.headers.location).toContain('tab=schedule');
+        expect(res.headers.location).toContain('calendar_connected=true');
+      });
+
+      it('a signed returnTo that is not on the allow-list falls back to Settings', async () => {
+        verifiedState('https://evil.example/x');
+        mockPersistedConnection();
+        mockProvisionConnection.mockResolvedValue('ACTIVE');
+
+        const res = await injectCallback(
+          { endUserAccountId: 'eua-1', state: 'valid-state' },
+          nonceCookieHeader()
+        );
+
+        expect(res.headers.location).not.toContain('evil.example');
+        expect(res.headers.location).toContain('tab=schedule');
+      });
+
+      it('SHAPE 1 (vendor error) with a verifiable state returns to the originating page', async () => {
+        verifiedState(RETURN_TO_PROJECT);
+        mockReadStatePayloadUnverified.mockReturnValue({ provider: 'microsoft' });
+
+        const res = await injectCallback({ error: 'access_denied', state: 'valid-state' });
+
+        expect(res.headers.location).toBe(
+          `https://app.balo.test${RETURN_TO_PROJECT}?calendar_error=o365_admin_approval` +
+            '&calendar_provider=microsoft'
+        );
+      });
+
+      it('SHAPE 1 with an unverifiable state lands on Settings', async () => {
+        mockVerifyConnectState.mockImplementation(() => {
+          throw new Error('Invalid state signature');
+        });
+        mockReadStatePayloadUnverified.mockReturnValue({ provider: 'google' });
+
+        const res = await injectCallback({ error: 'access_denied', state: 'tampered' });
+
+        expect(res.headers.location).toContain('tab=schedule');
+        expect(res.headers.location).toContain('calendar_error=o365_admin_approval');
+      });
+
+      it('an invalid or expired state lands on Settings', async () => {
+        mockVerifyConnectState.mockImplementation(() => {
+          throw new Error('State has expired');
+        });
+
+        const res = await injectCallback({ endUserAccountId: 'eua-1', state: 'old-state' });
+
+        expect(res.headers.location).toContain('tab=schedule');
+        expect(res.headers.location).toContain('calendar_error=state_expired');
+      });
+
+      it('invalid_callback lands on Settings', async () => {
+        const res = await injectCallback({});
+
+        expect(res.headers.location).toContain('tab=schedule');
+        expect(res.headers.location).toContain('calendar_error=invalid_callback');
+      });
     });
 
     // ── Shape 2: endUserAccountId present ─────────────────────────

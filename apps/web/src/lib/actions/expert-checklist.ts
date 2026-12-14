@@ -8,6 +8,8 @@ import { calendarRepository, expertSearchabilityRepository } from '@balo/db';
 import { unreadableBusyReadTargets } from '@balo/shared/calendar';
 import {
   calendarConnectionNeedsReconnect,
+  deriveBookableCalendarState,
+  type BookableCalendarState,
   deriveExpertChecklist,
   deriveExpertLiveStatus,
   isExpertLiveStatusVisible,
@@ -38,6 +40,11 @@ export interface ChecklistStatus {
    * connected at all (that is setup, covered by `items.calendar`).
    */
   calendarNeedsReconnect: boolean;
+  /**
+   * BAL-706 — why the calendar item is open (never connected, still being set up, or broken), for
+   * the steps block's calendar row. From the same snapshot; ignored while `items.calendar` holds.
+   */
+  calendarState: BookableCalendarState;
   /**
    * BAL-591 — the "Available for new work" switch, from the same snapshot. Not a checklist item:
    * a paused expert still counts as set up, so the dashboard only softens its availability row.
@@ -174,6 +181,7 @@ export const getChecklistStatus = cache(async (): Promise<ChecklistStatus> => {
     allComplete: derivation.allComplete,
     rateCents: snapshot.rateCents,
     calendarNeedsReconnect: calendarConnectionNeedsReconnect(snapshot.inputs.calendarConnections),
+    calendarState: deriveBookableCalendarState(snapshot.inputs.calendarConnections),
     availableForWork: snapshot.availableForWork,
     searchable,
     bookable,

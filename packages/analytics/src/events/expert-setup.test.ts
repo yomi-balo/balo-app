@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { EXPERT_SETUP_EVENTS, EXPERT_SETUP_SERVER_EVENTS } from './expert-setup';
 
 describe('EXPERT_SETUP_EVENTS (client)', () => {
-  it('exposes exactly the four client setup events', () => {
+  it('exposes exactly the five client setup events', () => {
     expect(Object.keys(EXPERT_SETUP_EVENTS).sort((a, b) => a.localeCompare(b))).toEqual([
+      'BOOKABLE_STEPS_SHOWN',
       'LIVE_STATUS_ACTION',
       'LIVE_STATUS_OPENED',
       'SETUP_ALL_COMPLETE',
@@ -16,6 +17,7 @@ describe('EXPERT_SETUP_EVENTS (client)', () => {
     expect(EXPERT_SETUP_EVENTS.SETUP_ALL_COMPLETE).toBe('expert_setup_all_complete');
     expect(EXPERT_SETUP_EVENTS.LIVE_STATUS_OPENED).toBe('expert_live_status_opened');
     expect(EXPERT_SETUP_EVENTS.LIVE_STATUS_ACTION).toBe('expert_live_status_action');
+    expect(EXPERT_SETUP_EVENTS.BOOKABLE_STEPS_SHOWN).toBe('bookable_steps_shown');
   });
 });
 

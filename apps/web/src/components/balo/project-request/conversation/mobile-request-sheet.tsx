@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { ChevronRight, FileText } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 
@@ -22,7 +22,15 @@ interface MobileRequestSheetProps {
    * stack — stay server components passed through as children.
    */
   children: React.ReactNode;
+  /**
+   * Open the sheet on arrival, on a phone-width viewport only. Set when the page loads with a
+   * calendar sign-in result for the EOI card inside, which reads and clears it once mounted.
+   */
+  openOnArrival?: boolean;
 }
+
+/** Matches the shell's `lg` breakpoint, below which this bar replaces the right column. */
+const MOBILE_QUERY = '(max-width: 1023px)';
 
 /**
  * Mobile Phase-2 slim request bar (`lg:hidden` applied by the shell): icon +
@@ -32,8 +40,16 @@ interface MobileRequestSheetProps {
 export function MobileRequestSheet({
   title,
   children,
+  openOnArrival = false,
 }: Readonly<MobileRequestSheetProps>): React.JSX.Element {
   const [open, setOpen] = useState(false);
+
+  // The sheet's content only mounts while it is open, so a calendar sign-in result would wait
+  // unread until the expert happened to open it. On a desktop viewport the bar is hidden and the
+  // right column's card handles the result, so the sheet stays closed there.
+  useEffect(() => {
+    if (openOnArrival && globalThis.matchMedia(MOBILE_QUERY).matches) setOpen(true);
+  }, [openOnArrival]);
   const handleOpen = useCallback((): void => setOpen(true), []);
   const handleDismiss = useCallback((): void => setOpen(false), []);
 

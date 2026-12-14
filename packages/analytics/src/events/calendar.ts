@@ -1,3 +1,4 @@
+import type { BookableStepsSurface } from '@balo/shared/experts';
 import type { MeetingContextTypeWithHolder } from '@balo/shared/meetings';
 
 export const CALENDAR_EVENTS = {
@@ -120,6 +121,8 @@ export interface CalendarEventMap {
      *  the card's "Re-open window" retry while an attempt is still in flight (T11), separated
      *  so a re-opened window is not counted as a fresh first attempt. */
     source?: 'first_connect' | 'add_another' | 'reconnect' | 'fix_permissions' | 'reopen_window';
+    /** BAL-706 — the page whose inline steps block started the connect. Absent from Settings. */
+    surface?: BookableStepsSurface;
   };
   [CALENDAR_EVENTS.DISCONNECT_INITIATED]: {
     provider: 'google' | 'microsoft';

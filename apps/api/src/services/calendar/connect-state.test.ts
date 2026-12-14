@@ -33,6 +33,28 @@ describe('connect-state (BAL-396 §10.3)', () => {
     expect(payload.nonce.length).toBeGreaterThan(0);
   });
 
+  it('round-trips returnTo through the signed state (BAL-706)', () => {
+    const returnTo = '/projects/7d0f6a52-3c1e-4b8e-9a47-2f1d5c8e9b01';
+    const payload = verifyConnectState(signConnectState('expert-1', 'exp-provider-a', returnTo));
+    expect(payload.returnTo).toBe(returnTo);
+  });
+
+  it('leaves returnTo out of the payload when none is given (BAL-706)', () => {
+    const payload = verifyConnectState(signConnectState('expert-1', 'exp-provider-a'));
+    expect(payload.returnTo).toBeUndefined();
+    expect('returnTo' in payload).toBe(false);
+  });
+
+  it('rejects a payload whose returnTo was swapped after signing (BAL-706)', () => {
+    const state = signConnectState('expert-1', 'exp-provider-a', '/cases/x');
+    const [payloadB64, hmac] = state.split('.');
+    const decoded = JSON.parse(Buffer.from(payloadB64 ?? '', 'base64url').toString()) as object;
+    const swapped = Buffer.from(JSON.stringify({ ...decoded, returnTo: '/projects/y' })).toString(
+      'base64url'
+    );
+    expect(() => verifyConnectState(`${swapped}.${hmac}`)).toThrow('Invalid state signature');
+  });
+
   it('two states for the same (expert, provider) carry different nonces', () => {
     const a = signConnectState('expert-1', 'exp-provider-a');
     const b = signConnectState('expert-1', 'exp-provider-a');

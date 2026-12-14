@@ -151,6 +151,19 @@ vi.mock('@/lib/project-request/kickoff-upfront', () => ({
   loadKickoffUpfront: (...args: unknown[]) => mockLoadKickoffUpfront(...args),
 }));
 
+// BAL-706 — the EOI card's steps block. The loader is the seam under test; the block's own
+// behaviour is covered in its component suites, so it renders as a stub here.
+const mockLoadBookableStepsView = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+vi.mock('@/lib/expert/load-bookable-steps', () => ({
+  loadBookableStepsView: (...args: unknown[]) => mockLoadBookableStepsView(...args),
+}));
+vi.mock('@/components/balo/bookable-steps/use-bookable-steps', () => ({
+  useBookableSteps: () => ({ visible: true }),
+}));
+vi.mock('@/components/balo/bookable-steps/bookable-steps', () => ({
+  BookableSteps: () => <div data-testid="bookable-steps" />,
+}));
+
 import { thread as conversationThread } from '@/test/fixtures/conversation';
 import RequestDetailPage, { generateMetadata } from './page';
 
@@ -231,7 +244,13 @@ function declinedRelationship(): ProjectRequestWithRelations['relationships'][nu
   return { ...liveRelationship(), status: 'declined' };
 }
 
-type PageQuery = { thread?: string | string[]; open?: string | string[]; welcome?: string };
+type PageQuery = {
+  thread?: string | string[];
+  open?: string | string[];
+  welcome?: string;
+  calendar_connected?: string;
+  calendar_error?: string;
+};
 
 async function renderPage(requestId = REQUEST_ID, query: PageQuery = {}) {
   const ui = await RequestDetailPage({
@@ -243,6 +262,7 @@ async function renderPage(requestId = REQUEST_ID, query: PageQuery = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockLoadBookableStepsView.mockResolvedValue(null);
   mockResolveWorkspaceForEntity.mockResolvedValue(null);
   mockFindEngagementIdByRequest.mockResolvedValue(undefined);
   mockListUpcomingCallsByThread.mockResolvedValue(new Map());
@@ -1107,5 +1127,138 @@ describe('RequestDetailPage (RSC) — BAL-616 kickoff next call + project calls'
       expect.anything()
     );
     expect(mockFindEngagementIdByRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('RequestDetailPage (RSC) — BAL-706 EOI bookable steps', () => {
+  const STEPS_VIEW = {
+    bookable: false,
+    missing: ['phone', 'calendar'],
+    blockedBeyondSteps: null,
+    viewerIsExpert: true,
+    unverifiedPhone: null,
+    calendarState: 'not_connected',
+  };
+
+  function expertUser(): SessionUser {
+    return user({
+      companyId: OTHER_COMPANY_ID,
+      expertProfileId: EXPERT_PROFILE_ID,
+      activeMode: 'expert',
+    });
+  }
+
+  function invitedRequest(): ProjectRequestWithRelations {
+    return request({ status: 'experts_invited', relationships: [liveRelationship()] });
+  }
+
+  it('loads the steps for the expert’s own relationship and renders the block on the EOI card', async () => {
+    const viewer = expertUser();
+    mockGetCurrentUser.mockResolvedValue(viewer);
+    mockFindByIdWithRelations.mockResolvedValue(invitedRequest());
+    mockLoadBookableStepsView.mockResolvedValue(STEPS_VIEW);
+
+    await renderPage();
+
+    expect(mockLoadBookableStepsView).toHaveBeenCalledWith(viewer, EXPERT_PROFILE_ID);
+    expect(screen.getAllByTestId('bookable-steps').length).toBeGreaterThan(0);
+  });
+
+  async function calendarReturnProp(query: PageQuery): Promise<unknown> {
+    const ui = await RequestDetailPage({
+      params: Promise.resolve({ requestId: REQUEST_ID }),
+      searchParams: Promise.resolve(query),
+    });
+    let value: unknown;
+    const walk = (n: unknown): void => {
+      if (n === null || n === undefined || typeof n !== 'object' || value !== undefined) return;
+      if (Array.isArray(n)) {
+        n.forEach(walk);
+        return;
+      }
+      const el = n as React.ReactElement<Record<string, unknown>>;
+      if (el.props && 'calendarReturn' in el.props) value = el.props.calendarReturn;
+      walk(el.props?.children);
+    };
+    walk(ui);
+    return value;
+  }
+
+  it.each([
+    [{ calendar_connected: 'true' }, true],
+    [{ calendar_error: 'callback_failed' }, true],
+    [{}, false],
+  ] as const)(
+    'flags a calendar return for the steps when the query is %j',
+    async (query, expected) => {
+      mockGetCurrentUser.mockResolvedValue(expertUser());
+      mockFindByIdWithRelations.mockResolvedValue(invitedRequest());
+      mockLoadBookableStepsView.mockResolvedValue(STEPS_VIEW);
+
+      expect(await calendarReturnProp(query)).toBe(expected);
+    }
+  );
+
+  it('flags no calendar return when there are no steps to show it', async () => {
+    mockGetCurrentUser.mockResolvedValue(expertUser());
+    mockFindByIdWithRelations.mockResolvedValue(invitedRequest());
+
+    expect(await calendarReturnProp({ calendar_connected: 'true' })).toBe(false);
+  });
+
+  it('renders the card without a block when the loader returns null', async () => {
+    mockGetCurrentUser.mockResolvedValue(expertUser());
+    mockFindByIdWithRelations.mockResolvedValue(invitedRequest());
+
+    await renderPage();
+
+    expect(mockLoadBookableStepsView).toHaveBeenCalled();
+    expect(screen.queryByTestId('bookable-steps')).not.toBeInTheDocument();
+  });
+
+  it('degrades to the plain card and logs when the loader throws', async () => {
+    mockGetCurrentUser.mockResolvedValue(expertUser());
+    mockFindByIdWithRelations.mockResolvedValue(invitedRequest());
+    mockLoadBookableStepsView.mockRejectedValue(new Error('db down'));
+
+    await renderPage();
+
+    expect(mockLogError).toHaveBeenCalledWith(
+      'Failed to load EOI bookable steps',
+      expect.objectContaining({ requestId: REQUEST_ID, relationshipId: 'rel-1', error: 'db down' })
+    );
+    expect(screen.getByText('Expert')).toBeInTheDocument();
+    expect(screen.queryByTestId('bookable-steps')).not.toBeInTheDocument();
+  });
+
+  it('does not load the steps for the client lens', async () => {
+    mockGetCurrentUser.mockResolvedValue(user({ companyId: COMPANY_ID }));
+    mockFindByIdWithRelations.mockResolvedValue(invitedRequest());
+
+    await renderPage();
+
+    expect(mockLoadBookableStepsView).not.toHaveBeenCalled();
+  });
+
+  it('loads the steps even when the expert has a live EOI, so a withdraw → compose still gates Send', async () => {
+    mockGetCurrentUser.mockResolvedValue(expertUser());
+    mockFindByIdWithRelations.mockResolvedValue(
+      request({
+        status: 'eoi_submitted',
+        relationships: [
+          {
+            ...liveRelationship(),
+            status: 'eoi_submitted',
+            expressionsOfInterest: [
+              { id: 'eoi-1', submittedAt: new Date('2025-01-02T00:00:00Z'), message: '<p>Hi</p>' },
+            ],
+          } as ProjectRequestWithRelations['relationships'][number],
+        ],
+      })
+    );
+
+    await renderPage();
+
+    expect(mockLoadBookableStepsView).toHaveBeenCalledTimes(1);
   });
 });

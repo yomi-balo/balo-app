@@ -929,7 +929,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "getting-booked"
     },
     "order": 0,
-    "updated": "2026-12-13",
+    "updated": "2026-12-14",
     "related": [
       "weekly-schedule",
       "pausing-new-work"
@@ -948,7 +948,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Go to <strong>Expert Settings → Schedule</strong>. In the <strong>Calendars</strong> card, choose <strong>Add calendar</strong> and pick\n<strong>Google Calendar</strong> or <strong>Microsoft Outlook</strong>. You can connect one Google account and one\nMicrosoft account.</p>",
+            "html": "<p>Go to <strong>Expert Settings → Schedule</strong>. In the <strong>Calendars</strong> card, choose <strong>Add calendar</strong> and pick\n<strong>Google Calendar</strong> or <strong>Microsoft Outlook</strong>. You can connect one Google account and one\nMicrosoft account.</p>\n<p>If you start connecting from a project request or a case, you come straight back there afterwards.</p>",
             "id": "s1-b0"
           }
         ],
@@ -1803,7 +1803,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "projects"
     },
     "order": 1,
-    "updated": "2026-11-23",
+    "updated": "2026-12-14",
     "related": [
       "pausing-new-work"
     ],
@@ -1868,6 +1868,18 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           "width": 764,
           "height": 906
         }
+      },
+      {
+        "n": 4,
+        "title": "Sending interest needs a verified mobile and a calendar",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Before you can send interest, Balo needs a verified mobile, a connected calendar and weekly\navailability, so the client can book a discovery call with you straight away. You can verify your\nmobile and connect a calendar right on the request, in the <strong>Before you send</strong> steps under your\npitch.</p>\n<ul>\n<li><strong>Verify your mobile number.</strong> Enter it, ask for a code and type the six digits. It happens in\nplace, so you never leave the page.</li>\n<li><strong>Connect a calendar.</strong> Choose Google or Microsoft. You go to sign in and come straight back to\nthe request.</li>\n</ul>\n<p>Your pitch is saved as you type, so connecting a calendar doesn't lose it. If you also haven't set\nyour weekly availability yet, there's a button for that in the same steps. Send interest turns on\nonce everything is in place, and the reason it's off shows right beside it.</p>",
+            "id": "s4-b0"
+          }
+        ],
+        "screenshot": null
       }
     ]
   },

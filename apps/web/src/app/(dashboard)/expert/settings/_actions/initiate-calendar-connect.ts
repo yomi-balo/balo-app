@@ -1,6 +1,7 @@
 'use server';
 import 'server-only';
 
+import { isAllowedCalendarReturnPath } from '@balo/shared/calendar';
 import { withAuth } from '@/lib/auth/with-auth';
 import { log } from '@/lib/logging';
 import { calendarApiFetch } from '../_lib/calendar-api';
@@ -14,10 +15,25 @@ export interface InitiateCalendarConnectResult {
 }
 
 export const initiateCalendarConnectAction = withAuth(
-  async (session, provider: CalendarProvider): Promise<InitiateCalendarConnectResult> => {
+  async (
+    session,
+    provider: CalendarProvider,
+    returnTo?: string
+  ): Promise<InitiateCalendarConnectResult> => {
     const expertProfileId = session.user.expertProfileId;
     if (!expertProfileId) {
       return { success: false, error: 'No expert profile found' };
+    }
+
+    // BAL-706 — where the OAuth callback sends the expert back to. Only the allow-listed project
+    // and case paths travel; anything else is dropped and the callback lands on Settings.
+    let allowedReturnTo: string | undefined;
+    if (returnTo !== undefined) {
+      if (typeof returnTo === 'string' && isAllowedCalendarReturnPath(returnTo)) {
+        allowedReturnTo = returnTo;
+      } else {
+        log.warn('Calendar connect returnTo rejected', { userId: session.user.id });
+      }
     }
 
     try {
@@ -25,7 +41,7 @@ export const initiateCalendarConnectAction = withAuth(
         '/api/calendar/connect',
         {
           method: 'POST',
-          body: JSON.stringify({ expertProfileId, provider }),
+          body: JSON.stringify({ expertProfileId, provider, returnTo: allowedReturnTo }),
         }
       );
 
@@ -38,16 +54,17 @@ export const initiateCalendarConnectAction = withAuth(
         userId: session.user.id,
         expertProfileId,
         provider,
+        returnTo: allowedReturnTo,
       });
 
       return { success: true, connectUrl: data.authUrl };
-    } catch (err: unknown) {
+    } catch (error: unknown) {
       log.error('Failed to initiate calendar connect', {
         userId: session.user.id,
         expertProfileId,
         provider,
-        error: err instanceof Error ? err.message : String(err),
-        stack: err instanceof Error ? err.stack : undefined,
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
       });
       return { success: false, error: 'Failed to initiate calendar connection' };
     }

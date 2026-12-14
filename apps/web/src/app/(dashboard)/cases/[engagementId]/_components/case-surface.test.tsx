@@ -258,6 +258,16 @@ vi.mock('@/components/booking/invite-colleague-dialog', () => ({
     ) : null,
 }));
 
+// BAL-706 — the strip runs the steps hook and fires Server Actions of its own, and has its own
+// suite; here it is a witness of what the surface hands it.
+vi.mock('./case-bookable-strip', () => ({
+  CaseBookableStrip: (props: { companyName: string; engagementId: string }) => (
+    <div data-testid="case-bookable-strip-stub">
+      {props.companyName} · {props.engagementId}
+    </div>
+  ),
+}));
+
 // BAL-411 — `RescheduleProposalCard` fires Server Actions of its own; a minimal stand-in keeps
 // this file a pure composition test the same way the two dialog stubs above do.
 vi.mock('./reschedule-proposal-card', () => ({
@@ -1943,6 +1953,37 @@ describe('CaseSurface — Call now (BAL-651)', () => {
     expect(replaceState).not.toHaveBeenCalled();
     replaceState.mockRestore();
     expect(screen.getByTestId('quick-pick-stub')).toHaveTextContent('request: 0');
+  });
+});
+
+describe('CaseSurface — BAL-706 the bookable strip', () => {
+  const SETUP = {
+    bookable: false,
+    missing: ['phone', 'calendar'],
+    blockedBeyondSteps: null,
+    viewerIsExpert: true,
+    unverifiedPhone: null,
+    calendarState: 'not_connected',
+  } as const;
+
+  it('mounts the strip with the counterparty party label and the engagement id', () => {
+    render(<CaseSurface view={expertView()} bookableSetup={SETUP} />);
+
+    expect(screen.getByTestId('case-bookable-strip-stub')).toHaveTextContent(
+      `CloudPeak Consulting · ${ENGAGEMENT_ID}`
+    );
+  });
+
+  it('renders no strip without a setup view', () => {
+    render(<CaseSurface view={expertView()} />);
+
+    expect(screen.queryByTestId('case-bookable-strip-stub')).not.toBeInTheDocument();
+  });
+
+  it('renders no strip when the setup view is null', () => {
+    render(<CaseSurface view={expertView()} bookableSetup={null} />);
+
+    expect(screen.queryByTestId('case-bookable-strip-stub')).not.toBeInTheDocument();
   });
 });
 

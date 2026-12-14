@@ -42,6 +42,8 @@ import { loadConversationView } from '@/lib/project-request/conversation-view';
 import type { ConversationView } from '@/lib/project-request/conversation-view-types';
 import { loadRequestFiles, type RequestFilesView } from '@/lib/request-files/load-request-files';
 import { loadBaloPanel, type BaloPanelView } from '@/lib/project-request/load-balo-panel';
+import type { BookableStepsView } from '@/lib/expert/bookable-steps';
+import { loadBookableStepsView } from '@/lib/expert/load-bookable-steps';
 import {
   canManageBilling,
   type CapturedBillingDetails,
@@ -65,6 +67,8 @@ interface RequestDetailPageProps {
     thread?: string | string[];
     open?: string | string[];
     welcome?: string | string[];
+    calendar_connected?: string | string[];
+    calendar_error?: string | string[];
   }>;
 }
 
@@ -74,6 +78,18 @@ const WELCOME_SIGN_IN_METHOD: Partial<Record<AuthMethodSignal, WelcomeSignInMeth
 };
 
 const INITIAL_ACTIONS: readonly InitialStageAction[] = ['message', 'call'];
+
+/**
+ * The page arrived from a calendar sign-in started on the EOI card's steps. Only meaningful when
+ * the card has steps to show the result in.
+ */
+function isCalendarReturn(
+  query: { calendar_connected?: string | string[]; calendar_error?: string | string[] },
+  hasSteps: boolean
+): boolean {
+  if (!hasSteps) return false;
+  return query.calendar_connected !== undefined || query.calendar_error !== undefined;
+}
 
 /** The deep-link action a sign-in landing asks for; anything else is ignored. */
 function parseInitialAction(raw: string | string[] | undefined): InitialStageAction | undefined {
@@ -153,6 +169,36 @@ async function loadBillingCapture(
           billingEmail: row.billingEmail,
         };
   return { companyId, canManage, details };
+}
+
+/**
+ * BAL-706 — the live "Before you send" steps for the EOI card. Loaded only for an expert lens with
+ * a resolved relationship and an EOI card (`viewerEoi`), including one whose EOI was withdrawn, so
+ * the resubmit gates Send again. The expert profile comes from the authorised request row, never from input. A failed read degrades
+ * to `null`: the card renders as it did, and `submit-eoi` still enforces the gate.
+ */
+async function loadEoiBookableSteps(
+  user: SessionUser,
+  request: ProjectRequestWithRelations,
+  ctx: RequestViewerContext,
+  view: RequestDetailView
+): Promise<BookableStepsView | null> {
+  if (ctx.lens !== 'expert' || ctx.relationshipId === null) return null;
+  if (!view.viewerEoi) return null;
+  const rel = request.relationships.find((r) => r.id === ctx.relationshipId);
+  if (rel === undefined) return null;
+  try {
+    return await loadBookableStepsView(user, rel.expertProfileId);
+  } catch (error) {
+    log.error('Failed to load EOI bookable steps', {
+      requestId: request.id,
+      relationshipId: rel.id,
+      userId: user.id,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+    return null;
+  }
 }
 
 /**
@@ -492,11 +538,14 @@ export default async function RequestDetailPage({
     });
   }
 
-  const adminBilling = await loadAdminBilling(ctx, view, request.companyId);
-  const billingCapture = await loadBillingCapture(ctx, view, user.companyRole, request.companyId);
-  const kickoffUpfront = await loadKickoffUpfrontFor(ctx, view);
-
-  const kickoffNextCallStartIso = await loadKickoffNextCallStartIso(view, requestId);
+  const [adminBilling, billingCapture, kickoffUpfront, kickoffNextCallStartIso, bookableSteps] =
+    await Promise.all([
+      loadAdminBilling(ctx, view, request.companyId),
+      loadBillingCapture(ctx, view, user.companyRole, request.companyId),
+      loadKickoffUpfrontFor(ctx, view),
+      loadKickoffNextCallStartIso(view, requestId),
+      loadEoiBookableSteps(user, request, ctx, view),
+    ]);
 
   // BAL-283 (D12) — the VIEWER's OWN email domain (never a counterparty's — ADR-1044 is not
   // engaged), for the intro-call dialog's guest composer disclosure. Same precedent as the
@@ -530,6 +579,8 @@ export default async function RequestDetailPage({
       <RequestDetailShell
         view={view}
         ctx={ctx}
+        viewerUserId={user.id}
+        bookableSteps={bookableSteps}
         conversation={conversation}
         adminBilling={adminBilling}
         billingCapture={billingCapture}
@@ -544,6 +595,7 @@ export default async function RequestDetailPage({
         canDecline={canDecline}
         baloPanel={baloPanel}
         initialAction={parseInitialAction(query.open)}
+        calendarReturn={isCalendarReturn(query, bookableSteps !== null)}
         acceptedWelcome={buildAcceptedWelcome(query.welcome, ctx, view, kickoffUpfront, user)}
       />
     </>

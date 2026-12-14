@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import type { BookableStepsSurface } from '@balo/shared/experts';
 import { track, PHONE_EVENTS } from '@/lib/analytics';
 import { useAuthModal } from '@/hooks/use-auth-modal';
 import { SESSION_EXPIRED_MESSAGE } from '@/lib/auth/auth-error-copy';
@@ -61,10 +62,19 @@ interface Country {
   name: string;
 }
 
+type FlowMode = 'onboarding' | 'settings' | 'inline';
+
 interface PhoneVerificationFlowProps {
-  /** 'onboarding' — no cancel button, occupies full step; 'settings' — shows cancel */
-  mode: 'onboarding' | 'settings';
-  /** Settings mode: pre-fill with already-verified number to show 'current' stage initially */
+  /**
+   * 'onboarding' — no cancel button, occupies full step; 'settings' — shows cancel; 'inline' —
+   * BAL-706's compact single-row flow for a steps block: always starts at entry, shows no banner,
+   * Cancel or verified view, and hands the verified number to `onVerified`.
+   */
+  mode: FlowMode;
+  /**
+   * Settings mode: pre-fill with already-verified number to show 'current' stage initially.
+   * Inline mode: the number to prefill the field with (E.164); unparseable values leave it empty.
+   */
   initialPhone?: string;
   /** Called when phone is successfully verified — passes E.164 string */
   onVerified: (e164: string) => void;
@@ -76,6 +86,8 @@ interface PhoneVerificationFlowProps {
    * entry from a later stage ("Change number") focuses the input either way.
    */
   focusOnMount?: boolean;
+  /** Inline mode: which page hosts the flow, carried on the `expert_phone_verified` event. */
+  surface?: BookableStepsSurface;
   /**
    * Who the number serves (default `'expert'`). `'client'` emits no `expert_phone_verified` event
    * and words the verified state for client SMS.
@@ -446,9 +458,10 @@ function handleVerifyError(failure: VerifyFailure, handlers: VerifyErrorHandlers
 
 // ── Custom Hooks (extracted to reduce component cognitive complexity) ──
 
-/** Detect user's country via IP on mount. */
-function useCountryDetection(setSelectedCountry: (c: Country) => void): void {
+/** Detect user's country via IP on mount, unless a prefilled number already chose one. */
+function useCountryDetection(setSelectedCountry: (c: Country) => void, enabled: boolean): void {
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 3000);
     fetch('https://ipapi.co/json/', { signal: controller.signal })
@@ -539,8 +552,9 @@ function usePhoneOtp(opts: {
   selectedCountry: Country;
   localNumber: string;
   e164Phone: string;
-  mode: 'onboarding' | 'settings';
+  mode: FlowMode;
   audience: 'expert' | 'client';
+  surface?: BookableStepsSurface;
   validatePhone: () => boolean;
   getMasked: () => string;
   setPhoneError: (e: string | null) => void;
@@ -570,6 +584,7 @@ function usePhoneOtp(opts: {
     e164Phone: initialE164,
     mode,
     audience,
+    surface,
     validatePhone,
     getMasked,
     setPhoneError,
@@ -645,6 +660,7 @@ function usePhoneOtp(opts: {
             phone_masked: '****' + e164Phone.slice(-4),
             country_code: selectedCountry.code,
             source: mode,
+            ...(surface === undefined ? {} : { surface }),
           });
         }
 
@@ -654,7 +670,7 @@ function usePhoneOtp(opts: {
         setOtpError('network_error');
       }
     },
-    [e164Phone, selectedCountry, mode, audience, onVerified]
+    [e164Phone, selectedCountry, mode, audience, surface, onVerified]
   );
 
   const handleResend = useCallback((): void => {
@@ -712,6 +728,8 @@ interface OtpActiveAreaProps {
   onChangeNumber: () => void;
   onRetrySend: () => Promise<void>;
   onReauthenticate: () => void;
+  /** BAL-706 — the compact one-line header used inside a steps block. */
+  inline?: boolean;
 }
 
 function OtpActiveArea({
@@ -726,27 +744,48 @@ function OtpActiveArea({
   onChangeNumber,
   onRetrySend,
   onReauthenticate,
+  inline = false,
 }: Readonly<OtpActiveAreaProps>): React.JSX.Element {
   return (
     <>
+      {inline && (
+        <p className="text-muted-foreground mb-3 text-[13px]">
+          Enter the 6-digit code sent to {maskedPhone}
+          {stage === 'otp' && attemptsRemaining > 0 && (
+            <>
+              {' · '}
+              <button
+                type="button"
+                onClick={onChangeNumber}
+                className="text-primary font-semibold hover:underline"
+              >
+                Change number
+              </button>
+            </>
+          )}
+        </p>
+      )}
+
       {/* Masked phone + change number link */}
-      <div className="mb-4 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-muted-foreground text-[13px]">Code sent to</span>
-          <span className="bg-primary/5 border-primary/20 text-primary rounded-full border px-2.5 py-0.5 text-[13px] font-semibold">
-            {maskedPhone}
-          </span>
+      {!inline && (
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="text-muted-foreground text-[13px]">Code sent to</span>
+            <span className="bg-primary/5 border-primary/20 text-primary rounded-full border px-2.5 py-0.5 text-[13px] font-semibold">
+              {maskedPhone}
+            </span>
+          </div>
+          {stage === 'otp' && attemptsRemaining > 0 && (
+            <button
+              type="button"
+              onClick={onChangeNumber}
+              className="border-border text-muted-foreground hover:bg-muted rounded-md border px-2.5 py-0.5 text-xs font-semibold"
+            >
+              Change number
+            </button>
+          )}
         </div>
-        {stage === 'otp' && attemptsRemaining > 0 && (
-          <button
-            type="button"
-            onClick={onChangeNumber}
-            className="border-border text-muted-foreground hover:bg-muted rounded-md border px-2.5 py-0.5 text-xs font-semibold"
-          >
-            Change number
-          </button>
-        )}
-      </div>
+      )}
 
       {/* Attempts badge */}
       {otpError &&
@@ -767,9 +806,11 @@ function OtpActiveArea({
           </div>
         )}
 
-      <p className="text-muted-foreground mb-3.5 block text-center text-xs font-semibold">
-        Enter 6-digit code
-      </p>
+      {!inline && (
+        <p className="text-muted-foreground mb-3.5 block text-center text-xs font-semibold">
+          Enter 6-digit code
+        </p>
+      )}
 
       {/* Error state 5: locked out */}
       {otpError === 'locked_out' && (
@@ -895,7 +936,7 @@ function OtpActiveArea({
 }
 
 interface VerifiedViewProps {
-  mode: 'onboarding' | 'settings';
+  mode: FlowMode;
   audience: 'expert' | 'client';
   initialPhone?: string;
   e164Phone: string;
@@ -953,6 +994,276 @@ function VerifiedView({
   );
 }
 
+// ── Inline mode (BAL-706) ─────────────────────────────────────────
+
+/**
+ * Splits an E.164 number into one of the supported countries and its national digits, so the
+ * inline field can show a saved number. Anything unparseable, or outside `COUNTRIES`, is `null`
+ * and leaves the field empty.
+ */
+function prefillFromE164(e164: string | undefined): { country: Country; national: string } | null {
+  if (!e164) return null;
+  try {
+    const parsed = parsePhoneNumber(e164);
+    const country =
+      COUNTRIES.find((c) => c.code === parsed.country) ??
+      COUNTRIES.find((c) => c.dial === `+${parsed.countryCallingCode}`);
+    return country ? { country, national: parsed.nationalNumber } : null;
+  } catch {
+    return null;
+  }
+}
+
+interface InlineEntryProps {
+  stage: Stage;
+  country: Country;
+  onCountryChange: (c: Country) => void;
+  localNumber: string;
+  onNumberChange: (value: string) => void;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  phoneError: string | null;
+  canSend: boolean;
+  rateLimited: boolean;
+  cooldownSeconds: number;
+  sendBlock: SendBlock | null;
+  onSend: () => Promise<void>;
+  onBlur: () => void;
+  onReauthenticate: () => void;
+}
+
+/** The one-row entry stage: country, number and a "Send code" button (Enter submits). */
+function InlineEntry({
+  stage,
+  country,
+  onCountryChange,
+  localNumber,
+  onNumberChange,
+  inputRef,
+  phoneError,
+  canSend,
+  rateLimited,
+  cooldownSeconds,
+  sendBlock,
+  onSend,
+  onBlur,
+  onReauthenticate,
+}: Readonly<InlineEntryProps>): React.JSX.Element {
+  const sending = stage === 'sending';
+  const handleSubmit = useCallback(
+    (e: React.FormEvent<HTMLFormElement>): void => {
+      e.preventDefault();
+      if (canSend && !sending) void onSend();
+    },
+    [canSend, sending, onSend]
+  );
+
+  return (
+    <div>
+      <form className="flex flex-wrap gap-2" onSubmit={handleSubmit}>
+        <CountryPicker selected={country} onChange={onCountryChange} disabled={sending} />
+        <input
+          ref={inputRef}
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel-national"
+          aria-label="Mobile number"
+          aria-invalid={phoneError ? true : undefined}
+          value={localNumber}
+          onChange={(e) => onNumberChange(e.target.value)}
+          onBlur={onBlur}
+          disabled={sending}
+          placeholder="412 345 678"
+          className={cn(
+            'h-11 min-w-0 flex-1 rounded-[10px] border px-3.5 text-[15px] transition-colors outline-none',
+            phoneError
+              ? 'border-destructive/40 bg-destructive/5'
+              : 'border-input bg-card text-foreground focus:border-primary/40'
+          )}
+        />
+        {sendBlock === 'session_expired' ? (
+          <Button type="button" variant="outline" className="h-11" onClick={onReauthenticate}>
+            Sign in again
+          </Button>
+        ) : (
+          <Button
+            type="submit"
+            variant="outline"
+            className="h-11 gap-2"
+            disabled={!canSend || sending || sendBlock !== null}
+          >
+            {sending && <Loader2 className="h-4 w-4 animate-spin" />}
+            {sending ? 'Sending\u2026' : 'Send code'}
+          </Button>
+        )}
+      </form>
+
+      {phoneError && <FieldMessage type="error">{phoneError}</FieldMessage>}
+
+      {rateLimited && (
+        <div className="mt-3">
+          <StatusBanner type="error" icon={Lock}>
+            Too many requests for this number. Please wait{' '}
+            <strong>{Math.ceil(cooldownSeconds / 60)} minutes</strong> before trying again.
+          </StatusBanner>
+        </div>
+      )}
+
+      {sendBlock !== null && (
+        <div className="mt-3">
+          <StatusBanner
+            type={sendBlock === 'session_expired' ? 'info' : 'warning'}
+            icon={sendBlock === 'session_expired' ? Clock : Info}
+          >
+            {ERROR_MESSAGES[sendBlock]}
+          </StatusBanner>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Shared hooks for the standard and inline flows ────────────────
+
+/**
+ * Focus the phone input on entering the entry stage: on mount only when `focusOnMount`, and on
+ * every return from a later stage. `previousStageRef` is null until the first run, and a re-run
+ * with the stage unchanged (StrictMode's double effect) never focuses.
+ */
+function useEntryFocus(
+  stage: Stage,
+  focusOnMount: boolean,
+  inputRef: React.RefObject<HTMLInputElement | null>
+): void {
+  const previousStageRef = useRef<Stage | null>(null);
+  useEffect(() => {
+    const previousStage = previousStageRef.current;
+    previousStageRef.current = stage;
+    if (stage !== 'entry') return;
+    const shouldFocus = previousStage === null ? focusOnMount : previousStage !== 'entry';
+    if (shouldFocus) inputRef.current?.focus();
+  }, [stage, focusOnMount, inputRef]);
+}
+
+/**
+ * The one retry has already failed, so the session cannot be renewed silently (a dead refresh
+ * token). Signing in again mints a live one; a reload would not. Same move as the booking flow.
+ */
+function useReauthenticate(clearSessionExpired: () => void): () => void {
+  const authModal = useAuthModal();
+  return useCallback((): void => {
+    authModal.open({ initialError: SESSION_EXPIRED_MESSAGE, onSuccess: clearSessionExpired });
+  }, [authModal, clearSessionExpired]);
+}
+
+// ── Inline flow (BAL-706) ─────────────────────────────────────────
+
+type InlineFlowProps = Readonly<
+  Pick<PhoneVerificationFlowProps, 'initialPhone' | 'onVerified' | 'surface' | 'audience'> & {
+    focusOnMount: boolean;
+  }
+>;
+
+/** Compact row, one-line OTP stage, and nothing once verified. */
+function InlinePhoneFlow({
+  initialPhone,
+  onVerified,
+  surface,
+  audience = 'expert',
+  focusOnMount,
+}: InlineFlowProps): React.JSX.Element | null {
+  const [prefill] = useState(() => prefillFromE164(initialPhone));
+  const [selectedCountry, setSelectedCountry] = useState<Country>(
+    prefill?.country ?? DEFAULT_COUNTRY
+  );
+  const [localNumber, setLocalNumber] = useState(prefill?.national ?? '');
+  const phoneInputRef = useRef<HTMLInputElement>(null);
+
+  useCountryDetection(setSelectedCountry, prefill === null);
+
+  const { phoneError, setPhoneError, validatePhone, getMasked } = usePhoneValidation(
+    localNumber,
+    selectedCountry
+  );
+
+  // `initialPhone` is only a prefill for the field, so it never seeds the OTP hook's number.
+  const otp = usePhoneOtp({
+    selectedCountry,
+    localNumber,
+    e164Phone: '',
+    mode: 'inline',
+    audience,
+    surface,
+    validatePhone,
+    getMasked,
+    setPhoneError,
+    onVerified,
+  });
+
+  useEntryFocus(otp.stage, focusOnMount, phoneInputRef);
+
+  const handleChangeNumber = useCallback((): void => {
+    otp.handleChangeNumber();
+    setLocalNumber('');
+  }, [otp]);
+
+  const handleNumberChange = useCallback(
+    (value: string): void => {
+      setLocalNumber(value);
+      setPhoneError(null);
+    },
+    [setPhoneError]
+  );
+
+  const handleReauthenticate = useReauthenticate(otp.clearSessionExpired);
+
+  if (otp.stage === 'verified') return null;
+
+  if (otp.stage === 'otp' || otp.stage === 'verifying') {
+    return (
+      <div>
+        <OtpActiveArea
+          inline
+          otpError={otp.otpError}
+          attemptsRemaining={otp.attemptsRemaining}
+          stage={otp.stage}
+          shakeKey={otp.shakeKey}
+          resendKey={otp.resendKey}
+          maskedPhone={otp.maskedPhone}
+          onComplete={otp.handleOtpComplete}
+          onResend={otp.handleResend}
+          onChangeNumber={handleChangeNumber}
+          onRetrySend={otp.handleSend}
+          onReauthenticate={handleReauthenticate}
+        />
+      </div>
+    );
+  }
+
+  const canSend =
+    localNumber.trim().replaceAll(/\s/g, '').length >= 4 && !phoneError && !otp.rateLimited;
+
+  return (
+    <div>
+      <InlineEntry
+        stage={otp.stage}
+        country={selectedCountry}
+        onCountryChange={setSelectedCountry}
+        localNumber={localNumber}
+        onNumberChange={handleNumberChange}
+        inputRef={phoneInputRef}
+        phoneError={phoneError}
+        canSend={canSend}
+        rateLimited={otp.rateLimited}
+        cooldownSeconds={otp.cooldownSeconds}
+        sendBlock={otp.sendBlock}
+        onSend={otp.handleSend}
+        onBlur={validatePhone}
+        onReauthenticate={handleReauthenticate}
+      />
+    </div>
+  );
+}
+
 // ── Main Component ────────────────────────────────────────────────
 
 export function PhoneVerificationFlow({
@@ -960,14 +1271,53 @@ export function PhoneVerificationFlow({
   initialPhone,
   onVerified,
   onCancel,
-  focusOnMount = true,
+  focusOnMount = mode !== 'inline',
+  surface,
   audience = 'expert',
-}: Readonly<PhoneVerificationFlowProps>): React.JSX.Element {
+}: Readonly<PhoneVerificationFlowProps>): React.JSX.Element | null {
+  if (mode === 'inline') {
+    return (
+      <InlinePhoneFlow
+        initialPhone={initialPhone}
+        onVerified={onVerified}
+        surface={surface}
+        audience={audience}
+        focusOnMount={focusOnMount}
+      />
+    );
+  }
+  return (
+    <StandardPhoneFlow
+      mode={mode}
+      initialPhone={initialPhone}
+      onVerified={onVerified}
+      onCancel={onCancel}
+      focusOnMount={focusOnMount}
+      audience={audience}
+    />
+  );
+}
+
+type StandardFlowProps = Readonly<
+  Pick<PhoneVerificationFlowProps, 'initialPhone' | 'onVerified' | 'onCancel' | 'audience'> & {
+    mode: 'onboarding' | 'settings';
+    focusOnMount: boolean;
+  }
+>;
+
+function StandardPhoneFlow({
+  mode,
+  initialPhone,
+  onVerified,
+  onCancel,
+  focusOnMount,
+  audience = 'expert',
+}: StandardFlowProps): React.JSX.Element {
   const [selectedCountry, setSelectedCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [localNumber, setLocalNumber] = useState('');
   const phoneInputRef = useRef<HTMLInputElement>(null);
 
-  useCountryDetection(setSelectedCountry);
+  useCountryDetection(setSelectedCountry, true);
 
   const { phoneError, setPhoneError, validatePhone, getMasked } = usePhoneValidation(
     localNumber,
@@ -986,30 +1336,14 @@ export function PhoneVerificationFlow({
     onVerified,
   });
 
-  // Focus the phone input on entering the entry stage: on mount only when `focusOnMount`, and
-  // on every return from a later stage. `previousStageRef` is null until the first run, and a
-  // re-run with the stage unchanged (StrictMode's double effect) never focuses.
-  const previousStageRef = useRef<Stage | null>(null);
-  useEffect(() => {
-    const previousStage = previousStageRef.current;
-    previousStageRef.current = otp.stage;
-    if (otp.stage !== 'entry') return;
-    const shouldFocus = previousStage === null ? focusOnMount : previousStage !== 'entry';
-    if (shouldFocus) phoneInputRef.current?.focus();
-  }, [otp.stage, focusOnMount]);
+  useEntryFocus(otp.stage, focusOnMount, phoneInputRef);
 
   const handleChangeNumber = useCallback((): void => {
     otp.handleChangeNumber();
     setLocalNumber('');
   }, [otp]);
 
-  // The one retry has already failed, so the session cannot be renewed silently (a dead refresh
-  // token). Signing in again mints a live one; a reload would not. Same move as the booking flow.
-  const authModal = useAuthModal();
-  const { clearSessionExpired } = otp;
-  const handleReauthenticate = useCallback((): void => {
-    authModal.open({ initialError: SESSION_EXPIRED_MESSAGE, onSuccess: clearSessionExpired });
-  }, [authModal, clearSessionExpired]);
+  const handleReauthenticate = useReauthenticate(otp.clearSessionExpired);
 
   const canSend =
     localNumber.trim().replaceAll(/\s/g, '').length >= 4 && !phoneError && !otp.rateLimited;

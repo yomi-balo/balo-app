@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@/test/utils';
 import userEvent from '@testing-library/user-event';
 import { expertSettingsHrefFor } from '@/lib/constants/expert-checklist';
@@ -14,7 +14,20 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush }),
 }));
 
+const mockUseBookableSteps = vi.fn();
+vi.mock('@/components/balo/bookable-steps/use-bookable-steps', () => ({
+  useBookableSteps: (...a: unknown[]) => mockUseBookableSteps(...a),
+}));
+const mockBookableSteps = vi.fn();
+vi.mock('@/components/balo/bookable-steps/bookable-steps', () => ({
+  BookableSteps: (props: unknown) => {
+    mockBookableSteps(props);
+    return <div data-testid="bookable-steps" />;
+  },
+}));
+
 import { GettingStartedChecklist } from './getting-started-checklist';
+import type { BookableStepsView } from '@/lib/expert/bookable-steps';
 
 function status(overrides: Partial<ChecklistStatus> = {}): ChecklistStatus {
   return {
@@ -30,6 +43,7 @@ function status(overrides: Partial<ChecklistStatus> = {}): ChecklistStatus {
     allComplete: false,
     rateCents: 313,
     calendarNeedsReconnect: false,
+    calendarState: 'not_connected',
     availableForWork: true,
     searchable: true,
     bookable: true,
@@ -292,5 +306,81 @@ describe('GettingStartedChecklist', () => {
       expect(screen.getByText('Set up payouts')).toBeInTheDocument();
       expect(screen.queryByText(/waiting on/)).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('GettingStartedChecklist — bookable steps (BAL-706)', () => {
+  const STATE = { visible: true };
+  function stepsView(overrides: Partial<BookableStepsView> = {}): BookableStepsView {
+    return {
+      bookable: false,
+      missing: ['calendar'],
+      blockedBeyondSteps: null,
+      viewerIsExpert: true,
+      unverifiedPhone: null,
+      calendarState: 'not_connected',
+      ...overrides,
+    };
+  }
+  const CALENDAR_MISSING = status({
+    items: {
+      profile: true,
+      phone: true,
+      rate: true,
+      calendar: false,
+      availability: true,
+      payouts: false,
+    },
+    bookable: false,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseBookableSteps.mockReturnValue(STATE);
+  });
+
+  it('renders the steps in the bookings group, in place of its rows, when a step is missing', () => {
+    const view = stepsView();
+    render(<GettingStartedChecklist status={CALENDAR_MISSING} bookableSteps={view} />);
+
+    expect(screen.getByTestId('bookable-steps')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Connect calendar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Verify your mobile/ })).not.toBeInTheDocument();
+    expect(mockUseBookableSteps).toHaveBeenCalledWith({ view, surface: 'dashboard' });
+    expect(mockBookableSteps).toHaveBeenCalledWith(
+      expect.objectContaining({
+        surface: 'dashboard',
+        returnTo: null,
+        showCompleted: true,
+        state: STATE,
+      })
+    );
+  });
+
+  it('keeps the other groups as rows while the steps show', () => {
+    render(<GettingStartedChecklist status={CALENDAR_MISSING} bookableSteps={stepsView()} />);
+
+    expect(screen.getByRole('button', { name: /Complete your profile/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Set up payouts/ })).toBeInTheDocument();
+  });
+
+  it('renders the original rows when nothing is missing, including the paused availability row', () => {
+    render(
+      <GettingStartedChecklist
+        status={status({ availableForWork: false })}
+        bookableSteps={stepsView({ bookable: true, missing: [] })}
+      />
+    );
+
+    expect(screen.queryByTestId('bookable-steps')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Paused for new work/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Connect calendar/ })).toBeInTheDocument();
+  });
+
+  it('renders the original rows when no steps view is passed', () => {
+    render(<GettingStartedChecklist status={CALENDAR_MISSING} />);
+
+    expect(screen.queryByTestId('bookable-steps')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Connect calendar/ })).toBeInTheDocument();
   });
 });

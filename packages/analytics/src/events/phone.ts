@@ -1,3 +1,5 @@
+import type { BookableStepsSurface } from '@balo/shared/experts';
+
 export const PHONE_EVENTS = {
   PHONE_VERIFIED: 'expert_phone_verified',
   CLIENT_SMS_OPT_IN_SHOWN: 'client_sms_opt_in_shown',
@@ -28,8 +30,11 @@ export interface PhoneEventMap {
     phone_masked: string;
     /** ISO country code derived from the phone number, e.g. 'AU'. */
     country_code: string;
-    /** Which surface triggered the verification: onboarding wizard or expert settings. */
-    source: 'onboarding' | 'settings';
+    /** Which surface triggered the verification: onboarding wizard, expert settings, or the inline
+     *  step block. */
+    source: 'onboarding' | 'settings' | 'inline';
+    /** BAL-706 — which page hosted the inline step block. Present only when `source` is 'inline'. */
+    surface?: BookableStepsSurface;
   };
   [PHONE_EVENTS.CLIENT_SMS_OPT_IN_SHOWN]: {
     /** Where the opt-in card rendered its offer. */

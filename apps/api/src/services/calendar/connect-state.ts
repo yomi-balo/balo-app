@@ -29,6 +29,8 @@ export interface ConnectStatePayload {
   readonly provider: string;
   readonly nonce: string;
   readonly ts: number;
+  /** Where the connect started (`/projects/<id>` or `/cases/<id>`); absent means Settings. */
+  readonly returnTo?: string;
 }
 
 const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -40,7 +42,11 @@ function requireSecret(): string {
 }
 
 /** `base64url(payload).base64url(hmac)`, signed with `INTERNAL_API_SECRET`. */
-export function signConnectState(expertProfileId: string, provider: string): string {
+export function signConnectState(
+  expertProfileId: string,
+  provider: string,
+  returnTo?: string
+): string {
   const secret = requireSecret();
 
   const payload: ConnectStatePayload = {
@@ -48,6 +54,7 @@ export function signConnectState(expertProfileId: string, provider: string): str
     provider,
     nonce: crypto.randomUUID(),
     ts: Date.now(),
+    ...(returnTo === undefined ? {} : { returnTo }),
   };
 
   const payloadB64 = Buffer.from(JSON.stringify(payload)).toString('base64url');

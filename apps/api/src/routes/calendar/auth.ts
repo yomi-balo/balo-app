@@ -26,13 +26,16 @@ import {
 import { enqueueAvailabilityCacheRebuild } from '../../jobs/availability-cache.js';
 import { enqueueSubscriptionReconcile } from '../../jobs/calendar-subscription-reconcile.js';
 import { reconcileExpertSearchability } from '../../services/experts/searchability.js';
-import { EXPERT_CALENDAR_SETTINGS_PATH } from '@balo/shared/calendar';
+import { calendarCallbackPath, isAllowedCalendarReturnPath } from '@balo/shared/calendar';
 
 // ── Validation ──────────────────────────────────────────────────
 
 const connectBodySchema = z.object({
   expertProfileId: z.string().uuid(),
   provider: z.enum(['google', 'microsoft']),
+  // BAL-706 — where the connect started. Anything off the allow-list is a 400 here, so a signed
+  // state can only ever carry a path `calendarCallbackPath` will honour.
+  returnTo: z.string().max(100).refine(isAllowedCalendarReturnPath).optional(),
 });
 
 /**
@@ -84,7 +87,8 @@ export function classifyCallbackError(error: string, description?: string): stri
 
 interface CallbackRedirectContext {
   readonly webAppUrl: string;
-  readonly settingsPath: string;
+  /** The page the connect started from; undefined sends the user to Settings → Schedule. */
+  readonly returnTo: string | undefined;
   readonly clearCookieHostname: string | undefined;
 }
 
@@ -120,18 +124,44 @@ function nonceMatches(cookieNonce: string | undefined, stateNonce: string): bool
   return provided.length === expected.length && timingSafeEqual(provided, expected);
 }
 
+/**
+ * The ONE callback redirect: `ctx.returnTo` when it is on the allow-list, else Settings →
+ * Schedule, with `params` appended to whichever path that is. `calendarCallbackPath` re-checks
+ * the allow-list, so even a signed value that predates a tightened allow-list cannot send the
+ * browser anywhere else.
+ */
+function callbackRedirect(
+  reply: FastifyReply,
+  ctx: CallbackRedirectContext,
+  params: Readonly<Record<string, string>>
+): FastifyReply {
+  return reply.redirect(`${ctx.webAppUrl}${calendarCallbackPath(ctx.returnTo, params)}`);
+}
+
 function redirectWithError(
   reply: FastifyReply,
   ctx: CallbackRedirectContext,
   errorCode: string,
   eventProvider?: 'google' | 'microsoft'
 ): FastifyReply {
-  const providerParam = eventProvider
-    ? `&calendar_provider=${encodeURIComponent(eventProvider)}`
-    : '';
-  return reply.redirect(
-    `${ctx.webAppUrl}${ctx.settingsPath}&calendar_error=${errorCode}${providerParam}`
-  );
+  return callbackRedirect(reply, ctx, {
+    calendar_error: errorCode,
+    ...(eventProvider ? { calendar_provider: eventProvider } : {}),
+  });
+}
+
+/**
+ * Recovers the return path from a state on the vendor's `error` shape. The state is verified
+ * (HMAC + TTL) purely to trust `returnTo`; nothing else is read from it on that arm, and an
+ * unverifiable state sends the user to Settings.
+ */
+function readVerifiedReturnTo(state: string | undefined): string | undefined {
+  if (!state) return undefined;
+  try {
+    return verifyConnectState(state).returnTo;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -145,6 +175,7 @@ function handleCallbackErrorShape(
   fields: { error: string; errorDescription?: string; state?: string }
 ): FastifyReply {
   const { error, errorDescription, state } = fields;
+  const returnCtx: CallbackRedirectContext = { ...ctx, returnTo: readVerifiedReturnTo(state) };
   // ⚠ BAL-397 fix round — `expertProfileId` is DELIBERATELY NOT read off this payload. See the
   // `trackServer` call below.
   const { provider } = state ? readStatePayloadUnverified(state) : {};
@@ -181,7 +212,7 @@ function handleCallbackErrorShape(
     distinct_id: 'unknown',
   });
 
-  return redirectWithError(reply, ctx, errorCode, eventProvider);
+  return redirectWithError(reply, returnCtx, errorCode, eventProvider);
 }
 
 /**
@@ -565,10 +596,11 @@ async function persistAndRedirectConnected(
     // instead. `provider` is trusted here (it came out of `verifyConnectState`, itself only
     // ever signed from the `z.enum(['google', 'microsoft'])`-validated connect body) —
     // `encodeURIComponent` is defense in depth, not a trust boundary.
-    return reply.redirect(
-      `${ctx.webAppUrl}${ctx.settingsPath}&calendar_connected=true&calendar_status=${status}` +
-        `&calendar_provider=${encodeURIComponent(provider)}`
-    );
+    return callbackRedirect(reply, ctx, {
+      calendar_connected: 'true',
+      calendar_status: status,
+      calendar_provider: provider,
+    });
   } catch (error: unknown) {
     request.log.error(
       {
@@ -587,10 +619,10 @@ async function persistAndRedirectConnected(
       distinct_id: expertProfileId,
     });
 
-    return reply.redirect(
-      `${ctx.webAppUrl}${ctx.settingsPath}&calendar_error=callback_failed` +
-        `&calendar_provider=${encodeURIComponent(provider)}`
-    );
+    return callbackRedirect(reply, ctx, {
+      calendar_error: 'callback_failed',
+      calendar_provider: provider,
+    });
   }
 }
 
@@ -598,17 +630,21 @@ async function persistAndRedirectConnected(
 async function handleEndUserAccountIdShape(
   request: FastifyRequest,
   reply: FastifyReply,
-  ctx: CallbackRedirectContext,
+  baseCtx: CallbackRedirectContext,
   fields: { endUserAccountId: string; state: string }
 ): Promise<FastifyReply> {
   const { endUserAccountId, state } = fields;
 
-  let statePayload: { expertProfileId: string; provider: string; nonce: string };
+  let statePayload: ReturnType<typeof verifyConnectState>;
   try {
     statePayload = verifyConnectState(state);
   } catch (error: unknown) {
-    return handleInvalidState(request, reply, ctx, state, error);
+    return handleInvalidState(request, reply, baseCtx, state, error);
   }
+
+  // From here the state is trusted, so every redirect below — including the CSRF-mismatch and
+  // account-binding rejections — returns to the page the connect started from.
+  const ctx: CallbackRedirectContext = { ...baseCtx, returnTo: statePayload.returnTo };
 
   const { expertProfileId, provider, nonce } = statePayload;
   // `state` verified — HMAC-trusted — so `provider` is trustworthy here, unlike the unverified
@@ -678,7 +714,7 @@ export async function calendarAuthRoutes(fastify: FastifyInstance): Promise<void
         });
       }
 
-      const { expertProfileId, provider } = parsed.data;
+      const { expertProfileId, provider, returnTo } = parsed.data;
 
       // BAL-575 — prefill the vendor's login/account-chooser with the email this (expert,
       // provider) is already connected under, when one is known. A SEPARATE, non-fatal read,
@@ -687,7 +723,7 @@ export async function calendarAuthRoutes(fastify: FastifyInstance): Promise<void
       const loginHint = await resolveConnectLoginHint(request, expertProfileId, provider);
 
       try {
-        const state = signConnectState(expertProfileId, provider);
+        const state = signConnectState(expertProfileId, provider, returnTo);
         // BAL-396 fix round, Finding 1 — hand the nonce back so apps/web (which owns the
         // browser-facing request/response cycle) can bind it to a short-lived cookie. Cheap:
         // `verifyConnectState` on a state we just signed ourselves, never expired, never
@@ -727,7 +763,7 @@ export async function calendarAuthRoutes(fastify: FastifyInstance): Promise<void
     // production; APP_URL is the one every other user-facing link already uses.
     const ctx: CallbackRedirectContext = {
       webAppUrl: process.env.APP_URL ?? 'http://localhost:3000',
-      settingsPath: EXPERT_CALENDAR_SETTINGS_PATH,
+      returnTo: undefined,
       // BAL-396 fix round 2, Finding 1 — `Domain` now comes from the ONE shared derivation
       // (`@balo/shared/calendar`, re-exported by `connect-state.js`) that apps/web's
       // cookie-set also calls, so the two sides cannot disagree the way the hand-duplicated
@@ -742,7 +778,7 @@ export async function calendarAuthRoutes(fastify: FastifyInstance): Promise<void
       // malformed callback carries no `state` to learn one from, so clear every provider's
       // slot. Over-clearing a cookie the browser never set is a no-op.
       clearConnectNonceCookie(reply, ctx.clearCookieHostname, undefined);
-      return reply.redirect(`${ctx.webAppUrl}${ctx.settingsPath}&calendar_error=invalid_callback`);
+      return callbackRedirect(reply, ctx, { calendar_error: 'invalid_callback' });
     }
 
     const { endUserAccountId, state, error, error_description: errorDescription } = parsed.data;
@@ -761,6 +797,6 @@ export async function calendarAuthRoutes(fastify: FastifyInstance): Promise<void
     request.log.warn('Apiroc OAuth callback received neither error nor endUserAccountId');
     // No trustworthy provider signal in this shape either — clear every provider's cookie.
     clearConnectNonceCookie(reply, ctx.clearCookieHostname, undefined);
-    return reply.redirect(`${ctx.webAppUrl}${ctx.settingsPath}&calendar_error=invalid_callback`);
+    return callbackRedirect(reply, ctx, { calendar_error: 'invalid_callback' });
   });
 }

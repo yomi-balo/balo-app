@@ -11,9 +11,12 @@ import { track, EXPERT_SETUP_EVENTS } from '@/lib/analytics';
 import { CHECKLIST_ITEMS } from '@/lib/constants/expert-checklist';
 import { publicProfileHrefFor } from '@/lib/expert/live-status-view';
 import type { ChecklistStatus } from '@/lib/actions/expert-checklist';
+import type { BookableStepsView } from '@/lib/expert/bookable-steps';
 
 interface ExpertDashboardProps {
   checklistStatus: ChecklistStatus | null;
+  /** BAL-706 — the live bookable-steps view for the checklist's "Take bookings" group. */
+  bookableSteps?: BookableStepsView | null;
   userName: string;
   /** BAL-566 — the Up next slot (or the ghost card), streamed in via Suspense by `page.tsx`. */
   upNext: React.ReactNode;
@@ -23,6 +26,7 @@ interface ExpertDashboardProps {
 
 export function ExpertDashboard({
   checklistStatus,
+  bookableSteps = null,
   userName,
   upNext,
   yourMove,
@@ -99,7 +103,9 @@ export function ExpertDashboard({
           )}
         />
       )}
-      {checklistStatus && !isAllComplete && <GettingStartedChecklist status={checklistStatus} />}
+      {checklistStatus && !isAllComplete && (
+        <GettingStartedChecklist status={checklistStatus} bookableSteps={bookableSteps} />
+      )}
 
       {/* Up next (or the ghost card) beside the earnings and Clients cards, then Your move. */}
       <div className="mb-4 grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

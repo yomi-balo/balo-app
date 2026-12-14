@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@/test/utils';
 import userEvent from '@testing-library/user-event';
 import { MobileRequestSheet, useDismissRequestSheet } from './mobile-request-sheet';
@@ -52,5 +52,43 @@ describe('MobileRequestSheet', () => {
     await waitFor(() =>
       expect(screen.queryByText('Request, kickoff and files')).not.toBeInTheDocument()
     );
+  });
+
+  describe('openOnArrival', () => {
+    function stubViewport(mobile: boolean): void {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: mobile && query === '(max-width: 1023px)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }))
+      );
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('opens on a phone-width viewport, so the card inside can read a calendar return', async () => {
+      stubViewport(true);
+      render(
+        <MobileRequestSheet title="CPQ implementation" openOnArrival>
+          <div>Server-rendered context</div>
+        </MobileRequestSheet>
+      );
+      expect(await screen.findByText('Server-rendered context')).toBeInTheDocument();
+    });
+
+    it('stays closed on a desktop viewport, where the right column handles the return', () => {
+      stubViewport(false);
+      render(
+        <MobileRequestSheet title="CPQ implementation" openOnArrival>
+          <div>Server-rendered context</div>
+        </MobileRequestSheet>
+      );
+      expect(screen.queryByText('Server-rendered context')).not.toBeInTheDocument();
+    });
   });
 });

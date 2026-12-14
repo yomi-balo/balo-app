@@ -1,9 +1,11 @@
 'use client';
 
-import { useCallback, useState, useTransition } from 'react';
-import { CheckCircle2, Loader2, Send, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useState, useTransition } from 'react';
+import Link from 'next/link';
+import { CheckCircle2, Info, Loader2, Send, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { track, PROJECT_EVENTS } from '@/lib/analytics';
 import {
   RichTextEditor,
@@ -22,12 +24,42 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { BookableSteps } from '@/components/balo/bookable-steps/bookable-steps';
+import { useBookableSteps } from '@/components/balo/bookable-steps/use-bookable-steps';
+import {
+  bookableBlockerHref,
+  bookableSendBlockReason,
+  type BookableStepsView,
+} from '@/lib/expert/bookable-steps';
 import { RequestCard } from './request-card';
+import {
+  clearEoiDraft,
+  markEoiBookableFlow,
+  readEoiDraft,
+  writeEoiDraft,
+} from './eoi-draft-storage';
 import { submitEoiAction } from '@/app/(dashboard)/projects/[requestId]/_actions/submit-eoi';
 import { withdrawEoiAction } from '@/app/(dashboard)/projects/[requestId]/_actions/withdraw-eoi';
 
+/**
+ * Whether the viewport is the mobile (below `lg`) or desktop layout, or `null` until mounted.
+ * `useIsMobile` answers `false` before its effect runs, so the answer is withheld for that first
+ * render; otherwise a mobile viewer would briefly mount the desktop instance's steps.
+ */
+function useViewportKind(): 'mobile' | 'desktop' | null {
+  const isMobile = useIsMobile();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+  if (!mounted) return null;
+  return isMobile ? 'mobile' : 'desktop';
+}
+
 interface EoiEntryProps {
   requestId: string;
+  /** The signed-in viewer; scopes the stored draft so one tab never shows another user's pitch. */
+  viewerUserId: string;
   /**
    * The viewer's resolved relationship (`ctx.relationshipId`), sent to withdraw as a claim the
    * server validates. `null` when the lens resolved none.
@@ -45,6 +77,19 @@ interface EoiEntryProps {
    * the viewer. Defaults to `true`.
    */
   isInvitedExpert?: boolean;
+  /** The client company, named in the "Interest sent" copy and the calendar step. */
+  companyName: string;
+  /**
+   * The live "Before you send" view (BAL-706). `null`/absent leaves the card exactly as it was:
+   * no steps block and no bookable gate on Send (the server still enforces it).
+   */
+  bookableSteps?: BookableStepsView | null;
+  /**
+   * Where this instance sits when the same card is mounted twice (Phase-2: mobile sheet and desktop
+   * column, one of them CSS-hidden). Only the instance matching the viewport mounts the steps, so
+   * the OAuth-return handling and `bookable_steps_shown` run once. Absent = a single instance.
+   */
+  stepsPlacement?: 'mobile' | 'desktop';
 }
 
 /** The request view carries no display name for the viewer's own relationship, so name no one. */
@@ -64,7 +109,7 @@ interface EoiCopy {
 }
 
 /** The EOI card copy: first person for the invited expert, third person for a covering viewer. */
-function eoiCopy(isInvitedExpert: boolean): EoiCopy {
+function eoiCopy(isInvitedExpert: boolean, companyName: string): EoiCopy {
   if (isInvitedExpert) {
     return {
       composeTitle: 'Express your interest',
@@ -73,7 +118,7 @@ function eoiCopy(isInvitedExpert: boolean): EoiCopy {
       editorLabel: 'Your expression of interest',
       sendButton: 'Send interest',
       sentTitle: 'Interest sent',
-      sentBody: 'The client can read your pitch and message you.',
+      sentBody: `${companyName} can read the pitch, message you and book a discovery call.`,
       withdrawTitle: 'Withdraw your interest?',
       validationShort: 'Add a few words about why you’re a strong fit.',
       validationLong: (max) => `Keep your pitch under ${max} characters.`,
@@ -87,12 +132,45 @@ function eoiCopy(isInvitedExpert: boolean): EoiCopy {
     editorLabel: `Expression of interest for ${teammateName}`,
     sendButton: `Send interest for ${teammateName}`,
     sentTitle: `Interest sent for ${teammateName}`,
-    sentBody: `The client can read the pitch and message ${teammateName}.`,
+    sentBody: `${companyName} can read the pitch, message ${teammateName} and book a discovery call.`,
     withdrawTitle: `Withdraw ${teammateName}’s interest?`,
     validationShort: `Add a few words about why ${teammateName} is a strong fit.`,
     validationLong: (max) => `Keep the pitch under ${max} characters.`,
     submitToast: `Interest sent for ${teammateName} — the client has been notified.`,
   };
+}
+
+interface EoiStepsProps {
+  readonly view: BookableStepsView;
+  readonly requestId: string;
+  readonly companyName: string;
+  readonly onShown: () => void;
+}
+
+/**
+ * The "Before you send" block. Its own component so `useBookableSteps` (which consumes the OAuth
+ * return params) mounts exactly when a view exists, and never on a card that has none.
+ */
+function EoiSteps({
+  view,
+  requestId,
+  companyName,
+  onShown,
+}: Readonly<EoiStepsProps>): React.JSX.Element | null {
+  const state = useBookableSteps({ view, surface: 'eoi', onShown });
+  if (!state.visible) return null;
+  return (
+    <div className="border-border mt-4 border-t pt-4">
+      <BookableSteps
+        view={view}
+        surface="eoi"
+        state={state}
+        companyName={companyName}
+        returnTo={`/projects/${requestId}`}
+        heading="Before you send"
+      />
+    </div>
+  );
 }
 
 /**
@@ -117,11 +195,18 @@ export function EoiEntry({
   initialMessageHtml,
   compact = false,
   isInvitedExpert = true,
+  companyName,
+  bookableSteps = null,
+  viewerUserId,
+  stepsPlacement,
 }: Readonly<EoiEntryProps>): React.JSX.Element {
-  const copy = eoiCopy(isInvitedExpert);
+  const viewport = useViewportKind();
+  const showSteps = stepsPlacement === undefined || viewport === stepsPlacement;
+  const copy = eoiCopy(isInvitedExpert, companyName);
   const [submitted, setSubmitted] = useState(initialHasEoi);
   const [submittedHtml, setSubmittedHtml] = useState(initialMessageHtml ?? '');
   const [draft, setDraft] = useState('');
+  const [draftSaved, setDraftSaved] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -140,11 +225,47 @@ export function EoiEntry({
         : copy.validationShort;
   }
 
+  const sendBlockReason =
+    bookableSteps === null ? null : bookableSendBlockReason(bookableSteps, isInvitedExpert);
+  // Only the profile reason has somewhere to go, and only for the expert it is about.
+  const profileHref =
+    bookableSteps !== null && isInvitedExpert && bookableSteps.missing.length === 0
+      ? bookableBlockerHref(bookableSteps)
+      : null;
+  const reasonId = `eoi-send-reason-${requestId}-${stepsPlacement ?? 'single'}`;
+
+  // A calendar connect leaves the page, so the pitch is restored from this session's draft. A
+  // live EOI means the stored draft is stale and is dropped instead.
+  useEffect(() => {
+    if (initialHasEoi) {
+      clearEoiDraft(viewerUserId, requestId);
+      return;
+    }
+    const stored = readEoiDraft(viewerUserId, requestId);
+    if (stored !== null && stored.html !== '') {
+      setDraft(stored.html);
+      setDraftSaved(true);
+    }
+  }, [viewerUserId, requestId, initialHasEoi]);
+
+  const handleDraftChange = useCallback(
+    (html: string): void => {
+      setDraft(html);
+      setDraftSaved(writeEoiDraft(viewerUserId, requestId, html));
+    },
+    [viewerUserId, requestId]
+  );
+
+  const handleStepsShown = useCallback((): void => {
+    markEoiBookableFlow(viewerUserId, requestId);
+  }, [viewerUserId, requestId]);
+
   const handleSubmit = useCallback((): void => {
     if (validateDescription(draft) !== null) {
       setShowValidation(true);
       return;
     }
+    const becameBookableInFlow = readEoiDraft(viewerUserId, requestId)?.bookableFlow ?? false;
     startTransition(async () => {
       const result = await submitEoiAction({ requestId, message: draft });
       if (!result.success) {
@@ -156,13 +277,15 @@ export function EoiEntry({
         relationship_id: result.relationshipId,
         expert_id: result.expertProfileId,
         time_to_eoi_ms: result.timeToEoiMs,
+        became_bookable_in_flow: becameBookableInFlow,
       });
+      clearEoiDraft(viewerUserId, requestId);
       setSubmittedHtml(draft);
       setSubmitted(true);
       setShowValidation(false);
       toast.success(copy.submitToast);
     });
-  }, [draft, requestId, copy.submitToast]);
+  }, [draft, viewerUserId, requestId, copy.submitToast]);
 
   const handleWithdraw = useCallback((): void => {
     startTransition(async () => {
@@ -179,13 +302,15 @@ export function EoiEntry({
         relationship_id: result.relationshipId,
         expert_id: result.expertProfileId,
       });
+      clearEoiDraft(viewerUserId, requestId);
       setWithdrawOpen(false);
       setSubmitted(false);
       setSubmittedHtml('');
       setDraft('');
+      setDraftSaved(false);
       toast.success('Interest withdrawn. You can resubmit any time.');
     });
-  }, [requestId, relationshipId]);
+  }, [viewerUserId, requestId, relationshipId]);
 
   if (submitted) {
     return (
@@ -273,7 +398,7 @@ export function EoiEntry({
 
       <RichTextEditor
         value={draft}
-        onChange={setDraft}
+        onChange={handleDraftChange}
         placeholder={copy.placeholder}
         ariaLabel={copy.editorLabel}
       />
@@ -284,11 +409,46 @@ export function EoiEntry({
         </p>
       )}
 
-      <div className="mt-4 flex justify-end">
+      {draftSaved && plainTextLength(draft) > 0 && (
+        <p className="text-muted-foreground mt-1.5 text-right text-xs" aria-live="polite">
+          Draft saved
+        </p>
+      )}
+
+      {bookableSteps !== null && showSteps && (
+        <EoiSteps
+          view={bookableSteps}
+          requestId={requestId}
+          companyName={companyName}
+          onShown={handleStepsShown}
+        />
+      )}
+
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+        {sendBlockReason !== null && (
+          <span
+            id={reasonId}
+            aria-live="polite"
+            className="text-muted-foreground inline-flex items-center gap-1.5 text-xs"
+          >
+            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {profileHref === null ? (
+              sendBlockReason
+            ) : (
+              <Link
+                href={profileHref}
+                className="text-primary focus-visible:ring-ring rounded-sm underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:outline-none"
+              >
+                {sendBlockReason}
+              </Link>
+            )}
+          </span>
+        )}
         <button
           type="button"
           onClick={handleSubmit}
-          disabled={isPending || validationError !== null}
+          disabled={isPending || validationError !== null || sendBlockReason !== null}
+          aria-describedby={sendBlockReason === null ? undefined : reasonId}
           className="bg-primary focus-visible:ring-ring text-primary-foreground hover:bg-primary/90 inline-flex min-h-11 items-center gap-2 rounded-[10px] px-4 text-[13.5px] font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-60"
         >
           {isPending ? (

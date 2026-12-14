@@ -33,3 +33,7 @@ export {
   isUnreadable,
   unreadableBusyReadTargets,
 } from './busy-read';
+
+// BAL-706 — the allow-listed page a calendar connect returns to. No `.js` extension — see the
+// note above.
+export { isAllowedCalendarReturnPath, calendarCallbackPath } from './return-path';

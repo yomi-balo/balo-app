@@ -62,6 +62,11 @@ vi.mock('@/lib/search/load-taxonomy', () => ({
   loadSearchTaxonomyCached: () => mockLoadTaxonomy(),
 }));
 
+const mockLoadBookableStepsView = vi.fn();
+vi.mock('@/lib/expert/load-bookable-steps', () => ({
+  loadBookableStepsView: (...a: unknown[]) => mockLoadBookableStepsView(...a),
+}));
+
 const mockTrack = vi.fn();
 // ⚠ THE EVENT CONSTANTS COME FROM SOURCE, NOT A HAND-RESTATED LITERAL — the `page.test.tsx`
 // precedent next door. A rename in `packages/analytics/src/events/recap.ts` must fail HERE
@@ -567,5 +572,89 @@ describe("CasePage — the booking dialog's product taxonomy", () => {
     expect(mockLoadTaxonomy).toHaveBeenCalledTimes(1);
     resolveCase(CLIENT_VIEW);
     await page;
+  });
+});
+
+describe('CasePage — bookable setup (BAL-706)', () => {
+  const SETUP = {
+    bookable: false,
+    missing: ['phone', 'calendar'],
+    blockedBeyondSteps: null,
+    viewerIsExpert: true,
+    unverifiedPhone: null,
+    calendarState: 'not_connected',
+  };
+  const EXPERT_USER = { id: USER_ID, email: USER_EMAIL, expertProfileId: 'expert-1' };
+
+  function bookableSetupProp(): unknown {
+    const [call] = mockCaseSurfaceProps.mock.calls.slice(-1);
+    return call?.[0]?.bookableSetup;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetCurrentUser.mockResolvedValue(EXPERT_USER);
+    mockLoadCase.mockResolvedValue(EXPERT_VIEW);
+    mockLoadBookableStepsView.mockResolvedValue(SETUP);
+  });
+
+  it('loads the steps for the delivering expert on an open case and hands them to the surface', async () => {
+    render(await CasePage(props()));
+
+    expect(mockLoadBookableStepsView).toHaveBeenCalledWith(EXPERT_USER, 'expert-1');
+    expect(bookableSetupProp()).toEqual(SETUP);
+  });
+
+  it('never calls the loader for a client', async () => {
+    mockLoadCase.mockResolvedValue(CLIENT_VIEW);
+    render(await CasePage(props()));
+
+    expect(mockLoadBookableStepsView).not.toHaveBeenCalled();
+    expect(bookableSetupProp()).toBeNull();
+  });
+
+  it('never calls the loader for an expert-lens viewer who is not the delivering expert', async () => {
+    mockGetCurrentUser.mockResolvedValue({ ...EXPERT_USER, expertProfileId: 'someone-else' });
+    render(await CasePage(props()));
+
+    expect(mockLoadBookableStepsView).not.toHaveBeenCalled();
+    expect(bookableSetupProp()).toBeNull();
+  });
+
+  it('never calls the loader for a viewer with no expert profile', async () => {
+    mockGetCurrentUser.mockResolvedValue({ id: USER_ID, email: USER_EMAIL });
+    render(await CasePage(props()));
+
+    expect(mockLoadBookableStepsView).not.toHaveBeenCalled();
+  });
+
+  it('never calls the loader on a closed case', async () => {
+    mockLoadCase.mockResolvedValue({
+      ...EXPERT_VIEW,
+      header: { ...OPEN_HEADER, isOpen: false, closeReason: 'resolved' },
+    });
+    render(await CasePage(props()));
+
+    expect(mockLoadBookableStepsView).not.toHaveBeenCalled();
+    expect(bookableSetupProp()).toBeNull();
+  });
+
+  it('logs and renders the page without the strip when the loader throws', async () => {
+    mockLoadBookableStepsView.mockRejectedValue(new Error('boom'));
+    render(await CasePage(props()));
+
+    expect(screen.getByTestId('case-surface')).toBeInTheDocument();
+    expect(bookableSetupProp()).toBeNull();
+    expect(log.error).toHaveBeenCalledWith(
+      'Failed to load bookable steps for case',
+      expect.objectContaining({ engagementId: ENGAGEMENT_ID, userId: USER_ID, error: 'boom' })
+    );
+  });
+
+  it('hands the surface null when the profile is not found', async () => {
+    mockLoadBookableStepsView.mockResolvedValue(null);
+    render(await CasePage(props()));
+
+    expect(bookableSetupProp()).toBeNull();
   });
 });

@@ -15,6 +15,7 @@ import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { resolveRequestClientRecipientId } from '@/lib/project-request/request-client-recipient';
 import { lockContentionFailure } from './deadlock';
+import { resolveEoiBookableRefusal } from './eoi-bookable-gate';
 import { expertDisplayName } from './expert-display-name';
 
 const inputSchema = z.object({
@@ -96,17 +97,50 @@ async function persistEoi(
 
 /**
  * The viewer's own relationship on this request, resolved server-side through the lens — or
- * `undefined` when they are not an invited expert on it.
+ * `undefined` when they are not an invited expert on it. `isInvitedExpert` is false for an agency
+ * owner/admin covering a teammate, which only changes the wording of a refusal.
  */
 async function findViewerRelationship(
   user: SessionUser,
   request: ProjectRequestWithRelations
-): Promise<Relationship | undefined> {
+): Promise<{ rel: Relationship; isInvitedExpert: boolean } | undefined> {
   const ctx = await resolveRequestLens(user, request);
   if (ctx?.lens !== 'expert' || ctx.relationshipId === null) {
     return undefined;
   }
-  return request.relationships.find((r) => r.id === ctx.relationshipId);
+  const rel = request.relationships.find((r) => r.id === ctx.relationshipId);
+  return rel === undefined ? undefined : { rel, isInvitedExpert: ctx.isInvitedExpert };
+}
+
+/**
+ * The viewer's relationship, or the failure to return: not an invited expert on this request, or
+ * (BAL-706) an expert who is not bookable on the live derivation. The refusal is logged with the
+ * steps still missing.
+ */
+async function resolveSubmitTarget(
+  user: SessionUser,
+  request: ProjectRequestWithRelations
+): Promise<{ rel: Relationship } | { failure: SubmitEoiResult }> {
+  const viewerRelationship = await findViewerRelationship(user, request);
+  if (viewerRelationship === undefined) {
+    return {
+      failure: { success: false, error: 'You are not an invited expert on this request.' },
+    };
+  }
+  const { rel, isInvitedExpert } = viewerRelationship;
+
+  const refusal = await resolveEoiBookableRefusal(rel.expertProfileId, isInvitedExpert);
+  if (refusal !== null) {
+    log.info('EOI refused — expert not bookable', {
+      requestId: request.id,
+      relationshipId: rel.id,
+      expertProfileId: rel.expertProfileId,
+      missing: refusal.missing,
+      blockedBeyondSteps: refusal.blockedBeyondSteps,
+    });
+    return { failure: { success: false, error: refusal.reason } };
+  }
+  return { rel };
 }
 
 /**
@@ -154,10 +188,9 @@ export async function runSubmitEoi(
       return { success: false, error: 'This request no longer exists.' };
     }
 
-    const rel = await findViewerRelationship(user, request);
-    if (rel === undefined) {
-      return { success: false, error: 'You are not an invited expert on this request.' };
-    }
+    const target = await resolveSubmitTarget(user, request);
+    if ('failure' in target) return target.failure;
+    const { rel } = target;
     const relationshipId = rel.id; // server-derived, never client-supplied
 
     // Persist the EOI (first-submit or resubmit). `submit()` derives the
