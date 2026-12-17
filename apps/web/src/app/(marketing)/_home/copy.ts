@@ -360,7 +360,7 @@ export const FOOTER_COLUMNS: readonly MarketingFooterColumn[] = [
     links: [
       { label: 'Find experts', href: '/experts' },
       { label: 'How it works', href: '/#how-it-works' },
-      { label: 'Pricing', href: '/#pricing' },
+      { label: 'Pricing', href: '/pricing' },
     ],
   },
   {

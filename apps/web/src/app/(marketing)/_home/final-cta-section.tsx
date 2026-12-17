@@ -30,6 +30,7 @@ export function FinalCtaSection(): React.JSX.Element {
           <p>Search vetted experts, book the next open slot, and pay only for the time you use.</p>
           <div className="mk-final-ctas">
             <CtaLink
+              homeVersion="v3"
               placement="final"
               label="Find an expert"
               href="/experts"
@@ -39,6 +40,7 @@ export function FinalCtaSection(): React.JSX.Element {
               <ArrowRight size={16} aria-hidden="true" />
             </CtaLink>
             <CtaLink
+              homeVersion="v3"
               placement="final"
               label="Create a free account"
               href="/signup"

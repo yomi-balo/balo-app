@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 /**
- * BAL-493 — the marketing home route (`(marketing)/page.tsx`). Covers the anonymous-visitor
+ * BAL-493 / BAL-715 — the marketing home routes: v4 at `/` (`(marketing)/page.tsx`) and today's
+ * home, unchanged, at `/v3` (`(marketing)/v3/page.tsx`). Covers the anonymous-visitor
  * path only (`/` is in `PUBLIC_PATHS`); the signed-in/un-onboarded redirect variants are
  * already covered by `onboarding-gate.spec.ts`.
  *
@@ -28,15 +29,39 @@ test.describe('Homepage', () => {
     await expect(page).toHaveTitle(/Balo/);
   });
 
-  test('has exactly one h1 announcing "on demand"', async ({ page }) => {
+  test('has exactly one h1 announcing the outcome', async ({ page }) => {
     await page.goto('/');
+    const h1 = page.getByRole('heading', { level: 1 });
+    await expect(h1).toHaveCount(1);
+    await expect(h1).toContainText('pay off');
+  });
+
+  test('"Get proposals" opens the project panel', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /get proposals/i }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  });
+});
+
+/**
+ * BAL-715 — `/v3` is today's home kept as a noindex preview. It is in `PUBLIC_PATHS`, so it must
+ * answer 200 signed out, and every behaviour the old `/` specs pinned still has to hold there.
+ */
+test.describe('Homepage v3 preview', () => {
+  test('serves /v3 with a 200 signed out', async ({ page }) => {
+    const response = await page.goto('/v3');
+    expect(response?.ok()).toBe(true);
+  });
+
+  test('has exactly one h1 announcing "on demand"', async ({ page }) => {
+    await page.goto('/v3');
     const h1 = page.getByRole('heading', { level: 1 });
     await expect(h1).toHaveCount(1);
     await expect(h1).toContainText('on demand');
   });
 
   test('hero search submits to /experts', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/v3');
     await page
       .getByRole('search')
       .getByRole('button', { name: /find experts/i })
@@ -45,7 +70,7 @@ test.describe('Homepage', () => {
   });
 
   test('a bench tile navigates to /experts filtered by product', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/v3');
     const tiles = page.locator('[data-bench-tile]');
 
     // SKIPPED, not silently passed, wherever the taxonomy is empty — see the file docblock.

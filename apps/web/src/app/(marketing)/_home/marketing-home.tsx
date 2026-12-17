@@ -1,4 +1,4 @@
-import { MARKETING_HOME_SECTIONS } from '@/lib/analytics';
+import type { MarketingHomeSection } from '@/lib/analytics';
 import type { MarketingHomeData } from '@/lib/marketing/load-home-data';
 import { HeroSection } from './hero-section';
 import { ProofBand } from './proof-band';
@@ -14,6 +14,22 @@ import { SectionViewTracker } from './section-view-tracker';
 import { METRICS } from './copy';
 import './marketing-home.css';
 
+/**
+ * BAL-715 — the anchors THIS tree renders, in page order. `MARKETING_HOME_SECTIONS` also carries
+ * the v4 tree's extra ids, so the v3 tracker observes this subset instead of the whole tuple.
+ */
+export const V3_SECTIONS = [
+  'hero',
+  'proof',
+  'ways',
+  'how-it-works',
+  'experts',
+  'pricing',
+  'for-experts',
+  'testimonials',
+  'final',
+] as const satisfies readonly MarketingHomeSection[];
+
 export interface MarketingHomeProps {
   readonly data: MarketingHomeData;
   readonly isLoggedIn: boolean;
@@ -24,7 +40,7 @@ export interface MarketingHomeProps {
  * failed route (`(marketing)/page.tsx`) and the static anonymous prerender
  * (`(marketing-anon)/anon/page.tsx`) render the exact same tree from one `data` + `isLoggedIn`
  * pair. One `loadHomeData()`/`loadHomeDataResult()` fetch feeds every section below, in the
- * exact order `MARKETING_HOME_SECTIONS` declares. `<header>` comes from each route's own layout
+ * exact order `V3_SECTIONS` declares. `<header>` comes from each route's own layout
  * (`(marketing)/layout.tsx` or `(marketing-anon)/layout.tsx`); `<footer>` comes from
  * `<MarketingFooter>` below — this `<main>` is the only landmark this file owns directly. Every
  * section already carries its own `id` (matching `MARKETING_HOME_SECTIONS`) internally; nothing
@@ -53,7 +69,7 @@ export function MarketingHome({
       <TestimonialsSection />
       <FinalCtaSection />
       <MarketingFooter />
-      <SectionViewTracker sections={MARKETING_HOME_SECTIONS} />
+      <SectionViewTracker sections={V3_SECTIONS} homeVersion="v3" />
     </main>
   );
 }

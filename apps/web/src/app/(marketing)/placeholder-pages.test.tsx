@@ -4,11 +4,13 @@ import { isPublicRoute } from '@/lib/auth/route-config';
 import HowItWorksPage, { metadata as howItWorksMetadata } from './how-it-works/page';
 import ForExpertsPage, { metadata as forExpertsMetadata } from './for-experts/page';
 import PricingPage, { metadata as pricingMetadata } from './pricing/page';
+import ContactPage, { metadata as contactMetadata } from './contact/page';
 
 const PAGES = [
   { path: '/how-it-works', title: 'How it works', Page: HowItWorksPage, meta: howItWorksMetadata },
   { path: '/for-experts', title: 'For experts', Page: ForExpertsPage, meta: forExpertsMetadata },
   { path: '/pricing', title: 'Pricing', Page: PricingPage, meta: pricingMetadata },
+  { path: '/contact', title: 'Contact', Page: ContactPage, meta: contactMetadata },
 ] as const;
 
 describe.each(PAGES)('$path placeholder', ({ path, title, Page, meta }) => {
@@ -29,8 +31,8 @@ describe.each(PAGES)('$path placeholder', ({ path, title, Page, meta }) => {
 });
 
 describe('placeholder CTAs', () => {
-  it('How it works and Pricing offer Find an expert', () => {
-    for (const Page of [HowItWorksPage, PricingPage]) {
+  it('How it works, Pricing and Contact offer Find an expert', () => {
+    for (const Page of [HowItWorksPage, PricingPage, ContactPage]) {
       const { unmount } = render(<Page />);
       expect(screen.getByRole('link', { name: 'Find an expert' })).toHaveAttribute(
         'href',

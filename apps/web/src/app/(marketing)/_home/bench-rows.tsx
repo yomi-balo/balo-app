@@ -23,7 +23,7 @@ function isBenchRow(value: string): value is MarketingHomeBenchRow {
  * component never sees tile data, only DOM nodes and their `data-*` attributes.
  */
 export function BenchRows({ ariaLabel, rowA, rowB }: Readonly<BenchRowsProps>): React.JSX.Element {
-  const tracking = useMarketingHomeTracking();
+  const tracking = useMarketingHomeTracking('v3');
 
   const handleClick = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {

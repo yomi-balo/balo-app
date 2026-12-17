@@ -26,6 +26,8 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/hooks/use-auth-modal', () => ({ useAuthModal: () => ({ open: vi.fn() }) }));
+// jsdom has no `matchMedia`; the testimonial carousel reads the viewport through this hook.
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 
 function makeHomeData(overrides: Partial<MarketingHomeData> = {}): MarketingHomeData {
   return {
@@ -61,10 +63,13 @@ describe('(marketing-anon)/anon — renders the signed-out hero', () => {
     expect(screen.getByRole('navigation', { name: 'Legal' })).toBeInTheDocument();
   });
 
-  it('mounts the hero search island (no session, no isLoggedIn prop to resolve)', async () => {
+  it('mounts the v4 hero brief form (no session, no isLoggedIn prop to resolve)', async () => {
     const ui = await AnonMarketingHomePage();
-    render(ui);
-    expect(screen.getByRole('search')).toBeInTheDocument();
+    const { container } = render(ui);
+    expect(container.querySelector('main.mk4-page')).not.toBeNull();
+    const input = screen.getByLabelText('What do you need done?');
+    expect(input.closest('form')).toHaveAttribute('action', '/experts');
+    expect(screen.getByRole('button', { name: /Get proposals/ })).toBeInTheDocument();
   });
 });
 

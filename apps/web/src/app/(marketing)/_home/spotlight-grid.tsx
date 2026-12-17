@@ -23,7 +23,7 @@ interface SpotlightCardProps {
  */
 function SpotlightCard({ expert, position }: Readonly<SpotlightCardProps>): React.JSX.Element {
   const router = useRouter();
-  const tracking = useMarketingHomeTracking();
+  const tracking = useMarketingHomeTracking('v3');
 
   const handleViewProfile = useCallback(() => {
     tracking.spotlightExpertClicked(expert.id, 'profile', position);

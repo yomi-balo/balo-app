@@ -55,6 +55,12 @@ export const PUBLIC_PATHS = new Set([
   // there is no write path of any kind.
   // ⚠ PAIRED TEARDOWN: delete this line together with `app/(marketing)/v2/` (see BAL-493).
   '/v2',
+  // BAL-715 — today's marketing home, kept at `/v3` while v4 settles at `/`. Public for the same
+  // reason `/v2` is: the page is read-only marketing content that reads no user data, and
+  // without this entry middleware 307s an anonymous visitor to `/login`. Exact match only. A
+  // literal, not `V3_PREVIEW_HOME_PATH`: that const is declared below this set (TDZ).
+  // ⚠ PAIRED TEARDOWN: delete this line together with `app/(marketing)/v3/` (see BAL-715).
+  '/v3',
   // BAL-504 — the generated OG image with no hash suffix. No route serves this path today
   // (Next's file convention always appends a content hash), but it is public for the same
   // reason `/opengraph-image-` below is: an anonymous crawler unfurling `/` or `/anon` never
@@ -148,6 +154,13 @@ export const ONBOARDING_PATH = '/onboarding';
  * always wins first.
  */
 export const ANON_HOME_PATH = '/anon';
+
+/**
+ * BAL-715 — TEMPORARY. The previous marketing home, served at `/v3` (noindex) while v4 lives at
+ * `/`. Declared here, next to `ANON_HOME_PATH`; `PUBLIC_PATHS` carries the same
+ * string as a literal and `route-config.test.ts` pins the two together.
+ */
+export const V3_PREVIEW_HOME_PATH = '/v3';
 
 /**
  * The onboarding wizard root OR any nested onboarding route (e.g. BAL-348's

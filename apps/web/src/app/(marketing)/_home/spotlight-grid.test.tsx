@@ -102,6 +102,7 @@ describe('SpotlightGrid — spotlight_expert_clicked (AC-6)', () => {
       expert_id: 'e1',
       action: 'profile',
       position: 0,
+      home_version: 'v3',
     });
     expect(mockPush).toHaveBeenCalledWith('/experts/anil');
   });
@@ -122,6 +123,7 @@ describe('SpotlightGrid — spotlight_expert_clicked (AC-6)', () => {
       expert_id: 'e1',
       action: 'book',
       position: 0,
+      home_version: 'v3',
     });
     expect(mockPush).toHaveBeenCalledWith('/experts/anil?book=1&src=home_spotlight');
   });
@@ -145,6 +147,7 @@ describe('SpotlightGrid — spotlight_expert_clicked (AC-6)', () => {
       expert_id: 'e1',
       action: 'message',
       position: 0,
+      home_version: 'v3',
     });
   });
 
@@ -189,6 +192,7 @@ describe('SpotlightGrid — spotlight_expert_clicked (AC-6)', () => {
       expert_id: 'e2',
       action: 'profile',
       position: 1,
+      home_version: 'v3',
     });
   });
 

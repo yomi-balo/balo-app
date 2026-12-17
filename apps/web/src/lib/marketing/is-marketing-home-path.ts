@@ -1,4 +1,4 @@
-import { ANON_HOME_PATH } from '@/lib/auth/route-config';
+import { ANON_HOME_PATH, V3_PREVIEW_HOME_PATH } from '@/lib/auth/route-config';
 
 /**
  * BAL-493 §13.3 / N1 — is this pathname the marketing home (`/`)?
@@ -20,10 +20,16 @@ import { ANON_HOME_PATH } from '@/lib/auth/route-config';
  * reads the URL bar, which middleware kept at `/`. Without this widening the two disagree on
  * `overHero`/`isMarketingHome`, which is a hydration mismatch, not just a cosmetic flash.
  *
+ * ⚠ BAL-715 — ALSO MATCHES `V3_PREVIEW_HOME_PATH` (`/v3`), the previous home kept as a noindex
+ * preview. It is the same hero-first page as before, so the header's glass state and the
+ * footer suppression must behave exactly as they did on `/`. TEMPORARY: removed with `v3/`.
+ *
  * ⚠ NO REGEX. A query/hash strip via `split` is linear and carries no S5852 exposure.
  */
 export function isMarketingHomePath(pathname: string): boolean {
   const withoutHash = pathname.split('#')[0] ?? '';
   const withoutQuery = withoutHash.split('?')[0] ?? '';
-  return withoutQuery === '/' || withoutQuery === ANON_HOME_PATH;
+  return (
+    withoutQuery === '/' || withoutQuery === ANON_HOME_PATH || withoutQuery === V3_PREVIEW_HOME_PATH
+  );
 }
