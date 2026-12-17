@@ -2,13 +2,16 @@
 <!--
   Balo marketing home v4 — DESIGN REFERENCE (static export)
   Source canvas: https://claude.ai/artifact/42FwFbMMb3U3Ht3c1X2kaH  (artboard "Homepage v2 — lighter, more visual")
-  Exported 2026-12-17. This file is a reference, not production code.
+  Exported 2026-12-17 (header updated to mirror the current nav). This file is a reference, not production code.
 
   - Brand: Balo blue #0A5CFF (actions), blue-700 #0A4FE0 (text on tints), tint #EEF3FF, navy #0E1B4D,
     ink #0B1222, greys #475467 / #5B6475 / #E4E7EC / #F6F7F9. Font: Geist (+ Geist Mono for small labels).
   - Accent: orange #FF7A1A used in exactly three places — hero step numbers, testimonial quote marks,
     and the "Start here" package chip (#FFF1E6 bg / #B4470B text). Nowhere else.
   - No gradients. Cards are flat (border, no shadow).
+  - Header: NOT part of this design. The page keeps today's MarketingHeader unchanged (items from
+    components/marketing/marketing-nav.ts: Find experts, How it works, For experts, Pricing, Help;
+    Log in + "Find an expert"). The header drawn below only mirrors it. Do not add in-page anchor links.
   - Client logos are embedded below as data: URIs (grey, transparent). Extract them to
     apps/web/public/marketing/logos/<slug>.png|svg — slug = the img alt text, kebab-cased.
   - "Expert photo" boxes are placeholders: real photos/names/headlines come from loadHomeData().spotlight.
@@ -40,15 +43,16 @@ input::placeholder{color:#6B7280}
 <div style="display: flex; align-items: center; gap: 40px">
 <a href="#" style="font-size: 28px; font-weight: 700; letter-spacing: -0.04em; color: #1B1A5E">balo</a>
 <nav class="navlinks" style="display: flex; gap: 28px; font-size: 15px">
-<a href="#how2" style="color: #344054">How it works</a>
-<a href="#experts2" style="color: #344054">Experts</a>
-<a href="#packages2" style="color: #344054">Packages</a>
-<a href="#stories2" style="color: #344054">Customers</a>
+<a href="/experts" style="color: #344054">Find experts</a>
+<a href="/how-it-works" style="color: #344054">How it works</a>
+<a href="/for-experts" style="color: #344054">For experts</a>
+<a href="/pricing" style="color: #344054">Pricing</a>
+<a href="/help" style="color: #344054">Help</a>
 </nav>
 </div>
 <div style="display: flex; align-items: center; gap: 8px">
 <a href="#" style="font-size: 15px; color: #344054; padding: 12px 14px">Log in</a>
-<a href="#" style="font-size: 15px; font-weight: 600; color: #fff; background: #0A5CFF; padding: 12px 18px; border-radius: 10px">Start a project</a>
+<a href="/experts" style="font-size: 15px; font-weight: 600; color: #fff; background: #0A5CFF; padding: 12px 18px; border-radius: 10px">Find an expert</a>
 </div>
 </div>
 </header>
