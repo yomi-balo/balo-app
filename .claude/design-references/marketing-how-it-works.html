@@ -1,0 +1,442 @@
+<!doctype html>
+<!--
+  Balo marketing "How it works" page — DESIGN REFERENCE (static export)
+  Route: /how-it-works (replaces today's placeholder page).
+  Source canvas: https://claude.ai/artifact/42FwFbMMb3U3Ht3c1X2kaH  (artboard "How it works v2.1 — never start from zero")
+  Exported 2026-12-17. This file is a reference, not production code.
+
+  - Same design language as marketing-home-v4.html: Balo blue #0A5CFF, blue-700 #0A4FE0, tint #EEF3FF, navy #0E1B4D,
+    ink #0B1222, greys #475467 / #5B6475 / #E4E7EC / #F6F7F9; Geist (+ Geist Mono for small labels).
+  - Orange #FF7A1A only for the step-number badges and the testimonial quote mark.
+  - No gradients. Cards are flat (border, no shadow).
+  - Header: NOT part of this design. Keep today's MarketingHeader unchanged; the header drawn below only mirrors it,
+    with "How it works" as the current page.
+  - Interactivity (vanilla script at the bottom shows intended behaviour): the "Run a project" / "Ask a quick question"
+    switch is a tablist that swaps the two step panels; the FAQ is an accordion (one open at a time, first open).
+  - The product mocks beside each step are decorative (aria-hidden). Expert photos are placeholders; names, roles and
+    sample milestones are illustrative.
+  - Payment terms: each expert sets them in their proposal (anything from fully upfront to nothing upfront). Never promise
+    pay-per-milestone. Message: "pay for outcomes, not meetings about meetings".
+  - TODO(MJ) before copy is final: the FAQ answers "What if a milestone isn't right?", "Can I work with an agency?" and
+    "Do I have to sign a contract?".
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balo — How it works (design reference)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:#fff}
+a{color:#0A5CFF;text-decoration:none}a:hover{color:#0848C7}
+button{font-family:inherit}
+.wrap{max-width:1200px;margin:0 auto;padding:0 40px}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+.chip{font-size:13px;font-weight:500;color:#0A4FE0;background:#EEF3FF;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.badge{width:40px;height:40px;border-radius:50%;background:#FF7A1A;color:#0B1222;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.step{display:flex;flex-wrap:wrap;gap:56px;align-items:center}
+.step.rev{flex-direction:row-reverse}
+.step-copy{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.step-copy h3{margin:0;font-size:30px;line-height:1.15;letter-spacing:-0.02em;font-weight:700}
+.step-copy p{margin:0;font-size:18px;line-height:1.55;color:#475467;max-width:460px}
+.stage{flex:1 1 500px;min-width:0;background:#F5F8FF;border-radius:24px;padding:40px;display:flex;justify-content:center}
+.mock{width:100%;max-width:440px;background:#fff;border:1px solid #E4E7EC;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.av{width:36px;height:36px;border-radius:50%;object-fit:cover;flex:0 0 auto}
+.seg{border:0;border-radius:10px;padding:10px 18px;font-size:15px;cursor:pointer}
+.faq-q{width:100%;background:none;border:0;padding:22px 0;display:flex;justify-content:space-between;align-items:center;gap:16px;text-align:left;font-size:18px;font-weight:600;color:#0B1222;cursor:pointer}
+@media (max-width:720px){.wrap{padding:0 20px}.h1{font-size:44px !important}.h2{font-size:32px !important}.navlinks{display:none !important}.stage{padding:20px}.step,.step.rev{flex-direction:column;align-items:stretch;gap:24px}}
+</style>
+</head>
+<body>
+<div style="font-family: 'Geist', system-ui, sans-serif; color: #0B1222; background: #fff; -webkit-font-smoothing: antialiased">
+
+<header style="background: #fff; border-bottom: 1px solid #EEF0F3">
+<div class="wrap" style="height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 24px">
+<div style="display: flex; align-items: center; gap: 40px">
+<a href="/" style="font-size: 28px; font-weight: 700; letter-spacing: -0.04em; color: #1B1A5E">balo</a>
+<nav class="navlinks" style="display: flex; gap: 28px; font-size: 15px">
+<a href="/experts" style="color: #344054">Find experts</a>
+<a href="/how-it-works" aria-current="page" style="color: #0B1222; font-weight: 600">How it works</a>
+<a href="/for-experts" style="color: #344054">For experts</a>
+<a href="/pricing" style="color: #344054">Pricing</a>
+<a href="/help" style="color: #344054">Help</a>
+</nav>
+</div>
+<div style="display: flex; align-items: center; gap: 8px">
+<a href="#" style="font-size: 15px; color: #344054; padding: 12px 14px">Log in</a>
+<a href="/experts" style="font-size: 15px; font-weight: 600; color: #fff; background: #0A5CFF; padding: 12px 18px; border-radius: 10px">Find an expert</a>
+</div>
+</div>
+</header>
+
+<section style="background: #F5F8FF; padding: 88px 0 80px">
+<div class="wrap" style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 22px">
+<span style="font-size: 14px; font-weight: 500; color: #0A4FE0; background: #fff; border: 1px solid #DCE7FF; border-radius: 999px; padding: 6px 14px">How Balo works</span>
+<h1 class="h1" style="margin: 0; font-size: 68px; line-height: 1.02; letter-spacing: -0.035em; font-weight: 700; max-width: 900px">From brief to <span style="color: #0A5CFF">delivered.</span></h1>
+<p style="margin: 0; font-size: 21px; line-height: 1.5; color: #475467; max-width: 640px">Describe the job. Vetted experts send proposals. You pay for outcomes, not meetings about meetings.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; padding-top: 6px">
+<a href="#" style="font-size: 16px; font-weight: 600; color: #fff; background: #0A5CFF; padding: 15px 24px; border-radius: 10px">Start a project</a>
+<a href="/experts" style="font-size: 16px; font-weight: 600; color: #0B1222; background: #fff; border: 1px solid #D0D5DD; padding: 14px 24px; border-radius: 10px">Find an expert</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px 28px; justify-content: center; font-size: 15px; color: #344054; padding-top: 4px">
+<span style="display: flex; gap: 8px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0A5CFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>Free to send a brief</span>
+<span style="display: flex; gap: 8px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0A5CFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>Free intro calls</span>
+<span style="display: flex; gap: 8px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0A5CFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>Nothing to sign until you accept</span>
+</div>
+</div>
+</section>
+
+<section id="journey" style="padding: 96px 0">
+<div class="wrap" style="display: flex; flex-direction: column; gap: 72px">
+<div style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 20px">
+<h2 class="h2" style="margin: 0; font-size: 46px; line-height: 1.08; letter-spacing: -0.03em; font-weight: 700">Two ways to work with an expert</h2>
+<div role="tablist" aria-label="Ways to work with an expert" style="display: inline-flex; gap: 4px; background: #F2F4F7; border-radius: 12px; padding: 4px">
+<button type="button" role="tab" class="seg" id="tab-projects" aria-controls="panel-projects" aria-selected="true" style="background: #fff; color: #0B1222; font-weight: 600; box-shadow: 0 0 0 1px #E4E7EC">Run a project</button>
+<button type="button" role="tab" class="seg" id="tab-quick" aria-controls="panel-quick" aria-selected="false" style="background: transparent; color: #475467; font-weight: 500; box-shadow: none">Ask a quick question</button>
+</div>
+<p id="mode-hint" style="margin: 0; font-size: 17px; color: #5B6475">For scoped work: a rollout, a migration, a clean-up. Five steps from brief to delivered.</p>
+</div>
+
+<div role="tabpanel" id="panel-projects" aria-labelledby="tab-projects" style="display: flex; flex-direction: column; gap: 88px">
+
+<div class="step">
+<div class="step-copy">
+<span class="badge">1</span>
+<h3>Describe the job</h3>
+<p>Type it the way you’d tell a colleague, or upload your project docs and we’ll draft the brief for you. Sending it is free.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="chip">Free to send</span><span class="chip">Brief drafted from your docs</span></div>
+</div>
+<div class="stage" aria-hidden="true">
+<div class="mock">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 17px; font-weight: 600">Start a project</span><span style="color: #98A2B3; font-size: 20px; line-height: 1">×</span></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 500; color: #344054">Project title</span><div style="border: 1px solid #D0D5DD; border-radius: 10px; padding: 11px 12px; font-size: 15px">Get Agentforce live for our service team</div></div>
+<div style="border: 1.5px dashed #B2CCFF; border-radius: 12px; padding: 14px; display: flex; gap: 12px; align-items: center; background: #FAFCFF">
+<div style="flex: 0 0 36px; height: 36px; border-radius: 10px; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path></svg></div>
+<div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 14px; font-weight: 500">Service_Agentforce_SOW.pdf</span><span style="height: 6px; border-radius: 999px; background: #E4E7EC; display: block"><span style="display: block; width: 68%; height: 6px; border-radius: 999px; background: #0A5CFF"></span></span><span style="font-size: 13px; color: #5B6475">Drafting your brief…</span></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px"><span style="font-size: 13px; font-weight: 500; color: #344054">Send to</span>
+<div style="display: flex; gap: 8px">
+<span style="flex: 1 1 0; border: 2px solid #0A5CFF; background: #F5F8FF; border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 600">Let Balo match me</span>
+<span style="flex: 1 1 0; border: 1px solid #E4E7EC; border-radius: 10px; padding: 11px 12px; font-size: 14px; color: #475467">A specific expert</span>
+</div></div>
+<span style="background: #0A5CFF; color: #fff; border-radius: 10px; padding: 12px; font-size: 15px; font-weight: 600; text-align: center">Submit request</span>
+</div>
+</div>
+</div>
+
+<div class="step rev">
+<div class="step-copy">
+<span class="badge">2</span>
+<h3>Meet your experts</h3>
+<p>Our team introduces matched experts, usually within a day. Talk it through on a free intro call before you go any further.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="chip">Usually within a day</span><span class="chip">Free intro calls</span></div>
+</div>
+<div class="stage" aria-hidden="true">
+<div class="mock" style="gap: 0">
+<div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px"><span style="font-size: 17px; font-weight: 600">Matched for your brief</span><span class="chip">3 experts</span></div>
+<div style="border-top: 1px solid #EEF0F3; padding: 14px 0; display: flex; gap: 12px; align-items: center"><img class="av" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt=""><div style="flex: 1 1 auto; min-width: 0"><div style="font-size: 15px; font-weight: 600">Leora G.</div><div style="font-size: 13px; color: #5B6475">Agentforce specialist</div></div><span style="font-size: 13px; font-weight: 600; color: #0A4FE0; border: 1px solid #B2CCFF; border-radius: 8px; padding: 7px 10px">Book intro call</span></div>
+<div style="border-top: 1px solid #EEF0F3; padding: 14px 0; display: flex; gap: 12px; align-items: center"><img class="av" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt=""><div style="flex: 1 1 auto; min-width: 0"><div style="font-size: 15px; font-weight: 600">Gustavo C.</div><div style="font-size: 13px; color: #5B6475">Service Cloud architect</div></div><span style="font-size: 13px; font-weight: 600; color: #0A4FE0; border: 1px solid #B2CCFF; border-radius: 8px; padding: 7px 10px">Book intro call</span></div>
+<div style="border-top: 1px solid #EEF0F3; padding: 14px 0 0; display: flex; gap: 12px; align-items: center"><img class="av" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt=""><div style="flex: 1 1 auto; min-width: 0"><div style="font-size: 15px; font-weight: 600">Maybell S.</div><div style="font-size: 13px; color: #5B6475">Data Cloud consultant</div></div><span style="font-size: 13px; font-weight: 600; color: #0A4FE0; border: 1px solid #B2CCFF; border-radius: 8px; padding: 7px 10px">Book intro call</span></div>
+</div>
+</div>
+</div>
+
+<div class="step">
+<div class="step-copy">
+<span class="badge">3</span>
+<h3>Compare proposals</h3>
+<p>Each proposal sets out the scope, the milestones, the price and the payment terms, so you can compare them side by side before you commit.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="chip">In about 2 days</span><span class="chip">Fixed price or T&amp;M</span><span class="chip">Payment terms up front</span></div>
+</div>
+<div class="stage" aria-hidden="true">
+<div style="width: 100%; max-width: 460px; display: flex; gap: 12px; flex-wrap: wrap">
+<div style="flex: 1 1 200px; min-width: 0; background: #fff; border: 2px solid #0A5CFF; border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 10px; align-items: center"><img class="av" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt="" style="width: 30px; height: 30px"><span style="font-size: 15px; font-weight: 600">Leora G.</span></div>
+<span class="chip" style="align-self: flex-start">Fixed price</span>
+<div style="display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: #344054">
+<span style="display: flex; gap: 8px"><span class="mono" style="color: #667085">01</span>Discovery &amp; design</span>
+<span style="display: flex; gap: 8px"><span class="mono" style="color: #667085">02</span>Build &amp; test</span>
+<span style="display: flex; gap: 8px"><span class="mono" style="color: #667085">03</span>Go-live &amp; handover</span>
+</div>
+<div style="border-top: 1px solid #EEF0F3; padding-top: 10px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #5B6475">3 milestones · 6 weeks</span><span style="font-size: 13px; font-weight: 600; color: #0B1222">30% upfront, rest per milestone</span></div>
+</div>
+<div style="flex: 1 1 200px; min-width: 0; background: #fff; border: 1px solid #E4E7EC; border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 10px; align-items: center"><img class="av" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt="" style="width: 30px; height: 30px"><span style="font-size: 15px; font-weight: 600">Gustavo C.</span></div>
+<span class="chip" style="align-self: flex-start">Time &amp; materials</span>
+<div style="display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: #344054">
+<span style="display: flex; gap: 8px"><span class="mono" style="color: #667085">01</span>Org review</span>
+<span style="display: flex; gap: 8px"><span class="mono" style="color: #667085">02</span>Agent build</span>
+<span style="display: flex; gap: 8px"><span class="mono" style="color: #667085">03</span>Rollout support</span>
+</div>
+<div style="border-top: 1px solid #EEF0F3; padding-top: 10px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #5B6475">Weekly cap · 5 weeks</span><span style="font-size: 13px; font-weight: 600; color: #0B1222">Nothing upfront</span></div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="step rev">
+<div class="step-copy">
+<span class="badge">4</span>
+<h3>Accept and get going</h3>
+<p>Nothing to sign until you accept, and you pay on the terms in that proposal. From then on, messages, calls, recordings and files all live in one project space.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="chip">Nothing to sign until you accept</span><span class="chip">One project space</span></div>
+</div>
+<div class="stage" aria-hidden="true">
+<div class="mock">
+<div style="display: flex; gap: 12px; align-items: center"><span style="flex: 0 0 36px; height: 36px; border-radius: 50%; background: #0A5CFF; color: #fff; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"></path></svg></span><div><div style="font-size: 16px; font-weight: 600">Proposal accepted</div><div style="font-size: 13px; color: #5B6475">Agentforce go-live · Leora G.</div></div></div>
+<div style="display: flex; gap: 18px; border-bottom: 1px solid #EEF0F3; font-size: 14px; color: #5B6475"><span style="padding-bottom: 10px">Overview</span><span style="padding-bottom: 8px; color: #0B1222; font-weight: 600; border-bottom: 2px solid #0A5CFF">Messages</span><span style="padding-bottom: 10px">Files</span><span style="padding-bottom: 10px">Calls</span></div>
+<div style="display: flex; gap: 10px; align-items: flex-start"><img class="av" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt="" style="width: 30px; height: 30px"><div style="background: #F2F4F7; border-radius: 4px 14px 14px 14px; padding: 10px 12px; font-size: 14px; line-height: 1.45">Kickoff is booked for Tuesday at 10. I’ll bring a draft plan.</div></div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap; padding-left: 40px">
+<span style="display: flex; gap: 6px; align-items: center; font-size: 13px; border: 1px solid #E4E7EC; border-radius: 8px; padding: 6px 10px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5B6475" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path></svg>Discovery_plan.pdf</span>
+<span style="display: flex; gap: 6px; align-items: center; font-size: 13px; border: 1px solid #E4E7EC; border-radius: 8px; padding: 6px 10px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5B6475" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>Kickoff · Tue 10:00</span>
+</div>
+</div>
+</div>
+</div>
+
+<div class="step">
+<div class="step-copy">
+<span class="badge">5</span>
+<h3>Review as milestones land</h3>
+<p>Your expert marks each milestone ready and you review it. Take your time: if a review slips past 7 days, we close it out as delivered so nothing is left hanging.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="chip">Track every milestone</span><span class="chip">7 days to review</span></div>
+</div>
+<div class="stage" aria-hidden="true">
+<div style="width: 100%; max-width: 440px; background: #0E1B4D; border-radius: 18px; padding: 22px; display: flex; flex-direction: column; gap: 4px; color: #fff">
+<div style="font-size: 13px; color: #9CC0FF; padding-bottom: 8px" class="mono">AGENTFORCE GO-LIVE</div>
+<div style="display: flex; gap: 12px; align-items: center; padding: 12px 0"><span style="flex: 0 0 28px; height: 28px; border-radius: 50%; background: #0A5CFF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"></path></svg></span><span style="flex: 1 1 auto; font-size: 15px; font-weight: 600">Discovery &amp; design</span><span style="font-size: 13px; color: #9CC0FF">Accepted ✓</span></div>
+<div style="display: flex; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid #22336B"><span style="flex: 0 0 28px; height: 28px; border-radius: 50%; background: #0A5CFF; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"></path></svg></span><span style="flex: 1 1 auto; font-size: 15px; font-weight: 600">Build &amp; test</span><span style="font-size: 13px; color: #9CC0FF">Accepted ✓</span></div>
+<div style="display: flex; gap: 12px; align-items: center; padding: 12px 0 4px; border-top: 1px solid #22336B"><span style="flex: 0 0 28px; height: 28px; border-radius: 50%; border: 2px solid #9CC0FF"></span><div style="flex: 1 1 auto; min-width: 0"><div style="font-size: 15px; font-weight: 600">Go-live &amp; handover</div><div style="font-size: 13px; color: #C7D2F0">Ready for review · take until 24 Jan, no rush</div></div><span style="font-size: 13px; font-weight: 600; color: #0B1222; background: #fff; border-radius: 8px; padding: 7px 12px">Review</span></div>
+<div style="border-top: 1px solid #22336B; margin-top: 12px; padding-top: 12px; display: flex; justify-content: space-between; gap: 12px; font-size: 13px"><span style="color: #9CC0FF">Payment terms</span><span style="color: #fff">30% upfront, rest per milestone</span></div>
+</div>
+</div>
+</div>
+
+</div>
+
+<div role="tabpanel" id="panel-quick" aria-labelledby="tab-quick" style="display: none; flex-direction: column; gap: 88px">
+
+<div class="step">
+<div class="step-copy">
+<span class="badge">1</span>
+<h3>Find your expert</h3>
+<p>Search by product or problem. Every expert you see is rated highly for it, with their availability up front.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="chip">Top 1% only</span><span class="chip">Availability up front</span></div>
+</div>
+<div class="stage" aria-hidden="true">
+<div class="mock">
+<div style="display: flex; gap: 10px; align-items: center; border: 1px solid #D0D5DD; border-radius: 10px; padding: 11px 12px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6475" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg><span style="font-size: 15px">Flow error on lead conversion</span></div>
+<div style="display: flex; gap: 12px; align-items: center"><img class="av" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt=""><div style="flex: 1 1 auto; min-width: 0"><div style="font-size: 15px; font-weight: 600">Gustavo C.</div><div style="font-size: 13px; color: #5B6475">Sales Cloud · Flow</div></div><span class="chip">Available today</span></div>
+<div style="display: flex; gap: 12px; align-items: center; border-top: 1px solid #EEF0F3; padding-top: 14px"><img class="av" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt=""><div style="flex: 1 1 auto; min-width: 0"><div style="font-size: 15px; font-weight: 600">Gerald W.</div><div style="font-size: 13px; color: #5B6475">Sales Cloud · Apex</div></div><span style="font-size: 13px; color: #5B6475">Tomorrow</span></div>
+</div>
+</div>
+</div>
+
+<div class="step rev">
+<div class="step-copy">
+<span class="badge">2</span>
+<h3>Book a time</h3>
+<p>Pick a slot that suits you. Plans change, so you can reschedule any time before the call starts.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="chip">Reschedule any time</span></div>
+</div>
+<div class="stage" aria-hidden="true">
+<div class="mock">
+<span style="font-size: 17px; font-weight: 600">Book with Gustavo C.</span>
+<div style="display: flex; gap: 8px">
+<span style="flex: 1 1 0; text-align: center; border: 1px solid #E4E7EC; border-radius: 10px; padding: 8px 0; font-size: 13px; color: #475467">Mon<br><b style="font-size: 16px; color: #0B1222">12</b></span>
+<span style="flex: 1 1 0; text-align: center; border: 2px solid #0A5CFF; background: #F5F8FF; border-radius: 10px; padding: 7px 0; font-size: 13px; color: #0A4FE0">Tue<br><b style="font-size: 16px">13</b></span>
+<span style="flex: 1 1 0; text-align: center; border: 1px solid #E4E7EC; border-radius: 10px; padding: 8px 0; font-size: 13px; color: #475467">Wed<br><b style="font-size: 16px; color: #0B1222">14</b></span>
+<span style="flex: 1 1 0; text-align: center; border: 1px solid #E4E7EC; border-radius: 10px; padding: 8px 0; font-size: 13px; color: #475467">Thu<br><b style="font-size: 16px; color: #0B1222">15</b></span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<span style="flex: 1 1 80px; text-align: center; border: 1px solid #E4E7EC; border-radius: 8px; padding: 9px 0; font-size: 14px">9:30</span>
+<span style="flex: 1 1 80px; text-align: center; background: #0A5CFF; color: #fff; border-radius: 8px; padding: 10px 0; font-size: 14px; font-weight: 600">11:00</span>
+<span style="flex: 1 1 80px; text-align: center; border: 1px solid #E4E7EC; border-radius: 8px; padding: 9px 0; font-size: 14px">2:30</span>
+<span style="flex: 1 1 80px; text-align: center; border: 1px solid #E4E7EC; border-radius: 8px; padding: 9px 0; font-size: 14px">4:00</span>
+</div>
+<span style="background: #0A5CFF; color: #fff; border-radius: 10px; padding: 12px; font-size: 15px; font-weight: 600; text-align: center">Book Tue 13 at 11:00</span>
+</div>
+</div>
+</div>
+
+<div class="step">
+<div class="step-copy">
+<span class="badge">3</span>
+<h3>Pay to the minute</h3>
+<p>The timer starts when you both join and stops when you leave. Pay per session, or from your team’s credits.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><span class="chip">Billed to the minute</span><span class="chip">Team credits</span></div>
+</div>
+<div class="stage" aria-hidden="true">
+<div class="mock">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 17px; font-weight: 600">Session complete</span><span class="chip">Flow</span></div>
+<div style="font-size: 14px; color: #5B6475">Flow error on lead conversion · Gustavo C.</div>
+<div style="background: #F6F7F9; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; font-size: 14px"><span style="color: #475467">Joined</span><span class="mono">11:02</span></div>
+<div style="display: flex; justify-content: space-between; font-size: 14px"><span style="color: #475467">Left</span><span class="mono">11:25</span></div>
+<div style="display: flex; justify-content: space-between; font-size: 15px; font-weight: 600; border-top: 1px solid #E4E7EC; padding-top: 10px"><span>Billed</span><span>23 minutes</span></div>
+</div>
+<div style="font-size: 13px; color: #5B6475">Nothing added at checkout.</div>
+</div>
+</div>
+</div>
+
+<div style="background: #EEF3FF; border-radius: 20px; padding: 28px 32px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between">
+<div><div style="font-size: 19px; font-weight: 600">Found a bigger job on the call?</div><div style="font-size: 16px; color: #475467; padding-top: 4px">Turn the conversation into a project brief and get proposals.</div></div>
+<a href="#" style="font-size: 16px; font-weight: 600">Start a project →</a>
+</div>
+
+</div>
+</div>
+</section>
+
+<section style="background: #F6F7F9; padding: 96px 0">
+<div class="wrap" style="display: flex; flex-direction: column; gap: 40px">
+<h2 class="h2" style="margin: 0; font-size: 46px; line-height: 1.08; letter-spacing: -0.03em; font-weight: 700; text-align: center">What you can count on</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+<div style="flex: 1 1 250px; background: #fff; border: 1px solid #E4E7EC; border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 16px">
+<div style="width: 48px; height: 48px; border-radius: 14px; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg></div>
+<div><h3 style="margin: 0 0 6px; font-size: 19px; font-weight: 600">Top 1% only</h3><p style="margin: 0; font-size: 16px; line-height: 1.5; color: #475467">Certification checks, a technical interview and a live scenario.</p></div>
+</div>
+<div style="flex: 1 1 250px; background: #fff; border: 1px solid #E4E7EC; border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 16px">
+<div style="width: 48px; height: 48px; border-radius: 14px; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg></div>
+<div><h3 style="margin: 0 0 6px; font-size: 19px; font-weight: 600">Free to start</h3><p style="margin: 0; font-size: 16px; line-height: 1.5; color: #475467">Sending a brief and meeting experts costs nothing.</p></div>
+</div>
+<div style="flex: 1 1 250px; background: #fff; border: 1px solid #E4E7EC; border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 16px">
+<div style="width: 48px; height: 48px; border-radius: 14px; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20"></path></svg></div>
+<div><h3 style="margin: 0 0 6px; font-size: 19px; font-weight: 600">Pay for outcomes</h3><p style="margin: 0; font-size: 16px; line-height: 1.5; color: #475467">Price and payment terms are in the proposal, before you accept.</p></div>
+</div>
+<div style="flex: 1 1 250px; background: #fff; border: 1px solid #E4E7EC; border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 16px">
+<div style="width: 48px; height: 48px; border-radius: 14px; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l3 2"></path></svg></div>
+<div><h3 style="margin: 0 0 6px; font-size: 19px; font-weight: 600">Never start from zero</h3><p style="margin: 0; font-size: 16px; line-height: 1.5; color: #475467">Calls, files and decisions stay with your team for next time.</p></div>
+</div>
+</div>
+</div>
+</section>
+
+<section style="padding: 104px 0">
+<div class="wrap" style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 24px">
+<div style="height: 36px; display: flex; align-items: center"><img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTU0IiBoZWlnaHQ9IjQ2IiB2aWV3Qm94PSIwIDAgMTU0IDQ2IiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPgo8cGF0aCBkPSJNMzguODcxMiAwSDYuNTExMDNDMi45MTYzNCAwIDAgMi45NTU4NyAwIDYuNTk5MjdWMzkuMzk4QzAgNDMuMDQ0MSAyLjkxNjM0IDQ1Ljk5NzMgNi41MTEwMyA0NS45OTczSDM4Ljg3MTJDNDIuNDY4NiA0NS45OTczIDQ1LjM4MjMgNDMuMDQxNCA0NS4zODIzIDM5LjM5OFY2LjU5OTI3QzQ1LjM4MjMgMi45NTMxNiA0Mi40NjU5IDAgMzguODcxMiAwWk0yMy4xODY1IDI4LjQ0NjJMNC4zOTg1NSAzNy4yODRMMTguMjQwNSAyMi45NTEzTDE5LjQxMDIgMTkuNjM1NEwyNi40MzY3IDIyLjE3NDRMMjMuMTg5MiAyOC40NDM1TDIzLjE4NjUgMjguNDQ2MlpNMzcuMTMyNiAzNC45NzIzTDM0LjcyMSAyMS45NDdMMTkuNDEwMiAxOS42MzgxTDIzLjI2NCA4LjcxODcyTDM5LjM3NiAxNi4xNTQ0TDM3LjEzNTMgMzQuOTc1MUwzNy4xMzI2IDM0Ljk3MjNaIiBmaWxsPSIjNDc1NDY3Ii8+CjxwYXRoIGQ9Ik0xMzcuNDAyIDIwLjE0OTdMMTQ1LjYwNCAyMC4xMjUzQzE0OS42NDQgMjAuMTI1MyAxNDkuNTA1IDE0LjQxMTIgMTQ1LjUwNSAxNC40MTEySDEzNy4zOTFMMTM3LjQwMiAyMC4xNDk3Wk0xNDUuNjA0IDI1Ljg0NDlIMTM3LjQwMkwxMzcuMzAzIDM3LjI4MTNIMTMxLjgzNlY4LjY5NzA3SDE0NS41MDdDMTU2Ljc0OCA4LjY5NzA3IDE1Ni44ODcgMjUuODQ0OSAxNDUuNjA2IDI1Ljg0NDkiIGZpbGw9IiM0NzU0NjciLz4KPHBhdGggZD0iTTEwMC4yNTMgMTQuNDEzOVY4LjY5NzA3SDc5LjIwMzNWMzcuMjgxM0gxMDAuMjUzVjMxLjU2NDRIODQuNjNWMjUuODQ0OUg5NS40ODg5VjIwLjEyNTNIODQuNjNWMTQuNDEzOUgxMDAuMjUzWiIgZmlsbD0iIzQ3NTQ2NyIvPgo8cGF0aCBkPSJNMTEyLjAyIDI1Ljg0NDlMMTE2LjA3NCAxNS45MjQzTDEyMC4xMjggMjUuODQ0OUgxMTIuMDJaTTEyNC43OTkgMzcuMjgxM0gxMzAuNzU3TDExOS4wNzYgOC42OTQzNkgxMTMuMDY0TDEwMS4zODMgMzcuMjgxM0gxMDcuMzQxTDEwOS42NzggMzEuNTY0NEgxMjIuNDZMMTI0Ljc5NyAzNy4yODEzSDEyNC43OTlaIiBmaWxsPSIjNDc1NDY3Ii8+CjxwYXRoIGQ9Ik01Ny4wNzQzIDguNjk3MThWMzcuMjgxNEg3Ny4xODQzTDc3LjE4OTYgMzEuNTY0NUg2Mi41NDExVjguNjk3MThINTcuMDc0M1oiIGZpbGw9IiM0NzU0NjciLz4KPC9zdmc+Cg==" alt="LEAP Legal Software" style="height: 30px; width: auto; display: block"></div>
+<div aria-hidden="true" style="font-size: 72px; line-height: 1; height: 36px; color: #FF7A1A; font-weight: 700">“</div>
+<p style="margin: 0; font-size: 34px; line-height: 1.3; letter-spacing: -0.015em; font-weight: 500; max-width: 880px">They made what could have been quite a complex project feel straightforward and well managed from start to finish.</p>
+<div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: center"><span style="font-size: 16px; font-weight: 600">Chris C.</span><span style="color: #98A2B3">·</span><span style="font-size: 16px; color: #5B6475">LEAP Legal Software</span><span class="chip">~30 objects archived, zero downtime</span></div>
+</div>
+</section>
+
+<section style="padding: 0 0 96px">
+<div class="wrap" style="display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start">
+<div style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 14px">
+<h2 class="h2" style="margin: 0; font-size: 46px; line-height: 1.08; letter-spacing: -0.03em; font-weight: 700">Questions, answered</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.5; color: #475467">Something else on your mind?</p>
+<a href="#" style="font-size: 16px; font-weight: 600">Talk to our team →</a>
+</div>
+<div style="flex: 2 1 560px; min-width: 0; border-top: 1px solid #E4E7EC">
+<div style="border-bottom: 1px solid #E4E7EC">
+<button type="button" class="faq-q" aria-expanded="true" aria-controls="faq-0"><span>How do you vet experts?</span><span class="faq-icon" aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 50%; background: #0A5CFF; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 500">−</span></button>
+<p id="faq-0" style="display: block; margin: 0; padding: 0 56px 24px 0; font-size: 17px; line-height: 1.6; color: #475467">Every expert passes certification checks, a technical interview and a live scenario before they can take work on Balo. Only the top 1% of applicants get in.</p>
+</div>
+<div style="border-bottom: 1px solid #E4E7EC">
+<button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-1"><span>What does it cost to get started?</span><span class="faq-icon" aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 50%; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 500">+</span></button>
+<p id="faq-1" style="display: none; margin: 0; padding: 0 56px 24px 0; font-size: 17px; line-height: 1.6; color: #475467">Nothing. Sending a brief, meeting experts on an intro call and getting proposals are all free. Payment only starts once you book a call or accept a proposal, on the terms it sets out.</p>
+</div>
+<div style="border-bottom: 1px solid #E4E7EC">
+<button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-2"><span>How is a project priced?</span><span class="faq-icon" aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 50%; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 500">+</span></button>
+<p id="faq-2" style="display: none; margin: 0; padding: 0 56px 24px 0; font-size: 17px; line-height: 1.6; color: #475467">Your expert prices it in their proposal, as a fixed price or as time and materials, and sets the payment terms: anything from paying in full up front to nothing until the work is done. You see all of it before you accept, and the price you see is the price you pay.</p>
+</div>
+<div style="border-bottom: 1px solid #E4E7EC">
+<button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-3"><span>What if a milestone isn’t right?</span><span class="faq-icon" aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 50%; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 500">+</span></button>
+<p id="faq-3" style="display: none; margin: 0; padding: 0 56px 24px 0; font-size: 17px; line-height: 1.6; color: #475467">Raise it with your expert when you review it, before you accept it. If a review slips past 7 days after the milestone is marked ready, we close it out as delivered.</p>
+</div>
+<div style="border-bottom: 1px solid #E4E7EC">
+<button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-4"><span>Can I work with an agency?</span><span class="faq-icon" aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 50%; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 500">+</span></button>
+<p id="faq-4" style="display: none; margin: 0; padding: 0 56px 24px 0; font-size: 17px; line-height: 1.6; color: #475467">Yes. Some experts deliver through a Salesforce agency. Either way, you see who will do the work before you accept a proposal.</p>
+</div>
+<div style="border-bottom: 1px solid #E4E7EC">
+<button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-5"><span>Do I have to sign a contract?</span><span class="faq-icon" aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 50%; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 500">+</span></button>
+<p id="faq-5" style="display: none; margin: 0; padding: 0 56px 24px 0; font-size: 17px; line-height: 1.6; color: #475467">Each project runs under Balo’s Project Terms, which you agree to when you accept a proposal. There’s no minimum spend to use Balo.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section style="padding: 0 0 96px">
+<div class="wrap">
+<div style="background: #0A5CFF; border-radius: 28px; padding: 72px 48px; display: flex; flex-direction: column; gap: 22px; align-items: center; text-align: center">
+<div style="display: flex">
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt="" style="width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 3px solid #0A5CFF">
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt="" style="width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 3px solid #0A5CFF; margin-left: -12px">
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt="" style="width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 3px solid #0A5CFF; margin-left: -12px">
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt="" style="width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 3px solid #0A5CFF; margin-left: -12px">
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjRENFN0ZGIi8+PC9zdmc+" alt="" style="width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 3px solid #0A5CFF; margin-left: -12px">
+</div>
+<h2 class="h2" style="margin: 0; font-size: 52px; line-height: 1.05; letter-spacing: -0.03em; font-weight: 700; color: #fff">Ready when you are.</h2>
+<p style="margin: 0; font-size: 20px; color: #E6EEFF">Tell us what you need. Proposals from vetted experts in about two days.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; padding-top: 8px">
+<a href="#" style="font-size: 16px; font-weight: 600; color: #0B1222; background: #fff; padding: 14px 24px; border-radius: 10px">Start a project</a>
+<a href="#" style="font-size: 16px; font-weight: 600; color: #fff; border: 1.5px solid #9CC0FF; padding: 14px 24px; border-radius: 10px">Talk to our team</a>
+</div>
+</div>
+</div>
+</section>
+
+<footer style="border-top: 1px solid #EEF0F3; padding: 48px 0 32px">
+<div class="wrap" style="display: flex; flex-wrap: wrap; gap: 32px; justify-content: space-between; align-items: flex-start">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<a href="/" style="font-size: 26px; font-weight: 700; letter-spacing: -0.04em; color: #1B1A5E">balo</a>
+<span style="font-size: 14px; color: #5B6475">Vetted Salesforce experts, on your terms.</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 12px 28px; font-size: 14px">
+<a href="#" style="color: #344054">Start a project</a>
+<a href="#" style="color: #344054">Experts</a>
+<a href="#" style="color: #344054">Packages</a>
+<a href="#" style="color: #344054">For AEs</a>
+<a href="#" style="color: #344054">Apply as an expert</a>
+<a href="#" style="color: #344054">Help</a>
+</div>
+<div style="flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; border-top: 1px solid #EEF0F3; padding-top: 20px; font-size: 13px; color: #5B6475">
+<span>© 2026 Balo Technologies</span>
+<div style="display: flex; gap: 20px"><a href="#" style="color: #5B6475">Privacy</a><a href="#" style="color: #5B6475">Terms</a><a href="#" style="color: #5B6475">Client terms</a></div>
+</div>
+</div>
+</footer>
+
+</div>
+<script>
+(function () {
+  var hints = {
+    projects: 'For scoped work: a rollout, a migration, a clean-up. Five steps from brief to delivered.',
+    quick: 'For a question you need answered today. Three steps, billed to the minute.'
+  };
+  function setMode(mode) {
+    ['projects', 'quick'].forEach(function (m) {
+      var on = m === mode, tab = document.getElementById('tab-' + m);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.style.background = on ? '#fff' : 'transparent';
+      tab.style.color = on ? '#0B1222' : '#475467';
+      tab.style.fontWeight = on ? '600' : '500';
+      tab.style.boxShadow = on ? '0 0 0 1px #E4E7EC' : 'none';
+      document.getElementById('panel-' + m).style.display = on ? 'flex' : 'none';
+    });
+    document.getElementById('mode-hint').textContent = hints[mode];
+  }
+  document.getElementById('tab-projects').onclick = function () { setMode('projects'); };
+  document.getElementById('tab-quick').onclick = function () { setMode('quick'); };
+  var qs = Array.prototype.slice.call(document.querySelectorAll('.faq-q'));
+  function openFaq(idx) {
+    qs.forEach(function (b, i) {
+      var on = i === idx, icon = b.querySelector('.faq-icon');
+      b.setAttribute('aria-expanded', on ? 'true' : 'false');
+      document.getElementById(b.getAttribute('aria-controls')).style.display = on ? 'block' : 'none';
+      icon.textContent = on ? '\u2212' : '+';
+      icon.style.background = on ? '#0A5CFF' : '#EEF3FF';
+      icon.style.color = on ? '#fff' : '#0A4FE0';
+    });
+  }
+  qs.forEach(function (b, i) {
+    b.onclick = function () { openFaq(b.getAttribute('aria-expanded') === 'true' ? -1 : i); };
+  });
+})();
+</script>
+</body>
+</html>
