@@ -44,7 +44,7 @@ beforeEach(() => {
 
 describe('FeaturedExperts', () => {
   it('reads the picks and renders them as the experts section', async () => {
-    const { container } = render(await FeaturedExperts());
+    const { container } = render(await FeaturedExperts({}));
 
     expect(mockGetFeaturedPicks).toHaveBeenCalledTimes(1);
     expect(container.querySelector('section#experts')).not.toBeNull();
@@ -53,22 +53,37 @@ describe('FeaturedExperts', () => {
 
   it('renders nothing when there are no picks', async () => {
     mockGetFeaturedPicks.mockResolvedValue({ experts: [], degraded: false });
-    const { container } = render(await FeaturedExperts());
+    const { container } = render(await FeaturedExperts({}));
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('picks for the default bucket when none is given', async () => {
+    render(await FeaturedExperts({}));
+    expect(mockGetFeaturedPicks).toHaveBeenCalledWith('xx');
+  });
+
+  it("picks for the visitor's country bucket", async () => {
+    render(await FeaturedExperts({ bucket: 'au' }));
+    expect(mockGetFeaturedPicks).toHaveBeenCalledWith('au');
   });
 });
 
 describe('FeaturedFaces', () => {
   it('shows the same picks as faces', async () => {
-    const { container } = render(await FeaturedFaces());
+    const { container } = render(await FeaturedFaces({}));
 
     expect(mockGetFeaturedPicks).toHaveBeenCalledTimes(1);
     expect(container.querySelectorAll('.mk4-faces .mk4-face')).toHaveLength(3);
   });
 
+  it("picks for the visitor's country bucket, the same as the experts section", async () => {
+    render(await FeaturedFaces({ bucket: 'gb' }));
+    expect(mockGetFeaturedPicks).toHaveBeenCalledWith('gb');
+  });
+
   it('renders nothing when the picks have fewer than three photos', async () => {
     mockGetFeaturedPicks.mockResolvedValue({ experts: PICKS.slice(0, 2), degraded: false });
-    const { container } = render(await FeaturedFaces());
+    const { container } = render(await FeaturedFaces({}));
     expect(container).toBeEmptyDOMElement();
   });
 });

@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import type { HomeBucket } from '@balo/shared/marketing';
 import { MarketingFooter } from '../_home/marketing-footer';
 import { SectionViewTracker } from '../_home/section-view-tracker';
 import { ExpertsSectionSkeleton } from './experts-section-skeleton';
@@ -20,6 +21,8 @@ import './marketing-home-v4.css';
 
 export interface MarketingHomeV4Props {
   readonly isLoggedIn: boolean;
+  /** The visitor's country bucket, so featured experts from their country come first. */
+  readonly bucket?: HomeBucket;
 }
 
 /**
@@ -30,7 +33,10 @@ export interface MarketingHomeV4Props {
  * `<MarketingFooter>`, so this `<main>` is the only landmark this file owns. The single `<h1>` is
  * in `<HeroSection>`.
  */
-export function MarketingHomeV4({ isLoggedIn }: Readonly<MarketingHomeV4Props>): React.JSX.Element {
+export function MarketingHomeV4({
+  isLoggedIn,
+  bucket,
+}: Readonly<MarketingHomeV4Props>): React.JSX.Element {
   return (
     <main className="mk4-page">
       <HomePanelProvider isLoggedIn={isLoggedIn}>
@@ -38,13 +44,13 @@ export function MarketingHomeV4({ isLoggedIn }: Readonly<MarketingHomeV4Props>):
         <ProofSection />
         <ValueSection />
         <Suspense fallback={<ExpertsSectionSkeleton />}>
-          <FeaturedExperts />
+          <FeaturedExperts bucket={bucket} />
         </Suspense>
         <HowItWorksSection />
         <WhySection />
         <PackagesSection />
         <PathsSection />
-        <FinalCtaSection />
+        <FinalCtaSection bucket={bucket} />
       </HomePanelProvider>
       <MarketingFooter />
       <SectionViewTracker sections={V4_SECTIONS} homeVersion="v4" />

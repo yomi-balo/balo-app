@@ -1,44 +1,16 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  FEATURED_EXPERT_USERNAMES,
   FEATURED_EXPERT_LIMIT,
   FEATURED_EXPERT_POOL_MAX,
+  HOME_BUCKETS,
+  HOME_COUNTRY_BUCKETS,
+  HOME_DEFAULT_BUCKET,
+  homeBucketCountry,
+  homeBucketForCountry,
+  isHomeBucket,
   pickFeatured,
+  pickFeaturedForCountry,
 } from './index';
-
-/**
- * ⚠ There used to be a `toEqual([])` assertion here ("ships empty per D2"). The list is now
- * seeded with DEV-FIXTURE usernames so the spotlight renders in development, so that assertion
- * was removed rather than weakened — a replacement like `expect(Array.isArray(...))` would have
- * been a tautology, which is worse than no test.
- *
- * What D2 actually protects is not emptiness: it is that entries only ever reach this file by a
- * HUMAN editing it — never generated, derived, or backfilled. That property is unchanged, and
- * the absence of a deterministic fallback is pinned separately by the source scan in
- * `apps/web/src/lib/marketing/load-home-data.test.ts`. The remaining assertions below pin the
- * SHAPE (bounded, unique, slug-formed), which is what this module can meaningfully guarantee.
- *
- * ⚠ Note the per-entry loops are vacuous when the array is empty — that is acceptable here
- * precisely because empty is a legitimate state (it renders the designed 0-card invitation).
- */
-describe('FEATURED_EXPERT_USERNAMES', () => {
-  it('never exceeds FEATURED_EXPERT_POOL_MAX', () => {
-    expect(FEATURED_EXPERT_USERNAMES.length).toBeLessThanOrEqual(FEATURED_EXPERT_POOL_MAX);
-  });
-
-  it('has no duplicate entries', () => {
-    const unique = new Set(FEATURED_EXPERT_USERNAMES);
-    expect(unique.size).toBe(FEATURED_EXPERT_USERNAMES.length);
-  });
-
-  it('every entry is a non-empty, lowercase, whitespace-free slug', () => {
-    for (const username of FEATURED_EXPERT_USERNAMES) {
-      expect(username.length).toBeGreaterThan(0);
-      expect(username).toBe(username.toLowerCase());
-      expect(username).toBe(username.trim());
-    }
-  });
-});
 
 describe('FEATURED_EXPERT_LIMIT', () => {
   it('is 3', () => {
@@ -99,5 +71,142 @@ describe('pickFeatured', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('home country buckets', () => {
+  it('has a unique lower-case two-letter bucket per country, plus the default', () => {
+    for (const bucket of HOME_COUNTRY_BUCKETS) {
+      expect(bucket).toMatch(/^[a-z]{2}$/);
+    }
+    expect(new Set(HOME_BUCKETS).size).toBe(HOME_BUCKETS.length);
+    expect(HOME_BUCKETS).toEqual([...HOME_COUNTRY_BUCKETS, HOME_DEFAULT_BUCKET]);
+    expect(HOME_COUNTRY_BUCKETS).not.toContain(HOME_DEFAULT_BUCKET);
+  });
+
+  it.each([
+    ['AU', 'au'],
+    ['au', 'au'],
+    [' Au ', 'au'],
+    ['GB', 'gb'],
+    ['SG', 'sg'],
+  ])('maps %j to the %s bucket', (input, expected) => {
+    expect(homeBucketForCountry(input)).toBe(expected);
+  });
+
+  it.each([['FR'], ['ZZ'], [''], ['AUS'], ['xx'], ['a'], ['A U']])(
+    'maps %j to the default bucket',
+    (input) => {
+      expect(homeBucketForCountry(input)).toBe(HOME_DEFAULT_BUCKET);
+    }
+  );
+
+  it('maps a missing country to the default bucket', () => {
+    expect(homeBucketForCountry(null)).toBe(HOME_DEFAULT_BUCKET);
+    expect(homeBucketForCountry(undefined)).toBe(HOME_DEFAULT_BUCKET);
+  });
+
+  it('isHomeBucket accepts exactly the known lower-case buckets', () => {
+    for (const bucket of HOME_BUCKETS) {
+      expect(isHomeBucket(bucket)).toBe(true);
+    }
+    for (const value of ['AU', 'fr', '', 'anon', '__proto__', 'au/', ' au']) {
+      expect(isHomeBucket(value)).toBe(false);
+    }
+  });
+
+  it('turns a country bucket back into its upper-case code and the default into null', () => {
+    expect(homeBucketCountry('au')).toBe('AU');
+    expect(homeBucketCountry('gb')).toBe('GB');
+    expect(homeBucketCountry(HOME_DEFAULT_BUCKET)).toBeNull();
+  });
+
+  it('round-trips every country bucket', () => {
+    for (const bucket of HOME_COUNTRY_BUCKETS) {
+      expect(homeBucketForCountry(homeBucketCountry(bucket))).toBe(bucket);
+    }
+  });
+});
+
+describe('pickFeaturedForCountry', () => {
+  const expert = (
+    name: string,
+    countryCode: string | null
+  ): { name: string; countryCode: string | null } => ({
+    name,
+    countryCode,
+  });
+  const pool = [
+    expert('au1', 'AU'),
+    expert('us1', 'US'),
+    expert('au2', 'AU'),
+    expert('none', null),
+    expert('au3', 'AU'),
+    expert('gb1', 'GB'),
+  ];
+  const names = (picked: readonly { name: string }[]): string[] => picked.map((item) => item.name);
+
+  it('puts experts from the visitor country first', () => {
+    const picked = pickFeaturedForCountry(pool, 3, 'AU', () => 0);
+    expect(names(picked).sort()).toEqual(['au1', 'au2', 'au3']);
+  });
+
+  it('fills the remaining places from other countries when there are too few local experts', () => {
+    const picked = pickFeaturedForCountry(pool, 3, 'GB', () => 0);
+    expect(names(picked)[0]).toBe('gb1');
+    expect(picked).toHaveLength(3);
+    expect(
+      names(picked)
+        .slice(1)
+        .every((name) => name !== 'gb1')
+    ).toBe(true);
+  });
+
+  it('is a plain random pick when the visitor country is unknown', () => {
+    expect(names(pickFeaturedForCountry(pool, 3, null, () => 0))).toEqual(
+      names(pickFeatured(pool, 3, () => 0))
+    );
+  });
+
+  it('is a plain random pick when no expert is local', () => {
+    expect(names(pickFeaturedForCountry(pool, 2, 'FR', () => 0))).toEqual(
+      names(pickFeatured(pool, 2, () => 0))
+    );
+  });
+
+  it('never treats an expert with no country as local', () => {
+    const picked = pickFeaturedForCountry(
+      [expert('none', null), expert('us1', 'US')],
+      1,
+      'AU',
+      () => 0
+    );
+    expect(names(picked)).toEqual(['none']);
+    const withLocal = pickFeaturedForCountry(
+      [expert('none', null), expert('au1', 'AU')],
+      1,
+      'AU',
+      () => 0
+    );
+    expect(names(withLocal)).toEqual(['au1']);
+  });
+
+  it('still varies the local picks rather than always choosing the same experts', () => {
+    const first = pickFeaturedForCountry(pool, 2, 'AU', () => 0);
+    const last = pickFeaturedForCountry(pool, 2, 'AU', () => 0.999);
+    expect(names(first)).not.toEqual(names(last));
+  });
+
+  it('returns every expert when asked for more than the pool holds, locals first', () => {
+    const picked = pickFeaturedForCountry(pool, 10, 'AU', () => 0);
+    expect(picked).toHaveLength(pool.length);
+    expect(names(picked).slice(0, 3).sort()).toEqual(['au1', 'au2', 'au3']);
+  });
+
+  it('returns [] for an empty pool or a non-positive count, and never mutates the input', () => {
+    const input = [...pool];
+    expect(pickFeaturedForCountry([], 3, 'AU')).toEqual([]);
+    expect(pickFeaturedForCountry(input, 0, 'AU')).toEqual([]);
+    expect(input).toEqual(pool);
   });
 });

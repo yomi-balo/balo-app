@@ -7,6 +7,7 @@ import {
   UserPlus,
   Activity,
   FilePlus2,
+  Star,
 } from 'lucide-react';
 
 /**
@@ -15,7 +16,7 @@ import {
  * the server `layout.tsx` and the client `admin-section-nav.tsx`. Mirrors
  * `settings/_lib/settings-sections.ts`'s shape verbatim (BAL-503).
  *
- * ⚠ SEVEN CHIPS, AND THE SET IS "ROUTES NESTED UNDER `(dashboard)/admin`" — NOT "the Balo admin
+ * ⚠ EIGHT CHIPS, AND THE SET IS "ROUTES NESTED UNDER `(dashboard)/admin`" — NOT "the Balo admin
  * nav group". `Engagements` and `Promo codes` ARE `admin`-section NAV_ENTRIES but live at
  * `/engagements` and `/promo-codes`, OUTSIDE `/admin/*`, so they are not chips here.
  * BAL-551 shipped `/admin/lookup` WITHOUT a chip — a one-line gap BAL-549 closed alongside its
@@ -31,6 +32,7 @@ export interface AdminSectionMeta {
     | 'applications'
     | 'lookup'
     | 'catalogue'
+    | 'featured-experts'
     | 'health'
     | 'staff-access';
   readonly label: string;
@@ -47,6 +49,12 @@ export const ADMIN_SECTION_ORDER: readonly AdminSectionMeta[] = [
   { key: 'applications', label: 'Applications', href: '/admin/applications', icon: UserPlus },
   { key: 'lookup', label: 'Lookup', href: '/admin/lookup', icon: ScanSearch },
   { key: 'catalogue', label: 'Config & catalogue', href: '/admin/catalogue', icon: Layers },
+  {
+    key: 'featured-experts',
+    label: 'Home page experts',
+    href: '/admin/featured-experts',
+    icon: Star,
+  },
   { key: 'health', label: 'Capture health', href: '/admin/health/capture', icon: Activity },
   {
     key: 'staff-access',

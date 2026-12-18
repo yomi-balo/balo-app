@@ -1,6 +1,7 @@
 import 'server-only';
+import { homeFeaturedExpertsRepository } from '@balo/db';
 import { unstable_cache } from 'next/cache';
-import { FEATURED_EXPERT_LIMIT, FEATURED_EXPERT_USERNAMES } from '@balo/shared/marketing';
+import { FEATURED_EXPERT_LIMIT } from '@balo/shared/marketing';
 import { log } from '@/lib/logging';
 import type { ExpertCardData } from '@/components/expert/expert-card.types';
 import { EMPTY_FILTERS } from '@/lib/search/filters';
@@ -72,8 +73,19 @@ function resolveChipsAndTiles(
   };
 }
 
+/**
+ * `/v3`'s spotlight: the first `FEATURED_EXPERT_LIMIT` experts of the staff-chosen pool, most
+ * recently featured first. Unlike the home at `/` there is no random pick or country ordering.
+ * A failed pool read degrades the spotlight and marks it degraded, like a failed card lookup.
+ */
 async function loadSpotlight(): Promise<SpotlightResult> {
-  return loadSpotlightCards(FEATURED_EXPERT_USERNAMES.slice(0, FEATURED_EXPERT_LIMIT));
+  try {
+    const pool = await homeFeaturedExpertsRepository.listPool(FEATURED_EXPERT_LIMIT);
+    return await loadSpotlightCards(pool.map((member) => member.username));
+  } catch (error) {
+    logError('Marketing home spotlight pool read failed', error);
+    return { cards: [], hadFailure: true };
+  }
 }
 
 /**

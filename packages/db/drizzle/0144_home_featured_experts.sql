@@ -1,0 +1,3 @@
+ALTER TABLE "expert_profiles" ADD COLUMN "featured_on_home_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "expert_profiles" ADD COLUMN "featured_on_home_by" uuid;--> statement-breakpoint
+ALTER TABLE "expert_profiles" ADD CONSTRAINT "expert_profiles_featured_on_home_by_users_id_fk" FOREIGN KEY ("featured_on_home_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;

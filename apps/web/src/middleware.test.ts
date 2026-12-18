@@ -22,8 +22,12 @@ vi.mock('@/lib/auth/middleware-session', () => ({
 
 const BASE_URL = 'http://localhost:3000';
 
-function createRequest(path: string, method = 'GET'): NextRequest {
-  return new NextRequest(new URL(path, BASE_URL), { method });
+function createRequest(
+  path: string,
+  method = 'GET',
+  headers?: Record<string, string>
+): NextRequest {
+  return new NextRequest(new URL(path, BASE_URL), { method, headers });
 }
 
 /**
@@ -616,16 +620,41 @@ describe('middleware — fail-closed onboarding gate (BAL-361)', () => {
 // ── BAL-504: the anon-home rewrite and its direct-hit redirect ──
 
 describe('middleware — anon home rewrite (BAL-504)', () => {
-  it('rewrites an anonymous / to /anon internally', async () => {
+  it('rewrites an anonymous / to the default country bucket internally', async () => {
     const res = await middleware(createRequest('/'));
     expect(res.status).toBe(200);
-    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE_URL}/anon`);
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE_URL}/anon/xx`);
     expect(res.headers.get('x-request-id')).toBeTruthy();
   });
 
   it('keeps the query string on the rewrite', async () => {
     const res = await middleware(createRequest('/?intent=project'));
-    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE_URL}/anon?intent=project`);
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE_URL}/anon/xx?intent=project`);
+  });
+
+  it.each([
+    ['AU', 'au'],
+    ['au', 'au'],
+    ['GB', 'gb'],
+    ['SG', 'sg'],
+  ])("rewrites to the visitor's country bucket: %s → %s", async (country, bucket) => {
+    const res = await middleware(createRequest('/', 'GET', { 'x-vercel-ip-country': country }));
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE_URL}/anon/${bucket}`);
+  });
+
+  it.each(['FR', 'ZZ', '', 'AUS', '../au'])(
+    'rewrites a country with no bucket (%j) to the default bucket',
+    async (country) => {
+      const res = await middleware(createRequest('/', 'GET', { 'x-vercel-ip-country': country }));
+      expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE_URL}/anon/xx`);
+    }
+  );
+
+  it('keeps the country bucket and the query string together', async () => {
+    const res = await middleware(
+      createRequest('/?intent=project', 'GET', { 'x-vercel-ip-country': 'AU' })
+    );
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE_URL}/anon/au?intent=project`);
   });
 
   it('does not rewrite / when a session cookie is present', async () => {
@@ -659,11 +688,30 @@ describe('middleware — anon home rewrite (BAL-504)', () => {
     expect(location.searchParams.get('x')).toBe('1');
   });
 
-  it.each(['/anonymous', '/anon/x'])('does not redirect a lookalike path %s', async (path) => {
-    setupUnauthenticatedSession();
-    const res = await middleware(createRequest(path));
-    expect(res.status).not.toBe(308);
+  it.each(['/anon/au', '/anon/xx', '/anon/gb?x=1'])(
+    'redirects a direct hit on the internal bucket path %s to / with 308',
+    async (path) => {
+      const res = await middleware(createRequest(path));
+      expect(res.status).toBe(308);
+      expect(getRedirectUrl(res).pathname).toBe('/');
+    }
+  );
+
+  it('redirects a direct bucket-path hit WITH a cookie too', async () => {
+    setupAuthenticatedSession();
+    const res = await middleware(createRequestWithCookie('/anon/au'));
+    expect(res.status).toBe(308);
+    expect(getRedirectUrl(res).pathname).toBe('/');
   });
+
+  it.each(['/anonymous', '/anon/x', '/anon/AU', '/anon/au/'])(
+    'does not redirect a lookalike path %s',
+    async (path) => {
+      setupUnauthenticatedSession();
+      const res = await middleware(createRequest(path));
+      expect(res.status).not.toBe(308);
+    }
+  );
 
   // No X-Robots-Tag anywhere on the anon path, on either the rewrite or the redirect: neither
   // route is noindexed (see `_home/marketing-home-metadata.ts`).

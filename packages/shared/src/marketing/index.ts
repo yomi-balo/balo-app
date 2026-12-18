@@ -1,57 +1,32 @@
 /**
- * BAL-493 / D2 — the curated marketing spotlight.
+ * The marketing home's featured experts.
  *
- * ⚠ THESE ARE TYPED CONSTS, NOT CONFIG. There is NO `platform_config` table and NO config
- * module on main: BAL-398 / PR #180 is unmerged — verified in this worktree (no schema, no
- * migration; all repo hits for `platform_config` are docblocks asserting its absence).
- * House precedents for this treatment: `SLOT_STEP_MINUTES` (@balo/shared/availability),
- * `LOW_RATING_THRESHOLD` (@balo/shared/reviews), `billingFloorMinutes` (apps/api/src/config).
- * This module is the natural first migration when BAL-398 lands.
+ * ⚠⚠ THE POOL IS A STAFF DECISION, NOT A DERIVATION. An expert is in the pool only while
+ * `expert_profiles.featured_on_home_at` is set, which a Balo staff member does on
+ * `/admin/featured-experts` (the `manage_home_featured_experts` capability). The column is NULL
+ * for everyone by default, so no real person reaches the public front page until somebody has
+ * decided they should. That decision is the consent record. Do NOT generate, backfill, or derive
+ * pool members (a "top rated" or "everyone approved" fallback would put people on the front page
+ * without anyone having decided to).
  *
- * ⚠⚠ THIS LIST IS THE CONSENT RECORD. There is no "agreed to be featured" column anywhere in
- * the schema and this ticket deliberately adds none (D2). An expert appears here ONLY after
- * consent has been obtained out of band, by a human editing this file. Do NOT generate,
- * backfill, or derive entries — a deterministic fallback would put a real person on the public
- * front page without anyone having decided to.
- *
- * ⚠ NOT A VISIBILITY BYPASS. Every entry is re-checked at read time against the canonical
- * public predicate (`searchable = true AND approved_at IS NOT NULL`) via
- * `expertsRepository.findPublicProfileByUsername`. An expert who turns off `searchable` or
- * loses approval drops out of the spotlight automatically and immediately.
+ * ⚠ NOT A VISIBILITY BYPASS. The pool read also applies the public-profile rule
+ * (`expertProfileIsPublic`), so an expert who leaves search, loses approval or is suspended
+ * drops out on the next cache fill without anyone touching the flag.
  *
  * ⚠ ZERO IMPORTS, DELIBERATELY (see @balo/shared/availability for the Turbopack rationale).
  * No `.js` extensions on any relative import in packages/shared.
- *
- * ⚠⚠ THE ENTRIES BELOW ARE SEEDED TEST DATA, NOT CURATED REAL EXPERTS. They are usernames
- * from the dev database's generated fixtures, added at Yomi's request so the spotlight renders
- * during development. They are NOT a consent record and MUST be replaced before this surface
- * is shown to real traffic. Two properties make that safe to sit here in the meantime:
- *   1. the read re-checks `searchable = true AND approved_at IS NOT NULL` per entry, and
- *   2. an unresolvable username is simply dropped by the loader
- *      (`load-featured-experts-spotlight.ts`), so in an environment where these fixtures do not
- *      exist the v4 home omits its experts section rather than erroring.
- * When real experts are curated, REPLACE this array wholesale and delete this warning.
- *
- * The admin UI to edit this list is out of scope for BAL-493 — editing the const is a code
- * change until BAL-398 lands.
  */
-export const FEATURED_EXPERT_USERNAMES: readonly string[] = [
-  // TODO(Yomi/MJ): dev-fixture usernames — replace with consented real experts before launch.
-  'gustavo-cruickshank-1',
-  'herbert-connelly-2',
-  'freda-macgyver-3',
-] as const;
 
 /**
- * How many featured cards a surface DISPLAYS. The v3 home shows the first `FEATURED_EXPERT_LIMIT`
- * pool entries in order; the v4 home draws this many at random from the pool (`pickFeatured`).
+ * How many featured cards a surface DISPLAYS. The home draws this many from the pool
+ * (`pickFeaturedForCountry`); `/v3` shows the first this-many pool entries in order.
  */
 export const FEATURED_EXPERT_LIMIT = 3;
 
 /**
- * The curated pool may be larger than what is displayed, so the v4 home can vary its picks. It is
- * still a CURATED list (see the consent warning on `FEATURED_EXPERT_USERNAMES`) — never "all
- * experts" — and is bounded so one cache fill costs a handful of profile reads, not a scan.
+ * The pool may be larger than what is displayed, so the home can vary its picks. It is still a
+ * STAFF-CHOSEN list (see the consent warning at the top of this file), never "all experts", and
+ * is bounded so one cache fill costs a handful of profile reads, not a scan.
  */
 export const FEATURED_EXPERT_POOL_MAX = 12;
 
@@ -77,4 +52,77 @@ export function pickFeatured<T>(
     pool[j] = current;
   }
   return pool.slice(0, take);
+}
+
+/**
+ * The request header Vercel sets to the visitor's ISO 3166-1 alpha-2 country, from their IP
+ * address. It is an IP guess, not the browser's language or a stated preference, and it is
+ * absent off Vercel (local dev, tests), which resolves to the default bucket.
+ */
+export const VISITOR_COUNTRY_HEADER = 'x-vercel-ip-country';
+
+/**
+ * The visitor countries the static anonymous home is prerendered for, as the lower-case path
+ * segment `/anon/[bucket]` carries. Each entry is one ISR variant, so the list is short on
+ * purpose and costs one regeneration per entry every five minutes. Every other country, and a
+ * visitor whose country is unknown, shares {@link HOME_DEFAULT_BUCKET}.
+ *
+ * ⚠ ADDING A COUNTRY ADDS A PRERENDERED PAGE. Add one only where the pool has experts to put
+ * first; for a country with none the pick is the same as the default bucket's.
+ */
+export const HOME_COUNTRY_BUCKETS = ['au', 'nz', 'us', 'gb', 'ca', 'in', 'sg'] as const;
+
+/** The bucket for every country not in {@link HOME_COUNTRY_BUCKETS} and for an unknown country. */
+export const HOME_DEFAULT_BUCKET = 'xx';
+
+export const HOME_BUCKETS = [...HOME_COUNTRY_BUCKETS, HOME_DEFAULT_BUCKET] as const;
+
+export type HomeBucket = (typeof HOME_BUCKETS)[number];
+
+/** True when `value` is one of {@link HOME_BUCKETS}. Exact, lower-case match only. */
+export function isHomeBucket(value: string): value is HomeBucket {
+  return (HOME_BUCKETS as readonly string[]).includes(value);
+}
+
+/**
+ * The bucket for a visitor's country: their ISO 3166-1 alpha-2 code (any case, surrounding
+ * whitespace ignored) when it is one of {@link HOME_COUNTRY_BUCKETS}, otherwise
+ * {@link HOME_DEFAULT_BUCKET}. Never throws; a missing or malformed value is the default bucket.
+ */
+export function homeBucketForCountry(countryCode: string | null | undefined): HomeBucket {
+  if (typeof countryCode !== 'string') return HOME_DEFAULT_BUCKET;
+  const normalised = countryCode.trim().toLowerCase();
+  return isHomeBucket(normalised) ? normalised : HOME_DEFAULT_BUCKET;
+}
+
+/**
+ * The upper-case country code a bucket stands for, or `null` for {@link HOME_DEFAULT_BUCKET}
+ * (which has no country to put first).
+ */
+export function homeBucketCountry(bucket: HomeBucket): string | null {
+  return bucket === HOME_DEFAULT_BUCKET ? null : bucket.toUpperCase();
+}
+
+/**
+ * `count` items from `items`, those whose country matches `country` first, then the rest. Both
+ * groups are sampled at random (`pickFeatured`), so the local experts are put first without the
+ * same few always winning. With no country, or no local expert, this is a plain random pick; with
+ * fewer local experts than `count`, the remaining places are filled from the others.
+ *
+ * `country` and each item's `countryCode` are compared as given: callers pass upper-case ISO
+ * alpha-2 on both sides. An item with a `null` country is never "local".
+ */
+export function pickFeaturedForCountry<T extends { readonly countryCode: string | null }>(
+  items: readonly T[],
+  count: number,
+  country: string | null,
+  rng: () => number = Math.random
+): T[] {
+  if (country === null) return pickFeatured(items, count, rng);
+
+  const local = items.filter((item) => item.countryCode === country);
+  const others = items.filter((item) => item.countryCode !== country);
+  const picked = pickFeatured(local, count, rng);
+  if (picked.length >= count) return picked;
+  return [...picked, ...pickFeatured(others, count - picked.length, rng)];
 }

@@ -1009,6 +1009,13 @@
       "when": 1797157341072,
       "tag": "0143_bal704_seed_bookable_from_searchable",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1797571851985,
+      "tag": "0144_home_featured_experts",
+      "breakpoints": true
     }
   ]
 }

@@ -1,11 +1,18 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { HOME_BUCKETS } from '@balo/shared/marketing';
 import { render, screen } from '@/test/utils';
 import { stubPicks } from '@/test/fixtures/featured-experts-stub';
-import * as ogImage from '../opengraph-image';
-import * as marketingOgImage from '../../(marketing)/opengraph-image';
-import { MARKETING_HOME_METADATA } from '../../(marketing)/_home/marketing-home-metadata';
-import { metadata as signedInMetadata } from '../../(marketing)/page';
-import AnonMarketingHomePage, { metadata, revalidate, dynamic } from './page';
+import * as ogImage from '../../opengraph-image';
+import * as marketingOgImage from '../../../(marketing)/opengraph-image';
+import { MARKETING_HOME_METADATA } from '../../../(marketing)/_home/marketing-home-metadata';
+import { metadata as signedInMetadata } from '../../../(marketing)/page';
+import AnonMarketingHomePage, {
+  metadata,
+  revalidate,
+  dynamic,
+  dynamicParams,
+  generateStaticParams,
+} from './page';
 
 const { mockGetFeaturedPicks, mockLogError } = vi.hoisted(() => ({
   mockGetFeaturedPicks: vi.fn(),
@@ -17,7 +24,7 @@ vi.mock('@/lib/marketing/load-featured-experts', () => ({
 }));
 // The featured experts are async server components; a jsdom render uses synchronous stand-ins.
 vi.mock(
-  '../../(marketing)/_home-v4/featured-experts',
+  '../../../(marketing)/_home-v4/featured-experts',
   () => import('@/test/fixtures/featured-experts-stub')
 );
 vi.mock('@/lib/logging', () => ({ log: { error: mockLogError, warn: vi.fn(), info: vi.fn() } }));
@@ -27,12 +34,20 @@ vi.mock('@/lib/logging', () => ({ log: { error: mockLogError, warn: vi.fn(), inf
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: vi.fn() }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
-  usePathname: () => '/anon',
+  notFound: () => {
+    throw new Error('NEXT_NOT_FOUND');
+  },
+  usePathname: () => '/anon/xx',
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/hooks/use-auth-modal', () => ({ useAuthModal: () => ({ open: vi.fn() }) }));
 // jsdom has no `matchMedia`; the testimonial carousel reads the viewport through this hook.
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
+
+/** The route's props for a bucket segment; `xx` is the default (no country) bucket. */
+function pageProps(bucket = 'xx'): { params: Promise<{ bucket: string }> } {
+  return { params: Promise.resolve({ bucket }) };
+}
 
 const HEALTHY = { experts: [], degraded: false };
 const DEGRADED = { experts: [], degraded: true };
@@ -49,19 +64,19 @@ afterEach(() => {
 
 describe('(marketing-anon)/anon — renders the signed-out hero', () => {
   it('renders exactly one h1', async () => {
-    const ui = await AnonMarketingHomePage();
+    const ui = await AnonMarketingHomePage(pageProps());
     render(ui);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
   it('renders the Legal nav', async () => {
-    const ui = await AnonMarketingHomePage();
+    const ui = await AnonMarketingHomePage(pageProps());
     render(ui);
     expect(screen.getByRole('navigation', { name: 'Legal' })).toBeInTheDocument();
   });
 
   it('mounts the v4 hero brief form (no session, no isLoggedIn prop to resolve)', async () => {
-    const ui = await AnonMarketingHomePage();
+    const ui = await AnonMarketingHomePage(pageProps());
     const { container } = render(ui);
     expect(container.querySelector('main.mk4-page')).not.toBeNull();
     const input = screen.getByLabelText('What do you need done?');
@@ -76,7 +91,7 @@ describe('(marketing-anon)/anon — featured picks', () => {
     mockGetFeaturedPicks.mockReturnValue(new Promise((resolve) => (resolvePicks = resolve)));
 
     let settled = false;
-    const rendering = AnonMarketingHomePage().then(() => {
+    const rendering = AnonMarketingHomePage(pageProps()).then(() => {
       settled = true;
     });
     await Promise.resolve();
@@ -111,9 +126,29 @@ describe('(marketing-anon)/anon — featured picks', () => {
         expertise: [],
       },
     ];
-    const ui = await AnonMarketingHomePage();
+    const ui = await AnonMarketingHomePage(pageProps());
     const { container } = render(ui);
     expect(container.querySelectorAll('#experts .mk4-expert-frame')).toHaveLength(1);
+  });
+});
+
+describe('(marketing-anon)/anon/[bucket] — country buckets', () => {
+  it("reads the picks for the URL's bucket, and only once", async () => {
+    await AnonMarketingHomePage(pageProps('au'));
+    expect(mockGetFeaturedPicks).toHaveBeenCalledTimes(1);
+    expect(mockGetFeaturedPicks).toHaveBeenCalledWith('au');
+  });
+
+  it('is a 404 for a segment that is not a known bucket, before reading any picks', async () => {
+    for (const bucket of ['fr', 'AU', 'anon', '']) {
+      await expect(AnonMarketingHomePage(pageProps(bucket))).rejects.toThrow('NEXT_NOT_FOUND');
+    }
+    expect(mockGetFeaturedPicks).not.toHaveBeenCalled();
+  });
+
+  it('prerenders exactly the known buckets and nothing else', () => {
+    expect(generateStaticParams()).toEqual(HOME_BUCKETS.map((bucket) => ({ bucket })));
+    expect(dynamicParams).toBe(false);
   });
 });
 
@@ -166,7 +201,7 @@ describe('(marketing-anon)/anon — the degraded guard', () => {
     vi.stubEnv('NEXT_PHASE', '');
     mockGetFeaturedPicks.mockResolvedValue(DEGRADED);
 
-    await expect(AnonMarketingHomePage()).rejects.toThrow(
+    await expect(AnonMarketingHomePage(pageProps())).rejects.toThrow(
       'Marketing home data degraded; keeping the last good prerender'
     );
   });
@@ -176,7 +211,7 @@ describe('(marketing-anon)/anon — the degraded guard', () => {
     vi.stubEnv('NEXT_PHASE', 'phase-production-build');
     mockGetFeaturedPicks.mockResolvedValue(DEGRADED);
 
-    const ui = await AnonMarketingHomePage();
+    const ui = await AnonMarketingHomePage(pageProps());
     render(ui);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(mockLogError).toHaveBeenCalled();
@@ -186,7 +221,7 @@ describe('(marketing-anon)/anon — the degraded guard', () => {
     vi.stubEnv('NODE_ENV', 'development');
     mockGetFeaturedPicks.mockResolvedValue(DEGRADED);
 
-    const ui = await AnonMarketingHomePage();
+    const ui = await AnonMarketingHomePage(pageProps());
     render(ui);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
