@@ -1,18 +1,22 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, within } from '@/test/utils';
 import { axe } from '@/test/axe';
-import type { MarketingHomeData } from '@/lib/marketing/load-home-data';
+import { stubPicks } from '@/test/fixtures/featured-experts-stub';
 import MarketingLayout from './layout';
 import MarketingHomePage, { metadata } from './page';
 import { AppFooter } from '@/components/layout/app-footer';
 import * as ogImage from './opengraph-image';
 
-const { mockLoadHomeData, mockGetCurrentUser } = vi.hoisted(() => ({
-  mockLoadHomeData: vi.fn(),
+const { mockGetFeaturedPicks, mockGetCurrentUser } = vi.hoisted(() => ({
+  mockGetFeaturedPicks: vi.fn(),
   mockGetCurrentUser: vi.fn(),
 }));
 
-vi.mock('@/lib/marketing/load-home-data', () => ({ loadHomeData: mockLoadHomeData }));
+vi.mock('@/lib/marketing/load-featured-experts', () => ({
+  getFeaturedPicks: mockGetFeaturedPicks,
+}));
+// The featured experts are async server components; a jsdom render uses synchronous stand-ins.
+vi.mock('./_home-v4/featured-experts', () => import('@/test/fixtures/featured-experts-stub'));
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 // jsdom has no `matchMedia`; the testimonial carousel reads the viewport through this hook.
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
@@ -24,18 +28,6 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/hooks/use-auth-modal', () => ({ useAuthModal: () => ({ open: vi.fn() }) }));
 // The real bell fetches /api/notifications on mount — irrelevant here (viewer is null anyway).
 vi.mock('@/components/balo/notification-bell', () => ({ NotificationBell: () => null }));
-
-function makeHomeData(overrides: Partial<MarketingHomeData> = {}): MarketingHomeData {
-  return {
-    taxonomy: { groups: [{ id: 'g-ai', name: 'AI', items: [{ id: 'p1', name: 'Agentforce' }] }] },
-    productNameMap: { p1: 'Agentforce' },
-    chips: [{ id: 'p1', name: 'Agentforce' }],
-    benchTiles: [],
-    expertTotal: 42,
-    spotlight: [],
-    ...overrides,
-  };
-}
 
 /**
  * The full assembled ROUTE, not just `page.tsx` in isolation — AC-9's landmark/uniqueness
@@ -58,7 +50,7 @@ async function renderAssembledRoute() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockLoadHomeData.mockResolvedValue(makeHomeData());
+  stubPicks.experts = [];
   mockGetCurrentUser.mockResolvedValue(null);
 });
 
@@ -120,6 +112,17 @@ describe('(marketing)/ — assembled route landmarks (AC-9)', () => {
     const input = screen.getByLabelText('What do you need done?');
     expect(input.closest('form')).toHaveAttribute('action', '/experts');
     expect(screen.getByRole('button', { name: /Get proposals/ })).toBeInTheDocument();
+  });
+});
+
+describe('(marketing)/ — does not wait on the featured experts', () => {
+  it('resolves without ever calling getFeaturedPicks, so the rest of the page streams', async () => {
+    mockGetFeaturedPicks.mockReturnValue(new Promise(() => undefined));
+
+    const ui = await MarketingHomePage();
+
+    expect(ui).toBeDefined();
+    expect(mockGetFeaturedPicks).not.toHaveBeenCalled();
   });
 });
 

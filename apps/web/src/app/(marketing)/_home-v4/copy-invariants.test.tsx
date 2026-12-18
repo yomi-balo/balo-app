@@ -1,25 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@/test/utils';
 import { GLOBAL_FORBIDDEN, forbiddenTermsIn } from '@/lib/copy/forbidden-terms';
-import type { MarketingHomeData } from '@/lib/marketing/load-home-data';
+import { stubPicks } from '@/test/fixtures/featured-experts-stub';
 import type { ExpertCardData } from '@/components/expert/expert-card.types';
 import { MarketingHomeV4 } from './marketing-home-v4';
 import { PACKAGES } from './copy';
 
+vi.mock('./featured-experts', () => import('@/test/fixtures/featured-experts-stub'));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/',
 }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
-
-const DATA: MarketingHomeData = {
-  taxonomy: { groups: [] },
-  productNameMap: {},
-  chips: [],
-  benchTiles: [],
-  expertTotal: 0,
-  spotlight: [],
-};
 
 const SPOTLIGHT_EXPERT: ExpertCardData = {
   id: 'e1',
@@ -47,8 +39,12 @@ const SPOTLIGHT_EXPERT: ExpertCardData = {
 const FORBIDDEN = [...GLOBAL_FORBIDDEN, 'milestone', 'per minute', '/min'] as const;
 
 describe('v4 home copy invariants (design rules)', () => {
+  beforeEach(() => {
+    stubPicks.experts = [];
+  });
+
   it('the page body carries no fee, margin, payout, milestone or per-minute language', () => {
-    const { container } = render(<MarketingHomeV4 data={DATA} isLoggedIn={false} />);
+    const { container } = render(<MarketingHomeV4 isLoggedIn={false} />);
     const main = container.querySelector('main');
     expect(main).not.toBeNull();
 
@@ -63,9 +59,8 @@ describe('v4 home copy invariants (design rules)', () => {
   });
 
   it('only the featured-expert cards show a rate; the rest of the page stays rate-free', () => {
-    const { container } = render(
-      <MarketingHomeV4 data={{ ...DATA, spotlight: [SPOTLIGHT_EXPERT] }} isLoggedIn={false} />
-    );
+    stubPicks.experts = [SPOTLIGHT_EXPERT];
+    const { container } = render(<MarketingHomeV4 isLoggedIn={false} />);
     const main = container.querySelector('main') as HTMLElement;
     const experts = main.querySelector('#experts');
     expect(experts).not.toBeNull();
@@ -89,7 +84,7 @@ describe('v4 home copy invariants (design rules)', () => {
 
   it('ships no price placeholder and no price at all until MJ sets one', () => {
     for (const pkg of PACKAGES) expect(pkg.price).toBeNull();
-    render(<MarketingHomeV4 data={DATA} isLoggedIn={false} />);
+    render(<MarketingHomeV4 isLoggedIn={false} />);
     expect(screen.queryByText(/\[PRICE\]/)).not.toBeInTheDocument();
   });
 });
