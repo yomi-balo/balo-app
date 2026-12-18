@@ -504,11 +504,38 @@
 
 /* ── Experts ──────────────────────────────────────────────── */
 
+/*
+ * One row of three across the container's full width; a single column below 880px, where the
+ * frame is capped so one card does not stretch edge to edge. (The page's own padding switches at
+ * 720px; the grid breakpoint is separate because three cards need more room than the page does.)
+ */
 .mk4-expert-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 380px));
-  justify-content: center;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 22px;
+}
+
+@media (max-width: 879.98px) {
+  .mk4-expert-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mk4-expert-frame {
+    max-width: 440px;
+    margin-inline: auto;
+  }
+}
+
+/*
+ * Stand-in for a card while the featured experts stream in: same grid, flat, with a reserved
+ * height so the page below does not jump when the real cards arrive. Pulses only when motion is
+ * allowed (`motion-safe:animate-pulse` on the element).
+ */
+.mk4-expert-skel {
+  min-height: 440px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--mk4-surface-alt);
 }
 
 /* The grid item is the frame; the card (`ExpertCard`, h-full) fills it so the CTA rows align. */
@@ -786,10 +813,6 @@
 /* ── Small screens ────────────────────────────────────────── */
 
 @media (max-width: 720px) {
-  .mk4-expert-grid {
-    grid-template-columns: 1fr;
-  }
-
   .mk4-wrap {
     padding: 0 20px;
   }

@@ -161,6 +161,33 @@ describe('marketing-home-v4.css — tokens and ownership', () => {
     expect(selectors.includes('.mk4-quote-mark')).toBe(false);
   });
 
+  it('lays the experts out as three full-width columns, one capped column below 880px', () => {
+    expect(bodyOf('.mk4-expert-grid')).toContain(
+      'grid-template-columns: repeat(3, minmax(0, 1fr))'
+    );
+    // Nothing may narrow or re-centre the track list (the old `auto-fit` + `justify-content`).
+    expect(bodyOf('.mk4-expert-grid')).not.toContain('auto-fit');
+    expect(bodyOf('.mk4-expert-grid')).not.toContain('justify-content');
+    expect(bodyOf('.mk4-expert-grid')).not.toContain('max-width');
+
+    const narrow = parseRules(MAIN?.css ?? '').find(
+      (r) => r.selector === '@media (max-width: 879.98px)'
+    );
+    expect(narrow).toBeDefined();
+    expect(narrow?.body).toContain('.mk4-expert-grid');
+    expect(narrow?.body).toContain('grid-template-columns: minmax(0, 1fr)');
+    expect(narrow?.body).toContain('.mk4-expert-frame');
+    expect(narrow?.body).toContain('max-width: 440px');
+    expect(narrow?.body).toContain('margin-inline: auto');
+  });
+
+  it('reserves height for the expert skeleton cards, flat and token-coloured', () => {
+    const body = bodyOf('.mk4-expert-skel');
+    expect(body).toContain('min-height:');
+    expect(body).toContain('border: 1px solid var(--border)');
+    expect(body).toContain('var(--mk4-surface-alt)');
+  });
+
   it('keeps every button at least 44px tall', () => {
     const body = bodyOf('.mk4-btn');
     const start = body.indexOf('min-height:') + 'min-height:'.length;

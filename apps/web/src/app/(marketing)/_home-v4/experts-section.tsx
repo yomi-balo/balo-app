@@ -4,7 +4,7 @@ import { CtaLink } from '../_home/cta-link';
 import { SpotlightGrid } from '../_home/spotlight-grid';
 
 interface ExpertsSectionProps {
-  /** 0..`FEATURED_EXPERT_LIMIT` — `loadHomeData()`'s `spotlight`. */
+  /** 0..`FEATURED_EXPERT_LIMIT` cards — the featured picks (`getFeaturedPicks()`). */
   readonly experts: readonly ExpertCardData[];
 }
 
