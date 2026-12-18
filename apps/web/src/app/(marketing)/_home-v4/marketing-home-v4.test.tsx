@@ -5,7 +5,7 @@ import { axe } from '@/test/axe';
 import { track, MARKETING_HOME_EVENTS } from '@/lib/analytics';
 import { rememberPendingHomeProject } from '@/lib/marketing/pending-home-project';
 import type { ExpertCardData } from '@/components/expert/expert-card.types';
-import type { MarketingHomeData } from '@/lib/marketing/load-home-data';
+import { stubPicks } from '@/test/fixtures/featured-experts-stub';
 import { MarketingHomeV4 } from './marketing-home-v4';
 import { V4_SECTIONS } from './sections';
 
@@ -37,6 +37,9 @@ vi.mock('../_home/use-home-project-panel', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../_home/use-home-project-panel')>()),
   prefetchHomeProjectPanel: vi.fn(),
 }));
+// The featured experts are async server components; a jsdom render uses synchronous stand-ins that
+// show `stubPicks.experts` through the real presentational components.
+vi.mock('./featured-experts', () => import('@/test/fixtures/featured-experts-stub'));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/',
@@ -68,26 +71,19 @@ function makeExpert(id: string, username: string | null): ExpertCardData {
   };
 }
 
-function makeHomeData(overrides: Partial<MarketingHomeData> = {}): MarketingHomeData {
-  return {
-    taxonomy: { groups: [] },
-    productNameMap: {},
-    chips: [],
-    benchTiles: [],
-    expertTotal: 42,
-    spotlight: [makeExpert('e1', 'one'), makeExpert('e2', 'two'), makeExpert('e3', 'three')],
-    ...overrides,
-  };
+function threeExperts(): ExpertCardData[] {
+  return [makeExpert('e1', 'one'), makeExpert('e2', 'two'), makeExpert('e3', 'three')];
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  stubPicks.experts = threeExperts();
   globalThis.sessionStorage.clear();
 });
 
 describe('MarketingHomeV4 — structure', () => {
   it('renders one h1 and a v4 root that never carries v3 classes', () => {
-    const { container } = render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
+    const { container } = render(<MarketingHomeV4 isLoggedIn={false} />);
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
@@ -98,16 +94,15 @@ describe('MarketingHomeV4 — structure', () => {
   });
 
   it('renders the sections in V4_SECTIONS order with the ids from that list', () => {
-    const { container } = render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
+    const { container } = render(<MarketingHomeV4 isLoggedIn={false} />);
 
     const ids = Array.from(container.querySelectorAll('main > section[id]')).map((el) => el.id);
     expect(ids).toEqual([...V4_SECTIONS]);
   });
 
   it('omits the whole experts section when there are no spotlight experts', () => {
-    const { container } = render(
-      <MarketingHomeV4 data={makeHomeData({ spotlight: [] })} isLoggedIn={false} />
-    );
+    stubPicks.experts = [];
+    const { container } = render(<MarketingHomeV4 isLoggedIn={false} />);
 
     expect(container.querySelector('#experts')).toBeNull();
     expect(screen.queryByText('Browse all experts')).not.toBeInTheDocument();
@@ -117,42 +112,33 @@ describe('MarketingHomeV4 — structure', () => {
   });
 
   it('lays out one to three experts as cards in the same grid', () => {
-    const { container, rerender } = render(
-      <MarketingHomeV4
-        data={makeHomeData({ spotlight: [makeExpert('e1', 'one')] })}
-        isLoggedIn={false}
-      />
-    );
+    stubPicks.experts = [makeExpert('e1', 'one')];
+    const { container, rerender } = render(<MarketingHomeV4 isLoggedIn={false} />);
     expect(container.querySelectorAll('#experts .mk4-expert-frame')).toHaveLength(1);
 
-    rerender(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
+    stubPicks.experts = threeExperts();
+    rerender(<MarketingHomeV4 isLoggedIn={false} />);
     expect(container.querySelectorAll('#experts .mk4-expert-frame')).toHaveLength(3);
   });
 
   it('shows the faces row only with at least three photos', () => {
-    const { container, rerender } = render(
-      <MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />
-    );
+    const { container, rerender } = render(<MarketingHomeV4 isLoggedIn={false} />);
     expect(container.querySelectorAll('#final .mk4-face')).toHaveLength(3);
 
-    rerender(
-      <MarketingHomeV4
-        data={makeHomeData({ spotlight: [makeExpert('e1', 'one'), makeExpert('e2', 'two')] })}
-        isLoggedIn={false}
-      />
-    );
+    stubPicks.experts = [makeExpert('e1', 'one'), makeExpert('e2', 'two')];
+    rerender(<MarketingHomeV4 isLoggedIn={false} />);
     expect(container.querySelector('#final .mk4-faces')).toBeNull();
   });
 
   it('keeps the single Legal footer landmark', () => {
-    render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
+    render(<MarketingHomeV4 isLoggedIn={false} />);
 
     expect(screen.getAllByRole('contentinfo')).toHaveLength(1);
     expect(screen.getByRole('navigation', { name: 'Legal' })).toBeInTheDocument();
   });
 
   it('exposes the hero illustration as three captioned steps', () => {
-    render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
+    render(<MarketingHomeV4 isLoggedIn={false} />);
 
     const steps = within(screen.getByRole('list', { name: 'How it works' })).getAllByRole(
       'listitem'
@@ -163,7 +149,7 @@ describe('MarketingHomeV4 — structure', () => {
   });
 
   it('has no accessibility violations in light and dark mode', async () => {
-    const { container } = render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
+    const { container } = render(<MarketingHomeV4 isLoggedIn={false} />);
     expect(await axe(container)).toHaveNoViolations();
 
     document.documentElement.classList.add('dark');
@@ -178,7 +164,7 @@ describe('MarketingHomeV4 — structure', () => {
 describe('MarketingHomeV4 — CTA tracking', () => {
   it('every v4 CTA emits its own placement, all tagged v4', async () => {
     const user = userEvent.setup();
-    render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
+    render(<MarketingHomeV4 isLoggedIn={false} />);
 
     const clickable = [
       screen.getByRole('link', { name: 'Browse all experts' }),
@@ -212,7 +198,7 @@ describe('MarketingHomeV4 — CTA tracking', () => {
 
   it('packages: "All packages" and each card are labelled and land on /experts', async () => {
     const user = userEvent.setup();
-    render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
+    render(<MarketingHomeV4 isLoggedIn={false} />);
 
     const packages = within(document.querySelector<HTMLElement>('#packages') as HTMLElement);
     const links = packages.getAllByRole('link');
@@ -229,7 +215,7 @@ describe('MarketingHomeV4 — CTA tracking', () => {
   });
 
   it('paths link to /experts, /contact and /expert/apply', () => {
-    render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
+    render(<MarketingHomeV4 isLoggedIn={false} />);
 
     const hrefs = within(document.querySelector<HTMLElement>('#paths') as HTMLElement)
       .getAllByRole('link')
@@ -241,7 +227,7 @@ describe('MarketingHomeV4 — CTA tracking', () => {
 describe('MarketingHomeV4 — one shared project panel', () => {
   it('hero submit then the final button still yields exactly one panel instance', async () => {
     const user = userEvent.setup();
-    render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
+    render(<MarketingHomeV4 isLoggedIn={false} />);
     expect(screen.queryByTestId('home-project-panel-stub')).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText('What do you need done?'), 'Get Agentforce live');
@@ -264,7 +250,7 @@ describe('MarketingHomeV4 — one shared project panel', () => {
 
   it('the how-it-works button opens the same single panel unseeded', async () => {
     const user = userEvent.setup();
-    render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn />);
+    render(<MarketingHomeV4 isLoggedIn />);
 
     await user.click(
       within(document.querySelector<HTMLElement>('#how-it-works') as HTMLElement).getByRole(
@@ -281,7 +267,7 @@ describe('MarketingHomeV4 — one shared project panel', () => {
   it('reopens the saved draft once after sign-in, whichever button started it', async () => {
     rememberPendingHomeProject();
     await act(async () => {
-      render(<MarketingHomeV4 data={makeHomeData()} isLoggedIn />);
+      render(<MarketingHomeV4 isLoggedIn />);
     });
 
     const panel = await screen.findByTestId('home-project-panel-stub');

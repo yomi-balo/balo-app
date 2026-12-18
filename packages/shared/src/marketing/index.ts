@@ -44,5 +44,39 @@ export const FEATURED_EXPERT_USERNAMES: readonly string[] = [
   'freda-macgyver-3',
 ] as const;
 
-/** The spotlight never renders more than this many cards, regardless of list length. */
+/**
+ * How many featured cards a surface DISPLAYS. The v3 home shows the first `FEATURED_EXPERT_LIMIT`
+ * pool entries in order; the v4 home draws this many at random from the pool (`pickFeatured`).
+ */
 export const FEATURED_EXPERT_LIMIT = 3;
+
+/**
+ * The curated pool may be larger than what is displayed, so the v4 home can vary its picks. It is
+ * still a CURATED list (see the consent warning on `FEATURED_EXPERT_USERNAMES`) — never "all
+ * experts" — and is bounded so one cache fill costs a handful of profile reads, not a scan.
+ */
+export const FEATURED_EXPERT_POOL_MAX = 12;
+
+/**
+ * An unbiased random sample of `count` items from `items` (Fisher–Yates over a copy; `items` is
+ * never mutated). Returns every item, shuffled, when `count` exceeds the length; `[]` for an
+ * empty list or a non-positive count. `rng` returns a value in `[0, 1)` and defaults to
+ * `Math.random` — inject a stub to test it deterministically.
+ */
+export function pickFeatured<T>(
+  items: readonly T[],
+  count: number,
+  rng: () => number = Math.random
+): T[] {
+  const pool = [...items];
+  const take = Math.min(Math.max(Math.floor(count), 0), pool.length);
+  for (let i = 0; i < take; i += 1) {
+    const j = i + Math.floor(rng() * (pool.length - i));
+    const picked = pool[j];
+    const current = pool[i];
+    if (picked === undefined || current === undefined) continue;
+    pool[i] = picked;
+    pool[j] = current;
+  }
+  return pool.slice(0, take);
+}

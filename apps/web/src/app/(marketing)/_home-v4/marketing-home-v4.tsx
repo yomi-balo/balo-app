@@ -1,7 +1,8 @@
-import type { MarketingHomeData } from '@/lib/marketing/load-home-data';
+import { Suspense } from 'react';
 import { MarketingFooter } from '../_home/marketing-footer';
 import { SectionViewTracker } from '../_home/section-view-tracker';
-import { ExpertsSection } from './experts-section';
+import { ExpertsSectionSkeleton } from './experts-section-skeleton';
+import { FeaturedExperts } from './featured-experts';
 import { FinalCtaSection } from './final-cta-section';
 import { HeroSection } from './hero-section';
 import { HomePanelProvider } from './home-panel-provider';
@@ -18,33 +19,31 @@ import '../_home/marketing-home.css';
 import './marketing-home-v4.css';
 
 export interface MarketingHomeV4Props {
-  readonly data: MarketingHomeData;
   readonly isLoggedIn: boolean;
 }
 
 /**
  * BAL-715 — the project-led marketing home served at `/` (signed-in route and the static anon
- * prerender alike). One `loadHomeData()` fetch feeds it; only the spotlight experts are used.
- * Section order is `V4_SECTIONS`; `<header>` comes from each route's layout and `<footer>` from
+ * prerender alike). It takes no data prop: the featured experts stream in behind `<Suspense>`
+ * (see `featured-experts.tsx`), so the rest of the page never waits on that query. Section order is `V4_SECTIONS`; `<header>` comes from each route's layout and `<footer>` from
  * `<MarketingFooter>`, so this `<main>` is the only landmark this file owns. The single `<h1>` is
  * in `<HeroSection>`.
  */
-export function MarketingHomeV4({
-  data,
-  isLoggedIn,
-}: Readonly<MarketingHomeV4Props>): React.JSX.Element {
+export function MarketingHomeV4({ isLoggedIn }: Readonly<MarketingHomeV4Props>): React.JSX.Element {
   return (
     <main className="mk4-page">
       <HomePanelProvider isLoggedIn={isLoggedIn}>
         <HeroSection />
         <ProofSection />
         <ValueSection />
-        <ExpertsSection experts={data.spotlight} />
+        <Suspense fallback={<ExpertsSectionSkeleton />}>
+          <FeaturedExperts />
+        </Suspense>
         <HowItWorksSection />
         <WhySection />
         <PackagesSection />
         <PathsSection />
-        <FinalCtaSection experts={data.spotlight} />
+        <FinalCtaSection />
       </HomePanelProvider>
       <MarketingFooter />
       <SectionViewTracker sections={V4_SECTIONS} homeVersion="v4" />

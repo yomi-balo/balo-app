@@ -1,20 +1,25 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@/test/utils';
-import type { MarketingHomeData } from '@/lib/marketing/load-home-data';
+import { stubPicks } from '@/test/fixtures/featured-experts-stub';
 import * as ogImage from '../opengraph-image';
 import * as marketingOgImage from '../../(marketing)/opengraph-image';
 import { MARKETING_HOME_METADATA } from '../../(marketing)/_home/marketing-home-metadata';
 import { metadata as signedInMetadata } from '../../(marketing)/page';
 import AnonMarketingHomePage, { metadata, revalidate, dynamic } from './page';
 
-const { mockLoadHomeDataResult, mockLogError } = vi.hoisted(() => ({
-  mockLoadHomeDataResult: vi.fn(),
+const { mockGetFeaturedPicks, mockLogError } = vi.hoisted(() => ({
+  mockGetFeaturedPicks: vi.fn(),
   mockLogError: vi.fn(),
 }));
 
-vi.mock('@/lib/marketing/load-home-data', () => ({
-  loadHomeDataResult: mockLoadHomeDataResult,
+vi.mock('@/lib/marketing/load-featured-experts', () => ({
+  getFeaturedPicks: mockGetFeaturedPicks,
 }));
+// The featured experts are async server components; a jsdom render uses synchronous stand-ins.
+vi.mock(
+  '../../(marketing)/_home-v4/featured-experts',
+  () => import('@/test/fixtures/featured-experts-stub')
+);
 vi.mock('@/lib/logging', () => ({ log: { error: mockLogError, warn: vi.fn(), info: vi.fn() } }));
 // `(marketing)/page.tsx` is imported below (unmocked) so the metadata-equivalence test compares
 // the SAME module both routes ship — this mock keeps its `@/lib/auth/session` import (which
@@ -29,21 +34,13 @@ vi.mock('@/hooks/use-auth-modal', () => ({ useAuthModal: () => ({ open: vi.fn() 
 // jsdom has no `matchMedia`; the testimonial carousel reads the viewport through this hook.
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 
-function makeHomeData(overrides: Partial<MarketingHomeData> = {}): MarketingHomeData {
-  return {
-    taxonomy: { groups: [{ id: 'g-ai', name: 'AI', items: [{ id: 'p1', name: 'Agentforce' }] }] },
-    productNameMap: { p1: 'Agentforce' },
-    chips: [{ id: 'p1', name: 'Agentforce' }],
-    benchTiles: [],
-    expertTotal: 42,
-    spotlight: [],
-    ...overrides,
-  };
-}
+const HEALTHY = { experts: [], degraded: false };
+const DEGRADED = { experts: [], degraded: true };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockLoadHomeDataResult.mockResolvedValue({ data: makeHomeData(), degraded: false });
+  stubPicks.experts = [];
+  mockGetFeaturedPicks.mockResolvedValue(HEALTHY);
 });
 
 afterEach(() => {
@@ -70,6 +67,53 @@ describe('(marketing-anon)/anon — renders the signed-out hero', () => {
     const input = screen.getByLabelText('What do you need done?');
     expect(input.closest('form')).toHaveAttribute('action', '/experts');
     expect(screen.getByRole('button', { name: /Get proposals/ })).toBeInTheDocument();
+  });
+});
+
+describe('(marketing-anon)/anon — featured picks', () => {
+  it('awaits the picks before returning the tree, so the guard runs ahead of any Suspense', async () => {
+    let resolvePicks: (value: typeof HEALTHY) => void = () => undefined;
+    mockGetFeaturedPicks.mockReturnValue(new Promise((resolve) => (resolvePicks = resolve)));
+
+    let settled = false;
+    const rendering = AnonMarketingHomePage().then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    resolvePicks(HEALTHY);
+    await rendering;
+    expect(settled).toBe(true);
+  });
+
+  it('shows the experts section when the picks stream in', async () => {
+    stubPicks.experts = [
+      {
+        id: 'e1',
+        username: 'one',
+        name: 'Expert One',
+        initials: 'EO',
+        avatarUrl: null,
+        headline: 'H',
+        bio: null,
+        countryCode: null,
+        rate: 10,
+        nextAvailableAt: null,
+        bookable: true,
+        languages: [],
+        agency: null,
+        distinctions: { isSalesforceMvp: false, isSalesforceCta: false, isCertifiedTrainer: false },
+        rating: null,
+        ratingCount: 0,
+        yearsExperience: null,
+        consultationCount: 0,
+        expertise: [],
+      },
+    ];
+    const ui = await AnonMarketingHomePage();
+    const { container } = render(ui);
+    expect(container.querySelectorAll('#experts .mk4-expert-frame')).toHaveLength(1);
   });
 });
 
@@ -120,7 +164,7 @@ describe('(marketing-anon)/anon — the degraded guard', () => {
   it('throws at runtime in production when the data is degraded', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('NEXT_PHASE', '');
-    mockLoadHomeDataResult.mockResolvedValue({ data: makeHomeData(), degraded: true });
+    mockGetFeaturedPicks.mockResolvedValue(DEGRADED);
 
     await expect(AnonMarketingHomePage()).rejects.toThrow(
       'Marketing home data degraded; keeping the last good prerender'
@@ -130,7 +174,7 @@ describe('(marketing-anon)/anon — the degraded guard', () => {
   it('renders degraded data (and only logs) during the production build phase', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('NEXT_PHASE', 'phase-production-build');
-    mockLoadHomeDataResult.mockResolvedValue({ data: makeHomeData(), degraded: true });
+    mockGetFeaturedPicks.mockResolvedValue(DEGRADED);
 
     const ui = await AnonMarketingHomePage();
     render(ui);
@@ -140,7 +184,7 @@ describe('(marketing-anon)/anon — the degraded guard', () => {
 
   it('never throws in development even when degraded', async () => {
     vi.stubEnv('NODE_ENV', 'development');
-    mockLoadHomeDataResult.mockResolvedValue({ data: makeHomeData(), degraded: true });
+    mockGetFeaturedPicks.mockResolvedValue(DEGRADED);
 
     const ui = await AnonMarketingHomePage();
     render(ui);
