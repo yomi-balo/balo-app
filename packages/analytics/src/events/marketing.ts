@@ -16,8 +16,8 @@
 export const MARKETING_NAV_LINKS = [
   'find_experts',
   'for_experts',
-  'how_it_works', // TODO(MJ): no page yet — declared, never emitted
-  'pricing', // TODO(MJ): no page yet — declared, never emitted
+  'how_it_works', // page exists (BAL-716); keep the key
+  'pricing', // page exists (BAL-716); keep the key
   'help',
 ] as const;
 export type MarketingNavLink = (typeof MARKETING_NAV_LINKS)[number];

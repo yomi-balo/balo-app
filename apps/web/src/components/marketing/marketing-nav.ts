@@ -20,10 +20,10 @@ export interface MarketingNavEntry {
 // The design reference's four links, in its order: Find experts · How it works · For experts ·
 // Pricing. Only Find experts has an active state there. Help (the public help centre) follows.
 //
-// ⚠ How it works, For experts and Pricing point at PLACEHOLDER pages for now
-// (`app/(marketing)/{how-it-works,for-experts,pricing}`). For experts deliberately does NOT go to
-// the expert application (`/expert/apply`): signed-out visitors land on the placeholder until the
-// real supply-side page exists.
+// How it works, For experts and Pricing point at the marketing content pages
+// (`app/(marketing)/{how-it-works,for-experts,pricing}`, BAL-716). For experts deliberately does NOT
+// go to the expert application (`/expert/apply`): visitors land on the page that explains joining,
+// whose own CTAs lead to the application.
 export const MARKETING_NAV_ITEMS: readonly MarketingNavEntry[] = [
   {
     key: 'find_experts',

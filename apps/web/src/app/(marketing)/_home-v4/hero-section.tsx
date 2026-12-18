@@ -34,7 +34,7 @@ export function HeroSection(): React.JSX.Element {
           </h1>
           <p className="mk4-lede">{HERO_COPY.sub}</p>
           <HeroBriefForm />
-          <ul className="mk4-ticks">
+          <ul className="mk4-ticks" role="list">
             {HERO_COPY.ticks.map((tick) => (
               <li key={tick}>
                 <Check size={16} strokeWidth={2.5} aria-hidden="true" />

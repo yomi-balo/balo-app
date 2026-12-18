@@ -17,6 +17,7 @@ vi.mock('@/lib/marketing/load-featured-experts', () => ({
 }));
 // The featured experts are async server components; a jsdom render uses synchronous stand-ins.
 vi.mock('./_home-v4/featured-experts', () => import('@/test/fixtures/featured-experts-stub'));
+vi.mock('./_shared/featured-faces', () => import('@/test/fixtures/featured-experts-stub'));
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 // jsdom has no `matchMedia`; the testimonial carousel reads the viewport through this hook.
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));

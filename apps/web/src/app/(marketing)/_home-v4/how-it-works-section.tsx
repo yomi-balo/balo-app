@@ -1,5 +1,5 @@
 import { HOW_STEPS } from './copy';
-import { StartProjectButton } from './start-project-button';
+import { StartProjectButton } from '../_shared/start-project-button';
 
 /** BAL-715 — the navy "From brief to delivered in four steps." band. */
 export function HowItWorksSection(): React.JSX.Element {
@@ -19,7 +19,10 @@ export function HowItWorksSection(): React.JSX.Element {
           ))}
         </ol>
         <div>
-          <StartProjectButton placement="how-it-works" className="mk4-btn mk4-btn-white" />
+          <StartProjectButton
+            cta={{ surface: 'home', placement: 'how-it-works' }}
+            className="mk4-btn mk4-btn-white"
+          />
         </div>
       </div>
     </section>

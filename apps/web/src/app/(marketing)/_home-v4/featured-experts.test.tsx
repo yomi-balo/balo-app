@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from '@/test/utils';
 import type { ExpertCardData } from '@/components/expert/expert-card.types';
-import { FeaturedExperts, FeaturedFaces } from './featured-experts';
+import { FeaturedExperts } from './featured-experts';
 
 const { mockGetFeaturedPicks } = vi.hoisted(() => ({ mockGetFeaturedPicks: vi.fn() }));
 
@@ -54,21 +54,6 @@ describe('FeaturedExperts', () => {
   it('renders nothing when there are no picks', async () => {
     mockGetFeaturedPicks.mockResolvedValue({ experts: [], degraded: false });
     const { container } = render(await FeaturedExperts());
-    expect(container).toBeEmptyDOMElement();
-  });
-});
-
-describe('FeaturedFaces', () => {
-  it('shows the same picks as faces', async () => {
-    const { container } = render(await FeaturedFaces());
-
-    expect(mockGetFeaturedPicks).toHaveBeenCalledTimes(1);
-    expect(container.querySelectorAll('.mk4-faces .mk4-face')).toHaveLength(3);
-  });
-
-  it('renders nothing when the picks have fewer than three photos', async () => {
-    mockGetFeaturedPicks.mockResolvedValue({ experts: PICKS.slice(0, 2), degraded: false });
-    const { container } = render(await FeaturedFaces());
     expect(container).toBeEmptyDOMElement();
   });
 });

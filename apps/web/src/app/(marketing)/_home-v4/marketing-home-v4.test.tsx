@@ -40,6 +40,7 @@ vi.mock('../_home/use-home-project-panel', async (importOriginal) => ({
 // The featured experts are async server components; a jsdom render uses synchronous stand-ins that
 // show `stubPicks.experts` through the real presentational components.
 vi.mock('./featured-experts', () => import('@/test/fixtures/featured-experts-stub'));
+vi.mock('../_shared/featured-faces', () => import('@/test/fixtures/featured-experts-stub'));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/',

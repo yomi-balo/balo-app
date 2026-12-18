@@ -508,6 +508,19 @@ export {
   type MarketingHomeVersion,
   type MarketingHomeTestimonialControl,
 } from './marketing-home';
+// BAL-716 — the marketing CONTENT PAGES' CLIENT event family (`/how-it-works`, `/for-experts`,
+// `/pricing`). Deliberately separate from `./marketing-home`, whose pinned tuples are typed against
+// the home page's own sections.
+export {
+  MARKETING_PAGE_EVENTS,
+  type MarketingPageEventMap,
+  MARKETING_PAGES,
+  type MarketingPage,
+  MARKETING_PAGE_CTA_PLACEMENTS,
+  type MarketingPageCtaPlacement,
+  // Type-only vocabulary: nothing iterates it, so no value tuple exists to re-export.
+  type MarketingPageMode,
+} from './marketing-pages';
 // BAL-681 — the legal documents' CLIENT event family.
 export { LEGAL_EVENTS, type LegalEventMap, type LegalAnalyticsDocument } from './legal';
 // BAL-503 — the client Settings surface's CLIENT event family + canonical section tuple.

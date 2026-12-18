@@ -18,12 +18,13 @@ interface HomePanelProviderProps {
 }
 
 /**
- * BAL-715 — the ONE project-panel host for the whole v4 home. The hero form and both
- * "Start a project" buttons call `useHomePanel().open`, so a draft started from any of them is
- * the draft every one of them reopens after sign-in.
+ * BAL-715 / BAL-716 — the ONE project-panel host per marketing page (the v4 home, How it works
+ * and Pricing). Every "Start a project" control on a page calls `useHomePanel().open`, so a draft
+ * started from any of them is the draft every one of them reopens after sign-in.
  *
  * ⚠ `useHomeProjectPanel` consumes the pending-draft marker on mount; a second host on the same
- * page would consume it twice and open two panels. Mount this once, at the page root.
+ * page would consume it twice and open two panels. Mount this once per page, at the page root.
+ * A page with no "Start a project" control (`/for-experts`) mounts none.
  */
 export function HomePanelProvider({
   isLoggedIn,

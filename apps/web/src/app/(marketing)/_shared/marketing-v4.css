@@ -1,0 +1,476 @@
+/*
+ * BAL-715 / BAL-716 — the marketing v4 design system shared by the home (`_home-v4/`) and the
+ * content pages (`how-it-works/`, `for-experts/`, `pricing/`). Every selector is `.mk4-` prefixed
+ * (or `.dark .mk4-`), so nothing leaks into v3 (`.mk-*`) or the rest of the app. Actions, text and
+ * lines use the theme tokens (`--primary`, `--foreground`, `--muted-foreground`, `--border`,
+ * `--background`); the brand-only colours below are `--mk4-*` tokens declared once on `.mk4-page`
+ * and overridden in `.dark .mk4-page`. Hex values live in those two blocks only, and ONLY in this
+ * file: page sheets reference the tokens, never a hex and never a new custom property.
+ *
+ * Flat cards (border, no shadow); no gradients. Page-specific rules live beside their page.
+ */
+
+.mk4-page {
+  --mk4-tint: #eef3ff;
+  --mk4-tint-ink: #0a4fe0;
+  --mk4-hero-bg: #f5f8ff;
+  --mk4-navy: #0e1b4d;
+  --mk4-navy-text: #c7d2f0;
+  --mk4-on-navy: #ffffff;
+  --mk4-navy-mute: #9cc0ff;
+  --mk4-navy-line: #2a3a72;
+  --mk4-surface-alt: #f6f7f9;
+  --mk4-accent: #ff7a1a;
+  --mk4-accent-tint: #fff1e6;
+  --mk4-accent-ink: #b4470b;
+  --mk4-tint-line: #dce7ff;
+  --mk4-tint-line-strong: #b2ccff;
+  --mk4-navy-card: #16255e;
+  --mk4-navy-card-line: #3b4f8f;
+  --mk4-navy-accent: #6ea0ff;
+
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  color: var(--foreground);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+}
+
+.dark .mk4-page {
+  --mk4-tint: #16264f;
+  --mk4-tint-ink: #9cc0ff;
+  --mk4-hero-bg: #0f1730;
+  --mk4-navy: #0e1b4d;
+  --mk4-navy-text: #c7d2f0;
+  --mk4-on-navy: #ffffff;
+  --mk4-navy-mute: #9cc0ff;
+  --mk4-navy-line: #2a3a72;
+  --mk4-surface-alt: #151b2b;
+  --mk4-accent: #ff7a1a;
+  --mk4-accent-tint: #3a2411;
+  --mk4-accent-ink: #ffb27a;
+  --mk4-tint-line: #26376a;
+  --mk4-tint-line-strong: #3b5aa8;
+  --mk4-navy-card: #16255e;
+  --mk4-navy-card-line: #3b4f8f;
+  --mk4-navy-accent: #6ea0ff;
+}
+
+.mk4-wrap {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+
+/* ── Type ─────────────────────────────────────────────────── */
+
+.mk4-h1 {
+  margin: 0;
+  font-size: 64px;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  font-weight: 700;
+}
+
+.mk4-h1-accent {
+  color: var(--primary);
+}
+
+.mk4-h2 {
+  margin: 0;
+  font-size: 44px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+
+.mk4-h3 {
+  margin: 0 0 6px;
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.mk4-body {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.mk4-lede {
+  margin: 0;
+  max-width: 480px;
+  font-size: 20px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.mk4-chip {
+  align-self: flex-start;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 13px;
+  color: var(--mk4-tint-ink);
+  background: var(--mk4-tint);
+}
+
+.mk4-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mk4-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mk4-tint-ink);
+  background: var(--mk4-tint);
+}
+
+/* ── Buttons and links ────────────────────────────────────── */
+
+.mk4-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 22px;
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mk4-btn:focus-visible,
+.mk4-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.mk4-navy .mk4-btn:focus-visible,
+.mk4-final-card .mk4-btn:focus-visible {
+  outline-color: var(--mk4-on-navy);
+}
+
+.mk4-btn-primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.mk4-btn-primary:hover {
+  background: var(--primary-deep);
+}
+
+.mk4-btn-white {
+  background: var(--primary-foreground);
+  color: var(--mk4-navy);
+}
+
+.mk4-btn-outline-light {
+  border-color: var(--mk4-navy-mute);
+  color: var(--primary-foreground);
+}
+
+.mk4-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+/* ── Sections ─────────────────────────────────────────────── */
+
+.mk4-section {
+  padding: 96px 0;
+}
+
+.mk4-section--alt {
+  background: var(--mk4-surface-alt);
+}
+
+.mk4-section--final {
+  padding: 48px 0 96px;
+}
+
+.mk4-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.mk4-stack--lg {
+  gap: 48px;
+}
+
+.mk4-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.mk4-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+/* ── Ticks ────────────────────────────────────────────────── */
+
+.mk4-ticks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+}
+
+.mk4-ticks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mk4-ticks svg {
+  color: var(--mk4-tint-ink);
+}
+
+/* ── Value ────────────────────────────────────────────────── */
+
+.mk4-value-card {
+  flex: 1 1 340px;
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--background);
+}
+
+.mk4-icon-tile {
+  flex: 0 0 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  border-radius: 14px;
+  color: var(--mk4-tint-ink);
+  background: var(--mk4-tint);
+}
+
+.mk4-icon-tile--sm {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+/* ── Navy band ────────────────────────────────────────────── */
+
+.mk4-navy {
+  color: var(--mk4-on-navy);
+  background: var(--mk4-navy);
+}
+
+.mk4-navy-title {
+  color: var(--mk4-on-navy);
+}
+
+/* ── Final CTA ────────────────────────────────────────────── */
+
+.mk4-final-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding: 72px 48px;
+  border-radius: 28px;
+  text-align: center;
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+
+.mk4-faces {
+  display: flex;
+}
+
+.mk4-face {
+  width: 52px;
+  height: 52px;
+  border: 3px solid var(--primary);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.mk4-face + .mk4-face {
+  margin-left: -12px;
+}
+
+.mk4-final-title {
+  margin: 0;
+  font-size: 52px;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+
+.mk4-final-sub {
+  margin: 0;
+  font-size: 20px;
+}
+
+.mk4-final-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+/* ── FAQ accordion ────────────────────────────────────────── */
+
+.mk4-faq {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mk4-faq-item {
+  border: 1px solid var(--mk4-tint-line);
+  border-radius: 14px;
+  background: var(--background);
+}
+
+.mk4-faq-item[data-open='true'] {
+  border-color: var(--mk4-tint-line-strong);
+}
+
+.mk4-faq-heading {
+  margin: 0;
+  font-size: inherit;
+}
+
+.mk4-faq-q {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 56px;
+  padding: 14px 20px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.mk4-faq-q:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.mk4-faq-icon {
+  flex: 0 0 auto;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--mk4-tint-ink);
+}
+
+.mk4-faq-a {
+  padding: 0 20px 18px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+
+.mk4-faq-a[hidden] {
+  display: none;
+}
+
+/* ── Feature tiles ────────────────────────────────────────── */
+
+.mk4-tile-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mk4-tile-grid .mk4-value-card {
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+}
+
+.mk4-tile-grid .mk4-icon-tile {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: 48px;
+}
+
+/* ── Small screens ────────────────────────────────────────── */
+
+@media (max-width: 980px) {
+  .mk4-tile-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .mk4-wrap {
+    padding: 0 20px;
+  }
+
+  .mk4-h1 {
+    font-size: 44px;
+  }
+
+  .mk4-h2 {
+    font-size: 32px;
+  }
+
+  .mk4-section {
+    padding: 64px 0;
+  }
+
+  .mk4-card-row {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+
+  .mk4-value-card {
+    flex-basis: auto;
+  }
+
+  .mk4-final-card {
+    padding: 48px 24px;
+  }
+
+  .mk4-final-title {
+    font-size: 36px;
+  }
+
+  .mk4-tile-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
