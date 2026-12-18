@@ -504,16 +504,25 @@
 
 /* ── Experts ──────────────────────────────────────────────── */
 
-/* One row of three across the container's full width; a single column below 720px. */
+/*
+ * One row of three across the container's full width; a single column below 880px, where the
+ * frame is capped so one card does not stretch edge to edge. (The page's own padding switches at
+ * 720px; the grid breakpoint is separate because three cards need more room than the page does.)
+ */
 .mk4-expert-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 22px;
 }
 
-@media (max-width: 719.98px) {
+@media (max-width: 879.98px) {
   .mk4-expert-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mk4-expert-frame {
+    max-width: 440px;
+    margin-inline: auto;
   }
 }
 

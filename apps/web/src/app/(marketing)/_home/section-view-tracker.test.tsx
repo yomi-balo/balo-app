@@ -153,6 +153,79 @@ describe('SectionViewTracker — section_viewed (AC-6)', () => {
     expect(observeSpy).toHaveBeenCalledTimes(2);
   });
 
+  it('observes a section that is appended after mount and fires once when it intersects', async () => {
+    const { callbacks, observeSpy } = installObserverSpy();
+
+    render(<SectionViewTracker homeVersion="v4" sections={['experts']} />);
+    expect(observeSpy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      const experts = document.createElement('section');
+      experts.id = 'experts';
+      document.body.appendChild(experts);
+      await Promise.resolve();
+    });
+    expect(observeSpy).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      for (const cb of callbacks) cb([entry('experts', true)]);
+    });
+    act(() => {
+      for (const cb of callbacks) cb([entry('experts', true)]);
+    });
+
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.SECTION_VIEWED, {
+      section: 'experts',
+      home_version: 'v4',
+    });
+  });
+
+  it('re-observes a node that replaces the observed one under the same id, without double-firing', async () => {
+    const { callbacks, observeSpy } = installObserverSpy();
+    const skeleton = document.createElement('section');
+    skeleton.id = 'experts';
+    document.body.appendChild(skeleton);
+
+    render(<SectionViewTracker homeVersion="v4" sections={['experts']} />);
+    expect(observeSpy).toHaveBeenCalledTimes(1);
+
+    let replacement: HTMLElement | null = null;
+    await act(async () => {
+      skeleton.remove();
+      replacement = document.createElement('section');
+      replacement.id = 'experts';
+      document.body.appendChild(replacement);
+      await Promise.resolve();
+    });
+    expect(observeSpy).toHaveBeenCalledTimes(2);
+    expect(observeSpy).toHaveBeenLastCalledWith(replacement);
+
+    act(() => {
+      for (const cb of callbacks) cb([entry('experts', true)]);
+    });
+    act(() => {
+      for (const cb of callbacks) cb([entry('experts', true)]);
+    });
+
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops watching for new nodes on unmount', async () => {
+    const { observeSpy } = installObserverSpy();
+    const { unmount } = render(<SectionViewTracker homeVersion="v4" sections={['experts']} />);
+    unmount();
+
+    await act(async () => {
+      const experts = document.createElement('section');
+      experts.id = 'experts';
+      document.body.appendChild(experts);
+      await Promise.resolve();
+    });
+
+    expect(observeSpy).not.toHaveBeenCalled();
+  });
+
   it('renders nothing (a pure tracking component)', () => {
     installObserverSpy();
     const { container } = render(<SectionViewTracker homeVersion="v3" sections={['hero']} />);

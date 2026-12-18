@@ -8,7 +8,7 @@ interface FacesRowProps {
   readonly experts: readonly ExpertCardData[];
 }
 
-/** Photo URLs of the experts that have one, in order, deduplicated by expert. */
+/** Photo URLs of the experts that have one, in order. */
 function facePhotos(experts: readonly ExpertCardData[]): readonly { id: string; url: string }[] {
   const faces: { id: string; url: string }[] = [];
   for (const expert of experts) {

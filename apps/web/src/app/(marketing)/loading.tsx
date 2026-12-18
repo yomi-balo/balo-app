@@ -1,6 +1,7 @@
 /**
- * Route-level loading UI shown while `loadHomeData()`'s `Promise.all` (search + taxonomy +
- * spotlight) resolves. Mirrors `experts/loading.tsx`'s house style — a shell that echoes the
+ * Route-level loading UI shown while the v3 home's `loadHomeData()` `Promise.all` (search +
+ * taxonomy + spotlight) resolves; the v4 home streams its own featured-experts skeleton instead.
+ * Mirrors `experts/loading.tsx`'s house style — a shell that echoes the
  * real layout's shape (hero + bench row) with `animate-pulse` blocks, no spinners.
  */
 export default function MarketingHomeLoading(): React.JSX.Element {

@@ -25,7 +25,8 @@ export interface MarketingHomeV4Props {
 /**
  * BAL-715 — the project-led marketing home served at `/` (signed-in route and the static anon
  * prerender alike). It takes no data prop: the featured experts stream in behind `<Suspense>`
- * (see `featured-experts.tsx`), so the rest of the page never waits on that query. Section order is `V4_SECTIONS`; `<header>` comes from each route's layout and `<footer>` from
+ * (see `featured-experts.tsx`), so the rest of the page never waits on that query. Section order
+ * is `V4_SECTIONS`; `<header>` comes from each route's layout and `<footer>` from
  * `<MarketingFooter>`, so this `<main>` is the only landmark this file owns. The single `<h1>` is
  * in `<HeroSection>`.
  */

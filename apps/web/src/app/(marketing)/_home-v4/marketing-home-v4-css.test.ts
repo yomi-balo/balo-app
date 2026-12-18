@@ -161,7 +161,7 @@ describe('marketing-home-v4.css — tokens and ownership', () => {
     expect(selectors.includes('.mk4-quote-mark')).toBe(false);
   });
 
-  it('lays the experts out as three full-width columns, one column below 720px', () => {
+  it('lays the experts out as three full-width columns, one capped column below 880px', () => {
     expect(bodyOf('.mk4-expert-grid')).toContain(
       'grid-template-columns: repeat(3, minmax(0, 1fr))'
     );
@@ -171,11 +171,14 @@ describe('marketing-home-v4.css — tokens and ownership', () => {
     expect(bodyOf('.mk4-expert-grid')).not.toContain('max-width');
 
     const narrow = parseRules(MAIN?.css ?? '').find(
-      (r) => r.selector === '@media (max-width: 719.98px)'
+      (r) => r.selector === '@media (max-width: 879.98px)'
     );
     expect(narrow).toBeDefined();
     expect(narrow?.body).toContain('.mk4-expert-grid');
     expect(narrow?.body).toContain('grid-template-columns: minmax(0, 1fr)');
+    expect(narrow?.body).toContain('.mk4-expert-frame');
+    expect(narrow?.body).toContain('max-width: 440px');
+    expect(narrow?.body).toContain('margin-inline: auto');
   });
 
   it('reserves height for the expert skeleton cards, flat and token-coloured', () => {
