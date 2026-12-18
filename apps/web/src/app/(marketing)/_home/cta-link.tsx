@@ -2,11 +2,13 @@
 
 import { useCallback } from 'react';
 import Link from 'next/link';
-import type { MarketingHomeCtaPlacement } from '@/lib/analytics';
+import type { MarketingHomeCtaPlacement, MarketingHomeVersion } from '@/lib/analytics';
 import { useMarketingHomeTracking } from '@/components/marketing/use-marketing-home-tracking';
 
 interface CtaLinkProps {
   readonly placement: MarketingHomeCtaPlacement;
+  /** BAL-715 — which home tree this CTA sits in; forwarded to every emitted event. */
+  readonly homeVersion: MarketingHomeVersion;
   readonly label: string;
   readonly href: string;
   readonly className?: string;
@@ -24,12 +26,13 @@ interface CtaLinkProps {
  */
 export function CtaLink({
   placement,
+  homeVersion,
   label,
   href,
   className,
   children,
 }: CtaLinkProps): React.JSX.Element {
-  const tracking = useMarketingHomeTracking();
+  const tracking = useMarketingHomeTracking(homeVersion);
 
   const handleClick = useCallback(() => {
     tracking.ctaClicked(placement, label);

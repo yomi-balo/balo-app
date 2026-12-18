@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 /**
- * BAL-504 — the ONE metadata object shared by both marketing-home routes: `(marketing)/page.tsx`
+ * BAL-504 — the ONE metadata object shared by both v4 marketing-home routes: `(marketing)/page.tsx`
  * (signed-in / session-read-failed) and `(marketing-anon)/anon/page.tsx` (the static anonymous
  * prerender). Both `export const metadata` from this module rather than each declaring its own,
  * so the two can never drift apart — a test asserts their generated `<head>`s match (title,
@@ -13,9 +13,9 @@ import type { Metadata } from 'next';
  * `openGraph.siteName` / `type` / `locale`) — this module never sets `openGraph` explicitly.
  */
 export const MARKETING_HOME_METADATA: Metadata = {
-  title: 'Top Salesforce experts, on demand — Balo',
+  // TODO(MJ): confirm the v4 title and description.
+  title: 'Make your Salesforce investment pay off — Balo',
   description:
-    'Book a vetted Salesforce expert by the minute. Consultations, projects and packages — ' +
-    'one all-in rate, service fee included.',
+    'Senior, vetted Salesforce experts. Proposals in about 2 days. Pay for outcomes, not meetings about meetings.',
   alternates: { canonical: '/' },
 };

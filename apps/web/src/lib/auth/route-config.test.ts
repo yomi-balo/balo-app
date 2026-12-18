@@ -12,6 +12,7 @@ import {
   PUBLIC_PATHS,
   PUBLIC_PREFIXES,
   ONBOARDING_PATH,
+  V3_PREVIEW_HOME_PATH,
 } from './route-config';
 
 describe('isPublicRoute', () => {
@@ -104,6 +105,20 @@ describe('isPublicRoute', () => {
     // ⚠ EXACT MATCH ONLY — no `PUBLIC_PREFIXES` entry was added, so children stay protected.
     expect(isPublicRoute('/v2/anything')).toBe(false);
     expect(isPublicRoute('/v2x')).toBe(false);
+  });
+
+  // BAL-715 — same pairing for the temporary `/v3` home. `V3_PREVIEW_HOME_PATH` is the one name
+  // `isMarketingHomePath` reads; `PUBLIC_PATHS` holds the same string as a literal, so this pins them.
+  it('keeps /v3 public only while the v3 page exists (paired teardown)', () => {
+    const v3Page = join(
+      dirname(fileURLToPath(import.meta.url)),
+      '../../app/(marketing)/v3/page.tsx'
+    );
+    expect(V3_PREVIEW_HOME_PATH).toBe('/v3');
+    expect(PUBLIC_PATHS.has(V3_PREVIEW_HOME_PATH)).toBe(existsSync(v3Page));
+    // ⚠ EXACT MATCH ONLY — children stay protected.
+    expect(isPublicRoute('/v3/anything')).toBe(false);
+    expect(isPublicRoute('/v3x')).toBe(false);
   });
 
   // BAL-549 — `/admin-dev` sat in `PUBLIC_PATHS` alongside an unauthenticated cascading

@@ -1,0 +1,239 @@
+/*
+ * BAL-715 — proof section styles (logo strip + testimonial carousel). Same `.mk4-` namespace as
+ * `marketing-home-v4.css`; every colour is a theme token or an `--mk4-*` token declared there, so
+ * this file holds no hex. The accent token appears only on `.mk4-quote-mark`.
+ */
+
+.mk4-proof {
+  padding: 56px 0 96px;
+}
+
+.mk4-proof-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+}
+
+.mk4-logo-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+
+.mk4-logo-label {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--muted-foreground);
+}
+
+.mk4-logo-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 20px 52px;
+}
+
+.mk4-logo {
+  display: block;
+  max-width: 100%;
+}
+
+.dark .mk4-logo {
+  filter: brightness(0) invert(1);
+  opacity: 0.75;
+}
+
+.mk4-t {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.mk4-t-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.mk4-t-title {
+  margin: 0;
+  font-size: 40px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.mk4-t-arrows {
+  display: flex;
+  gap: 8px;
+}
+
+.mk4-t-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.mk4-t-arrow:hover:not([aria-disabled='true']) {
+  background: var(--mk4-surface-alt);
+}
+
+.mk4-t-arrow:focus-visible,
+.mk4-t-dot:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.mk4-t-arrow[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mk4-t-viewport {
+  overflow: hidden;
+}
+
+.mk4-t-track {
+  --mk4-t-per: 3;
+
+  display: flex;
+  gap: 16px;
+  transform: translateX(calc(var(--mk4-t-index) * (100% + 16px) / var(--mk4-t-per) * -1));
+}
+
+.mk4-t-track--animated {
+  transition: transform 0.45s ease;
+}
+
+.mk4-t-card {
+  flex: 0 0 calc((100% - 16px * (var(--mk4-t-per) - 1)) / var(--mk4-t-per));
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--background);
+}
+
+.mk4-t-logo {
+  display: flex;
+  align-items: center;
+  height: 32px;
+}
+
+.mk4-quote-mark {
+  height: 28px;
+  font-size: 56px;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--mk4-accent);
+}
+
+.mk4-t-quote {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+
+.mk4-t-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.mk4-t-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.mk4-t-company {
+  font-size: 14px;
+  color: var(--muted-foreground);
+}
+
+.mk4-t-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mk4-tint-ink);
+  background: var(--mk4-tint);
+}
+
+.mk4-t-dots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.mk4-t-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.mk4-t-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border);
+}
+
+.mk4-t-dot[aria-current='true']::before {
+  width: 22px;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+@media (max-width: 719.98px) {
+  .mk4-t-track {
+    --mk4-t-per: 1;
+  }
+}
+
+@media (max-width: 720px) {
+  .mk4-proof {
+    padding: 40px 0 72px;
+  }
+
+  .mk4-proof-inner {
+    padding: 0 20px;
+  }
+
+  .mk4-t-title {
+    font-size: 32px;
+  }
+}

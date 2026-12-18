@@ -67,7 +67,7 @@ describe('SectionViewTracker — section_viewed (AC-6)', () => {
     hero.id = 'hero';
     document.body.appendChild(hero);
 
-    render(<SectionViewTracker sections={['hero']} />);
+    render(<SectionViewTracker homeVersion="v3" sections={['hero']} />);
 
     act(() => {
       for (const cb of callbacks) cb([entry('hero', true)]);
@@ -76,6 +76,7 @@ describe('SectionViewTracker — section_viewed (AC-6)', () => {
     expect(mockTrack).toHaveBeenCalledTimes(1);
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.SECTION_VIEWED, {
       section: 'hero',
+      home_version: 'v3',
     });
   });
 
@@ -85,7 +86,7 @@ describe('SectionViewTracker — section_viewed (AC-6)', () => {
     hero.id = 'hero';
     document.body.appendChild(hero);
 
-    render(<SectionViewTracker sections={['hero']} />);
+    render(<SectionViewTracker homeVersion="v3" sections={['hero']} />);
 
     act(() => {
       for (const cb of callbacks) cb([entry('hero', true)]);
@@ -103,7 +104,7 @@ describe('SectionViewTracker — section_viewed (AC-6)', () => {
     hero.id = 'hero';
     document.body.appendChild(hero);
 
-    render(<SectionViewTracker sections={['hero']} />);
+    render(<SectionViewTracker homeVersion="v3" sections={['hero']} />);
 
     act(() => {
       for (const cb of callbacks) cb([entry('hero', false)]);
@@ -121,7 +122,7 @@ describe('SectionViewTracker — section_viewed (AC-6)', () => {
       document.body.appendChild(el);
     }
 
-    render(<SectionViewTracker sections={sections} />);
+    render(<SectionViewTracker homeVersion="v3" sections={sections} />);
 
     act(() => {
       for (const cb of callbacks) cb([entry('hero', true), entry('proof', true)]);
@@ -130,9 +131,11 @@ describe('SectionViewTracker — section_viewed (AC-6)', () => {
     expect(mockTrack).toHaveBeenCalledTimes(2);
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.SECTION_VIEWED, {
       section: 'hero',
+      home_version: 'v3',
     });
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.SECTION_VIEWED, {
       section: 'proof',
+      home_version: 'v3',
     });
   });
 
@@ -145,14 +148,14 @@ describe('SectionViewTracker — section_viewed (AC-6)', () => {
     proof.id = 'proof';
     document.body.appendChild(proof);
 
-    render(<SectionViewTracker sections={['hero', 'proof']} />);
+    render(<SectionViewTracker homeVersion="v3" sections={['hero', 'proof']} />);
 
     expect(observeSpy).toHaveBeenCalledTimes(2);
   });
 
   it('renders nothing (a pure tracking component)', () => {
     installObserverSpy();
-    const { container } = render(<SectionViewTracker sections={['hero']} />);
+    const { container } = render(<SectionViewTracker homeVersion="v3" sections={['hero']} />);
     expect(container).toBeEmptyDOMElement();
   });
 });

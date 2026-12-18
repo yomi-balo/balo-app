@@ -29,6 +29,7 @@ describe('MARKETING_HOME_EVENTS', () => {
       'PROJECT_NUDGE_CLICKED',
       'PROJECT_NUDGE_DISMISSED',
       'HERO_PROJECT_CTA_CLICKED',
+      'TESTIMONIALS_NAVIGATED',
     ]);
   });
 
@@ -54,6 +55,9 @@ describe('MARKETING_HOME_EVENTS', () => {
     );
     expect(MARKETING_HOME_EVENTS.HERO_PROJECT_CTA_CLICKED).toBe(
       'marketing_home_hero_project_cta_clicked'
+    );
+    expect(MARKETING_HOME_EVENTS.TESTIMONIALS_NAVIGATED).toBe(
+      'marketing_home_testimonials_navigated'
     );
   });
 
@@ -83,23 +87,35 @@ describe('MARKETING_HOME_SECTIONS', () => {
       'for-experts',
       'testimonials',
       'final',
+      'value',
+      'why',
+      'packages',
+      'paths',
     ]);
   });
 
-  it('has 9 entries with no duplicates', () => {
-    expect(MARKETING_HOME_SECTIONS.length).toBe(9);
-    expect(new Set(MARKETING_HOME_SECTIONS).size).toBe(9);
+  it('has 13 entries with no duplicates', () => {
+    expect(MARKETING_HOME_SECTIONS).toHaveLength(13);
+    expect(new Set(MARKETING_HOME_SECTIONS).size).toBe(13);
   });
 });
 
 describe('MARKETING_HOME_CTA_PLACEMENTS', () => {
   it('is the exact pinned tuple, in order', () => {
-    expect(MARKETING_HOME_CTA_PLACEMENTS).toEqual(['ways', 'experts', 'band', 'final']);
+    expect(MARKETING_HOME_CTA_PLACEMENTS).toEqual([
+      'ways',
+      'experts',
+      'band',
+      'final',
+      'how-it-works',
+      'packages',
+      'paths',
+    ]);
   });
 
-  it('has 4 entries with no duplicates', () => {
-    expect(MARKETING_HOME_CTA_PLACEMENTS.length).toBe(4);
-    expect(new Set(MARKETING_HOME_CTA_PLACEMENTS).size).toBe(4);
+  it('has 7 entries with no duplicates', () => {
+    expect(MARKETING_HOME_CTA_PLACEMENTS).toHaveLength(7);
+    expect(new Set(MARKETING_HOME_CTA_PLACEMENTS).size).toBe(7);
   });
 
   /**
@@ -113,7 +129,7 @@ describe('MARKETING_HOME_CTA_PLACEMENTS', () => {
   });
 
   /** `'hero'` and `'pricing'` are absent because NO EMITTER EXISTS — see the union's docblock. */
-  it('declares no placement without a live emitter', () => {
+  it('declares no placement without a live emitter in some tree', () => {
     expect(MARKETING_HOME_CTA_PLACEMENTS).not.toContain('hero');
     expect(MARKETING_HOME_CTA_PLACEMENTS).not.toContain('pricing');
   });

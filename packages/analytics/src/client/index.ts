@@ -285,6 +285,8 @@ export type {
   MarketingHomeHeroModeSource,
   MarketingHomeProjectSeedTarget,
   MarketingHomeProjectCtaSource,
+  MarketingHomeVersion,
+  MarketingHomeTestimonialControl,
   // BAL-681 — the legal documents' event payload and document vocabulary.
   LegalEventMap,
   LegalAnalyticsDocument,

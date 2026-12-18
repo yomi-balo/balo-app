@@ -20,7 +20,7 @@ describe('CtaLink — fires marketing_home_cta_clicked exactly once (AC-6)', () 
   it('emits the placement and label on click, and still navigates via the real <a href>', async () => {
     const user = userEvent.setup();
     render(
-      <CtaLink placement="final" label="Find an expert" href="/experts">
+      <CtaLink homeVersion="v3" placement="final" label="Find an expert" href="/experts">
         Find an expert
       </CtaLink>
     );
@@ -34,13 +34,14 @@ describe('CtaLink — fires marketing_home_cta_clicked exactly once (AC-6)', () 
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.CTA_CLICKED, {
       placement: 'final',
       label: 'Find an expert',
+      home_version: 'v3',
     });
   });
 
   it('emits a DIFFERENT placement/label pair for a different CTA — the bag is not hardcoded', async () => {
     const user = userEvent.setup();
     render(
-      <CtaLink placement="experts" label="Browse all experts" href="/experts">
+      <CtaLink homeVersion="v3" placement="experts" label="Browse all experts" href="/experts">
         Browse all experts
       </CtaLink>
     );
@@ -51,12 +52,13 @@ describe('CtaLink — fires marketing_home_cta_clicked exactly once (AC-6)', () 
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.CTA_CLICKED, {
       placement: 'experts',
       label: 'Browse all experts',
+      home_version: 'v3',
     });
   });
 
   it('does not fire before any click', () => {
     render(
-      <CtaLink placement="ways" label="Browse experts" href="/experts">
+      <CtaLink homeVersion="v3" placement="ways" label="Browse experts" href="/experts">
         Browse experts
       </CtaLink>
     );

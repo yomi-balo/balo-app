@@ -1,8 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, within } from '@/test/utils';
 import { axe } from '@/test/axe';
-import { resolveRouteDir } from '@/invariants/_source-scan';
 import type { MarketingHomeData } from '@/lib/marketing/load-home-data';
 import MarketingLayout from './layout';
 import MarketingHomePage, { metadata } from './page';
@@ -16,6 +14,8 @@ const { mockLoadHomeData, mockGetCurrentUser } = vi.hoisted(() => ({
 
 vi.mock('@/lib/marketing/load-home-data', () => ({ loadHomeData: mockLoadHomeData }));
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
+// jsdom has no `matchMedia`; the testimonial carousel reads the viewport through this hook.
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/',
@@ -109,9 +109,17 @@ describe('(marketing)/ — assembled route landmarks (AC-9)', () => {
     }
   });
 
-  it('the <main> is the .mk-page rhythm root', async () => {
+  it("the <main> is the v4 root and never carries v3's .mk-page", async () => {
     const { container } = await renderAssembledRoute();
-    expect(container.querySelector('main.mk-page')).not.toBeNull();
+    expect(container.querySelector('main.mk4-page')).not.toBeNull();
+    expect(container.querySelector('.mk-page')).toBeNull();
+  });
+
+  it('renders the v4 hero: the brief form searches /experts', async () => {
+    await renderAssembledRoute();
+    const input = screen.getByLabelText('What do you need done?');
+    expect(input.closest('form')).toHaveAttribute('action', '/experts');
+    expect(screen.getByRole('button', { name: /Get proposals/ })).toBeInTheDocument();
   });
 });
 
@@ -130,10 +138,14 @@ describe('(marketing)/ — accessibility (AC-9)', () => {
 
 describe('(marketing)/ — metadata (AC-9)', () => {
   it('sets a title, a description, and a canonical alternate', () => {
-    expect(metadata.title).toBe('Top Salesforce experts, on demand — Balo');
+    expect(metadata.title).toBe('Make your Salesforce investment pay off — Balo');
     expect(typeof metadata.description).toBe('string');
     expect((metadata.description as string).length).toBeGreaterThan(20);
     expect(metadata.alternates?.canonical).toBe('/');
+  });
+
+  it('is indexable: no robots field', () => {
+    expect(metadata.robots).toBeUndefined();
   });
 });
 
@@ -144,65 +156,4 @@ describe('(marketing)/opengraph-image — OG image contract (AC-9)', () => {
     expect(ogImage.alt.length).toBeGreaterThan(0);
     expect(ogImage.contentType).toBe('image/png');
   });
-});
-
-describe('(marketing)/ — every mk- keyframe is transform/opacity-only (no layout shift, AC-9)', () => {
-  const HOME_DIR = resolveRouteDir([
-    'src/app/(marketing)/_home',
-    'apps/web/src/app/(marketing)/_home',
-  ]);
-  const css = HOME_DIR === '' ? '' : readFileSync(`${HOME_DIR}/marketing-home.css`, 'utf8');
-
-  /** Every `@keyframes mk-*` name declared in `source`, in source order. A plain character
-   * walk (no regex, S5852): finds the marker, then reads forward to the next space or `{`. */
-  function markKeyframeNames(source: string): string[] {
-    const marker = '@keyframes mk-';
-    const names: string[] = [];
-    let i = source.indexOf(marker);
-    while (i !== -1) {
-      const nameStart = i + '@keyframes '.length;
-      let end = nameStart;
-      while (end < source.length && source[end] !== ' ' && source[end] !== '{') end += 1;
-      names.push(source.slice(nameStart, end));
-      i = source.indexOf(marker, end);
-    }
-    return names;
-  }
-
-  /** The full body of `@keyframes ${name} { ... }`, matching NESTED braces (`from {}`/`to {}`/
-   * percentage blocks) via brace-depth counting — a naive first-`}` `indexOf` would truncate at
-   * the first inner block's close. No regex. */
-  function keyframesBody(source: string, name: string): string {
-    const marker = `@keyframes ${name} {`;
-    const start = source.indexOf(marker);
-    if (start === -1) return '';
-    let depth = 1;
-    let i = start + marker.length;
-    const bodyStart = i;
-    while (i < source.length && depth > 0) {
-      if (source[i] === '{') depth += 1;
-      else if (source[i] === '}') depth -= 1;
-      i += 1;
-    }
-    return source.slice(bodyStart, i - 1);
-  }
-
-  it('found marketing-home.css with non-trivial content', () => {
-    expect(css.length).toBeGreaterThan(1000);
-  });
-
-  it('declares at least one mk- keyframe (guards the two helpers above against a silent no-op)', () => {
-    expect(markKeyframeNames(css).length).toBeGreaterThan(0);
-  });
-
-  it.each(['width:', 'height:', 'top:', 'left:', 'margin:'])(
-    'no mk- keyframe touches the layout property "%s"',
-    (layoutProp) => {
-      for (const name of markKeyframeNames(css)) {
-        const body = keyframesBody(css, name);
-        expect(body.length, `@keyframes ${name} had an empty body`).toBeGreaterThan(0);
-        expect(body.includes(layoutProp), `@keyframes ${name} touches ${layoutProp}`).toBe(false);
-      }
-    }
-  );
 });

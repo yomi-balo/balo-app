@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { track, MARKETING_HOME_EVENTS } from '@/lib/analytics';
+import type { MarketingHomeVersion } from '@/lib/analytics';
 import { useMarketingHomeTracking } from './use-marketing-home-tracking';
 
 /**
@@ -13,14 +14,14 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-function renderTracking() {
-  return renderHook(() => useMarketingHomeTracking()).result.current;
+function renderTracking(version: MarketingHomeVersion = 'v4') {
+  return renderHook(() => useMarketingHomeTracking(version)).result.current;
 }
 
 describe('useMarketingHomeTracking', () => {
-  it('exposes exactly the twelve named verbs — one per event, no more', () => {
+  it('exposes exactly the thirteen named verbs — one per event, no more', () => {
     const keys = Object.keys(renderTracking());
-    expect(keys).toHaveLength(12);
+    expect(keys).toHaveLength(13);
     expect(keys).toEqual(
       expect.arrayContaining([
         'ctaClicked',
@@ -35,15 +36,26 @@ describe('useMarketingHomeTracking', () => {
         'projectNudgeShown',
         'sectionViewed',
         'spotlightExpertClicked',
+        'testimonialsNavigated',
       ])
     );
   });
 
-  it('is referentially stable across re-renders (useMemo with no deps)', () => {
-    const { result, rerender } = renderHook(() => useMarketingHomeTracking());
+  it('is referentially stable across re-renders for a fixed version', () => {
+    const { result, rerender } = renderHook(() => useMarketingHomeTracking('v4'));
     const first = result.current;
     rerender();
     expect(result.current).toBe(first);
+  });
+
+  it('is a new object when the version changes', () => {
+    const { result, rerender } = renderHook(
+      ({ version }: { version: MarketingHomeVersion }) => useMarketingHomeTracking(version),
+      { initialProps: { version: 'v3' as MarketingHomeVersion } }
+    );
+    const first = result.current;
+    rerender({ version: 'v4' });
+    expect(result.current).not.toBe(first);
   });
 });
 
@@ -54,6 +66,7 @@ describe('useMarketingHomeTracking — heroSearchSubmitted', () => {
       query_length: 16,
       product_count: 2,
       products: ['Sales Cloud', 'Service Cloud'],
+      home_version: 'v4',
     });
   });
 
@@ -62,7 +75,12 @@ describe('useMarketingHomeTracking — heroSearchSubmitted', () => {
     renderTracking().heroSearchSubmitted('acme corp migration', []);
     const [, props] = trackMock.mock.calls[0] ?? [];
     expect(JSON.stringify(props)).not.toContain('acme');
-    expect(props).toEqual({ query_length: 19, product_count: 0, products: [] });
+    expect(props).toEqual({
+      query_length: 19,
+      product_count: 0,
+      products: [],
+      home_version: 'v4',
+    });
   });
 
   it('handles an empty query and no products', () => {
@@ -71,6 +89,7 @@ describe('useMarketingHomeTracking — heroSearchSubmitted', () => {
       query_length: 0,
       product_count: 0,
       products: [],
+      home_version: 'v4',
     });
   });
 });
@@ -78,7 +97,9 @@ describe('useMarketingHomeTracking — heroSearchSubmitted', () => {
 describe('useMarketingHomeTracking — the remaining six verbs', () => {
   it('heroFacetOpened emits an empty property bag', () => {
     renderTracking().heroFacetOpened();
-    expect(trackMock).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.HERO_FACET_OPENED, {});
+    expect(trackMock).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.HERO_FACET_OPENED, {
+      home_version: 'v4',
+    });
   });
 
   it('heroProductToggled distinguishes add from remove via `selected`', () => {
@@ -88,6 +109,7 @@ describe('useMarketingHomeTracking — the remaining six verbs', () => {
       product: 'Sales Cloud',
       source: 'facet',
       selected: true,
+      home_version: 'v4',
     });
 
     tracking.heroProductToggled('Sales Cloud', 'chip', false);
@@ -95,6 +117,7 @@ describe('useMarketingHomeTracking — the remaining six verbs', () => {
       product: 'Sales Cloud',
       source: 'chip',
       selected: false,
+      home_version: 'v4',
     });
   });
 
@@ -105,6 +128,7 @@ describe('useMarketingHomeTracking — the remaining six verbs', () => {
       row: 'b',
       position: 4,
       count_shown: true,
+      home_version: 'v4',
     });
   });
 
@@ -114,6 +138,7 @@ describe('useMarketingHomeTracking — the remaining six verbs', () => {
       expert_id: 'expert-1',
       action: 'book',
       position: 2,
+      home_version: 'v4',
     });
   });
 
@@ -122,6 +147,7 @@ describe('useMarketingHomeTracking — the remaining six verbs', () => {
     expect(trackMock).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.CTA_CLICKED, {
       placement: 'final',
       label: 'Find an expert',
+      home_version: 'v4',
     });
   });
 
@@ -129,6 +155,7 @@ describe('useMarketingHomeTracking — the remaining six verbs', () => {
     renderTracking().sectionViewed('how-it-works');
     expect(trackMock).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.SECTION_VIEWED, {
       section: 'how-it-works',
+      home_version: 'v4',
     });
   });
 
@@ -147,6 +174,7 @@ describe('useMarketingHomeTracking — BAL-582 dual-intent hero verbs', () => {
     expect(trackMock).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.HERO_MODE_CHANGED, {
       mode: 'project',
       source: 'nudge',
+      home_version: 'v4',
     });
   });
 
@@ -154,6 +182,7 @@ describe('useMarketingHomeTracking — BAL-582 dual-intent hero verbs', () => {
     renderTracking().projectNudgeShown(5);
     expect(trackMock).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.PROJECT_NUDGE_SHOWN, {
       score: 5,
+      home_version: 'v4',
     });
   });
 
@@ -161,6 +190,7 @@ describe('useMarketingHomeTracking — BAL-582 dual-intent hero verbs', () => {
     renderTracking().projectNudgeClicked(4);
     expect(trackMock).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.PROJECT_NUDGE_CLICKED, {
       score: 4,
+      home_version: 'v4',
     });
   });
 
@@ -168,6 +198,7 @@ describe('useMarketingHomeTracking — BAL-582 dual-intent hero verbs', () => {
     renderTracking().projectNudgeDismissed(3);
     expect(trackMock).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.PROJECT_NUDGE_DISMISSED, {
       score: 3,
+      home_version: 'v4',
     });
   });
 
@@ -179,6 +210,7 @@ describe('useMarketingHomeTracking — BAL-582 dual-intent hero verbs', () => {
       signed_in: true,
       seeded_into: 'title',
       source: 'submit',
+      home_version: 'v4',
     });
   });
 
@@ -199,6 +231,7 @@ describe('useMarketingHomeTracking — BAL-582 dual-intent hero verbs', () => {
       signed_in: false,
       seeded_into: 'description',
       source: 'nudge',
+      home_version: 'v4',
     });
   });
 
@@ -208,5 +241,37 @@ describe('useMarketingHomeTracking — BAL-582 dual-intent hero verbs', () => {
       MARKETING_HOME_EVENTS.HERO_PROJECT_CTA_CLICKED,
       expect.objectContaining({ source: 'nudge' })
     );
+  });
+});
+
+describe('useMarketingHomeTracking — BAL-715 home_version and the carousel verb', () => {
+  it('testimonialsNavigated emits control, to_index and the version', () => {
+    renderTracking().testimonialsNavigated('dot', 2);
+    expect(trackMock).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.TESTIMONIALS_NAVIGATED, {
+      control: 'dot',
+      to_index: 2,
+      home_version: 'v4',
+    });
+  });
+
+  it('tags every verb with the version it was created with', () => {
+    const tracking = renderTracking('v3');
+    tracking.heroFacetOpened();
+    tracking.heroSearchSubmitted('q', []);
+    tracking.heroProductToggled('Sales Cloud', 'chip', true);
+    tracking.productTileClicked('Sales Cloud', 'a', 0, false);
+    tracking.spotlightExpertClicked('e1', 'profile', 0);
+    tracking.ctaClicked('experts', 'Browse all experts');
+    tracking.sectionViewed('hero');
+    tracking.heroModeChanged('project', 'url');
+    tracking.projectNudgeShown(1);
+    tracking.projectNudgeClicked(1);
+    tracking.projectNudgeDismissed(1);
+    tracking.heroProjectCtaClicked('q', 0, false, 'none', 'submit');
+    tracking.testimonialsNavigated('next', 1);
+    expect(trackMock).toHaveBeenCalledTimes(13);
+    for (const [, props] of trackMock.mock.calls) {
+      expect(props).toEqual(expect.objectContaining({ home_version: 'v3' }));
+    }
   });
 });

@@ -85,6 +85,7 @@ describe('BenchRows — one delegated click listener (BAL-493 §3 / §4)', () =>
       row: 'a',
       position: 1,
       count_shown: true,
+      home_version: 'v3',
     });
   });
 
@@ -100,6 +101,7 @@ describe('BenchRows — one delegated click listener (BAL-493 §3 / §4)', () =>
       row: 'b',
       position: 0,
       count_shown: false,
+      home_version: 'v3',
     });
   });
 
@@ -116,12 +118,14 @@ describe('BenchRows — one delegated click listener (BAL-493 §3 / §4)', () =>
       row: 'a',
       position: 0,
       count_shown: true,
+      home_version: 'v3',
     });
     expect(mockTrack).toHaveBeenNthCalledWith(2, MARKETING_HOME_EVENTS.PRODUCT_TILE_CLICKED, {
       product: 'Agentforce',
       row: 'a',
       position: 1,
       count_shown: true,
+      home_version: 'v3',
     });
   });
 

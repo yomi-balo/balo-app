@@ -505,6 +505,8 @@ export {
   type MarketingHomeHeroModeSource,
   type MarketingHomeProjectSeedTarget,
   type MarketingHomeProjectCtaSource,
+  type MarketingHomeVersion,
+  type MarketingHomeTestimonialControl,
 } from './marketing-home';
 // BAL-681 — the legal documents' CLIENT event family.
 export { LEGAL_EVENTS, type LegalEventMap, type LegalAnalyticsDocument } from './legal';

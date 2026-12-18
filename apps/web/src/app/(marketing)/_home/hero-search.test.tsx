@@ -212,7 +212,9 @@ describe('HeroSearch — analytics emitters (AC-6)', () => {
     await screen.findByRole('dialog');
 
     expect(mockTrack).toHaveBeenCalledTimes(1);
-    expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.HERO_FACET_OPENED, {});
+    expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.HERO_FACET_OPENED, {
+      home_version: 'v3',
+    });
 
     // Closing the popover must not emit a second event.
     await user.keyboard('{Escape}');
@@ -253,6 +255,7 @@ describe('HeroSearch — analytics emitters (AC-6)', () => {
       product: 'Agentforce',
       source: 'chip',
       selected: true,
+      home_version: 'v3',
     });
   });
 
@@ -271,6 +274,7 @@ describe('HeroSearch — analytics emitters (AC-6)', () => {
       product: 'Data Cloud',
       source: 'facet',
       selected: true,
+      home_version: 'v3',
     });
   });
 
@@ -288,6 +292,7 @@ describe('HeroSearch — analytics emitters (AC-6)', () => {
       product: 'Agentforce',
       source: 'chip',
       selected: false,
+      home_version: 'v3',
     });
   });
 
@@ -309,6 +314,7 @@ describe('HeroSearch — analytics emitters (AC-6)', () => {
       query_length: 'fix a broken Flow'.length,
       product_count: 1,
       products: ['Agentforce'],
+      home_version: 'v3',
     });
   });
 
@@ -323,6 +329,7 @@ describe('HeroSearch — analytics emitters (AC-6)', () => {
       query_length: 0,
       product_count: 0,
       products: [],
+      home_version: 'v3',
     });
   });
 });
@@ -459,6 +466,7 @@ describe('HeroSearch — BAL-582 sentence mode toggle', () => {
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.HERO_MODE_CHANGED, {
       mode: 'project',
       source: 'phrase',
+      home_version: 'v3',
     });
 
     mockTrack.mockClear();
@@ -466,6 +474,7 @@ describe('HeroSearch — BAL-582 sentence mode toggle', () => {
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.HERO_MODE_CHANGED, {
       mode: 'consultation',
       source: 'tail',
+      home_version: 'v3',
     });
   });
 
@@ -534,7 +543,10 @@ describe('HeroSearch — BAL-582 ?intent=project', () => {
       ([event]) => event === MARKETING_HOME_EVENTS.HERO_MODE_CHANGED
     );
     expect(urlModeChanges).toEqual([
-      [MARKETING_HOME_EVENTS.HERO_MODE_CHANGED, { mode: 'project', source: 'url' }],
+      [
+        MARKETING_HOME_EVENTS.HERO_MODE_CHANGED,
+        { mode: 'project', source: 'url', home_version: 'v3' },
+      ],
     ]);
   });
 });
@@ -576,6 +588,7 @@ describe('HeroSearch — BAL-582 project submit and panel seeding', () => {
       signed_in: false,
       seeded_into: 'title',
       source: 'submit',
+      home_version: 'v3',
     });
 
     const stub = await screen.findByTestId('home-project-panel-stub');
@@ -736,7 +749,9 @@ describe('HeroSearch — BAL-582 intent nudge', () => {
     const shownCalls = mockTrack.mock.calls.filter(
       ([event]) => event === MARKETING_HOME_EVENTS.PROJECT_NUDGE_SHOWN
     );
-    expect(shownCalls).toEqual([[MARKETING_HOME_EVENTS.PROJECT_NUDGE_SHOWN, { score: 5 }]]);
+    expect(shownCalls).toEqual([
+      [MARKETING_HOME_EVENTS.PROJECT_NUDGE_SHOWN, { score: 5, home_version: 'v3' }],
+    ]);
   });
 
   it('the CTA fires projectNudgeClicked + heroModeChanged(nudge) + heroProjectCtaClicked, switches mode, opens the panel, and returns focus to the input', async () => {
@@ -754,10 +769,12 @@ describe('HeroSearch — BAL-582 intent nudge', () => {
 
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.PROJECT_NUDGE_CLICKED, {
       score: 5,
+      home_version: 'v3',
     });
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.HERO_MODE_CHANGED, {
       mode: 'project',
       source: 'nudge',
+      home_version: 'v3',
     });
     expect(mockTrack).toHaveBeenCalledWith(
       MARKETING_HOME_EVENTS.HERO_PROJECT_CTA_CLICKED,
@@ -807,6 +824,7 @@ describe('HeroSearch — BAL-582 intent nudge', () => {
 
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.PROJECT_NUDGE_DISMISSED, {
       score: 5,
+      home_version: 'v3',
     });
     expect(screen.queryByText(HERO_MODE_COPY.nudge.label)).not.toBeInTheDocument();
     expect(input).toHaveFocus();

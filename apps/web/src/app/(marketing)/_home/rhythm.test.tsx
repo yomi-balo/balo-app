@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '@/test/utils';
-import { MARKETING_HOME_SECTIONS } from '@/lib/analytics';
+import { V3_SECTIONS } from './marketing-home';
 import { EMPTY_TAXONOMY } from '@/lib/search/taxonomy';
 import { HeroSection } from './hero-section';
 import { ProofBand } from './proof-band';
@@ -21,7 +21,7 @@ vi.mock('next/navigation', () => ({
 
 /**
  * BAL-493 §2.5 — table-driven rhythm verification. ONE fixture drives both the per-row class
- * assertions AND a meta-check that the fixture's id set matches `MARKETING_HOME_SECTIONS`
+ * assertions AND a meta-check that the fixture's id set matches `V3_SECTIONS`
  * exactly (plus the footer, which carries no id/analytics entry) — so a section added to the
  * page without a matching row here fails loudly rather than silently under-covering the port.
  *
@@ -30,7 +30,7 @@ vi.mock('next/navigation', () => ({
  */
 interface RhythmCase {
   readonly name: string;
-  /** `null` for the footer — it carries no `id` and is not in `MARKETING_HOME_SECTIONS`. */
+  /** `null` for the footer — it carries no `id` and is not in `V3_SECTIONS`. */
   readonly id: string | null;
   readonly render: () => React.ReactElement;
   readonly assert: (root: Element) => void;
@@ -163,7 +163,7 @@ describe.each(RHYTHM)('marketing home rhythm — $name (BAL-493 §2.5)', (testCa
 describe('marketing home rhythm — fixture coverage guard', () => {
   it('covers exactly the canonical section id set, plus the footer — a section added to the page without a rhythm entry fails here', () => {
     const ids = RHYTHM.map((c) => c.id).filter((id): id is string => id !== null);
-    expect(ids).toEqual([...MARKETING_HOME_SECTIONS]);
-    expect(RHYTHM.length).toBe(MARKETING_HOME_SECTIONS.length + 1);
+    expect(ids).toEqual([...V3_SECTIONS]);
+    expect(RHYTHM).toHaveLength(V3_SECTIONS.length + 1);
   });
 });

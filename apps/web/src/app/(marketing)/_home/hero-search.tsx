@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Search, ArrowRight, Package, ChevronDown, Zap, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -19,23 +18,11 @@ import { useMarketingReducedMotion } from '@/components/marketing/motion/use-red
 import { useTypewriter } from '@/components/marketing/motion/use-typewriter';
 import { useMarketingHomeTracking } from '@/components/marketing/use-marketing-home-tracking';
 import { seedFromHeroQuery } from '@/lib/marketing/project-intent';
-import { consumePendingHomeProject } from '@/lib/marketing/pending-home-project';
-import type { ProjectRequestSeed } from '@/components/balo/project-request/panel';
 import { cn } from '@/lib/utils';
 import { HERO_MODE_COPY } from './copy';
 import { HeroModeToggle } from './hero-mode-toggle';
+import { prefetchHomeProjectPanel, useHomeProjectPanel } from './use-home-project-panel';
 import { useProjectNudge } from './use-project-nudge';
-
-/**
- * BAL-582 §1 — lazy, `ssr: false`: keeps Tiptap and the whole `ProjectRequestPanel` tree out of
- * the marketing home's initial bundle, and keeps `useAuthModal` out of every hero test that never
- * actually opens the panel. Mounted only while `panel !== null` below; renders no DOM of its own
- * until then.
- */
-const HomeProjectPanel = dynamic(
-  () => import('./home-project-panel').then((m) => m.HomeProjectPanel),
-  { ssr: false }
-);
 
 interface HeroSearchProps {
   readonly taxonomy: ProductTaxonomy;
@@ -47,13 +34,6 @@ interface HeroSearchProps {
   readonly verticalName: string;
   /** Whether the visitor is signed in; drives the panel's auth gate (BAL-582). */
   readonly isLoggedIn: boolean;
-}
-
-/** State for the (lazily mounted) home project panel. `null` = never opened. */
-interface HomePanelState {
-  open: boolean;
-  seed?: ProjectRequestSeed;
-  resume: boolean;
 }
 
 /** §5.4 — the ref's `ProductFacet` summary computation, ported as a pure helper. */
@@ -88,17 +68,21 @@ export function HeroSearch({
   isLoggedIn,
 }: Readonly<HeroSearchProps>): React.JSX.Element {
   const router = useRouter();
-  const tracking = useMarketingHomeTracking();
+  const tracking = useMarketingHomeTracking('v3');
   const reduced = useMarketingReducedMotion();
 
   const [mode, setMode] = useState<MarketingHomeHeroMode>('consultation');
   const [q, setQ] = useState('');
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [facetOpen, setFacetOpen] = useState(false);
-  const [panel, setPanel] = useState<HomePanelState | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const intentAppliedRef = useRef(false);
+
+  const handleResume = useCallback(() => {
+    setMode('project');
+  }, []);
+  const { open: openPanel, panel } = useHomeProjectPanel({ isLoggedIn, onResume: handleResume });
 
   const typed = useTypewriter(mode === 'project' ? projectPhrases : phrases, reduced);
 
@@ -132,31 +116,14 @@ export function HeroSearch({
     changeMode('project', 'url');
   }, [changeMode]);
 
-  /**
-   * A signed-in visitor whose sign-up/onboarding started from the home hero is sent back here
-   * with the marker still set (BAL-582). Consuming it sets project mode (no analytics — this
-   * isn't a user-driven mode change) and reopens the panel on the saved draft. After an in-place
-   * sign-in the panel is already open, so this effect only consumes the marker.
-   */
-  useEffect(() => {
-    if (!isLoggedIn) return;
-    if (!consumePendingHomeProject()) return;
-    setMode('project');
-    setPanel({ open: true, seed: undefined, resume: true });
-  }, [isLoggedIn]);
-
   const openProjectPanel = useCallback(
     (source: MarketingHomeProjectCtaSource) => {
       const { seed, seededInto } = seedFromHeroQuery(q, [...selectedIds]);
       tracking.heroProjectCtaClicked(q, selectedIds.size, isLoggedIn, seededInto, source);
-      setPanel({ open: true, seed, resume: false });
+      openPanel(seed);
     },
-    [q, selectedIds, tracking, isLoggedIn]
+    [q, selectedIds, tracking, isLoggedIn, openPanel]
   );
-
-  const handlePanelClose = useCallback(() => {
-    setPanel((prev) => (prev === null ? prev : { ...prev, open: false, resume: false }));
-  }, []);
 
   const {
     visible: nudgeVisible,
@@ -185,7 +152,7 @@ export function HeroSearch({
   // Warm the panel chunk ahead of an actual click, once either surface signals real intent.
   useEffect(() => {
     if (mode === 'project' || nudgeVisible) {
-      import('./home-project-panel').catch(() => {});
+      prefetchHomeProjectPanel();
     }
   }, [mode, nudgeVisible]);
 
@@ -347,15 +314,7 @@ export function HeroSearch({
           )}
         </output>
         {mode === 'project' && <p className="mk-mode-hint">{HERO_MODE_COPY.projectHint}</p>}
-        {panel !== null && (
-          <HomeProjectPanel
-            open={panel.open}
-            onClose={handlePanelClose}
-            seed={panel.seed}
-            resumeDraft={panel.resume}
-            isLoggedIn={isLoggedIn}
-          />
-        )}
+        {panel}
       </div>
 
       {chips.length > 0 && (

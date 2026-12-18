@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 import { loadHomeDataResult } from '@/lib/marketing/load-home-data';
 import { log } from '@/lib/logging';
-import { MarketingHome } from '../../(marketing)/_home/marketing-home';
+import { MarketingHomeV4 } from '../../(marketing)/_home-v4/marketing-home-v4';
 import { MARKETING_HOME_METADATA } from '../../(marketing)/_home/marketing-home-metadata';
 
 export const metadata: Metadata = MARKETING_HOME_METADATA;
@@ -44,5 +44,5 @@ export default async function AnonMarketingHomePage(): Promise<React.JSX.Element
     });
   }
 
-  return <MarketingHome data={data} isLoggedIn={false} />;
+  return <MarketingHomeV4 data={data} isLoggedIn={false} />;
 }

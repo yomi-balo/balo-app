@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import type { MarketingHomeSection } from '@/lib/analytics';
+import type { MarketingHomeSection, MarketingHomeVersion } from '@/lib/analytics';
 import { useMarketingHomeTracking } from '@/components/marketing/use-marketing-home-tracking';
 
 /** Matches `expert-profile-analytics.tsx`'s section-viewed threshold (`:65`). */
@@ -9,6 +9,8 @@ const SECTION_VIEW_THRESHOLD = 0.25;
 
 interface SectionViewTrackerProps {
   readonly sections: readonly MarketingHomeSection[];
+  /** BAL-715 — which home tree is being tracked; forwarded to every emitted event. */
+  readonly homeVersion: MarketingHomeVersion;
 }
 
 /**
@@ -26,8 +28,11 @@ interface SectionViewTrackerProps {
  * Dispatches through `useMarketingHomeTracking` (the ONE dispatch point for this page's seven
  * events) rather than calling `track()` directly.
  */
-export function SectionViewTracker({ sections }: Readonly<SectionViewTrackerProps>): null {
-  const tracking = useMarketingHomeTracking();
+export function SectionViewTracker({
+  sections,
+  homeVersion,
+}: Readonly<SectionViewTrackerProps>): null {
+  const tracking = useMarketingHomeTracking(homeVersion);
 
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return undefined;

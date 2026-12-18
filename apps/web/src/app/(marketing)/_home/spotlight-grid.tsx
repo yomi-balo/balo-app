@@ -4,11 +4,13 @@ import { useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { ExpertCard, type ExpertCardData } from '@/components/expert';
 import { useMarketingHomeTracking } from '@/components/marketing/use-marketing-home-tracking';
+import type { MarketingHomeVersion } from '@/lib/analytics';
 
 interface SpotlightCardProps {
   readonly expert: ExpertCardData;
   /** 0-based position within the spotlight grid (analytics ordering). */
   readonly position: number;
+  readonly homeVersion: MarketingHomeVersion;
 }
 
 /**
@@ -21,9 +23,13 @@ interface SpotlightCardProps {
  * `search_result_clicked`. A not-bookable expert's primary CTA is Message, a link to the profile
  * composer (`?message=1`) that exists only when the expert has a username.
  */
-function SpotlightCard({ expert, position }: Readonly<SpotlightCardProps>): React.JSX.Element {
+function SpotlightCard({
+  expert,
+  position,
+  homeVersion,
+}: Readonly<SpotlightCardProps>): React.JSX.Element {
   const router = useRouter();
-  const tracking = useMarketingHomeTracking();
+  const tracking = useMarketingHomeTracking(homeVersion);
 
   const handleViewProfile = useCallback(() => {
     tracking.spotlightExpertClicked(expert.id, 'profile', position);
@@ -46,18 +52,23 @@ function SpotlightCard({ expert, position }: Readonly<SpotlightCardProps>): Reac
   const messageHref =
     expert.username && !expert.bookable ? `/experts/${expert.username}?message=1` : undefined;
 
+  const card = (
+    <ExpertCard
+      expert={expert}
+      variant="grid"
+      onViewProfile={expert.username ? handleViewProfile : undefined}
+      onBook={expert.username ? handleBook : undefined}
+      messageHref={messageHref}
+      onMessageClick={messageHref ? handleMessage : undefined}
+    />
+  );
+
+  // v4 has no scroll-in stagger and no hover-lift: one flat frame (`.mk4-expert-frame`).
+  if (homeVersion === 'v4') return <div className="mk4-expert-frame">{card}</div>;
+
   return (
     <div className="mk-reveal" style={{ '--i': position + 3 } as React.CSSProperties}>
-      <div className="mk-xc-frame">
-        <ExpertCard
-          expert={expert}
-          variant="grid"
-          onViewProfile={expert.username ? handleViewProfile : undefined}
-          onBook={expert.username ? handleBook : undefined}
-          messageHref={messageHref}
-          onMessageClick={messageHref ? handleMessage : undefined}
-        />
-      </div>
+      <div className="mk-xc-frame">{card}</div>
     </div>
   );
 }
@@ -68,6 +79,9 @@ interface SpotlightGridProps {
    * from `experts.length` (the 2/3-card layout decision belongs to the server parent, which
    * also decides the 0-card invitation state and never mounts this component in that case). */
   readonly className: string;
+  /** Which home tree mounts the grid: stamps `home_version` on the click events and picks the
+   * frame markup. Defaults to `'v3'`, the original caller. */
+  readonly homeVersion?: MarketingHomeVersion;
 }
 
 /**
@@ -79,11 +93,12 @@ interface SpotlightGridProps {
 export function SpotlightGrid({
   experts,
   className,
+  homeVersion = 'v3',
 }: Readonly<SpotlightGridProps>): React.JSX.Element {
   return (
     <div className={className}>
       {experts.map((expert, index) => (
-        <SpotlightCard key={expert.id} expert={expert} position={index} />
+        <SpotlightCard key={expert.id} expert={expert} position={index} homeVersion={homeVersion} />
       ))}
     </div>
   );

@@ -53,6 +53,7 @@ export function ExpertsSection({
             </p>
           </div>
           <CtaLink
+            homeVersion="v3"
             placement="experts"
             label="Browse all experts"
             href="/experts"
@@ -93,6 +94,7 @@ export function ExpertsSection({
                   : `${expertTotal} ${VERTICAL.name} experts are on Balo right now.`}
               </p>
               <CtaLink
+                homeVersion="v3"
                 placement="experts"
                 label="Browse every vetted expert"
                 href="/experts"

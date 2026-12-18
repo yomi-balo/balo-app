@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Parallax } from '@/components/marketing/motion/parallax';
 import { FX_BENCH_A, FX_BENCH_B } from '@/components/marketing/motion/fx';
 import type { MarketingHomeBenchRow } from '@/lib/analytics';
@@ -23,10 +23,17 @@ function isBenchRow(value: string): value is MarketingHomeBenchRow {
  * component never sees tile data, only DOM nodes and their `data-*` attributes.
  */
 export function BenchRows({ ariaLabel, rowA, rowB }: Readonly<BenchRowsProps>): React.JSX.Element {
-  const tracking = useMarketingHomeTracking();
+  const tracking = useMarketingHomeTracking('v3');
 
-  const handleClick = useCallback(
-    (event: MouseEvent<HTMLDivElement>) => {
+  const benchRef = useRef<HTMLDivElement>(null);
+
+  // A native listener (not a JSX `onClick`) so the non-interactive wrapper carries no handler;
+  // the tiles inside it are the real links.
+  useEffect(() => {
+    const bench = benchRef.current;
+    if (bench === null) return undefined;
+
+    const handleClick = (event: MouseEvent): void => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       const tileEl = target.closest<HTMLElement>('[data-bench-tile]');
@@ -46,12 +53,14 @@ export function BenchRows({ ariaLabel, rowA, rowB }: Readonly<BenchRowsProps>): 
       }
 
       tracking.productTileClicked(product, row, Number(position), countShown === 'true');
-    },
-    [tracking]
-  );
+    };
+
+    bench.addEventListener('click', handleClick);
+    return () => bench.removeEventListener('click', handleClick);
+  }, [tracking]);
 
   return (
-    <div className="mk-bench" aria-label={ariaLabel} onClick={handleClick}>
+    <div ref={benchRef} className="mk-bench" aria-label={ariaLabel}>
       <Parallax compute={FX_BENCH_A} className="mk-bench-row">
         {rowA}
       </Parallax>

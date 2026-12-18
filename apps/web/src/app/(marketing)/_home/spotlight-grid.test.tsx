@@ -102,6 +102,7 @@ describe('SpotlightGrid — spotlight_expert_clicked (AC-6)', () => {
       expert_id: 'e1',
       action: 'profile',
       position: 0,
+      home_version: 'v3',
     });
     expect(mockPush).toHaveBeenCalledWith('/experts/anil');
   });
@@ -122,6 +123,7 @@ describe('SpotlightGrid — spotlight_expert_clicked (AC-6)', () => {
       expert_id: 'e1',
       action: 'book',
       position: 0,
+      home_version: 'v3',
     });
     expect(mockPush).toHaveBeenCalledWith('/experts/anil?book=1&src=home_spotlight');
   });
@@ -145,6 +147,7 @@ describe('SpotlightGrid — spotlight_expert_clicked (AC-6)', () => {
       expert_id: 'e1',
       action: 'message',
       position: 0,
+      home_version: 'v3',
     });
   });
 
@@ -189,6 +192,7 @@ describe('SpotlightGrid — spotlight_expert_clicked (AC-6)', () => {
       expert_id: 'e2',
       action: 'profile',
       position: 1,
+      home_version: 'v3',
     });
   });
 
@@ -206,5 +210,29 @@ describe('SpotlightGrid — spotlight_expert_clicked (AC-6)', () => {
     expect(screen.getByText('Book a call')).toBeInTheDocument();
     expect(mockTrack).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
+describe('SpotlightGrid — v4 mount', () => {
+  it('stamps home_version "v4" on the click and renders the flat v4 frame', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <SpotlightGrid
+        experts={[makeExpert({ id: 'e1', username: 'anil' })]}
+        className="mk4-expert-grid"
+        homeVersion="v4"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'View profile' }));
+
+    expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.SPOTLIGHT_EXPERT_CLICKED, {
+      expert_id: 'e1',
+      action: 'profile',
+      position: 0,
+      home_version: 'v4',
+    });
+    expect(container.querySelector('.mk4-expert-frame')).not.toBeNull();
+    expect(container.querySelector('.mk-xc-frame, .mk-reveal')).toBeNull();
   });
 });

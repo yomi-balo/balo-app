@@ -47,6 +47,7 @@ export function ExpertBandSection(): React.JSX.Element {
           </p>
           <div className="mk-xband-ctas mk-reveal" style={{ '--i': 3 } as React.CSSProperties}>
             <CtaLink
+              homeVersion="v3"
               placement="band"
               label="Apply to join"
               href="/expert/apply"
@@ -56,6 +57,7 @@ export function ExpertBandSection(): React.JSX.Element {
               <ArrowRight size={16} aria-hidden="true" />
             </CtaLink>
             <CtaLink
+              homeVersion="v3"
               placement="band"
               label="How vetting works"
               href="/#experts"

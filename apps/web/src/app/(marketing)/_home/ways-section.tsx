@@ -57,6 +57,7 @@ export function WaysSection(): React.JSX.Element {
                   <div className="mk-way-foot">
                     <span className="mk-way-tag">{way.tag}</span>
                     <CtaLink
+                      homeVersion="v3"
                       placement="ways"
                       label={way.linkLabel}
                       href="/experts"

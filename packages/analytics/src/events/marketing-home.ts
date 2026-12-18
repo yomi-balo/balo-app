@@ -5,7 +5,7 @@
  * CHROME's family. `MARKETING_SURFACES = ['header','mobile_menu']` is the chrome's vocabulary,
  * types all three of its events and is pinned by an exact-tuple test; widening it with page
  * sections would retroactively change what a historical `marketing_nav_clicked{surface}` means.
- * The twelve events below are page-CONTENT events with entirely different property shapes — they
+ * The thirteen events below are page-CONTENT events with entirely different property shapes — they
  * share nothing with the chrome family but a word. `marketing.ts:2-8` sets this precedent
  * explicitly for its own split from `nav.ts`, for exactly this "do not widen a pinned tuple"
  * reason.
@@ -21,10 +21,11 @@
  */
 
 /**
- * ⚠ THE CANONICAL SECTION TUPLE — it doubles as the page's SECTION ANCHOR IDS. `page.tsx`
+ * ⚠ THE CANONICAL SECTION TUPLE — it doubles as the page's SECTION ANCHOR IDS. Each home tree
  * renders `id={section}` from this same tuple that types `section_viewed`, so a rendered
  * anchor and an analytics value cannot drift (the discipline `marketing-nav.ts` applies to
- * `MARKETING_NAV_LINKS`).
+ * `MARKETING_NAV_LINKS`). Anchors are per tree: the v3 tree renders the first nine, the v4 tree
+ * renders its own `V4_SECTIONS` subset (which adds `value`, `why`, `packages` and `paths`).
  */
 export const MARKETING_HOME_SECTIONS = [
   'hero',
@@ -36,6 +37,10 @@ export const MARKETING_HOME_SECTIONS = [
   'for-experts',
   'testimonials',
   'final',
+  'value',
+  'why',
+  'packages',
+  'paths',
 ] as const;
 export type MarketingHomeSection = (typeof MARKETING_HOME_SECTIONS)[number];
 
@@ -56,10 +61,30 @@ export type MarketingHomeSection = (typeof MARKETING_HOME_SECTIONS)[number];
  *
  * Shipping a declared-never-emitted value is only justified when a DESTINATION is coming (as
  * with `MARKETING_NAV_LINKS`' two `TODO(MJ)` link keys). It is not, here: EVERY member of this
- * union has exactly ONE live emitter.
+ * union has exactly ONE live emitting section PER `home_version` TREE. `ways` and `band` are
+ * v3-only; `how-it-works`, `packages` and `paths` are v4-only; `experts` and `final` are emitted
+ * by both trees, distinguished by `home_version`.
  */
-export const MARKETING_HOME_CTA_PLACEMENTS = ['ways', 'experts', 'band', 'final'] as const;
+export const MARKETING_HOME_CTA_PLACEMENTS = [
+  'ways',
+  'experts',
+  'band',
+  'final',
+  'how-it-works',
+  'packages',
+  'paths',
+] as const;
 export type MarketingHomeCtaPlacement = (typeof MARKETING_HOME_CTA_PLACEMENTS)[number];
+
+/**
+ * BAL-715 — which home tree emitted an event: `'v3'` is today's home (served at `/v3`), `'v4'` is
+ * the project-led home at `/`. Type-only (no value tuple), so `setup.mocks.ts` is unchanged.
+ * `/v2` emits no `marketing_home_*` events, so the union has no `'v2'`.
+ */
+export type MarketingHomeVersion = 'v3' | 'v4';
+
+/** BAL-715 — which control moved the testimonial carousel: the prev/next buttons or a pagination dot. */
+export type MarketingHomeTestimonialControl = 'prev' | 'next' | 'dot';
 
 /** Which of the hero's two parallax bench rows a product tile sits in. */
 export const MARKETING_HOME_BENCH_ROWS = ['a', 'b'] as const;
@@ -119,6 +144,8 @@ export const MARKETING_HOME_EVENTS = {
   PROJECT_NUDGE_DISMISSED: 'marketing_home_project_nudge_dismissed',
   /** BAL-582 — the hero's project-mode submit or the nudge CTA opened the context-free panel. */
   HERO_PROJECT_CTA_CLICKED: 'marketing_home_hero_project_cta_clicked',
+  /** BAL-715 — the v4 testimonial carousel was moved by its prev/next buttons or a dot. */
+  TESTIMONIALS_NAVIGATED: 'marketing_home_testimonials_navigated',
 } as const;
 
 export interface MarketingHomeEventMap {
@@ -131,13 +158,15 @@ export interface MarketingHomeEventMap {
     query_length: number;
     product_count: number;
     products: string[];
+    home_version: MarketingHomeVersion;
   };
-  [MARKETING_HOME_EVENTS.HERO_FACET_OPENED]: Record<string, never>;
+  [MARKETING_HOME_EVENTS.HERO_FACET_OPENED]: { home_version: MarketingHomeVersion };
   /** `selected` distinguishes add from remove — a toggle event without it is unanalysable. */
   [MARKETING_HOME_EVENTS.HERO_PRODUCT_TOGGLED]: {
     product: string;
     source: MarketingHomeProductSource;
     selected: boolean;
+    home_version: MarketingHomeVersion;
   };
   /**
    * `count_shown` is the only way to answer whether the tile's count line drives clicks —
@@ -148,26 +177,42 @@ export interface MarketingHomeEventMap {
     row: MarketingHomeBenchRow;
     position: number;
     count_shown: boolean;
+    home_version: MarketingHomeVersion;
   };
   /** `position` captures ordering effects across the 3-card row. */
   [MARKETING_HOME_EVENTS.SPOTLIGHT_EXPERT_CLICKED]: {
     expert_id: string;
     action: MarketingHomeSpotlightAction;
     position: number;
+    home_version: MarketingHomeVersion;
   };
   [MARKETING_HOME_EVENTS.CTA_CLICKED]: {
     placement: MarketingHomeCtaPlacement;
     label: string;
+    home_version: MarketingHomeVersion;
   };
   /** Named `section` (not the ticket's `section_id`) to match `expert_profile_section_viewed`. */
-  [MARKETING_HOME_EVENTS.SECTION_VIEWED]: { section: MarketingHomeSection };
+  [MARKETING_HOME_EVENTS.SECTION_VIEWED]: {
+    section: MarketingHomeSection;
+    home_version: MarketingHomeVersion;
+  };
   [MARKETING_HOME_EVENTS.HERO_MODE_CHANGED]: {
     mode: MarketingHomeHeroMode;
     source: MarketingHomeHeroModeSource;
+    home_version: MarketingHomeVersion;
   };
-  [MARKETING_HOME_EVENTS.PROJECT_NUDGE_SHOWN]: { score: number };
-  [MARKETING_HOME_EVENTS.PROJECT_NUDGE_CLICKED]: { score: number };
-  [MARKETING_HOME_EVENTS.PROJECT_NUDGE_DISMISSED]: { score: number };
+  [MARKETING_HOME_EVENTS.PROJECT_NUDGE_SHOWN]: {
+    score: number;
+    home_version: MarketingHomeVersion;
+  };
+  [MARKETING_HOME_EVENTS.PROJECT_NUDGE_CLICKED]: {
+    score: number;
+    home_version: MarketingHomeVersion;
+  };
+  [MARKETING_HOME_EVENTS.PROJECT_NUDGE_DISMISSED]: {
+    score: number;
+    home_version: MarketingHomeVersion;
+  };
   /** `query_length`, NEVER the query text — same discipline as `HERO_SEARCH_SUBMITTED` above. */
   [MARKETING_HOME_EVENTS.HERO_PROJECT_CTA_CLICKED]: {
     query_length: number;
@@ -175,5 +220,12 @@ export interface MarketingHomeEventMap {
     signed_in: boolean;
     seeded_into: MarketingHomeProjectSeedTarget;
     source: MarketingHomeProjectCtaSource;
+    home_version: MarketingHomeVersion;
+  };
+  /** BAL-715 — `to_index` is the carousel's new first-visible-card index. */
+  [MARKETING_HOME_EVENTS.TESTIMONIALS_NAVIGATED]: {
+    control: MarketingHomeTestimonialControl;
+    to_index: number;
+    home_version: MarketingHomeVersion;
   };
 }

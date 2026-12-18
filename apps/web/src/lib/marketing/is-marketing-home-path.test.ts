@@ -49,3 +49,22 @@ describe('isMarketingHomePath', () => {
     expect(isMarketingHomePath('/anon/x')).toBe(false);
   });
 });
+
+// BAL-715 — the previous home, kept at `/v3` as a noindex preview (TEMPORARY).
+describe('isMarketingHomePath — v3 preview', () => {
+  it('matches the v3 preview path', () => {
+    expect(isMarketingHomePath('/v3')).toBe(true);
+  });
+
+  it('ignores a query string and a hash on the v3 preview path', () => {
+    expect(isMarketingHomePath('/v3?a')).toBe(true);
+    expect(isMarketingHomePath('/v3#b')).toBe(true);
+    expect(isMarketingHomePath('/v3?a#b')).toBe(true);
+  });
+
+  it('does not match a nested or lookalike v3 path', () => {
+    expect(isMarketingHomePath('/v3/x')).toBe(false);
+    expect(isMarketingHomePath('/v3x')).toBe(false);
+    expect(isMarketingHomePath('/v2')).toBe(false);
+  });
+});
