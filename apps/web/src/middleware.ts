@@ -13,10 +13,12 @@ import {
   isOnboardingRoute,
   isValidReturnTo,
   ONBOARDING_PATH,
-  ANON_HOME_PATH,
+  anonHomePathForBucket,
+  isAnonHomePath,
 } from '@/lib/auth/route-config';
 import { COOKIE_NAME } from '@/lib/auth/session-config';
 import { redactSensitivePath } from '@balo/shared/redaction';
+import { VISITOR_COUNTRY_HEADER, homeBucketForCountry } from '@balo/shared/marketing';
 import {
   decodeSealedPlatformCapabilities,
   platformActorHasCapability,
@@ -57,7 +59,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
   // without a session cookie. This runs BEFORE public/fast-path classification, so `/anon`
   // stays out of `PUBLIC_PATHS` without going dead: adding it there would never fire, because
   // this check always wins first.
-  if (pathname === ANON_HOME_PATH) {
+  if (isAnonHomePath(pathname)) {
     const url = request.nextUrl.clone();
     url.pathname = '/';
     return addRequestId(NextResponse.redirect(url, 308));
@@ -78,7 +80,9 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     // dynamic `/` (an accepted gap), never the static one.
     if (pathname === '/') {
       const url = request.nextUrl.clone();
-      url.pathname = ANON_HOME_PATH;
+      url.pathname = anonHomePathForBucket(
+        homeBucketForCountry(request.headers.get(VISITOR_COUNTRY_HEADER))
+      );
       return addRequestId(NextResponse.rewrite(url));
     }
     return addRequestId(NextResponse.next());

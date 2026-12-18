@@ -2,8 +2,11 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
+import { HOME_BUCKETS } from '@balo/shared/marketing';
 import { SENSITIVE_PATH_PREFIXES } from '@balo/shared/redaction';
 import {
+  anonHomePathForBucket,
+  isAnonHomePath,
   isPublicRoute,
   isAdminRoute,
   isApiRoute,
@@ -184,6 +187,40 @@ describe('isAdminRoute', () => {
     expect(isAdminRoute('/administrator')).toBe(false);
     expect(isAdminRoute('/admin-panel')).toBe(false);
     expect(isAdminRoute('/dashboard/admin')).toBe(false);
+  });
+});
+
+describe('anon home paths', () => {
+  it('names the internal path for every bucket', () => {
+    for (const bucket of HOME_BUCKETS) {
+      expect(anonHomePathForBucket(bucket)).toBe(`/anon/${bucket}`);
+    }
+  });
+
+  it('recognises /anon and /anon/<bucket> for every bucket', () => {
+    expect(isAnonHomePath('/anon')).toBe(true);
+    for (const bucket of HOME_BUCKETS) {
+      expect(isAnonHomePath(`/anon/${bucket}`)).toBe(true);
+    }
+  });
+
+  it.each([
+    '/',
+    '/anonymous',
+    '/anon/x',
+    '/anon/AU',
+    '/anon/au/',
+    '/anon/au/extra',
+    '/anon/',
+    '/experts/anon',
+  ])('does not recognise the lookalike %s', (path) => {
+    expect(isAnonHomePath(path)).toBe(false);
+  });
+
+  it('round-trips every bucket path', () => {
+    for (const bucket of HOME_BUCKETS) {
+      expect(isAnonHomePath(anonHomePathForBucket(bucket))).toBe(true);
+    }
   });
 });
 

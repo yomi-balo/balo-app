@@ -480,6 +480,20 @@ export const PLATFORM_CAPABILITIES = {
    * read-only account lookup (it reveals an account by email), resolves this token itself, live.
    */
   MANAGE_EXPERT_IDENTITY: 'manage_expert_identity',
+  /**
+   * Put an approved expert in, or take them out of, the pool the marketing home picks its
+   * featured experts from (`expert_profiles.featured_on_home_at`), the only writer of that column.
+   *
+   * ⚠ A NEW TOKEN RATHER THAN A REUSED ONE, DELIBERATELY — the MANAGE_PARTY_DOMAINS argument.
+   * It is NOT `VIEW_PLATFORM_ADMIN` (reachability, not a per-surface grant) and NOT
+   * `REVIEW_EXPERT_APPLICATIONS` (that decides whether someone becomes an expert; this one
+   * decides whether an approved expert's photo, rate and headline sit on the public front page).
+   * Authorizing the second with the first would make this map lie about what it grants.
+   *
+   * Granted to BOTH staff roles via `PLATFORM_STAFF_BUNDLE`. The page read is reachable on
+   * `VIEW_PLATFORM_ADMIN`; the write action resolves this token itself, live.
+   */
+  MANAGE_HOME_FEATURED_EXPERTS: 'manage_home_featured_experts',
 } as const;
 
 export type PlatformCapability = (typeof PLATFORM_CAPABILITIES)[keyof typeof PLATFORM_CAPABILITIES];
@@ -607,6 +621,10 @@ export const PLATFORM_CAPABILITY_LABELS: Readonly<
     name: 'Manage expert identity',
     group: 'platform',
   },
+  [PLATFORM_CAPABILITIES.MANAGE_HOME_FEATURED_EXPERTS]: {
+    name: 'Choose which experts appear on the home page',
+    group: 'platform',
+  },
   [PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS]: {
     name: 'Edit company details (industry, name on reviews)',
     group: 'platform',
@@ -709,6 +727,7 @@ const PLATFORM_STAFF_BUNDLE: readonly PlatformCapability[] = [
   PLATFORM_CAPABILITIES.PROVISION_CLIENT_COMPANY,
   PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT,
   PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES,
+  PLATFORM_CAPABILITIES.MANAGE_HOME_FEATURED_EXPERTS,
 ];
 
 /**
@@ -919,6 +938,7 @@ export const PLATFORM_CAPABILITY_SEAL_ORDER: readonly PlatformCapability[] = Obj
   PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES, //          23 (BAL-697)
   PLATFORM_CAPABILITIES.TRANSFER_PARTY_OWNERSHIP, //            24 (BAL-691)
   PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY, //              25 (BAL-692)
+  PLATFORM_CAPABILITIES.MANAGE_HOME_FEATURED_EXPERTS, //        26
 ]);
 
 export type SealedPlatformCapabilityIndexes = number[];

@@ -110,6 +110,12 @@ export {
   type ArchivedApplicationDecision,
 } from './expert-application-decisions';
 export {
+  homeFeaturedExpertsRepository,
+  type HomeFeaturedPoolEntry,
+  type HomeFeaturingCandidate,
+  type SetFeaturedOnHomeResult,
+} from './home-featured-experts';
+export {
   platformSettingsRepository,
   type PlatformSettingRead,
   type PlatformSettingSource,

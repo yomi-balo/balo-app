@@ -19,6 +19,7 @@ export { PARTY_DOMAIN_SERVER_EVENTS } from '../events/party-domains';
 export { PARTY_MEMBERS_SERVER_EVENTS } from '../events/party-members';
 export { PARTY_INVITE_SERVER_EVENTS } from '../events/party-invites';
 export { ADMIN_COMPANY_SERVER_EVENTS } from '../events/admin-company';
+export { ADMIN_HOME_FEATURING_SERVER_EVENTS } from '../events/admin-home-featuring';
 export { INBOUND_EMAIL_SERVER_EVENTS } from '../events/inbound-email';
 export { ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS } from '../events/admin-party-ownership';
 export { ADMIN_EXPERT_IDENTITY_SERVER_EVENTS } from '../events/admin-expert-identity';

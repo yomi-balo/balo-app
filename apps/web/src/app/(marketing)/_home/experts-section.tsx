@@ -28,7 +28,7 @@ function gridClassName(count: number): string {
  * experts" head-link renders in every state so the section always offers the forward action.
  *
  * 3/2/1 cards render through `<SpotlightGrid>` (the canonical `ExpertCard`, unmodified). The
- * 0-card state — the SHIPPED DEFAULT, since `FEATURED_EXPERT_USERNAMES` ships empty (D2) — is
+ * 0-card state — the SHIPPED DEFAULT, since staff have featured nobody until they choose to — is
  * the `.mk-xc-invite` panel: never "No featured experts yet," always a real invitation to
  * `/experts`, with an honest sub-line when `expertTotal` is known.
  */

@@ -1,4 +1,4 @@
-import { ANON_HOME_PATH, V3_PREVIEW_HOME_PATH } from '@/lib/auth/route-config';
+import { V3_PREVIEW_HOME_PATH, isAnonHomePath } from '@/lib/auth/route-config';
 
 /**
  * BAL-493 §13.3 / N1 — is this pathname the marketing home (`/`)?
@@ -13,10 +13,11 @@ import { ANON_HOME_PATH, V3_PREVIEW_HOME_PATH } from '@/lib/auth/route-config';
  * the same pattern `isMeetingCallPath` (`lib/meetings/is-meeting-call-path.ts`) already
  * established for `AppFooter`'s in-call suppression.
  *
- * ⚠ BAL-504 — ALSO MATCHES `ANON_HOME_PATH` (`/anon`). The anonymous home is a
- * genuinely separate route (`(marketing-anon)/anon/page.tsx`), rewritten in transparently from
- * `/` by middleware. Both `MarketingHeader` and `AppFooter` are CLIENT components: a static
- * prerender of `/anon` renders with the real route pathname (`/anon`), while a hydrated browser
+ * ⚠ BAL-504 — ALSO MATCHES THE ANONYMOUS HOME (`/anon` and `/anon/<bucket>`, `isAnonHomePath`).
+ * The anonymous home is a genuinely separate route (`(marketing-anon)/anon/[bucket]/page.tsx`),
+ * rewritten in transparently from `/` by middleware. Both `MarketingHeader` and `AppFooter` are
+ * CLIENT components: a static prerender of `/anon/au` renders with the real route pathname
+ * (`/anon/au`), while a hydrated browser
  * reads the URL bar, which middleware kept at `/`. Without this widening the two disagree on
  * `overHero`/`isMarketingHome`, which is a hydration mismatch, not just a cosmetic flash.
  *
@@ -30,6 +31,6 @@ export function isMarketingHomePath(pathname: string): boolean {
   const withoutHash = pathname.split('#')[0] ?? '';
   const withoutQuery = withoutHash.split('?')[0] ?? '';
   return (
-    withoutQuery === '/' || withoutQuery === ANON_HOME_PATH || withoutQuery === V3_PREVIEW_HOME_PATH
+    withoutQuery === '/' || isAnonHomePath(withoutQuery) || withoutQuery === V3_PREVIEW_HOME_PATH
   );
 }

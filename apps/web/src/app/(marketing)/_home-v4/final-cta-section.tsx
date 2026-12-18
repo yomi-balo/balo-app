@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import type { HomeBucket } from '@balo/shared/marketing';
 import { CtaLink } from '../_home/cta-link';
 import { FeaturedFaces } from './featured-experts';
 import { StartProjectButton } from './start-project-button';
@@ -8,13 +9,13 @@ import { StartProjectButton } from './start-project-button';
  * `<Suspense>` (no fallback: the band reads fine without it) from the same per-request featured
  * picks as the experts section.
  */
-export function FinalCtaSection(): React.JSX.Element {
+export function FinalCtaSection({ bucket }: Readonly<{ bucket?: HomeBucket }>): React.JSX.Element {
   return (
     <section id="final" className="mk4-section mk4-section--final">
       <div className="mk4-wrap">
         <div className="mk4-final-card">
           <Suspense fallback={null}>
-            <FeaturedFaces />
+            <FeaturedFaces bucket={bucket} />
           </Suspense>
           <h2 className="mk4-final-title">Tell us what you need.</h2>
           <p className="mk4-final-sub">Proposals from vetted experts in about two days.</p>
