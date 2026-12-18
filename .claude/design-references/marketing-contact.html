@@ -1,0 +1,165 @@
+<!doctype html>
+<!--
+  Balo marketing "Contact" page — DESIGN REFERENCE (static export)
+  Route: /contact (replaces today's placeholder page).
+  Source canvas: https://claude.ai/artifact/42FwFbMMb3U3Ht3c1X2kaH  (artboard "Contact — prototype")
+  Exported 2026-12-18. This file is a reference, not production code.
+
+  - Same design language as marketing-home-v4.html (shipped in BAL-715): Balo blue #0A5CFF, blue-700 #0A4FE0,
+    tint #EEF3FF, navy #0E1B4D, ink #0B1222, greys #475467 / #5B6475 / #E4E7EC / #F6F7F9; Geist (+ Geist Mono labels).
+  - No gradients. Cards are flat (border, no shadow).
+  - Header: NOT part of this design. Keep today's MarketingHeader unchanged; the header drawn below only mirrors it.
+  - Expert photos are placeholders (real ones come from the featured-experts pool, as on the home page).
+  - The topic picker is a radiogroup. Choosing a topic changes the message placeholder; "Joining as an expert"
+    also shows a link to the expert application (script at the bottom shows the intended behaviour).
+  - TODO(MJ): [PHONE] and [ADDRESS] are placeholders. Email support@balo.expert is the address the app already uses.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balo — Contact (design reference)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:#fff}
+a{color:#0A5CFF;text-decoration:none}a:hover{color:#0848C7}
+button{font-family:inherit}
+.wrap{max-width:1200px;margin:0 auto;padding:0 40px}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+.chip{font-size:13px;font-weight:500;color:#0A4FE0;background:#EEF3FF;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.badge{width:40px;height:40px;border-radius:50%;background:#FF7A1A;color:#0B1222;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.step{display:flex;flex-wrap:wrap;gap:56px;align-items:center}
+.step.rev{flex-direction:row-reverse}
+.step-copy{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.step-copy h3{margin:0;font-size:30px;line-height:1.15;letter-spacing:-0.02em;font-weight:700}
+.step-copy p{margin:0;font-size:18px;line-height:1.55;color:#475467;max-width:460px}
+.stage{flex:1 1 500px;min-width:0;background:#F5F8FF;border-radius:24px;padding:40px;display:flex;justify-content:center}
+.mock{width:100%;max-width:440px;background:#fff;border:1px solid #E4E7EC;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.av{width:36px;height:36px;border-radius:50%;object-fit:cover;flex:0 0 auto}
+.seg{border:0;border-radius:10px;padding:10px 18px;font-size:15px;cursor:pointer}
+.faq-q{width:100%;background:none;border:0;padding:22px 0;display:flex;justify-content:space-between;align-items:center;gap:16px;text-align:left;font-size:18px;font-weight:600;color:#0B1222;cursor:pointer}
+@media (max-width:720px){.wrap{padding:0 20px}.h1{font-size:44px !important}.h2{font-size:32px !important}.navlinks{display:none !important}.stage{padding:20px}.step,.step.rev{flex-direction:column;align-items:stretch;gap:24px}}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}.field span{font-size:14px;font-weight:500;color:#344054}.field input,.field textarea{font:inherit;font-size:15px;color:#0B1222;border:1px solid #D0D5DD;border-radius:10px;padding:12px 14px;background:#fff;width:100%}.field textarea{min-height:132px;resize:vertical}.topic{border-radius:999px;padding:9px 14px;font-size:14px;cursor:pointer;font-family:inherit}.cmp td,.cmp th{padding:18px 20px;text-align:left;vertical-align:top;font-size:16px;line-height:1.45;border-bottom:1px solid #E4E7EC}.cmp th{font-size:14px;font-weight:600;color:#5B6475}
+</style>
+</head>
+<body>
+<div style="font-family: 'Geist', system-ui, sans-serif; color: #0B1222; background: #fff; -webkit-font-smoothing: antialiased">
+<header style="background: #fff; border-bottom: 1px solid #EEF0F3">
+<div class="wrap" style="height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 24px">
+<div style="display: flex; align-items: center; gap: 40px">
+<a href="/" style="font-size: 28px; font-weight: 700; letter-spacing: -0.04em; color: #1B1A5E">balo</a>
+<nav class="navlinks" style="display: flex; gap: 28px; font-size: 15px">
+<a href="/experts" style="color: #344054">Find experts</a>
+<a href="/how-it-works" style="color: #344054">How it works</a>
+<a href="/for-experts" style="color: #344054">For experts</a>
+<a href="/pricing" style="color: #344054">Pricing</a>
+<a href="/help" style="color: #344054">Help</a>
+</nav>
+</div>
+<div style="display: flex; align-items: center; gap: 8px">
+<a href="#" style="font-size: 15px; color: #344054; padding: 12px 14px">Log in</a>
+<a href="/experts" style="font-size: 15px; font-weight: 600; color: #fff; background: #0A5CFF; padding: 12px 18px; border-radius: 10px">Find an expert</a>
+</div>
+</div>
+</header>
+<section style="background: #F5F8FF; padding: 88px 0 96px">
+<div class="wrap" style="display: flex; flex-wrap: wrap; gap: 56px; align-items: flex-start">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 18px; align-items: flex-start">
+<span style="font-size: 14px; font-weight: 500; color: #0A4FE0; background: #fff; border: 1px solid #DCE7FF; border-radius: 999px; padding: 6px 14px">Contact</span>
+<h1 class="h1" style="margin: 0; font-size: 60px; line-height: 1.04; letter-spacing: -0.035em; font-weight: 700">Talk to our team.</h1>
+<p style="margin: 0; font-size: 20px; line-height: 1.5; color: #475467; max-width: 460px">A project, a partnership or joining as an expert: send us a note and a real person will get back to you.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 22px; padding-top: 8px">
+<div style="display: flex; gap: 16px; align-items: flex-start">
+<div style="width: 48px; height: 48px; border-radius: 14px; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center; flex: 0 0 auto"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M22 7l-10 6L2 7"></path></svg></div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding-top: 2px"><div style="font-size: 14px; color: #5B6475">Email</div><div style="font-size: 17px; font-weight: 600"><a href="#" style="color: #0B1222">support@balo.expert</a></div></div>
+</div>
+<div style="display: flex; gap: 16px; align-items: flex-start">
+<div style="width: 48px; height: 48px; border-radius: 14px; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center; flex: 0 0 auto"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"></path></svg></div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding-top: 2px"><div style="font-size: 14px; color: #5B6475">Phone</div><div style="font-size: 17px; font-weight: 600">[PHONE]</div></div>
+</div>
+<div style="display: flex; gap: 16px; align-items: flex-start">
+<div style="width: 48px; height: 48px; border-radius: 14px; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center; flex: 0 0 auto"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg></div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding-top: 2px"><div style="font-size: 14px; color: #5B6475">Office</div><div style="font-size: 17px; font-weight: 600">[ADDRESS]</div><div style="font-size: 14px; color: #5B6475">Melbourne, Australia</div></div>
+</div>
+<div style="display: flex; gap: 16px; align-items: flex-start">
+<div style="width: 48px; height: 48px; border-radius: 14px; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center; flex: 0 0 auto"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"></path><path d="M12 17h.01"></path></svg></div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding-top: 2px"><div style="font-size: 14px; color: #5B6475">Help centre</div><div style="font-size: 17px; font-weight: 600"><a href="/help">Answers to common questions →</a></div></div>
+</div>
+</div>
+</div>
+<div style="flex: 1 1 520px; min-width: 0; background: #fff; border: 1px solid #E4E7EC; border-radius: 24px; padding: 36px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span id="topic-label" style="font-size: 14px; font-weight: 500; color: #344054">What’s this about?</span>
+<div role="radiogroup" aria-labelledby="topic-label" style="display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" role="radio" class="topic" data-topic="help" data-placeholder="What do you need done? A rollout, a fix, a migration…" aria-checked="true" style="background: #EEF3FF; color: #0A4FE0; border: 1.5px solid #0A5CFF; font-weight: 600">Getting Salesforce help</button>
+<button type="button" role="radio" class="topic" data-topic="ae" data-placeholder="Tell us about your customer and what they need." aria-checked="false" style="background: #fff; color: #344054; border: 1px solid #D0D5DD; font-weight: 500">I’m a Salesforce AE</button>
+<button type="button" role="radio" class="topic" data-topic="expert" data-placeholder="Tell us about your Salesforce experience." aria-checked="false" style="background: #fff; color: #344054; border: 1px solid #D0D5DD; font-weight: 500">Joining as an expert</button>
+<button type="button" role="radio" class="topic" data-topic="other" data-placeholder="How can we help?" aria-checked="false" style="background: #fff; color: #344054; border: 1px solid #D0D5DD; font-weight: 500">Something else</button>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+<label class="field" style="flex: 1 1 200px"><span>Name</span><input type="text" autocomplete="name"></label>
+<label class="field" style="flex: 1 1 200px"><span>Work email</span><input type="email" autocomplete="email"></label>
+</div>
+<label class="field"><span>Company</span><input type="text" autocomplete="organization"></label>
+<label class="field"><span>Message</span><textarea id="contact-message" placeholder="What do you need done? A rollout, a fix, a migration…"></textarea></label>
+<div id="apply-hint" style="display: none; gap: 10px; align-items: center; background: #EEF3FF; border-radius: 12px; padding: 12px 14px; font-size: 15px; color: #0A4FE0">Ready to apply? <a href="/expert/apply" style="font-weight: 600">Start your application →</a></div>
+<button type="button" style="border: 0; background: #0A5CFF; color: #fff; border-radius: 10px; padding: 14px; font-size: 16px; font-weight: 600; cursor: pointer">Send message</button>
+<p style="margin: 0; font-size: 13px; color: #5B6475">By sending this, you agree to our <a href="/privacy">Privacy policy</a>.</p>
+</div>
+</div>
+</section>
+<section style="padding: 72px 0 96px">
+<div class="wrap">
+<div style="border: 1px solid #E4E7EC; border-radius: 24px; padding: 32px 36px; display: flex; flex-wrap: wrap; gap: 20px; align-items: center; justify-content: space-between">
+<div style="display: flex; gap: 18px; align-items: center"><div style="width: 48px; height: 48px; border-radius: 14px; background: #EEF3FF; color: #0A4FE0; display: flex; align-items: center; justify-content: center; flex: 0 0 auto"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg></div><div><div style="font-size: 20px; font-weight: 600">Ready to start? Skip the form.</div><div style="font-size: 16px; color: #475467; padding-top: 4px">Describe the job and get proposals from vetted experts in about two days.</div></div></div>
+<a href="#" style="font-size: 16px; font-weight: 600; color: #fff; background: #0A5CFF; padding: 14px 22px; border-radius: 10px">Start a project</a>
+</div>
+</div>
+</section>
+<footer style="border-top: 1px solid #EEF0F3; padding: 48px 0 32px">
+<div class="wrap" style="display: flex; flex-wrap: wrap; gap: 32px; justify-content: space-between; align-items: flex-start">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<a href="/" style="font-size: 26px; font-weight: 700; letter-spacing: -0.04em; color: #1B1A5E">balo</a>
+<span style="font-size: 14px; color: #5B6475">Vetted Salesforce experts, on your terms.</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 12px 28px; font-size: 14px">
+<a href="#" style="color: #344054">Start a project</a>
+<a href="#" style="color: #344054">Experts</a>
+<a href="#" style="color: #344054">Packages</a>
+<a href="#" style="color: #344054">For AEs</a>
+<a href="#" style="color: #344054">Apply as an expert</a>
+<a href="#" style="color: #344054">Help</a>
+</div>
+<div style="flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; border-top: 1px solid #EEF0F3; padding-top: 20px; font-size: 13px; color: #5B6475">
+<span>© 2026 Balo Technologies</span>
+<div style="display: flex; gap: 20px"><a href="#" style="color: #5B6475">Privacy</a><a href="#" style="color: #5B6475">Terms</a><a href="#" style="color: #5B6475">Client terms</a></div>
+</div>
+</div>
+</footer>
+</div>
+<script>
+(function () {
+  var topics = Array.prototype.slice.call(document.querySelectorAll('.topic'));
+  topics.forEach(function (t) {
+    t.onclick = function () {
+      topics.forEach(function (o) {
+        var on = o === t;
+        o.setAttribute('aria-checked', on ? 'true' : 'false');
+        o.style.background = on ? '#EEF3FF' : '#fff';
+        o.style.color = on ? '#0A4FE0' : '#344054';
+        o.style.border = on ? '1.5px solid #0A5CFF' : '1px solid #D0D5DD';
+        o.style.fontWeight = on ? '600' : '500';
+      });
+      document.getElementById('contact-message').placeholder = t.getAttribute('data-placeholder');
+      document.getElementById('apply-hint').style.display = t.getAttribute('data-topic') === 'expert' ? 'flex' : 'none';
+    };
+  });
+})();
+</script>
+</body>
+</html>
