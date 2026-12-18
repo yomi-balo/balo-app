@@ -123,10 +123,10 @@ describe('MarketingHomeV4 — structure', () => {
         isLoggedIn={false}
       />
     );
-    expect(container.querySelectorAll('#experts .mk4-expert-card')).toHaveLength(1);
+    expect(container.querySelectorAll('#experts .mk4-expert-frame')).toHaveLength(1);
 
     rerender(<MarketingHomeV4 data={makeHomeData()} isLoggedIn={false} />);
-    expect(container.querySelectorAll('#experts .mk4-expert-card')).toHaveLength(3);
+    expect(container.querySelectorAll('#experts .mk4-expert-frame')).toHaveLength(3);
   });
 
   it('shows the faces row only with at least three photos', () => {

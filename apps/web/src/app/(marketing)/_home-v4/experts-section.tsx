@@ -1,7 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import type { ExpertCardData } from '@/components/expert/expert-card.types';
 import { CtaLink } from '../_home/cta-link';
-import { ExpertSpotlightCards } from './expert-spotlight-cards';
+import { SpotlightGrid } from '../_home/spotlight-grid';
 
 interface ExpertsSectionProps {
   /** 0..`FEATURED_EXPERT_LIMIT` — `loadHomeData()`'s `spotlight`. */
@@ -11,7 +11,7 @@ interface ExpertsSectionProps {
 /**
  * BAL-715 — "Meet a few of the top 1%." With no spotlight experts (none configured, or the data
  * load degraded) the whole section, "Browse all experts" included, is omitted rather than shown
- * empty. One to three cards flow in the same grid.
+ * empty. One to three real `ExpertCard`s (rate, View profile, Book or Message) flow in one grid.
  */
 export function ExpertsSection({
   experts,
@@ -34,7 +34,7 @@ export function ExpertsSection({
             <ArrowRight size={16} aria-hidden="true" />
           </CtaLink>
         </div>
-        <ExpertSpotlightCards experts={experts} />
+        <SpotlightGrid experts={experts} className="mk4-expert-grid" homeVersion="v4" />
       </div>
     </section>
   );

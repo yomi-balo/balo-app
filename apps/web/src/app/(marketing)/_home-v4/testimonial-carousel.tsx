@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useState } from 'react';
-import type { CSSProperties, KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import Image from 'next/image';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -42,6 +42,7 @@ export function TestimonialCarousel({
   const reducedMotion = useMarketingReducedMotion();
   const tracking = useMarketingHomeTracking('v4');
   const [index, setIndex] = useState(0);
+  const regionRef = useRef<HTMLElement>(null);
 
   const perView = isMobile ? CARDS_PER_VIEW_MOBILE : CARDS_PER_VIEW_DESKTOP;
   const maxIndex = Math.max(0, testimonials.length - perView);
@@ -60,23 +61,30 @@ export function TestimonialCarousel({
   const handlePrev = useCallback((): void => goTo('prev', current - 1), [goTo, current]);
   const handleNext = useCallback((): void => goTo('next', current + 1), [goTo, current]);
 
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLElement>): void => {
+  // A native listener (not a JSX `onKeyDown`): the carousel region itself is not interactive, and
+  // the arrow keys are a shortcut for keyboard focus anywhere inside it.
+  useEffect(() => {
+    const region = regionRef.current;
+    if (region === null) return undefined;
+
+    const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'ArrowLeft') goTo('prev', current - 1);
       if (event.key === 'ArrowRight') goTo('next', current + 1);
-    },
-    [goTo, current]
-  );
+    };
+
+    region.addEventListener('keydown', handleKeyDown);
+    return () => region.removeEventListener('keydown', handleKeyDown);
+  }, [goTo, current]);
 
   const trackStyle = { '--mk4-t-index': current } as CSSProperties;
   const trackClassName = reducedMotion ? 'mk4-t-track' : 'mk4-t-track mk4-t-track--animated';
 
   return (
     <section
+      ref={regionRef}
       aria-roledescription="carousel"
       aria-label="Client testimonials"
       className="mk4-t"
-      onKeyDown={handleKeyDown}
     >
       <div className="mk4-t-head">
         <h2 className="mk4-t-title">{heading}</h2>

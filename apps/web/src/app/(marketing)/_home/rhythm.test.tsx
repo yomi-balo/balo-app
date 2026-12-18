@@ -164,6 +164,6 @@ describe('marketing home rhythm — fixture coverage guard', () => {
   it('covers exactly the canonical section id set, plus the footer — a section added to the page without a rhythm entry fails here', () => {
     const ids = RHYTHM.map((c) => c.id).filter((id): id is string => id !== null);
     expect(ids).toEqual([...V3_SECTIONS]);
-    expect(RHYTHM.length).toBe(V3_SECTIONS.length + 1);
+    expect(RHYTHM).toHaveLength(V3_SECTIONS.length + 1);
   });
 });

@@ -43,7 +43,7 @@ export function PackagesSection(): React.JSX.Element {
               <h3 className="mk4-pkg-title">{title}</h3>
               <p className="mk4-body mk4-pkg-body">{body}</p>
               <span className="mk4-pkg-price">
-                {price === null ? 'Explore' : price}
+                {price ?? 'Explore'}
                 <ArrowRight size={14} aria-hidden="true" />
               </span>
             </CtaLink>

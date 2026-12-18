@@ -105,6 +105,27 @@ describe.each(sheets)('$file — design rules', ({ css }) => {
   });
 });
 
+describe.each(sheets)('$file — expert card isolation', ({ css }) => {
+  const parts = styleRules(css).flatMap(({ selector }) => selector.split(',').map((p) => p.trim()));
+
+  it('never targets a bare `a` or `button` (an element colour rule would reach ExpertCard)', () => {
+    for (const part of parts) {
+      for (const token of part.split(' ').filter((t) => t !== '' && t !== '>')) {
+        const base = token.split(':')[0] ?? '';
+        expect(['a', 'button'].includes(base), `"${token}" in "${part}"`).toBe(false);
+      }
+    }
+  });
+
+  it('never styles inside the expert frame, so the card keeps its own white primary-button label', () => {
+    for (const part of parts) {
+      expect(part.includes('.mk4-expert-frame '), `descendant rule "${part}"`).toBe(false);
+    }
+    const frame = styleRules(css).find((r) => r.selector === '.mk4-expert-frame');
+    if (frame !== undefined) expect(frame.body.includes('color')).toBe(false);
+  });
+});
+
 describe('marketing-home-v4.css — tokens and ownership', () => {
   const rules = styleRules(MAIN?.css ?? '');
   const bodyOf = (selector: string): string =>

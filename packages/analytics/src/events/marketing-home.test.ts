@@ -95,7 +95,7 @@ describe('MARKETING_HOME_SECTIONS', () => {
   });
 
   it('has 13 entries with no duplicates', () => {
-    expect(MARKETING_HOME_SECTIONS.length).toBe(13);
+    expect(MARKETING_HOME_SECTIONS).toHaveLength(13);
     expect(new Set(MARKETING_HOME_SECTIONS).size).toBe(13);
   });
 });
@@ -114,7 +114,7 @@ describe('MARKETING_HOME_CTA_PLACEMENTS', () => {
   });
 
   it('has 7 entries with no duplicates', () => {
-    expect(MARKETING_HOME_CTA_PLACEMENTS.length).toBe(7);
+    expect(MARKETING_HOME_CTA_PLACEMENTS).toHaveLength(7);
     expect(new Set(MARKETING_HOME_CTA_PLACEMENTS).size).toBe(7);
   });
 
