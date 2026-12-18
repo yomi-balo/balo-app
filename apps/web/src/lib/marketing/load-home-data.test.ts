@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const {
   mockFindPublicProfileByUsername,
+  mockListPool,
   mockMapProfileToView,
   mockLoadSearchTaxonomy,
   mockSearchExperts,
@@ -12,6 +13,7 @@ const {
   mockUnstableCache,
 } = vi.hoisted(() => ({
   mockFindPublicProfileByUsername: vi.fn(),
+  mockListPool: vi.fn(),
   mockMapProfileToView: vi.fn(),
   mockLoadSearchTaxonomy: vi.fn(),
   mockSearchExperts: vi.fn(),
@@ -34,10 +36,10 @@ vi.mock('next/cache', () => ({
 
 vi.mock('@balo/db', () => ({
   expertsRepository: { findPublicProfileByUsername: mockFindPublicProfileByUsername },
+  homeFeaturedExpertsRepository: { listPool: mockListPool },
 }));
 
 vi.mock('@balo/shared/marketing', () => ({
-  FEATURED_EXPERT_USERNAMES: ['dana', 'priya', 'jonas'],
   FEATURED_EXPERT_LIMIT: 3,
 }));
 
@@ -155,6 +157,11 @@ beforeEach(() => {
   mockResolveBenchTiles.mockReturnValue([{ productId: 'p-1' }]);
   mockResolvePopularChips.mockReturnValue([{ id: 'p-1', name: 'Agentforce' }]);
   mockFindPublicProfileByUsername.mockResolvedValue(undefined);
+  mockListPool.mockResolvedValue([
+    { username: 'dana', countryCode: 'AU' },
+    { username: 'priya', countryCode: null },
+    { username: 'jonas', countryCode: 'US' },
+  ]);
   mockGetAvatarUrl.mockReturnValue(null);
   mockMapProfileToView.mockImplementation((row: { avatarKey?: string }) => ({
     avatarKey: row.avatarKey ?? null,
@@ -213,6 +220,43 @@ describe('loadHomeData — taxonomy-empty degradation', () => {
     expect(mockResolvePopularChips).not.toHaveBeenCalled();
     expect(mockResolveBenchTiles).not.toHaveBeenCalled();
     expect(log.warn).toHaveBeenCalledWith('Marketing home taxonomy empty');
+  });
+});
+
+describe('loadHomeData — spotlight pool', () => {
+  it("reads at most FEATURED_EXPERT_LIMIT experts from the staff-chosen pool, in the pool's order", async () => {
+    mockFindPublicProfileByUsername.mockImplementation((username: string) =>
+      Promise.resolve({ id: `row-${username}`, competencies: [] })
+    );
+
+    const data = await loadHomeData();
+
+    expect(mockListPool).toHaveBeenCalledWith(3);
+    expect(data.spotlight).toEqual([{ id: 'dana' }, { id: 'priya' }, { id: 'jonas' }]);
+  });
+
+  it('is an empty, healthy spotlight when nobody is featured', async () => {
+    mockListPool.mockResolvedValue([]);
+
+    const result = await loadHomeDataResult();
+
+    expect(result.data.spotlight).toEqual([]);
+    expect(result.degraded).toBe(false);
+    expect(mockFindPublicProfileByUsername).not.toHaveBeenCalled();
+  });
+
+  it('degrades the spotlight, and only the spotlight, when the pool read fails', async () => {
+    mockListPool.mockRejectedValue(new Error('pool down'));
+
+    const result = await loadHomeDataResult();
+
+    expect(result.degraded).toBe(true);
+    expect(result.data.spotlight).toEqual([]);
+    expect(result.data.expertTotal).toBe(214);
+    expect(log.error).toHaveBeenCalledWith(
+      'Marketing home spotlight pool read failed',
+      expect.objectContaining({ error: 'pool down' })
+    );
   });
 });
 
@@ -275,8 +319,8 @@ describe('loadHomeData — spotlight partial resolution', () => {
  * `Promise.allSettled` only ever caught the LOOKUP. The mapper block that turns a row into an
  * `ExpertCardData` ran outside any guard, so one bad curated profile threw straight out of
  * `loadSpotlight` and 500'd the marketing front door. Unreachable only while
- * `FEATURED_EXPERT_USERNAMES` ships empty — it goes live the moment someone does the
- * documented thing and adds a username.
+ * the staff-chosen pool is empty until staff feature an expert — it goes live the moment
+ * someone does.
  */
 describe('loadHomeData — a curated profile that throws during MAPPING', () => {
   it('omits just that card, keeps the others, and logs a warning instead of throwing', async () => {

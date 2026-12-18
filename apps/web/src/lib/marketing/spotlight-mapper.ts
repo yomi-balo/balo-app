@@ -4,7 +4,7 @@ import { buildExpertise } from '@/components/expert/expert-card.utils';
 import type { ExpertProfileView } from '@/components/expert/profile/types';
 
 /**
- * BAL-493 §8.2 — the ONLY thing standing between a curated `FEATURED_EXPERT_USERNAMES` read
+ * BAL-493 §8.2 — the ONLY thing standing between a staff-chosen pool read
  * and the canonical `<ExpertCard variant="grid">`. Thin, and deliberately so.
  *
  * Not in the public read's column allow-list, and the public profile page shows them

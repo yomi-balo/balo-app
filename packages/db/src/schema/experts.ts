@@ -75,6 +75,17 @@ export const expertProfiles = pgTable(
      * reads it inside a CASE expression, which no index serves.
      */
     bookable: boolean('bookable').default(false).notNull(),
+    /**
+     * When Balo staff put this expert in the pool the marketing home picks its featured
+     * experts from. NULL = not featured (the default: featuring is an opt-in, so no expert is on
+     * the public front page until a person has decided they should be). It narrows visibility and
+     * never grants it: the home reads this only through `expertProfileIsPublic`. Written only by
+     * `expertsRepository.setFeaturedOnHome`.
+     */
+    featuredOnHomeAt: timestamp('featured_on_home_at', { withTimezone: true }),
+    featuredOnHomeBy: uuid('featured_on_home_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     // BAL-603 — when the expert first saw the one-time go-live card. NULL until then; stamped
     // once by `expertsRepository.markLiveCelebrationSeen` (conditional on IS NULL). A UI
     // acknowledgement, not a domain change, so it writes no audit row. It gates the go-live card

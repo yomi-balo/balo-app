@@ -44,7 +44,7 @@ beforeEach(() => {
 
 describe('FeaturedExperts', () => {
   it('reads the picks and renders them as the experts section', async () => {
-    const { container } = render(await FeaturedExperts());
+    const { container } = render(await FeaturedExperts({}));
 
     expect(mockGetFeaturedPicks).toHaveBeenCalledTimes(1);
     expect(container.querySelector('section#experts')).not.toBeNull();
@@ -53,7 +53,17 @@ describe('FeaturedExperts', () => {
 
   it('renders nothing when there are no picks', async () => {
     mockGetFeaturedPicks.mockResolvedValue({ experts: [], degraded: false });
-    const { container } = render(await FeaturedExperts());
+    const { container } = render(await FeaturedExperts({}));
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('picks for the default bucket when none is given', async () => {
+    render(await FeaturedExperts({}));
+    expect(mockGetFeaturedPicks).toHaveBeenCalledWith('xx');
+  });
+
+  it("picks for the visitor's country bucket", async () => {
+    render(await FeaturedExperts({ bucket: 'au' }));
+    expect(mockGetFeaturedPicks).toHaveBeenCalledWith('au');
   });
 });

@@ -18,6 +18,19 @@ describe('isMarketingHomePath', () => {
     expect(isMarketingHomePath('/?ref=y#hero')).toBe(true);
   });
 
+  it('matches the anonymous home, bare and for every country bucket', () => {
+    expect(isMarketingHomePath('/anon')).toBe(true);
+    expect(isMarketingHomePath('/anon/au')).toBe(true);
+    expect(isMarketingHomePath('/anon/xx?intent=project')).toBe(true);
+    expect(isMarketingHomePath('/anon/gb#experts')).toBe(true);
+  });
+
+  it('does not match an unknown anonymous-home bucket or a lookalike', () => {
+    expect(isMarketingHomePath('/anon/fr')).toBe(false);
+    expect(isMarketingHomePath('/anon/AU')).toBe(false);
+    expect(isMarketingHomePath('/anonymous')).toBe(false);
+  });
+
   it('does not match a nested marketing route', () => {
     expect(isMarketingHomePath('/experts')).toBe(false);
     expect(isMarketingHomePath('/experts/some-username')).toBe(false);

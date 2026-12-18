@@ -665,6 +665,8 @@ export interface ApplicationAgency {
  *    {@link expertsRepository.clearAgencyDeparture}, for its two callers (BAL-692).
  *  - `bookable` — the derived listing flag (ADR-1065), read by search, the public profile and
  *    the booking guard; no application surface renders it.
+ *  - `featuredOnHomeAt` / `featuredOnHomeBy` — staff's marketing-home featuring decision, read
+ *    only through `homeFeaturedExpertsRepository`; an applicant never sees it.
  *
  * KEPT, AND WHY (each decision column earns its place on an applicant-facing read):
  *  - `applicationStatus` — `/expert/apply/page.tsx` routes on it; the staff page gates its
@@ -686,6 +688,8 @@ export type ApplicationProfile = Omit<
   | 'liveCelebrationSeenAt'
   | 'agencyDepartedAt'
   | 'bookable'
+  | 'featuredOnHomeAt'
+  | 'featuredOnHomeBy'
 >;
 
 /**

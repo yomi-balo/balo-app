@@ -1,9 +1,12 @@
 import { Suspense } from 'react';
+import type { HomeBucket } from '@balo/shared/marketing';
 import { FeaturedFaces } from './featured-faces';
 
 interface MarketingCtaBandProps {
   /** Anchor id; the home's band is `final`. Omit for a band that is not an in-page target. */
   readonly id?: string;
+  /** The visitor's country bucket, so the faces come from the same picks as the page's experts. */
+  readonly bucket?: HomeBucket;
   readonly title: string;
   readonly subtitle: string;
   /** The band's buttons, rendered inside `.mk4-final-actions`. */
@@ -18,6 +21,7 @@ interface MarketingCtaBandProps {
  */
 export function MarketingCtaBand({
   id,
+  bucket,
   title,
   subtitle,
   actions,
@@ -27,7 +31,7 @@ export function MarketingCtaBand({
       <div className="mk4-wrap">
         <div className="mk4-final-card">
           <Suspense fallback={null}>
-            <FeaturedFaces />
+            <FeaturedFaces bucket={bucket} />
           </Suspense>
           <h2 className="mk4-final-title">{title}</h2>
           <p className="mk4-final-sub">{subtitle}</p>

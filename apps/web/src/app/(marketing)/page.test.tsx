@@ -7,9 +7,10 @@ import MarketingHomePage, { metadata } from './page';
 import { AppFooter } from '@/components/layout/app-footer';
 import * as ogImage from './opengraph-image';
 
-const { mockGetFeaturedPicks, mockGetCurrentUser } = vi.hoisted(() => ({
+const { mockGetFeaturedPicks, mockGetCurrentUser, mockResolveVisitorBucket } = vi.hoisted(() => ({
   mockGetFeaturedPicks: vi.fn(),
   mockGetCurrentUser: vi.fn(),
+  mockResolveVisitorBucket: vi.fn(),
 }));
 
 vi.mock('@/lib/marketing/load-featured-experts', () => ({
@@ -19,6 +20,9 @@ vi.mock('@/lib/marketing/load-featured-experts', () => ({
 vi.mock('./_home-v4/featured-experts', () => import('@/test/fixtures/featured-experts-stub'));
 vi.mock('./_shared/featured-faces', () => import('@/test/fixtures/featured-experts-stub'));
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
+vi.mock('@/lib/marketing/resolve-visitor-bucket', () => ({
+  resolveVisitorBucket: mockResolveVisitorBucket,
+}));
 // jsdom has no `matchMedia`; the testimonial carousel reads the viewport through this hook.
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('next/navigation', () => ({
@@ -52,7 +56,9 @@ async function renderAssembledRoute() {
 beforeEach(() => {
   vi.clearAllMocks();
   stubPicks.experts = [];
+  stubPicks.bucket = undefined;
   mockGetCurrentUser.mockResolvedValue(null);
+  mockResolveVisitorBucket.mockResolvedValue('xx');
 });
 
 afterEach(() => {
@@ -113,6 +119,28 @@ describe('(marketing)/ — assembled route landmarks (AC-9)', () => {
     const input = screen.getByLabelText('What do you need done?');
     expect(input.closest('form')).toHaveAttribute('action', '/experts');
     expect(screen.getByRole('button', { name: /Get proposals/ })).toBeInTheDocument();
+  });
+});
+
+describe("(marketing)/ — the visitor's country", () => {
+  it('hands the visitor country bucket down to the featured experts', async () => {
+    mockResolveVisitorBucket.mockResolvedValue('au');
+
+    render(await MarketingHomePage());
+
+    expect(stubPicks.bucket).toBe('au');
+  });
+
+  it('resolves the bucket alongside the session, not after it', async () => {
+    let resolveUser: (value: null) => void = () => undefined;
+    mockGetCurrentUser.mockReturnValue(new Promise((resolve) => (resolveUser = resolve)));
+
+    const rendering = MarketingHomePage();
+    await Promise.resolve();
+    expect(mockResolveVisitorBucket).toHaveBeenCalledTimes(1);
+
+    resolveUser(null);
+    await rendering;
   });
 });
 

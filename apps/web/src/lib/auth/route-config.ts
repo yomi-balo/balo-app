@@ -4,6 +4,7 @@
  */
 
 import { ADD_TO_CALENDAR_PATH_PREFIX } from '@balo/shared/calendar';
+import { isHomeBucket, type HomeBucket } from '@balo/shared/marketing';
 
 /** Exact public paths (no auth required) */
 export const PUBLIC_PATHS = new Set([
@@ -155,6 +156,25 @@ export const ONBOARDING_PATH = '/onboarding';
  * always wins first.
  */
 export const ANON_HOME_PATH = '/anon';
+
+/**
+ * The internal path the static anonymous home is served from for a country bucket:
+ * `/anon/<bucket>` (`HOME_BUCKETS`). The middleware rewrite targets it; a visitor never sees it.
+ */
+export function anonHomePathForBucket(bucket: HomeBucket): string {
+  return `${ANON_HOME_PATH}/${bucket}`;
+}
+
+/**
+ * True for the internal anonymous-home paths: `/anon` itself and `/anon/<bucket>` for a known
+ * bucket. A lookalike (`/anonymous`, `/anon/x`, `/anon/au/`) is NOT one, so it is neither
+ * redirected away nor treated as the marketing home.
+ */
+export function isAnonHomePath(pathname: string): boolean {
+  if (pathname === ANON_HOME_PATH) return true;
+  const prefix = `${ANON_HOME_PATH}/`;
+  return pathname.startsWith(prefix) && isHomeBucket(pathname.slice(prefix.length));
+}
 
 /**
  * BAL-715 — TEMPORARY. The previous marketing home, served at `/v3` (noindex) while v4 lives at
