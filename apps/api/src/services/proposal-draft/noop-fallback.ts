@@ -1,4 +1,4 @@
-import type { ProposalDraftOutput } from '@balo/shared/project-requests';
+import type { ProposalDraftModelOutput } from './prompts.js';
 
 /**
  * The synthetic markers. Exported as constants and asserted against these exact literals in
@@ -25,8 +25,9 @@ export const PROPOSAL_DRAFT_NOOP_ACCEPTANCE_CRITERIA =
  * Lets dev and CI exercise the whole path end to end without a key. The row carries
  * `model_id = 'noop'`, which is how an operator tells a stub from a real draft.
  */
-export function proposalDraftNoopResult(): ProposalDraftOutput {
+export function proposalDraftNoopResult(): ProposalDraftModelOutput {
   return {
+    suspectedInjection: false,
     overviewHtml: `<p>${PROPOSAL_DRAFT_NOOP_DISCLAIMER}</p>`,
     milestones: PROPOSAL_DRAFT_NOOP_MILESTONE_TITLES.map((title) => ({
       title,

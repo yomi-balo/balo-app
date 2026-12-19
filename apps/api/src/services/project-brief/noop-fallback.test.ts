@@ -6,6 +6,7 @@ import {
   PROJECT_BRIEF_NOOP_DISCLAIMER,
 } from './noop-fallback.js';
 import { briefParseOutputSchema } from './prompts.js';
+import { PROJECT_BRIEF_CANARY, scanAiOutput } from '../ai/injection-signals.js';
 
 /**
  * BAL-254 fix round F10 — `noop-fallback.ts` had 0% coverage: its thunk is only ever invoked
@@ -27,6 +28,18 @@ describe('projectBriefNoopResult', () => {
   it('reports the drafted outcome, so the dev/CI path is never a no-content failure', () => {
     expect(projectBriefNoopResult(['rfp.pdf']).outcome).toBe('drafted');
     expect(projectBriefCaseNoopResult('Case').outcome).toBe('drafted');
+  });
+
+  it('reports no suspected injection', () => {
+    expect(projectBriefNoopResult(['rfp.pdf']).suspectedInjection).toBe(false);
+    expect(projectBriefCaseNoopResult('Case').suspectedInjection).toBe(false);
+  });
+
+  it('its disclaimer trips only the analytics-only phrase list, never an alert', () => {
+    const { descriptionMarkdown } = projectBriefNoopResult(['rfp.pdf']);
+    expect(scanAiOutput({ canary: PROJECT_BRIEF_CANARY, texts: [descriptionMarkdown] })).toEqual([
+      'output_phrase_telemetry',
+    ]);
   });
 
   it('the result carries the marker, so a stub can never be mistaken for a real draft', () => {

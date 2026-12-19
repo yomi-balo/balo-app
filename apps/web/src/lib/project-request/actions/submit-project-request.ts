@@ -6,6 +6,7 @@ import { projectRequestsRepository } from '@balo/db';
 import { DEFAULT_BALO_FEE_BPS } from '@balo/shared/pricing';
 import { log } from '@/lib/logging';
 import { authorizeSourceCase } from '@/lib/project-request/authorize-source-case';
+import { flagRiskyProjectRequest } from '@/lib/project-request/flag-risky-project-request';
 import {
   SUBMIT_GENERIC_ERROR,
   authorizeDirectEligibility,
@@ -117,6 +118,16 @@ export const submitProjectRequestAction = withAuth(
         hasBudget: input.budgetMinCents !== null || input.budgetMaxCents !== null,
         hasTimeline: input.timeline !== null,
         sourceCaseId: sourceCase?.id,
+      });
+
+      // 5b. BAL-710 — a risky brief is put in front of an admin, never blocked. The helper
+      //     swallows its own failures; both the manual and the AI-drafted path land here.
+      await flagRiskyProjectRequest({
+        projectRequestId: created.id,
+        title: input.title,
+        safeHtml,
+        sendTo: input.sendTo,
+        userId: session.user.id,
       });
 
       // 6. Publish the routing-appropriate event (fire-and-forget — a

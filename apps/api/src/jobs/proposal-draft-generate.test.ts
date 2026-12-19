@@ -39,9 +39,11 @@ const MockProposalDraftGenerationError = vi.hoisted(
   () =>
     class extends Error {
       reason: string;
-      constructor(reason: string, message: string) {
+      injection?: unknown;
+      constructor(reason: string, message: string, _cause?: unknown, injection?: unknown) {
         super(message);
         this.reason = reason;
+        this.injection = injection;
         this.name = 'ProposalDraftGenerationError';
       }
     }
@@ -244,8 +246,46 @@ describe('startProposalDraftGenerateWorker', () => {
       status: 'failed',
       latency_ms: 65_000,
       milestone_count: 0,
+      suspected_injection: false,
+      injection_signals: [],
       distinct_id: 'user-1',
     });
+  });
+
+  it('carries the injection analytics from a canary-hit error into the failed event (BAL-710)', async () => {
+    markFailed.mockResolvedValue({
+      relationshipId: 'rel-1',
+      requestedByUserId: 'user-1',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      completedAt: new Date('2026-01-01T00:01:05.000Z'),
+    });
+    runProposalDraftGeneration.mockRejectedValue(
+      new MockProposalDraftGenerationError('invalid_output', 'withheld', undefined, {
+        suspected_injection: true,
+        injection_signals: ['canary'],
+      })
+    );
+    startProposalDraftGenerateWorker();
+    const job = { data: { generationId: 'g7' }, attemptsMade: 1, opts: { attempts: 2 } };
+
+    let thrown: unknown;
+    try {
+      await wired.processor?.(job);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(MockUnrecoverableError);
+    wired.failedHandler?.(job, thrown as Error);
+    await flush();
+
+    expect(markFailed).toHaveBeenCalledWith({
+      generationId: 'g7',
+      failureReason: 'invalid_output',
+    });
+    expect(trackServer).toHaveBeenCalledWith(
+      'project_proposal_draft_generated',
+      expect.objectContaining({ suspected_injection: true, injection_signals: ['canary'] })
+    );
   });
 
   it('fires no analytics when the row was already terminal (CAS lost)', async () => {

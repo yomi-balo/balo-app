@@ -3,6 +3,7 @@ import { NoObjectGeneratedError, TypeValidationError } from 'ai';
 import { projectBriefParsesRepository } from '@balo/db';
 import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
 import { createLogger } from '@balo/shared/logging';
+import type { AiInjectionAnalytics } from '@balo/analytics/events';
 import { createRedisConnection } from '../lib/redis.js';
 import { buildJobId, getQueue } from '../lib/queue.js';
 import { createAiClient } from '../services/ai/index.js';
@@ -53,7 +54,8 @@ export async function enqueueProjectBriefParse(input: { parseId: string }): Prom
 class UnrecoverableProjectBriefError extends UnrecoverableError {
   constructor(
     readonly reason: ProjectBriefFailureReason,
-    message: string
+    message: string,
+    readonly injection?: AiInjectionAnalytics
   ) {
     super(message);
   }
@@ -80,10 +82,11 @@ function classifyFailure(err: unknown): ProjectBriefFailureReason {
  */
 async function persistTerminalFailure(
   parseId: string,
-  reason: ProjectBriefFailureReason
+  reason: ProjectBriefFailureReason,
+  injection?: AiInjectionAnalytics
 ): Promise<void> {
   const row = await projectBriefParsesRepository.markFailed({ parseId, failureReason: reason });
-  trackProjectBriefParseCompleted(row);
+  trackProjectBriefParseCompleted(row, injection);
 }
 
 export function startProjectBriefParseWorker(): Worker<ProjectBriefParseJobData> {
@@ -98,7 +101,7 @@ export function startProjectBriefParseWorker(): Worker<ProjectBriefParseJobData>
         if (error instanceof ProjectBriefParseError) {
           // Deterministic/classified failures never benefit from a retry — fail fast, and
           // carry the classified reason across the UnrecoverableError boundary.
-          throw new UnrecoverableProjectBriefError(error.reason, error.message);
+          throw new UnrecoverableProjectBriefError(error.reason, error.message, error.injection);
         }
         throw error;
       }
@@ -113,7 +116,8 @@ export function startProjectBriefParseWorker(): Worker<ProjectBriefParseJobData>
     if (!terminal) return;
 
     const reason = classifyFailure(err);
-    persistTerminalFailure(job.data.parseId, reason).catch((error: unknown) => {
+    const injection = err instanceof UnrecoverableProjectBriefError ? err.injection : undefined;
+    persistTerminalFailure(job.data.parseId, reason, injection).catch((error: unknown) => {
       // ⚠ `err`, NOT a hand-flattened message (BAL-254 W6). This is the log line that explains
       // why a row is stuck `pending` until the client's own deadline derivation rescues it, so
       // it is the one that most needs the driver's error type and stack. `String(error)` gave

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildProjectBriefParseCompletedProperties,
+  NO_INJECTION_ANALYTICS,
   type ProjectBriefParseCompletionRow,
 } from './project-brief-parse';
 
@@ -40,6 +41,8 @@ describe('buildProjectBriefParseCompletedProperties (BAL-708)', () => {
       input_tokens: 100,
       output_tokens: 50,
       latency_ms: 2500,
+      suspected_injection: false,
+      injection_signals: [],
       company_id: 'company-1',
       distinct_id: 'user-1',
     });
@@ -94,5 +97,23 @@ describe('buildProjectBriefParseCompletedProperties (BAL-708)', () => {
   it('never emits a title, description, file name or label key', () => {
     const keys = Object.keys(buildProjectBriefParseCompletedProperties(makeRow()));
     expect(keys.filter((k) => /title|description|name|label/.test(k))).toEqual([]);
+  });
+
+  it('defaults to no injection when no scan result is passed', () => {
+    expect(NO_INJECTION_ANALYTICS).toEqual({ suspected_injection: false, injection_signals: [] });
+    const props = buildProjectBriefParseCompletedProperties(makeRow());
+    expect(props.suspected_injection).toBe(false);
+    expect(props.injection_signals).toEqual([]);
+  });
+
+  it('carries the scan result it is given, copying the signal list', () => {
+    const signals: ('canary' | 'hidden_text_tiny')[] = ['canary', 'hidden_text_tiny'];
+    const props = buildProjectBriefParseCompletedProperties(makeRow(), {
+      suspected_injection: true,
+      injection_signals: signals,
+    });
+    expect(props.suspected_injection).toBe(true);
+    expect(props.injection_signals).toEqual(['canary', 'hidden_text_tiny']);
+    expect(props.injection_signals).not.toBe(signals);
   });
 });

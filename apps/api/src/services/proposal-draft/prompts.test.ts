@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { PROPOSAL_DRAFT_CANARY, injectionGuardClause } from '../ai/injection-signals.js';
 import {
   proposalDraftOutputSchema,
   proposalDraftPrompt,
@@ -15,6 +16,7 @@ const milestone = (n: number) => ({
 });
 
 const output = (count: number) => ({
+  suspectedInjection: false,
   overviewHtml: '<p>Hello</p>',
   milestones: Array.from({ length: count }, (_, i) => milestone(i + 1)),
 });
@@ -32,7 +34,7 @@ describe('proposalDraftPrompt', () => {
     expect(rendered.promptId).toBe(PROPOSAL_DRAFT_PROMPT_ID);
     expect(rendered.promptId).toBe('proposal-draft.generate');
     expect(rendered.promptVersion).toBe(PROMPT_VERSION);
-    expect(rendered.promptVersion).toBe('v2');
+    expect(rendered.promptVersion).toBe('v3');
   });
 
   it('forbids prices, hours, dates and timeframes', () => {
@@ -174,6 +176,30 @@ describe('proposalDraftOutputSchema', () => {
     ).toBe(false);
     expect(
       proposalDraftOutputSchema.safeParse({ ...base, overviewHtml: 'x'.repeat(20_001) }).success
+    ).toBe(false);
+  });
+});
+
+describe('BAL-710 injection guard', () => {
+  it('the system prompt carries the canary clause and never the user prompt', () => {
+    const rendered = proposalDraftPrompt({
+      requestTitle: 'Fix our CPQ',
+      descriptionText: 'We need pricing rules.',
+      productNames: [],
+      tagNames: [],
+      companyName: null,
+    });
+    expect(rendered.system).toContain(injectionGuardClause(PROPOSAL_DRAFT_CANARY));
+    expect(rendered.user).not.toContain(PROPOSAL_DRAFT_CANARY);
+  });
+
+  it('puts suspectedInjection first and requires it as a boolean', () => {
+    expect(Object.keys(output(2))[0]).toBe('suspectedInjection');
+    expect(
+      proposalDraftOutputSchema.safeParse({ ...output(2), suspectedInjection: undefined }).success
+    ).toBe(false);
+    expect(
+      proposalDraftOutputSchema.safeParse({ ...output(2), suspectedInjection: 'no' }).success
     ).toBe(false);
   });
 });

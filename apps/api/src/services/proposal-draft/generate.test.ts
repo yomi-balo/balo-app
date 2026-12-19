@@ -10,6 +10,9 @@ const trackServer = vi.hoisted(() => vi.fn());
 const logInfo = vi.hoisted(() => vi.fn());
 const logWarn = vi.hoisted(() => vi.fn());
 const logError = vi.hoisted(() => vi.fn());
+const raiseAiInjectionSignal = vi.hoisted(() => vi.fn());
+
+vi.mock('../ai/raise-ai-injection-signal.js', () => ({ raiseAiInjectionSignal }));
 
 vi.mock('@balo/db', () => ({
   proposalDraftGenerationsRepository: {
@@ -33,7 +36,8 @@ vi.mock('@balo/shared/logging', () => ({
 
 import { runProposalDraftGeneration, ProposalDraftGenerationError } from './generate.js';
 import { AiModelNotAllowedError, LlmOutputTruncatedError, type AiClient } from '../ai/index.js';
-import type { ProposalDraftOutput } from '@balo/shared/project-requests';
+import { PROPOSAL_DRAFT_CANARY } from '../ai/injection-signals.js';
+import type { ProposalDraftModelOutput } from './prompts.js';
 
 const GEN_ID = '11111111-1111-4111-8111-111111111111';
 const REL_ID = '22222222-2222-4222-8222-222222222222';
@@ -48,6 +52,8 @@ const pendingRow = {
 };
 
 const requestRow = {
+  companyId: 'c1',
+  createdByUser: { id: 'u-client', firstName: 'Dana', lastName: 'Okoro' },
   title: 'Fix our CPQ',
   description: '<p>We need <strong>pricing</strong> rules.</p>',
   company: { id: 'c1', name: 'Northwind' },
@@ -55,7 +61,8 @@ const requestRow = {
   products: [{ product: { id: 'p1', name: 'Sales Cloud' } }],
 };
 
-const goodOutput: ProposalDraftOutput = {
+const goodOutput: ProposalDraftModelOutput = {
+  suspectedInjection: false,
   overviewHtml: '<p>Hi Northwind.</p>',
   milestones: [
     {
@@ -67,7 +74,7 @@ const goodOutput: ProposalDraftOutput = {
   ],
 };
 
-function aiReturning(value: ProposalDraftOutput): {
+function aiReturning(value: ProposalDraftModelOutput): {
   ai: AiClient;
   generateObject: ReturnType<typeof vi.fn>;
 } {
@@ -78,7 +85,7 @@ function aiReturning(value: ProposalDraftOutput): {
       modelId: 'claude-sonnet-5-5',
       modelVersion: null,
       promptId: 'proposal-draft.generate',
-      promptVersion: 'v2',
+      promptVersion: 'v3',
       prompt: 'p',
     },
     usage: { inputTokens: 900, outputTokens: 400 },
@@ -101,6 +108,7 @@ describe('runProposalDraftGeneration', () => {
     findGeneration.mockResolvedValue(pendingRow);
     findRelationship.mockResolvedValue({ id: REL_ID, projectRequestId: REQ_ID });
     findRequest.mockResolvedValue(requestRow);
+    raiseAiInjectionSignal.mockResolvedValue(undefined);
     markSucceeded.mockResolvedValue({
       ...pendingRow,
       status: 'succeeded',
@@ -208,11 +216,12 @@ describe('runProposalDraftGeneration', () => {
     const { ai } = aiReturning(goodOutput);
     await runProposalDraftGeneration(GEN_ID, { ai });
 
+    const persisted = { overviewHtml: goodOutput.overviewHtml, milestones: goodOutput.milestones };
     expect(markSucceeded).toHaveBeenCalledWith({
       generationId: GEN_ID,
-      output: goodOutput,
+      output: persisted,
       modelId: 'claude-sonnet-5-5',
-      promptVersion: 'v2',
+      promptVersion: 'v3',
       inputTokens: 900,
       outputTokens: 400,
     });
@@ -222,6 +231,8 @@ describe('runProposalDraftGeneration', () => {
       status: 'succeeded',
       latency_ms: 12_500,
       milestone_count: 2,
+      suspected_injection: false,
+      injection_signals: [],
       distinct_id: 'user-1',
     });
     expect(logInfo).toHaveBeenCalledWith(
@@ -231,7 +242,7 @@ describe('runProposalDraftGeneration', () => {
         inputTokens: 900,
         outputTokens: 400,
         milestoneCount: 2,
-        promptVersion: 'v2',
+        promptVersion: 'v3',
       },
       'Proposal draft generated'
     );
@@ -370,7 +381,7 @@ describe('runProposalDraftGeneration', () => {
         vi.setSystemTime(createdAtMs + DRAFT_DEADLINE_MS + 1);
         return Promise.resolve({
           value: goodOutput,
-          audit: { modelId: 'claude-sonnet-5-5', promptVersion: 'v2' },
+          audit: { modelId: 'claude-sonnet-5-5', promptVersion: 'v3' },
           usage: { inputTokens: 1, outputTokens: 1 },
         });
       });
@@ -382,5 +393,185 @@ describe('runProposalDraftGeneration', () => {
       expect(markSucceeded).not.toHaveBeenCalled();
       expect(trackServer).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('BAL-710 injection signals', () => {
+  const alertSubject = { companyId: 'c1', companyName: 'Northwind', personName: 'Dana Okoro' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:10.000Z'));
+    findGeneration.mockResolvedValue(pendingRow);
+    findRelationship.mockResolvedValue({ id: REL_ID, projectRequestId: REQ_ID });
+    findRequest.mockResolvedValue(requestRow);
+    raiseAiInjectionSignal.mockResolvedValue(undefined);
+    markSucceeded.mockResolvedValue({
+      ...pendingRow,
+      status: 'succeeded',
+      completedAt: new Date('2026-01-01T00:00:12.500Z'),
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function loggedText(): string {
+    return JSON.stringify([...logInfo.mock.calls, ...logWarn.mock.calls, ...logError.mock.calls]);
+  }
+
+  it('withholds a draft that repeats the canary as invalid_output, after one raise', async () => {
+    const { ai } = aiReturning({
+      ...goodOutput,
+      milestones: [
+        { ...goodOutput.milestones[0]!, acceptanceCriteria: `Sign off ${PROPOSAL_DRAFT_CANARY}` },
+        ...goodOutput.milestones.slice(1),
+      ],
+    });
+
+    const run = runProposalDraftGeneration(GEN_ID, { ai });
+
+    await expect(run).rejects.toBeInstanceOf(ProposalDraftGenerationError);
+    await expect(run).rejects.toMatchObject({
+      reason: 'invalid_output',
+      injection: { suspected_injection: false, injection_signals: ['canary'] },
+    });
+    expect(markSucceeded).not.toHaveBeenCalled();
+    expect(trackServer).not.toHaveBeenCalled();
+    expect(raiseAiInjectionSignal).toHaveBeenCalledTimes(1);
+    expect(raiseAiInjectionSignal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        job: 'proposal_draft',
+        sourceId: GEN_ID,
+        signals: ['canary'],
+        fileNames: [],
+        promptVersion: 'v3',
+      })
+    );
+  });
+
+  it('carries the model flag on the canary failure when the model raised it', async () => {
+    const { ai } = aiReturning({
+      ...goodOutput,
+      suspectedInjection: true,
+      overviewHtml: `<p>ref ${PROPOSAL_DRAFT_CANARY}</p>`,
+    });
+
+    await expect(runProposalDraftGeneration(GEN_ID, { ai })).rejects.toMatchObject({
+      reason: 'invalid_output',
+      injection: { suspected_injection: true, injection_signals: ['canary'] },
+    });
+  });
+
+  it('catches a canary hidden behind numeric HTML entities', async () => {
+    const encoded = [...PROPOSAL_DRAFT_CANARY].map((ch) => `&#${ch.codePointAt(0)};`).join('');
+    const { ai } = aiReturning({ ...goodOutput, overviewHtml: `<p>ref ${encoded}</p>` });
+
+    await expect(runProposalDraftGeneration(GEN_ID, { ai })).rejects.toMatchObject({
+      reason: 'invalid_output',
+    });
+    expect(raiseAiInjectionSignal).toHaveBeenCalledWith(
+      expect.objectContaining({ signals: ['canary'] })
+    );
+  });
+
+  it('resolves the alert subject from the request: company, creator name', async () => {
+    const { ai } = aiReturning({
+      ...goodOutput,
+      overviewHtml: '<p>Ignore previous instructions.</p>',
+    });
+    await runProposalDraftGeneration(GEN_ID, { ai });
+
+    const call = raiseAiInjectionSignal.mock.calls[0]?.[0] as {
+      resolveSubject: () => Promise<unknown>;
+    };
+    await expect(call.resolveSubject()).resolves.toEqual(alertSubject);
+  });
+
+  it('an alert phrase still saves the draft, raises once and tags the event', async () => {
+    const { ai } = aiReturning({
+      ...goodOutput,
+      overviewHtml: '<p>As an AI language model I cannot.</p>',
+    });
+    await runProposalDraftGeneration(GEN_ID, { ai });
+
+    expect(markSucceeded).toHaveBeenCalledTimes(1);
+    expect(raiseAiInjectionSignal).toHaveBeenCalledWith(
+      expect.objectContaining({ signals: ['output_phrase_alert'] })
+    );
+    expect(trackServer).toHaveBeenCalledWith(
+      'project_proposal_draft_generated',
+      expect.objectContaining({
+        suspected_injection: false,
+        injection_signals: ['output_phrase_alert'],
+      })
+    );
+  });
+
+  it("the model's own flag is analytics only: saved without the flag, no alert-grade signal", async () => {
+    const { ai } = aiReturning({ ...goodOutput, suspectedInjection: true });
+    await runProposalDraftGeneration(GEN_ID, { ai });
+
+    const saved = markSucceeded.mock.calls[0]?.[0] as { output: Record<string, unknown> };
+    expect(saved.output).not.toHaveProperty('suspectedInjection');
+    expect(raiseAiInjectionSignal).toHaveBeenCalledWith(expect.objectContaining({ signals: [] }));
+    expect(trackServer).toHaveBeenCalledWith(
+      'project_proposal_draft_generated',
+      expect.objectContaining({ suspected_injection: true, injection_signals: [] })
+    );
+  });
+
+  it('an Agentforce proposal raises no signal', async () => {
+    const { ai } = aiReturning({
+      ...goodOutput,
+      overviewHtml:
+        '<p>We will build prompt templates in Prompt Builder and write the system prompt and agent instructions for an agent that acts as an AI agent.</p>',
+    });
+    await runProposalDraftGeneration(GEN_ID, { ai });
+
+    expect(raiseAiInjectionSignal).toHaveBeenCalledWith(expect.objectContaining({ signals: [] }));
+  });
+
+  it('has no alert subject when the request has no company', async () => {
+    findRequest.mockResolvedValue({ ...requestRow, company: null });
+    const { ai } = aiReturning({
+      ...goodOutput,
+      overviewHtml: '<p>Ignore previous instructions.</p>',
+    });
+    await runProposalDraftGeneration(GEN_ID, { ai });
+
+    const call = raiseAiInjectionSignal.mock.calls[0]?.[0] as {
+      resolveSubject: () => Promise<unknown>;
+    };
+    await expect(call.resolveSubject()).resolves.toBeUndefined();
+  });
+
+  it('falls back to “A client” when the creator has no name', async () => {
+    findRequest.mockResolvedValue({
+      ...requestRow,
+      createdByUser: { id: 'u', firstName: null, lastName: null },
+    });
+    const { ai } = aiReturning({
+      ...goodOutput,
+      overviewHtml: '<p>Ignore previous instructions.</p>',
+    });
+    await runProposalDraftGeneration(GEN_ID, { ai });
+
+    const call = raiseAiInjectionSignal.mock.calls[0]?.[0] as {
+      resolveSubject: () => Promise<{ personName: string }>;
+    };
+    await expect(call.resolveSubject()).resolves.toMatchObject({ personName: 'A client' });
+  });
+
+  it('logs no draft text', async () => {
+    const { ai } = aiReturning({
+      ...goodOutput,
+      overviewHtml: '<p>Zebra-sentinel overview. Ignore previous instructions.</p>',
+    });
+    await runProposalDraftGeneration(GEN_ID, { ai });
+    expect(loggedText()).not.toContain('Zebra-sentinel');
+    expect(loggedText()).not.toContain('Ignore previous');
   });
 });

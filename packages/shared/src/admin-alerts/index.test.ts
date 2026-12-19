@@ -27,9 +27,14 @@ const ALL_GROUPS: readonly AdminAlertGroup[] = [...ADMIN_ALERT_GROUP_ORDER, 'pla
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 describe('ADMIN_ALERT_KINDS — the registry', () => {
-  it('has exactly the twenty-four kinds (fourteen finder + eight event-driven + two sentinels)', () => {
-    expect(ADMIN_ALERT_KIND_KEYS).toHaveLength(24);
-    expect(new Set(ADMIN_ALERT_KIND_KEYS).size).toBe(24);
+  it('has exactly the twenty-six kinds (fourteen finder + ten event-driven + two sentinels)', () => {
+    expect(ADMIN_ALERT_KIND_KEYS).toHaveLength(26);
+    expect(new Set(ADMIN_ALERT_KIND_KEYS).size).toBe(26);
+  });
+
+  it('has exactly twelve no-finder kinds', () => {
+    const noFinder = ADMIN_ALERT_KIND_KEYS.filter((k) => ADMIN_ALERT_KINDS[k].finder === null);
+    expect(noFinder).toHaveLength(12);
   });
 
   it('has exactly fourteen finder kinds', () => {

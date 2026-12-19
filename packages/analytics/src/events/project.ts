@@ -10,6 +10,8 @@ import type {
   ProjectBriefFailureReason,
   ProjectRequestEntryPoint,
   ProposalClauseKind,
+  AiInjectionSignal,
+  RequestRiskSignal,
 } from '@balo/shared/project-requests';
 
 export const PROJECT_EVENTS = {
@@ -574,6 +576,10 @@ export const PROJECT_SERVER_EVENTS = {
   // compare-and-set, so a redelivered job never counts twice. Carries counts, ids and model
   // metadata only: never a title, description, file name or label.
   BRIEF_PARSE_COMPLETED: 'project_brief_parse_completed',
+  // BAL-710: a client's submitted request tripped the pure risk check and was put in the admin
+  // queue. SERVER-SIDE, from the submit action. Carries the closed signal vocabulary only: never
+  // the title, the description, a link or a contact detail.
+  REQUEST_FLAGGED: 'project_request_flagged',
 } as const;
 
 /** Why a would-be participant was denied. Extend as more terminal-negative
@@ -698,11 +704,15 @@ export interface ProjectServerEventMap {
   };
   // BAL-611: `latency_ms` is the row's `completed_at − created_at`; `milestone_count` is 0 on
   // a failure. `distinct_id` is the expert who opened the composer.
+  // BAL-710: `suspected_injection` is the model's own flag and nothing else (analytics only);
+  // `injection_signals` is the closed vocabulary from the plain-code scan.
   [PROJECT_SERVER_EVENTS.PROPOSAL_DRAFT_GENERATED]: {
     relationship_id: string;
     status: 'succeeded' | 'failed';
     latency_ms: number;
     milestone_count: number;
+    suspected_injection: boolean;
+    injection_signals: AiInjectionSignal[];
     distinct_id: string;
   };
   [PROJECT_SERVER_EVENTS.PROPOSAL_ATTACHMENT_DOWNLOADED]: {
@@ -727,7 +737,15 @@ export interface ProjectServerEventMap {
     input_tokens: number | null;
     output_tokens: number | null;
     latency_ms: number;
+    suspected_injection: boolean;
+    injection_signals: AiInjectionSignal[];
     company_id: string;
+    distinct_id: string;
+  };
+  [PROJECT_SERVER_EVENTS.REQUEST_FLAGGED]: {
+    request_id: string;
+    signals: RequestRiskSignal[];
+    send_to: 'direct' | 'match';
     distinct_id: string;
   };
 }
