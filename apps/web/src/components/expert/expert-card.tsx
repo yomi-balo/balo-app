@@ -100,7 +100,7 @@ function AvatarHeader({
 }>): React.JSX.Element {
   const [photoError, setPhotoError] = useState(false);
   const gradient = getGradientFromId(expert.id);
-  const photoUrl = getAvatarUrl(expert.avatarUrl, 'profile');
+  const photoUrl = getAvatarUrl(expert.avatarUrl, 'card');
   const showPhoto = !!photoUrl && !photoError;
 
   if (showPhoto) {
