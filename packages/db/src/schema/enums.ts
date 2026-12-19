@@ -1667,3 +1667,32 @@ export const contactMessageTopicEnum = pgEnum('contact_message_topic', [
   'expert',
   'other',
 ]);
+
+// ── BAL-711 / ADR-1066 — billing companies and tax rules ─────────────────────────────────
+//
+// The DB source of truth for the billing-config vocabulary. `@balo/shared/tax` restates each
+// tuple (it must not import `@balo/db`), and the type-agreement pins in
+// `schema/billing-config.ts` hold the two together at compile time.
+//
+// APPEND-ONLY. `inactive` is `billing_entities.status`'s default and appears in its CHECK; both
+// ship in this type's own `CREATE TYPE`, so they commit with it. A LATER label arrives by
+// `ALTER TYPE … ADD VALUE` and must not be used in the migration that adds it (55P04).
+
+/** The Balo company that issues an invoice (`billing_entities.code`). */
+export const billingEntityCodeEnum = pgEnum('billing_entity_code', ['AU', 'IE']);
+
+/** Whether a billing company may be routed to and issue invoices (`billing_entities.status`). */
+export const billingEntityStatusEnum = pgEnum('billing_entity_status', ['active', 'inactive']);
+
+/** The client region invoices are routed by (`billing_entity_routing.region`). */
+export const billingRegionEnum = pgEnum('billing_region', ['AU', 'EU', 'EUROPE_OTHER', 'ROW']);
+
+/** Where a client sits relative to the issuing billing company (`tax_rules.client_scope`). */
+export const taxClientScopeEnum = pgEnum('tax_client_scope', ['domestic', 'eu_other', 'foreign']);
+
+/** Which client tax-id state a rule applies to (`tax_rules.tax_id_condition`). */
+export const taxIdConditionEnum = pgEnum('tax_id_condition', [
+  'any',
+  'valid',
+  'invalid_or_missing',
+]);

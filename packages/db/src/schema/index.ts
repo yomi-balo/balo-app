@@ -102,3 +102,5 @@ export * from './expert-application-decisions';
 export * from './platform-settings';
 // BAL-717 — messages sent through the public contact form at `/contact`.
 export * from './contact-messages';
+// BAL-711 / ADR-1066 — billing companies, region routing and tax rules.
+export * from './billing-config';

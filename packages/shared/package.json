@@ -39,7 +39,8 @@
     "./async": "./src/async/index.ts",
     "./avatars": "./src/avatars/index.ts",
     "./realtime": "./src/realtime/index.ts",
-    "./inbound-email": "./src/inbound-email/index.ts"
+    "./inbound-email": "./src/inbound-email/index.ts",
+    "./tax": "./src/tax/index.ts"
   },
   "dependencies": {
     "pino": "^9.0.0",

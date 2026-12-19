@@ -18,9 +18,9 @@ import {
 const ALL_TOKENS = Object.values(PLATFORM_CAPABILITIES);
 
 describe('PLATFORM_CAPABILITY_LABELS', () => {
-  it('has exactly one entry per token on the axis — 27', () => {
-    expect(ALL_TOKENS).toHaveLength(27);
-    expect(Object.keys(PLATFORM_CAPABILITY_LABELS)).toHaveLength(27);
+  it('has exactly one entry per token on the axis — 28', () => {
+    expect(ALL_TOKENS).toHaveLength(28);
+    expect(Object.keys(PLATFORM_CAPABILITY_LABELS)).toHaveLength(28);
     for (const token of ALL_TOKENS) {
       expect(Object.hasOwn(PLATFORM_CAPABILITY_LABELS, token), `missing label for ${token}`).toBe(
         true
@@ -30,7 +30,7 @@ describe('PLATFORM_CAPABILITY_LABELS', () => {
 
   it('every name is unique and non-empty', () => {
     const names = Object.values(PLATFORM_CAPABILITY_LABELS).map((label) => label.name);
-    expect(names).toHaveLength(27);
+    expect(names).toHaveLength(28);
     for (const name of names) {
       expect(name.length).toBeGreaterThan(0);
     }
@@ -110,7 +110,7 @@ describe('platformCapabilityGroupMembers', () => {
 describe('platformCapabilityDisplayOrder', () => {
   it('is a permutation of the whole axis — same members, same length', () => {
     const order = platformCapabilityDisplayOrder();
-    expect(order).toHaveLength(27);
+    expect(order).toHaveLength(28);
     expect([...order].sort()).toEqual([...ALL_TOKENS].sort());
   });
 

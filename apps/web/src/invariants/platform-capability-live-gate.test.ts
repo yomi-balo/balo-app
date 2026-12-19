@@ -33,7 +33,7 @@ import {
  * solved here — consistent with every sibling invariant in this directory.
  *
  * ⚠⚠ BLIND SPOT: AN ACTION GATING THROUGH A SHARED HELPER NAMES NEITHER CALL, SO THIS SCAN
- * CANNOT SEE IT. Nine helpers in this tree wrap the two-call sequence and are themselves
+ * CANNOT SEE IT. Ten helpers in this tree wrap the two-call sequence and are themselves
  * `inScope` (proven by A2 below), but their CALLERS — the actions that invoke them — name
  * neither `hasPlatformCapability(` nor `actorHoldsPlatformCapability(` and are therefore
  * invisible to this walk:
@@ -62,6 +62,10 @@ import {
  *   · `admin/expert-identity/_actions/_shared/require-expert-identity-manager.ts` — covered by
  *     `require-expert-identity-manager.test.ts` (pins the live-revoked case and the
  *     super_admin-only token) and by the four expert-identity actions' tests, which pin
+ *     deny-before-parse.
+ *   · `admin/config/tax/_actions/_shared/require-billing-config-manager.ts` — covered by
+ *     `require-billing-config-manager.test.ts` (pins the live-revoked case and the
+ *     super_admin-only token) and by the five tax-and-billing actions' tests, which pin
  *     deny-before-parse.
  * Passing THIS invariant is NOT evidence those actions are live-gated — their own coverage is.
  *
@@ -179,6 +183,7 @@ describe('invariant: every session-gated platform capability check is ALSO live-
       'app/(dashboard)/admin/companies/_actions/_shared/require-company-details-manager.ts',
       'app/(dashboard)/admin/ownership/_actions/_shared/require-party-ownership-transferrer.ts',
       'app/(dashboard)/admin/expert-identity/_actions/_shared/require-expert-identity-manager.ts',
+      'app/(dashboard)/admin/config/tax/_actions/_shared/require-billing-config-manager.ts',
     ];
     for (const rel of sharedHelperRels) {
       const file = scanned.find((candidate) => candidate.rel === rel);

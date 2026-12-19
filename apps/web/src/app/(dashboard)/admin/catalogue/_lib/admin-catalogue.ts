@@ -2,6 +2,7 @@ import {
   Briefcase,
   FolderKanban,
   Layers,
+  Receipt,
   ScanSearch,
   SlidersHorizontal,
   Star,
@@ -62,6 +63,17 @@ export const ADMIN_CATALOGUE_ROWS: readonly AdminCatalogueRow[] = [
     status: 'Not on main yet', // pending-MJ
     tone: 'warning',
     isShipped: false,
+  },
+  {
+    key: 'tax_and_billing',
+    title: 'Tax and billing', // pending-MJ
+    description: 'Which Balo company invoices each client, and the tax it adds.', // pending-MJ
+    href: '/admin/config/tax',
+    icon: Receipt,
+    requiredCapability: PLATFORM_CAPABILITIES.MANAGE_BILLING_CONFIG,
+    status: 'Shipped', // pending-MJ
+    tone: 'success',
+    isShipped: true,
   },
   {
     key: 'promo_codes',
@@ -126,11 +138,12 @@ export interface ResolvedCatalogueRow extends AdminCatalogueRow {
   /**
    * The viewer may open the surface but not act on it.
    *
-   * ⚠ UNREACHABLE IN PRODUCTION TODAY, AND NOT DEAD CODE. `admin` and `super_admin` share ONE
-   * `PLATFORM_STAFF_BUNDLE` array reference, so every staff viewer holds every shipped token and
-   * this is always `false` in prod. It becomes reachable with the D5 bundle split (MJ holds
-   * config/fees; Adeeb does not). It is covered by passing a SYNTHETIC held set to
-   * `resolveCatalogueRows` — see `admin-catalogue.test.ts`. Do NOT delete it as unreachable.
+   * ⚠ REACHABLE TODAY, BUT ONLY FOR `admin` VIEWERS ON SUPER_ADMIN-ONLY ROWS. `admin` and
+   * `super_admin` no longer share one bundle: tokens such as `MANAGE_BILLING_CONFIG` are held by
+   * `super_admin` alone, so an `admin` who can open the catalogue (`VIEW_PLATFORM_ADMIN`) sees
+   * that row as view-only. A `super_admin` holds every shipped token, so it sees no view-only
+   * row. Rows gated on a staff-wide token stay structurally inert. Covered with both the real
+   * `admin` role set and a SYNTHETIC held set in `admin-catalogue.test.ts`.
    */
   readonly isViewOnly: boolean;
   /** `null` when the destination does not exist yet — the row renders INERT, never a dead link. */
