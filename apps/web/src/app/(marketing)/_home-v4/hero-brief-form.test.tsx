@@ -12,7 +12,7 @@ const { mockOpen, mockPrefetch, panelState } = vi.hoisted(() => ({
   panelState: { isLoggedIn: false },
 }));
 
-vi.mock('./home-panel-provider', () => ({
+vi.mock('../_shared/home-panel-provider', () => ({
   useHomePanel: () => ({ open: mockOpen, isLoggedIn: panelState.isLoggedIn }),
 }));
 vi.mock('../_home/use-home-project-panel', () => ({

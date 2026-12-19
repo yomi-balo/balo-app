@@ -18,6 +18,7 @@ vi.mock('@/lib/marketing/load-featured-experts', () => ({
 }));
 // The featured experts are async server components; a jsdom render uses synchronous stand-ins.
 vi.mock('./_home-v4/featured-experts', () => import('@/test/fixtures/featured-experts-stub'));
+vi.mock('./_shared/featured-faces', () => import('@/test/fixtures/featured-experts-stub'));
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 vi.mock('@/lib/marketing/resolve-visitor-bucket', () => ({
   resolveVisitorBucket: mockResolveVisitorBucket,

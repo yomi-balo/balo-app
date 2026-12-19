@@ -3,12 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@/test/utils';
 import { MarketingHomeV4 } from './marketing-home-v4';
 
-// Both featured-experts components suspend forever, as they would while the experts query is in
-// flight: the page must still render everything else, with the skeleton standing in.
+// Both featured components (the experts section and the closing band's faces row) suspend forever,
+// as they would while the experts query is in flight: the page must still render everything else,
+// with the skeleton standing in.
 const { pending } = vi.hoisted(() => ({ pending: new Promise<never>(() => undefined) }));
 
 vi.mock('./featured-experts', () => ({
   FeaturedExperts: (): never => use(pending),
+}));
+vi.mock('../_shared/featured-faces', () => ({
   FeaturedFaces: (): never => use(pending),
 }));
 vi.mock('next/navigation', () => ({

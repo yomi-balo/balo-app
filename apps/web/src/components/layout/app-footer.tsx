@@ -4,12 +4,12 @@ import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { getVersionString, APP_VERSION } from '@/lib/version';
 import { isMeetingCallPath } from '@/lib/meetings/is-meeting-call-path';
-import { isMarketingHomePath } from '@/lib/marketing/is-marketing-home-path';
+import { hasMarketingPageFooter } from '@/lib/marketing/has-marketing-page-footer';
 
 export function AppFooter() {
   const pathname = usePathname();
   const isCallSurface = isMeetingCallPath(pathname ?? '');
-  const isMarketingHome = isMarketingHomePath(pathname ?? '');
+  const hasOwnPageFooter = hasMarketingPageFooter(pathname ?? '');
 
   useEffect(() => {
     console.log(
@@ -33,7 +33,8 @@ export function AppFooter() {
    *    button. Returning `null` (rather than covering it with a `fixed inset-0 z-50` frame) is
    *    what keeps it out of the ACCESSIBILITY TREE and the TAB ORDER too.
    *
-   * 2. BAL-493 §13.3 — **the marketing home** (`isMarketingHome`, `isMarketingHomePath`). The
+   * 2. BAL-493 §13.3 / BAL-716 — **a marketing page with its own footer** (`hasOwnPageFooter`,
+   *    `hasMarketingPageFooter`: the home plus `/how-it-works`, `/for-experts`, `/pricing`). The
    *    `(marketing)` route's OWN page footer (§13.2) renders a full `<footer>` with the
    *    version stamp folded into its bottom bar via the same `getVersionString()`/
    *    `APP_VERSION` used below — so nothing is lost, it just moves. If this root footer also
@@ -42,7 +43,7 @@ export function AppFooter() {
    *    screen-reader defect, not just a style nit. Every OTHER marketing route (`/experts`,
    *    `/experts/{username}`) has no page-level footer, so this root one still renders there.
    */
-  if (isCallSurface || isMarketingHome) return null;
+  if (isCallSurface || hasOwnPageFooter) return null;
 
   // A guest's call has no call path to match — `/join/{token}` is the invitation AND the call —
   // so it is hidden by the call's own marker instead (see `GuestCallViewport`). Rendered, it

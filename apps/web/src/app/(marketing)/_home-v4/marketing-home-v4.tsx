@@ -2,11 +2,11 @@ import { Suspense } from 'react';
 import type { HomeBucket } from '@balo/shared/marketing';
 import { MarketingFooter } from '../_home/marketing-footer';
 import { SectionViewTracker } from '../_home/section-view-tracker';
+import { HomePanelProvider } from '../_shared/home-panel-provider';
 import { ExpertsSectionSkeleton } from './experts-section-skeleton';
 import { FeaturedExperts } from './featured-experts';
 import { FinalCtaSection } from './final-cta-section';
 import { HeroSection } from './hero-section';
-import { HomePanelProvider } from './home-panel-provider';
 import { HowItWorksSection } from './how-it-works-section';
 import { PackagesSection } from './packages-section';
 import { PathsSection } from './paths-section';
@@ -17,6 +17,7 @@ import { WhySection } from './why-section';
 // `MarketingFooter` still styles itself from the v3 sheet (`.mk-footer*`, `.mk-wrap`). The root
 // below never carries `mk-page`, so none of v3's page-scoped rules apply to this tree.
 import '../_home/marketing-home.css';
+import '../_shared/marketing-v4.css';
 import './marketing-home-v4.css';
 
 export interface MarketingHomeV4Props {

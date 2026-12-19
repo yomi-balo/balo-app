@@ -7,6 +7,7 @@ import { MarketingHomeV4 } from './marketing-home-v4';
 import { PACKAGES } from './copy';
 
 vi.mock('./featured-experts', () => import('@/test/fixtures/featured-experts-stub'));
+vi.mock('../_shared/featured-faces', () => import('@/test/fixtures/featured-experts-stub'));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/',

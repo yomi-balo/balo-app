@@ -6,7 +6,7 @@ import { useMarketingHomeTracking } from '@/components/marketing/use-marketing-h
 import { seedFromHeroQuery } from '@/lib/marketing/project-intent';
 import { prefetchHomeProjectPanel } from '../_home/use-home-project-panel';
 import { HERO_COPY } from './copy';
-import { useHomePanel } from './home-panel-provider';
+import { useHomePanel } from '../_shared/home-panel-provider';
 
 /**
  * BAL-715 — the v4 hero's brief form. A plain `<form action="/experts" method="get">` so it

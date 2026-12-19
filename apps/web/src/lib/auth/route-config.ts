@@ -24,8 +24,9 @@ export const PUBLIC_PATHS = new Set([
   '/about',
   '/pricing',
   '/contact',
-  // The marketing header's How it works and For experts links. Placeholder pages for now (like
-  // `/pricing`), rendering static copy only — no user is dereferenced and nothing is written.
+  // BAL-716 — the marketing content pages (`/pricing`, `/how-it-works`, `/for-experts`). Static
+  // copy; `/pricing` and `/how-it-works` read the session only to pick signed-in vs signed-out CTAs
+  // (`resolveIsLoggedIn`, which fails open to signed-out) and nothing is written.
   '/how-it-works',
   '/for-experts',
   // BAL-502 — the expert-application entry point. EXACT PATH ONLY: `PUBLIC_PATHS` is matched
@@ -33,7 +34,7 @@ export const PUBLIC_PATHS = new Set([
   // `/expert/apply/review` stay protected.
   //
   // ⚠ NOT the marketing header's "For experts" link anymore — that now goes to the `/for-experts`
-  // placeholder above (`marketing-nav.ts`: "For experts deliberately does NOT go to the expert
+  // page above (`marketing-nav.ts`: "For experts deliberately does NOT go to the expert
   // application"). This stays public because the homepage's expert-band section still links here
   // directly (`app/(marketing)/_home/expert-band-section.tsx`), and because of the reason below.
   //

@@ -28,6 +28,29 @@ describe('AppFooter', () => {
   });
 
   /**
+   * BAL-716 — the three marketing content pages render their own `MarketingFooter`; a second
+   * `contentinfo` here would be an axe violation.
+   */
+  it.each([
+    '/how-it-works',
+    '/for-experts',
+    '/pricing',
+    '/pricing?ref=nav',
+    '/for-experts#join',
+    '/',
+  ])('renders nothing on %s, which has its own page footer', (path) => {
+    mockPathname.mockReturnValue(path);
+    render(<AppFooter />);
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+  });
+
+  it('still renders on a marketing route without its own footer', () => {
+    mockPathname.mockReturnValue('/contact');
+    render(<AppFooter />);
+    expect(screen.getByRole('contentinfo')).toHaveTextContent('v1.2.3');
+  });
+
+  /**
    * A guest's call shares its URL with the invitation, so the path check cannot see it. The
    * footer hides itself by the call viewport's marker instead; it has to spell that attribute
    * literally for Tailwind, so pin that the literal still matches the component's attribute.

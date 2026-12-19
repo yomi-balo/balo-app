@@ -92,6 +92,11 @@ export {
   MARKETING_HOME_BENCH_ROWS,
   MARKETING_HOME_PRODUCT_SOURCES,
   MARKETING_HOME_SPOTLIGHT_ACTIONS,
+  // BAL-716 — the marketing CONTENT PAGES' event constant + its two vocabulary tuples. ⚠ THE
+  // RE-EXPORT ALLOWLIST: omitting a name here fails in `apps/web`, not in this package.
+  MARKETING_PAGE_EVENTS,
+  MARKETING_PAGES,
+  MARKETING_PAGE_CTA_PLACEMENTS,
   /** BAL-681 — the legal documents' event constant. */
   LEGAL_EVENTS,
   // BAL-503 — the client Settings surface's canonical event + section tuple. ⚠ THE RE-EXPORT
@@ -287,6 +292,11 @@ export type {
   MarketingHomeProjectCtaSource,
   MarketingHomeVersion,
   MarketingHomeTestimonialControl,
+  // BAL-716 — the marketing content pages' event payload and its three vocabularies.
+  MarketingPageEventMap,
+  MarketingPage,
+  MarketingPageCtaPlacement,
+  MarketingPageMode,
   // BAL-681 — the legal documents' event payload and document vocabulary.
   LegalEventMap,
   LegalAnalyticsDocument,

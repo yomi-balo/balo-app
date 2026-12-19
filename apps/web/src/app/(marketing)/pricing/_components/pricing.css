@@ -1,0 +1,252 @@
+/*
+ * BAL-716 — /pricing page rules. Everything shared (tokens, buttons, type, sections, final band,
+ * FAQ accordion) lives in `_shared/marketing-v4.css`; this sheet holds only the hero, the
+ * comparison table and the pay cards. Colours come from the theme and `--mk4-*` tokens, never a
+ * hex. Flat cards, no gradients.
+ */
+
+/* ── Hero ─────────────────────────────────────────────────── */
+
+.mk4-pr-hero {
+  padding: 88px 0 80px;
+  background: var(--mk4-hero-bg);
+}
+
+.mk4-pr-hero-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  text-align: center;
+}
+
+.mk4-pr-hero-inner .mk4-h1 {
+  max-width: 900px;
+}
+
+.mk4-pr-hero-inner .mk4-ticks {
+  justify-content: center;
+}
+
+.mk4-pr-chip {
+  padding: 6px 14px;
+  border: 1px solid var(--mk4-tint-line);
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--mk4-tint-ink);
+  background: var(--background);
+}
+
+.mk4-pr-lede {
+  max-width: 660px;
+}
+
+.mk4-pr-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.mk4-pr-sub {
+  font-size: 18px;
+}
+
+.mk4-pr-center {
+  text-align: center;
+}
+
+/* Visually hidden, still announced (the clip pattern, never display:none). */
+.mk4-pr-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Comparison table ─────────────────────────────────────── */
+
+.mk4-cmp-wrap {
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+.mk4-cmp {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.mk4-cmp th,
+.mk4-cmp td {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 16px;
+  line-height: 1.45;
+  text-align: left;
+  vertical-align: top;
+}
+
+.mk4-cmp tbody tr:last-child th,
+.mk4-cmp tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.mk4-cmp-col {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  background: var(--mk4-surface-alt);
+}
+
+.mk4-cmp .mk4-cmp-col--balo {
+  color: var(--mk4-tint-ink);
+  background: var(--mk4-tint);
+}
+
+.mk4-cmp .mk4-cmp-row {
+  width: 28%;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.mk4-cmp .mk4-cmp-agency {
+  color: var(--muted-foreground);
+}
+
+.mk4-cmp .mk4-cmp-balo {
+  font-weight: 600;
+  color: var(--foreground);
+  background: var(--mk4-hero-bg);
+}
+
+/* ── How you pay ──────────────────────────────────────────── */
+
+.mk4-pr-card {
+  flex: 1 1 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 36px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--background);
+}
+
+.mk4-pr-card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mk4-pr-card-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.mk4-pr-card-body {
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+.mk4-pr-chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ── FAQ layout ───────────────────────────────────────────── */
+
+.mk4-pr-faq {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 48px;
+}
+
+.mk4-pr-faq-head {
+  flex: 1 1 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mk4-pr-faq-list {
+  flex: 2 1 560px;
+  min-width: 0;
+}
+
+/* ── Small screens ────────────────────────────────────────── */
+
+@media (max-width: 720px) {
+  .mk4-pr-hero {
+    padding: 56px 0 48px;
+  }
+
+  .mk4-pr-card {
+    flex-basis: auto;
+    padding: 24px;
+  }
+
+  .mk4-cmp-wrap {
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+
+  .mk4-cmp,
+  .mk4-cmp tbody,
+  .mk4-cmp tr,
+  .mk4-cmp th,
+  .mk4-cmp td {
+    display: block;
+  }
+
+  .mk4-cmp thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .mk4-cmp tr {
+    margin-bottom: 16px;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    overflow: hidden;
+  }
+
+  .mk4-cmp .mk4-cmp-row {
+    width: auto;
+    background: var(--mk4-surface-alt);
+  }
+
+  .mk4-cmp td {
+    border-bottom: 0;
+  }
+
+  .mk4-cmp td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+
+  .mk4-cmp tbody tr:last-child th,
+  .mk4-cmp tbody tr:last-child td {
+    border-bottom: 0;
+  }
+}

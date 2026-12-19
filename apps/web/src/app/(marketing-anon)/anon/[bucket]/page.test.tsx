@@ -27,6 +27,10 @@ vi.mock(
   '../../../(marketing)/_home-v4/featured-experts',
   () => import('@/test/fixtures/featured-experts-stub')
 );
+vi.mock(
+  '../../(marketing)/_shared/featured-faces',
+  () => import('@/test/fixtures/featured-experts-stub')
+);
 vi.mock('@/lib/logging', () => ({ log: { error: mockLogError, warn: vi.fn(), info: vi.fn() } }));
 // `(marketing)/page.tsx` is imported below (unmocked) so the metadata-equivalence test compares
 // the SAME module both routes ship — this mock keeps its `@/lib/auth/session` import (which
