@@ -176,6 +176,8 @@ describe('enqueueProjectBriefParse', () => {
         input_tokens: null,
         output_tokens: null,
         latency_ms: 300,
+        suspected_injection: false,
+        injection_signals: [],
         company_id: COMPANY_ID,
         distinct_id: USER_ID,
       });
