@@ -40,12 +40,25 @@ describe('detectRequestRiskSignals', () => {
     ]);
   });
 
-  it.each(['+61 412 345 678', '(02) 9876 5432', '0412-345-678', '1.800.555.0199'])(
-    'flags the phone number %s',
-    (phone) => {
-      expect(detect(`<p>Call ${phone} anytime</p>`)).toEqual(['contact_phone']);
-    }
-  );
+  it.each([
+    '+61 412 345 678',
+    '0412 345 678',
+    '(02) 9999 8888',
+    '02-9999-8888',
+    '(02) 9876 5432',
+    '0412-345-678',
+  ])('flags the phone number %s', (phone) => {
+    expect(detect(`<p>Call ${phone} anytime</p>`)).toEqual(['contact_phone']);
+  });
+
+  it.each([
+    'ABN 12 345 678 901',
+    '120 000 000 records',
+    'Project window 01.02.2027 - 30.06.27',
+    'Call 1.800.555.0199',
+  ])('does not flag a number that is not a phone: %s', (sentence) => {
+    expect(detect(`<p>${sentence}</p>`)).toEqual([]);
+  });
 
   it('does not flag short numbers, or numbers split by commas or letters', () => {
     expect(detect('<p>Budget 50,000 to 120,000 over 12 weeks, 2026</p>')).toEqual([]);
@@ -91,20 +104,42 @@ describe('detectRequestRiskSignals', () => {
     ]);
   });
 
+  it('does not treat a bare shortener-like token as a link', () => {
+    expect(detect('<p>SELECT s.Id FROM Account s</p>')).toEqual([]);
+    expect(detect('<p>Mention t.co in the notes</p>')).toEqual([]);
+  });
+
   it('does not flag a plain www link on its own', () => {
     expect(detect('<p>See www.example.org/spec</p>')).toEqual([]);
   });
 
   it.each([
     'Please pay by bank transfer',
-    'Send the bank details first',
+    'You can pay me directly to save fees',
     'We can pay directly to save fees',
     'paid outside Balo is fine',
+    'Keep it off platform',
+    'Payment by bank transfer works',
+    'I will pay via Western Union',
     'Payment in gift cards',
-    'USDT only',
-    'Western Union works',
+    'Pay with gift card',
+    'Send me gift cards',
+    'Happy to pay in crypto',
+    'Pay with bitcoin',
+    'Pay by USDT',
   ])('flags off-platform payment wording: %s', (sentence) => {
     expect(detect(`<p>${sentence}</p>`)).toEqual(['payment_offplatform']);
+  });
+
+  it.each([
+    'Financial Services Cloud brief that mentions bank transfer requests and bank details',
+    'Commerce Cloud gift card redemption',
+    'A cryptocurrency exchange moving to Service Cloud',
+    'bitcoin payments in checkout',
+    'Western Union integration and USDT reporting',
+    'Wire transfer approval flow',
+  ])('does not flag a clean Salesforce brief: %s', (sentence) => {
+    expect(detect(`<p>${sentence}</p>`)).toEqual([]);
   });
 
   it('returns several signals in vocabulary order', () => {

@@ -93,7 +93,7 @@ describe('ADMIN_ALERT_KINDS — BAL-710 injection and request-flag kinds', () =>
     expect(meta.cadence).toBeNull();
     expect(meta.target({ entityId: 'company-1', detail: DETAIL })).toEqual({
       label: 'the company',
-      href: '/admin/catalogue',
+      href: '/admin/companies/company-1',
     });
   });
 

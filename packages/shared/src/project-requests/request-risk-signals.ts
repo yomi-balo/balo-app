@@ -53,22 +53,37 @@ const SHORTENER_HOSTS: readonly string[] = [
   's.id',
 ];
 
-const OFFPLATFORM_PAYMENT_PHRASES: readonly string[] = [
-  'bank transfer',
-  'bank details',
-  'wire transfer',
+/** Paying the expert outside Balo, however it is worded — never the bare topic of a payment method. */
+const OFFPLATFORM_DIRECT_PHRASES: readonly string[] = [
   'pay directly',
   'pay me directly',
   'pay outside',
   'outside balo',
   'off platform',
+  'send me gift cards',
+];
+
+const OFFPLATFORM_PAY_VERBS: readonly string[] = ['pay', 'pay me', 'payment'];
+const OFFPLATFORM_PAY_PREPOSITIONS: readonly string[] = ['by', 'via', 'with', 'in'];
+const OFFPLATFORM_PAY_METHODS: readonly string[] = [
+  'bank transfer',
+  'wire transfer',
   'gift card',
   'gift cards',
-  'pay in crypto',
+  'crypto',
   'cryptocurrency',
   'bitcoin',
   'usdt',
   'western union',
+];
+
+const OFFPLATFORM_PAYMENT_PHRASES: readonly string[] = [
+  ...OFFPLATFORM_DIRECT_PHRASES,
+  ...OFFPLATFORM_PAY_VERBS.flatMap((verb) =>
+    OFFPLATFORM_PAY_PREPOSITIONS.flatMap((preposition) =>
+      OFFPLATFORM_PAY_METHODS.map((method) => `${verb} ${preposition} ${method}`)
+    )
+  ),
 ];
 
 const PHONE_MIN_DIGITS = 9;
@@ -115,25 +130,61 @@ function isPhoneSeparator(ch: string): boolean {
   return ch === ' ' || ch === '-' || ch === '.' || ch === '(' || ch === ')';
 }
 
-function isPhoneDigitCount(digits: number): boolean {
-  return digits >= PHONE_MIN_DIGITS && digits <= PHONE_MAX_DIGITS;
+function isPhoneRunOpener(ch: string): boolean {
+  return ch === '+' || ch === '(' || isDigit(ch);
+}
+
+interface PhoneRun {
+  opener: string;
+  digits: number;
+  dotted: boolean;
+}
+
+function startPhoneRun(opener: string): PhoneRun {
+  return { opener, digits: isDigit(opener) ? 1 : 0, dotted: false };
+}
+
+function isPhoneRun(run: PhoneRun): boolean {
+  const opensLikeAPhone = run.opener === '+' || run.opener === '(' || run.opener === '0';
+  return (
+    opensLikeAPhone &&
+    !run.dotted &&
+    run.digits >= PHONE_MIN_DIGITS &&
+    run.digits <= PHONE_MAX_DIGITS
+  );
+}
+
+/** Whether `ch` belongs to the run; a digit or a dot also updates it. */
+function extendPhoneRun(run: PhoneRun, ch: string): boolean {
+  if (isDigit(ch)) {
+    run.digits += 1;
+    return true;
+  }
+  if (ch === '.') {
+    run.dotted = true;
+    return true;
+  }
+  return isPhoneSeparator(ch);
 }
 
 /**
- * A run of digits and separators (space, `-`, `.`, `(`, `)`; `+` only opens a run) holding 9–15
- * digits. Any other character, a comma included, ends the run.
+ * A run of 9–15 digits and separators (space, `-`, `.`, `(`, `)`) that opens with `+`, `(` or a
+ * leading `0` and holds no `.`. A run that opens with any other digit (an ABN, a record count) or
+ * is dotted (a date) is not a phone number. Any other character, a comma included, ends the run,
+ * and a `+` always opens a new one.
  */
 function containsPhoneNumber(text: string): boolean {
-  let digits = 0;
+  let run: PhoneRun | null = null;
   for (const ch of text) {
-    if (isDigit(ch)) {
-      digits += 1;
-    } else if (!isPhoneSeparator(ch)) {
-      if (isPhoneDigitCount(digits)) return true;
-      digits = 0;
+    if (run === null) {
+      if (isPhoneRunOpener(ch)) run = startPhoneRun(ch);
+      continue;
     }
+    if (extendPhoneRun(run, ch)) continue;
+    if (isPhoneRun(run)) return true;
+    run = isPhoneRunOpener(ch) ? startPhoneRun(ch) : null;
   }
-  return isPhoneDigitCount(digits);
+  return run !== null && isPhoneRun(run);
 }
 
 function hasScheme(token: string): boolean {
@@ -194,7 +245,9 @@ function inspectLinkCandidate(candidate: string): LinkFacts | null {
   const hostname = parseHostname(token);
   if (hostname === null) return null;
 
-  const shortened = isShortenerHost(hostname);
+  const shortened =
+    isShortenerHost(hostname) &&
+    (schemed || token.toLowerCase().startsWith('www.') || token.includes('/'));
   const looksLikeLink = schemed || token.toLowerCase().startsWith('www.') || shortened;
   const host = rawHost(token);
   const ip = (schemed || token.includes('/')) && (isDottedQuad(host) || host.startsWith('['));

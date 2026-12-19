@@ -104,6 +104,11 @@ function targetCompanyCatalogue(): AdminAlertTarget {
   return { label: 'the company', href: '/admin/catalogue' };
 }
 
+/** `ai.injection_signal` — keyed on the uploading company's id, which is its admin page. */
+function targetCompany(input: AdminAlertTargetInput): AdminAlertTarget {
+  return { label: 'the company', href: `/admin/companies/${input.entityId}` };
+}
+
 /** The `project.*` kinds — keyed on `engagements.id`, which is the project's page. */
 function targetEngagement(input: AdminAlertTargetInput): AdminAlertTarget {
   return { label: 'the project', href: `/engagements/${input.entityId}` };
@@ -369,7 +374,7 @@ export const ADMIN_ALERT_KINDS: Readonly<Record<AdminAlertKind, AdminAlertKindMe
     finder: null,
     cadence: null,
     closes: 'No row to re-check — closes with a note once someone has reviewed the upload.',
-    target: targetCompanyCatalogue,
+    target: targetCompany,
   },
   'project.request_flagged': {
     group: 'marketplace',
