@@ -5,8 +5,8 @@ export type AvatarSize = 'thumbnail' | 'profile' | 'card';
 const SIZE_PARAMS: Record<AvatarSize, string> = {
   thumbnail: 'width=200,height=200,fit=cover,gravity=face,zoom=0.3,quality=80',
   profile: 'width=600,height=600,fit=cover,gravity=face,zoom=0.3,quality=85',
-  // Wide, matching the expert-card photo box (~4:3). 960 wide covers it at 2x density.
-  card: 'width=960,height=760,fit=cover,gravity=face,zoom=0.3,quality=85',
+  // Exactly 5:4, the grid card's photo box (aspect-[5/4]). 1080 wide covers ~358px at 3x density.
+  card: 'width=1080,height=864,fit=cover,gravity=face,zoom=0.3,quality=85',
 };
 
 export function getAvatarUrl(avatarKeyOrUrl: string | null, size: AvatarSize): string | null {
