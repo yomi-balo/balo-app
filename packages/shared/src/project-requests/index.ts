@@ -246,3 +246,9 @@ export * from './proposal-review';
 export * from './proposal-contact-unopened';
 export * from './proposal-contact-link';
 export * from './expert-invitation';
+
+// BAL-710 — the prompt-injection signal vocabulary, the whole-phrase matcher both scans share,
+// and the pure submit-time risk check on a client's request.
+export * from './phrase-match';
+export * from './ai-injection-signals';
+export * from './request-risk-signals';

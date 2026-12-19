@@ -1,5 +1,5 @@
 import { describe, it, expect, expectTypeOf } from 'vitest';
-import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
+import type { AiInjectionSignal, ProjectBriefFailureReason } from '@balo/shared/project-requests';
 import {
   PROJECT_EVENTS,
   PROJECT_SERVER_EVENTS,
@@ -158,6 +158,8 @@ describe('AI-drafted proposal events (BAL-611)', () => {
       status: 'succeeded' | 'failed';
       latency_ms: number;
       milestone_count: number;
+      suspected_injection: boolean;
+      injection_signals: AiInjectionSignal[];
       distinct_id: string;
     }>();
   });
@@ -229,6 +231,8 @@ describe('PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED (BAL-708)', () => {
       input_tokens: number | null;
       output_tokens: number | null;
       latency_ms: number;
+      suspected_injection: boolean;
+      injection_signals: AiInjectionSignal[];
       company_id: string;
       distinct_id: string;
     }>();
@@ -250,6 +254,7 @@ describe('PROJECT_SERVER_EVENTS', () => {
       'PROPOSAL_DRAFT_GENERATED',
       'PROPOSAL_ATTACHMENT_DOWNLOADED',
       'BRIEF_PARSE_COMPLETED',
+      'REQUEST_FLAGGED',
     ]);
   });
 

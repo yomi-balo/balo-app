@@ -1,4 +1,5 @@
 import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
+import type { AiInjectionAnalytics } from '@balo/analytics/events';
 
 /**
  * A classified, terminal failure — carries the closed `ProjectBriefFailureReason` literal the
@@ -13,7 +14,9 @@ export class ProjectBriefParseError extends Error {
   constructor(
     readonly reason: ProjectBriefFailureReason,
     message: string,
-    readonly cause?: unknown
+    readonly cause?: unknown,
+    /** What the injection scan found, when this failure came from it; the job layer reports it. */
+    readonly injection?: AiInjectionAnalytics
   ) {
     super(message);
     this.name = 'ProjectBriefParseError';

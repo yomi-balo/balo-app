@@ -1,5 +1,6 @@
 import {
   narrowToProjectBriefFailureReason,
+  type AiInjectionSignal,
   type ProjectBriefParseResult,
 } from '@balo/shared/project-requests';
 import type { PROJECT_SERVER_EVENTS, ProjectServerEventMap } from './project';
@@ -24,12 +25,28 @@ export interface ProjectBriefParseCompletionRow {
 }
 
 /**
+ * What the injection scan found, as the completion events carry it. Signals are not stored on a
+ * row, so a caller that ran the scan passes them in.
+ */
+export interface AiInjectionAnalytics {
+  suspected_injection: boolean;
+  injection_signals: AiInjectionSignal[];
+}
+
+/** The default for a write that never ran a scan (the web enqueue-failed path). */
+export const NO_INJECTION_ANALYTICS: Readonly<AiInjectionAnalytics> = Object.freeze({
+  suspected_injection: false,
+  injection_signals: [],
+});
+
+/**
  * The ONE place `project_brief_parse_completed`'s properties are built, so the api success, the
  * api failure handler and the web enqueue-failed write never fork the mapping. Counts, ids and
  * model metadata only: never a title, description, file name or label.
  */
 export function buildProjectBriefParseCompletedProperties(
-  row: ProjectBriefParseCompletionRow
+  row: ProjectBriefParseCompletionRow,
+  injection: AiInjectionAnalytics = NO_INJECTION_ANALYTICS
 ): ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED] {
   return {
     status: row.result === null ? 'failed' : 'succeeded',
@@ -43,6 +60,8 @@ export function buildProjectBriefParseCompletedProperties(
     input_tokens: row.inputTokens,
     output_tokens: row.outputTokens,
     latency_ms: (row.completedAt ?? row.createdAt).getTime() - row.createdAt.getTime(),
+    suspected_injection: injection.suspected_injection,
+    injection_signals: [...injection.injection_signals],
     company_id: row.companyId,
     distinct_id: row.requestedByUserId,
   };

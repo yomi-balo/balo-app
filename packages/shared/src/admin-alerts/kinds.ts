@@ -3,13 +3,13 @@ import type { AdminAlertDetail } from './detail';
 import type { AdminAlertGroup, AdminAlertCadence } from './groups';
 
 /**
- * BAL-548 / ADR-1055 — the kind registry: THE twenty-four-row table (twenty-four registered kinds,
- * ten of which — the eight event-driven kinds plus the `sweep.failed` and
+ * BAL-548 / ADR-1055 — the kind registry: THE twenty-six-row table (twenty-six registered kinds,
+ * twelve of which — the ten event-driven kinds plus the `sweep.failed` and
  * `scheduled_notification.failed` sentinels — have no finder) that a `packages/db` invariant
  * (`admin-alert-kinds-have-exactly-one-writer.test.ts`) value-imports to prove every kind has
  * EXACTLY one writer: a finder XOR a `raise()` call site.
  *
- * ⚠ FOURTEEN FINDER KINDS, EIGHT EVENT-DRIVEN, PLUS TWO NO-FINDER SENTINELS (`sweep.failed`,
+ * ⚠ FOURTEEN FINDER KINDS, TEN EVENT-DRIVEN, PLUS TWO NO-FINDER SENTINELS (`sweep.failed`,
  * `scheduled_notification.failed`).
  * `calendar.subscription_lapse` is ONE kind consuming THREE finder reads;
  * `session.presence_stuck` is ONE kind consuming TWO (overrunning and unsettled).
@@ -39,6 +39,8 @@ export const ADMIN_ALERT_KIND_KEYS = [
   'project.proposal_review_stalled',
   'scheduled_notification.failed',
   'case.awaiting_expert_reply',
+  'ai.injection_signal',
+  'project.request_flagged',
 ] as const;
 
 export type AdminAlertKind = (typeof ADMIN_ALERT_KIND_KEYS)[number];
@@ -100,6 +102,11 @@ function targetExpertApplication(input: AdminAlertTargetInput): AdminAlertTarget
  */
 function targetCompanyCatalogue(): AdminAlertTarget {
   return { label: 'the company', href: '/admin/catalogue' };
+}
+
+/** `ai.injection_signal` — keyed on the uploading company's id, which is its admin page. */
+function targetCompany(input: AdminAlertTargetInput): AdminAlertTarget {
+  return { label: 'the company', href: `/admin/companies/${input.entityId}` };
 }
 
 /** The `project.*` kinds — keyed on `engagements.id`, which is the project's page. */
@@ -361,6 +368,20 @@ export const ADMIN_ALERT_KINDS: Readonly<Record<AdminAlertKind, AdminAlertKindMe
     closes: 'Closes itself once the expert replies, a call is booked or the case closes.',
     target: targetCase,
     ageEmphasisAfterMinutes: CASE_AWAITING_REPLY_AGE_EMPHASIS_MINUTES,
+  },
+  'ai.injection_signal': {
+    group: 'platform',
+    finder: null,
+    cadence: null,
+    closes: 'No row to re-check — closes with a note once someone has reviewed the upload.',
+    target: targetCompany,
+  },
+  'project.request_flagged': {
+    group: 'marketplace',
+    finder: null,
+    cadence: null,
+    closes: 'No row to re-check — closes with a note once someone has reviewed the request.',
+    target: targetProjectRequest,
   },
 };
 

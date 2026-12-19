@@ -30,6 +30,7 @@ export function projectBriefNoopResult(fileNames: readonly string[]): BriefParse
   const fileList = fileNames.map((name) => `- ${name}`).join('\n');
   return {
     outcome: 'drafted',
+    suspectedInjection: false,
     title: PROJECT_BRIEF_NOOP_TITLE,
     descriptionMarkdown: `${PROJECT_BRIEF_NOOP_DISCLAIMER}\n\n${fileList}`,
     tagSlugs: [],
@@ -54,6 +55,7 @@ export function projectBriefCaseNoopResult(caseTitle: string): BriefParseOutput 
     `## Likely scope\n(not read)`;
   return {
     outcome: 'drafted',
+    suspectedInjection: false,
     title: `${PROJECT_BRIEF_NOOP_TITLE} — ${caseTitle}`,
     descriptionMarkdown,
     tagSlugs: [],

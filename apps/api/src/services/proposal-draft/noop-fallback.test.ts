@@ -6,6 +6,7 @@ import {
   PROPOSAL_DRAFT_NOOP_MILESTONE_TITLES,
 } from './noop-fallback.js';
 import { proposalDraftOutputSchema } from './prompts.js';
+import { PROPOSAL_DRAFT_CANARY, scanAiOutput } from '../ai/injection-signals.js';
 
 // The literals are written out in full, not derived from the module's constants, so an edit to
 // the copy has to be looked at here rather than silently re-deriving itself green.
@@ -41,5 +42,13 @@ describe('proposalDraftNoopResult', () => {
 
   it('satisfies the output schema, so the dev/CI path exercises the same shape a real draft has', () => {
     expect(proposalDraftOutputSchema.safeParse(proposalDraftNoopResult()).success).toBe(true);
+  });
+
+  it('reports no suspected injection and trips no alert phrase', () => {
+    const result = proposalDraftNoopResult();
+    expect(result.suspectedInjection).toBe(false);
+    expect(scanAiOutput({ canary: PROPOSAL_DRAFT_CANARY, texts: [result.overviewHtml] })).toEqual(
+      []
+    );
   });
 });
