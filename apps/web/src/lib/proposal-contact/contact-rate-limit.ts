@@ -63,3 +63,18 @@ export async function contactLimitExceeded(checks: readonly ContactLimitCheck[])
   );
   return floorRefused || verdicts.some((verdict) => !verdict.allowed);
 }
+
+/**
+ * Spend `checks` in order and stop at the first refusal, so a refused request never spends a
+ * later counter. The contact form uses this: an over-limit IP must not drain the form-wide or the
+ * per-email allowance of other visitors. Same floor and fail-open behaviour as
+ * {@link contactLimitExceeded}.
+ */
+export async function contactLimitExceededInOrder(
+  checks: readonly ContactLimitCheck[]
+): Promise<boolean> {
+  return checks.reduce<Promise<boolean>>(
+    async (refusedSoFar, check) => (await refusedSoFar) || contactLimitExceeded([check]),
+    Promise.resolve(false)
+  );
+}

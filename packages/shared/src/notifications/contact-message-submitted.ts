@@ -51,13 +51,21 @@ const DISPLAY_NAME_FALLBACK = 'Someone';
  * came through Balo. Always within the api's 120-character cap.
  */
 function senderDisplayName(name: string): string {
-  const safe = name
+  const collapsed = name
     .replaceAll(DISPLAY_NAME_UNSAFE, '')
     .split(/\s+/)
     .filter((part) => part.length > 0)
-    .join(' ')
-    .slice(0, DISPLAY_NAME_MAX - DISPLAY_NAME_SUFFIX.length)
-    .trim();
+    .join(' ');
+  // Cut by code point within the UTF-16 budget the api counts, so an emoji is never split.
+  const budget = DISPLAY_NAME_MAX - DISPLAY_NAME_SUFFIX.length;
+  let used = 0;
+  const kept: string[] = [];
+  for (const char of collapsed) {
+    used += char.length;
+    if (used > budget) break;
+    kept.push(char);
+  }
+  const safe = kept.join('').trim();
   return `${safe.length === 0 ? DISPLAY_NAME_FALLBACK : safe}${DISPLAY_NAME_SUFFIX}`;
 }
 

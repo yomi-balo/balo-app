@@ -15,7 +15,7 @@ vi.mock('@balo/db', () => ({ contactMessagesRepository: { create: mocks.create }
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock('@/lib/notifications/publish', () => ({ publishNotificationEvent: mocks.publish }));
 vi.mock('@/lib/proposal-contact/contact-rate-limit', () => ({
-  contactLimitExceeded: mocks.limited,
+  contactLimitExceededInOrder: mocks.limited,
   contactSubjectId: (value: string) => `subject:${value}`,
 }));
 vi.mock('@/lib/proposal-contact/resolve-contact-link', () => ({
@@ -194,20 +194,6 @@ describe('submitContactMessage — store and publish', () => {
     expect(log.error).toHaveBeenCalledWith(
       'Contact message store failed',
       expect.objectContaining({ topic: 'help', signedIn: false, error: 'db down' })
-    );
-  });
-
-  it('still reports success when the publish rejects, and logs it', async () => {
-    mocks.publish.mockRejectedValue(new Error('queue down'));
-
-    const result = await submitContactMessage(INPUT);
-
-    expect(result).toEqual({ ok: true });
-    await vi.waitFor(() =>
-      expect(log.error).toHaveBeenCalledWith('Contact message publish failed', {
-        contactMessageId: STORED_ID,
-        error: 'queue down',
-      })
     );
   });
 

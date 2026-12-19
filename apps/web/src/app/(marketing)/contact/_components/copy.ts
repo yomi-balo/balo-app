@@ -12,7 +12,6 @@ export const HERO_COPY = {
   sub: 'A project, a partnership or joining as an expert: send us a note and a real person will get back to you.',
 } as const;
 
-// TODO(MJ): confirm the phone number.
 export const CONTACT_PHONE = { display: '+61 410 123 644', href: 'tel:+61410123644' } as const;
 
 export interface ContactDetail {

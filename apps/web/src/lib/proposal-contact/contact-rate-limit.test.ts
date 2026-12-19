@@ -5,7 +5,11 @@ const mocks = vi.hoisted(() => ({ check: vi.fn() }));
 
 vi.mock('@/lib/rate-limit/shared-counter', () => ({ checkSharedRateLimit: mocks.check }));
 
-import { contactLimitExceeded, contactSubjectId } from './contact-rate-limit';
+import {
+  contactLimitExceeded,
+  contactLimitExceededInOrder,
+  contactSubjectId,
+} from './contact-rate-limit';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -99,5 +103,46 @@ describe('contactLimitExceeded', () => {
     for (let i = 0; i < 25; i += 1) verdicts.push(await contactLimitExceeded([check]));
 
     expect(verdicts).not.toContain(true);
+  });
+});
+
+describe('contactLimitExceededInOrder', () => {
+  it('stops at the first refusal and never spends the later counters', async () => {
+    mocks.check.mockResolvedValueOnce({ allowed: true }).mockResolvedValueOnce({ allowed: false });
+    const checks = [
+      { bucket: 'contact-message-ip', subject: 'order-ip' },
+      { bucket: 'contact-message-email', subject: 'order-email' },
+      { bucket: 'contact-message-global', subject: 'order-global' },
+    ] as const;
+
+    await expect(contactLimitExceededInOrder(checks)).resolves.toBe(true);
+
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    expect(mocks.check).not.toHaveBeenCalledWith('contact-message-global', expect.anything());
+  });
+
+  it('spends every counter when none refuses', async () => {
+    const checks = [
+      { bucket: 'contact-message-ip', subject: 'all-ip' },
+      { bucket: 'contact-message-email', subject: 'all-email' },
+      { bucket: 'contact-message-global', subject: 'all-global' },
+    ] as const;
+
+    await expect(contactLimitExceededInOrder(checks)).resolves.toBe(false);
+    expect(mocks.check).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not spend the shared counters of a later bucket when the memory floor refuses first', async () => {
+    const ip = { bucket: 'contact-message-ip', subject: 'floor-order' } as const;
+    for (let i = 0; i < 10; i += 1) await contactLimitExceeded([ip]);
+    mocks.check.mockClear();
+
+    const refused = await contactLimitExceededInOrder([
+      ip,
+      { bucket: 'contact-message-global', subject: 'floor-order-global' },
+    ]);
+
+    expect(refused).toBe(true);
+    expect(mocks.check).toHaveBeenCalledTimes(1);
   });
 });

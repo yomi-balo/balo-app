@@ -51,6 +51,14 @@ describe('buildContactMessageSubmittedPayload', () => {
     expect(payload.senderName).toBe(name);
   });
 
+  it('never splits an emoji when it cuts a long name', () => {
+    const name = `${'a'.repeat(110)}😀😀`;
+    const { displayName } = buildContactMessageSubmittedPayload({ ...input, name }).senderIdentity;
+    expect(displayName).toBe(`${'a'.repeat(110)} via Balo`);
+    expect(displayName.isWellFormed()).toBe(true);
+    expect(displayName.length).toBeLessThanOrEqual(120);
+  });
+
   it('caps the display name at 120 characters including the suffix', () => {
     const payload = buildContactMessageSubmittedPayload({ ...input, name: 'x'.repeat(200) });
     expect(payload.senderIdentity.displayName).toHaveLength(120);

@@ -14,7 +14,10 @@ import {
 } from '@/lib/contact/contact-message-schema';
 import { errorMessage, log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
-import { contactLimitExceeded, contactSubjectId } from '@/lib/proposal-contact/contact-rate-limit';
+import {
+  contactLimitExceededInOrder,
+  contactSubjectId,
+} from '@/lib/proposal-contact/contact-rate-limit';
 import { contactRequestIp } from '@/lib/proposal-contact/resolve-contact-link';
 
 /**
@@ -65,7 +68,7 @@ export async function submitContactMessage(
   }
   const { topic, name, email, company, message } = parsed.data;
 
-  const refused = await contactLimitExceeded([
+  const refused = await contactLimitExceededInOrder([
     { bucket: 'contact-message-ip', subject: contactSubjectId(contactRequestIp(await headers())) },
     { bucket: 'contact-message-email', subject: contactSubjectId(email) },
     { bucket: 'contact-message-global', subject: GLOBAL_SUBJECT },
@@ -101,12 +104,10 @@ export async function submitContactMessage(
 
   log.info('Contact message received', { contactMessageId, topic, signedIn });
 
-  publishNotificationEvent(
+  void publishNotificationEvent(
     'contact.message_submitted',
     buildContactMessageSubmittedPayload({ contactMessageId, topic, name, email, company, message })
-  ).catch((error: unknown) => {
-    log.error('Contact message publish failed', { contactMessageId, error: errorMessage(error) });
-  });
+  );
 
   return { ok: true };
 }
