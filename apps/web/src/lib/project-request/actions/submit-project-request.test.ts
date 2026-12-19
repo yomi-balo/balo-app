@@ -48,6 +48,11 @@ vi.mock('@balo/db', () => ({
   },
 }));
 
+const mockHeadProjectDocument = vi.fn();
+vi.mock('@/lib/storage/project-document', () => ({
+  headProjectDocument: (...args: unknown[]) => mockHeadProjectDocument(...args),
+}));
+
 const mockPublish = vi.fn();
 vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...args: unknown[]) => mockPublish(...args),
@@ -148,6 +153,7 @@ describe('submitProjectRequestAction', () => {
     ]);
     mockCreateProjectRequest.mockResolvedValue(createdRow());
     mockFindNewWorkEligibility.mockResolvedValue({ eligible: true });
+    mockHeadProjectDocument.mockResolvedValue('present');
   });
 
   describe('authentication', () => {
@@ -516,6 +522,27 @@ describe('submitProjectRequestAction', () => {
       );
       expect(result.success).toBe(true);
       expect(mockCreateProjectRequest).toHaveBeenCalled();
+    });
+
+    it('refuses a document the retention sweep removed, naming it, and creates nothing', async () => {
+      mockHeadProjectDocument.mockResolvedValue('missing');
+      const result = await submitProjectRequestAction(
+        directInput({
+          documents: [
+            {
+              r2Key: OWNED_DOCUMENT_KEY,
+              fileName: 'brief.pdf',
+              contentType: 'application/pdf',
+              sizeBytes: 1024,
+            },
+          ],
+        })
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toBe(
+        'One of your files (brief.pdf) is no longer available — remove it and attach it again.'
+      );
+      expect(mockCreateProjectRequest).not.toHaveBeenCalled();
     });
   });
 

@@ -26,6 +26,9 @@
  * for a Fastify worker.
  */
 
+/** The R2 key space every draft-stage project document lives under. The one definition. */
+export const PROJECT_DOCUMENT_PREFIX = 'project-documents/';
+
 /**
  * `project-documents/{companyId uuid}/{userId uuid}/{uuid}`.
  *
@@ -63,6 +66,6 @@ export function isSessionOwnedProjectDocumentKey(
   owner: ProjectDocumentKeyOwner
 ): boolean {
   if (!PROJECT_DOCUMENT_KEY_PATTERN.test(key)) return false;
-  const expectedPrefix = `project-documents/${owner.companyId}/${owner.userId}/`;
+  const expectedPrefix = `${PROJECT_DOCUMENT_PREFIX}${owner.companyId}/${owner.userId}/`;
   return key.startsWith(expectedPrefix);
 }

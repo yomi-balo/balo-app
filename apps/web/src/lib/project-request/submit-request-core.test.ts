@@ -22,6 +22,10 @@ vi.mock('@balo/db', () => ({
 vi.mock('@/lib/notifications/publish', () => ({
   publishNotificationEvent: (...a: unknown[]) => mockPublish(...a),
 }));
+const { mockHead } = vi.hoisted(() => ({ mockHead: vi.fn() }));
+vi.mock('@/lib/storage/project-document', () => ({
+  headProjectDocument: (...a: unknown[]) => mockHead(...a),
+}));
 vi.mock('@/lib/sanitize/project-html', () => ({
   sanitizeProjectHtml: (...a: unknown[]) => mockSanitize(...a),
 }));
@@ -30,8 +34,10 @@ import { log } from '@/lib/logging';
 import type { ProjectRequestInput } from './actions/schemas';
 import {
   authorizeDirectEligibility,
+  documentsNoLongerAvailableError,
   prepareProjectRequestSubmission,
   publishProjectRequestSubmitted,
+  SUBMIT_GENERIC_ERROR,
 } from './submit-request-core';
 
 const COMPANY_ID = '44444444-4444-4444-8444-444444444444';
@@ -63,6 +69,7 @@ beforeEach(() => {
   mockTags.mockResolvedValue([{ tags: [{ id: TAG }] }]);
   mockProducts.mockResolvedValue([{ products: [{ id: PRODUCT }] }]);
   mockPublish.mockResolvedValue(undefined);
+  mockHead.mockResolvedValue('present');
 });
 
 describe('prepareProjectRequestSubmission', () => {
@@ -129,6 +136,98 @@ describe('prepareProjectRequestSubmission', () => {
         input({ tagIds: ['33333333-3333-4333-8333-333333333333'] })
       )
     ).toEqual({ ok: false, error: 'Some of your selections are no longer available.' });
+  });
+});
+
+const KEY_A = `project-documents/${COMPANY_ID}/${USER_ID}/66666666-6666-4666-8666-666666666666`;
+const KEY_B = `project-documents/${COMPANY_ID}/${USER_ID}/77777777-7777-4777-8777-777777777777`;
+function doc(r2Key: string, fileName: string): Record<string, unknown> {
+  return { r2Key, fileName, contentType: 'application/pdf', sizeBytes: 10 };
+}
+
+describe('prepareProjectRequestSubmission — swept documents (BAL-709)', () => {
+  it('refuses a swept file with copy naming it, and never reaches taxonomy', async () => {
+    mockHead.mockResolvedValue('missing');
+    const result = await prepareProjectRequestSubmission(
+      OWNER,
+      input({ documents: [doc(KEY_A, 'rfp.pdf')] })
+    );
+    expect(result).toEqual({ ok: false, error: documentsNoLongerAvailableError(['rfp.pdf']) });
+    expect(result.ok === false && result.error).toContain('rfp.pdf');
+    expect(mockVertical).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledWith(
+      'Project request rejected — document no longer in storage',
+      {
+        userId: USER_ID,
+        documentCount: 1,
+        missingDocumentCount: 1,
+      }
+    );
+  });
+
+  it('uses the plural copy naming only the missing files, in input order', async () => {
+    mockHead.mockResolvedValue('missing');
+    const result = await prepareProjectRequestSubmission(
+      OWNER,
+      input({ documents: [doc(KEY_A, 'a.pdf'), doc(KEY_B, 'b.pdf')] })
+    );
+    expect(result).toEqual({
+      ok: false,
+      error:
+        'Some of your files (a.pdf, b.pdf) are no longer available — remove them and attach them again.',
+    });
+  });
+
+  it('names only the files that are actually missing', async () => {
+    mockHead.mockImplementation(async (key: string) => (key === KEY_B ? 'missing' : 'present'));
+    const result = await prepareProjectRequestSubmission(
+      OWNER,
+      input({ documents: [doc(KEY_A, 'a.pdf'), doc(KEY_B, 'b.pdf')] })
+    );
+    expect(result).toEqual({ ok: false, error: documentsNoLongerAvailableError(['b.pdf']) });
+  });
+
+  it('returns the generic error and logs no key when the check itself fails', async () => {
+    mockHead.mockRejectedValue(
+      Object.assign(new Error(`boom ${KEY_A}`), {
+        name: 'InternalError',
+        $metadata: { httpStatusCode: 500 },
+      })
+    );
+    const result = await prepareProjectRequestSubmission(
+      OWNER,
+      input({ documents: [doc(KEY_A, 'a.pdf')] })
+    );
+    expect(result).toEqual({ ok: false, error: SUBMIT_GENERIC_ERROR });
+    expect(log.error).toHaveBeenCalledWith('Project request document check failed', {
+      userId: USER_ID,
+      documentCount: 1,
+      errorName: 'InternalError',
+      httpStatus: 500,
+    });
+    expect(JSON.stringify(vi.mocked(log.error).mock.calls)).not.toContain('project-documents/');
+  });
+
+  it('never HEADs a foreign key — the scope refusal wins', async () => {
+    await prepareProjectRequestSubmission(
+      OWNER,
+      input({ documents: [doc('project-documents/other-co/other-user/x.pdf', 'x.pdf')] })
+    );
+    expect(mockHead).not.toHaveBeenCalled();
+  });
+
+  it('makes no HEAD call when there are no documents', async () => {
+    await prepareProjectRequestSubmission(OWNER, input());
+    expect(mockHead).not.toHaveBeenCalled();
+  });
+});
+
+describe('documentsNoLongerAvailableError', () => {
+  it('is singular for one name and plural for several', () => {
+    expect(documentsNoLongerAvailableError(['a.pdf'])).toBe(
+      'One of your files (a.pdf) is no longer available — remove it and attach it again.'
+    );
+    expect(documentsNoLongerAvailableError(['a.pdf', 'b.pdf'])).toContain('Some of your files');
   });
 });
 

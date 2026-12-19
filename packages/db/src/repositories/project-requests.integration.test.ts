@@ -731,6 +731,42 @@ describe('projectRequestsRepository.findDocumentInRequest', () => {
   });
 });
 
+// ── findStoredDocumentKeys (BAL-709) ────────────────────────────────
+
+describe('projectRequestsRepository.findStoredDocumentKeys', () => {
+  async function seedKey(projectRequestId: string, deletedAt: Date | null = null): Promise<string> {
+    const r2Key = `project-documents/${randomUUID()}/${randomUUID()}/${randomUUID()}`;
+    await db.insert(projectRequestDocuments).values({
+      projectRequestId,
+      r2Key,
+      fileName: 'brief.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 1024,
+      deletedAt,
+    });
+    return r2Key;
+  }
+
+  it('returns live keys AND soft-deleted keys, and omits unknown ones', async () => {
+    const request = await projectRequestFactory();
+    const live = await seedKey(request.id);
+    const tombstoned = await seedKey(request.id, new Date());
+    const unknown = `project-documents/${randomUUID()}/${randomUUID()}/${randomUUID()}`;
+
+    const found = await projectRequestsRepository.findStoredDocumentKeys([
+      live,
+      tombstoned,
+      unknown,
+    ]);
+
+    expect(found).toEqual(new Set([live, tombstoned]));
+  });
+
+  it('returns an empty set for empty input', async () => {
+    expect(await projectRequestsRepository.findStoredDocumentKeys([])).toEqual(new Set());
+  });
+});
+
 // ── transitionStatus ─────────────────────────────────────────────────
 
 describe('projectRequestsRepository.transitionStatus', () => {

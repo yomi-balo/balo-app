@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import type {
   ProjectBriefFailureReason,
   ProjectBriefParseResult,
@@ -372,5 +372,22 @@ export const projectBriefParsesRepository = {
         )
       );
     return row?.count ?? 0;
+  },
+
+  /**
+   * BAL-709 — the retention sweep's hard delete. Removes every row created before `cutoff`,
+   * returning how many went.
+   *
+   * ⚠ NO `deleted_at` FILTER, ON PURPOSE — an exception to "every read filters". Retention
+   * removes soft-deleted rows too. There is no `created_at`-only index (the owner index is
+   * partial and leads with the user), so this seq-scans once a day; the table is small and the
+   * ticket rules out a migration.
+   */
+  async hardDeleteCreatedBefore(cutoff: Date): Promise<number> {
+    const rows = await db
+      .delete(projectBriefParses)
+      .where(lt(projectBriefParses.createdAt, cutoff))
+      .returning({ id: projectBriefParses.id });
+    return rows.length;
   },
 };

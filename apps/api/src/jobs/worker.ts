@@ -20,6 +20,7 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     { startOnboardingReminderSweepWorker, registerOnboardingReminderSweepCron },
     { startWalletDormancySweepWorker, registerWalletDormancySweepCron },
     { startFxDisplayRateSweepWorker, registerFxDisplayRateSweepCron },
+    { startProjectDocumentRetentionSweepWorker, registerProjectDocumentRetentionSweepCron },
     { startCreditSessionMeterSweepWorker, registerCreditSessionMeterSweepCron },
     { startAutoTopupReconcileSweepWorker, registerAutoTopupReconcileSweepCron },
     { startReceivableDunningSweepWorker, registerReceivableDunningSweepCron },
@@ -62,6 +63,7 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     import('./onboarding-reminder-sweep.js'),
     import('./wallet-dormancy-sweep.js'),
     import('./fx-display-rate-sweep.js'),
+    import('./project-document-retention-sweep.js'),
     import('./credit-session-meter-sweep.js'),
     import('./auto-topup-reconcile-sweep.js'),
     import('./receivable-dunning-sweep.js'),
@@ -111,6 +113,9 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
   await registerWalletDormancySweepCron();
   startFxDisplayRateSweepWorker();
   await registerFxDisplayRateSweepCron();
+  // BAL-709: daily 60-day retention sweep for unsubmitted project uploads and brief-parse rows.
+  startProjectDocumentRetentionSweepWorker();
+  await registerProjectDocumentRetentionSweepCron();
   // BAL-378 (ADR-1040 Lane 2): per-minute credit-session meter reaper + daily receivable dunning.
   startCreditSessionMeterSweepWorker();
   await registerCreditSessionMeterSweepCron();

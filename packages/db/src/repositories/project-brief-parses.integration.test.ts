@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type {
   ProjectBriefParseResult,
   ProjectBriefParseSourceDocument,
@@ -583,5 +583,46 @@ describe('project_brief_parses CHECK constraints', () => {
         }),
       'project_brief_parses_exactly_one_source'
     );
+  });
+});
+
+describe('projectBriefParsesRepository.hardDeleteCreatedBefore (BAL-709)', () => {
+  it('hard-deletes rows older than the cutoff (pending and soft-deleted), keeps newer ones', async () => {
+    const { user, company } = await seedOwner();
+    const cutoff = new Date('2026-06-01T00:00:00.000Z');
+    // `created_at` is explicit because the column defaults to the TRANSACTION timestamp, which
+    // every row in this test would otherwise share.
+    const insertAt = async (createdAt: Date, deletedAt: Date | null = null): Promise<string> => {
+      const [row] = await db
+        .insert(projectBriefParses)
+        .values({
+          companyId: company.id,
+          requestedByUserId: user.id,
+          sourceDocuments: sourceDocuments(),
+          createdAt,
+          deletedAt,
+        })
+        .returning({ id: projectBriefParses.id });
+      if (row === undefined) throw new Error('parse insert failed');
+      return row.id;
+    };
+    const oldPending = await insertAt(new Date(cutoff.getTime() - 1000));
+    const oldSoftDeleted = await insertAt(new Date(cutoff.getTime() - 1000), new Date());
+    const recent = await insertAt(new Date(cutoff.getTime() + 1000));
+
+    const deleted = await projectBriefParsesRepository.hardDeleteCreatedBefore(cutoff);
+
+    expect(deleted).toBe(2);
+    const remaining = await db
+      .select({ id: projectBriefParses.id })
+      .from(projectBriefParses)
+      .where(inArray(projectBriefParses.id, [oldPending, oldSoftDeleted, recent]));
+    expect(remaining.map((r) => r.id)).toEqual([recent]);
+  });
+
+  it('returns 0 when nothing is older than the cutoff', async () => {
+    expect(
+      await projectBriefParsesRepository.hardDeleteCreatedBefore(new Date('2000-01-01T00:00:00Z'))
+    ).toBe(0);
   });
 });

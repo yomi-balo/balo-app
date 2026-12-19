@@ -33,6 +33,12 @@ vi.mock('@aws-sdk/client-s3', () => ({
       this.input = input;
     }
   },
+  HeadObjectCommand: class {
+    input: Record<string, unknown>;
+    constructor(input: Record<string, unknown>) {
+      this.input = input;
+    }
+  },
   CopyObjectCommand: class {
     input: Record<string, unknown>;
     constructor(input: Record<string, unknown>) {
@@ -63,6 +69,7 @@ import {
   createPresignedProjectDocumentDownload,
   deleteProjectDocumentFromR2,
   copyCaseFileIntoProjectDocuments,
+  headProjectDocument,
   MAX_DOCUMENT_BYTES,
   PROJECT_DOCUMENT_PREFIX,
 } from './project-document';
@@ -283,6 +290,39 @@ describe('project-document storage', () => {
       }
       expect(destError).toBeInstanceOf(Error);
       expect((destError as Error).message).not.toContain(badDest);
+    });
+  });
+
+  describe('headProjectDocument', () => {
+    const KEY = `${PROJECT_DOCUMENT_PREFIX}${COMPANY}/${USER}/obj`;
+
+    it('returns present when HEAD succeeds', async () => {
+      mockSend.mockResolvedValue({});
+      expect(await headProjectDocument(KEY)).toBe('present');
+      expect(mockSend.mock.calls[0]?.[0].input).toEqual({ Bucket: 'test-bucket', Key: KEY });
+    });
+
+    it.each([
+      ['NoSuchKey name', { name: 'NoSuchKey' }],
+      ['NotFound name', { name: 'NotFound' }],
+      ['404 status', { name: 'Other', $metadata: { httpStatusCode: 404 } }],
+    ])('returns missing for a %s', async (_label, error) => {
+      mockSend.mockRejectedValue(error);
+      expect(await headProjectDocument(KEY)).toBe('missing');
+    });
+
+    it('rethrows any other failure', async () => {
+      const error = { name: 'InternalError', $metadata: { httpStatusCode: 500 } };
+      mockSend.mockRejectedValue(error);
+      await expect(headProjectDocument(KEY)).rejects.toBe(error);
+    });
+
+    it('refuses a key outside the space without calling send, never naming the key', async () => {
+      const bad = 'conversation-files/other/x/y';
+      await expect(headProjectDocument(bad)).rejects.toThrow(
+        'Refusing to check a key outside the project-documents space'
+      );
+      expect(mockSend).not.toHaveBeenCalled();
     });
   });
 });

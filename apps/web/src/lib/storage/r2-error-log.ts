@@ -18,3 +18,15 @@ export function describeR2ErrorForLog(error: unknown): {
     httpStatus: typeof status === 'number' ? status : null,
   };
 }
+
+/** True when an AWS/R2 error signals the object is simply absent: `NoSuchKey`, `NotFound` or 404. */
+export function isR2NotFoundError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const candidate = error as { name?: unknown; $metadata?: { httpStatusCode?: unknown } };
+  if (candidate.name === 'NoSuchKey' || candidate.name === 'NotFound') {
+    return true;
+  }
+  return candidate.$metadata?.httpStatusCode === 404;
+}
