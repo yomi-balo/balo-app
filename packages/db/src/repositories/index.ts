@@ -112,7 +112,8 @@ export {
 export {
   homeFeaturedExpertsRepository,
   type HomeFeaturedPoolEntry,
-  type HomeFeaturingCandidate,
+  type HomeFeaturedExpert,
+  type HomeFeaturingSearchResult,
   type SetFeaturedOnHomeResult,
 } from './home-featured-experts';
 export {

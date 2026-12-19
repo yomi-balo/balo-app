@@ -4,15 +4,19 @@ import 'server-only';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { homeFeaturedExpertsRepository } from '@balo/db';
+import { FEATURED_EXPERT_POOL_MAX } from '@balo/shared/marketing';
 import { log } from '@/lib/logging';
 import { trackServerAndFlush, ADMIN_HOME_FEATURING_SERVER_EVENTS } from '@/lib/analytics/server';
-import type { FeaturingActionResult } from '../_lib/featured-experts-types';
+import type { FeaturingActionResult, FeaturingSource } from '../_lib/featured-experts-types';
 import { requireHomeFeaturingManager } from './_shared/require-home-featuring-manager';
+
+const FEATURING_SOURCES = ['search', 'list', 'undo'] as const satisfies readonly FeaturingSource[];
 
 const inputSchema = z
   .object({
     expertProfileId: z.uuid(),
     featured: z.boolean(),
+    source: z.enum(FEATURING_SOURCES),
   })
   .strict();
 
@@ -28,11 +32,27 @@ const NOT_ELIGIBLE =
 const FEATURED_POOL_TAG = 'marketing-featured-experts';
 
 /**
- * Everything that follows a COMMITTED write: business log, analytics, cache and page
+ * Everything that follows a COMMITTED write: pool count, business log, analytics, cache and page
  * revalidation. Never throws — the write already happened, so a failure here must not be
- * reported back as "nothing was changed".
+ * reported back as "nothing was changed". A failed count only drops `pool_size_after`.
  */
-function afterFeaturingChange(input: { actorUserId: string; featured: boolean }): void {
+async function afterFeaturingChange(input: {
+  actorUserId: string;
+  featured: boolean;
+  source: FeaturingSource;
+}): Promise<void> {
+  let poolSizeAfter: number | undefined;
+  try {
+    poolSizeAfter = await homeFeaturedExpertsRepository.countFlagged();
+  } catch (error) {
+    log.error('A post-commit step failed after a staff home-featuring change', {
+      step: 'count pool',
+      actorUserId: input.actorUserId,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+  }
+
   const steps: Array<[string, () => void]> = [
     [
       'log',
@@ -40,6 +60,7 @@ function afterFeaturingChange(input: { actorUserId: string; featured: boolean })
         log.info('Home featuring changed by staff', {
           actorUserId: input.actorUserId,
           featured: input.featured,
+          source: input.source,
         }),
     ],
     [
@@ -47,6 +68,8 @@ function afterFeaturingChange(input: { actorUserId: string; featured: boolean })
       () =>
         trackServerAndFlush(ADMIN_HOME_FEATURING_SERVER_EVENTS.EXPERT_FEATURING_CHANGED, {
           featured: input.featured,
+          source: input.source,
+          ...(poolSizeAfter === undefined ? {} : { pool_size_after: poolSizeAfter }),
           distinct_id: input.actorUserId,
         }),
     ],
@@ -73,7 +96,8 @@ function afterFeaturingChange(input: { actorUserId: string; featured: boolean })
 /**
  * Balo staff put an approved expert in, or take them out of, the pool the marketing home picks
  * its featured experts from. Featuring needs the expert to be publicly visible now; removing is
- * always allowed. Setting a state the expert is already in changes nothing.
+ * always allowed. The pool holds at most `FEATURED_EXPERT_POOL_MAX` experts; the write refuses a
+ * flag beyond that. Setting a state the expert is already in changes nothing.
  */
 export async function setExpertFeaturedOnHomeAction(
   input: z.infer<typeof inputSchema>
@@ -83,7 +107,7 @@ export async function setExpertFeaturedOnHomeAction(
 
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { success: false, error: INVALID_REQUEST };
-  const { expertProfileId, featured } = parsed.data;
+  const { expertProfileId, featured, source } = parsed.data;
 
   let outcome: Awaited<ReturnType<typeof homeFeaturedExpertsRepository.setFeatured>>;
   try {
@@ -91,6 +115,7 @@ export async function setExpertFeaturedOnHomeAction(
       expertProfileId,
       featured,
       actorUserId: auth.user.id,
+      poolMax: FEATURED_EXPERT_POOL_MAX,
     });
   } catch (error) {
     log.error('Failed to change home featuring', {
@@ -106,21 +131,23 @@ export async function setExpertFeaturedOnHomeAction(
   switch (outcome) {
     case 'not_eligible':
       return { success: false, error: NOT_ELIGIBLE, code: 'not_eligible' };
+    case 'pool_full':
+      return {
+        success: false,
+        error: `The list is full (${FEATURED_EXPERT_POOL_MAX}). Remove someone to add another.`,
+        code: 'pool_full',
+      };
     case 'unchanged':
       return {
         success: true,
+        changed: false,
         message: featured
           ? 'That expert is already featured, so nothing changed.'
           : 'That expert was not featured, so nothing changed.',
       };
     case 'updated':
-      afterFeaturingChange({ actorUserId: auth.user.id, featured });
-      return {
-        success: true,
-        message: featured
-          ? 'Featured. They can now appear on the home page.'
-          : 'Removed. They will no longer appear on the home page.',
-      };
+      await afterFeaturingChange({ actorUserId: auth.user.id, featured, source });
+      return { success: true, changed: true };
     default:
       return outcome satisfies never;
   }
