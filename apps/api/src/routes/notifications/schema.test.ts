@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { publishBodySchema } from './schema.js';
 import { EXPERT_CHECKLIST_ITEM_KEYS } from '@balo/shared/experts';
 import { isInviteEmailAddress } from '@balo/shared/parties';
+import { CONTACT_INBOX_EMAIL } from '@balo/shared/contact';
+import { buildContactMessageSubmittedPayload } from '@balo/shared/notifications';
 
 describe('publishBodySchema — BAL-684 party member role change', () => {
   const payload = {
@@ -1800,6 +1802,67 @@ describe('publishBodySchema', () => {
         payload: { ...valid, attachments: [one, one, one, one] },
       });
       expect(result.success).toBe(false);
+    });
+  });
+
+  describe('contact.message_submitted (BAL-717)', () => {
+    const valid = {
+      correlationId: '550e8400-e29b-41d4-a716-446655440000',
+      recipientEmail: CONTACT_INBOX_EMAIL,
+      senderIdentity: { displayName: 'Casey Nguyen', replyToAddress: 'casey@northwind.com' },
+      topic: 'help',
+      senderName: 'Casey Nguyen',
+      senderEmail: 'casey@northwind.com',
+      company: 'Northwind',
+      message: 'We need help with a CPQ rollout.',
+    };
+
+    function parse(payload: unknown): boolean {
+      return publishBodySchema.safeParse({ event: 'contact.message_submitted', payload }).success;
+    }
+
+    it('accepts a valid payload, with or without a company', () => {
+      expect(parse(valid)).toBe(true);
+      expect(parse({ ...valid, company: null })).toBe(true);
+    });
+
+    it('accepts the payload the shared builder produces', () => {
+      expect(
+        parse(
+          buildContactMessageSubmittedPayload({
+            contactMessageId: valid.correlationId,
+            topic: 'ae',
+            name: valid.senderName,
+            email: valid.senderEmail,
+            company: null,
+            message: valid.message,
+          })
+        )
+      ).toBe(true);
+    });
+
+    it.each([
+      ['another recipientEmail', { recipientEmail: 'someone@else.com' }],
+      ['a non-UUID correlationId', { correlationId: 'nope' }],
+      ['a message under the minimum length', { message: 'too short' }],
+      ['a message over the maximum length', { message: 'x'.repeat(4001) }],
+      ['an unknown topic', { topic: 'sales' }],
+      ['an invalid senderEmail', { senderEmail: 'nope' }],
+      ['an empty company', { company: '' }],
+      [
+        'a replyToUserId identity',
+        { senderIdentity: { displayName: 'Casey', replyToUserId: valid.correlationId } },
+      ],
+      [
+        'a display name with a control character',
+        { senderIdentity: { ...valid.senderIdentity, displayName: 'Casey\nNguyen' } },
+      ],
+      [
+        'an over-long display name',
+        { senderIdentity: { ...valid.senderIdentity, displayName: 'x'.repeat(121) } },
+      ],
+    ])('rejects %s', (_label, override) => {
+      expect(parse({ ...valid, ...override })).toBe(false);
     });
   });
 

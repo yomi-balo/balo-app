@@ -63,6 +63,7 @@ import type {
   ExpertApplicationDeclinedPayload,
   ExpertApplicationEditedPayload,
   CaseOpenedByMessagePayload,
+  ContactMessageSubmittedPayload,
   // BAL-557 — moved here from a local declaration; defined once in `@balo/shared/notifications`
   // (shared with apps/api). Re-exported below so existing imports of this module keep working.
   ExpertApplicationSubmittedPayload,
@@ -274,6 +275,8 @@ export type NotificationEvent =
   | 'proposal.contact_opened'
   // BAL-696 — someone other than the contact accepted; the contact and the Balo owner are told.
   | 'proposal.accepted_by_colleague'
+  // BAL-717 — a public contact-form message; one internal email to the contact inbox.
+  | 'contact.message_submitted'
   | 'billing.details_confirmed'
   | 'engagement.milestone_completed'
   | 'engagement.milestone_estimate_exceeded'
@@ -405,6 +408,7 @@ export interface EventPayloadMap {
   'proposal.sent_to_contact': ProposalSentToContactPayload;
   'proposal.contact_opened': ProposalContactOpenedPayload;
   'proposal.accepted_by_colleague': ProposalAcceptedByColleaguePayload;
+  'contact.message_submitted': ContactMessageSubmittedPayload;
   'billing.details_confirmed': BillingDetailsConfirmedPayload;
   'engagement.milestone_completed': EngagementMilestoneCompletedPayload;
   'engagement.milestone_estimate_exceeded': EngagementMilestoneEstimateExceededPayload;

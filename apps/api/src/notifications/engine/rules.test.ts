@@ -2728,6 +2728,21 @@ describe('proposal.accepted_by_colleague rules (BAL-696)', () => {
   });
 });
 
+describe('contact message rules (BAL-717)', () => {
+  it('contact.message_submitted: one immediate email to the external inbox address, no SMS', () => {
+    expect(notificationRules['contact.message_submitted']).toEqual([
+      {
+        channel: 'email',
+        recipient: 'email_address',
+        template: 'contact-message-submitted',
+        timing: 'immediate',
+        priority: 'normal',
+      },
+    ]);
+    expect(() => getEmailTemplate('contact-message-submitted', {})).not.toThrow();
+  });
+});
+
 describe('proposal contact rules (BAL-694)', () => {
   it('proposal.sent_to_contact: one immediate email to the external address, nothing else', () => {
     expect(notificationRules['proposal.sent_to_contact']).toEqual([

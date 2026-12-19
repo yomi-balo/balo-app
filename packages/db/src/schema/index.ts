@@ -100,3 +100,5 @@ export * from './expert-application-decisions';
 // BAL-557 — runtime configuration (`key` → jsonb `value`). Generic; each key's type lives in
 // `@balo/shared/platform-settings`.
 export * from './platform-settings';
+// BAL-717 — messages sent through the public contact form at `/contact`.
+export * from './contact-messages';

@@ -297,6 +297,7 @@ export type {
   MarketingPage,
   MarketingPageCtaPlacement,
   MarketingPageMode,
+  MarketingPageContactOutcome,
   // BAL-681 — the legal documents' event payload and document vocabulary.
   LegalEventMap,
   LegalAnalyticsDocument,

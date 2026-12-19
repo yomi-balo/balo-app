@@ -32,6 +32,7 @@
     "./lookup": "./src/lookup/index.ts",
     "./testing": "./src/testing/index.ts",
     "./marketing": "./src/marketing/index.ts",
+    "./contact": "./src/contact/index.ts",
     "./admin-alerts": "./src/admin-alerts/index.ts",
     "./capture-health": "./src/capture-health/index.ts",
     "./rate-limit": "./src/rate-limit/index.ts",

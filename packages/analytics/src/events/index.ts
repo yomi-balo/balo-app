@@ -524,6 +524,7 @@ export {
   type MarketingPageCtaPlacement,
   // Type-only vocabulary: nothing iterates it, so no value tuple exists to re-export.
   type MarketingPageMode,
+  type MarketingPageContactOutcome,
 } from './marketing-pages';
 // BAL-681 — the legal documents' CLIENT event family.
 export { LEGAL_EVENTS, type LegalEventMap, type LegalAnalyticsDocument } from './legal';

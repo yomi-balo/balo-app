@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { MARKETING_PAGE_FOOTER_PATHS, hasMarketingPageFooter } from './has-marketing-page-footer';
 
 describe('hasMarketingPageFooter', () => {
-  it('pins the three content paths', () => {
-    expect(MARKETING_PAGE_FOOTER_PATHS).toEqual(['/how-it-works', '/for-experts', '/pricing']);
+  it('pins the four content paths', () => {
+    expect(MARKETING_PAGE_FOOTER_PATHS).toEqual([
+      '/how-it-works',
+      '/for-experts',
+      '/pricing',
+      '/contact',
+    ]);
   });
 
-  it.each(['/how-it-works', '/for-experts', '/pricing'])('is true for %s', (path) => {
+  it.each(['/how-it-works', '/for-experts', '/pricing', '/contact'])('is true for %s', (path) => {
     expect(hasMarketingPageFooter(path)).toBe(true);
   });
 
@@ -21,7 +26,7 @@ describe('hasMarketingPageFooter', () => {
   });
 
   it.each([
-    '/contact',
+    '/contact/extra',
     '/experts',
     '/experts/jane',
     '/help',

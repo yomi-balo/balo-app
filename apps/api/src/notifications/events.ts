@@ -94,6 +94,7 @@ import type {
   ExpertApplicationDeclinedPayload,
   ExpertApplicationEditedPayload,
   ExpertApplicationSubmittedPayload,
+  ContactMessageSubmittedPayload,
   ReminderStepFields,
 } from '@balo/shared/notifications';
 // BAL-475 — the calendar-invite engine contract lives in this app (not `@balo/shared`), since
@@ -685,6 +686,8 @@ export type NotificationEvent =
   // (in-app alert to the Balo owner). Both are published by web Server Actions / pages.
   | 'proposal.sent_to_contact'
   | 'proposal.contact_opened'
+  // BAL-717: a public contact-form message, published by the web submit action (internal inbox email).
+  | 'contact.message_submitted'
   // BAL-696: someone other than the contact accepted the proposal; the contact and the Balo owner are told.
   | 'proposal.accepted_by_colleague'
   // BAL-694: the day-3 staff follow-up while the contact link is still unopened. SERVER-ONLY (see
@@ -1133,6 +1136,7 @@ export interface EventPayloadMap {
   'project.request_owner_assigned': ProjectRequestOwnerAssignedPayload;
   'proposal.shared': ProposalSharedPayload;
   'proposal.sent_to_contact': ProposalSentToContactPayload;
+  'contact.message_submitted': ContactMessageSubmittedPayload;
   'proposal.contact_opened': ProposalContactOpenedPayload;
   'proposal.accepted_by_colleague': ProposalAcceptedByColleaguePayload;
   'proposal.contact_unopened_reminder': ProposalContactUnopenedReminderPayload;

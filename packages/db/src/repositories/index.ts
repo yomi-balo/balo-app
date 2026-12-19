@@ -290,6 +290,9 @@ export type {
 
 export { requestExpertRelationshipsRepository } from './request-expert-relationships';
 export { expertReferralInvitesRepository } from './expert-referral-invites';
+// BAL-717 — the public contact form's store. Write-only; nothing reads it back yet.
+export { contactMessagesRepository, type CreateContactMessageInput } from './contact-messages';
+export type { ContactMessage, NewContactMessage, ContactMessageTopic } from '../schema';
 export {
   RELATIONSHIP_STATUS_TRANSITIONS,
   isAllowedRelationshipTransition,

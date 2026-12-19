@@ -1,6 +1,7 @@
 import React from 'react';
 import { EXPERT_CALENDAR_SETTINGS_PATH } from '@balo/shared/calendar';
 import { personWithOrgLabel, possessive } from '@balo/shared/parties';
+import { CONTACT_TOPIC_LABELS, CONTACT_TOPICS, type ContactTopic } from '@balo/shared/contact';
 import {
   proposalContactEmailPreviewLine,
   proposalContactEmailSubject,
@@ -33,6 +34,7 @@ import {
 } from './project-proposal-review-reminder.js';
 import { ProjectInvitationReminderEmail } from './project-invitation-reminder.js';
 import { ProposalSentToContactEmail } from './proposal-sent-to-contact.js';
+import { ContactMessageSubmittedEmail } from './contact-message-submitted.js';
 import { ProposalAcceptedByColleagueEmail } from './proposal-accepted-by-colleague.js';
 import { ProjectProposalAcceptedEmail } from './project-proposal-accepted.js';
 import {
@@ -2617,6 +2619,28 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: proposalContactEmailSubject(sanitizeSubjectTitle(proposalTitle)),
+    };
+  },
+
+  // BAL-717 — a public contact-form message, told to the internal contact inbox (external
+  // `email_address` path). Must render with `{}`: an unknown topic falls back to the `other` label
+  // and an empty name to "someone". The subject name is sanitized against header injection.
+  'contact-message-submitted': (data) => {
+    const topic: ContactTopic = CONTACT_TOPICS.find((t) => t === data.topic) ?? 'other';
+    const topicLabel = CONTACT_TOPIC_LABELS[topic];
+    const rawName = typeof data.senderName === 'string' ? data.senderName.trim() : '';
+    const senderName = rawName === '' ? 'someone' : rawName;
+    return {
+      component: React.createElement(ContactMessageSubmittedEmail, {
+        previewText: `${topicLabel} from ${senderName}`,
+        topicLabel,
+        senderName,
+        senderEmail: (data.senderEmail as string | undefined) ?? '',
+        company: typeof data.company === 'string' && data.company !== '' ? data.company : null,
+        message: (data.message as string | undefined) ?? '',
+        baseUrl: BASE_URL,
+      }),
+      subject: `New contact message: ${topicLabel} from ${sanitizeSubjectTitle(senderName)}`,
     };
   },
 

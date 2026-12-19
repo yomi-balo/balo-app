@@ -78,6 +78,9 @@ describe('contactLimitExceeded', () => {
     ['sign-in-code-send-email', 5],
     ['sign-in-code-send-email-day', 20],
     ['sign-in-code-send-ip', 20],
+    ['contact-message-ip', 10],
+    ['contact-message-email', 5],
+    ['contact-message-global', 200],
   ] as const)(
     'refuses %s past its floor even while the shared counter admits',
     async (bucket, max) => {

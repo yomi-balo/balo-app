@@ -365,6 +365,20 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       priority: 'normal',
     },
   ],
+  // BAL-717: a public contact-form message, told to the internal contact inbox only. External
+  // `email_address` recipient (`payload.recipientEmail`, pinned to the inbox constant by the publish
+  // schema), one immediate email, no SMS. The adapter sends it from the sender's display name with
+  // Reply-To the sender, from `payload.senderIdentity`; the jobId keys on the row id, so each
+  // message is its own send.
+  'contact.message_submitted': [
+    {
+      channel: 'email',
+      recipient: 'email_address',
+      template: 'contact-message-submitted',
+      timing: 'immediate',
+      priority: 'normal',
+    },
+  ],
   // BAL-694: the contact's first open of their link on Balo — IN-APP to the Balo owner alone,
   // resolved by the publisher into `payload.recipientUserId`.
   'proposal.contact_opened': [

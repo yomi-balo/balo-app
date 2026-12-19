@@ -59,6 +59,9 @@ describe('WEB_RATE_LIMIT_BUCKET_CONFIGS', () => {
     ['sign-in-code-verify-email', 5],
     ['sign-in-code-verify-email-day', 20],
     ['sign-in-code-verify-ip', 20],
+    ['contact-message-ip', 10],
+    ['contact-message-email', 5],
+    ['contact-message-global', 200],
   ] as const)('%s allows %i requests per window', (bucket, maxRequests) => {
     expect(WEB_RATE_LIMIT_BUCKET_CONFIGS[bucket].maxRequests).toBe(maxRequests);
   });
@@ -77,6 +80,9 @@ describe('WEB_RATE_LIMIT_BUCKET_CONFIGS', () => {
     ['sign-in-code-verify-email', 900],
     ['sign-in-code-verify-email-day', 86_400],
     ['sign-in-code-verify-ip', 900],
+    ['contact-message-ip', 3600],
+    ['contact-message-email', 3600],
+    ['contact-message-global', 3600],
   ] as const)('%s counts over a %i-second window', (bucket, windowSeconds) => {
     expect(WEB_RATE_LIMIT_BUCKET_CONFIGS[bucket].windowSeconds).toBe(windowSeconds);
   });

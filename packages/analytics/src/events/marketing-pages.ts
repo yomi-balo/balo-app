@@ -1,6 +1,8 @@
+import type { ContactTopic } from '@balo/shared/contact';
+
 /**
  * BAL-716 — the marketing CONTENT PAGES' CLIENT event family (`/how-it-works`, `/for-experts`,
- * `/pricing`, and `/contact` once its ticket lands).
+ * `/pricing`, `/contact`).
  *
  * ⚠ Deliberately SEPARATE from `MARKETING_HOME_EVENTS` (`./marketing-home.ts`) for the reason
  * that file gives for splitting from `MARKETING_EVENTS`: its placement and section tuples are
@@ -12,10 +14,7 @@
  * `/^marketing_page_[a-z]+(_[a-z]+)*$/`.
  */
 
-/**
- * Which marketing page emitted an event. `'contact'` is declared ahead of its emitter (the
- * contact page ticket) so the vocabulary is not widened later; nothing emits it yet.
- */
+/** Which marketing page emitted an event. */
 export const MARKETING_PAGES = ['how-it-works', 'for-experts', 'pricing', 'contact'] as const;
 export type MarketingPage = (typeof MARKETING_PAGES)[number];
 
@@ -31,11 +30,15 @@ export const MARKETING_PAGE_CTA_PLACEMENTS = [
   'steps',
   'agency',
   'final',
+  'skip-form',
 ] as const;
 export type MarketingPageCtaPlacement = (typeof MARKETING_PAGE_CTA_PLACEMENTS)[number];
 
 /** Which "ways to work" tab the How it works page switched to. Type-only: nothing iterates it. */
 export type MarketingPageMode = 'projects' | 'quick';
+
+/** What a contact-form submit resolved to. Type-only: nothing iterates it. */
+export type MarketingPageContactOutcome = 'sent' | 'rate_limited' | 'error';
 
 export const MARKETING_PAGE_EVENTS = {
   /** A tracked page CTA was activated. `label` is the visible text, without any arrow. */
@@ -44,6 +47,10 @@ export const MARKETING_PAGE_EVENTS = {
   MODE_SWITCHED: 'marketing_page_mode_switched',
   /** A FAQ question was clicked, opening or closing its answer. */
   FAQ_TOGGLED: 'marketing_page_faq_toggled',
+  /** The contact form's topic changed (only on a real change). */
+  CONTACT_TOPIC_SELECTED: 'marketing_page_contact_topic_selected',
+  /** A contact-form submit resolved on the server. */
+  CONTACT_SUBMITTED: 'marketing_page_contact_submitted',
 } as const;
 
 export interface MarketingPageEventMap {
@@ -61,5 +68,12 @@ export interface MarketingPageEventMap {
     page: MarketingPage;
     question_index: number;
     expanded: boolean;
+  };
+  [MARKETING_PAGE_EVENTS.CONTACT_TOPIC_SELECTED]: {
+    topic: ContactTopic;
+  };
+  [MARKETING_PAGE_EVENTS.CONTACT_SUBMITTED]: {
+    topic: ContactTopic;
+    outcome: MarketingPageContactOutcome;
   };
 }
