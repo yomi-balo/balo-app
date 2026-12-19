@@ -1,77 +1,139 @@
 'use client';
 
-import { useCallback, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import * as Sentry from '@sentry/nextjs';
 import { toast } from 'sonner';
-import { Lock, Sparkles, UserPlus } from 'lucide-react';
+import { AlertTriangle, Lock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Switch } from '@/components/ui/switch';
-import { InfoNote, SectionCard, SectionEmpty } from '@/components/balo/section/section-states';
-import { FEATURED_EXPERT_LIMIT } from '@balo/shared/marketing';
+import { InfoNote, SectionCard } from '@/components/balo/section/section-states';
+import { FEATURED_EXPERT_LIMIT, FEATURED_EXPERT_POOL_MAX } from '@balo/shared/marketing';
 import { setExpertFeaturedOnHomeAction } from '../_actions/set-expert-featured-on-home';
-import type { FeaturingCandidateDto } from '../_lib/featured-experts-types';
+import type { FeaturedExpertDto, FeaturingSource } from '../_lib/featured-experts-types';
+import { fewerThanLimitCopy, summarizeFeatured } from '../_lib/featured-summary';
+import { FeaturedCoverage } from './featured-coverage';
+import { FeaturedExpertList } from './featured-expert-list';
+import { FeaturedExpertSearch } from './featured-expert-search';
 
 const UNEXPECTED_ERROR = 'Something went wrong. Check the list before trying again.';
 
+type FeaturingOp = 'add' | 'remove';
+
+type OptimisticAction =
+  | { type: 'add'; expert: FeaturedExpertDto }
+  | { type: 'remove'; expertProfileId: string };
+
+type RunFeaturing = (op: FeaturingOp, expert: FeaturedExpertDto, source: FeaturingSource) => void;
+
+function applyOptimisticAction(
+  current: readonly FeaturedExpertDto[],
+  action: OptimisticAction
+): readonly FeaturedExpertDto[] {
+  if (action.type === 'remove') {
+    return current.filter((expert) => expert.expertProfileId !== action.expertProfileId);
+  }
+  if (current.some((expert) => expert.expertProfileId === action.expert.expertProfileId)) {
+    return current;
+  }
+  return [action.expert, ...current];
+}
+
 interface FeaturedExpertsWorkspaceProps {
-  candidates: readonly FeaturingCandidateDto[];
+  featured: readonly FeaturedExpertDto[];
   canManage: boolean;
 }
 
-function summaryLine(featuredCount: number): string {
-  if (featuredCount === 0) {
-    return 'No experts are featured yet, so the home page invites visitors to browse every expert.';
-  }
-  const shown = Math.min(featuredCount, FEATURED_EXPERT_LIMIT);
-  return `${featuredCount} featured. The home page shows ${shown} at a time, drawn at random, with experts from the visitor's country first.`;
-}
-
 /**
- * The staff page body: every approved, public expert with a switch for "on the home page". The
- * only write is the staff Server Action; this component renders its result.
+ * The staff page body: the featured list, a search to add, and the country coverage. The only
+ * writes are the staff Server Actions; this component applies each change optimistically, toasts
+ * the outcome and refreshes to the saved state.
  */
 export function FeaturedExpertsWorkspace({
-  candidates,
+  featured,
   canManage,
 }: Readonly<FeaturedExpertsWorkspaceProps>): React.JSX.Element {
   const router = useRouter();
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+  const [optimisticFeatured, applyOptimistic] = useOptimistic(featured, applyOptimisticAction);
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
+  const runRef = useRef<RunFeaturing | null>(null);
 
-  const featuredCount = candidates.filter((candidate) => candidate.featured).length;
+  const summary = summarizeFeatured(optimisticFeatured);
+  const featuredIds = new Set(optimisticFeatured.map((expert) => expert.expertProfileId));
 
-  const change = useCallback(
-    async (candidate: FeaturingCandidateDto, featured: boolean): Promise<void> => {
-      setBusyId(candidate.expertProfileId);
-      try {
-        const result = await setExpertFeaturedOnHomeAction({
-          expertProfileId: candidate.expertProfileId,
-          featured,
-        });
-        if (result.success) {
-          toast.success(result.message);
-        } else {
-          toast.error(result.error);
+  const setPending = useCallback((expertProfileId: string, pending: boolean): void => {
+    setPendingIds((current) => {
+      const next = new Set(current);
+      if (pending) next.add(expertProfileId);
+      else next.delete(expertProfileId);
+      return next;
+    });
+  }, []);
+
+  const run = useCallback<RunFeaturing>(
+    (op, expert, source) => {
+      // Outside the transition: React holds state set inside an async transition until it settles.
+      setPending(expert.expertProfileId, true);
+      startTransition(async () => {
+        applyOptimistic(
+          op === 'add'
+            ? { type: 'add', expert }
+            : { type: 'remove', expertProfileId: expert.expertProfileId }
+        );
+        try {
+          const result = await setExpertFeaturedOnHomeAction({
+            expertProfileId: expert.expertProfileId,
+            featured: op === 'add',
+            source,
+          });
+          if (!result.success) {
+            toast.error(result.error);
+          } else if (!result.changed) {
+            toast.info(result.message);
+          } else if (op === 'add') {
+            toast.success(`Added ${expert.name}. They can now appear on the home page.`);
+          } else {
+            // Featuring needs the expert to be public now, so Undo would always be refused.
+            toast.success(
+              `Removed ${expert.name} from the home page.`,
+              expert.isPublic
+                ? {
+                    action: {
+                      label: 'Undo',
+                      onClick: () => runRef.current?.('add', expert, 'undo'),
+                    },
+                  }
+                : undefined
+            );
+          }
+        } catch (error) {
+          Sentry.captureException(error);
+          toast.error(UNEXPECTED_ERROR);
+        } finally {
+          setPending(expert.expertProfileId, false);
         }
-        router.refresh();
-      } finally {
-        setBusyId(null);
-      }
-    },
-    [router]
-  );
-
-  const handleChange = useCallback(
-    (candidate: FeaturingCandidateDto, featured: boolean): void => {
-      change(candidate, featured).catch((error: unknown) => {
-        Sentry.captureException(error);
-        toast.error(UNEXPECTED_ERROR);
-        // The write may have committed before the throw, so show what is actually saved.
+        // The write may have committed before a throw, so always show what is actually saved.
         router.refresh();
       });
     },
-    [change, router]
+    [applyOptimistic, router, setPending]
+  );
+
+  useEffect(() => {
+    runRef.current = run;
+  }, [run]);
+
+  const handleAdd = useCallback(
+    (expert: FeaturedExpertDto): void => run('add', expert, 'search'),
+    [run]
+  );
+  const handleSearchRemove = useCallback(
+    (expert: FeaturedExpertDto): void => run('remove', expert, 'search'),
+    [run]
+  );
+  const handleListRemove = useCallback(
+    (expert: FeaturedExpertDto): void => run('remove', expert, 'list'),
+    [run]
   );
 
   return (
@@ -79,68 +141,48 @@ export function FeaturedExpertsWorkspace({
       <header>
         <h1 className="text-foreground text-xl font-semibold tracking-tight">Home page experts</h1>
         <p className="text-muted-foreground mt-1 text-sm leading-relaxed">
-          {summaryLine(featuredCount)}
+          The home page shows {FEATURED_EXPERT_LIMIT} of these at a time, drawn at random, with
+          experts from the visitor&apos;s country first.
         </p>
       </header>
 
-      <InfoNote icon={Sparkles}>
-        Featuring puts an expert&apos;s photo, headline and rate on the public home page. Only
-        feature experts who have agreed to it. Experts who leave search or are suspended drop off
-        the home page on their own.
-      </InfoNote>
-
-      <SectionCard title="Approved experts" description="Switch on the ones to feature.">
-        {candidates.length === 0 ? (
-          <SectionEmpty
-            icon={UserPlus}
-            title="Approve an expert to feature them"
-            body="Experts appear here once they are approved and visible in search."
-          >
-            <Link href="/admin/applications" className="text-primary text-sm font-medium">
-              Review applications
-            </Link>
-          </SectionEmpty>
-        ) : (
-          <ul className="divide-border divide-y">
-            {candidates.map((candidate) => {
-              const labelId = `featured-${candidate.expertProfileId}`;
-              return (
-                <li key={candidate.expertProfileId} className="flex items-center gap-4 py-3.5">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span id={labelId} className="text-foreground text-sm font-medium">
-                        {candidate.name}
-                      </span>
-                      {candidate.countryCode !== null && (
-                        <Badge variant="outline">{candidate.countryCode}</Badge>
-                      )}
-                    </div>
-                    {candidate.headline !== null && (
-                      <p className="text-muted-foreground truncate text-[13px]">
-                        {candidate.headline}
-                      </p>
-                    )}
-                    <Link
-                      href={`/experts/${candidate.username}`}
-                      className="text-primary text-xs font-medium"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      View profile
-                    </Link>
-                  </div>
-                  <Switch
-                    aria-labelledby={labelId}
-                    aria-busy={busyId === candidate.expertProfileId}
-                    checked={candidate.featured}
-                    onCheckedChange={(featured) => handleChange(candidate, featured)}
-                    disabled={!canManage || busyId !== null}
-                  />
-                </li>
-              );
-            })}
-          </ul>
+      <SectionCard
+        title="Featured"
+        description="Only add experts who have agreed to appear on the home page. Their photo, headline and rate are shown publicly."
+        headerRight={
+          <Badge variant={summary.full ? 'warning' : 'outline'} className="tabular-nums">
+            {summary.total} of {FEATURED_EXPERT_POOL_MAX}
+          </Badge>
+        }
+      >
+        {canManage && (
+          <FeaturedExpertSearch
+            featuredIds={featuredIds}
+            full={summary.full}
+            pendingIds={pendingIds}
+            onAdd={handleAdd}
+            onRemove={handleSearchRemove}
+          />
         )}
+
+        {summary.total > 0 && summary.liveCount < FEATURED_EXPERT_LIMIT && (
+          <div
+            role="status"
+            className="border-warning/30 bg-warning/10 text-warning-strong mb-4 flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[13px]"
+          >
+            <AlertTriangle className="mt-0.5 size-4 flex-none" aria-hidden="true" />
+            <span>{fewerThanLimitCopy(summary.liveCount)}</span>
+          </div>
+        )}
+
+        <FeaturedExpertList
+          featured={optimisticFeatured}
+          canManage={canManage}
+          pendingIds={pendingIds}
+          onRemove={handleListRemove}
+        />
+
+        <FeaturedCoverage buckets={summary.buckets} noCountry={summary.noCountry} />
       </SectionCard>
 
       {!canManage && (

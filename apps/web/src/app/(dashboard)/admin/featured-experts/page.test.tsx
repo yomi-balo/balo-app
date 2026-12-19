@@ -6,7 +6,7 @@ const {
   mockRedirect,
   mockNotFound,
   mockHasPlatformCapability,
-  mockListCandidates,
+  mockListFeatured,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockRedirect: vi.fn(() => {
@@ -16,7 +16,7 @@ const {
     throw new Error('NEXT_NOT_FOUND');
   }),
   mockHasPlatformCapability: vi.fn(),
-  mockListCandidates: vi.fn(),
+  mockListFeatured: vi.fn(),
 }));
 
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
@@ -34,7 +34,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 vi.mock('@balo/db', () => ({
-  homeFeaturedExpertsRepository: { listCandidates: () => mockListCandidates() },
+  homeFeaturedExpertsRepository: { listFeatured: () => mockListFeatured() },
 }));
 
 const workspaceProps = vi.hoisted(() => ({ last: null as unknown }));
@@ -58,7 +58,8 @@ function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     lastName: 'Lee',
     headline: 'Agentforce architect',
     countryCode: 'AU',
-    featuredOnHomeAt: null,
+    avatarUrl: 'https://cdn.example.com/dana.png',
+    isPublic: true,
     ...overrides,
   };
 }
@@ -67,7 +68,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   workspaceProps.last = null;
   mockGetCurrentUser.mockResolvedValue(ADMIN);
-  mockListCandidates.mockResolvedValue([row()]);
+  mockListFeatured.mockResolvedValue([row()]);
   mockHasPlatformCapability.mockImplementation(
     (user: { platformRole: 'user' | 'admin' | 'super_admin' }, capability: string) =>
       platformRoleHasCapability(user.platformRole, capability as never)
@@ -81,7 +82,7 @@ describe('AdminFeaturedExpertsPage', () => {
     await expect(AdminFeaturedExpertsPage()).rejects.toThrow('NEXT_REDIRECT');
 
     expect(mockRedirect).toHaveBeenCalledWith('/login');
-    expect(mockListCandidates).not.toHaveBeenCalled();
+    expect(mockListFeatured).not.toHaveBeenCalled();
   });
 
   it('404s anyone who cannot open the admin area, before reading anything', async () => {
@@ -89,7 +90,7 @@ describe('AdminFeaturedExpertsPage', () => {
 
     await expect(AdminFeaturedExpertsPage()).rejects.toThrow('NEXT_NOT_FOUND');
 
-    expect(mockListCandidates).not.toHaveBeenCalled();
+    expect(mockListFeatured).not.toHaveBeenCalled();
   });
 
   it('gates reachability on VIEW_PLATFORM_ADMIN', async () => {
@@ -102,8 +103,8 @@ describe('AdminFeaturedExpertsPage', () => {
     expect(screen.getByTestId('workspace')).toBeInTheDocument();
   });
 
-  it('projects repository rows into browser DTOs, with a featured flag, never dates or ids of staff', async () => {
-    mockListCandidates.mockResolvedValue([
+  it('projects repository rows into browser DTOs, newest first as the repository returns them', async () => {
+    mockListFeatured.mockResolvedValue([
       row(),
       row({
         expertProfileId: 'p-2',
@@ -112,7 +113,8 @@ describe('AdminFeaturedExpertsPage', () => {
         lastName: null,
         headline: null,
         countryCode: null,
-        featuredOnHomeAt: new Date('2026-12-01T00:00:00Z'),
+        avatarUrl: null,
+        isPublic: false,
       }),
     ]);
 
@@ -120,14 +122,15 @@ describe('AdminFeaturedExpertsPage', () => {
 
     expect(workspaceProps.last).toEqual({
       canManage: true,
-      candidates: [
+      featured: [
         {
           expertProfileId: 'p-1',
           username: 'dana-lee',
           name: 'Dana Lee',
           headline: 'Agentforce architect',
           countryCode: 'AU',
-          featured: false,
+          avatarUrl: 'https://cdn.example.com/dana.png',
+          isPublic: true,
         },
         {
           expertProfileId: 'p-2',
@@ -135,18 +138,19 @@ describe('AdminFeaturedExpertsPage', () => {
           name: 'Sam',
           headline: null,
           countryCode: null,
-          featured: true,
+          avatarUrl: null,
+          isPublic: false,
         },
       ],
     });
   });
 
   it('falls back to the username when the expert has no name on file', async () => {
-    mockListCandidates.mockResolvedValue([row({ firstName: null, lastName: null })]);
+    mockListFeatured.mockResolvedValue([row({ firstName: null, lastName: null })]);
 
     render(await AdminFeaturedExpertsPage());
 
-    expect((workspaceProps.last as { candidates: { name: string }[] }).candidates[0]?.name).toBe(
+    expect((workspaceProps.last as { featured: { name: string }[] }).featured[0]?.name).toBe(
       'dana-lee'
     );
   });
@@ -162,7 +166,7 @@ describe('AdminFeaturedExpertsPage', () => {
   });
 
   it('lets a failed read reach the segment error boundary rather than swallowing it', async () => {
-    mockListCandidates.mockRejectedValue(new Error('db down'));
+    mockListFeatured.mockRejectedValue(new Error('db down'));
 
     await expect(AdminFeaturedExpertsPage()).rejects.toThrow('db down');
   });
