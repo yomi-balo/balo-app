@@ -2,6 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { proposalDraftGenerationsRepository, proposalsRepository } from '@balo/db';
+import { NO_INJECTION_ANALYTICS } from '@balo/analytics/events';
 import { MAX_PROPOSAL_DRAFTS_PER_HOUR } from '@balo/shared/project-requests';
 import type { SessionUser } from '@/lib/auth/session';
 import { isImpersonatedSession } from '@/lib/auth/impersonation';
@@ -125,6 +126,7 @@ export async function runStartProposalDraft(
           latency_ms:
             (failed.completedAt ?? failed.createdAt).getTime() - failed.createdAt.getTime(),
           milestone_count: 0,
+          ...NO_INJECTION_ANALYTICS,
           distinct_id: user.id,
         });
       }

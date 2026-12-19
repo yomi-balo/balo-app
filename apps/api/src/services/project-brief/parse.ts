@@ -7,9 +7,20 @@ import {
   MAX_BRIEF_PRODUCT_SLUGS,
 } from '@balo/shared/project-requests';
 import { createLogger } from '@balo/shared/logging';
+import { orderAiInjectionSignals } from '@balo/shared/project-requests';
+import type { AiInjectionAnalytics } from '@balo/analytics/events';
 import { getR2ObjectBytes, headR2ObjectSize } from '../../lib/storage/r2.js';
 import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
 import { AiModelNotAllowedError, LlmOutputTruncatedError, type AiClient } from '../ai/index.js';
+import {
+  PROJECT_BRIEF_CANARY,
+  scanAiOutput,
+  toInjectionAnalytics,
+} from '../ai/injection-signals.js';
+import {
+  raiseAiInjectionSignal,
+  resolveRequesterSubject,
+} from '../ai/raise-ai-injection-signal.js';
 import {
   resolveProjectBriefModel,
   PROJECT_BRIEF_MAX_OUTPUT_TOKENS,
@@ -19,6 +30,7 @@ import {
   briefParsePrompt,
   briefFromCasePrompt,
   briefParseOutputSchema,
+  sanitizePromptFileName,
   type BriefParseOutput,
   type RenderedBriefPrompt,
 } from './prompts.js';
@@ -34,6 +46,7 @@ import {
 import { projectBriefNoopResult, projectBriefCaseNoopResult } from './noop-fallback.js';
 import { loadCaseSource } from './case-source.js';
 import { ProjectBriefParseError } from './errors.js';
+import { scanPdfHiddenText, type HiddenTextScan } from './pdf-hidden-text.js';
 import { trackProjectBriefParseCompleted } from './completion-event.js';
 import { decodeHtmlEntities } from './decode-entities.js';
 
@@ -186,6 +199,10 @@ interface ParseSource {
   readonly prompt: RenderedBriefPrompt;
   readonly files: readonly ParseFilePart[];
   readonly noopFallback: () => BriefParseOutput;
+  /** Hidden-text findings from the documents' PDFs; empty for the case arm. */
+  readonly hiddenText: HiddenTextScan;
+  /** Sanitised file names for the admin alert; empty for the case arm. */
+  readonly alertFileNames: readonly string[];
 }
 
 /**
@@ -202,10 +219,13 @@ async function loadDocumentsSource(
   await assertRealBytesWithinCap(row, parseId);
   const files = await readSourceDocuments(row, parseId);
   const fileNames = files.map((f) => f.filename);
+  const hiddenText = await scanPdfHiddenText(files, parseId);
   return {
     prompt: briefParsePrompt({ tagChoices, productChoices, fileNames }),
     files,
     noopFallback: () => projectBriefNoopResult(fileNames),
+    hiddenText,
+    alertFileNames: fileNames.map(sanitizePromptFileName),
   };
 }
 
@@ -229,6 +249,8 @@ async function loadCaseParseSource(
     }),
     files: [],
     noopFallback: () => projectBriefCaseNoopResult(caseSource.caseTitle),
+    hiddenText: { signals: [] },
+    alertFileNames: [],
   };
 }
 
@@ -405,12 +427,24 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
   // unrelated upload that ends as `no_project_content` still trips the budget warning.
   warnIfOverInputBudget(parseId, usage);
 
+  // Before the outcome branch, so an `insufficient_content` result is scanned too. Raised once per
+  // job; a canary hit is withheld as a classified, unretried failure.
+  const injection = await assessBriefOutput({ row, parseId, value, audit, source });
+  if (injection.canaryHit) {
+    throw new ProjectBriefParseError(
+      'invalid_output',
+      'Prompt canary found in the model output',
+      undefined,
+      injection.analytics
+    );
+  }
+
   // ── Outcome (BAL-708) ───────────────────────────────────────────────────────────────────
   // The model found no work to scope. ⚠ NOT a throw: a `ProjectBriefParseError` becomes an
   // `UnrecoverableError`, and the failed handler records neither the model nor the usage. The
   // outcome wins even if the model also filled the text fields — that text is never persisted.
   if (value.outcome === 'insufficient_content') {
-    await persistNoProjectContent({ parseId, audit, usage });
+    await persistNoProjectContent({ parseId, audit, usage, injection: injection.analytics });
     return;
   }
 
@@ -422,7 +456,47 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
     tagChoices,
     productChoices,
     productLabelIndex,
+    injection: injection.analytics,
   });
+}
+
+/**
+ * Scan the model's output (and merge in the PDF hidden-text findings), then raise the one admin
+ * alert for this job. Returns what the completion events carry and whether the canary leaked.
+ * Logs and alerts carry signal names only, never the output.
+ */
+async function assessBriefOutput(input: {
+  row: ParseRow;
+  parseId: string;
+  value: BriefParseOutput;
+  audit: BriefGeneration['audit'];
+  source: ParseSource;
+}): Promise<{ analytics: AiInjectionAnalytics; canaryHit: boolean }> {
+  const { row, parseId, value, audit, source } = input;
+  const outputSignals = scanAiOutput({
+    canary: PROJECT_BRIEF_CANARY,
+    texts: [
+      value.title,
+      value.descriptionMarkdown,
+      ...value.tagSlugs,
+      ...value.productSlugs,
+      ...value.unmatchedTagLabels,
+      ...value.unmatchedProductLabels,
+    ].map(decodeHtmlEntities),
+  });
+  const signals = orderAiInjectionSignals([...outputSignals, ...source.hiddenText.signals]);
+  await raiseAiInjectionSignal({
+    job: 'brief_parse',
+    sourceId: parseId,
+    signals,
+    fileNames: source.alertFileNames,
+    promptVersion: audit.promptVersion,
+    resolveSubject: () => resolveRequesterSubject(row.companyId, row.requestedByUserId),
+  });
+  return {
+    analytics: toInjectionAnalytics(signals, value.suspectedInjection),
+    canaryHit: signals.includes('canary'),
+  };
 }
 
 /** Budget observability: flag a model call whose input crossed the per-parse threshold. */
@@ -440,15 +514,16 @@ async function persistNoProjectContent(input: {
   parseId: string;
   audit: BriefGeneration['audit'];
   usage: BriefGeneration['usage'];
+  injection: AiInjectionAnalytics;
 }): Promise<void> {
-  const { parseId, audit, usage } = input;
+  const { parseId, audit, usage, injection } = input;
   const row = await projectBriefParsesRepository.markFailed({
     parseId,
     failureReason: 'no_project_content',
     audit,
     usage,
   });
-  trackProjectBriefParseCompleted(row);
+  trackProjectBriefParseCompleted(row, injection);
   if (row === undefined) return;
   log.info(
     {
@@ -471,14 +546,21 @@ async function persistDraftedBrief(input: {
   tagChoices: readonly TaxonomyChoice[];
   productChoices: readonly TaxonomyChoice[];
   productLabelIndex: ReturnType<typeof buildProductLabelIndex>;
+  injection: AiInjectionAnalytics;
 }): Promise<void> {
-  const { parseId, value, audit, usage, tagChoices, productChoices, productLabelIndex } = input;
+  const { parseId, value, audit, usage, tagChoices, productChoices, productLabelIndex, injection } =
+    input;
   const title = decodeHtmlEntities(value.title);
   const descriptionMarkdown = decodeHtmlEntities(value.descriptionMarkdown);
 
   // ── Usable-output floor ──────────────────────────────────────────────────────────────────
   if (title.trim().length < 3 || descriptionMarkdown.trim().length === 0) {
-    throw new ProjectBriefParseError('empty_extraction', 'Model output below the usable floor');
+    throw new ProjectBriefParseError(
+      'empty_extraction',
+      'Model output below the usable floor',
+      undefined,
+      injection
+    );
   }
 
   // ── Slug → id mapping (D5; products also resolve by alias, BAL-592) ──────────────────────
@@ -524,7 +606,7 @@ async function persistDraftedBrief(input: {
     audit,
     usage,
   });
-  trackProjectBriefParseCompleted(succeeded);
+  trackProjectBriefParseCompleted(succeeded, injection);
   // A lost compare-and-set means another write already settled the row: nothing succeeded here.
   if (succeeded === undefined) return;
 

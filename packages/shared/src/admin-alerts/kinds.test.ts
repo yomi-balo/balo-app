@@ -84,3 +84,27 @@ describe('ADMIN_ALERT_KINDS — case.awaiting_expert_reply (BAL-705)', () => {
     expect(meta.ageEmphasisAfterMinutes).toBe(120);
   });
 });
+
+describe('ADMIN_ALERT_KINDS — BAL-710 injection and request-flag kinds', () => {
+  it('ai.injection_signal is a platform event-driven kind targeting the company', () => {
+    const meta = ADMIN_ALERT_KINDS['ai.injection_signal'];
+    expect(meta.group).toBe('platform');
+    expect(meta.finder).toBeNull();
+    expect(meta.cadence).toBeNull();
+    expect(meta.target({ entityId: 'company-1', detail: DETAIL })).toEqual({
+      label: 'the company',
+      href: '/admin/catalogue',
+    });
+  });
+
+  it('project.request_flagged is a marketplace event-driven kind targeting the request', () => {
+    const meta = ADMIN_ALERT_KINDS['project.request_flagged'];
+    expect(meta.group).toBe('marketplace');
+    expect(meta.finder).toBeNull();
+    expect(meta.cadence).toBeNull();
+    expect(meta.target({ entityId: 'request-1', detail: DETAIL })).toEqual({
+      label: 'the request',
+      href: '/projects/request-1',
+    });
+  });
+});

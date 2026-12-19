@@ -39,9 +39,11 @@ const MockProjectBriefParseError = vi.hoisted(
   () =>
     class extends Error {
       reason: string;
-      constructor(reason: string, message: string) {
+      injection?: unknown;
+      constructor(reason: string, message: string, _cause?: unknown, injection?: unknown) {
         super(message);
         this.reason = reason;
+        this.injection = injection;
         this.name = 'ProjectBriefParseError';
       }
     }
@@ -215,7 +217,7 @@ describe('startProjectBriefParseWorker', () => {
     const job = { data: { parseId: 'p5' }, attemptsMade: 1, opts: { attempts: 2 } };
     wired.failedHandler?.(job, new MockUnrecoverableError('nope'));
     await vi.waitFor(() => expect(trackProjectBriefParseCompleted).toHaveBeenCalledTimes(1));
-    expect(trackProjectBriefParseCompleted).toHaveBeenCalledWith(row);
+    expect(trackProjectBriefParseCompleted).toHaveBeenCalledWith(row, undefined);
   });
 
   it('hands the helper undefined when the CAS was lost, so no event fires (BAL-708)', async () => {
@@ -223,7 +225,36 @@ describe('startProjectBriefParseWorker', () => {
     startProjectBriefParseWorker();
     const job = { data: { parseId: 'p6' }, attemptsMade: 1, opts: { attempts: 2 } };
     wired.failedHandler?.(job, new MockUnrecoverableError('nope'));
-    await vi.waitFor(() => expect(trackProjectBriefParseCompleted).toHaveBeenCalledWith(undefined));
+    await vi.waitFor(() =>
+      expect(trackProjectBriefParseCompleted).toHaveBeenCalledWith(undefined, undefined)
+    );
+  });
+
+  it('carries the injection analytics from a canary-hit error into the failure event (BAL-710)', async () => {
+    const injection = { suspected_injection: true, injection_signals: ['canary'] };
+    const row = { id: 'p7', failureReason: 'invalid_output' };
+    markFailed.mockResolvedValueOnce(row);
+    runProjectBriefParse.mockRejectedValue(
+      new MockProjectBriefParseError('invalid_output', 'canary', undefined, injection)
+    );
+    startProjectBriefParseWorker();
+    const job = { data: { parseId: 'p7' }, attemptsMade: 1, opts: { attempts: 2 } };
+
+    let thrown: unknown;
+    try {
+      await wired.processor?.(job);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(MockUnrecoverableError);
+
+    wired.failedHandler?.(job, thrown as Error);
+    expect(markFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ parseId: 'p7', failureReason: 'invalid_output' })
+    );
+    await vi.waitFor(() =>
+      expect(trackProjectBriefParseCompleted).toHaveBeenCalledWith(row, injection)
+    );
   });
 
   it('does NOT mark failed when attempts remain and the error is not unrecoverable', () => {

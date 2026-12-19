@@ -4,6 +4,7 @@ import { proposalDraftGenerationsRepository } from '@balo/db';
 import { PROJECT_SERVER_EVENTS, trackServer } from '@balo/analytics/server';
 import type { ProposalDraftFailureReason } from '@balo/shared/project-requests';
 import { createLogger } from '@balo/shared/logging';
+import { NO_INJECTION_ANALYTICS, type AiInjectionAnalytics } from '@balo/analytics/events';
 import { createRedisConnection } from '../lib/redis.js';
 import { buildJobId, getQueue } from '../lib/queue.js';
 import { createAiClient } from '../services/ai/index.js';
@@ -96,7 +97,8 @@ class UnrecoverableProposalDraftError extends UnrecoverableError {
   constructor(
     readonly reason: ProposalDraftFailureReason,
     message: string,
-    readonly diagnostics: FailureDiagnostics
+    readonly diagnostics: FailureDiagnostics,
+    readonly injection?: AiInjectionAnalytics
   ) {
     super(message);
   }
@@ -127,7 +129,8 @@ function classifyFailure(err: unknown): ProposalDraftFailureReason {
 
 async function persistTerminalFailure(
   generationId: string,
-  reason: ProposalDraftFailureReason
+  reason: ProposalDraftFailureReason,
+  injection?: AiInjectionAnalytics
 ): Promise<void> {
   const updated = await proposalDraftGenerationsRepository.markFailed({
     generationId,
@@ -141,6 +144,7 @@ async function persistTerminalFailure(
     status: 'failed',
     latency_ms: completedAtMs - updated.createdAt.getTime(),
     milestone_count: 0,
+    ...(injection ?? NO_INJECTION_ANALYTICS),
     distinct_id: updated.requestedByUserId,
   });
 }
@@ -156,7 +160,12 @@ export function startProposalDraftGenerateWorker(): Worker<ProposalDraftGenerate
       } catch (error) {
         if (error instanceof ProposalDraftGenerationError) {
           // Classified failures never benefit from a retry; carry the reason across.
-          throw new UnrecoverableProposalDraftError(error.reason, error.message, diagnose(error));
+          throw new UnrecoverableProposalDraftError(
+            error.reason,
+            error.message,
+            diagnose(error),
+            error.injection
+          );
         }
         throw error;
       }
@@ -186,7 +195,8 @@ export function startProposalDraftGenerateWorker(): Worker<ProposalDraftGenerate
       );
     }
 
-    persistTerminalFailure(job.data.generationId, reason).catch((error: unknown) => {
+    const injection = err instanceof UnrecoverableProposalDraftError ? err.injection : undefined;
+    persistTerminalFailure(job.data.generationId, reason, injection).catch((error: unknown) => {
       // `err`, not a hand-flattened message: this is the line that explains why a row stays
       // `pending` until the read-side deadline derivation rescues it.
       log.error(

@@ -70,6 +70,11 @@ vi.mock('@/lib/auth/session', () => ({
   getSession: vi.fn(() => Promise.resolve(mockSessionObj)),
 }));
 
+const mockFlagRisky = vi.fn();
+vi.mock('@/lib/project-request/flag-risky-project-request', () => ({
+  flagRiskyProjectRequest: (...args: unknown[]) => mockFlagRisky(...args),
+}));
+
 import { submitProjectRequestAction } from './submit-project-request';
 
 // ── Helpers ──────────────────────────────────────────────────────
@@ -230,6 +235,52 @@ describe('submitProjectRequestAction', () => {
         productIds: [PRODUCT_ID],
         documentCount: 0,
       });
+    });
+  });
+
+  describe('risk flagging (BAL-710)', () => {
+    it('flags a risky brief after the row is created and still succeeds', async () => {
+      const risky = '<p>Mail dana@example.com, see https://bit.ly/x, pay by bank transfer.</p>';
+      const order: string[] = [];
+      mockCreateProjectRequest.mockImplementation(() => {
+        order.push('create');
+        return Promise.resolve(createdRow());
+      });
+      mockFlagRisky.mockImplementation(() => {
+        order.push('flag');
+        return Promise.resolve();
+      });
+
+      const result = await submitProjectRequestAction(matchInput({ description: risky }));
+
+      expect(result).toEqual({ success: true, projectRequestId: CREATED_ID });
+      expect(mockFlagRisky).toHaveBeenCalledTimes(1);
+      expect(mockFlagRisky).toHaveBeenCalledWith({
+        projectRequestId: CREATED_ID,
+        title: 'Lead routing rebuild',
+        safeHtml: risky,
+        sendTo: 'match',
+        userId: USER_ID,
+      });
+      expect(order).toEqual(['create', 'flag']);
+    });
+
+    it('passes the sanitised html, not the raw input', async () => {
+      mockSanitize.mockReturnValue('<p>sanitised</p>');
+
+      await submitProjectRequestAction(directInput());
+
+      expect(mockFlagRisky).toHaveBeenCalledWith(
+        expect.objectContaining({ safeHtml: '<p>sanitised</p>', sendTo: 'direct' })
+      );
+    });
+
+    it('does not flag when the request is refused before it is created', async () => {
+      mockFindNewWorkEligibility.mockResolvedValue({ eligible: false, reason: 'paused' });
+
+      await submitProjectRequestAction(directInput());
+
+      expect(mockFlagRisky).not.toHaveBeenCalled();
     });
   });
 

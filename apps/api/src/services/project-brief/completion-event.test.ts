@@ -52,8 +52,21 @@ describe('trackProjectBriefParseCompleted', () => {
       input_tokens: 10,
       output_tokens: 2,
       latency_ms: 1000,
+      suspected_injection: false,
+      injection_signals: [],
       company_id: 'company-1',
       distinct_id: 'user-1',
     });
+  });
+
+  it('carries the injection analytics the caller passes', () => {
+    trackProjectBriefParseCompleted(makeRow(), {
+      suspected_injection: true,
+      injection_signals: ['canary'],
+    });
+    expect(trackServer).toHaveBeenCalledWith(
+      'project_brief_parse_completed',
+      expect.objectContaining({ suspected_injection: true, injection_signals: ['canary'] })
+    );
   });
 });

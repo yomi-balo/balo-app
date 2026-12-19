@@ -218,6 +218,8 @@ describe('runStartProposalDraft', () => {
         relationship_id: REL_ID,
         status: 'failed',
         milestone_count: 0,
+        suspected_injection: false,
+        injection_signals: [],
         distinct_id: 'user-expert',
       })
     );

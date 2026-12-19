@@ -37,6 +37,8 @@ import {
   MailX,
   ReceiptText,
   MessageSquare,
+  ShieldAlert,
+  Flag,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -98,6 +100,10 @@ const KIND_ICONS: Readonly<Record<string, LucideIcon>> = {
   'project.proposal_review_stalled': Hourglass,
   // BAL-705 — a client's first message to an expert nobody has answered yet.
   'case.awaiting_expert_reply': MessageSquare,
+  // BAL-710 — an AI draft that looks like it followed injected instructions.
+  'ai.injection_signal': ShieldAlert,
+  // BAL-710 — a client request carrying contact details, risky links or off-platform payment wording.
+  'project.request_flagged': Flag,
 };
 
 const ENTITY_ICONS: Readonly<Record<string, LucideIcon>> = {

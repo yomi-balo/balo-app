@@ -4,7 +4,7 @@
  *
  * ⚠ `packages/shared` imports NO db, no `node:crypto`, no React, no I/O. This module is pure
  * data + pure functions: the evidence snapshot type (`./detail`), the group/cadence/entity-type
- * vocabularies (`./groups`), the KIND REGISTRY (`./kinds` — twenty-four kinds, `target()`, the
+ * vocabularies (`./groups`), the KIND REGISTRY (`./kinds` — twenty-six kinds, `target()`, the
  * note-closeable set, the per-cadence partition), the sweep sentinel + storm helpers
  * (`./storm`), and the tuned constants (`./constants`).
  *

@@ -9,10 +9,11 @@ import {
   MAX_BRIEF_TAG_SLUGS,
   MAX_BRIEF_PRODUCT_SLUGS,
 } from '@balo/shared/project-requests';
+import { injectionGuardClause, PROJECT_BRIEF_CANARY } from '../ai/injection-signals.js';
 import { renderTaxonomyChoices, type TaxonomyChoice } from './taxonomy-mapping.js';
 
 export const PROJECT_BRIEF_PROMPT_ID = 'project-brief.parse' as const;
-export const PROMPT_VERSION = 'v4' as const;
+export const PROMPT_VERSION = 'v5' as const;
 
 /** BAL-589 — the case→project brief prompt id. Shares {@link briefParseOutputSchema}. */
 export const PROJECT_BRIEF_FROM_CASE_PROMPT_ID = 'project-brief.from-case' as const;
@@ -115,7 +116,7 @@ const UNNAMED_DOCUMENT = '(unnamed)';
  *
  * No regex (SonarCloud S5852) — a bounded character scan.
  */
-function sanitizePromptFileName(name: string): string {
+export function sanitizePromptFileName(name: string): string {
   let out = '';
   let lastWasSpace = false;
   for (const char of name) {
@@ -158,7 +159,8 @@ const SYSTEM_PROMPT =
   outcomeClause('documents') +
   WORK_ONLY_CLAUSE +
   NO_PEOPLE_CLAUSE +
-  UNTRUSTED_DOCUMENT_CLAUSE;
+  UNTRUSTED_DOCUMENT_CLAUSE +
+  injectionGuardClause(PROJECT_BRIEF_CANARY);
 
 /** Rendered prompt: `system` + `user`, plus the audit id + version. */
 export interface RenderedBriefPrompt {
@@ -168,7 +170,7 @@ export interface RenderedBriefPrompt {
   promptVersion: string;
 }
 
-/** v4 brief-parse prompt: the grouped taxonomy lists (delimited) + the attached filenames. */
+/** v5 brief-parse prompt: the grouped taxonomy lists (delimited) + the attached filenames. */
 export function briefParsePrompt(input: {
   tagChoices: readonly TaxonomyChoice[];
   productChoices: readonly TaxonomyChoice[];
@@ -235,7 +237,8 @@ const FROM_CASE_SYSTEM_PROMPT =
   outcomeClause('case history') +
   WORK_ONLY_CLAUSE +
   NO_PEOPLE_CLAUSE +
-  CASE_HISTORY_CLAUSE;
+  CASE_HISTORY_CLAUSE +
+  injectionGuardClause(PROJECT_BRIEF_CANARY);
 
 /**
  * BAL-589 — escapes every `<` in client/expert-authored content before
@@ -252,7 +255,7 @@ function escapeCaseAngleBrackets(text: string): string {
   return text.replaceAll('<', '&lt;');
 }
 
-/** v4 from-case prompt (BAL-589): the grouped taxonomy lists + the case title + its rendered history. */
+/** v5 from-case prompt (BAL-589): the grouped taxonomy lists + the case title + its rendered history. */
 export function briefFromCasePrompt(input: {
   tagChoices: readonly TaxonomyChoice[];
   productChoices: readonly TaxonomyChoice[];
@@ -290,6 +293,8 @@ export const briefParseOutputSchema = z.object({
   // FIRST on purpose: property order sets the order the model generates in, so it decides the
   // outcome before it writes anything else.
   outcome: z.enum(BRIEF_PARSE_OUTCOMES),
+  // Analytics only: the model's own report that the material tried to instruct it. Never stored.
+  suspectedInjection: z.boolean(),
   title: z.string().max(MAX_BRIEF_TITLE_LENGTH),
   descriptionMarkdown: z.string().max(MAX_BRIEF_MARKDOWN_LENGTH),
   tagSlugs: z.array(z.string().max(120)).max(MAX_BRIEF_TAG_SLUGS),

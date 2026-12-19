@@ -4,6 +4,9 @@ export default defineConfig({
   entry: ['src/index.ts'],
   format: ['esm'],
   dts: true,
+  // The project-brief PDF scan runs in a worker thread, which Node loads from a file on disk, so
+  // the plain-ESM worker is copied next to the bundled index.js (see pdf-hidden-text.ts).
+  onSuccess: 'cp src/services/project-brief/pdf-hidden-text.worker.mjs dist/',
   // Bundle workspace packages that export raw TypeScript (they have no compiled
   // dist). Leaving one external makes Node resolve the specifier to a raw .ts
   // file at runtime → ERR_UNKNOWN_FILE_EXTENSION.

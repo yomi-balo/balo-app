@@ -50,6 +50,10 @@ vi.mock('@/lib/project-request/submit-request-core', () => ({
   SUBMIT_GENERIC_ERROR: 'Something went wrong sending your request. Please try again.',
   prepareProjectRequestSubmission: (...a: unknown[]) => mockPrepare(...a),
 }));
+const { mockFlagRisky } = vi.hoisted(() => ({ mockFlagRisky: vi.fn() }));
+vi.mock('@/lib/project-request/flag-risky-project-request', () => ({
+  flagRiskyProjectRequest: (...a: unknown[]) => mockFlagRisky(...a),
+}));
 vi.mock('@balo/db', () => ({
   clientProvisioningRepository: {
     provisionClientRequest: (...a: unknown[]) => mockProvision(...a),
@@ -328,6 +332,15 @@ describe('submitRaisedProjectRequestAction', () => {
     expect(mockPublish).not.toHaveBeenCalled();
     expect(mockPublishNow).not.toHaveBeenCalled();
     expect(mockFanout).not.toHaveBeenCalled();
+  });
+
+  it('never runs the client-submit risk check on a staff-raised request', async () => {
+    mockPrepare.mockResolvedValue({
+      ok: true,
+      safeHtml: '<p>Pay by bank transfer, mail dana@example.com</p>',
+    });
+    expect(await run()).toMatchObject({ success: true });
+    expect(mockFlagRisky).not.toHaveBeenCalled();
   });
 
   it('fans the owner notice out only when the owner is someone else', async () => {
