@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { isSessionOwnedProjectDocumentKey, PROJECT_DOCUMENT_KEY_PATTERN } from './document-key';
+import {
+  isSessionOwnedProjectDocumentKey,
+  PROJECT_DOCUMENT_KEY_PATTERN,
+  PROJECT_DOCUMENT_PREFIX,
+} from './document-key';
 
 const COMPANY = '11111111-1111-1111-1111-111111111111';
 const USER = '22222222-2222-2222-2222-222222222222';
@@ -7,6 +11,12 @@ const OTHER_COMPANY = '99999999-9999-9999-9999-999999999999';
 const OBJECT_ID = '33333333-3333-3333-3333-333333333333';
 
 describe('PROJECT_DOCUMENT_KEY_PATTERN', () => {
+  it('only matches keys under PROJECT_DOCUMENT_PREFIX', () => {
+    const key = `${PROJECT_DOCUMENT_PREFIX}${COMPANY}/${USER}/${OBJECT_ID}`;
+    expect(PROJECT_DOCUMENT_KEY_PATTERN.test(key)).toBe(true);
+    expect(key.startsWith(PROJECT_DOCUMENT_PREFIX)).toBe(true);
+  });
+
   it('matches the exact shape', () => {
     expect(
       PROJECT_DOCUMENT_KEY_PATTERN.test(`project-documents/${COMPANY}/${USER}/${OBJECT_ID}`)

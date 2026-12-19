@@ -2,6 +2,7 @@ import 'server-only';
 
 import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { r2Client, R2_BUCKET } from '@/lib/storage/r2';
+import { isR2NotFoundError } from '@/lib/storage/r2-error-log';
 
 /**
  * R2 object-cache seam for the client-facing proposal PDF (BAL-385). Unlike
@@ -56,18 +57,6 @@ export function acceptedProposalPdfKey(proposalId: string): string {
   return `${PROPOSAL_PDF_PREFIX}${proposalId}/${ACCEPTED_PDF_FILENAME}`;
 }
 
-/** True when an AWS/R2 error signals the object is simply absent (cache miss). */
-function isNotFoundError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) {
-    return false;
-  }
-  const candidate = error as { name?: unknown; $metadata?: { httpStatusCode?: unknown } };
-  if (candidate.name === 'NoSuchKey' || candidate.name === 'NotFound') {
-    return true;
-  }
-  return candidate.$metadata?.httpStatusCode === 404;
-}
-
 /**
  * True when an R2 conditional write was refused: `412 PreconditionFailed` (the
  * object already exists) or `409 ConditionalRequestConflict` (a concurrent
@@ -103,7 +92,7 @@ export async function getProposalPdfFromR2(key: string): Promise<Uint8Array | nu
     }
     return await result.Body.transformToByteArray();
   } catch (error) {
-    if (isNotFoundError(error)) {
+    if (isR2NotFoundError(error)) {
       return null;
     }
     throw error;

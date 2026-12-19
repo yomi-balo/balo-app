@@ -5,12 +5,13 @@ import { GetObjectCommand, HeadObjectCommand, S3Client } from '@aws-sdk/client-s
 //
 // The helpers in THIS file only read (GetObject + HeadObject, both covered by the `Object Read`
 // R2 token permission): the notification worker reads a client-facing proposal PDF by key at
-// email-delivery time. The client is exported so a feature-scoped, prefix-guarded writer can
-// share it — `inbound-email-attachment.ts` writes the inbound-email attachments, and that is the
-// only deployed write path: the Railway R2 token needs `Object Write` for it. (The manual,
-// dev-only `scripts/seed-expert-headshots.ts` also writes `avatars/` keys, run with local
-// credentials, never on Railway.) R2 env vars must be provisioned on Railway for any of this to
-// work in prod.
+// email-delivery time. The client is exported so feature-scoped, prefix-guarded modules can
+// share it. There are two deployed write paths: `inbound-email-attachment.ts` (`PutObject` for
+// inbound-email attachments) and `project-document.ts` (`DeleteObject` for the BAL-709
+// retention sweep, plus `ListObjectsV2` to find candidates). The Railway R2 token therefore needs
+// `Object Read` (get, head, list) AND `Object Write` (put, delete). (The manual, dev-only
+// `scripts/seed-expert-headshots.ts` also writes `avatars/` keys, run with local credentials,
+// never on Railway.) R2 env vars must be provisioned on Railway for any of this to work in prod.
 export const r2Client = new S3Client({
   region: 'auto',
   endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,

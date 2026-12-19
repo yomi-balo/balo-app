@@ -5,13 +5,14 @@ import {
   GetObjectCommand,
   DeleteObjectCommand,
   CopyObjectCommand,
+  HeadObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { MAX_PARSE_DOCUMENT_BYTES } from '@balo/shared/project-requests';
+import { MAX_PARSE_DOCUMENT_BYTES, PROJECT_DOCUMENT_PREFIX } from '@balo/shared/project-requests';
 import { r2Client, R2_BUCKET } from '@/lib/storage/r2';
 import { attachmentDisposition } from '@/lib/storage/content-disposition';
 import { log } from '@/lib/logging';
-import { describeR2ErrorForLog } from '@/lib/storage/r2-error-log';
+import { describeR2ErrorForLog, isR2NotFoundError } from '@/lib/storage/r2-error-log';
 import { CONVERSATION_FILE_PREFIX } from '@/lib/storage/conversation-file';
 import { MEETING_FILE_PREFIX } from '@/lib/storage/meeting-file';
 
@@ -27,8 +28,8 @@ const PRESIGN_TTL_SECONDS = 60;
 const DOWNLOAD_TTL_SECONDS = 300;
 /** ⚠ ONE definition, in `@balo/shared` — the worker enforces the same cap (BAL-254 W3). */
 export const MAX_DOCUMENT_BYTES = MAX_PARSE_DOCUMENT_BYTES;
-/** Key prefix all project documents live under. */
-export const PROJECT_DOCUMENT_PREFIX = 'project-documents/';
+/** Key prefix all project documents live under — ONE definition, in `@balo/shared`. */
+export { PROJECT_DOCUMENT_PREFIX };
 
 // ── Key generation ──
 /**
@@ -159,5 +160,26 @@ export async function deleteProjectDocumentFromR2(key: string): Promise<void> {
   } catch (error) {
     // ⚠ Neither the key nor `error.message` — see describeR2ErrorForLog.
     log.warn('Failed to delete project document from R2', describeR2ErrorForLog(error));
+  }
+}
+
+// ── Existence check (server-only) ──
+/**
+ * Whether a draft upload is still in R2 (BAL-709: the retention sweep deletes unsubmitted uploads
+ * after 60 days). Only a genuine not-found is `'missing'`; any other failure is rethrown so the
+ * caller can tell "gone" from "couldn't check".
+ *
+ * ⚠ Prefix-guarded, and the thrown message never names the key.
+ */
+export async function headProjectDocument(key: string): Promise<'present' | 'missing'> {
+  if (!key.startsWith(PROJECT_DOCUMENT_PREFIX)) {
+    throw new Error('Refusing to check a key outside the project-documents space');
+  }
+  try {
+    await r2Client.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }));
+    return 'present';
+  } catch (error) {
+    if (isR2NotFoundError(error)) return 'missing';
+    throw error;
   }
 }

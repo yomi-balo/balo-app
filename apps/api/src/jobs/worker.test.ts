@@ -18,6 +18,8 @@ const mockStartOnboardingReminderSweep = vi.fn();
 const mockRegisterOnboardingReminderSweepCron = vi.fn().mockResolvedValue(undefined);
 const mockStartWalletDormancySweep = vi.fn();
 const mockRegisterWalletDormancySweepCron = vi.fn().mockResolvedValue(undefined);
+const mockStartProjectDocumentRetentionSweep = vi.fn();
+const mockRegisterProjectDocumentRetentionSweepCron = vi.fn().mockResolvedValue(undefined);
 const mockStartFxDisplayRateSweep = vi.fn();
 const mockRegisterFxDisplayRateSweepCron = vi.fn().mockResolvedValue(undefined);
 const mockStartCreditSessionMeterSweep = vi.fn();
@@ -85,6 +87,10 @@ vi.mock('./onboarding-reminder-sweep.js', () => ({
 vi.mock('./wallet-dormancy-sweep.js', () => ({
   startWalletDormancySweepWorker: () => mockStartWalletDormancySweep(),
   registerWalletDormancySweepCron: () => mockRegisterWalletDormancySweepCron(),
+}));
+vi.mock('./project-document-retention-sweep.js', () => ({
+  startProjectDocumentRetentionSweepWorker: () => mockStartProjectDocumentRetentionSweep(),
+  registerProjectDocumentRetentionSweepCron: () => mockRegisterProjectDocumentRetentionSweepCron(),
 }));
 vi.mock('./fx-display-rate-sweep.js', () => ({
   startFxDisplayRateSweepWorker: () => mockStartFxDisplayRateSweep(),
@@ -352,6 +358,8 @@ describe('startWorkers', () => {
     expect(mockRegisterReminderSequenceSweepCron).toHaveBeenCalled();
     expect(mockStartWalletDormancySweep).toHaveBeenCalled();
     expect(mockRegisterWalletDormancySweepCron).toHaveBeenCalled();
+    expect(mockStartProjectDocumentRetentionSweep).toHaveBeenCalled();
+    expect(mockRegisterProjectDocumentRetentionSweepCron).toHaveBeenCalled();
     expect(mockStartFxDisplayRateSweep).toHaveBeenCalled();
     expect(mockRegisterFxDisplayRateSweepCron).toHaveBeenCalled();
     expect(mockStartCreditSessionMeterSweep).toHaveBeenCalled();

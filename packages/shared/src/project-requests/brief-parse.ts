@@ -57,6 +57,12 @@ export const MAX_PARSES_PER_HOUR = 12;
  */
 export const PARSE_DEADLINE_MS = 3 * 60 * 1000;
 
+/** Days an unsubmitted project-document upload survives before the retention sweep deletes it. */
+export const UNSUBMITTED_DOCUMENT_RETENTION_DAYS = 60;
+
+/** Days a `project_brief_parses` row survives before the retention sweep hard-deletes it. */
+export const BRIEF_PARSE_RETENTION_DAYS = 60;
+
 // ── Bounds on the model's structured output — display strings, not prose ───────────────
 
 /** Matches `actions/schemas.ts`' `title` max, so a parsed title can never fail submit. */

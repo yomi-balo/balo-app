@@ -6,6 +6,8 @@ import { isDescriptionEmpty } from '@/components/balo/rich-text/plain-text';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { sanitizeProjectHtml } from '@/lib/sanitize/project-html';
+import { headProjectDocument } from '@/lib/storage/project-document';
+import { describeR2ErrorForLog } from '@/lib/storage/r2-error-log';
 import type { ProjectRequestInput } from './actions/schemas';
 
 /**
@@ -19,11 +21,24 @@ export const SUBMIT_GENERIC_ERROR = 'Something went wrong sending your request. 
 const EXPERT_UNAVAILABLE_ERROR =
   "This expert isn't taking on new work right now. Choose Get matched instead and we'll find someone with similar experience.";
 
+/**
+ * BAL-709 — the copy when a draft's upload was removed by the 60-day retention sweep. Names the
+ * file(s) so the client knows which to attach again.
+ */
+export function documentsNoLongerAvailableError(fileNames: readonly string[]): string {
+  const [only] = fileNames;
+  if (fileNames.length === 1 && only !== undefined) {
+    return `One of your files (${only}) is no longer available — remove it and attach it again.`;
+  }
+  return `Some of your files (${fileNames.join(', ')}) are no longer available — remove them and attach them again.`;
+}
+
 export type PrepareSubmissionResult = { ok: true; safeHtml: string } | { ok: false; error: string };
 
 /**
  * Sanitise the brief (the security boundary), reject an empty one, reject any document whose R2 key
- * falls outside the session's scope, and reject unknown taxonomy ids.
+ * falls outside the session's scope, reject any document the retention sweep has since removed, and
+ * reject unknown taxonomy ids.
  *
  * ⚠ `owner` is the SESSION's company and user. For a staff-raised request that is the staff
  * member's own workspace — the uploads were presigned under that prefix and nothing downstream
@@ -56,6 +71,9 @@ export async function prepareProjectRequestSubmission(
     };
   }
 
+  const documentCheck = await checkDocumentsStillStored(owner.userId, input);
+  if (documentCheck !== null) return documentCheck;
+
   // Unknown IDs are rejected (not silently dropped) — surfaces tampering and keeps the junction
   // `restrict` FKs from ever firing.
   const vertical = await referenceDataRepository.getSalesforceVertical();
@@ -77,6 +95,44 @@ export async function prepareProjectRequestSubmission(
   }
 
   return { ok: true, safeHtml };
+}
+
+/**
+ * HEADs every attached document (at most `MAX_DOCUMENTS`). Returns the refusal, or `null` when all
+ * are present. A check that could not run is the generic failure, not "file missing": only a
+ * genuine not-found means the sweep took the file. Never logs a key or a file name. Callers pass at
+ * least one file name (`documentsNoLongerAvailableError` assumes a non-empty list).
+ */
+async function checkDocumentsStillStored(
+  userId: string,
+  input: ProjectRequestInput
+): Promise<{ ok: false; error: string } | null> {
+  if (input.documents.length === 0) return null;
+  const documentCount = input.documents.length;
+
+  let statuses: Array<'present' | 'missing'>;
+  try {
+    statuses = await Promise.all(input.documents.map((d) => headProjectDocument(d.r2Key)));
+  } catch (error) {
+    log.error('Project request document check failed', {
+      userId,
+      documentCount,
+      ...describeR2ErrorForLog(error),
+    });
+    return { ok: false, error: SUBMIT_GENERIC_ERROR };
+  }
+
+  const missingNames = input.documents
+    .filter((_, index) => statuses[index] === 'missing')
+    .map((d) => d.fileName);
+  if (missingNames.length === 0) return null;
+
+  log.warn('Project request rejected — document no longer in storage', {
+    userId,
+    documentCount,
+    missingDocumentCount: missingNames.length,
+  });
+  return { ok: false, error: documentsNoLongerAvailableError(missingNames) };
 }
 
 /**

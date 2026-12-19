@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeR2ErrorForLog } from './r2-error-log';
+import { describeR2ErrorForLog, isR2NotFoundError } from './r2-error-log';
 
 const KEY =
   'project-documents/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333';
@@ -35,5 +35,24 @@ describe('describeR2ErrorForLog', () => {
       errorName: 'unknown',
       httpStatus: null,
     });
+  });
+});
+
+describe('isR2NotFoundError', () => {
+  it('is true for NoSuchKey, NotFound and an HTTP 404', () => {
+    expect(isR2NotFoundError({ name: 'NoSuchKey' })).toBe(true);
+    expect(isR2NotFoundError({ name: 'NotFound' })).toBe(true);
+    expect(isR2NotFoundError({ name: 'Other', $metadata: { httpStatusCode: 404 } })).toBe(true);
+  });
+
+  it('is false for AccessDenied/403, a 500 and a non-object', () => {
+    expect(isR2NotFoundError({ name: 'AccessDenied', $metadata: { httpStatusCode: 403 } })).toBe(
+      false
+    );
+    expect(isR2NotFoundError({ name: 'InternalError', $metadata: { httpStatusCode: 500 } })).toBe(
+      false
+    );
+    expect(isR2NotFoundError('NoSuchKey')).toBe(false);
+    expect(isR2NotFoundError(null)).toBe(false);
   });
 });

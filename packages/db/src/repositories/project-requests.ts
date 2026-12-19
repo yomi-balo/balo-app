@@ -562,6 +562,23 @@ export const projectRequestsRepository = {
   },
 
   /**
+   * BAL-709 — which of these R2 keys are named by a `project_request_documents` row. The
+   * unsubmitted-upload retention sweep deletes only keys this returns no row for.
+   *
+   * ⚠ NO `deleted_at` FILTER, ON PURPOSE. A tombstoned row still protects its object: the
+   * retention rule is "named by NO row, live or soft-deleted". This is a deliberate exception to
+   * the soft-delete read rule. Rides `project_request_document_key_idx`.
+   */
+  async findStoredDocumentKeys(keys: readonly string[]): Promise<Set<string>> {
+    if (keys.length === 0) return new Set();
+    const rows = await db
+      .select({ r2Key: projectRequestDocuments.r2Key })
+      .from(projectRequestDocuments)
+      .where(inArray(projectRequestDocuments.r2Key, [...keys]));
+    return new Set(rows.map((row) => row.r2Key));
+  },
+
+  /**
    * Live request by id, hydrated with the relations the detail page needs:
    * company, creator, project-type tags, products, brief documents, and the
    * per-expert relationships (each with its expert's user identity). Returns
