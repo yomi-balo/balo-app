@@ -6,7 +6,7 @@ export const HERO_COPY = {
   chip: 'Pricing',
   headlineLead: 'Pay for outcomes.',
   headlineAccent: 'Not the bench.',
-  sub: 'Experts price each job in their proposal. Nobody on the invoice who isn’t doing the work.',
+  sub: 'Experts price each job in their proposal. No bench time on the bill.',
   ticks: ['Free to send a brief', 'Free intro calls', 'No minimum spend'],
 } as const;
 
@@ -53,7 +53,7 @@ export const COMPARISON = {
     {
       label: 'Surprises on the invoice',
       agency: 'Account management, travel, admin',
-      balo: 'The price you see is the price you pay',
+      balo: 'No surprises: clear pricing up front',
     },
   ],
 } as const satisfies {
@@ -82,7 +82,7 @@ export const PAY_CARDS: readonly PayCard[] = [
   {
     icon: 'quick',
     title: 'Quick questions',
-    body: 'Billed to the minute at the rate on each expert’s profile. The timer only runs while you’re both on the call.',
+    body: '15-minute minimum, then billed per minute at the expert’s rate.',
     chips: ['Pay per session', 'Or use team credits'],
   },
 ];

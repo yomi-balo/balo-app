@@ -55,7 +55,7 @@ export const WHY_TILES: readonly FeatureTile[] = [
   {
     icon: Banknote,
     title: 'Paid in your currency',
-    body: 'Payouts go to your local account. No invoicing, no chasing.',
+    body: 'Payouts to your local account. No chasing clients.',
   },
 ];
 

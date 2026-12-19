@@ -90,13 +90,13 @@ export const QUICK_STEPS: readonly JourneyStep[] = [
   },
   {
     title: 'Book a time',
-    body: 'Pick a slot that suits you. Plans change, so you can reschedule any time before the call starts.',
-    chips: ['Reschedule any time'],
+    body: 'Pick a slot that suits you. Reschedule up to a few minutes before.',
+    chips: ['Easy to reschedule'],
     mock: 'book',
   },
   {
     title: 'Pay to the minute',
-    body: 'The timer starts when you both join and stops when you leave. Pay per session, or from your team’s credits.',
+    body: 'The timer only runs while you’re both on the call. 15-minute minimum, then per minute.',
     chips: ['Billed to the minute', 'Team credits'],
     mock: 'session',
   },
@@ -154,7 +154,7 @@ export const FAQ: readonly FaqItem[] = [
   {
     question: 'How is a project priced?',
     answer:
-      'Your expert prices it in their proposal, as a fixed price or as time and materials, and sets the payment terms: anything from paying in full up front to nothing until the work is done. You see all of it before you accept, and the price you see is the price you pay.',
+      'Your expert prices it in their proposal, as a fixed price or as time and materials, and sets the payment terms: anything from paying in full up front to nothing until the work is done. You see the full price, plus any applicable taxes, before you accept.',
   },
   // TODO(MJ): confirm the answers to the next three questions.
   {
