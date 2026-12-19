@@ -140,7 +140,7 @@ importers:
         specifier: ^10.0.10
         version: 10.0.10
       pdfjs-dist:
-        specifier: ^5
+        specifier: ^5.7.284
         version: 5.7.284
       pino:
         specifier: ^9.0.0
