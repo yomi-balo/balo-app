@@ -94,13 +94,15 @@ function profileLinkHandlers(
 function AvatarHeader({
   expert,
   initialsTextClass,
+  photoSize,
 }: Readonly<{
   expert: ExpertCardData;
   initialsTextClass: string;
+  photoSize: 'card' | 'profile';
 }>): React.JSX.Element {
   const [photoError, setPhotoError] = useState(false);
   const gradient = getGradientFromId(expert.id);
-  const photoUrl = getAvatarUrl(expert.avatarUrl, 'profile');
+  const photoUrl = getAvatarUrl(expert.avatarUrl, photoSize);
   const showPhoto = !!photoUrl && !photoError;
 
   if (showPhoto) {
@@ -829,7 +831,7 @@ function GridCard({
       <Card className="hover:border-primary/30 relative flex h-full w-full flex-col gap-0 overflow-hidden rounded-2xl border py-0 transition-colors">
         {/* Photo header */}
         <div className="relative aspect-[5/4]">
-          <AvatarHeader expert={expert} initialsTextClass="text-3xl" />
+          <AvatarHeader expert={expert} initialsTextClass="text-3xl" photoSize="card" />
           <AvailabilityPill bookable={expert.bookable} nextAvailableAt={expert.nextAvailableAt} />
           <HeartButton />
           <AgencyBadge agency={expert.agency} />
@@ -949,7 +951,7 @@ function ListRow({
     <Card className="hover:border-primary/30 relative flex min-h-[256px] flex-row gap-0 overflow-hidden rounded-2xl border py-0 transition-colors">
       {/* Photo panel */}
       <div className="relative w-60 shrink-0 self-stretch overflow-hidden">
-        <AvatarHeader expert={expert} initialsTextClass="text-[28px]" />
+        <AvatarHeader expert={expert} initialsTextClass="text-[28px]" photoSize="profile" />
         <AvailabilityPill bookable={expert.bookable} nextAvailableAt={expert.nextAvailableAt} />
         <HeartButton />
         <AgencyBadge agency={expert.agency} />
