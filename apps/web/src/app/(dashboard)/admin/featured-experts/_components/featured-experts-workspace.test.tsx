@@ -320,6 +320,19 @@ describe('FeaturedExpertsWorkspace', () => {
   });
 
   describe('removing from the list', () => {
+    it('offers no Undo when the removed expert is not public, since featuring would be refused', async () => {
+      render(<FeaturedExpertsWorkspace featured={[BEN]} canManage />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Ben Carter from the home page' }));
+
+      await waitFor(() =>
+        expect(mockToastSuccess).toHaveBeenCalledWith(
+          'Removed Ben Carter from the home page.',
+          undefined
+        )
+      );
+    });
+
     it('removes with source "list" and offers Undo that features the expert again at the top', async () => {
       const { rerender } = render(<FeaturedExpertsWorkspace featured={[DANA, SAM]} canManage />);
 

@@ -93,12 +93,18 @@ export function FeaturedExpertsWorkspace({
           } else if (op === 'add') {
             toast.success(`Added ${expert.name}. They can now appear on the home page.`);
           } else {
-            toast.success(`Removed ${expert.name} from the home page.`, {
-              action: {
-                label: 'Undo',
-                onClick: () => runRef.current?.('add', expert, 'undo'),
-              },
-            });
+            // Featuring needs the expert to be public now, so Undo would always be refused.
+            toast.success(
+              `Removed ${expert.name} from the home page.`,
+              expert.isPublic
+                ? {
+                    action: {
+                      label: 'Undo',
+                      onClick: () => runRef.current?.('add', expert, 'undo'),
+                    },
+                  }
+                : undefined
+            );
           }
         } catch (error) {
           Sentry.captureException(error);
