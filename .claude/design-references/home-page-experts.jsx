@@ -196,42 +196,194 @@ mark { background: #FEF0C7; color: inherit; border-radius: 2px; padding: 0; }
  * page; the rest are invented. `public: false` = flagged but no longer publicly visible.
  * ------------------------------------------------------------------------------------------- */
 const EXPERTS = [
-  { id: 'e01', name: 'Della Beatty', username: 'della-beatty', headline: '14 years of Nonprofit Cloud across education', country: null },
-  { id: 'e02', name: 'Arjun Schowalter', username: 'arjun-schowalter', headline: 'Net Zero Cloud migrations & optimisation for healthcare & life sciences', country: null },
-  { id: 'e03', name: 'Amari Becker', username: 'amari-becker', headline: 'Pragmatic CPQ delivery for automotive', country: null },
-  { id: 'e04', name: 'Alessandro Corwin', username: 'alessandro-corwin', headline: 'End-to-end Government Cloud for manufacturing, 7+ yrs', country: null },
-  { id: 'e05', name: 'Adeeb Khan', username: 'adeeb-khan', headline: "Salesforce 'Jack of All Trades' Expert", country: 'AU' },
-  { id: 'e06', name: 'Adolphus Bergnaum', username: 'adolphus-bergnaum', headline: '12 years delivering Agentforce for financial services', country: null },
-  { id: 'e07', name: 'Priya Raman', username: 'priya-raman', headline: 'Service Cloud and Field Service for utilities', country: 'IN' },
-  { id: 'e08', name: 'Hannah Whitfield', username: 'hannah-whitfield', headline: 'Marketing Cloud Engagement for retail brands', country: 'NZ' },
-  { id: 'e09', name: 'Marcus Oyelaran', username: 'marcus-oyelaran', headline: 'Data Cloud architecture for multi-org enterprises', country: 'GB' },
-  { id: 'e10', name: 'Chloe Tan', username: 'chloe-tan', headline: 'Experience Cloud portals for B2B distributors', country: 'SG' },
-  { id: 'e11', name: "Liam O'Connor", username: 'liam-oconnor', headline: 'Sales Cloud rescues for scale-ups', country: 'AU' },
-  { id: 'e12', name: 'Sofia Marquez', username: 'sofia-marquez', headline: 'MuleSoft integrations for healthcare', country: 'US' },
-  { id: 'e13', name: 'Ethan Brooks', username: 'ethan-brooks', headline: 'CPQ and Revenue Cloud for SaaS', country: 'CA' },
-  { id: 'e14', name: 'Grace Liu', username: 'grace-liu', headline: 'CRM Analytics dashboards that people actually open', country: 'AU' },
-  { id: 'e15', name: 'Noah Fischer', username: 'noah-fischer', headline: 'Apex and LWC development, test-first', country: null },
-  { id: 'e16', name: 'Aisha Bello', username: 'aisha-bello', headline: 'Nonprofit Cloud for charities and foundations', country: 'GB' },
-  { id: 'e17', name: 'Tom Kowalski', username: 'tom-kowalski', headline: 'Admin-as-a-service for small Salesforce teams', country: 'US' },
-  { id: 'e18', name: 'Mei Ito', username: 'mei-ito', headline: 'Financial Services Cloud for wealth managers', country: 'AU' },
-  { id: 'e19', name: 'Ravi Shah', username: 'ravi-shah', headline: 'Salesforce DevOps with Copado and Gearset', country: 'IN' },
-  { id: 'e20', name: 'Olivia Grant', username: 'olivia-grant', headline: 'Health Cloud for private hospitals', country: 'NZ' },
-  { id: 'e21', name: 'Jack Morrison', username: 'jack-morrison', headline: 'Pardot to Account Engagement migrations', country: 'AU', noPhoto: true },
-  { id: 'e22', name: 'Ben Carter', username: 'ben-carter', headline: 'Field Service for trades and facilities', country: 'AU', public: false },
+  {
+    id: 'e01',
+    name: 'Della Beatty',
+    username: 'della-beatty',
+    headline: '14 years of Nonprofit Cloud across education',
+    country: null,
+  },
+  {
+    id: 'e02',
+    name: 'Arjun Schowalter',
+    username: 'arjun-schowalter',
+    headline: 'Net Zero Cloud migrations & optimisation for healthcare & life sciences',
+    country: null,
+  },
+  {
+    id: 'e03',
+    name: 'Amari Becker',
+    username: 'amari-becker',
+    headline: 'Pragmatic CPQ delivery for automotive',
+    country: null,
+  },
+  {
+    id: 'e04',
+    name: 'Alessandro Corwin',
+    username: 'alessandro-corwin',
+    headline: 'End-to-end Government Cloud for manufacturing, 7+ yrs',
+    country: null,
+  },
+  {
+    id: 'e05',
+    name: 'Adeeb Khan',
+    username: 'adeeb-khan',
+    headline: "Salesforce 'Jack of All Trades' Expert",
+    country: 'AU',
+  },
+  {
+    id: 'e06',
+    name: 'Adolphus Bergnaum',
+    username: 'adolphus-bergnaum',
+    headline: '12 years delivering Agentforce for financial services',
+    country: null,
+  },
+  {
+    id: 'e07',
+    name: 'Priya Raman',
+    username: 'priya-raman',
+    headline: 'Service Cloud and Field Service for utilities',
+    country: 'IN',
+  },
+  {
+    id: 'e08',
+    name: 'Hannah Whitfield',
+    username: 'hannah-whitfield',
+    headline: 'Marketing Cloud Engagement for retail brands',
+    country: 'NZ',
+  },
+  {
+    id: 'e09',
+    name: 'Marcus Oyelaran',
+    username: 'marcus-oyelaran',
+    headline: 'Data Cloud architecture for multi-org enterprises',
+    country: 'GB',
+  },
+  {
+    id: 'e10',
+    name: 'Chloe Tan',
+    username: 'chloe-tan',
+    headline: 'Experience Cloud portals for B2B distributors',
+    country: 'SG',
+  },
+  {
+    id: 'e11',
+    name: "Liam O'Connor",
+    username: 'liam-oconnor',
+    headline: 'Sales Cloud rescues for scale-ups',
+    country: 'AU',
+  },
+  {
+    id: 'e12',
+    name: 'Sofia Marquez',
+    username: 'sofia-marquez',
+    headline: 'MuleSoft integrations for healthcare',
+    country: 'US',
+  },
+  {
+    id: 'e13',
+    name: 'Ethan Brooks',
+    username: 'ethan-brooks',
+    headline: 'CPQ and Revenue Cloud for SaaS',
+    country: 'CA',
+  },
+  {
+    id: 'e14',
+    name: 'Grace Liu',
+    username: 'grace-liu',
+    headline: 'CRM Analytics dashboards that people actually open',
+    country: 'AU',
+  },
+  {
+    id: 'e15',
+    name: 'Noah Fischer',
+    username: 'noah-fischer',
+    headline: 'Apex and LWC development, test-first',
+    country: null,
+  },
+  {
+    id: 'e16',
+    name: 'Aisha Bello',
+    username: 'aisha-bello',
+    headline: 'Nonprofit Cloud for charities and foundations',
+    country: 'GB',
+  },
+  {
+    id: 'e17',
+    name: 'Tom Kowalski',
+    username: 'tom-kowalski',
+    headline: 'Admin-as-a-service for small Salesforce teams',
+    country: 'US',
+  },
+  {
+    id: 'e18',
+    name: 'Mei Ito',
+    username: 'mei-ito',
+    headline: 'Financial Services Cloud for wealth managers',
+    country: 'AU',
+  },
+  {
+    id: 'e19',
+    name: 'Ravi Shah',
+    username: 'ravi-shah',
+    headline: 'Salesforce DevOps with Copado and Gearset',
+    country: 'IN',
+  },
+  {
+    id: 'e20',
+    name: 'Olivia Grant',
+    username: 'olivia-grant',
+    headline: 'Health Cloud for private hospitals',
+    country: 'NZ',
+  },
+  {
+    id: 'e21',
+    name: 'Jack Morrison',
+    username: 'jack-morrison',
+    headline: 'Pardot to Account Engagement migrations',
+    country: 'AU',
+    noPhoto: true,
+  },
+  {
+    id: 'e22',
+    name: 'Ben Carter',
+    username: 'ben-carter',
+    headline: 'Field Service for trades and facilities',
+    country: 'AU',
+    public: false,
+  },
 ];
 const BY_ID = Object.fromEntries(EXPERTS.map((e) => [e.id, e]));
 
 const STATES = {
   normal: { label: 'As today (4)', featured: ['e04', 'e03', 'e02', 'e01'], canManage: true },
   few: { label: 'Under 3', featured: ['e05', 'e01'], canManage: true },
-  full: { label: 'Full (12)', featured: ['e22', 'e14', 'e12', 'e11', 'e10', 'e09', 'e08', 'e07', 'e04', 'e03', 'e02', 'e01'], canManage: true },
+  full: {
+    label: 'Full (12)',
+    featured: ['e22', 'e14', 'e12', 'e11', 'e10', 'e09', 'e08', 'e07', 'e04', 'e03', 'e02', 'e01'],
+    canManage: true,
+  },
   empty: { label: 'Empty', featured: [], canManage: true },
   readonly: { label: 'Read-only', featured: ['e04', 'e03', 'e02', 'e01'], canManage: false },
 };
 
-const AVATAR_COLOURS = ['#7C3AED', '#0E9384', '#DD2590', '#2563EB', '#C4320A', '#4E5BA6', '#067647', '#B54708'];
+const AVATAR_COLOURS = [
+  '#7C3AED',
+  '#0E9384',
+  '#DD2590',
+  '#2563EB',
+  '#C4320A',
+  '#4E5BA6',
+  '#067647',
+  '#B54708',
+];
 function initials(name) {
-  return name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+  return name
+    .split(/\s+/)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
 }
 function colourFor(id) {
   let h = 0;
@@ -245,28 +397,83 @@ function isPublic(e) {
 /* ---------- icons (lucide shapes) ---------- */
 const Icon = {
   search: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="11" cy="11" r="8" />
+      <path d="m21 21-4.3-4.3" />
     </svg>
   ),
   plus: (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d="M12 5v14M5 12h14" />
     </svg>
   ),
   check: (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d="M20 6 9 17l-5-5" />
     </svg>
   ),
   alert: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: '0 0 auto', marginTop: 1 }}>
-      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" />
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flex: '0 0 auto', marginTop: 1 }}
+    >
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+      <path d="M12 9v4M12 17h.01" />
     </svg>
   ),
   lock: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: '0 0 auto', marginTop: 1 }}>
-      <rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flex: '0 0 auto', marginTop: 1 }}
+    >
+      <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
     </svg>
   ),
 };
@@ -370,7 +577,9 @@ function ExpertSearch({ featuredIds, onAdd, onRemove }) {
           aria-expanded={showDropdown}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={showDropdown && results[active] ? `opt-${results[active].id}` : undefined}
+          aria-activedescendant={
+            showDropdown && results[active] ? `opt-${results[active].id}` : undefined
+          }
           aria-label="Search approved experts to feature"
           placeholder="Search approved experts by name or headline"
           value={query}
@@ -387,12 +596,14 @@ function ExpertSearch({ featuredIds, onAdd, onRemove }) {
         <div className="dropdown" id={listId} role="listbox" aria-label="Experts">
           {full && (
             <div className="dd-full">
-              {POOL_MAX} of {POOL_MAX} featured, which is the most the home page draws from. Remove someone to add another.
+              {POOL_MAX} of {POOL_MAX} featured, which is the most the home page draws from. Remove
+              someone to add another.
             </div>
           )}
           {results.length === 0 ? (
             <div className="dd-note">
-              No approved expert matches “{query.trim()}”. Experts appear here once they are approved and visible in search.
+              No approved expert matches “{query.trim()}”. Experts appear here once they are
+              approved and visible in search.
             </div>
           ) : (
             results.map((expert, i) => {
@@ -438,7 +649,9 @@ function ExpertSearch({ featuredIds, onAdd, onRemove }) {
                       className="btn btn-add"
                       tabIndex={-1}
                       disabled={full}
-                      title={full ? `The list is full (${POOL_MAX}). Remove someone first.` : undefined}
+                      title={
+                        full ? `The list is full (${POOL_MAX}). Remove someone first.` : undefined
+                      }
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => toggle(expert)}
                       aria-label={`Add ${expert.name} to the home page`}
@@ -469,18 +682,16 @@ function Coverage({ featured }) {
   }
   return (
     <div className="coverage">
-      <p className="cov-label">Shown first to visitors from their own country. Anyone else sees a random 3.</p>
+      <p className="cov-label">
+        Shown first to visitors from their own country. Anyone else sees a random 3.
+      </p>
       <div className="cov-chips">
         {BUCKETS.map((b) => (
           <span key={b} className="chip" data-has={counts[b] > 0}>
             {b} <b>{counts[b]}</b>
           </span>
         ))}
-        {noCountry > 0 && (
-          <span className="cov-none">
-            · {noCountry} with no country set
-          </span>
-        )}
+        {noCountry > 0 && <span className="cov-none">· {noCountry} with no country set</span>}
       </div>
     </div>
   );
@@ -514,7 +725,9 @@ export default function HomePageExperts() {
   }
 
   function add(expert) {
-    setFeaturedIds((ids) => (ids.includes(expert.id) || ids.length >= POOL_MAX ? ids : [expert.id, ...ids]));
+    setFeaturedIds((ids) =>
+      ids.includes(expert.id) || ids.length >= POOL_MAX ? ids : [expert.id, ...ids]
+    );
     setFlashId(expert.id);
     showToast({ message: `Added ${expert.name}. They can now appear on the home page.` });
   }
@@ -544,7 +757,12 @@ export default function HomePageExperts() {
         <b>Prototype state</b>
         <div className="proto-seg">
           {Object.entries(STATES).map(([key, s]) => (
-            <button key={key} type="button" data-on={stateKey === key} onClick={() => pickState(key)}>
+            <button
+              key={key}
+              type="button"
+              data-on={stateKey === key}
+              onClick={() => pickState(key)}
+            >
               {s.label}
             </button>
           ))}
@@ -556,7 +774,8 @@ export default function HomePageExperts() {
         <header>
           <h1 className="h1">Home page experts</h1>
           <p className="sub">
-            The home page shows {SHOWN} of these at a time, drawn at random, with experts from the visitor’s country first.
+            The home page shows {SHOWN} of these at a time, drawn at random, with experts from the
+            visitor’s country first.
           </p>
         </header>
 
@@ -570,7 +789,8 @@ export default function HomePageExperts() {
                 </span>
               </h2>
               <p className="card-note">
-                Only add experts who have agreed to appear on the home page. Their photo, headline and rate are shown publicly.
+                Only add experts who have agreed to appear on the home page. Their photo, headline
+                and rate are shown publicly.
               </p>
             </div>
           </div>
@@ -581,7 +801,8 @@ export default function HomePageExperts() {
             <div className="warn" role="status">
               {Icon.alert}
               <span>
-                The home page has room for {SHOWN}. With {liveCount} featured {liveCount === 1 ? 'expert' : 'experts'} on show, it shows{' '}
+                The home page has room for {SHOWN}. With {liveCount} featured{' '}
+                {liveCount === 1 ? 'expert' : 'experts'} on show, it shows{' '}
                 {liveCount === 1 ? 'one card' : `${liveCount} cards`}.
               </span>
             </div>
@@ -619,12 +840,23 @@ export default function HomePageExperts() {
                           ? 'Not shown on the home page. They come back on their own if they become public again.'
                           : expert.headline}
                       </div>
-                      <a className="link" href={`/experts/${expert.username}`} target="_blank" rel="noreferrer" onClick={(e) => e.preventDefault()}>
+                      <a
+                        className="link"
+                        href={`/experts/${expert.username}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.preventDefault()}
+                      >
                         View profile
                       </a>
                     </div>
                     {canManage && (
-                      <button type="button" className="btn btn-text" onClick={() => remove(expert)} aria-label={`Remove ${expert.name} from the home page`}>
+                      <button
+                        type="button"
+                        className="btn btn-text"
+                        onClick={() => remove(expert)}
+                        aria-label={`Remove ${expert.name} from the home page`}
+                      >
                         Remove
                       </button>
                     )}
@@ -641,7 +873,8 @@ export default function HomePageExperts() {
           <div className="note">
             {Icon.lock}
             <span>
-              You can see this list but not change it. Changing it needs the Choose which experts appear on the home page permission.
+              You can see this list but not change it. Changing it needs the Choose which experts
+              appear on the home page permission.
             </span>
           </div>
         )}
