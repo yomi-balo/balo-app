@@ -17,6 +17,8 @@ describe('MARKETING_PAGE_EVENTS', () => {
       'CTA_CLICKED',
       'MODE_SWITCHED',
       'FAQ_TOGGLED',
+      'CONTACT_TOPIC_SELECTED',
+      'CONTACT_SUBMITTED',
     ]);
   });
 
@@ -24,6 +26,10 @@ describe('MARKETING_PAGE_EVENTS', () => {
     expect(MARKETING_PAGE_EVENTS.CTA_CLICKED).toBe('marketing_page_cta_clicked');
     expect(MARKETING_PAGE_EVENTS.MODE_SWITCHED).toBe('marketing_page_mode_switched');
     expect(MARKETING_PAGE_EVENTS.FAQ_TOGGLED).toBe('marketing_page_faq_toggled');
+    expect(MARKETING_PAGE_EVENTS.CONTACT_TOPIC_SELECTED).toBe(
+      'marketing_page_contact_topic_selected'
+    );
+    expect(MARKETING_PAGE_EVENTS.CONTACT_SUBMITTED).toBe('marketing_page_contact_submitted');
   });
 
   it('values all carry the marketing_page_ prefix and the naming convention', () => {
@@ -58,6 +64,7 @@ describe('MARKETING_PAGE_CTA_PLACEMENTS', () => {
       'steps',
       'agency',
       'final',
+      'skip-form',
     ]);
     expect(new Set(MARKETING_PAGE_CTA_PLACEMENTS).size).toBe(MARKETING_PAGE_CTA_PLACEMENTS.length);
   });

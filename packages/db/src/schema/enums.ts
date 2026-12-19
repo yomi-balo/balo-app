@@ -1652,3 +1652,18 @@ export const inboundEmailAttachmentStatusEnum = pgEnum('inbound_email_attachment
   'stored',
   'failed',
 ]);
+
+/**
+ * BAL-717 — what a public contact-form message is about (`contact_messages.topic`). The DB source
+ * of truth; `@balo/shared/contact` restates the tuple as `CONTACT_TOPICS` (it must not import
+ * `@balo/db`), and `ContactMessageTopicAgreement` in `schema/contact-messages.ts` pins the two
+ * together at compile time.
+ *
+ * APPEND-ONLY, and absent from every column default, CHECK and index predicate.
+ */
+export const contactMessageTopicEnum = pgEnum('contact_message_topic', [
+  'help',
+  'ae',
+  'expert',
+  'other',
+]);

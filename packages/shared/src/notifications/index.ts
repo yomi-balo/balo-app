@@ -1497,6 +1497,11 @@ export * from './meeting-absence';
 //
 // ⚠ EXTENSIONLESS relative specifier, as above.
 export * from './expert-application-submitted';
+
+// ── `contact.message_submitted` — payload + its one builder (BAL-717) ──────────────────
+//
+// ⚠ EXTENSIONLESS relative specifier, as above.
+export * from './contact-message-submitted';
 export * from './call-toast-events';
 
 // ── BAL-414 — the two searchability-transition promises (D1/D2) ────────────────────────

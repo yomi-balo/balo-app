@@ -1,0 +1,340 @@
+/*
+ * BAL-717 — /contact page rules. Everything shared (tokens, buttons, type, icon tiles) lives in
+ * `_shared/marketing-v4.css`; this sheet holds the hero split, the form card and the skip-form
+ * card. Colours come from the theme and `--mk4-*` tokens, never a hex. Flat cards, no shadows or
+ * gradients.
+ */
+
+/* ── Hero: copy and details on the left, the form on the right ───────────── */
+
+.mk4-ct-hero {
+  padding: 88px 0 96px;
+  background: var(--mk4-hero-bg);
+}
+
+.mk4-ct-hero-inner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 56px;
+  align-items: flex-start;
+}
+
+.mk4-ct-aside {
+  flex: 1 1 420px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.mk4-ct-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.mk4-ct-chip {
+  padding: 6px 14px;
+  border: 1px solid var(--mk4-tint-line);
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--mk4-tint-ink);
+  background: var(--background);
+}
+
+.mk4-ct-intro .mk4-h1 {
+  font-size: 60px;
+}
+
+/* ── Details ──────────────────────────────────────────────── */
+
+.mk4-ct-details {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin: 0;
+  padding: 8px 0 0;
+  list-style: none;
+}
+
+.mk4-ct-detail {
+  min-height: 44px;
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.mk4-ct-detail-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+}
+
+.mk4-ct-detail-label {
+  font-size: 14px;
+  color: var(--muted-foreground);
+}
+
+.mk4-ct-detail-value {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.mk4-ct-detail-value:hover {
+  color: var(--primary);
+}
+
+.mk4-ct-detail-value:focus-visible,
+.mk4-ct-privacy-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* ── Form card ────────────────────────────────────────────── */
+
+.mk4-ct-card {
+  flex: 1 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 36px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--background);
+}
+
+.mk4-ct-topics {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mk4-ct-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.mk4-ct-hint {
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.mk4-ct-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mk4-ct-pill {
+  min-height: 44px;
+  padding: 9px 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+  background: var(--background);
+  cursor: pointer;
+}
+
+.mk4-ct-pill--on {
+  border: 1.5px solid var(--primary);
+  font-weight: 600;
+  color: var(--mk4-tint-ink);
+  background: var(--mk4-tint);
+}
+
+.mk4-ct-pill:focus-visible,
+.mk4-ct-input:focus-visible,
+.mk4-ct-submit:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.mk4-ct-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.mk4-ct-row > .mk4-ct-field {
+  flex: 1 1 200px;
+}
+
+.mk4-ct-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mk4-ct-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+  border: 1px solid var(--input);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--foreground);
+  background: var(--background);
+}
+
+textarea.mk4-ct-input {
+  min-height: 132px;
+  resize: vertical;
+}
+
+.mk4-ct-input[aria-invalid='true'] {
+  border-color: var(--destructive);
+}
+
+.mk4-ct-error,
+.mk4-ct-alert {
+  margin: 0;
+  font-size: 14px;
+  color: color-mix(in oklab, var(--destructive) 60%, var(--foreground));
+}
+
+.mk4-ct-alert {
+  padding: 12px 14px;
+  border: 1px solid var(--destructive);
+  border-radius: 12px;
+}
+
+.mk4-ct-apply {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  color: var(--mk4-tint-ink);
+  background: var(--mk4-tint);
+}
+
+.mk4-ct-apply-link {
+  font-weight: 600;
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* Off-screen rather than `display: none`, so simple bots still fill it. */
+.mk4-ct-hp {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.mk4-ct-submit {
+  width: 100%;
+  min-height: 48px;
+}
+
+.mk4-ct-submit[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.mk4-ct-privacy {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.mk4-ct-privacy-link {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.mk4-ct-sent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mk4-ct-sent-title {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  outline: none;
+}
+
+.mk4-ct-sent-body {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+/* ── Skip-the-form card ───────────────────────────────────── */
+
+.mk4-ct-skip {
+  padding: 72px 0 96px;
+}
+
+.mk4-ct-skip-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 32px 36px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--background);
+}
+
+.mk4-ct-skip-lead {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+}
+
+.mk4-ct-skip-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.mk4-ct-skip-sub {
+  margin: 0;
+  padding-top: 4px;
+  font-size: 16px;
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 720px) {
+  .mk4-ct-hero {
+    padding: 56px 0 64px;
+  }
+
+  .mk4-ct-intro .mk4-h1 {
+    font-size: 44px;
+  }
+
+  .mk4-ct-card {
+    padding: 24px 20px;
+  }
+
+  .mk4-ct-input {
+    font-size: 16px;
+  }
+
+  .mk4-ct-skip {
+    padding: 48px 0 64px;
+  }
+
+  .mk4-ct-skip-card {
+    padding: 24px 20px;
+  }
+}

@@ -5,6 +5,7 @@ import {
   EXPERT_DECLINE_REASONS,
   EXPERT_APPLICATION_EDIT_SECTIONS,
 } from '@balo/shared/experts';
+import { CONTACT_FIELD_LIMITS, CONTACT_INBOX_EMAIL, CONTACT_TOPICS } from '@balo/shared/contact';
 import {
   CALL_KINDS,
   CONTACT_NOTE_MAX_HTML_CHARS,
@@ -388,6 +389,26 @@ const proposalSentToContactPayload = z.object({
   }),
   noteHtml: z.string().max(CONTACT_NOTE_MAX_HTML_CHARS).optional(),
   attachments: z.array(emailAttachmentSpecSchema).max(1),
+});
+
+// BAL-717 a public contact-form message → the internal inbox. `correlationId` is the
+// `contact_messages` row id. `recipientEmail` is pinned to the one inbox constant (a refine with an explicit
+// `boolean` return, not a `z.literal`, so the inferred type stays `string` like the shared payload's), so the publish
+// route can never be aimed at another address. `senderIdentity` is the From display name (the
+// sender's) plus Reply-To (the sender's address). Mirrors
+// packages/shared/src/notifications/contact-message-submitted.ts.
+const contactMessageSubmittedPayload = z.object({
+  correlationId: z.uuid(),
+  recipientEmail: z.string().refine((value): boolean => value === CONTACT_INBOX_EMAIL),
+  senderIdentity: z.strictObject({
+    displayName: senderDisplayName,
+    replyToAddress: z.email().max(CONTACT_FIELD_LIMITS.emailMax),
+  }),
+  topic: z.enum(CONTACT_TOPICS),
+  senderName: z.string().min(1).max(CONTACT_FIELD_LIMITS.nameMax),
+  senderEmail: z.email().max(CONTACT_FIELD_LIMITS.emailMax),
+  company: z.string().min(1).max(CONTACT_FIELD_LIMITS.companyMax).nullable(),
+  message: z.string().min(CONTACT_FIELD_LIMITS.messageMin).max(CONTACT_FIELD_LIMITS.messageMax),
 });
 
 // BAL-694 the contact's first open of their proposal link → the Balo owner, in-app.
@@ -1346,6 +1367,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('proposal.sent_to_contact'),
     payload: proposalSentToContactPayload,
+  }),
+  z.object({
+    event: z.literal('contact.message_submitted'),
+    payload: contactMessageSubmittedPayload,
   }),
   z.object({
     event: z.literal('proposal.contact_opened'),

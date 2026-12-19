@@ -35,6 +35,7 @@ describe('AppFooter', () => {
     '/how-it-works',
     '/for-experts',
     '/pricing',
+    '/contact',
     '/pricing?ref=nav',
     '/for-experts#join',
     '/',
@@ -45,7 +46,7 @@ describe('AppFooter', () => {
   });
 
   it('still renders on a marketing route without its own footer', () => {
-    mockPathname.mockReturnValue('/contact');
+    mockPathname.mockReturnValue('/experts');
     render(<AppFooter />);
     expect(screen.getByRole('contentinfo')).toHaveTextContent('v1.2.3');
   });

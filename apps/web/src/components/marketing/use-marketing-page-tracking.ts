@@ -2,7 +2,13 @@
 
 import { useMemo } from 'react';
 import { track, MARKETING_PAGE_EVENTS } from '@/lib/analytics';
-import type { MarketingPage, MarketingPageCtaPlacement, MarketingPageMode } from '@/lib/analytics';
+import type {
+  MarketingPage,
+  MarketingPageContactOutcome,
+  MarketingPageCtaPlacement,
+  MarketingPageMode,
+} from '@/lib/analytics';
+import type { ContactTopic } from '@balo/shared/contact';
 
 export interface MarketingPageTracking {
   /** `label` is the visible text of the control, without any trailing arrow. */
@@ -11,10 +17,14 @@ export interface MarketingPageTracking {
   modeSwitched: (mode: MarketingPageMode) => void;
   /** `questionIndex` is 0-based; `expanded` is the state after the click. */
   faqToggled: (questionIndex: number, expanded: boolean) => void;
+  /** BAL-717 — fire only when the topic actually changes. Carries the topic key, never any typed text. */
+  contactTopicSelected: (topic: ContactTopic) => void;
+  /** BAL-717 — once per server result. Carries the topic and outcome, never any typed text. */
+  contactSubmitted: (topic: ContactTopic, outcome: MarketingPageContactOutcome) => void;
 }
 
 /**
- * BAL-716 — THE ONE DISPATCH POINT for the marketing content pages' three events (mirrors
+ * BAL-716 — THE ONE DISPATCH POINT for the marketing content pages' five events (mirrors
  * `useMarketingHomeTracking`). **No island calls `track()` directly.**
  *
  * ⚠ There is deliberately NO `nav` placement: the header already emits
@@ -36,6 +46,12 @@ export function useMarketingPageTracking(page: MarketingPage): MarketingPageTrac
           question_index: questionIndex,
           expanded,
         });
+      },
+      contactTopicSelected: (topic: ContactTopic) => {
+        track(MARKETING_PAGE_EVENTS.CONTACT_TOPIC_SELECTED, { topic });
+      },
+      contactSubmitted: (topic: ContactTopic, outcome: MarketingPageContactOutcome) => {
+        track(MARKETING_PAGE_EVENTS.CONTACT_SUBMITTED, { topic, outcome });
       },
     }),
     [page]

@@ -157,4 +157,21 @@ export const WEB_RATE_LIMIT_BUCKET_CONFIGS: Record<RateLimitBucket, RateLimitCon
     maxRequests: 20,
     windowSeconds: 900,
   },
+  // BAL-717 — the public contact form; subjects are hashes of the client IP and the typed address.
+  'contact-message-ip': {
+    keyPrefix: 'ratelimit:web:contact-message-ip:user',
+    maxRequests: 10,
+    windowSeconds: 3600,
+  },
+  'contact-message-email': {
+    keyPrefix: 'ratelimit:web:contact-message-email:user',
+    maxRequests: 5,
+    windowSeconds: 3600,
+  },
+  // One shared subject for the whole form: bounds a flood that rotates IPs and addresses.
+  'contact-message-global': {
+    keyPrefix: 'ratelimit:web:contact-message-global:user',
+    maxRequests: 200,
+    windowSeconds: 3600,
+  },
 };

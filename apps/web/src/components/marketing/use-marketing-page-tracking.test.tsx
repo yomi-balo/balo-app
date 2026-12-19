@@ -19,8 +19,10 @@ function renderTracking(page: MarketingPage = 'how-it-works') {
 }
 
 describe('useMarketingPageTracking', () => {
-  it('exposes exactly the three named verbs — one per event', () => {
+  it('exposes exactly the five named verbs — one per event', () => {
     expect(Object.keys(renderTracking()).sort()).toEqual([
+      'contactSubmitted',
+      'contactTopicSelected',
       'ctaClicked',
       'faqToggled',
       'modeSwitched',
@@ -68,6 +70,23 @@ describe('useMarketingPageTracking', () => {
       page: 'pricing',
       question_index: 2,
       expanded: false,
+    });
+  });
+
+  it('contactTopicSelected emits exactly {topic}', () => {
+    renderTracking('contact').contactTopicSelected('expert');
+    expect(trackMock).toHaveBeenCalledTimes(1);
+    expect(trackMock).toHaveBeenCalledWith(MARKETING_PAGE_EVENTS.CONTACT_TOPIC_SELECTED, {
+      topic: 'expert',
+    });
+  });
+
+  it('contactSubmitted emits exactly {topic, outcome}', () => {
+    renderTracking('contact').contactSubmitted('help', 'rate_limited');
+    expect(trackMock).toHaveBeenCalledTimes(1);
+    expect(trackMock).toHaveBeenCalledWith(MARKETING_PAGE_EVENTS.CONTACT_SUBMITTED, {
+      topic: 'help',
+      outcome: 'rate_limited',
     });
   });
 });
