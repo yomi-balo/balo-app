@@ -1,7 +1,15 @@
 import { eq, and, asc, inArray, isNull } from 'drizzle-orm';
 import { CAPABILITIES, roleHasCapability } from '@balo/shared/authz';
 import { db } from '../client';
-import { companies, companyMembers, industries, users, type Company, type User } from '../schema';
+import {
+  companies,
+  companyBillingDetails,
+  companyMembers,
+  industries,
+  users,
+  type Company,
+  type User,
+} from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
 import { partyDomainsRepository } from './party-domains';
@@ -31,7 +39,54 @@ export interface PromoteToOrganizationInput {
   companyId: string;
   name: string;
   domain: string;
+  /** BAL-712 — the company's country, chosen at the same onboarding step. */
+  countryCode: string;
   actorUserId: string;
+}
+
+/** BAL-712 — input for an onboarding rename that also sets the company's country. */
+export interface UpdateNameAndCountryInput {
+  name: string;
+  countryCode: string;
+}
+
+/** BAL-712 — input for a post-onboarding country change (settings, the proposal prompt). */
+export interface SetCompanyCountryInput {
+  companyId: string;
+  countryCode: string;
+  actorUserId: string;
+  /** The impersonating staff member's id, recorded in the audit metadata when set. */
+  impersonatorUserId?: string | null;
+}
+
+/**
+ * BAL-712 — the outcome of a country change. `unchanged` is the `setDomainJoinMode` no-op
+ * posture (no write, no audit); `from` is null when the company had no country yet.
+ */
+export type SetCompanyCountryResult =
+  | { outcome: 'changed'; from: string | null; to: string }
+  | { outcome: 'unchanged' }
+  | { outcome: 'company_not_found' };
+
+/** BAL-712 — a company with no country whose billing details name one (the D9 backfill). */
+export interface CountryBackfillCandidate {
+  companyId: string;
+  billingCountryCode: string;
+}
+
+const COUNTRY_CODE_PATTERN = /^[A-Z]{2}$/;
+
+/**
+ * BAL-712 — structural backstop for every `companies.country_code` writer. Callers validate
+ * against `BILLING_COUNTRIES` (the real check); this only refuses a value that would corrupt
+ * the `char(2)` column, such as `''` (padded to two spaces) or a lowercase code, so the
+ * invariant does not depend on one caller's schema. Same posture as `setBillingEmail`'s
+ * non-empty guard.
+ */
+export function assertCompanyCountryCode(countryCode: string): void {
+  if (!COUNTRY_CODE_PATTERN.test(countryCode)) {
+    throw new Error(`countryCode must be an uppercase ISO 3166-1 alpha-2 code: "${countryCode}"`);
+  }
 }
 
 /**
@@ -260,8 +315,8 @@ export const companiesRepository = {
    * caller's workspace list is deterministic.
    *
    * NOTE: no `deleted_at` guard — the `companies` table has NO such column (see
-   * schema/companies.ts; same note as `updateName` / `promoteToOrganization`). A hard
-   * delete is the only removal path this table admits.
+   * schema/companies.ts; same note as `updateNameAndCountry` / `promoteToOrganization`).
+   * A hard delete is the only removal path this table admits.
    */
   findSummariesByIds: async (ids: readonly string[]): Promise<CompanySummary[]> => {
     if (ids.length === 0) return [];
@@ -283,8 +338,8 @@ export const companiesRepository = {
    * the seed condition) and `loadBillingSettingsWallet` (apps/web — the settings read).
    *
    * NOTE: no `deleted_at` guard — `companies` has NO such column (see schema/companies.ts,
-   * same note as `findSummariesByIds` / `updateName`). A not-found returns `undefined`; that
-   * is the only liveness check this table admits.
+   * same note as `findSummariesByIds` / `updateNameAndCountry`). A not-found returns
+   * `undefined`; that is the only liveness check this table admits.
    */
   findBillingIdentityById: async (id: string): Promise<CompanyBillingIdentity | undefined> => {
     const [row] = await db
@@ -452,9 +507,10 @@ export const companiesRepository = {
   },
 
   /**
-   * Rename a company (BAL-350 onboarding workspace naming). Bumps `updatedAt`
-   * and returns the updated row. Throws if no row matches `id` so the caller
-   * surfaces a retryable error instead of a silent no-op.
+   * Rename a company and set its country in one statement (BAL-350 onboarding workspace
+   * naming; BAL-712 added the country, which onboarding requires). Bumps `updatedAt` and
+   * returns the updated row. Throws if no row matches `id` so the caller surfaces a
+   * retryable error instead of a silent no-op.
    *
    * NOTE: the `companies` table has no `deleted_at` column (only
    * `company_members` is soft-deletable — see schema/companies.ts), so there is
@@ -463,13 +519,15 @@ export const companiesRepository = {
    * pattern (explicit `updatedAt` bump + `.returning()`).
    *
    * The caller (the onboarding Server Action) owns zod validation of `name`
-   * (non-empty after trim, max length); this method assumes a pre-validated,
-   * non-empty value and does not trim or re-validate.
+   * (non-empty after trim, max length) and of `countryCode` (a `BILLING_COUNTRIES` code);
+   * this method assumes a pre-validated name and only backstops the code's shape. No audit
+   * row, as before: the onboarding action's analytics event attributes the write.
    */
-  updateName: async (id: string, name: string): Promise<Company> => {
+  updateNameAndCountry: async (id: string, input: UpdateNameAndCountryInput): Promise<Company> => {
+    assertCompanyCountryCode(input.countryCode);
     const [company] = await db
       .update(companies)
-      .set({ name, updatedAt: new Date() })
+      .set({ name: input.name, countryCode: input.countryCode, updatedAt: new Date() })
       .where(eq(companies.id, id))
       .returning();
     if (company === undefined) {
@@ -479,12 +537,111 @@ export const companiesRepository = {
   },
 
   /**
+   * BAL-712 — set or change a company's country after onboarding (`/settings/company` and
+   * the proposal's "Add country" prompt). One tx, modelled on `setIndustry`: lock the row
+   * `FOR UPDATE`, no-op when unchanged, otherwise UPDATE + the `company.country_set` audit
+   * row (metadata `{ from, to }`, plus `impersonatorUserId` when set) in the SAME tx.
+   *
+   * The `MANAGE_BILLING` gate is the caller's (the Server Action resolves it per ADR-1029).
+   * There is no path back to NULL: `countryCode` is a required code.
+   *
+   * Never throws for a business outcome; a genuine DB fault still throws and rolls back.
+   * NOTE: no `deleted_at` guard — `companies` has no such column.
+   */
+  setCountry: async (input: SetCompanyCountryInput): Promise<SetCompanyCountryResult> => {
+    assertCompanyCountryCode(input.countryCode);
+    return db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({ countryCode: companies.countryCode })
+        .from(companies)
+        .where(eq(companies.id, input.companyId))
+        .for('update');
+
+      if (current === undefined) {
+        return { outcome: 'company_not_found' };
+      }
+
+      if (current.countryCode === input.countryCode) {
+        return { outcome: 'unchanged' };
+      }
+
+      await tx
+        .update(companies)
+        .set({ countryCode: input.countryCode, updatedAt: new Date() })
+        .where(eq(companies.id, input.companyId));
+
+      await auditEventsRepository.record(
+        {
+          actorUserId: input.actorUserId,
+          action: 'company.country_set',
+          entityType: 'company',
+          entityId: input.companyId,
+          metadata: {
+            from: current.countryCode,
+            to: input.countryCode,
+            ...(input.impersonatorUserId ? { impersonatorUserId: input.impersonatorUserId } : {}),
+          },
+        },
+        tx
+      );
+
+      return { outcome: 'changed', from: current.countryCode, to: input.countryCode };
+    });
+  },
+
+  /**
+   * BAL-712 — fill a company's country only while it is still NULL; never overwrites. One
+   * conditional UPDATE, so two concurrent fillers converge on the first writer's value.
+   * Returns whether this call wrote.
+   *
+   * Callers: billing capture (`company-billing.ts`, on its own tx), staff setup of an
+   * existing unclaimed company (`client-provisioning.ts`, on its tx) and the one-off D9
+   * backfill. No audit row: the billing row and the provisioning audit already attribute the
+   * write, and the backfill copies a value the client already gave.
+   *
+   * An unknown id is `false`, the same as an already-set country.
+   */
+  fillCountryIfNull: async (
+    companyId: string,
+    countryCode: string,
+    exec: DbExecutor = db
+  ): Promise<boolean> => {
+    assertCompanyCountryCode(countryCode);
+    const rows = await exec
+      .update(companies)
+      .set({ countryCode, updatedAt: new Date() })
+      .where(and(eq(companies.id, companyId), isNull(companies.countryCode)))
+      .returning({ id: companies.id });
+    return rows.length > 0;
+  },
+
+  /**
+   * BAL-712 (D9) — every company with no country whose billing details name one: the input
+   * to the one-off backfill, which copies the billing country across with
+   * {@link companiesRepository.fillCountryIfNull}. An inner join, so a company without
+   * billing details is never a candidate. Ordered by company id for a stable run report.
+   *
+   * NOTE: no `deleted_at` guard — neither `companies` nor `company_billing_details` has one.
+   */
+  listCountryBackfillCandidates: async (): Promise<CountryBackfillCandidate[]> => {
+    return db
+      .select({
+        companyId: companies.id,
+        billingCountryCode: companyBillingDetails.countryCode,
+      })
+      .from(companies)
+      .innerJoin(companyBillingDetails, eq(companyBillingDetails.companyId, companies.id))
+      .where(isNull(companies.countryCode))
+      .orderBy(asc(companies.id));
+  },
+
+  /**
    * Set a company's domain join mode (BAL-347 admin surface), one tx: lock the row
    * `FOR UPDATE`, no-op when the mode is unchanged (`changed: false` — no write, no
    * audit), otherwise UPDATE + write the `company.join_mode_changed` audit row
    * (metadata `{ from, to }`) in the SAME tx. Throws when the company is missing so
    * the Server Action surfaces a retryable error (companies has NO `deleted_at`, so
-   * — like `updateName` — the not-found guard is the only liveness check).
+   * — like `updateNameAndCountry` — the not-found guard is the only liveness check).
    */
   setDomainJoinMode: async (
     companyId: string,
@@ -768,9 +925,9 @@ export const companiesRepository = {
    * {@link companiesRepository.seedBillingEmail}: the role is never interpreted locally.
    *
    * ⚠ NEVER ACCEPTS AN EMPTY VALUE. Zod at the route is the real validator (this method
-   * assumes a pre-validated address, exactly as `updateName` does), but "never blankable"
-   * must not depend on one caller's schema — hence the structural backstop below. There is
-   * no path back to NULL once seeded.
+   * assumes a pre-validated address, exactly as `updateNameAndCountry` does for its name),
+   * but "never blankable" must not depend on one caller's schema — hence the structural
+   * backstop below. There is no path back to NULL once seeded.
    *
    * NOTE: no `deleted_at` guard on the company (it has no such column); the not-found guard
    * is the only liveness check this table admits.
@@ -880,6 +1037,7 @@ export const companiesRepository = {
   promoteToOrganization: async (
     input: PromoteToOrganizationInput
   ): Promise<PromoteToOrganizationResult> => {
+    assertCompanyCountryCode(input.countryCode);
     return db.transaction(async (tx) => {
       // 1. Claim the domain FIRST. `capture()` is race-safe (INSERT ... ON CONFLICT DO
       //    NOTHING on the partial-unique arbiter) and never throws on the conflict
@@ -918,12 +1076,19 @@ export const companiesRepository = {
       }
 
       // 3. Claim held (captured, or idempotently already-owned by THIS company) →
-      //    promote. `companies` has no `deleted_at` — a not-found guard is the only
-      //    liveness check this table admits (like `updateName`); throwing rolls the
-      //    claim + its audit row back too (atomic).
+      //    promote, setting the country chosen at the same step (BAL-712). A domain
+      //    conflict above writes no country: the caller's personal fallback sets it with
+      //    `updateNameAndCountry`. `companies` has no `deleted_at` — a not-found guard is
+      //    the only liveness check this table admits; throwing rolls the claim + its audit
+      //    row back too (atomic).
       const [company] = await tx
         .update(companies)
-        .set({ name: input.name, isPersonal: false, updatedAt: new Date() })
+        .set({
+          name: input.name,
+          countryCode: input.countryCode,
+          isPersonal: false,
+          updatedAt: new Date(),
+        })
         .where(eq(companies.id, input.companyId))
         .returning();
       if (company === undefined) {
@@ -937,7 +1102,7 @@ export const companiesRepository = {
           action: 'company.promoted_to_organization',
           entityType: 'company',
           entityId: input.companyId,
-          metadata: { domain: input.domain, name: input.name },
+          metadata: { domain: input.domain, name: input.name, countryCode: input.countryCode },
         },
         tx
       );

@@ -59,6 +59,32 @@ vi.mock('@/lib/auth/actions', () => ({
   joinMatchedCompanyAction: vi.fn(),
 }));
 
+// Radix Select needs pointer-capture APIs JSDOM lacks; a native select exercises the step's wiring.
+vi.mock('@/components/balo/company/company-country-select', () => ({
+  CompanyCountrySelect: ({
+    id,
+    value,
+    onValueChange,
+    disabled,
+  }: {
+    id?: string;
+    value: string;
+    onValueChange: (code: string) => void;
+    disabled?: boolean;
+  }) => (
+    <select
+      id={id}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onValueChange(event.target.value)}
+    >
+      <option value="">Select a country</option>
+      <option value="AU">Australia</option>
+      <option value="GB">United Kingdom</option>
+    </select>
+  ),
+}));
+
 // Stub motion to render plain divs — avoids animation timing issues in tests
 const MOTION_PROPS = new Set([
   'initial',
@@ -108,6 +134,11 @@ async function advanceToIntent(user: ReturnType<typeof userEvent.setup>): Promis
   await user.click(screen.getByRole('button', { name: /get started/i })); // Welcome → Timezone
   await user.click(screen.getByRole('button', { name: /^continue$/i })); // Timezone → Intent
   await screen.findByRole('heading', { name: /what brings you to balo/i });
+}
+
+// The Company step requires a country; under TZ=UTC nothing is preselected.
+async function chooseCountry(user: ReturnType<typeof userEvent.setup>, code = 'GB'): Promise<void> {
+  await user.selectOptions(await screen.findByLabelText(/country/i), code);
 }
 
 // Picks "Become an Expert" and answers the consulting question "Yes", which completes as an expert.
@@ -201,8 +232,9 @@ describe('OnboardingWizard', () => {
     expect(mockCompleteOnboarding).not.toHaveBeenCalled();
 
     // The Company step is the client terminal — completing it renames + redirects.
+    await chooseCountry(user);
     await user.click(screen.getByRole('button', { name: /^continue$/i }));
-    await waitFor(() => expect(mockNameWorkspace).toHaveBeenCalledWith('Acme'));
+    await waitFor(() => expect(mockNameWorkspace).toHaveBeenCalledWith('Acme', 'GB'));
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
   });
 
@@ -435,9 +467,10 @@ describe('OnboardingWizard', () => {
 
       await advanceToIntent(user);
       await user.click(screen.getByRole('button', { name: /find an expert/i }));
+      await chooseCountry(user);
       await user.click(screen.getByRole('button', { name: /^continue$/i }));
 
-      await waitFor(() => expect(mockNameWorkspace).toHaveBeenCalledWith('Acme'));
+      await waitFor(() => expect(mockNameWorkspace).toHaveBeenCalledWith('Acme', 'GB'));
       await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/expert/apply'));
       expect(mockPush).not.toHaveBeenCalledWith('/dashboard');
     });
@@ -460,6 +493,7 @@ describe('OnboardingWizard', () => {
 
       await advanceToIntent(user);
       await user.click(screen.getByRole('button', { name: /find an expert/i }));
+      await chooseCountry(user);
       await user.click(screen.getByRole('button', { name: /^continue$/i }));
 
       await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
@@ -478,6 +512,7 @@ describe('OnboardingWizard', () => {
 
         await advanceToIntent(user);
         await user.click(screen.getByRole('button', { name: /find an expert/i }));
+        await chooseCountry(user);
         await user.click(screen.getByRole('button', { name: /^continue$/i }));
 
         await waitFor(() => expect(mockPush).toHaveBeenCalledWith(CONTACT_PATH));
@@ -492,6 +527,7 @@ describe('OnboardingWizard', () => {
 
         await advanceToIntent(user);
         await user.click(screen.getByRole('button', { name: /find an expert/i }));
+        await chooseCountry(user);
         await user.click(screen.getByRole('button', { name: /^continue$/i }));
 
         await waitFor(() => expect(mockPush).toHaveBeenCalledWith(CONTACT_PATH));
@@ -519,6 +555,7 @@ describe('OnboardingWizard', () => {
 
         await advanceToIntent(user);
         await user.click(screen.getByRole('button', { name: /find an expert/i }));
+        await chooseCountry(user);
         await user.click(screen.getByRole('button', { name: /^continue$/i }));
 
         await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
@@ -588,6 +625,7 @@ describe('OnboardingWizard', () => {
 
       await advanceToIntent(user);
       await user.click(screen.getByRole('button', { name: /find an expert/i }));
+      await chooseCountry(user);
       await user.click(screen.getByRole('button', { name: /^continue$/i }));
 
       await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
@@ -608,9 +646,10 @@ describe('OnboardingWizard', () => {
 
       await advanceToIntent(user);
       await user.click(screen.getByRole('button', { name: /find an expert/i }));
+      await chooseCountry(user);
       await user.click(screen.getByRole('button', { name: /^continue$/i }));
 
-      await waitFor(() => expect(mockNameWorkspace).toHaveBeenCalledWith('Acme'));
+      await waitFor(() => expect(mockNameWorkspace).toHaveBeenCalledWith('Acme', 'GB'));
       await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/'));
       expect(mockPush).not.toHaveBeenCalledWith('/dashboard');
     });
@@ -633,6 +672,7 @@ describe('OnboardingWizard', () => {
 
       await advanceToIntent(user);
       await user.click(screen.getByRole('button', { name: /find an expert/i }));
+      await chooseCountry(user);
       await user.click(screen.getByRole('button', { name: /^continue$/i }));
 
       await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
@@ -647,6 +687,7 @@ describe('OnboardingWizard', () => {
 
       await advanceToIntent(user);
       await user.click(screen.getByRole('button', { name: /find an expert/i }));
+      await chooseCountry(user);
       await user.click(screen.getByRole('button', { name: /^continue$/i }));
 
       await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/expert/apply'));
@@ -664,6 +705,7 @@ describe('OnboardingWizard', () => {
       vi.advanceTimersByTime(31 * 60 * 1000);
 
       await user.click(screen.getByRole('button', { name: /find an expert/i }));
+      await chooseCountry(user);
       await user.click(screen.getByRole('button', { name: /^continue$/i }));
 
       await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));

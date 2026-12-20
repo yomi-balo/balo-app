@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { count, eq, inArray } from 'drizzle-orm';
 import { db } from '../client';
@@ -18,6 +18,7 @@ import {
   type ProvisionClientRequestResult,
   type ProvisionTarget,
 } from './client-provisioning';
+import { companiesRepository } from './companies';
 
 /**
  * Integration tests for staff client setup (BAL-693). Real PG16, per-test rollback; the
@@ -112,19 +113,26 @@ describe('clientProvisioningRepository.provisionClientRequest — new company', 
     const email = contactEmail(domain);
 
     const result = await provisionCreated(
-      buildInput(actor, { kind: 'new', companyName: 'Northwind Industrial', domain }, email, owner)
+      buildInput(
+        actor,
+        { kind: 'new', companyName: 'Northwind Industrial', domain, countryCode: 'AU' },
+        email,
+        owner
+      )
     );
 
     expect(result).toMatchObject({
       outcome: 'created',
       inviteRole: 'owner',
       inviteCreated: true,
+      countrySet: true,
     });
     expect(result.ownerAssignAuditId).not.toBeNull();
 
     const [company] = await db.select().from(companies).where(eq(companies.id, result.companyId));
     expect(company).toMatchObject({
       name: 'Northwind Industrial',
+      countryCode: 'AU',
       isPersonal: false,
       domainJoinMode: 'auto',
     });
@@ -192,7 +200,7 @@ describe('clientProvisioningRepository.provisionClientRequest — new company', 
     const result = await provisionCreated(
       buildInput(
         actor,
-        { kind: 'new', companyName: 'Northwind Industrial', domain },
+        { kind: 'new', companyName: 'Northwind Industrial', domain, countryCode: 'AU' },
         contactEmail(domain)
       )
     );
@@ -205,6 +213,7 @@ describe('clientProvisioningRepository.provisionClientRequest — new company', 
     expect(byAction.get(CLIENT_PROVISIONING_AUDIT.COMPANY_PROVISIONED)).toEqual({
       name: 'Northwind Industrial',
       domain,
+      countryCode: 'AU',
     });
     expect(byAction.get(CLIENT_PROVISIONING_AUDIT.REQUEST_RAISED)).toEqual({
       companyId: result.companyId,
@@ -220,7 +229,7 @@ describe('clientProvisioningRepository.provisionClientRequest — new company', 
     const result = await provisionCreated(
       buildInput(
         actor,
-        { kind: 'new', companyName: 'Dana Lee Consulting', domain: null },
+        { kind: 'new', companyName: 'Dana Lee Consulting', domain: null, countryCode: 'AU' },
         `dana-${randomUUID().slice(0, 8)}@gmail.com`
       )
     );
@@ -248,7 +257,11 @@ describe('clientProvisioningRepository.provisionClientRequest — new company', 
     const invitesBefore = await inviteCount();
 
     const result = await clientProvisioningRepository.provisionClientRequest(
-      buildInput(actor, { kind: 'new', companyName: 'Late Arrival', domain }, contactEmail(domain)),
+      buildInput(
+        actor,
+        { kind: 'new', companyName: 'Late Arrival', domain, countryCode: 'AU' },
+        contactEmail(domain)
+      ),
       NOW
     );
 
@@ -267,7 +280,7 @@ describe('clientProvisioningRepository.provisionClientRequest — new company', 
     const result = await clientProvisioningRepository.provisionClientRequest(
       buildInput(
         actor,
-        { kind: 'new', companyName: 'Northwind Industrial', domain },
+        { kind: 'new', companyName: 'Northwind Industrial', domain, countryCode: 'AU' },
         contactEmail(domain),
         notStaff.id
       ),
@@ -291,7 +304,7 @@ describe('clientProvisioningRepository.provisionClientRequest — new company', 
     const result = await clientProvisioningRepository.provisionClientRequest(
       buildInput(
         actor,
-        { kind: 'new', companyName: 'Northwind Industrial', domain },
+        { kind: 'new', companyName: 'Northwind Industrial', domain, countryCode: 'AU' },
         contactEmail(domain),
         randomUUID()
       ),
@@ -299,6 +312,26 @@ describe('clientProvisioningRepository.provisionClientRequest — new company', 
     );
 
     expect(result).toEqual({ outcome: 'owner_not_staff' });
+  });
+
+  it('refuses a malformed country code before writing anything', async () => {
+    const actor = await staffUser();
+    const domain = uniqueDomain();
+    const before = { companies: await companyCount(), requests: await requestCount() };
+
+    await expect(
+      clientProvisioningRepository.provisionClientRequest(
+        buildInput(
+          actor,
+          { kind: 'new', companyName: 'Northwind Industrial', domain, countryCode: 'au' },
+          contactEmail(domain)
+        ),
+        NOW
+      )
+    ).rejects.toThrow(/countryCode must be an uppercase ISO 3166-1 alpha-2 code/);
+
+    expect(await companyCount()).toBe(before.companies);
+    expect(await requestCount()).toBe(before.requests);
   });
 });
 
@@ -309,7 +342,11 @@ describe('clientProvisioningRepository.provisionClientRequest — existing uncla
     const domain = uniqueDomain();
     const firstEmail = contactEmail(domain, 'first');
     const first = await provisionCreated(
-      buildInput(actor, { kind: 'new', companyName: 'Northwind Industrial', domain }, firstEmail)
+      buildInput(
+        actor,
+        { kind: 'new', companyName: 'Northwind Industrial', domain, countryCode: 'AU' },
+        firstEmail
+      )
     );
     return { companyId: first.companyId, domain, firstEmail };
   }
@@ -320,7 +357,11 @@ describe('clientProvisioningRepository.provisionClientRequest — existing uncla
     const companiesBefore = await companyCount();
 
     const result = await provisionCreated(
-      buildInput(actor, { kind: 'existing', companyId }, contactEmail(domain, 'second'))
+      buildInput(
+        actor,
+        { kind: 'existing', companyId, countryCode: null },
+        contactEmail(domain, 'second')
+      )
     );
 
     expect(result.companyId).toBe(companyId);
@@ -353,7 +394,7 @@ describe('clientProvisioningRepository.provisionClientRequest — existing uncla
     const invitesBefore = await inviteCount();
 
     const result = await provisionCreated(
-      buildInput(actor, { kind: 'existing', companyId }, firstEmail)
+      buildInput(actor, { kind: 'existing', companyId, countryCode: null }, firstEmail)
     );
 
     expect(result.inviteCreated).toBe(false);
@@ -368,7 +409,11 @@ describe('clientProvisioningRepository.provisionClientRequest — existing uncla
     await db.update(partyInvites).set({ deletedAt: NOW }).where(eq(partyInvites.email, firstEmail));
 
     const result = await provisionCreated(
-      buildInput(actor, { kind: 'existing', companyId }, contactEmail(domain, 'second'))
+      buildInput(
+        actor,
+        { kind: 'existing', companyId, countryCode: null },
+        contactEmail(domain, 'second')
+      )
     );
 
     expect(result.inviteRole).toBe('owner');
@@ -383,7 +428,11 @@ describe('clientProvisioningRepository.provisionClientRequest — existing uncla
     const invitesBefore = await inviteCount();
 
     const result = await clientProvisioningRepository.provisionClientRequest(
-      buildInput(actor, { kind: 'existing', companyId: company.id }, 'dana@members.example'),
+      buildInput(
+        actor,
+        { kind: 'existing', companyId: company.id, countryCode: null },
+        'dana@members.example'
+      ),
       NOW
     );
 
@@ -404,7 +453,11 @@ describe('clientProvisioningRepository.provisionClientRequest — existing uncla
     });
 
     const result = await provisionCreated(
-      buildInput(actor, { kind: 'existing', companyId: company.id }, 'dana@removed.example')
+      buildInput(
+        actor,
+        { kind: 'existing', companyId: company.id, countryCode: null },
+        'dana@removed.example'
+      )
     );
 
     expect(result.companyId).toBe(company.id);
@@ -417,10 +470,120 @@ describe('clientProvisioningRepository.provisionClientRequest — existing uncla
     for (const companyId of [randomUUID(), personal.id]) {
       expect(
         await clientProvisioningRepository.provisionClientRequest(
-          buildInput(actor, { kind: 'existing', companyId }, 'dana@nowhere.example'),
+          buildInput(
+            actor,
+            { kind: 'existing', companyId, countryCode: null },
+            'dana@nowhere.example'
+          ),
           NOW
         )
       ).toEqual({ outcome: 'company_not_found' });
     }
+  });
+});
+
+describe('clientProvisioningRepository.provisionClientRequest — the existing company’s country (BAL-712)', () => {
+  async function companyCountryOf(companyId: string): Promise<string | null> {
+    const [row] = await db
+      .select({ countryCode: companies.countryCode })
+      .from(companies)
+      .where(eq(companies.id, companyId));
+    if (row === undefined) throw new Error(`company ${companyId} not found`);
+    return row.countryCode;
+  }
+
+  it('fills a NULL country with the staff-chosen one, on the provisioning transaction', async () => {
+    const actor = await staffUser();
+    const company = await companyFactory();
+    // The harness runs every statement on one connection, so only the executor pin below can
+    // tell a fill on the provisioning tx from one on the base `db` (which would survive a
+    // later refusal in production).
+    const spy = vi.spyOn(companiesRepository, 'fillCountryIfNull');
+
+    const result = await provisionCreated(
+      buildInput(
+        actor,
+        { kind: 'existing', companyId: company.id, countryCode: 'NZ' },
+        'dana@fill.example'
+      )
+    );
+
+    const [call] = spy.mock.calls;
+    spy.mockRestore();
+    expect(result.countrySet).toBe(true);
+    expect(await companyCountryOf(company.id)).toBe('NZ');
+    expect(call?.slice(0, 2)).toEqual([company.id, 'NZ']);
+    expect(call?.[2]).toBeDefined();
+    expect(call?.[2]).not.toBe(db);
+  });
+
+  it('never overwrites a country that is already set', async () => {
+    const actor = await staffUser();
+    const company = await companyFactory({ countryCode: 'AU' });
+
+    const result = await provisionCreated(
+      buildInput(
+        actor,
+        { kind: 'existing', companyId: company.id, countryCode: 'NZ' },
+        'dana@keep.example'
+      )
+    );
+
+    expect(result.countrySet).toBe(false);
+    expect(await companyCountryOf(company.id)).toBe('AU');
+  });
+
+  it('leaves a NULL country alone when no country is given', async () => {
+    const actor = await staffUser();
+    const company = await companyFactory();
+
+    const result = await provisionCreated(
+      buildInput(
+        actor,
+        { kind: 'existing', companyId: company.id, countryCode: null },
+        'dana@none.example'
+      )
+    );
+
+    expect(result.countrySet).toBe(false);
+    expect(await companyCountryOf(company.id)).toBeNull();
+  });
+
+  it('writes no country when the company is refused for having members', async () => {
+    const actor = await staffUser();
+    const company = await companyFactory();
+    const member = await userFactory();
+    await companyMemberFactory({ companyId: company.id, userId: member.id, role: 'owner' });
+
+    const result = await clientProvisioningRepository.provisionClientRequest(
+      buildInput(
+        actor,
+        { kind: 'existing', companyId: company.id, countryCode: 'NZ' },
+        'dana@claimed.example'
+      ),
+      NOW
+    );
+
+    expect(result).toEqual({ outcome: 'company_has_members' });
+    expect(await companyCountryOf(company.id)).toBeNull();
+  });
+
+  it('rolls the fill back with everything else when a later step refuses', async () => {
+    const actor = await staffUser();
+    const notStaff = await userFactory({ platformRole: 'user' });
+    const company = await companyFactory();
+
+    const result = await clientProvisioningRepository.provisionClientRequest(
+      buildInput(
+        actor,
+        { kind: 'existing', companyId: company.id, countryCode: 'NZ' },
+        'dana@rollback.example',
+        notStaff.id
+      ),
+      NOW
+    );
+
+    expect(result).toEqual({ outcome: 'owner_not_staff' });
+    expect(await companyCountryOf(company.id)).toBeNull();
   });
 });

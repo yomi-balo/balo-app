@@ -17,6 +17,7 @@ import { currentBillingPeriod, type BillingPeriod } from '@balo/shared/engagemen
 import { log } from '@/lib/logging';
 import { getCurrentUser } from '@/lib/auth/session';
 import { CAPABILITIES, hasCapability } from '@/lib/authz';
+import { resolveCompanyTaxBasis } from '@/lib/tax/company-tax-basis';
 import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import {
   resolveEngagementViewer,
@@ -327,13 +328,16 @@ export default async function EngagementWorkspacePage({
     PLATFORM_CAPABILITIES.CANCEL_ANY_ENGAGEMENT
   );
   const parties = deriveEngagementParties(engagement);
-  const canDecide = await hasCapability(user, CAPABILITIES.APPROVE_OWN_PROPOSALS, {
-    companyId: engagement.companyId,
-  });
+  const [canDecide, taxBasis] = await Promise.all([
+    hasCapability(user, CAPABILITIES.APPROVE_OWN_PROPOSALS, { companyId: engagement.companyId }),
+    resolveCompanyTaxBasis(engagement.companyId),
+  ]);
   const changeOrders = mapChangeOrdersToView(changeOrderRows, engagement, ctx, parties, canDecide, {
     now,
     loggedMinutesByMilestone: timeSums.byMilestone,
     viewerUserId: user.id,
+    // Passed for every lens; the view only ever shows it on the client lens.
+    clientTaxLabel: taxBasis.state === 'applies' ? taxBasis.label : null,
   });
   // Both sides of every amount are for Balo staff only: the capability gates the READ, and the
   // settlement is not even loaded for anyone else.

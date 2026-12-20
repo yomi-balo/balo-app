@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { companyCountryCodeSchema } from '@/lib/company/company-country';
 
 /**
  * Shared company-name validation for the BAL-350 onboarding company step.
@@ -17,3 +18,13 @@ export const companyNameSchema = z.object({
 });
 
 export type CompanyNameForm = z.infer<typeof companyNameSchema>;
+
+/**
+ * BAL-712 — the onboarding company step also captures the company's country (required), which
+ * drives the tax preview on proposals. Same shared-schema rule: client resolver and server action.
+ */
+export const companyWorkspaceSchema = companyNameSchema.extend({
+  countryCode: companyCountryCodeSchema,
+});
+
+export type CompanyWorkspaceForm = z.infer<typeof companyWorkspaceSchema>;

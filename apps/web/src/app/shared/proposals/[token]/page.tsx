@@ -19,8 +19,10 @@ import { landingSchema } from '@/lib/proposal-contact/contact-sign-in-shared';
 import { cn } from '@/lib/utils';
 import { log } from '@/lib/logging';
 import { getCurrentUser } from '@/lib/auth/session';
+import { resolveCompanyTaxBasis } from '@/lib/tax/company-tax-basis';
 import { formatWholeCurrency } from '@/lib/utils/currency';
 import { pricingMethodLabel } from '@/components/balo/project-request/proposal/proposal-summary-cells';
+import { taxAmountSuffix } from '@/components/balo/project-request/proposal/proposal-tax-copy';
 import { hydrateReviewDoc } from '@/lib/project-request/proposal-audience-view';
 import { ProposalDoc } from '@/components/balo/project-request/proposal/proposal-doc';
 import { checkMemoryLimit } from '@/lib/rate-limit/memory-window';
@@ -156,7 +158,8 @@ interface ContactSummaryInput {
 function contactSummaryOf(input: ContactSummaryInput): ContactViewSummary {
   const { doc, sharer } = input;
   const owner = sharer === undefined ? null : ownerIdentityOf(sharer);
-  const total = formatWholeCurrency(doc.priceCents, doc.currency);
+  const price = formatWholeCurrency(doc.priceCents, doc.currency);
+  const estimate = doc.pricingMethod === 'tm' ? ' est.' : '';
   return {
     token: input.token,
     version: doc.version,
@@ -165,7 +168,7 @@ function contactSummaryOf(input: ContactSummaryInput): ContactViewSummary {
     expertFirstName: expertFirstNameOf(doc.expert.name),
     expertOrg: doc.expert.company,
     additionalTermCount: doc.additionalTerms.length,
-    totalLabel: doc.pricingMethod === 'tm' ? `${total} est.` : total,
+    totalLabel: `${price}${estimate}${taxAmountSuffix(doc)}`,
     pricingLabel: pricingMethodLabel(doc.pricingMethod),
     companyName: input.companyName,
     recipientEmail: input.recipientEmail,
@@ -236,7 +239,7 @@ export default async function SharedProposalPage({
   const firstOpen = accessCount === 1;
   reportContactLinkOpen({ link: row, accessCount, request });
 
-  const [milestones, installments, documents, clauses, sharer, expertOrgName, viewer] =
+  const [milestones, installments, documents, clauses, sharer, expertOrgName, viewer, taxBasis] =
     await Promise.all([
       proposalMilestonesRepository.listByProposal(proposal.id),
       proposalPaymentInstallmentsRepository.listByProposal(proposal.id),
@@ -245,10 +248,12 @@ export default async function SharedProposalPage({
       usersRepository.findById(row.createdByUserId),
       proposalsRepository.findExpertOrgName(proposal.id),
       getCurrentUser(),
+      resolveCompanyTaxBasis(request.companyId),
     ]);
 
   const doc = hydrateReviewDoc(proposal, relationship, {
     audience: 'client',
+    taxBasis,
     milestones,
     installments,
     documents,

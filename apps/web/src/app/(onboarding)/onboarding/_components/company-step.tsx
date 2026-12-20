@@ -12,6 +12,7 @@ import {
   FormDescription,
   FormField,
   FormItem,
+  FormLabel,
   FormMessage,
 } from '@/components/ui/form';
 import { Button } from '@/components/ui/button';
@@ -26,7 +27,9 @@ import {
   type ResolveOnboardingCompanyResult,
 } from '@/lib/auth/actions';
 import type { AuthMethodSignal } from '@/lib/auth/auth-method';
-import { companyNameSchema, type CompanyNameForm } from '@/lib/auth/company-name-schema';
+import { companyWorkspaceSchema, type CompanyWorkspaceForm } from '@/lib/auth/company-name-schema';
+import { defaultCountryFromTimeZone } from '@/lib/company/company-country';
+import { CompanyCountrySelect } from '@/components/balo/company/company-country-select';
 import { track, AUTH_EVENTS, ONBOARDING_EVENTS, DOMAIN_JOIN_EVENTS } from '@/lib/analytics';
 import { forgetPendingHomeProject } from '@/lib/marketing/pending-home-project';
 import type { InvitedCompanyView } from '@/lib/party-invites/types';
@@ -90,10 +93,22 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
   // field when the user escapes the JOIN branch via "This isn't my company".
   const matchedSuggestionRef = useRef('');
 
-  const form = useForm<CompanyNameForm>({
-    resolver: zodResolver(companyNameSchema),
-    defaultValues: { companyName: '' },
+  const form = useForm<CompanyWorkspaceForm>({
+    resolver: zodResolver(companyWorkspaceSchema),
+    defaultValues: { companyName: '', countryCode: '' },
   });
+
+  // BAL-712 — preselect the home market from the browser time zone. Set on mount, never in
+  // `defaultValues`: the zone differs between server and client render (SSR mismatch). Any
+  // non-Australian zone leaves the required field empty rather than guessing.
+  useEffect(() => {
+    const preselected = defaultCountryFromTimeZone(
+      timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+    );
+    if (preselected !== null && form.getValues('countryCode') === '') {
+      form.setValue('countryCode', preselected);
+    }
+  }, [form, timezone]);
 
   // STEP_VIEWED fires once on mount (mirrors every existing step).
   useEffect(() => {
@@ -112,7 +127,7 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
       initialSuggestionRef.current = suggestion;
       setWasPrefilled(suggestion !== '');
       setResolvedStatus(status);
-      form.reset({ companyName: suggestion });
+      form.reset({ ...form.getValues(), companyName: suggestion });
       setPhase('create');
     };
 
@@ -172,10 +187,10 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
   }, [phase, joinCompany]);
 
   const onCreateSubmit = useCallback(
-    (data: CompanyNameForm): void => {
+    (data: CompanyWorkspaceForm): void => {
       setActionError(null);
       startTransition(async () => {
-        const result = await nameWorkspaceAndCompleteAction(data.companyName);
+        const result = await nameWorkspaceAndCompleteAction(data.companyName, data.countryCode);
         if (!result.success) {
           setActionError(result.error);
           return;
@@ -222,7 +237,7 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
     setJoinCompany(null);
     setResolvedStatus('new');
     setActionError(null);
-    form.reset({ companyName: suggestion });
+    form.reset({ ...form.getValues(), companyName: suggestion });
     setPhase('create');
   }, [form, joinCompany]);
 
@@ -236,7 +251,7 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
     setInvite(null);
     setResolvedStatus('new');
     setActionError(null);
-    form.reset({ companyName: suggestion });
+    form.reset({ ...form.getValues(), companyName: suggestion });
     setPhase('create');
   }, [form]);
 
@@ -463,6 +478,36 @@ export const CompanyStep = forwardRef<HTMLHeadingElement, CompanyStepProps>(func
                   <FormMessage />
                 ) : (
                   <FormDescription>{helperCopy}</FormDescription>
+                )}
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="countryCode"
+            render={({ field, fieldState }) => (
+              <FormItem>
+                <FormLabel>
+                  Country
+                  <span aria-hidden="true" className="text-destructive">
+                    {' '}
+                    *
+                  </span>
+                </FormLabel>
+                <FormControl>
+                  <CompanyCountrySelect
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    disabled={isPending}
+                    invalid={fieldState.error !== undefined}
+                    required
+                  />
+                </FormControl>
+                {fieldState.error ? (
+                  <FormMessage />
+                ) : (
+                  <FormDescription>Used to work out tax on your invoices.</FormDescription>
                 )}
               </FormItem>
             )}

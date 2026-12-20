@@ -7,7 +7,18 @@ import type {
   ProposalDocument,
   ProjectRequestWithRelations,
 } from '@balo/db';
+import type { CompanyTaxBasis } from '@/lib/tax/proposal-tax-preview';
 import { expertIdentityOf, hydrateReviewDoc } from './proposal-audience-view';
+import type { ProposalAudience } from './proposal-audience-view';
+
+const NO_RULE: CompanyTaxBasis = { state: 'no_rule' };
+
+/** The audience part of a hydrate context; only the client arm takes a tax basis. */
+function audienceContext(
+  audience: ProposalAudience
+): { audience: 'client'; taxBasis: CompanyTaxBasis } | { audience: 'expert' | 'admin' } {
+  return audience === 'client' ? { audience, taxBasis: NO_RULE } : { audience };
+}
 
 /**
  * BAL-357 audience-boundary invariant. The serializer resolves money per audience
@@ -173,6 +184,7 @@ describe('hydrateReviewDoc — the expert rating aggregate', () => {
   const hydrate = (rel = relationship) =>
     hydrateReviewDoc(proposal, rel, {
       audience: 'client',
+      taxBasis: NO_RULE,
       milestones,
       installments,
       documents,
@@ -211,7 +223,7 @@ describe('hydrateReviewDoc — the expert rating aggregate', () => {
     const ratings = (['client', 'expert', 'admin'] as const).map(
       (audience) =>
         hydrateReviewDoc(proposal, relationship, {
-          audience,
+          ...audienceContext(audience),
           milestones,
           installments,
           documents,
@@ -271,7 +283,7 @@ describe('hydrateReviewDoc — the expert profile link', () => {
     publicUsername?: string | null
   ): string | null =>
     hydrateReviewDoc(proposal, relationship, {
-      audience,
+      ...audienceContext(audience),
       milestones,
       installments,
       documents,
@@ -324,6 +336,7 @@ describe('hydrateReviewDoc — audience boundary (BAL-357)', () => {
   it('client: every money figure marked up, no adminPricing, no fee rate', () => {
     const doc = hydrateReviewDoc(proposal, relationship, {
       audience: 'client',
+      taxBasis: NO_RULE,
       milestones,
       installments,
       documents,
@@ -384,6 +397,7 @@ describe('hydrateReviewDoc — audience boundary (BAL-357)', () => {
     const nullMilestone = [makeMilestone({ valueCents: null })];
     const doc = hydrateReviewDoc(nullTerms, relationship, {
       audience: 'client',
+      taxBasis: NO_RULE,
       milestones: nullMilestone,
       installments,
       documents,
@@ -419,7 +433,7 @@ describe('hydrateReviewDoc — audience boundary (BAL-357)', () => {
 describe('hydrateReviewDoc — clauses and attachments', () => {
   const hydrate = (audience: 'client' | 'expert' | 'admin', company = COMPANY) =>
     hydrateReviewDoc(proposal, relationship, {
-      audience,
+      ...audienceContext(audience),
       milestones,
       installments,
       documents,
@@ -437,6 +451,7 @@ describe('hydrateReviewDoc — clauses and attachments', () => {
   it('gives all three lists empty when the proposal has no clauses', () => {
     const doc = hydrateReviewDoc(proposal, relationship, {
       audience: 'client',
+      taxBasis: NO_RULE,
       milestones,
       installments,
       documents,
@@ -468,6 +483,7 @@ describe('hydrateReviewDoc — clauses and attachments', () => {
   it('lists every live document as an attachment without a kind', () => {
     const doc = hydrateReviewDoc(proposal, relationship, {
       audience: 'client',
+      taxBasis: NO_RULE,
       milestones,
       installments,
       documents: [
@@ -484,5 +500,76 @@ describe('hydrateReviewDoc — clauses and attachments', () => {
     for (const attachment of doc.attachments) {
       expect(attachment).not.toHaveProperty('kind');
     }
+  });
+});
+
+describe('hydrateReviewDoc — the client tax preview (BAL-712)', () => {
+  const APPLIES: CompanyTaxBasis = {
+    state: 'applies',
+    countryCode: 'AU',
+    label: 'GST',
+    rateBps: 1000,
+  };
+  const FIXED_QUOTE = makeProposal({
+    pricingMethod: 'fixed',
+    priceCents: 10_000,
+    baloFeeBps: 2500,
+  });
+  const hydrateClient = (taxBasis: CompanyTaxBasis, p: Proposal = FIXED_QUOTE) =>
+    hydrateReviewDoc(p, relationship, {
+      audience: 'client',
+      taxBasis,
+      milestones,
+      installments,
+      documents,
+      clauses: CLAUSES,
+      clientCompanyName: COMPANY,
+    });
+
+  it('works the tax out on the grossed-up price, not the expert quote', () => {
+    // 10_000 at a 25% fee grosses up to 12_500; 10% GST on that is 1_250.
+    const doc = hydrateClient(APPLIES);
+    expect(doc.priceCents).toBe(12_500);
+    expect(doc.taxPreview).toEqual({
+      ...APPLIES,
+      taxCents: 1250,
+      totalCents: 13_750,
+    });
+  });
+
+  it.each<CompanyTaxBasis>([
+    { state: 'none', countryCode: 'NZ', label: 'GST', note: 'GST-free export' },
+    { state: 'unknown' },
+    { state: 'no_rule' },
+  ])('passes the $state basis through unchanged', (basis) => {
+    expect(hydrateClient(basis).taxPreview).toEqual(basis);
+  });
+
+  it('gives expert and admin docs no taxPreview key at all', () => {
+    for (const audience of ['expert', 'admin'] as const) {
+      const doc = hydrateReviewDoc(FIXED_QUOTE, relationship, {
+        audience,
+        milestones,
+        installments,
+        documents,
+        clauses: CLAUSES,
+        clientCompanyName: COMPANY,
+      });
+      expect(Object.keys(doc)).not.toContain('taxPreview');
+    }
+  });
+
+  it('cannot be handed a tax basis on the expert audience', () => {
+    const doc = hydrateReviewDoc(FIXED_QUOTE, relationship, {
+      audience: 'expert',
+      // @ts-expect-error — only the client audience carries a taxBasis
+      taxBasis: APPLIES,
+      milestones,
+      installments,
+      documents,
+      clauses: CLAUSES,
+      clientCompanyName: COMPANY,
+    });
+    expect(doc).not.toHaveProperty('taxPreview');
   });
 });

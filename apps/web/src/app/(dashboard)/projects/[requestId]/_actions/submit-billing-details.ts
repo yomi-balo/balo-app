@@ -13,7 +13,11 @@ import {
 import { requireOnboardedUser, type SessionUser } from '@/lib/auth/session';
 import { readConversationAccess } from '@/lib/project-request/resolve-conversation-access';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
-import { trackServerAndFlush, BILLING_SERVER_EVENTS } from '@/lib/analytics/server';
+import {
+  trackServerAndFlush,
+  BILLING_SERVER_EVENTS,
+  COMPANY_SERVER_EVENTS,
+} from '@/lib/analytics/server';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { log } from '@/lib/logging';
 import { billingDetailsSchema } from './billing-details-schema';
@@ -133,9 +137,19 @@ async function emitBillingSignals(params: {
   relationshipId: string;
   countryCode: string;
   isFirstTime: boolean;
+  /** BAL-712 — true when this capture filled the company's empty country in the same transaction. */
+  companyCountryFilled: boolean;
 }): Promise<void> {
-  const { user, companyId, companyName, requestId, relationshipId, countryCode, isFirstTime } =
-    params;
+  const {
+    user,
+    companyId,
+    companyName,
+    requestId,
+    relationshipId,
+    countryCode,
+    isFirstTime,
+    companyCountryFilled,
+  } = params;
 
   trackServerAndFlush(BILLING_SERVER_EVENTS.DETAILS_SUBMITTED, {
     company_id: companyId,
@@ -146,12 +160,23 @@ async function emitBillingSignals(params: {
     distinct_id: user.id,
   });
 
+  if (companyCountryFilled) {
+    trackServerAndFlush(COMPANY_SERVER_EVENTS.COUNTRY_SET, {
+      source: 'billing_details',
+      country_code: countryCode,
+      company_id: companyId,
+      distinct_id: user.id,
+    });
+  }
+
   if (isFirstTime) {
-    void publishNotificationEvent('billing.details_confirmed', {
+    publishNotificationEvent('billing.details_confirmed', {
       correlationId: companyId,
       companyId,
       companyName,
       projectRequestId: requestId,
+    }).catch(() => {
+      // publishNotificationEvent logs internally; the nudge is best-effort
     });
   }
 }
@@ -191,8 +216,9 @@ export async function submitBillingDetailsAction(
     const existing = await companyBillingRepository.findByCompanyId(companyId);
     const isFirstTime = existing === undefined;
 
-    // 1. Upsert the company's billing identity (whole-row last-write-wins).
-    await companyBillingRepository.upsertByCompanyId({
+    // 1. Upsert the company's billing identity (whole-row last-write-wins). In the same
+    // transaction it fills the company's country when that is still empty (BAL-712).
+    const { companyCountryFilled } = await companyBillingRepository.upsertByCompanyId({
       companyId,
       legalName,
       countryCode,
@@ -216,6 +242,7 @@ export async function submitBillingDetailsAction(
       relationshipId,
       countryCode,
       isFirstTime,
+      companyCountryFilled,
     });
 
     log.info('Client billing details submitted', {

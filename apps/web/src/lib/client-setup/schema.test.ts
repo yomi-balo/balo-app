@@ -8,6 +8,7 @@ const VALID = {
   contactJobTitle: '',
   contactEmail: ' Dana@Acme.COM ',
   baloOwnerUserId: null,
+  countryCode: ' au ',
 };
 
 describe('clientSetupSchema', () => {
@@ -19,6 +20,7 @@ describe('clientSetupSchema', () => {
       contactJobTitle: null,
       contactEmail: 'dana@acme.com',
       baloOwnerUserId: null,
+      countryCode: 'AU',
     });
   });
 
@@ -32,6 +34,11 @@ describe('clientSetupSchema', () => {
     });
     expect(parsed.contactJobTitle).toBe('COO');
     expect(parsed.baloOwnerUserId).toBeNull();
+    expect(parsed.countryCode).toBeNull();
+  });
+
+  it('accepts an explicit null country (an unclaimed company that already has one)', () => {
+    expect(clientSetupSchema.parse({ ...VALID, countryCode: null }).countryCode).toBeNull();
   });
 
   it.each([
@@ -40,6 +47,8 @@ describe('clientSetupSchema', () => {
     ['blank last name', { contactLastName: '' }],
     ['bad email', { contactEmail: 'nope' }],
     ['non-uuid owner', { baloOwnerUserId: 'abc' }],
+    ['off-list country', { countryCode: 'ZZ' }],
+    ['blank country', { countryCode: '' }],
     ['over-long company', { companyName: 'x'.repeat(121) }],
   ])('rejects %s', (_label, override) => {
     expect(clientSetupSchema.safeParse({ ...VALID, ...override }).success).toBe(false);

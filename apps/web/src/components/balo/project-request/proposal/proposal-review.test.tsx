@@ -116,7 +116,12 @@ function renderReview(
   proposals: ProposalReviewDoc[],
   activeRelationshipId = 'rel-priya',
   openAccept = false,
-  landing: { openChanges?: boolean; openShare?: boolean; acceptedHref?: string } = {}
+  landing: {
+    openChanges?: boolean;
+    openShare?: boolean;
+    acceptedHref?: string;
+    countryPrompt?: { companyId: string } | null;
+  } = {}
 ): void {
   render(
     <ProposalReview
@@ -178,6 +183,25 @@ describe('ProposalReview', () => {
     renderReview([doc()]);
     // The lone expert name still renders (in the summary card), but no switcher chip set.
     expect(screen.queryByText('Marcus')).not.toBeInTheDocument();
+  });
+
+  /**
+   * BAL-712 — the country prompt reaches the summary box on BOTH the desktop and mobile doc,
+   * and without it the same box asks the client to have an admin add the country.
+   */
+  it('offers "Add country" on both docs when handed a country prompt for an unknown country', () => {
+    renderReview([doc({ taxPreview: { state: 'unknown' } })], 'rel-priya', false, {
+      countryPrompt: { companyId: 'co-1' },
+    });
+
+    expect(screen.getAllByRole('button', { name: 'Add country' })).toHaveLength(2);
+  });
+
+  it('asks for an admin to add the country when no prompt is given', () => {
+    renderReview([doc({ taxPreview: { state: 'unknown' } })]);
+
+    expect(screen.queryByRole('button', { name: 'Add country' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Ask an admin of Northwind to add its country.')).toHaveLength(2);
   });
 
   /**

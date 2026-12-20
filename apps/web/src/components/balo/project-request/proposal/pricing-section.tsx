@@ -187,7 +187,7 @@ function FixedPricing({
       <MoneyField
         id={COMPOSER_TARGET.fixedPrice}
         label="Project price"
-        help="The full amount you'll receive for this project."
+        help="The full amount you'll receive, excluding GST. Any GST is added to the client's invoice automatically."
         valueCents={state.fixedPriceCents}
         onChange={onFixedPriceChange}
         placeholder="15,000"
@@ -321,7 +321,7 @@ function TimeAndMaterials({
         <MoneyField
           id={COMPOSER_TARGET.rate}
           label="Hourly rate"
-          help="What you'll bill per hour on this proposal."
+          help="What you'll bill per hour, excluding GST. Any GST is added to the client's invoice automatically."
           valueCents={rateCents}
           onChange={onRateChange}
           suffix="/hr"

@@ -25,6 +25,8 @@ export { ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS } from '../events/admin-party-owner
 export { ADMIN_EXPERT_IDENTITY_SERVER_EVENTS } from '../events/admin-expert-identity';
 export { PROPOSAL_SHARING_SERVER_EVENTS } from '../events/proposal-sharing';
 export { CLIENT_SETUP_SERVER_EVENTS } from '../events/client-setup';
+export { COMPANY_SERVER_EVENTS } from '../events/company';
+export type { CompanyCountrySource } from '../events/company';
 export { SIGNUP_DOMAIN_SERVER_EVENTS } from '../events/signup-domain';
 export { ORG_INTENT_SERVER_EVENTS } from '../events/org-intent';
 export { PARTY_JOIN_SERVER_EVENTS } from '../events/party-join';

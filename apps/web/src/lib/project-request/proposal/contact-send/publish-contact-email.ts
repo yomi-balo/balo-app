@@ -61,7 +61,12 @@ export async function prepareContactProposalEmail(input: {
   }
 
   const [clientDoc, expertOrgName] = await Promise.all([
-    loadClientReviewDoc(proposal, relationship, request.company?.name ?? 'the client'),
+    loadClientReviewDoc(
+      proposal,
+      relationship,
+      request.company?.name ?? 'the client',
+      request.companyId
+    ),
     proposalsRepository.findExpertOrgName(proposal.id),
   ]);
   return { attachments, clientDoc, expertOrgName };

@@ -1,0 +1,1 @@
+ALTER TABLE "companies" ADD COLUMN "country_code" char(2);

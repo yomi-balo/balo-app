@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 4
 published: true
-updated: 2026-12-13
+updated: 2026-12-20
 related: [reviewing-a-proposal]
 ---
 
@@ -87,3 +87,11 @@ again.
 ## If a colleague sent you a proposal
 
 If you open a proposal that was emailed to a colleague, sign in with your own work address. When it's on your company's domain and verified, you can join the company and accept right there. Tick the box to agree to the Balo Project T&Cs for your company, then choose **Join and accept**. Or choose **Join without accepting** to join the workspace and look first. If your company approves new members first, ask to join and you can read the proposal while you wait for approval, then open it again to act on it. When a colleague accepts, the person the proposal was sent to and your Balo contact are both told. Any other address can read the proposal but can't act on it.
+
+## Tax on the price
+
+Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The
+proposal shows it as **+ GST** beside the price, with the GST amount and the total underneath.
+That is a preview, worked out for your company's country. It's confirmed when you add your billing
+details. If the proposal doesn't know your company's country yet, ask an admin of your company to
+add it.

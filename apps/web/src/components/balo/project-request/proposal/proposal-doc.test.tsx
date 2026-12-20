@@ -9,6 +9,7 @@ import {
   BALO_TERMS_PRECEDENCE_SENTENCE,
 } from './proposal-standard-terms';
 import type { ProposalReviewDoc } from './proposal-review-types';
+import type { ProposalTaxPreview } from '@/lib/tax/proposal-tax-preview';
 
 const VIEWER = { surface: 'proposal', lens: 'client' } as const;
 
@@ -18,6 +19,16 @@ const VIEWER = { surface: 'proposal', lens: 'client' } as const;
 vi.mock('@/components/balo/rich-text-editor', () => ({
   RichTextViewer: ({ value }: { value: string }) => <div data-testid="rt-viewer">{value}</div>,
   isDescriptionEmpty: (html: string) => html.replace(/<[^<>]*>/g, '').trim() === '',
+}));
+
+// The button's dialog + server action are covered by its own test; here only its presence and
+// the company it is handed matter.
+vi.mock('@/components/balo/company/add-company-country-button', () => ({
+  AddCompanyCountryButton: ({ companyId }: { companyId: string }) => (
+    <button type="button" data-testid="add-country-stub" data-company-id={companyId}>
+      Add country
+    </button>
+  ),
 }));
 
 function baseDoc(overrides: Partial<ProposalReviewDoc> = {}): ProposalReviewDoc {
@@ -657,5 +668,151 @@ describe('ProposalDoc — Project T&Cs link', () => {
     render(<ProposalDoc termsViewer={VIEWER} doc={baseDoc({ status: 'accepted' })} />);
     expect(screen.getByRole('link', { name: /Read the Project T&Cs/ })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Agreement dated/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('ProposalDoc — the tax preview (BAL-712)', () => {
+  const APPLIES: ProposalTaxPreview = {
+    state: 'applies',
+    countryCode: 'AU',
+    label: 'GST',
+    rateBps: 1000,
+    taxCents: 100_000,
+    totalCents: 1_100_000,
+  };
+  const strip = (): HTMLElement => screen.getByTestId('proposal-tax-strip');
+  const renderWith = (
+    taxPreview: ProposalTaxPreview | undefined,
+    overrides: Partial<ProposalReviewDoc> = {},
+    props: { countryPrompt?: { companyId: string } | null } = {}
+  ): ReturnType<typeof render> =>
+    render(
+      <ProposalDoc
+        termsViewer={VIEWER}
+        doc={baseDoc({ taxPreview, ...overrides })}
+        showSummaryCells
+        {...props}
+      />
+    );
+
+  it('shows the + GST suffix, the GST row, the total and the fine print for a Fixed price', () => {
+    renderWith(APPLIES);
+
+    expect(screen.getByText('Total amount').parentElement).toHaveTextContent('A$10,000 + GST');
+    expect(within(strip()).getByText('GST (10%)')).toBeInTheDocument();
+    expect(within(strip()).getByText('A$1,000')).toBeInTheDocument();
+    expect(within(strip()).getByText('Total including GST')).toBeInTheDocument();
+    expect(within(strip()).getByText('A$11,000')).toBeInTheDocument();
+    expect(
+      within(strip()).getByText(
+        'Worked out for a company in Australia. Confirmed when you add billing details.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('says "about" for a T&M estimate and that GST is added to each invoice', () => {
+    renderWith(APPLIES, { pricingMethod: 'tm', depositCents: 200_000, rateCents: 15_000 });
+
+    expect(within(strip()).getByText('Estimated total including GST')).toBeInTheDocument();
+    expect(within(strip()).getByText('about A$11,000')).toBeInTheDocument();
+    expect(within(strip()).getByText(/GST is added to each invoice\./)).toBeInTheDocument();
+  });
+
+  it('puts + GST on every installment and the invoice note under the schedule', () => {
+    renderWith(APPLIES);
+
+    expect(screen.getByText(/Upfront — A\$3,000 \+ GST/)).toBeInTheDocument();
+    expect(screen.getByText(/Final — A\$7,000 \+ GST/)).toBeInTheDocument();
+    expect(screen.getByText('Each invoice adds GST at 10%.')).toBeInTheDocument();
+  });
+
+  it('puts + GST on the T&M deposit, rate and estimate, with the invoice note', () => {
+    renderWith(APPLIES, {
+      pricingMethod: 'tm',
+      depositCents: 200_000,
+      rateCents: 15_000,
+      cadence: 'monthly',
+    });
+
+    expect(screen.getByText(/A\$2,000 \+ GST deposit on acceptance/)).toBeInTheDocument();
+    expect(screen.getByText(/A\$150\/hr \+ GST/)).toBeInTheDocument();
+    expect(screen.getByText(/is an estimate, not a cap\./)).toHaveTextContent(
+      'A$10,000 + GST is an estimate, not a cap.'
+    );
+    expect(screen.getByText('Each invoice adds GST at 10%.')).toBeInTheDocument();
+  });
+
+  it('names the rule label it is given, never a literal GST', () => {
+    renderWith({ ...APPLIES, label: 'VAT' });
+
+    expect(within(strip()).getByText('VAT (10%)')).toBeInTheDocument();
+    expect(screen.getByText('Each invoice adds VAT at 10%.')).toBeInTheDocument();
+    expect(screen.queryByText(/GST/)).not.toBeInTheDocument();
+  });
+
+  it('shows the rule note and the untaxed total for a zero-rate rule, with no suffix', () => {
+    renderWith({
+      state: 'none',
+      countryCode: 'NZ',
+      label: 'GST',
+      note: 'No GST applies to this export.',
+    });
+
+    expect(within(strip()).getByText('No GST applies to this export.')).toBeInTheDocument();
+    expect(within(strip()).getByText('Total')).toBeInTheDocument();
+    expect(within(strip()).getByText('A$10,000')).toBeInTheDocument();
+    expect(screen.getByText('Total amount').parentElement).not.toHaveTextContent('+ GST');
+    expect(screen.queryByText(/Each invoice adds/)).not.toBeInTheDocument();
+  });
+
+  it('invites a billing manager to add a country, and hands the button their company', () => {
+    renderWith({ state: 'unknown' }, {}, { countryPrompt: { companyId: 'co-1' } });
+
+    expect(
+      within(strip()).getByText("Add your company's country to see if GST applies.")
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('add-country-stub')).toHaveAttribute('data-company-id', 'co-1');
+  });
+
+  it('tells anyone else to ask an admin of the company, with no button', () => {
+    renderWith({ state: 'unknown' });
+
+    expect(
+      within(strip()).getByText('Ask an admin of Northwind to add its country.')
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('add-country-stub')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['no_rule', { state: 'no_rule' } as const],
+    ['an absent preview', undefined],
+  ])('draws no strip and no suffix for %s', (_name, preview) => {
+    renderWith(preview);
+
+    expect(screen.queryByTestId('proposal-tax-strip')).not.toBeInTheDocument();
+    expect(screen.queryByText(/GST/)).not.toBeInTheDocument();
+  });
+
+  it('draws the summary head flat, with no gradient class anywhere in the box', () => {
+    renderWith(APPLIES);
+
+    const box = screen.getByTestId('proposal-summary-cells').parentElement;
+    expect(box?.innerHTML).not.toContain('bg-gradient');
+  });
+
+  it('leaves the default two-item banner unchanged and tax-free', () => {
+    render(<ProposalDoc termsViewer={VIEWER} doc={baseDoc({ taxPreview: APPLIES })} />);
+
+    expect(screen.queryByTestId('proposal-tax-strip')).not.toBeInTheDocument();
+  });
+
+  it('has no axe violations with the tax strip and the add-country prompt', async () => {
+    const { container } = renderWith(
+      { state: 'unknown' },
+      {},
+      { countryPrompt: { companyId: 'co-1' } }
+    );
+
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

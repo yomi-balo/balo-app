@@ -177,6 +177,11 @@ export {
 } from './proposal-sharing';
 export { CLIENT_SETUP_SERVER_EVENTS, type ClientSetupServerEventMap } from './client-setup';
 export {
+  COMPANY_SERVER_EVENTS,
+  type CompanyServerEventMap,
+  type CompanyCountrySource,
+} from './company';
+export {
   SIGNUP_DOMAIN_SERVER_EVENTS,
   type SignupDomainServerEventMap,
   type SignupDomainClass,

@@ -65,6 +65,7 @@ vi.mock('@/lib/analytics/server', () => ({
     COMPLETED: 'client_setup_completed',
     BLOCKED_EXISTING_COMPANY: 'client_setup_blocked_existing_company',
   },
+  COMPANY_SERVER_EVENTS: { COUNTRY_SET: 'company_country_set' },
 }));
 vi.mock('@/app/(dashboard)/projects/[requestId]/_actions/_shared/assign-owner-fanout', () => ({
   runAssignOwnerFanout: (...a: unknown[]) => mockFanout(...a),
@@ -88,6 +89,7 @@ const SETUP = {
   contactJobTitle: 'COO' as string | null,
   contactEmail: 'dana@acme.com',
   baloOwnerUserId: null as string | null,
+  countryCode: 'AU' as string | null,
 };
 const REQUEST = {
   sendTo: 'match' as const,
@@ -103,6 +105,7 @@ const CREATED = {
   inviteRole: 'owner',
   inviteCreated: true,
   ownerAssignAuditId: null,
+  countrySet: true,
 };
 
 const run = (setup = SETUP, request: Record<string, unknown> = REQUEST) =>
@@ -247,7 +250,7 @@ describe('submitRaisedProjectRequestAction', () => {
     expect(mockProvision).toHaveBeenCalledWith(
       expect.objectContaining({
         actorUserId: 'staff-1',
-        target: { kind: 'new', companyName: 'Acme', domain: 'acme.com' },
+        target: { kind: 'new', companyName: 'Acme', domain: 'acme.com', countryCode: 'AU' },
         contact: {
           email: 'dana@acme.com',
           firstName: 'Dana',
@@ -272,7 +275,9 @@ describe('submitRaisedProjectRequestAction', () => {
     mockLoadCheck.mockResolvedValue({ state: 'personal', domain: 'gmail.com' });
     await run();
     expect(mockProvision).toHaveBeenCalledWith(
-      expect.objectContaining({ target: { kind: 'new', companyName: 'Acme', domain: null } })
+      expect.objectContaining({
+        target: { kind: 'new', companyName: 'Acme', domain: null, countryCode: 'AU' },
+      })
     );
     expect(mockTrack).toHaveBeenCalledWith(
       'client_setup_completed',
@@ -286,11 +291,14 @@ describe('submitRaisedProjectRequestAction', () => {
       domain: 'acme.com',
       companyId: 'co-1',
       companyName: 'Acme Existing',
+      countryCode: null,
       contact: null,
     });
     await run();
     expect(mockProvision).toHaveBeenCalledWith(
-      expect.objectContaining({ target: { kind: 'existing', companyId: 'co-1' } })
+      expect.objectContaining({
+        target: { kind: 'existing', companyId: 'co-1', countryCode: 'AU' },
+      })
     );
     expect(mockTrack).toHaveBeenCalledWith(
       'client_setup_completed',
@@ -312,6 +320,90 @@ describe('submitRaisedProjectRequestAction', () => {
     });
   });
 
+  describe('BAL-712 — company country', () => {
+    const UNCLAIMED = {
+      state: 'unclaimed',
+      domain: 'acme.com',
+      companyId: 'co-1',
+      companyName: 'Acme Existing',
+      contact: null,
+    };
+
+    it.each([
+      ['new', { state: 'new', domain: 'acme.com' }],
+      ['personal', { state: 'personal', domain: 'gmail.com' }],
+    ])('refuses a %s company with no country and writes nothing', async (_label, check) => {
+      mockLoadCheck.mockResolvedValue(check);
+      expect(await run({ ...SETUP, countryCode: null })).toEqual({
+        success: false,
+        error: "Choose the company's country.",
+      });
+      expect(mockProvision).not.toHaveBeenCalled();
+      expect(mockPrepare).not.toHaveBeenCalled();
+    });
+
+    it('refuses an off-list country as invalid input', async () => {
+      expect(await run({ ...SETUP, countryCode: 'ZZ' })).toEqual({
+        success: false,
+        error: 'Check the details and try again.',
+      });
+      expect(mockProvision).not.toHaveBeenCalled();
+    });
+
+    it('refuses an unclaimed company with no country and none given', async () => {
+      mockLoadCheck.mockResolvedValue({ ...UNCLAIMED, countryCode: null });
+      expect(await run({ ...SETUP, countryCode: null })).toEqual({
+        success: false,
+        error: "Choose the company's country.",
+      });
+      expect(mockProvision).not.toHaveBeenCalled();
+    });
+
+    it('fills a null country on an unclaimed company with the staff-chosen one', async () => {
+      mockLoadCheck.mockResolvedValue({ ...UNCLAIMED, countryCode: null });
+      await run({ ...SETUP, countryCode: 'NZ' });
+      expect(mockProvision).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: { kind: 'existing', companyId: 'co-1', countryCode: 'NZ' },
+        })
+      );
+    });
+
+    it('needs no country when the unclaimed company already has one, and never sends one', async () => {
+      mockLoadCheck.mockResolvedValue({ ...UNCLAIMED, countryCode: 'GB' });
+      mockProvision.mockResolvedValue({ ...CREATED, companyId: 'co-1', countrySet: false });
+      const result = await run({ ...SETUP, countryCode: null });
+      expect(result).toEqual({ success: true, projectRequestId: 'req-1' });
+      expect(mockProvision).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: { kind: 'existing', companyId: 'co-1', countryCode: null },
+        })
+      );
+      expect(mockTrack).not.toHaveBeenCalledWith('company_country_set', expect.anything());
+    });
+
+    it('does not overwrite: an already-set country ignores a country sent by the browser', async () => {
+      mockLoadCheck.mockResolvedValue({ ...UNCLAIMED, countryCode: 'GB' });
+      mockProvision.mockResolvedValue({ ...CREATED, companyId: 'co-1', countrySet: false });
+      await run({ ...SETUP, countryCode: 'NZ' });
+      expect(mockProvision).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: { kind: 'existing', companyId: 'co-1', countryCode: null },
+        })
+      );
+    });
+
+    it('emits company_country_set with source staff_setup when the country was written', async () => {
+      await run();
+      expect(mockTrack).toHaveBeenCalledWith('company_country_set', {
+        source: 'staff_setup',
+        country_code: 'AU',
+        company_id: 'co-new',
+        distinct_id: 'staff-1',
+      });
+    });
+  });
+
   it('logs the business event without the contact email or name', async () => {
     await run();
     const call = vi
@@ -324,6 +416,7 @@ describe('submitRaisedProjectRequestAction', () => {
       domainCheck: 'new',
       inviteRole: 'owner',
       companyProvisioned: true,
+      countryCode: 'AU',
     });
   });
 

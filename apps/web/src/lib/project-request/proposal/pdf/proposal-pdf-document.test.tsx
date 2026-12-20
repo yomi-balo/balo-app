@@ -15,6 +15,7 @@ import {
   STANDARD_TERMS,
 } from '@/components/balo/project-request/proposal/proposal-standard-terms';
 import { hydrateReviewDoc } from '@/lib/project-request/proposal-audience-view';
+import type { CompanyTaxBasis } from '@/lib/tax/proposal-tax-preview';
 import { ProposalPdfDocument, renderProposalPdfToBuffer } from './proposal-pdf-document';
 
 const NOW = new Date('2026-01-01T00:00:00.000Z');
@@ -151,9 +152,14 @@ interface ClientDocLists {
   clauses?: ProposalClause[];
 }
 
-function clientDoc(proposalOverrides: Partial<Proposal> = {}, lists: ClientDocLists = {}) {
+function clientDoc(
+  proposalOverrides: Partial<Proposal> = {},
+  lists: ClientDocLists = {},
+  taxBasis: CompanyTaxBasis = { state: 'no_rule' }
+) {
   return hydrateReviewDoc(makeProposal(proposalOverrides), makeRelationship(), {
     audience: 'client',
+    taxBasis,
     milestones: lists.milestones ?? [makeMilestone()],
     installments: lists.installments ?? [makeInstallment()],
     documents: lists.documents ?? [makeDocument()],
@@ -321,6 +327,100 @@ describe('ProposalPdfDocument — conditional branches', () => {
       })
     );
   }
+
+  describe('the tax preview (BAL-712)', () => {
+    const APPLIES: CompanyTaxBasis = {
+      state: 'applies',
+      countryCode: 'AU',
+      label: 'GST',
+      rateBps: 1000,
+    };
+    const NONE: CompanyTaxBasis = {
+      state: 'none',
+      countryCode: 'NZ',
+      label: 'GST',
+      note: 'No GST applies to this export.',
+    };
+
+    // Quote 100_000 @ 2500 bps → client price 125_000 (A$1,250); 10% is A$125; total A$1,375.
+    it('prints the strip rows and fine print under the total, and + GST on the amount', () => {
+      const text = renderTree(clientDoc({}, {}, APPLIES));
+
+      expect(text).toContain('A$1,250 + GST');
+      expect(text).toContain('GST (10%)A$125');
+      expect(text).toContain('Total including GSTA$1,375');
+      expect(text).toContain(
+        'Worked out for a company in Australia. Confirmed when you add billing details.'
+      );
+    });
+
+    it('puts + GST on each installment and the invoice note under the schedule', () => {
+      const text = renderTree(
+        clientDoc(
+          {},
+          {
+            installments: [
+              makeInstallment({ label: 'Upfront', pct: 40 }),
+              makeInstallment({ id: 'inst-2', label: 'Final', pct: 60 }),
+            ],
+          },
+          APPLIES
+        )
+      );
+
+      expect(text).toContain('Upfront — A$500 + GST');
+      expect(text).toContain('Final — A$750 + GST');
+      expect(text).toContain('Each invoice adds GST at 10%.');
+    });
+
+    it('puts + GST on the T&M deposit, rate and estimate, and says GST is added to each invoice', () => {
+      const text = renderTree(
+        clientDoc({ pricingMethod: 'tm', depositCents: 20_000, rateCents: 30_000 }, {}, APPLIES)
+      );
+
+      expect(text).toContain('A$250 + GST deposit on acceptance');
+      expect(text).toContain('A$375/hr + GST');
+      expect(text).toContain('A$1,250 + GST is an estimate, not a cap.');
+      expect(text).toContain('Estimated total including GSTabout A$1,375');
+      expect(text).toContain('GST is added to each invoice.');
+    });
+
+    it('prints a zero-rate rule note then the total, with no suffix or invoice note', () => {
+      const text = renderTree(clientDoc({}, {}, NONE));
+
+      expect(text).toContain('No GST applies to this export.');
+      expect(text).toContain('TotalA$1,250');
+      expect(text).not.toContain('+ GST');
+      expect(text).not.toContain('Each invoice adds');
+    });
+
+    it('prints only the billing-details sentence when the country is unknown', () => {
+      const text = renderTree(clientDoc({}, {}, { state: 'unknown' }));
+
+      expect(text).toContain('Any tax is confirmed when billing details are added.');
+      expect(text).not.toContain("Add your company's country");
+      expect(text).not.toContain('Worked out for a company');
+    });
+
+    it('prints nothing for no_rule', () => {
+      const text = renderTree(clientDoc());
+
+      expect(text).not.toContain('GST');
+      expect(text).not.toContain('Worked out for a company');
+    });
+
+    it('renders the taxed document to a real PDF', async () => {
+      const buffer = await renderProposalPdfToBuffer({
+        doc: clientDoc({}, {}, APPLIES),
+        title: 'CRM Cleanup',
+        clientCompanyName: 'Northwind Industrial',
+        preparedByOrgName: 'CloudPeak',
+        generatedAtIso: NOW.toISOString(),
+        projectTermsUrl: PROJECT_TERMS_URL,
+      });
+      expect(buffer.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    });
+  });
 
   it('prints the full Project T&Cs URL under the standard terms', () => {
     const text = renderTree(clientDoc());

@@ -32,6 +32,7 @@ describe('DomainCheckCallout', () => {
       domain: 'northwind.com',
       companyId: 'c1',
       companyName: 'Northwind Industrial',
+      countryCode: null,
       contact: { name: 'Sam Lee', setUpOnIso: '2026-11-03T10:00:00.000Z' },
     });
     expect(
@@ -50,6 +51,7 @@ describe('DomainCheckCallout', () => {
       domain: 'northwind.com',
       companyId: 'c1',
       companyName: 'Northwind Industrial',
+      countryCode: null,
       contact: null,
     });
     expect(screen.getByText(/Balo set it up earlier\./)).toBeInTheDocument();
@@ -142,6 +144,7 @@ describe('DomainCheckCallout', () => {
         domain: 'northwind.com',
         companyId: 'c1',
         companyName: 'Northwind Industrial',
+        countryCode: null,
         contact: null,
       },
       'Northwind',

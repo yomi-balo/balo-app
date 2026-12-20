@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BILLING_COUNTRIES, getTaxIdLabel } from './tax-id-labels';
+import { BILLING_COUNTRIES, billingCountryName, getTaxIdLabel } from './tax-id-labels';
 
 describe('getTaxIdLabel', () => {
   it('returns the named scheme for the six explicitly-labelled countries', () => {
@@ -56,5 +56,19 @@ describe('BILLING_COUNTRIES', () => {
     }
     const names = BILLING_COUNTRIES.map((c) => c.name);
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+  });
+});
+
+describe('billingCountryName', () => {
+  it('returns the list name for a known code', () => {
+    expect(billingCountryName('AU')).toBe('Australia');
+  });
+
+  it('is case- and whitespace-insensitive on the code', () => {
+    expect(billingCountryName(' gb ')).toBe('United Kingdom');
+  });
+
+  it('falls back to the raw code when it is not on the list', () => {
+    expect(billingCountryName('ZZ')).toBe('ZZ');
   });
 });

@@ -27,6 +27,44 @@ describe('buildContactEmailSummary', () => {
     expect(summary.total).toBe('A$78,000, fixed price');
   });
 
+  describe('the tax line (BAL-712)', () => {
+    const APPLIES = {
+      state: 'applies',
+      countryCode: 'AU',
+      label: 'GST',
+      rateBps: 1000,
+      taxCents: 780_000,
+      totalCents: 8_580_000,
+    } as const;
+
+    it('says + GST after a Fixed price the tax is added to', () => {
+      const summary = buildContactEmailSummary(makeDoc({ taxPreview: APPLIES }));
+      expect(summary.total).toBe('A$78,000 + GST, fixed price');
+    });
+
+    it('puts + GST after the estimate on a time and materials total', () => {
+      const summary = buildContactEmailSummary(
+        makeDoc({ pricingMethod: 'tm', taxPreview: APPLIES })
+      );
+      expect(summary.total).toBe('A$78,000 est. + GST, time & materials');
+    });
+
+    it.each([
+      ['a zero-rate rule', { state: 'none', countryCode: 'NZ', label: 'GST', note: null }],
+      ['an unknown country', { state: 'unknown' }],
+      ['no rule', { state: 'no_rule' }],
+    ] as const)('leaves the total unchanged for %s', (_name, taxPreview) => {
+      expect(buildContactEmailSummary(makeDoc({ taxPreview })).total).toBe('A$78,000, fixed price');
+    });
+
+    it('names the rule label rather than a literal GST', () => {
+      const summary = buildContactEmailSummary(
+        makeDoc({ taxPreview: { ...APPLIES, label: 'VAT' } })
+      );
+      expect(summary.total).toBe('A$78,000 + VAT, fixed price');
+    });
+  });
+
   it('never reads the admin pricing breakdown', () => {
     const doc = makeDoc({
       adminPricing: {

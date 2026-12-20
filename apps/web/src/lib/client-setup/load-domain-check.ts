@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { partyDomainsStaffRepository, partyInvitesRepository } from '@balo/db';
+import { companiesRepository, partyDomainsStaffRepository, partyInvitesRepository } from '@balo/db';
 import {
   classifyDomainOwner,
   classifyEmailDomain,
@@ -33,15 +33,23 @@ export async function loadClientSetupDomainCheck(
     partyId: owner.partyId,
     partyName: owner.partyName,
     memberCount: owner.memberCount,
+    countryCode: null,
   };
   if (owner.partyType !== 'company' || owner.memberCount > 0) {
     return classifyDomainOwner(domain, facts, null);
   }
 
-  const pending = await partyInvitesRepository.findPendingOwnerInvite(owner.partyId);
+  const [pending, company] = await Promise.all([
+    partyInvitesRepository.findPendingOwnerInvite(owner.partyId),
+    companiesRepository.findById(owner.partyId),
+  ]);
   const contact =
     pending === undefined
       ? null
       : { name: contactName(pending), setUpOnIso: pending.createdAt.toISOString() };
-  return classifyDomainOwner(domain, facts, contact);
+  return classifyDomainOwner(
+    domain,
+    { ...facts, countryCode: company?.countryCode ?? null },
+    contact
+  );
 }

@@ -22,6 +22,9 @@ import {
 } from '@balo/db';
 import { groupClauseBodies } from '@balo/shared/project-requests';
 import { log } from '@/lib/logging';
+import { hasCapability, CAPABILITIES } from '@/lib/authz';
+import { resolveCompanyTaxBasis } from '@/lib/tax/company-tax-basis';
+import type { CompanyTaxBasis } from '@/lib/tax/proposal-tax-preview';
 import { getCurrentUser, type SessionUser } from '@/lib/auth/session';
 import type { RequestViewerContext } from '@/lib/project-request/resolve-request-lens';
 import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
@@ -234,6 +237,16 @@ function hydrateDraftState(
 }
 
 /**
+ * The audience a review doc is loaded for. Only the client audience carries the company's tax
+ * basis (BAL-712), so the expert and admin loads cannot be handed one. The client basis is a
+ * read already in flight, so it resolves alongside the proposal and its children rather than
+ * before them.
+ */
+type ReviewAudienceContext =
+  | { audience: 'client'; taxBasisRead: Promise<CompanyTaxBasis> }
+  | { audience: Exclude<ProposalAudience, 'client'> };
+
+/**
  * Load a relationship's current proposal (+ children, in parallel) and hydrate it
  * into an audience-resolved {@link ProposalReviewDoc} (BAL-357 — money is resolved
  * for `audience`: raw for expert/admin-base, `applyBaloFee`'d for client). Returns
@@ -244,7 +257,7 @@ function hydrateDraftState(
  */
 async function loadReviewDoc(
   relationship: Relationship,
-  audience: ProposalAudience,
+  audienceContext: ReviewAudienceContext,
   clientCompanyName: string,
   publicUsernameRead: Promise<string | null> = Promise.resolve(null)
 ): Promise<ProposalReviewDoc | null> {
@@ -259,8 +272,12 @@ async function loadReviewDoc(
     proposalClausesRepository.listByProposal(proposal.id),
     publicUsernameRead,
   ]);
+  const audienceFields =
+    audienceContext.audience === 'client'
+      ? { audience: 'client' as const, taxBasis: await audienceContext.taxBasisRead }
+      : { audience: audienceContext.audience };
   return hydrateReviewDoc(proposal, relationship, {
-    audience,
+    ...audienceFields,
     milestones,
     installments,
     documents,
@@ -573,7 +590,7 @@ async function renderExpertSurface(
   }
   // Submitted view: read-only "awaiting the client" once a proposal exists.
   if (SUBMITTED_RELATIONSHIP_STATUSES.has(relationship.status)) {
-    const doc = await loadReviewDoc(relationship, 'expert', companyNameOf(request));
+    const doc = await loadReviewDoc(relationship, { audience: 'expert' }, companyNameOf(request));
     if (doc !== null) {
       return (
         <ReviewShell requestId={requestId} title={request.title}>
@@ -602,6 +619,7 @@ async function renderExpertSurface(
  */
 async function renderClientReview(
   ctx: RequestViewerContext,
+  user: SessionUser,
   relationship: Relationship,
   request: ProjectRequestWithRelations,
   requestId: string,
@@ -615,11 +633,14 @@ async function renderClientReview(
   // Every reviewable proposal on the request powers the switcher. The username read is
   // independent of the proposal reads, so it runs alongside them rather than before them.
   const usernamesRead = loadPublicUsernames(request);
+  // The tax preview is resolved live, once, for the whole switcher: every proposal on the
+  // request belongs to the same client company. It never rejects (the resolver degrades).
+  const taxBasisRead = resolveCompanyTaxBasis(request.companyId);
   const docs = await Promise.all(
     request.relationships.map((r) =>
       loadReviewDoc(
         r,
-        'client',
+        { audience: 'client', taxBasisRead },
         companyNameOf(request),
         usernamesRead.then((usernames) => usernames.get(r.expertProfileId) ?? null)
       )
@@ -629,6 +650,14 @@ async function renderClientReview(
   if (reviewableDocs.length === 0) {
     return null;
   }
+  const taxBasis = await taxBasisRead;
+
+  // An unknown country is fixed in place, but only by a `manage_billing` holder.
+  const countryPrompt =
+    taxBasis.state === 'unknown' &&
+    (await hasCapability(user, CAPABILITIES.MANAGE_BILLING, { companyId: request.companyId }))
+      ? { companyId: request.companyId }
+      : null;
 
   // Active share links per reviewable relationship (BAL-386). A fetch failure
   // degrades to the card's error state rather than failing the whole page.
@@ -669,6 +698,7 @@ async function renderClientReview(
         openChanges={landing.openChanges}
         openShare={landing.openShare}
         acceptedHref={landing.acceptedHref}
+        countryPrompt={countryPrompt}
       />
     </ReviewShell>
   );
@@ -716,7 +746,7 @@ async function renderAdminSurface(
   if (ctx.lens !== 'admin' || !SUBMITTED_RELATIONSHIP_STATUSES.has(relationship.status)) {
     return null;
   }
-  const doc = await loadReviewDoc(relationship, 'admin', companyNameOf(request));
+  const doc = await loadReviewDoc(relationship, { audience: 'admin' }, companyNameOf(request));
   if (doc !== null) {
     const sendCard = await renderSendToClientCard(actor, request, relationship, doc);
     return (
@@ -808,6 +838,7 @@ export default async function ProposalComposerPage({
 
   const client = await renderClientReview(
     ctx,
+    user,
     relationship,
     request,
     requestId,

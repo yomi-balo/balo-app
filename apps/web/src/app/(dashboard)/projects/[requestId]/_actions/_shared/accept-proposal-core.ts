@@ -18,6 +18,7 @@ import { groupClauseBodies } from '@balo/shared/project-requests';
 import type { SessionUser } from '@/lib/auth/session';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
 import { log } from '@/lib/logging';
+import { resolveCompanyTaxBasis } from '@/lib/tax/company-tax-basis';
 import { trackServerAndFlush, PROJECT_SERVER_EVENTS } from '@/lib/analytics/server';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { runAfterResponse } from '@/lib/after-response';
@@ -306,6 +307,8 @@ export async function runAcceptProposal(
     // Balo fee + client-charged price are derived from the persisted proposal here
     // and NEVER returned to the client's browser. `distinct_id` is the acting client.
     const clientPriceCents = applyBaloFee(proposal.priceCents, proposal.baloFeeBps);
+    // BAL-712 — which tax state the client saw when accepting. The resolver never throws.
+    const taxBasis = await resolveCompanyTaxBasis(access.request.companyId);
     trackServerAndFlush(PROJECT_SERVER_EVENTS.PROJECT_PROPOSAL_ACCEPTED, {
       request_id: requestId,
       relationship_id: relationshipId,
@@ -315,6 +318,7 @@ export async function runAcceptProposal(
       client_price_cents: clientPriceCents,
       additional_term_count: groupClauseBodies(clauses).additionalTerms.length,
       terms_version: PROJECT_TERMS_VERSION,
+      tax_state: taxBasis.state,
       distinct_id: user.id,
     });
 

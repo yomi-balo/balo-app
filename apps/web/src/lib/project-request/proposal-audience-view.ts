@@ -13,7 +13,10 @@
  *               the fee rate, and the derived margin.
  *
  * The fee rate (`proposal.baloFeeBps`) is structurally absent from expert/client
- * docs — only `admin` docs carry it, inside `adminPricing`. Installments keep `pct`
+ * docs — only `admin` docs carry it, inside `adminPricing`. The same holds for the tax
+ * preview (BAL-712): only `client` docs carry `taxPreview`, worked out on the grossed-up
+ * `priceCents` from a caller-resolved `CompanyTaxBasis`, so the expert's quote never feeds it
+ * and an expert/admin context cannot be handed a basis. Installments keep `pct`
  * only; their amounts derive downstream from the (already audience-correct)
  * `priceCents`, so the existing `round(total × pct / 100)` sites need no change.
  *
@@ -36,6 +39,8 @@ import type {
   ProposalExpertIdentity,
   AdminProposalPricing,
 } from '@/components/balo/project-request/proposal/proposal-review-types';
+import { buildProposalTaxPreview } from '@/lib/tax/proposal-tax-preview';
+import type { CompanyTaxBasis } from '@/lib/tax/proposal-tax-preview';
 
 /** Which viewer a proposal doc is serialised for. Drives the fee-application rule. */
 export type ProposalAudience = 'expert' | 'client' | 'admin';
@@ -113,8 +118,7 @@ export function expertIdentityOf(relationship: Relationship): ProposalExpertIden
 }
 
 /** The proposal's children and the viewing context that {@link hydrateReviewDoc} resolves against. */
-export interface HydrateReviewDocContext {
-  audience: ProposalAudience;
+interface HydrateReviewDocBase {
   milestones: ProposalMilestone[];
   installments: ProposalPaymentInstallment[];
   documents: ProposalDocument[];
@@ -122,6 +126,13 @@ export interface HydrateReviewDocContext {
   clientCompanyName: string;
   publicUsername?: string | null;
 }
+
+/**
+ * The client audience carries the company's resolved {@link CompanyTaxBasis}; the expert and
+ * admin audiences cannot be given one (BAL-712), so a tax figure is unrepresentable for them.
+ */
+export type HydrateReviewDocContext = HydrateReviewDocBase &
+  ({ audience: 'client'; taxBasis: CompanyTaxBasis } | { audience: 'expert' | 'admin' });
 
 /**
  * Map a persisted proposal (+ its children) into the serialisable, presentation-
@@ -152,16 +163,10 @@ export interface HydrateReviewDocContext {
 export function hydrateReviewDoc(
   proposal: Proposal,
   relationship: Relationship,
-  {
-    audience,
-    milestones,
-    installments,
-    documents,
-    clauses,
-    clientCompanyName,
-    publicUsername = null,
-  }: HydrateReviewDocContext
+  context: HydrateReviewDocContext
 ): ProposalReviewDoc {
+  const { audience, milestones, installments, documents, clauses, clientCompanyName } = context;
+  const publicUsername = context.publicUsername ?? null;
   // Client sees the grossed-up figure; expert + admin-base stay at the raw quote.
   const priceFn =
     audience === 'client'
@@ -210,6 +215,12 @@ export function hydrateReviewDoc(
   // this key (the audience-boundary invariant — asserted absent in the unit test).
   if (audience === 'admin') {
     doc.adminPricing = buildAdminPricing(proposal);
+  }
+
+  // Client lens ONLY: the tax preview is worked out on the grossed-up price above, never the
+  // raw quote. Expert/admin docs never get this key.
+  if (context.audience === 'client') {
+    doc.taxPreview = buildProposalTaxPreview(context.taxBasis, doc.priceCents);
   }
 
   return doc;

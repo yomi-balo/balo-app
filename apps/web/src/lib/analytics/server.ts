@@ -16,6 +16,9 @@ export {
   ADMIN_HOME_FEATURING_SERVER_EVENTS,
   PROPOSAL_SHARING_SERVER_EVENTS,
   CLIENT_SETUP_SERVER_EVENTS,
+  // BAL-712 — server-only: every country write is a Server Action. NOT in the client
+  // `@/lib/analytics` barrel and NOT in `src/test/setup.mocks.ts`'s client mock list.
+  COMPANY_SERVER_EVENTS,
   PARTY_JOIN_SERVER_EVENTS,
   SIGNUP_DOMAIN_SERVER_EVENTS,
   ORG_INTENT_SERVER_EVENTS,
@@ -72,7 +75,7 @@ export {
   // `src/test/setup.mocks.ts`'s client mock list — this family is server-only.
   CASE_MESSAGING_SERVER_EVENTS,
 } from '@balo/analytics/server';
-export type { BookingFundingBlockReason } from '@balo/analytics/server';
+export type { BookingFundingBlockReason, CompanyCountrySource } from '@balo/analytics/server';
 export type {
   RecapState,
   RecapLens,

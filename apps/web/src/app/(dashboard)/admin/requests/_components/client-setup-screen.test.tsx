@@ -13,6 +13,34 @@ const { mockCheck, mockPush, mockClearDraft } = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }));
 vi.mock('../_actions/check-client-domain', () => ({ checkClientSetupDomainAction: mockCheck }));
+// Radix Select needs pointer-capture APIs JSDOM lacks; a native select exercises the screen's wiring.
+vi.mock('@/components/balo/company/company-country-select', () => ({
+  CompanyCountrySelect: ({
+    id,
+    value,
+    onValueChange,
+    invalid,
+    'aria-describedby': describedBy,
+  }: {
+    id?: string;
+    value: string;
+    onValueChange: (code: string) => void;
+    invalid?: boolean;
+    'aria-describedby'?: string;
+  }) => (
+    <select
+      id={id}
+      value={value}
+      aria-invalid={invalid}
+      aria-describedby={describedBy}
+      onChange={(event) => onValueChange(event.target.value)}
+    >
+      <option value="">Select a country</option>
+      <option value="AU">Australia</option>
+      <option value="NZ">New Zealand</option>
+    </select>
+  ),
+}));
 vi.mock('@/components/balo/project-request/panel/use-project-draft', () => ({
   clearEntryPointDraft: mockClearDraft,
 }));
@@ -68,6 +96,7 @@ const UNCLAIMED: ClientSetupDomainCheck = {
   domain: 'northwind.com',
   companyId: 'co-1',
   companyName: 'Northwind Industrial',
+  countryCode: null,
   contact: { name: 'Sam Lee', setUpOnIso: '2026-11-03T10:00:00.000Z' },
 };
 const ON_BALO: ClientSetupDomainCheck = {
@@ -97,6 +126,7 @@ async function fillForm(
   withCompany = true
 ): Promise<void> {
   if (withCompany) await user.type(screen.getByLabelText(/^Company name/), 'Northwind');
+  await user.selectOptions(screen.getByLabelText(/^Company country/), 'AU');
   await user.type(screen.getByLabelText(/^Contact's first name/), 'Dana');
   await user.type(screen.getByLabelText(/^Contact's last name/), 'Reyes');
   await user.type(screen.getByLabelText(/^Contact's work email/), email);
@@ -303,6 +333,7 @@ describe('ClientSetupScreen (BAL-693)', () => {
       contactLastName: 'Reyes',
       contactJobTitle: '',
       contactEmail: 'dana@northwind.com',
+      countryCode: 'AU',
       baloOwnerUserId: 'staff-1',
     });
     // The check is the only server call; nothing was created.
@@ -443,6 +474,7 @@ describe('ClientSetupScreen (BAL-693)', () => {
   it('Continue pressed before the email is blurred runs the check instead of opening the brief', async () => {
     const user = setup();
     await user.type(screen.getByLabelText(/^Company name/), 'Northwind');
+    await user.selectOptions(screen.getByLabelText(/^Company country/), 'AU');
     await user.type(screen.getByLabelText(/^Contact's first name/), 'Dana');
     await user.type(screen.getByLabelText(/^Contact's last name/), 'Reyes');
     await user.type(screen.getByLabelText(/^Contact's work email/), 'dana@northwind.com');
@@ -470,6 +502,7 @@ describe('ClientSetupScreen (BAL-693)', () => {
       'contact name',
       async (u: ReturnType<typeof userEvent.setup>) => {
         await u.type(screen.getByLabelText(/^Company name/), 'Northwind');
+        await u.selectOptions(screen.getByLabelText(/^Company country/), 'AU');
       },
       "Add the contact's first and last name to continue.",
     ],
@@ -477,6 +510,7 @@ describe('ClientSetupScreen (BAL-693)', () => {
       'work email',
       async (u: ReturnType<typeof userEvent.setup>) => {
         await u.type(screen.getByLabelText(/^Company name/), 'Northwind');
+        await u.selectOptions(screen.getByLabelText(/^Company country/), 'AU');
         await u.type(screen.getByLabelText(/^Contact's first name/), 'Dana');
         await u.type(screen.getByLabelText(/^Contact's last name/), 'Reyes');
       },
@@ -488,6 +522,64 @@ describe('ClientSetupScreen (BAL-693)', () => {
     expect(continueButton()).toBeDisabled();
     expect(screen.getByText(reason)).toBeInTheDocument();
     expect(continueButton()).toHaveAccessibleDescription(reason);
+  });
+
+  describe('BAL-712 — company country', () => {
+    it('marks the country required and blocks Continue until one is chosen', async () => {
+      const user = setup();
+      await user.type(screen.getByLabelText(/^Company name/), 'Northwind');
+      expect(screen.getByLabelText(/^Company country/)).toBeInTheDocument();
+      expect(screen.getByText("Choose the company's country to continue.")).toBeInTheDocument();
+      expect(continueButton()).toBeDisabled();
+
+      await user.selectOptions(screen.getByLabelText(/^Company country/), 'NZ');
+      expect(
+        screen.queryByText("Choose the company's country to continue.")
+      ).not.toBeInTheDocument();
+    });
+
+    it('marks the country invalid, described by the reason, only while it is what blocks Continue', async () => {
+      const user = setup();
+      expect(screen.getByLabelText(/^Company country/)).not.toHaveAttribute('aria-invalid', 'true');
+
+      await user.type(screen.getByLabelText(/^Company name/), 'Northwind');
+      const reason = screen.getByText("Choose the company's country to continue.");
+      const country = screen.getByLabelText(/^Company country/);
+      expect(country).toHaveAttribute('aria-invalid', 'true');
+      expect(country).toHaveAttribute('aria-describedby', reason.id);
+
+      await user.selectOptions(country, 'NZ');
+      expect(country).not.toHaveAttribute('aria-invalid', 'true');
+      expect(country).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('shows the field for an unclaimed company with no country and sends the choice', async () => {
+      mockCheck.mockResolvedValue(ok(UNCLAIMED));
+      const user = setup();
+      await fillForm(user, 'dana@northwind.com', false);
+      await screen.findByText('Northwind Industrial is set up, but nobody has signed in yet');
+      expect(screen.getByLabelText(/^Company country/)).toHaveValue('AU');
+      await user.selectOptions(screen.getByLabelText(/^Company country/), 'NZ');
+      await user.click(continueButton());
+      const panel = await screen.findByTestId('panel-stub');
+      expect(JSON.parse(panel.dataset.raiseFor ?? '{}')).toMatchObject({
+        setup: { countryCode: 'NZ' },
+      });
+    });
+
+    it('hides the field for an unclaimed company that already has a country and sends null', async () => {
+      mockCheck.mockResolvedValue(ok({ ...UNCLAIMED, countryCode: 'GB' }));
+      const user = setup();
+      await fillForm(user, 'dana@northwind.com', false);
+      await screen.findByText('Northwind Industrial is set up, but nobody has signed in yet');
+      expect(screen.queryByLabelText(/^Company country/)).not.toBeInTheDocument();
+      await waitFor(() => expect(continueButton()).toBeEnabled());
+      await user.click(continueButton());
+      const panel = await screen.findByTestId('panel-stub');
+      expect(JSON.parse(panel.dataset.raiseFor ?? '{}')).toMatchObject({
+        setup: { countryCode: null },
+      });
+    });
   });
 
   it('explains the block for a domain already on Balo', async () => {

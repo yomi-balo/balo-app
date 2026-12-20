@@ -24,6 +24,7 @@ import { acceptProposalAction } from '@/app/(dashboard)/projects/[requestId]/_ac
 import { BaloTermsBlock } from './balo-terms-block';
 import { NumberedList } from './numbered-list';
 import { pricingMethodLabel } from './proposal-summary-cells';
+import { taxAmountSuffix, taxFreeSuffix, withTax } from './proposal-tax-copy';
 import type { ProposalReviewDoc } from './proposal-review-types';
 
 /** Copy the action returns when the proposal can no longer be accepted (stale UI). */
@@ -67,28 +68,48 @@ interface MoneyRow {
   sub: string;
 }
 
+/** A money row's figure with the tax added (when one applies) and the sub-label noting it. */
+function taxedRow(doc: ProposalReviewDoc, label: string, cents: number, sub: string): MoneyRow {
+  const taxed = withTax(doc, cents);
+  return {
+    label,
+    value: formatWholeCurrency(taxed.cents, doc.currency),
+    sub: `${sub}${taxed.note}`,
+  };
+}
+
 /**
  * The three-row money summary — Total / Due now / Then — derived from the doc.
  * Fixed: the first installment is "due now" (its pct of the total); the remainder
  * is "on delivery". With no installments we fall back to charging the full total
  * up front. T&M: deposit now, the rest billed against time.
+ *
+ * BAL-712 — when a tax applies the Total reads `+ GST` (the tax is added to each invoice,
+ * not folded into the figure), while Due now and Then carry the tax they will invoice, noted
+ * in their sub-label. A zero-rate rule says `GST-free` beside the method. The tax comes from
+ * the doc's own `taxPreview` through `proposal-tax-copy`, shared with the page, PDF and email.
  */
 function moneyRows(doc: ProposalReviewDoc): MoneyRow[] {
-  const total = formatWholeCurrency(doc.priceCents, doc.currency);
+  const total = `${formatWholeCurrency(doc.priceCents, doc.currency)}${taxAmountSuffix(doc)}`;
+  // ⚠ The helper, NOT a hardcoded arm: this modal sits on the same accept surface as
+  // the summary grid, and used to say capital-M `Time & Materials` next to the grid's
+  // canonical lower-case cell (BAL-392 F2). Capital-M is retired on every client
+  // surface — the proposal header pills read this same helper.
+  const totalRow: MoneyRow = {
+    label: 'Total',
+    value: total,
+    sub: `${pricingMethodLabel(doc.pricingMethod)}${taxFreeSuffix(doc)}`,
+  };
 
   if (doc.pricingMethod === 'tm') {
     const dueNowCents = upfrontDueCents(doc);
     const thenSub =
       doc.rateCents === null
         ? 'billed against time'
-        : `billed against time at ${formatWholeCurrency(doc.rateCents, doc.currency)}/hr`;
+        : `billed against time at ${formatWholeCurrency(doc.rateCents, doc.currency)}/hr${taxAmountSuffix(doc)}`;
     return [
-      // ⚠ The helper, NOT a hardcoded arm: this modal sits on the same accept surface as
-      // the summary grid, and used to say capital-M `Time & Materials` next to the grid's
-      // canonical lower-case cell (BAL-392 F2). Capital-M is retired on every client
-      // surface — the proposal header pills read this same helper.
-      { label: 'Total', value: total, sub: pricingMethodLabel(doc.pricingMethod) },
-      { label: 'Due now', value: formatWholeCurrency(dueNowCents, doc.currency), sub: 'deposit' },
+      totalRow,
+      taxedRow(doc, 'Due now', dueNowCents, 'deposit'),
       { label: 'Then', value: '—', sub: thenSub },
     ];
   }
@@ -96,22 +117,17 @@ function moneyRows(doc: ProposalReviewDoc): MoneyRow[] {
   const [upfront] = doc.installments;
   if (upfront === undefined) {
     return [
-      { label: 'Total', value: total, sub: pricingMethodLabel(doc.pricingMethod) },
-      { label: 'Due now', value: total, sub: 'full amount' },
+      totalRow,
+      taxedRow(doc, 'Due now', doc.priceCents, 'full amount'),
       { label: 'Then', value: '—', sub: 'nothing outstanding' },
     ];
   }
 
   const dueNowCents = upfrontDueCents(doc);
-  const thenCents = doc.priceCents - dueNowCents;
   return [
-    { label: 'Total', value: total, sub: pricingMethodLabel(doc.pricingMethod) },
-    {
-      label: 'Due now',
-      value: formatWholeCurrency(dueNowCents, doc.currency),
-      sub: `${upfront.pct}% ${upfront.label.toLowerCase()}`,
-    },
-    { label: 'Then', value: formatWholeCurrency(thenCents, doc.currency), sub: 'on delivery' },
+    totalRow,
+    taxedRow(doc, 'Due now', dueNowCents, `${upfront.pct}% ${upfront.label.toLowerCase()}`),
+    taxedRow(doc, 'Then', doc.priceCents - dueNowCents, 'on delivery'),
   ];
 }
 
@@ -265,6 +281,11 @@ export function AcceptConfirmModal({
               </div>
             ))}
           </dl>
+          {doc.taxPreview?.state === 'unknown' && (
+            <p className="text-muted-foreground -mt-2 mb-4 text-xs">
+              Tax is confirmed when you add billing details.
+            </p>
+          )}
 
           {/* What the client is agreeing to */}
           <div className="mb-4 flex flex-col gap-3">

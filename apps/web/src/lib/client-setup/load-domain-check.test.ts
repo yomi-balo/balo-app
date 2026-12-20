@@ -2,11 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-const { mockFindOwner, mockPending } = vi.hoisted(() => ({
+const { mockFindOwner, mockPending, mockFindCompany } = vi.hoisted(() => ({
   mockFindOwner: vi.fn(),
   mockPending: vi.fn(),
+  mockFindCompany: vi.fn(),
 }));
 vi.mock('@balo/db', () => ({
+  companiesRepository: { findById: (...a: unknown[]) => mockFindCompany(...a) },
   partyDomainsStaffRepository: { findLiveOwnerForStaff: (...a: unknown[]) => mockFindOwner(...a) },
   partyInvitesRepository: { findPendingOwnerInvite: (...a: unknown[]) => mockPending(...a) },
 }));
@@ -27,6 +29,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockFindOwner.mockResolvedValue(undefined);
   mockPending.mockResolvedValue(undefined);
+  mockFindCompany.mockResolvedValue({ id: 'co-1', countryCode: null });
 });
 
 describe('loadClientSetupDomainCheck', () => {
@@ -64,6 +67,7 @@ describe('loadClientSetupDomainCheck', () => {
       domain: 'acme.com',
       companyId: 'co-1',
       companyName: 'Acme',
+      countryCode: null,
       contact: { name: 'Dana Lee', setUpOnIso: '2026-12-01T00:00:00.000Z' },
     });
     expect(mockPending).toHaveBeenCalledWith('co-1');
@@ -75,6 +79,25 @@ describe('loadClientSetupDomainCheck', () => {
     expect(check).toMatchObject({ state: 'unclaimed', contact: null });
   });
 
+  it('carries the unclaimed company country, reading it alongside the invite', async () => {
+    mockFindOwner.mockResolvedValue(owner());
+    mockFindCompany.mockResolvedValue({ id: 'co-1', countryCode: 'GB' });
+    expect(await loadClientSetupDomainCheck('sam@acme.com')).toMatchObject({
+      state: 'unclaimed',
+      countryCode: 'GB',
+    });
+    expect(mockFindCompany).toHaveBeenCalledWith('co-1');
+  });
+
+  it('treats a company row that has gone as having no country', async () => {
+    mockFindOwner.mockResolvedValue(owner());
+    mockFindCompany.mockResolvedValue(undefined);
+    expect(await loadClientSetupDomainCheck('sam@acme.com')).toMatchObject({
+      state: 'unclaimed',
+      countryCode: null,
+    });
+  });
+
   it('answers on_balo for a company with members, without reading invites', async () => {
     mockFindOwner.mockResolvedValue(owner({ memberCount: 4 }));
     expect(await loadClientSetupDomainCheck('sam@acme.com')).toMatchObject({
@@ -83,6 +106,7 @@ describe('loadClientSetupDomainCheck', () => {
       memberCount: 4,
     });
     expect(mockPending).not.toHaveBeenCalled();
+    expect(mockFindCompany).not.toHaveBeenCalled();
   });
 
   it('answers on_balo for an agency', async () => {

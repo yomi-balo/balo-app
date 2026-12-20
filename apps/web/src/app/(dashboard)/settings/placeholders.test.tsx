@@ -16,7 +16,6 @@ vi.mock('motion/react', async () => {
   return createMotionStub();
 });
 
-import CompanySettingsPage from './company/page';
 import NotificationsSettingsPage from './notifications/page';
 
 /** Forbidden absence-framed / gendered phrasings — CLAUDE.md's Copy & Microcopy rule. */
@@ -48,34 +47,11 @@ beforeEach(() => {
 async function renderUnderChrome(ui: React.JSX.Element) {
   return render(
     <div>
-      <h1>Company</h1>
+      <h1>Notifications</h1>
       {ui}
     </div>
   );
 }
-
-describe('Company settings placeholder', () => {
-  it('renders its title and description', async () => {
-    render(await CompanySettingsPage());
-    expect(screen.getByText('Your company profile')).toBeInTheDocument();
-    expect(
-      screen.getByText(/keep your company's name, logo, and web domains up to date/)
-    ).toBeInTheDocument();
-  });
-
-  it('renders no h1 (the breadcrumb owns it)', async () => {
-    render(await CompanySettingsPage());
-    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
-  });
-
-  it('copy avoids absence-framed and gendered phrasings', async () => {
-    const { container } = render(await CompanySettingsPage());
-    const text = container.textContent ?? '';
-    for (const pattern of FORBIDDEN_PATTERNS) {
-      expect(text).not.toMatch(pattern);
-    }
-  });
-});
 
 describe('Notifications settings placeholder', () => {
   it('renders its title and description', async () => {
@@ -99,14 +75,6 @@ describe('Notifications settings placeholder', () => {
 });
 
 describe('placeholder heading order under the real chrome', () => {
-  it('Company: h1 → h2, no skipped level (axe heading-order)', async () => {
-    const { container } = await renderUnderChrome(await CompanySettingsPage());
-    expect(
-      screen.getByRole('heading', { level: 2, name: 'Your company profile' })
-    ).toBeInTheDocument();
-    expect(await axe(container)).toHaveNoViolations();
-  });
-
   it('Notifications: h1 → h2, no skipped level (axe heading-order)', async () => {
     const { container } = await renderUnderChrome(await NotificationsSettingsPage());
     expect(

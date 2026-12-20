@@ -59,6 +59,11 @@ vi.mock('@/lib/after-response', () => ({
   runAfterResponse: runAfterResponseMock,
 }));
 
+const mockResolveTaxBasis = vi.fn();
+vi.mock('@/lib/tax/company-tax-basis', () => ({
+  resolveCompanyTaxBasis: (...a: unknown[]) => mockResolveTaxBasis(...a),
+}));
+
 const mockFreezePdf = vi.fn();
 vi.mock('@/lib/project-request/proposal/pdf/ensure-client-pdf', () => ({
   freezeAcceptedProposalPdf: (...a: unknown[]) => mockFreezePdf(...a),
@@ -128,6 +133,7 @@ import { revalidatePath } from 'next/cache';
 import { log } from '@/lib/logging';
 
 const USER = { id: 'user-client', firstName: 'Grace', lastName: 'Hopper' };
+const COMPANY_ID = 'company-1';
 
 const VALID_INPUT = { requestId: REQUEST_ID, relationshipId: REL_ID, proposalId: PROPOSAL_ID };
 
@@ -156,6 +162,7 @@ function accessOk(overrides: Record<string, unknown> = {}) {
     request: {
       status: 'proposal_submitted',
       title: 'CPQ implementation',
+      companyId: COMPANY_ID,
       company: { name: 'Acme Corp' },
     },
     recipient: { role: 'expert', expertProfileId: EXPERT_PROFILE_ID },
@@ -171,6 +178,7 @@ describe('acceptProposalAction', () => {
     mockFindById.mockResolvedValue({ ...PROPOSAL });
     mockAccept.mockResolvedValue({ id: PROPOSAL_ID });
     mockListClauses.mockResolvedValue([]);
+    mockResolveTaxBasis.mockResolvedValue({ state: 'no_rule' });
     // Default re-read: the rollup advanced proposal_submitted → accepted (the access
     // pre-op floor is `proposal_submitted`), so `transitioned` is true.
     mockFindRequestById.mockResolvedValue({ id: REQUEST_ID, status: 'accepted' });
@@ -289,6 +297,25 @@ describe('acceptProposalAction', () => {
     );
   });
 
+  it.each([
+    [{ state: 'applies', countryCode: 'AU', label: 'GST', rateBps: 1000 }, 'applies'],
+    [{ state: 'none', countryCode: 'NZ', label: 'GST', note: null }, 'none'],
+    [{ state: 'unknown' }, 'unknown'],
+  ])(
+    'records the live tax state of the request company on the accept event (%#)',
+    async (basis, state) => {
+      mockResolveTaxBasis.mockResolvedValue(basis);
+
+      await acceptProposalAction(VALID_INPUT);
+
+      expect(mockResolveTaxBasis).toHaveBeenCalledWith(COMPANY_ID);
+      expect(mockTrackServer).toHaveBeenCalledWith(
+        'project_proposal_accepted',
+        expect.objectContaining({ tax_state: state })
+      );
+    }
+  );
+
   it('does not commit the accept when the clause read fails', async () => {
     mockListClauses.mockRejectedValue(new Error('db down'));
 
@@ -322,6 +349,7 @@ describe('acceptProposalAction', () => {
       client_price_cents: 625000, // applyBaloFee(500000, 2500)
       additional_term_count: 0,
       terms_version: PROJECT_TERMS_VERSION,
+      tax_state: 'no_rule',
       distinct_id: 'user-client',
     });
 

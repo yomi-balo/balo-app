@@ -34,6 +34,32 @@ const {
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }));
 
+// Radix Select needs pointer-capture APIs JSDOM lacks; a native select exercises the step's wiring.
+vi.mock('@/components/balo/company/company-country-select', () => ({
+  CompanyCountrySelect: ({
+    id,
+    value,
+    onValueChange,
+    disabled,
+  }: {
+    id?: string;
+    value: string;
+    onValueChange: (code: string) => void;
+    disabled?: boolean;
+  }) => (
+    <select
+      id={id}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onValueChange(event.target.value)}
+    >
+      <option value="">Select a country</option>
+      <option value="AU">Australia</option>
+      <option value="GB">United Kingdom</option>
+    </select>
+  ),
+}));
+
 vi.mock('@/lib/auth/actions', () => ({
   resolveOnboardingCompanyAction: mockResolve,
   nameWorkspaceAndCompleteAction: mockComplete,
@@ -46,6 +72,10 @@ vi.mock('@/lib/auth/actions', () => ({
 import { CompanyStep } from './company-step';
 
 // ── Helpers ─────────────────────────────────────────────────────
+
+async function chooseCountry(user: ReturnType<typeof userEvent.setup>, code = 'GB'): Promise<void> {
+  await user.selectOptions(await screen.findByLabelText(/country/i), code);
+}
 
 function renderStep(authMethod: AuthMethodSignal = 'email', returnTo: string | null = null) {
   return render(
@@ -121,6 +151,79 @@ describe('CompanyStep', () => {
     expect(mockComplete).not.toHaveBeenCalled();
   });
 
+  it('requires a country: names the workspace only after one is chosen', async () => {
+    const user = userEvent.setup();
+    mockResolve.mockResolvedValue({ status: 'new', suggestion: 'Acme' });
+    renderStep();
+
+    await screen.findByRole('heading', { name: /what is your company name/i });
+    await user.click(screen.getByRole('button', { name: /continue/i }));
+
+    expect(await screen.findByText(/choose your company's country/i)).toBeInTheDocument();
+    expect(mockComplete).not.toHaveBeenCalled();
+  });
+
+  it('marks the Country label with the same required marker as its sibling fields', async () => {
+    mockResolve.mockResolvedValue({ status: 'new', suggestion: 'Acme' });
+    renderStep();
+
+    await screen.findByRole('heading', { name: /what is your company name/i });
+    const label = screen.getByText('Country', { selector: 'label' });
+    expect(label).toHaveTextContent('Country *');
+    expect(label.querySelector('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('leaves the country empty and required for a non-Australian time zone', async () => {
+    mockResolve.mockResolvedValue({ status: 'new', suggestion: 'Acme' });
+    renderStep();
+
+    await screen.findByRole('heading', { name: /what is your company name/i });
+    expect(screen.getByLabelText(/country/i)).toHaveValue('');
+    expect(screen.getByText(/used to work out tax on your invoices/i)).toBeInTheDocument();
+  });
+
+  it('preselects Australia from an Australian time zone and submits it', async () => {
+    const user = userEvent.setup();
+    mockResolve.mockResolvedValue({ status: 'new', suggestion: 'Acme' });
+    render(
+      <CompanyStep
+        authMethod="email"
+        timezone="Australia/Sydney"
+        stepNumber={5}
+        onBack={vi.fn()}
+        resolveReturnTo={() => null}
+      />
+    );
+
+    await screen.findByRole('heading', { name: /what is your company name/i });
+    expect(screen.getByLabelText(/country/i)).toHaveValue('AU');
+    await user.click(screen.getByRole('button', { name: /continue/i }));
+
+    await waitFor(() => expect(mockComplete).toHaveBeenCalledWith('Acme', 'AU'));
+  });
+
+  it('keeps a chosen country when the form is reset by escaping the join interstitial', async () => {
+    const user = userEvent.setup();
+    mockResolve.mockResolvedValue({
+      status: 'matched',
+      company: { name: 'Northwind', memberCount: 42, joinMode: 'auto' },
+      suggestion: 'Northwind',
+    });
+    render(
+      <CompanyStep
+        authMethod="email"
+        timezone="Australia/Perth"
+        stepNumber={5}
+        onBack={vi.fn()}
+        resolveReturnTo={() => null}
+      />
+    );
+
+    await user.click(await screen.findByRole('button', { name: /this isn't my company/i }));
+
+    expect(await screen.findByLabelText(/country/i)).toHaveValue('AU');
+  });
+
   it.each<AuthMethodSignal>(['email', 'oauth_google'])(
     'completes the create branch and fires analytics for auth_method=%s',
     async (authMethod) => {
@@ -129,10 +232,11 @@ describe('CompanyStep', () => {
       renderStep(authMethod);
 
       await screen.findByRole('heading', { name: /what is your company name/i });
+      await chooseCountry(user);
       await user.click(screen.getByRole('button', { name: /continue/i }));
 
       await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
-      expect(mockComplete).toHaveBeenCalledWith('Acme');
+      expect(mockComplete).toHaveBeenCalledWith('Acme', 'GB');
       expect(track).toHaveBeenCalledWith(AUTH_EVENTS.SIGNUP_COMPANY_NAME_CAPTURED, {
         domain_type: 'new',
         prefill_used: true,
@@ -154,6 +258,7 @@ describe('CompanyStep', () => {
     renderStep('email', '/expert/apply');
 
     await screen.findByRole('heading', { name: /what is your company name/i });
+    await chooseCountry(user);
     await user.click(screen.getByRole('button', { name: /continue/i }));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/expert/apply'));
@@ -166,6 +271,7 @@ describe('CompanyStep', () => {
     renderStep('email', null);
 
     await screen.findByRole('heading', { name: /what is your company name/i });
+    await chooseCountry(user);
     await user.click(screen.getByRole('button', { name: /continue/i }));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
@@ -187,6 +293,7 @@ describe('CompanyStep', () => {
     );
 
     await screen.findByRole('heading', { name: /what is your company name/i });
+    await chooseCountry(user);
     await user.click(screen.getByRole('button', { name: /continue/i }));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/'));
@@ -210,6 +317,7 @@ describe('CompanyStep', () => {
 
     await screen.findByRole('heading', { name: /what is your company name/i });
     value = null; // simulates the marker expiring between mount and the click
+    await chooseCountry(user);
     await user.click(screen.getByRole('button', { name: /continue/i }));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'));
@@ -224,9 +332,10 @@ describe('CompanyStep', () => {
     const input = await screen.findByLabelText(/company name/i);
     await user.clear(input);
     await user.type(input, 'Acme Corp');
+    await chooseCountry(user);
     await user.click(screen.getByRole('button', { name: /continue/i }));
 
-    await waitFor(() => expect(mockComplete).toHaveBeenCalledWith('Acme Corp'));
+    await waitFor(() => expect(mockComplete).toHaveBeenCalledWith('Acme Corp', 'GB'));
     expect(track).toHaveBeenCalledWith(
       AUTH_EVENTS.SIGNUP_COMPANY_NAME_CAPTURED,
       expect.objectContaining({ prefill_used: true, prefill_edited: true })
@@ -240,9 +349,10 @@ describe('CompanyStep', () => {
 
     const input = await screen.findByLabelText(/company name/i);
     await user.type(input, 'My Team');
+    await chooseCountry(user);
     await user.click(screen.getByRole('button', { name: /continue/i }));
 
-    await waitFor(() => expect(mockComplete).toHaveBeenCalledWith('My Team'));
+    await waitFor(() => expect(mockComplete).toHaveBeenCalledWith('My Team', 'GB'));
     expect(track).toHaveBeenCalledWith(
       AUTH_EVENTS.SIGNUP_COMPANY_NAME_CAPTURED,
       expect.objectContaining({
@@ -263,6 +373,7 @@ describe('CompanyStep', () => {
     renderStep();
 
     await screen.findByRole('heading', { name: /what is your company name/i });
+    await chooseCountry(user);
     await user.click(screen.getByRole('button', { name: /continue/i }));
 
     const alert = await screen.findByRole('alert');
@@ -287,6 +398,7 @@ describe('CompanyStep', () => {
 
       await screen.findByRole('heading', { name: /join northwind\?/i });
       expect(screen.getByText(/42 teammates already on balo/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/country/i)).not.toBeInTheDocument();
       // Fired from an effect, which can flush after the heading is already in the DOM.
       await waitFor(() =>
         expect(track).toHaveBeenCalledWith(DOMAIN_JOIN_EVENTS.INTERSTITIAL_VIEWED, {

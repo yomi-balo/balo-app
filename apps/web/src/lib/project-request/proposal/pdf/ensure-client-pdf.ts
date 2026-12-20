@@ -10,6 +10,7 @@ import {
 } from '@balo/db';
 import { hydrateReviewDoc } from '@/lib/project-request/proposal-audience-view';
 import { log } from '@/lib/logging';
+import { resolveCompanyTaxBasis } from '@/lib/tax/company-tax-basis';
 import {
   acceptedProposalPdfKey,
   getProposalPdfFromR2,
@@ -33,22 +34,25 @@ export interface ClientPdfTarget {
 /**
  * Render the Balo-branded, CLIENT-facing proposal PDF bytes. The serializer
  * audience is ALWAYS `client` — the Balo fee / raw expert quote (which live only
- * on the `admin` audience doc) never reach the rendered document. This is the
+ * on the `admin` audience doc) never reach the rendered document; the tax preview is resolved
+ * live for the request's company (BAL-712). This is the
  * single client-PDF render path, shared by the BAL-385 download route and the
  * BAL-386 share force-generate, so the two can never drift (SonarCloud
  * new-code duplication gate).
  */
 export async function generateClientProposalPdf(target: ClientPdfTarget): Promise<Uint8Array> {
   const { request, relationship, proposal } = target;
-  const [milestones, installments, documents, clauses, orgName] = await Promise.all([
+  const [milestones, installments, documents, clauses, orgName, taxBasis] = await Promise.all([
     proposalMilestonesRepository.listByProposal(proposal.id),
     proposalPaymentInstallmentsRepository.listByProposal(proposal.id),
     proposalDocumentsRepository.listByProposal(proposal.id),
     proposalClausesRepository.listByProposal(proposal.id),
     proposalsRepository.findExpertOrgName(proposal.id),
+    resolveCompanyTaxBasis(request.companyId),
   ]);
   const doc = hydrateReviewDoc(proposal, relationship, {
     audience: 'client',
+    taxBasis,
     milestones,
     installments,
     documents,

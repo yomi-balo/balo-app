@@ -3,6 +3,7 @@ import { db } from '../client';
 import { companies, companyMembers, type NewProjectRequest } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
+import { assertCompanyCountryCode, companiesRepository } from './companies';
 import { addStaffDomainInTx } from './party-domains-staff';
 import { insertUnsentCompanyInviteInTx, partyInvitesRepository } from './party-invites';
 import {
@@ -37,9 +38,14 @@ export const CLIENT_PROVISIONING_AUDIT = {
 /** The reason recorded on the staff domain-add audit row. */
 const DOMAIN_REASON = 'Set up for a client before sign-up';
 
+/**
+ * BAL-712: a new company is always created with its country. An existing unclaimed company
+ * carries the staff-chosen country only when it has none yet (`null` otherwise); it fills a
+ * NULL and never overwrites a set one.
+ */
 export type ProvisionTarget =
-  | { kind: 'new'; companyName: string; domain: string | null }
-  | { kind: 'existing'; companyId: string };
+  | { kind: 'new'; companyName: string; domain: string | null; countryCode: string }
+  | { kind: 'existing'; companyId: string; countryCode: string | null };
 
 export interface ProvisionClientRequestInput {
   actorUserId: string;
@@ -65,6 +71,11 @@ export type ProvisionClientRequestResult =
       inviteId: string;
       inviteRole: 'owner' | 'member';
       inviteCreated: boolean;
+      /**
+       * Whether this call wrote the company's country: always true for a new company; for an
+       * existing one, true only when it filled a NULL.
+       */
+      countrySet: boolean;
       /** The `project_request.owner_assigned` audit row, or null when no owner was named. */
       ownerAssignAuditId: string | null;
     }
@@ -84,12 +95,13 @@ class ProvisionRollbackError extends Error {
 async function insertProvisionedCompany(
   tx: DbExecutor,
   actorUserId: string,
-  companyName: string,
-  domain: string | null
+  target: Extract<ProvisionTarget, { kind: 'new' }>
 ): Promise<string> {
+  const { companyName, domain, countryCode } = target;
+  assertCompanyCountryCode(countryCode);
   const [company] = await tx
     .insert(companies)
-    .values({ name: companyName, isPersonal: false, domainJoinMode: 'auto' })
+    .values({ name: companyName, countryCode, isPersonal: false, domainJoinMode: 'auto' })
     .returning({ id: companies.id });
   if (company === undefined) {
     throw new Error('Failed to insert provisioned company');
@@ -100,7 +112,7 @@ async function insertProvisionedCompany(
       action: CLIENT_PROVISIONING_AUDIT.COMPANY_PROVISIONED,
       entityType: 'company',
       entityId: company.id,
-      metadata: { name: companyName, domain },
+      metadata: { name: companyName, domain, countryCode },
     },
     tx
   );
@@ -127,23 +139,24 @@ async function lockUnclaimedCompany(tx: DbExecutor, companyId: string): Promise<
   }
 }
 
-/** Step 1 + 2: the target company id, creating the company and its domain when it is new. */
+/**
+ * Step 1 + 2: the target company id, creating the company and its domain when it is new. An
+ * existing company's NULL country is filled under the row lock; a set one is left alone.
+ */
 async function resolveTargetCompany(
   tx: DbExecutor,
   input: ProvisionClientRequestInput
-): Promise<{ companyId: string; provisioned: boolean }> {
+): Promise<{ companyId: string; provisioned: boolean; countrySet: boolean }> {
   const { target, actorUserId } = input;
   if (target.kind === 'existing') {
     await lockUnclaimedCompany(tx, target.companyId);
-    return { companyId: target.companyId, provisioned: false };
+    const countrySet =
+      target.countryCode !== null &&
+      (await companiesRepository.fillCountryIfNull(target.companyId, target.countryCode, tx));
+    return { companyId: target.companyId, provisioned: false, countrySet };
   }
 
-  const companyId = await insertProvisionedCompany(
-    tx,
-    actorUserId,
-    target.companyName,
-    target.domain
-  );
+  const companyId = await insertProvisionedCompany(tx, actorUserId, target);
   if (target.domain !== null) {
     const added = await addStaffDomainInTx(tx, {
       partyType: 'company',
@@ -156,7 +169,7 @@ async function resolveTargetCompany(
       throw new ProvisionRollbackError('domain_taken');
     }
   }
-  return { companyId, provisioned: true };
+  return { companyId, provisioned: true, countrySet: true };
 }
 
 /** D3: the first contact keeps the owner invite; a later contact is a member unless none exists. */
@@ -176,7 +189,7 @@ async function runProvisioning(
   now: Date
 ): Promise<ProvisionClientRequestResult> {
   const { actorUserId, contact } = input;
-  const { companyId, provisioned } = await resolveTargetCompany(tx, input);
+  const { companyId, provisioned, countrySet } = await resolveTargetCompany(tx, input);
 
   const grantsRole = await inviteRoleFor(tx, companyId, provisioned);
   const invite = await insertUnsentCompanyInviteInTx(
@@ -229,6 +242,7 @@ async function runProvisioning(
     inviteId: invite.inviteId,
     inviteRole: invite.grantsRole ?? 'member',
     inviteCreated: invite.created,
+    countrySet,
     ownerAssignAuditId,
   };
 }

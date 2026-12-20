@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { db } from '../client';
 import { companyBillingDetails, type CompanyBillingDetails } from '../schema';
-// Direct relative import (NOT the ./index barrel, NOT '@balo/db/repositories') to
-// avoid any import cycle. project-requests.ts must NOT import this file.
+// Direct relative imports (NOT the ./index barrel, NOT '@balo/db/repositories') to
+// avoid any import cycle. Neither project-requests.ts nor companies.ts may import this file.
+import { companiesRepository } from './companies';
 import { projectRequestsRepository } from './project-requests';
 
 // ── Input types ──────────────────────────────────────────────────
@@ -17,6 +18,16 @@ interface UpsertCompanyBillingInput {
   submittedByUserId: string;
 }
 
+/**
+ * BAL-712 — the upserted billing row, plus whether the same transaction also filled the
+ * company's own still-NULL country from it (the caller emits `company_country_set` only
+ * when it did).
+ */
+export interface UpsertCompanyBillingResult {
+  details: CompanyBillingDetails;
+  companyCountryFilled: boolean;
+}
+
 // ── Repository ───────────────────────────────────────────────────
 
 export const companyBillingRepository = {
@@ -24,39 +35,52 @@ export const companyBillingRepository = {
    * Upsert the single current billing-identity record for a company. Whole-row
    * last-write-wins: every mutable column (including `submittedByUserId`, which
    * records who last wrote, and an explicit `updatedAt`) is in the `set` clause.
-   * `companyId` is the conflict target and never mutated. Single atomic
-   * INSERT … ON CONFLICT DO UPDATE — no read-then-write, no soft-delete.
+   * `companyId` is the conflict target and never mutated. INSERT … ON CONFLICT DO
+   * UPDATE — no read-then-write, no soft-delete.
+   *
+   * BAL-712: in the SAME transaction, fill `companies.country_code` from this country
+   * while it is still NULL (`fillCountryIfNull`), so the two commit together. An
+   * already-set company country is never overwritten; the billing country wins at read
+   * time instead (ADR-1066).
    */
-  async upsertByCompanyId(input: UpsertCompanyBillingInput): Promise<CompanyBillingDetails> {
-    const [result] = await db
-      .insert(companyBillingDetails)
-      .values({
-        companyId: input.companyId,
-        legalName: input.legalName,
-        countryCode: input.countryCode,
-        taxId: input.taxId ?? null,
-        address: input.address ?? null,
-        billingEmail: input.billingEmail,
-        submittedByUserId: input.submittedByUserId,
-      })
-      .onConflictDoUpdate({
-        target: [companyBillingDetails.companyId],
-        set: {
+  async upsertByCompanyId(input: UpsertCompanyBillingInput): Promise<UpsertCompanyBillingResult> {
+    return db.transaction(async (tx) => {
+      const [details] = await tx
+        .insert(companyBillingDetails)
+        .values({
+          companyId: input.companyId,
           legalName: input.legalName,
           countryCode: input.countryCode,
           taxId: input.taxId ?? null,
           address: input.address ?? null,
           billingEmail: input.billingEmail,
           submittedByUserId: input.submittedByUserId,
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
+        })
+        .onConflictDoUpdate({
+          target: [companyBillingDetails.companyId],
+          set: {
+            legalName: input.legalName,
+            countryCode: input.countryCode,
+            taxId: input.taxId ?? null,
+            address: input.address ?? null,
+            billingEmail: input.billingEmail,
+            submittedByUserId: input.submittedByUserId,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
 
-    if (result === undefined) {
-      throw new Error('Failed to upsert company billing details');
-    }
-    return result;
+      if (details === undefined) {
+        throw new Error('Failed to upsert company billing details');
+      }
+
+      const companyCountryFilled = await companiesRepository.fillCountryIfNull(
+        input.companyId,
+        input.countryCode,
+        tx
+      );
+      return { details, companyCountryFilled };
+    });
   },
 
   /** Find the current billing details for a company (single current fact, no soft-delete). */

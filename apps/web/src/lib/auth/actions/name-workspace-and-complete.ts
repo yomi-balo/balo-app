@@ -6,10 +6,11 @@ import { companiesRepository, usersRepository } from '@balo/db';
 import { classifyEmailDomain, extractEmailDomain } from '@balo/shared/domains';
 import { getSession } from '@/lib/auth/session';
 import { accountRefusalFor } from '@/lib/auth/account-liveness';
-import { companyNameSchema } from '@/lib/auth/company-name-schema';
+import { companyWorkspaceSchema } from '@/lib/auth/company-name-schema';
 import { type AuthResult } from '@/lib/auth/errors';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { emitOrgCreatedAtIntent } from '@/lib/analytics/org-intent';
+import { trackServerAndFlush, COMPANY_SERVER_EVENTS } from '@/lib/analytics/server';
 import { log } from '@/lib/logging';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 
@@ -25,6 +26,7 @@ interface ResolveWorkspaceNameInput {
   email: string;
   emailVerified: boolean;
   companyName: string;
+  countryCode: string;
 }
 
 type ResolveWorkspaceNameOutcome = { ok: true; name: string } | { ok: false; error: string };
@@ -48,7 +50,10 @@ async function resolveWorkspaceName(
 
   if (domain === null) {
     // Freemail / unverified (or corporate with no usable domain) → stay personal.
-    const renamed = await companiesRepository.updateName(input.companyId, input.companyName);
+    const renamed = await companiesRepository.updateNameAndCountry(input.companyId, {
+      name: input.companyName,
+      countryCode: input.countryCode,
+    });
     return { ok: true, name: renamed.name };
   }
 
@@ -56,6 +61,7 @@ async function resolveWorkspaceName(
     companyId: input.companyId,
     name: input.companyName,
     domain,
+    countryCode: input.countryCode,
     actorUserId: input.userId,
   });
 
@@ -84,12 +90,16 @@ async function resolveWorkspaceName(
   // domain_conflict_other_type (a live AGENCY owns it) → complete onboarding NON-BLOCKED
   // as a personal workspace. The domain stays with its rightful live owner; the user
   // reaches that org later via JOIN or admin reassignment (BAL-347). No new code here.
-  const renamed = await companiesRepository.updateName(input.companyId, input.companyName);
+  const renamed = await companiesRepository.updateNameAndCountry(input.companyId, {
+    name: input.companyName,
+    countryCode: input.countryCode,
+  });
   return { ok: true, name: renamed.name };
 }
 
 /**
- * BAL-350 CLIENT terminal of onboarding, extended by BAL-369 / ADR-1038
+ * BAL-350 CLIENT terminal of onboarding, extended by BAL-369 / ADR-1038 and BAL-712 (the required
+ * company country, persisted on both the rename and the promote arm)
  * ("Organizations by Default"). Validates the workspace name, then — at this Intent
  * step — either PROMOTES the personal workspace into a typed ORGANIZATION (corporate
  * + verified email) or renames it as a personal workspace (freemail / unverified).
@@ -105,7 +115,8 @@ async function resolveWorkspaceName(
  * the client — always returns the `AuthResult` shape.
  */
 export async function nameWorkspaceAndCompleteAction(
-  companyName: string
+  companyName: string,
+  countryCode: string
 ): Promise<AuthResult<NameWorkspaceResult>> {
   // BAL-568 — ACCOUNT LIVENESS against the LIVE row, ABOVE THE PARSE (R9; fix round 1, F4). One of
   // the bounded `getSession()`-only set — see `complete-onboarding.ts` for the full reasoning,
@@ -118,7 +129,7 @@ export async function nameWorkspaceAndCompleteAction(
     return { success: false, error: 'Unauthorized' };
   }
 
-  const parsed = companyNameSchema.safeParse({ companyName });
+  const parsed = companyWorkspaceSchema.safeParse({ companyName, countryCode });
   if (!parsed.success) {
     return {
       success: false,
@@ -155,6 +166,7 @@ export async function nameWorkspaceAndCompleteAction(
       email: dbUser.email,
       emailVerified: dbUser.emailVerified === true,
       companyName: parsed.data.companyName,
+      countryCode: parsed.data.countryCode,
     });
     if (!resolved.ok) {
       return { success: false, error: resolved.error };
@@ -184,6 +196,13 @@ export async function nameWorkspaceAndCompleteAction(
     }
 
     await session.save();
+
+    trackServerAndFlush(COMPANY_SERVER_EVENTS.COUNTRY_SET, {
+      source: 'onboarding',
+      country_code: parsed.data.countryCode,
+      company_id: companyId,
+      distinct_id: session.user.id,
+    });
 
     return { success: true, data: { redirectTo: '/dashboard' } };
   } catch (error) {

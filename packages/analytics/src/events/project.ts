@@ -655,6 +655,8 @@ export interface ProjectServerEventMap {
     additional_term_count: number;
     /** BAL-662: the Projects MSA version recorded on the proposal at accept (an ISO date). */
     terms_version: string;
+    /** BAL-712: the client's tax preview state at accept. Inlined: analytics must not import web. */
+    tax_state: 'applies' | 'none' | 'unknown' | 'no_rule';
     distinct_id: string;
   };
   // BAL-358: emitted server-side from the admin fee-override action, ONLY on a real
