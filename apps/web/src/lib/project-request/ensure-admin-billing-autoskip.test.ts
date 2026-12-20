@@ -12,6 +12,11 @@ vi.mock('@balo/db', () => ({
   },
 }));
 
+const mockReportTaxLock = vi.fn();
+vi.mock('@/lib/tax/report-kickoff-tax-lock', () => ({
+  reportKickoffTaxLock: (...args: unknown[]) => mockReportTaxLock(...args),
+}));
+
 import { ensureAdminBillingAutoskip } from './ensure-admin-billing-autoskip';
 import { log } from '@/lib/logging';
 
@@ -42,6 +47,28 @@ describe('ensureAdminBillingAutoskip', () => {
     expect(mockEnsure).toHaveBeenCalledWith(REQUEST_ID);
     expect(mockFindByIdWithRelations).toHaveBeenCalledWith(REQUEST_ID);
     expect(result).toBe(fresh);
+  });
+
+  it('reports the tax lock outcome under the system actor (BAL-713)', async () => {
+    const taxLock = { outcome: 'no_rule', reason: 'rule_disabled' };
+    mockEnsure.mockResolvedValue(taxLock);
+    mockFindByIdWithRelations.mockResolvedValue(buildRequest());
+
+    await ensureAdminBillingAutoskip(buildRequest(), true);
+
+    expect(mockReportTaxLock).toHaveBeenCalledWith(
+      REQUEST_ID,
+      taxLock,
+      'system:kickoff-billing-autoskip'
+    );
+  });
+
+  it('does not report when the ensure throws (BAL-713)', async () => {
+    mockEnsure.mockRejectedValue(new Error('locked'));
+
+    await ensureAdminBillingAutoskip(buildRequest(), true);
+
+    expect(mockReportTaxLock).not.toHaveBeenCalled();
   });
 
   it('is a no-op for a non-admin (no ensure, no re-read) — returns the original', async () => {

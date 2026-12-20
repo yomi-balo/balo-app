@@ -5,7 +5,26 @@ import type {
   ProposalMilestone,
   ProposalPaymentInstallment,
 } from '@balo/db';
-import { mapAdminKickoffBillingView } from './admin-kickoff-billing-view';
+import {
+  mapAdminKickoffBillingView as mapView,
+  taxHeadline,
+  type AdminKickoffTaxView,
+} from './admin-kickoff-billing-view';
+
+const TAX: AdminKickoffTaxView = { state: 'not_locked_approved' };
+
+function mapAdminKickoffBillingView(
+  ...args: [
+    Parameters<typeof mapView>[0],
+    Parameters<typeof mapView>[1],
+    Parameters<typeof mapView>[2],
+    Parameters<typeof mapView>[3],
+    AdminKickoffTaxView?,
+  ]
+): ReturnType<typeof mapView> {
+  const [b, p, m, i, tax = TAX] = args;
+  return mapView(b, p, m, i, tax);
+}
 
 function billing(overrides: Partial<CompanyBillingDetails> = {}): CompanyBillingDetails {
   return {
@@ -108,5 +127,31 @@ describe('mapAdminKickoffBillingView', () => {
       cadence: 'monthly',
       milestones: [{ id: 'm1', title: 'Build', valueCents: null, estimatedMinutes: 480 }],
     });
+  });
+
+  it('carries the tax view through untouched', () => {
+    const tax: AdminKickoffTaxView = {
+      state: 'preview',
+      basis: { state: 'unknown' },
+      deliveredToAustralia: false,
+      canFlag: false,
+    };
+    expect(mapAdminKickoffBillingView(billing(), null, [], [], tax).tax).toBe(tax);
+  });
+});
+
+describe('taxHeadline', () => {
+  it('reads label and percent for a positive rate', () => {
+    expect(taxHeadline({ label: 'GST', rateBps: 1000, note: 'ignored' })).toBe('GST 10%');
+  });
+
+  it('prefers the invoice note for a zero rate', () => {
+    expect(taxHeadline({ label: 'GST', rateBps: 0, note: 'GST-free: export of services' })).toBe(
+      'GST-free: export of services'
+    );
+  });
+
+  it('falls back to the label for a zero rate with no note', () => {
+    expect(taxHeadline({ label: 'GST-free', rateBps: 0, note: null })).toBe('GST-free');
   });
 });

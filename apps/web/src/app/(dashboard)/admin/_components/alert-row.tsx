@@ -104,6 +104,8 @@ const KIND_ICONS: Readonly<Record<string, LucideIcon>> = {
   'ai.injection_signal': ShieldAlert,
   // BAL-710 — a client request carrying contact details, risky links or off-platform payment wording.
   'project.request_flagged': Flag,
+  // BAL-713 — an accepted request whose tax could not lock, so the upfront invoice is held.
+  'billing.no_tax_rule': ReceiptText,
 };
 
 const ENTITY_ICONS: Readonly<Record<string, LucideIcon>> = {
@@ -129,6 +131,7 @@ const GROUP_TONE: Readonly<
   capture: { text: 'text-violet', bg: 'bg-violet/10' },
   meetings: { text: 'text-info', bg: 'bg-info/10' },
   platform: { text: 'text-muted-foreground', bg: 'bg-muted' },
+  billing: { text: 'text-destructive', bg: 'bg-destructive/10' },
 };
 
 /**
@@ -144,6 +147,7 @@ const GROUP_LABEL: Readonly<Record<AdminAlertGroup, string>> = {
   capture: ADMIN_ALERT_GROUPS.capture.label,
   meetings: ADMIN_ALERT_GROUPS.meetings.label,
   platform: 'Platform',
+  billing: 'Billing',
 };
 
 function MoneyBlock({

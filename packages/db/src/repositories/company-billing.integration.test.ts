@@ -348,7 +348,7 @@ describe('ensureClientBillingGateConfirmed', () => {
       clientBillingConfirmedAt: alreadyConfirmedAt,
     });
 
-    await expect(ensureClientBillingGateConfirmed(request.id)).resolves.toBeUndefined();
+    await expect(ensureClientBillingGateConfirmed(request.id)).resolves.toBeNull();
 
     const reloaded = await projectRequestsRepository.findById(request.id);
     expect(reloaded?.clientBillingConfirmedAt?.getTime()).toBe(alreadyConfirmedAt.getTime());
@@ -358,7 +358,7 @@ describe('ensureClientBillingGateConfirmed', () => {
     const request = await projectRequestFactory({ status: 'accepted' });
     // No billing seeded for request.companyId.
 
-    await expect(ensureClientBillingGateConfirmed(request.id)).resolves.toBeUndefined();
+    await expect(ensureClientBillingGateConfirmed(request.id)).resolves.toBeNull();
 
     const reloaded = await projectRequestsRepository.findById(request.id);
     expect(reloaded?.clientBillingConfirmedAt).toBeNull();
@@ -374,14 +374,14 @@ describe('ensureClientBillingGateConfirmed', () => {
       submittedByUserId: request.createdByUserId,
     });
 
-    await expect(ensureClientBillingGateConfirmed(request.id)).resolves.toBeUndefined();
+    await expect(ensureClientBillingGateConfirmed(request.id)).resolves.toBeNull();
 
     const reloaded = await projectRequestsRepository.findById(request.id);
     expect(reloaded?.clientBillingConfirmedAt).toBeNull();
     expect(reloaded?.status).toBe('proposal_submitted');
   });
 
-  it('[branch 5] confirms the gate when status is accepted AND billing exists', async () => {
+  it('[branch 5] confirms the gate when status is accepted AND billing exists, returning the tax lock', async () => {
     const request = await projectRequestFactory({ status: 'accepted' });
     await companyBillingRepository.upsertByCompanyId({
       companyId: request.companyId,
@@ -391,10 +391,18 @@ describe('ensureClientBillingGateConfirmed', () => {
       submittedByUserId: request.createdByUserId,
     });
 
-    await ensureClientBillingGateConfirmed(request.id);
+    const taxLock = await ensureClientBillingGateConfirmed(request.id);
 
+    expect(taxLock).toMatchObject({
+      outcome: 'locked',
+      billingEntityCode: 'AU',
+      rateBps: 1000,
+      label: 'GST',
+      previewDiffered: false,
+    });
     const reloaded = await projectRequestsRepository.findById(request.id);
     expect(reloaded?.clientBillingConfirmedAt).toBeInstanceOf(Date);
+    expect(reloaded?.taxLockedAt).toBeInstanceOf(Date);
   });
 
   it('[idempotency] a second call after a confirm preserves the original timestamp', async () => {
@@ -412,7 +420,7 @@ describe('ensureClientBillingGateConfirmed', () => {
     const firstAt = afterFirst?.clientBillingConfirmedAt;
     expect(firstAt).toBeInstanceOf(Date);
 
-    await ensureClientBillingGateConfirmed(request.id);
+    await expect(ensureClientBillingGateConfirmed(request.id)).resolves.toBeNull();
     const afterSecond = await projectRequestsRepository.findById(request.id);
 
     expect(afterSecond?.clientBillingConfirmedAt?.getTime()).toBe(firstAt?.getTime());

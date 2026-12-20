@@ -7,7 +7,7 @@
 
 /**
  * The four TILE groups on Home — the queue's filter control (ADR-1055; `admin-home.jsx:636`).
- * ⚠ FIVE GROUPS EXIST, FOUR HAVE TILES. See {@link AdminAlertGroup}.
+ * ⚠ SIX GROUPS EXIST, FOUR HAVE TILES. See {@link AdminAlertGroup}.
  */
 export const ADMIN_ALERT_GROUPS = {
   marketplace: { label: 'Marketplace', hint: 'Applications, reviews, project triage' },
@@ -21,7 +21,11 @@ export const ADMIN_ALERT_GROUP_ORDER = ['marketplace', 'money', 'capture', 'meet
 export type AdminAlertTileGroup = (typeof ADMIN_ALERT_GROUP_ORDER)[number];
 
 /**
- * ⚠ THE FIFTH GROUP, `platform`, HAS NO TILE — AND THAT IS A DELIBERATE, DOCUMENTED GAP-FILL
+ * ⚠ THE FIFTH AND SIXTH GROUPS, `platform` AND `billing`, HAVE NO TILE. `billing` (BAL-713)
+ * holds the tax-lock kind and, like `platform`, shows in the default unfiltered list and the
+ * header count only; a fifth tile would break the four-column Home grid.
+ *
+ * `platform` IS A DELIBERATE, DOCUMENTED GAP-FILL
  * (rulings addendum §A1). ADR-1055 names four DOMAIN groups and separately names `sweep.failed`
  * "on the sentinel", without assigning it one of the four. A sweep failure is not a
  * marketplace, money, capture or meetings problem; forcing it into one would make the tile
@@ -30,7 +34,7 @@ export type AdminAlertTileGroup = (typeof ADMIN_ALERT_GROUP_ORDER)[number];
  * list and in the header count — which is where the one row that can ever hold this group
  * belongs anyway.
  */
-export type AdminAlertGroup = AdminAlertTileGroup | 'platform';
+export type AdminAlertGroup = AdminAlertTileGroup | 'platform' | 'billing';
 
 export type AdminAlertCadence = '1m' | '5m' | '15m';
 

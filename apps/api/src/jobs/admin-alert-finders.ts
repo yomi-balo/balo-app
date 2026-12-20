@@ -10,6 +10,7 @@ import {
   calendarSubscriptionsRepository,
   engagementChangeOrdersRepository,
   engagementTimeEntriesRepository,
+  projectRequestsRepository,
   proposalsRepository,
   reminderWaitsRepository,
   type OpenReceivableAlertRow,
@@ -944,6 +945,35 @@ async function projectProposalReviewStalled(
   };
 }
 
+// ── billing.no_tax_rule ──────────────────────────────────────────────────
+
+/**
+ * An accepted request whose billing gate is confirmed but whose tax never locked. There is no
+ * cutoff: the lock commits with the gate, so an unlocked row here is already stuck. It closes
+ * itself once the lock lands or the request leaves `accepted`.
+ */
+async function billingNoTaxRule(ctx: AdminAlertFinderContext): Promise<AdminAlertFinderOutcome> {
+  const rows = await projectRequestsRepository.listTaxLockBlockedForAlerts(ctx.limit);
+  const batchFilled = rows.length === ctx.limit;
+
+  const findings: AdminAlertFinding[] = rows.map((row) => ({
+    entityType: 'project_request',
+    entityId: row.requestId,
+    detail: {
+      title: 'Upfront invoice held: no tax rule applies',
+      entityLabel: `${row.title} · ${row.companyName}`,
+      evidence: `Billing details confirmed ${formatDateShort(row.clientBillingConfirmedAt)} but no tax rule covers this client, so the tax can't lock. Fix the rule, then use Try again on the request.`,
+      facts: [
+        ['Client', row.companyName],
+        ['Billing country', row.billingCountryCode ?? 'Not on file'],
+        ['Billing confirmed', formatDateShort(row.clientBillingConfirmedAt)],
+      ],
+    },
+  }));
+
+  return { findings, batchFilled };
+}
+
 // ── The registry ─────────────────────────────────────────────────────────
 
 /**
@@ -967,4 +997,5 @@ export const ADMIN_ALERT_FINDERS: Readonly<Record<string, AdminAlertFinder>> = {
   sessionPresenceStuck,
   projectProposalReviewStalled,
   caseAwaitingExpertReply,
+  billingNoTaxRule,
 };

@@ -4,6 +4,64 @@ import type {
   ProposalMilestone,
   ProposalPaymentInstallment,
 } from '@balo/db';
+import { formatRatePercent } from '@balo/shared/tax';
+import type { CompanyTaxBasis } from '@/lib/tax/proposal-tax-preview';
+
+/** The upfront invoice split into amount, tax and total — the client's fee-inclusive figures. */
+export interface UpfrontTax {
+  amountCents: number;
+  taxCents: number;
+  totalCents: number;
+  currency: string;
+}
+
+/**
+ * BAL-713 — the staff "Tax" section's four states. `locked` is what the kickoff gate wrote;
+ * `preview` is the live read while the client has yet to confirm billing details; `held` is a
+ * confirmed gate whose tax could not lock; `not_locked_approved` is a project approved with no
+ * tax on file (nothing was due upfront, or it predates the lock).
+ */
+export type AdminKickoffTaxView =
+  | {
+      state: 'locked';
+      headline: string;
+      label: string;
+      rateBps: number;
+      lockedAtIso: string;
+      billedBy: string;
+      ruleAudience: string;
+      upfront: UpfrontTax | null;
+      differed: {
+        companyCountryCode: string | null;
+        billingCountryCode: string;
+        previewTotalCents: number | null;
+        /** The rate the client's preview showed; `null` when no rule matched then. */
+        previewRateBps: number | null;
+      } | null;
+    }
+  | { state: 'preview'; basis: CompanyTaxBasis; deliveredToAustralia: boolean; canFlag: boolean }
+  | {
+      state: 'held';
+      reasonSentence: string;
+      /** True when editing tax rules can clear the hold; false when the client's billing details must change. */
+      ruleGap: boolean;
+      ruleAppliesNow: boolean;
+      deliveredToAustralia: boolean;
+      canFlag: boolean;
+      canRetry: boolean;
+    }
+  | { state: 'not_locked_approved' };
+
+/**
+ * The bold line of a tax lock: "GST 10%" for a positive rate, otherwise the rule's invoice note
+ * ("GST-free: export of services") with the label as the fallback.
+ */
+export function taxHeadline(lock: { label: string; rateBps: number; note: string | null }): string {
+  if (lock.rateBps > 0) {
+    return `${lock.label} ${formatRatePercent(lock.rateBps)}`;
+  }
+  return lock.note ?? lock.label;
+}
 
 /**
  * BAL-324 — the admin-only kickoff billing + payment-terms projection. Fully
@@ -39,6 +97,7 @@ export interface AdminKickoffBillingView {
       estimatedMinutes: number | null;
     }[];
   } | null;
+  tax: AdminKickoffTaxView;
 }
 
 /**
@@ -51,9 +110,11 @@ export function mapAdminKickoffBillingView(
   billing: CompanyBillingDetails | null | undefined,
   proposal: Proposal | null | undefined,
   milestones: ProposalMilestone[],
-  installments: ProposalPaymentInstallment[]
+  installments: ProposalPaymentInstallment[],
+  tax: AdminKickoffTaxView
 ): AdminKickoffBillingView {
   return {
+    tax,
     billing:
       billing == null
         ? null

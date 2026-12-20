@@ -208,10 +208,15 @@ async function loadEoiBookableSteps(
 async function loadAdminBilling(
   ctx: RequestViewerContext,
   view: RequestDetailView,
-  companyId: string
+  request: ProjectRequestWithRelations,
+  user: SessionUser
 ): Promise<AdminKickoffBillingView | null> {
   if (ctx.archetype !== 'observer' || !view.kickoff) return null;
-  return loadAdminKickoffBilling(companyId, view.kickoff.acceptedRelationshipId);
+  return loadAdminKickoffBilling({
+    request,
+    acceptedRelationshipId: view.kickoff.acceptedRelationshipId,
+    canManageKickoff: hasPlatformCapability(user, PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE),
+  });
 }
 
 /**
@@ -540,7 +545,7 @@ export default async function RequestDetailPage({
 
   const [adminBilling, billingCapture, kickoffUpfront, kickoffNextCallStartIso, bookableSteps] =
     await Promise.all([
-      loadAdminBilling(ctx, view, request.companyId),
+      loadAdminBilling(ctx, view, request, user),
       loadBillingCapture(ctx, view, user.companyRole, request.companyId),
       loadKickoffUpfrontFor(ctx, view),
       loadKickoffNextCallStartIso(view, requestId),

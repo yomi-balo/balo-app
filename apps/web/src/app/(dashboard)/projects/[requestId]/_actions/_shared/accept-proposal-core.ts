@@ -19,6 +19,7 @@ import type { SessionUser } from '@/lib/auth/session';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
 import { log } from '@/lib/logging';
 import { resolveCompanyTaxBasis } from '@/lib/tax/company-tax-basis';
+import { reportKickoffTaxLock } from '@/lib/tax/report-kickoff-tax-lock';
 import { trackServerAndFlush, PROJECT_SERVER_EVENTS } from '@/lib/analytics/server';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { runAfterResponse } from '@/lib/after-response';
@@ -127,9 +128,13 @@ async function didRequestAdvance(requestId: string, beforeStatus: string): Promi
  * carried for the unexpected class, whose message (`Failed to update project request`)
  * does not identify the failing query path.
  */
-async function confirmClientBillingGateBestEffort(requestId: string): Promise<void> {
+async function confirmClientBillingGateBestEffort(
+  requestId: string,
+  userId: string
+): Promise<void> {
   try {
-    await ensureClientBillingGateConfirmed(requestId);
+    const taxLock = await ensureClientBillingGateConfirmed(requestId);
+    reportKickoffTaxLock(requestId, taxLock, userId);
   } catch (error) {
     log.warn('Client billing gate auto-confirm failed after accept commit', {
       requestId,
@@ -363,7 +368,7 @@ export async function runAcceptProposal(
     // BAL-343 — confirm the `client_billing` gate now the request is `accepted`.
     // AWAITED: the very next render reads this row. Self-swallowing: it must never
     // fail an accept that already committed. No-ops for a company with no billing.
-    await confirmClientBillingGateBestEffort(requestId);
+    await confirmClientBillingGateBestEffort(requestId, user.id);
 
     // Revalidate the request-detail page AND the proposal surface the client
     // accepted from, so back-navigation there doesn't serve a stale

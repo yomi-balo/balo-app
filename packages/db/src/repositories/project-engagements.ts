@@ -1289,6 +1289,13 @@ export const projectEngagementsRepository = {
           depositCents: input.depositCents,
           rateCents: input.rateCents,
           cadence: input.cadence,
+          // BAL-713 — the request's tax lock, as it stands under this transaction's row lock.
+          // All NULL when the request is approved unlocked.
+          billingEntityId: current.billingEntityId,
+          taxRuleId: current.taxRuleId,
+          taxRateBps: current.taxRateBps,
+          taxLabel: current.taxLabel,
+          taxNote: current.taxNote,
         })
         .returning();
 

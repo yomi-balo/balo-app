@@ -2,7 +2,9 @@ import {
   pgTable,
   uuid,
   text,
+  char,
   integer,
+  boolean,
   timestamp,
   index,
   uniqueIndex,
@@ -24,6 +26,7 @@ import { products } from './verticals';
 import { projectTags } from './project-tags';
 import { requestExpertRelationships } from './request-origination';
 import { caseEngagements } from './case-engagements';
+import { billingEntities, taxRules } from './billing-config';
 import { timestamps, softDelete } from './helpers';
 
 /**
@@ -122,6 +125,52 @@ export const projectRequests = pgTable(
     // Drop it in a follow-up migration once this change is deployed everywhere.
     expertTermsConfirmedAt: timestamp('expert_terms_confirmed_at', { withTimezone: true }),
 
+    // ── Tax lock at kickoff (BAL-713, ADR-1066) ─────────────────────────────
+    // Written once, when the `client_billing` gate confirms or staff use "Try again", by
+    // `lockRequestTaxTx` (`repositories/_shared/lock-request-tax-tx.ts`), the only writer,
+    // and only while every lock column is NULL. Later edits to tax rules or routing never
+    // touch a locked request. The `project_requests_tax_lock_complete` CHECK keeps the lock
+    // whole: all set or all NULL. The rate and label are copied from the rule, so the lock
+    // still reads right after the rule changes. The upfront tax amount is never stored: it
+    // is derived from the client price on read, which keeps the expert's fee concealed.
+    //
+    // The billing company that invoices this project. RESTRICT: a company in use is never
+    // hard-deleted (billing companies are soft-deleted).
+    billingEntityId: uuid('billing_entity_id').references(() => billingEntities.id, {
+      onDelete: 'restrict',
+    }),
+    // The rule the lock was resolved from. RESTRICT, as above.
+    taxRuleId: uuid('tax_rule_id').references(() => taxRules.id, { onDelete: 'restrict' }),
+    // Basis points (1000 = 10%), copied from the rule. 0 is a real, GST-free lock.
+    taxRateBps: integer('tax_rate_bps'),
+    // "GST", "VAT", or the zero-rate label, copied from the rule.
+    taxLabel: text('tax_label'),
+    // The rule's invoice note, e.g. "GST-free: export of services". NULL when the rule has none.
+    taxNote: text('tax_note'),
+    // The normalised billing-details country the lock was resolved for.
+    taxCountryCode: char('tax_country_code', { length: 2 }),
+    taxLockedAt: timestamp('tax_locked_at', { withTimezone: true }),
+    // True when the proposal's preview (the company's own country, no tax id, not delivered to
+    // Australia) had a country and its rate differs from the locked rate, or it had no rule.
+    // Comparing rates, not countries, keeps a US → CA move (both GST-free) from flagging.
+    taxPreviewDiffered: boolean('tax_preview_differed').notNull().default(false),
+    // The rate that preview resolved to, so staff can see the old upfront total beside the new
+    // one. NULL when the company had no country or the preview had no rule.
+    taxPreviewRateBps: integer('tax_preview_rate_bps'),
+
+    // ── Delivered to a team in Australia (BAL-713) ──────────────────────────
+    // Staff-set before the tax locks: an overseas client buying work for its Australian team
+    // is billed GST as a domestic client. It feeds the resolver at lock time; once the tax has
+    // locked `setDeliveredToAustralia` refuses to change it. The actor and timestamp record the
+    // latest change (an untick keeps them, as the latest actor) and are set together (CHECK);
+    // every change is also audited (`project_request.delivered_to_australia_set`).
+    deliveredToAustralia: boolean('delivered_to_australia').notNull().default(false),
+    deliveredToAustraliaSetByUserId: uuid('delivered_to_australia_set_by_user_id').references(
+      () => users.id,
+      { onDelete: 'restrict' }
+    ),
+    deliveredToAustraliaSetAt: timestamp('delivered_to_australia_set_at', { withTimezone: true }),
+
     // ── Terminal close (BAL-540 / ADR-1025 Amendment 1) ──────────────────────
     // All four NULL until the request is closed. Written together, in ONE statement, by
     // `projectRequestsRepository.close()` — the attribution house rule
@@ -211,6 +260,22 @@ export const projectRequests = pgTable(
     // Same FK-column rule (BAL-589). NOT PARTIAL — the SET NULL FK's delete-time scan ignores
     // `deleted_at`.
     index('project_requests_source_case_idx').on(table.sourceCaseId),
+    // Same FK-column rule (BAL-713) — also the restrict FKs' delete-time scans.
+    index('project_requests_billing_entity_idx').on(table.billingEntityId),
+    index('project_requests_tax_rule_idx').on(table.taxRuleId),
+    index('project_requests_delivered_to_australia_set_by_idx').on(
+      table.deliveredToAustraliaSetByUserId
+    ),
+    // The `billing.no_tax_rule` admin-alert finder (`listTaxLockBlockedForAlerts`): accepted,
+    // billing confirmed, tax not locked, live — oldest confirmation first. Partial, so it holds
+    // only the handful of held requests. `status` leads the key and is NOT in the predicate:
+    // `'accepted'` arrived by `ALTER TYPE … ADD VALUE`, and naming it in DDL fails CI's
+    // one-transaction migrate (`55P04`). The finder filters on the column at query time.
+    index('project_requests_tax_lock_pending_idx')
+      .on(table.status, table.clientBillingConfirmedAt)
+      .where(
+        sql`${table.clientBillingConfirmedAt} IS NOT NULL AND ${table.taxLockedAt} IS NULL AND ${table.deletedAt} IS NULL`
+      ),
     foreignKey({
       columns: [table.sourceCaseId],
       foreignColumns: [caseEngagements.engagementId],
@@ -266,6 +331,29 @@ export const projectRequests = pgTable(
     check(
       'project_requests_upfront_invoice_raised_pair',
       sql`(${table.upfrontInvoiceRaisedAt} IS NULL) = (${table.upfrontInvoiceRaisedByUserId} IS NULL)`
+    ),
+    // The tax lock is one fact: its six core fields are all set or all NULL. While unlocked
+    // the note and the preview fields are empty too, so a half-written lock can't exist.
+    check(
+      'project_requests_tax_lock_complete',
+      sql`(${table.billingEntityId} IS NULL AND ${table.taxRuleId} IS NULL
+            AND ${table.taxRateBps} IS NULL AND ${table.taxLabel} IS NULL
+            AND ${table.taxCountryCode} IS NULL AND ${table.taxLockedAt} IS NULL
+            AND ${table.taxNote} IS NULL AND ${table.taxPreviewRateBps} IS NULL
+            AND ${table.taxPreviewDiffered} = false)
+          OR (${table.billingEntityId} IS NOT NULL AND ${table.taxRuleId} IS NOT NULL
+            AND ${table.taxRateBps} IS NOT NULL AND ${table.taxLabel} IS NOT NULL
+            AND ${table.taxCountryCode} IS NOT NULL AND ${table.taxLockedAt} IS NOT NULL)`
+    ),
+    check(
+      'project_requests_tax_rate_range',
+      sql`(${table.taxRateBps} IS NULL OR ${table.taxRateBps} BETWEEN 0 AND 10000)
+          AND (${table.taxPreviewRateBps} IS NULL OR ${table.taxPreviewRateBps} BETWEEN 0 AND 10000)`
+    ),
+    // The flag's latest actor and timestamp are one fact: both set or both NULL.
+    check(
+      'project_requests_delivered_to_australia_set_pair',
+      sql`(${table.deliveredToAustraliaSetByUserId} IS NULL) = (${table.deliveredToAustraliaSetAt} IS NULL)`
     ),
   ]
 );

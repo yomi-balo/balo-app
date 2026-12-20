@@ -6,6 +6,7 @@ import {
   agencies,
   agencyMembers,
   auditEvents,
+  billingEntities,
   companies,
   conversations,
   engagementClauses,
@@ -22,6 +23,7 @@ import {
   proposalPaymentInstallments,
   proposals,
   requestExpertRelationships,
+  taxRules,
   users,
   type AuditEvent,
   type EngagementMilestone,
@@ -1271,6 +1273,100 @@ describe('projectEngagementsRepository.materializeFromKickoff — coherence guar
       .from(projectEngagements)
       .where(eq(projectEngagements.projectRequestId, source.projectRequestId));
     expect(rows).toHaveLength(0);
+  });
+});
+
+describe('projectEngagementsRepository.materializeFromKickoff — tax lock copy (BAL-713)', () => {
+  /** Approve a seeded kickoff with fixed terms and return the new project child row. */
+  async function approve(
+    seeded: Awaited<ReturnType<typeof seedAcceptedKickoff>>
+  ): Promise<typeof projectEngagements.$inferSelect> {
+    const { source, companyId, adminId } = seeded;
+    const { engagement } = await projectEngagementsRepository.materializeFromKickoff({
+      requestId: source.projectRequestId,
+      companyId,
+      expertProfileId: source.expertProfileId,
+      sourceProposalId: source.proposal.id,
+      relationshipId: source.relationshipId,
+      approvingAdminUserId: adminId,
+      pricingMethod: 'fixed',
+      priceCents: 500_000,
+      baloFeeBps: 2500,
+    });
+    const [child] = await db
+      .select()
+      .from(projectEngagements)
+      .where(eq(projectEngagements.engagementId, engagement.id));
+    if (child === undefined) throw new Error('expected a project child row');
+    return child;
+  }
+
+  /** Lock the seeded request on the seeded Balo AU export rule; returns that rule's ids. */
+  async function lockGstFree(requestId: string): Promise<{ id: string; billingEntityId: string }> {
+    const [rule] = await db
+      .select({ id: taxRules.id, billingEntityId: taxRules.billingEntityId })
+      .from(taxRules)
+      .innerJoin(billingEntities, eq(billingEntities.id, taxRules.billingEntityId))
+      .where(and(eq(billingEntities.code, 'AU'), eq(taxRules.clientScope, 'foreign')));
+    if (rule === undefined) throw new Error('seeded Balo AU foreign rule missing');
+    await db
+      .update(projectRequests)
+      .set({
+        billingEntityId: rule.billingEntityId,
+        taxRuleId: rule.id,
+        taxRateBps: 0,
+        taxLabel: 'None',
+        taxNote: 'GST-free: export of services',
+        taxCountryCode: 'NZ',
+        taxLockedAt: new Date(),
+      })
+      .where(eq(projectRequests.id, requestId));
+    return rule;
+  }
+
+  it('copies the request’s locked billing company, rule, rate, label and note', async () => {
+    const seeded = await seedAcceptedKickoff({ bothGates: true });
+    const rule = await lockGstFree(seeded.source.projectRequestId);
+
+    const child = await approve(seeded);
+
+    expect({
+      billingEntityId: child.billingEntityId,
+      taxRuleId: child.taxRuleId,
+      taxRateBps: child.taxRateBps,
+      taxLabel: child.taxLabel,
+      taxNote: child.taxNote,
+    }).toEqual({
+      billingEntityId: rule.billingEntityId,
+      taxRuleId: rule.id,
+      taxRateBps: 0,
+      taxLabel: 'None',
+      taxNote: 'GST-free: export of services',
+    });
+  });
+
+  it('leaves the five columns NULL for a request approved before its tax locked', async () => {
+    const child = await approve(await seedAcceptedKickoff({ bothGates: true }));
+
+    expect(child.billingEntityId).toBeNull();
+    expect(child.taxRuleId).toBeNull();
+    expect(child.taxRateBps).toBeNull();
+    expect(child.taxLabel).toBeNull();
+    expect(child.taxNote).toBeNull();
+  });
+
+  it('the DB refuses a partial snapshot and a rate out of range', async () => {
+    const seeded = await seedAcceptedKickoff({ bothGates: true });
+    await lockGstFree(seeded.source.projectRequestId);
+    const child = await approve(seeded);
+    await expectCheckViolation(
+      sql`UPDATE project_engagements SET tax_label = NULL WHERE engagement_id = ${child.engagementId}`,
+      'project_engagement_tax_lock_complete'
+    );
+    await expectCheckViolation(
+      sql`UPDATE project_engagements SET tax_rate_bps = 10001 WHERE engagement_id = ${child.engagementId}`,
+      'project_engagement_tax_rate_range'
+    );
   });
 });
 

@@ -277,11 +277,14 @@ export const billingConfigRepository = {
    * The three reads are not one snapshot. A torn read still fails closed: each write touches a
    * single table, a company is never switched back off, and routing only ever points at an
    * active company, so mixing old and new rows can only resolve to "no rule".
+   *
+   * Pass a transaction to read on it: the kickoff tax lock resolves inside the gate's own
+   * transaction (`lockRequestTaxTx`), so it sees exactly the rules that transaction sees.
    */
-  loadConfig: async (): Promise<BillingConfigSnapshot> => {
+  loadConfig: async (exec: DbExecutor = db): Promise<BillingConfigSnapshot> => {
     const [entities, routing, rules] = await Promise.all([
-      db.select(ENTITY_COLUMNS).from(billingEntities).where(isNull(billingEntities.deletedAt)),
-      db
+      exec.select(ENTITY_COLUMNS).from(billingEntities).where(isNull(billingEntities.deletedAt)),
+      exec
         .select({
           id: billingEntityRouting.id,
           region: billingEntityRouting.region,
@@ -291,7 +294,7 @@ export const billingConfigRepository = {
         .from(billingEntityRouting)
         .innerJoin(billingEntities, eq(billingEntities.id, billingEntityRouting.billingEntityId))
         .where(and(isNull(billingEntityRouting.deletedAt), isNull(billingEntities.deletedAt))),
-      db
+      exec
         .select(RULE_COLUMNS)
         .from(taxRules)
         .innerJoin(billingEntities, eq(billingEntities.id, taxRules.billingEntityId))

@@ -1,8 +1,7 @@
 import 'server-only';
 
 import { companiesRepository, companyBillingRepository } from '@balo/db';
-import { normalizeCountryCode } from '@balo/shared/tax';
-import type { TaxIdState } from '@balo/shared/tax';
+import { normalizeCountryCode, taxIdStateFor } from '@balo/shared/tax';
 import { log } from '@/lib/logging';
 import { taxService } from './tax-service';
 import type { CompanyTaxBasis } from './proposal-tax-preview';
@@ -12,12 +11,16 @@ import type { CompanyTaxBasis } from './proposal-tax-preview';
  *
  * Country = the billing-details country when present, else the company's own country; neither
  * → `unknown` and the service is never called (a blank country must never read as foreign or
- * GST-free). `deliveredToAustralia` stays `false` until BAL-713 knows where work is delivered.
+ * GST-free). `deliveredToAustralia` is `false` unless the caller passes staff's BAL-713 flag, so
+ * the client-facing previews stay unchanged and only the staff panel honours it.
  *
  * Never throws: a preview must not fail a page, the PDF or an email. A repository or service
  * error is logged and degrades to `no_rule`, which shows no tax line.
  */
-export async function resolveCompanyTaxBasis(companyId: string): Promise<CompanyTaxBasis> {
+export async function resolveCompanyTaxBasis(
+  companyId: string,
+  options: { deliveredToAustralia?: boolean } = {}
+): Promise<CompanyTaxBasis> {
   try {
     const [company, billing] = await Promise.all([
       companiesRepository.findById(companyId),
@@ -34,11 +37,10 @@ export async function resolveCompanyTaxBasis(companyId: string): Promise<Company
       return { state: 'unknown' };
     }
 
-    const taxIdState: TaxIdState = billing?.taxId?.trim() ? 'valid' : 'missing';
     const resolution = await taxService.resolveForClient({
       clientCountry: countryCode,
-      taxIdState,
-      deliveredToAustralia: false,
+      taxIdState: taxIdStateFor(billing?.taxId),
+      deliveredToAustralia: options.deliveredToAustralia ?? false,
     });
 
     if (resolution.outcome === 'no_rule') {

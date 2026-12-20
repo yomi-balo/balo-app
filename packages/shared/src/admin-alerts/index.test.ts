@@ -22,14 +22,14 @@ import {
  * no mocks.
  */
 
-const ALL_GROUPS: readonly AdminAlertGroup[] = [...ADMIN_ALERT_GROUP_ORDER, 'platform'];
+const ALL_GROUPS: readonly AdminAlertGroup[] = [...ADMIN_ALERT_GROUP_ORDER, 'platform', 'billing'];
 
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 describe('ADMIN_ALERT_KINDS — the registry', () => {
-  it('has exactly the twenty-six kinds (fourteen finder + ten event-driven + two sentinels)', () => {
-    expect(ADMIN_ALERT_KIND_KEYS).toHaveLength(26);
-    expect(new Set(ADMIN_ALERT_KIND_KEYS).size).toBe(26);
+  it('has exactly the twenty-seven kinds (fifteen finder + ten event-driven + two sentinels)', () => {
+    expect(ADMIN_ALERT_KIND_KEYS).toHaveLength(27);
+    expect(new Set(ADMIN_ALERT_KIND_KEYS).size).toBe(27);
   });
 
   it('has exactly twelve no-finder kinds', () => {
@@ -37,9 +37,9 @@ describe('ADMIN_ALERT_KINDS — the registry', () => {
     expect(noFinder).toHaveLength(12);
   });
 
-  it('has exactly fourteen finder kinds', () => {
+  it('has exactly fifteen finder kinds', () => {
     const finderKinds = ADMIN_ALERT_KIND_KEYS.filter((k) => ADMIN_ALERT_KINDS[k].finder !== null);
-    expect(finderKinds).toHaveLength(14);
+    expect(finderKinds).toHaveLength(15);
   });
 
   it('case.awaiting_expert_reply is a 1m marketplace finder kind, amber after two hours', () => {
@@ -76,6 +76,22 @@ describe('ADMIN_ALERT_KINDS — the registry', () => {
       detail: { title: 't', entityLabel: 'e', evidence: 'ev', facts: [] },
     });
     expect(target).toEqual({ label: 'the request', href: '/projects/request-1' });
+  });
+
+  it('billing.no_tax_rule is a 15m billing finder kind targeting the request', () => {
+    const meta = ADMIN_ALERT_KINDS['billing.no_tax_rule'];
+    expect(meta.group).toBe('billing');
+    expect(meta.finder).toBe('billingNoTaxRule');
+    expect(meta.cadence).toBe('15m');
+    expect(
+      meta.target({
+        entityId: 'r1',
+        detail: { title: 't', entityLabel: 'e', evidence: 'ev', facts: [] },
+      })
+    ).toEqual({
+      label: 'the request',
+      href: '/projects/r1',
+    });
   });
 
   it('scheduled_notification.failed is a platform sentinel, note-closeable, targeting the queue', () => {

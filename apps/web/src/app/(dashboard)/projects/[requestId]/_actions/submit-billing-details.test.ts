@@ -51,6 +51,11 @@ vi.mock('@balo/db', () => ({
   InvalidKickoffStateError,
 }));
 
+const mockReportTaxLock = vi.fn();
+vi.mock('@/lib/tax/report-kickoff-tax-lock', () => ({
+  reportKickoffTaxLock: (...a: unknown[]) => mockReportTaxLock(...a),
+}));
+
 const mockTrack = vi.fn();
 vi.mock('@/lib/analytics/server', () => ({
   trackServerAndFlush: (...a: unknown[]) => mockTrack(...a),
@@ -278,6 +283,7 @@ describe('submitBillingDetailsAction', () => {
       submittedByUserId: 'user-1',
     });
     expect(mockEnsureGate).toHaveBeenCalledWith(REQUEST_ID);
+    expect(mockReportTaxLock).toHaveBeenCalledWith(REQUEST_ID, undefined, 'user-1');
     expect(mockTrack).toHaveBeenCalledWith(
       'billing_details_submitted',
       expect.objectContaining({

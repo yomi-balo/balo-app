@@ -9,6 +9,7 @@ import {
   projectRequestsRepository,
   InvalidKickoffStateError,
   UpfrontInvoiceBeforeBillingError,
+  UpfrontInvoiceBeforeTaxLockError,
 } from '@balo/db';
 import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { log } from '@/lib/logging';
@@ -34,14 +35,16 @@ export type MarkUpfrontInvoiceRaisedResult =
 const INVALID_REQUEST = 'Invalid request.';
 const STALE = 'This request is no longer awaiting kickoff.';
 const BILLING_FIRST = 'The client needs to add billing details before the invoice is raised.';
+const TAX_NOT_LOCKED =
+  "The tax hasn't locked yet, so the invoice amount isn't final. Fix the tax rule, then try again.";
 const NOTHING_DUE = 'Nothing is due upfront on this deal — approve kickoff instead.';
 const GENERIC_FAILURE = 'Could not record the invoice. Please try again.';
 
 /**
  * Load + verify everything raising the invoice needs — never trust the admin's claim.
  * The request must be `accepted`, the claimed relationship must BE the accepted one, the
- * client's billing must be confirmed, and the accepted current proposal must have
- * something due upfront. Returns that amount, or a friendly error string.
+ * client's billing must be confirmed, the tax must have locked (the invoice amount includes
+ * it), and the accepted current proposal must have something due upfront. Returns that amount, or a friendly error string.
  */
 async function loadRaisableInvoice(
   requestId: string,
@@ -57,6 +60,9 @@ async function loadRaisableInvoice(
   }
   if (request.clientBillingConfirmedAt === null) {
     return { error: BILLING_FIRST };
+  }
+  if (request.taxLockedAt === null) {
+    return { error: TAX_NOT_LOCKED };
   }
 
   const proposal = await proposalsRepository.findCurrentByRelationship(relationshipId);
@@ -90,6 +96,9 @@ async function recordInvoiceRaised(
     }
     if (error instanceof UpfrontInvoiceBeforeBillingError) {
       return { error: BILLING_FIRST };
+    }
+    if (error instanceof UpfrontInvoiceBeforeTaxLockError) {
+      return { error: TAX_NOT_LOCKED };
     }
     throw error;
   }

@@ -154,6 +154,13 @@ export {
 } from './payouts';
 export { companyBillingRepository, ensureClientBillingGateConfirmed } from './company-billing';
 export type { UpsertCompanyBillingResult } from './company-billing';
+// BAL-713 — what one tax-lock attempt did. The WRITER stays a `_shared/` internal of the gate
+// confirm and "Try again"; only the types cross, for the web layer's log + analytics.
+export type {
+  KickoffTaxLockOutcome,
+  KickoffTaxNoRuleReason,
+  KickoffTaxLockSource,
+} from './_shared/lock-request-tax-tx';
 export type { CompanyBillingDetails, NewCompanyBillingDetails } from '../schema';
 export type {
   ProductsByCategory,
@@ -248,6 +255,12 @@ export {
   InvalidStatusTransitionError,
   InvalidKickoffStateError,
   UpfrontInvoiceBeforeBillingError,
+  // BAL-713 — the tax lock's typed refusals, mapped to copy by the `apps/web` actions.
+  TaxLockBeforeBillingError,
+  TaxAlreadyLockedError,
+  UpfrontInvoiceBeforeTaxLockError,
+  type KickoffTaxLockResult,
+  type TaxLockBlockedAlertRow,
   type ProjectRequestStatus,
   type ProjectRequestWithRelations,
   type KickoffGate,

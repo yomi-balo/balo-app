@@ -8,6 +8,18 @@ vi.mock('@/app/(dashboard)/projects/[requestId]/_actions/remind-client-billing',
   remindClientBilling: (...args: unknown[]) => mockRemind(...args),
 }));
 
+vi.mock('@/app/(dashboard)/projects/[requestId]/_actions/retry-tax-lock', () => ({
+  retryTaxLockAction: vi.fn(),
+}));
+vi.mock('@/app/(dashboard)/projects/[requestId]/_actions/set-delivered-to-australia', () => ({
+  setDeliveredToAustraliaAction: vi.fn(),
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+}));
+vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
+
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
 }));
@@ -57,15 +69,34 @@ const TM_TERMS: NonNullable<AdminKickoffBillingView['terms']> = {
 };
 
 type PanelProps = React.ComponentProps<typeof AdminKickoffBillingPanel>;
+type TaxView = AdminKickoffBillingView['tax'];
+type PanelOverrides = Partial<Omit<PanelProps, 'view'>> & {
+  view?: (Omit<NonNullable<PanelProps['view']>, 'tax'> & { tax?: TaxView }) | null;
+};
 
-function renderPanel(overrides: Partial<PanelProps> = {}): void {
+const DEFAULT_TAX: TaxView = { state: 'not_locked_approved' };
+
+const LOCKED_TAX: Extract<TaxView, { state: 'locked' }> = {
+  state: 'locked',
+  headline: 'GST 10%',
+  label: 'GST',
+  rateBps: 1000,
+  lockedAtIso: '2026-12-01T03:00:00.000Z',
+  billedBy: 'Balo AU',
+  ruleAudience: 'Clients in Australia',
+  upfront: { amountCents: 2_340_000, taxCents: 234_000, totalCents: 2_574_000, currency: 'aud' },
+  differed: null,
+};
+
+function renderPanel(overrides: PanelOverrides = {}): void {
+  const { view = { billing: BILLING, terms: FIXED_TERMS }, ...rest } = overrides;
   const props: PanelProps = {
-    view: { billing: BILLING, terms: FIXED_TERMS },
+    view: view === null ? null : { ...view, tax: view.tax ?? DEFAULT_TAX },
     requestId: REQUEST_ID,
     acceptedRelationshipId: RELATIONSHIP_ID,
     clientBillingConfirmed: true,
     approved: false,
-    ...overrides,
+    ...rest,
   };
   render(<AdminKickoffBillingPanel {...props} />);
 }
@@ -271,10 +302,57 @@ describe('AdminKickoffBillingPanel', () => {
     await waitFor(() => expect(button).not.toBeDisabled());
   });
 
+  describe('tax section', () => {
+    it('renders the Tax section between the billing details and the payment terms', () => {
+      renderPanel({ view: { billing: BILLING, terms: FIXED_TERMS, tax: LOCKED_TAX } });
+      const headings = screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent);
+      expect(headings).toEqual(['Billing details', 'Tax', 'Payment terms']);
+      expect(screen.getByText('GST 10%')).toBeInTheDocument();
+    });
+
+    it('omits the Tax section when there is no view', () => {
+      renderPanel({ view: null });
+      expect(screen.queryByRole('heading', { name: 'Tax' })).not.toBeInTheDocument();
+    });
+
+    it('suffixes the fixed Total with the tax label when locked with a positive rate', () => {
+      renderPanel({ view: { billing: BILLING, terms: FIXED_TERMS, tax: LOCKED_TAX } });
+      expect(screen.getByText('A$78,000 + GST')).toBeInTheDocument();
+    });
+
+    it('suffixes the T&M Estimate with the tax label when locked with a positive rate', () => {
+      renderPanel({ view: { billing: BILLING, terms: TM_TERMS, tax: LOCKED_TAX } });
+      expect(screen.getByText('A$50,000 + GST')).toBeInTheDocument();
+    });
+
+    it('adds no suffix when the locked rate is zero', () => {
+      const zeroRated = { ...LOCKED_TAX, rateBps: 0, headline: 'GST-free', upfront: null };
+      renderPanel({ view: { billing: BILLING, terms: FIXED_TERMS, tax: zeroRated } });
+      expect(screen.getByText('A$78,000')).toBeInTheDocument();
+      expect(screen.queryByText(/\+ GST/)).not.toBeInTheDocument();
+    });
+
+    it('adds no suffix before the tax locks', () => {
+      renderPanel({
+        view: {
+          billing: BILLING,
+          terms: FIXED_TERMS,
+          tax: {
+            state: 'preview',
+            basis: { state: 'applies', countryCode: 'AU', label: 'GST', rateBps: 1000 },
+            deliveredToAustralia: false,
+            canFlag: false,
+          },
+        },
+      });
+      expect(screen.getByText('A$78,000')).toBeInTheDocument();
+    });
+  });
+
   it('has no accessibility violations (light)', async () => {
     const { container } = render(
       <AdminKickoffBillingPanel
-        view={{ billing: null, terms: FIXED_TERMS }}
+        view={{ billing: null, terms: FIXED_TERMS, tax: DEFAULT_TAX }}
         requestId={REQUEST_ID}
         acceptedRelationshipId={RELATIONSHIP_ID}
         clientBillingConfirmed={false}
@@ -288,7 +366,7 @@ describe('AdminKickoffBillingPanel', () => {
     document.documentElement.classList.add('dark');
     const { container } = render(
       <AdminKickoffBillingPanel
-        view={{ billing: BILLING, terms: TM_TERMS }}
+        view={{ billing: BILLING, terms: TM_TERMS, tax: DEFAULT_TAX }}
         requestId={REQUEST_ID}
         acceptedRelationshipId={RELATIONSHIP_ID}
         clientBillingConfirmed

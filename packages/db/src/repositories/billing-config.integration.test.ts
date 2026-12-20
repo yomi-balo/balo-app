@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNull, like, sql } from 'drizzle-orm';
 import {
@@ -334,6 +334,23 @@ describe('billingConfigRepository.loadConfig', () => {
     expect(rules).toHaveLength(5);
     expect(rules.some((r) => r.id === rule.id)).toBe(false);
     expect(routing.map((r) => r.region)).toEqual(['AU', 'EU', 'EUROPE_OTHER']);
+  });
+
+  it('reads on a supplied transaction, seeing a rule that transaction edited', async () => {
+    const rule = await ruleFor('AU', 'domestic', 'any');
+
+    const seen = await db.transaction(async (tx) => {
+      await tx.update(taxRules).set({ enabled: false }).where(eq(taxRules.id, rule.id));
+      // The harness runs every statement on one connection, so visibility alone can't tell
+      // `tx` from the base client. Spying on the executor pins all three reads to `tx`.
+      const select = vi.spyOn(tx, 'select');
+      const snapshot = await billingConfigRepository.loadConfig(tx);
+      const calls = select.mock.calls.length;
+      select.mockRestore();
+      return { calls, enabled: snapshot.rules.find((r) => r.id === rule.id)?.enabled };
+    });
+
+    expect(seen).toEqual({ calls: 3, enabled: false });
   });
 });
 

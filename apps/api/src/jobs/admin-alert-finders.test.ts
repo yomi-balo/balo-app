@@ -29,6 +29,7 @@ const {
   mockListReviewCandidates,
   mockListReminderWaitRows,
   mockListAwaitingExpertReplyForAlerts,
+  mockListTaxLockBlockedForAlerts,
 } = vi.hoisted(() => ({
   mockListPendingApplicationsForAlerts: vi.fn(),
   mockListOpen: vi.fn(),
@@ -50,12 +51,14 @@ const {
   mockListReviewCandidates: vi.fn(),
   mockListReminderWaitRows: vi.fn(),
   mockListAwaitingExpertReplyForAlerts: vi.fn(),
+  mockListTaxLockBlockedForAlerts: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
   caseEngagementsRepository: {
     listAwaitingExpertReplyForAlerts: mockListAwaitingExpertReplyForAlerts,
   },
+  projectRequestsRepository: { listTaxLockBlockedForAlerts: mockListTaxLockBlockedForAlerts },
   proposalsRepository: { listReviewCandidates: mockListReviewCandidates },
   reminderWaitsRepository: { listRows: mockListReminderWaitRows },
   clientPartyRecipientsRepository: { bookerStillParticipatesInCompany: vi.fn() },
@@ -1481,6 +1484,73 @@ describe('caseAwaitingExpertReply', () => {
     const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
 
     expect(outcome.findings).toHaveLength(LIMIT);
+    expect(outcome.batchFilled).toBe(true);
+  });
+});
+
+describe('billingNoTaxRule', () => {
+  const REQUEST_ID = '33333333-3333-4333-8333-333333333333';
+  const CONFIRMED_AT = new Date('2026-09-01T03:00:00.000Z');
+
+  function blocked(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      requestId: REQUEST_ID,
+      title: 'CRM rollout',
+      companyName: 'Northwind',
+      billingCountryCode: 'NZ',
+      clientBillingConfirmedAt: CONFIRMED_AT,
+      ...overrides,
+    };
+  }
+
+  it('reads the blocked requests with the batch limit', async () => {
+    mockListTaxLockBlockedForAlerts.mockResolvedValue([]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.billingNoTaxRule({ now: NOW, limit: LIMIT });
+
+    expect(mockListTaxLockBlockedForAlerts).toHaveBeenCalledWith(LIMIT);
+    expect(outcome).toEqual({ findings: [], batchFilled: false });
+  });
+
+  it('produces one project_request finding per blocked request', async () => {
+    mockListTaxLockBlockedForAlerts.mockResolvedValue([blocked()]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.billingNoTaxRule({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings).toEqual([
+      {
+        entityType: 'project_request',
+        entityId: REQUEST_ID,
+        detail: {
+          title: 'Upfront invoice held: no tax rule applies',
+          entityLabel: 'CRM rollout · Northwind',
+          evidence:
+            "Billing details confirmed 1 Sept 2026 but no tax rule covers this client, so the tax can't lock. Fix the rule, then use Try again on the request.",
+          facts: [
+            ['Client', 'Northwind'],
+            ['Billing country', 'NZ'],
+            ['Billing confirmed', '1 Sept 2026'],
+          ],
+        },
+      },
+    ]);
+  });
+
+  it('reads "Not on file" when no billing row exists', async () => {
+    mockListTaxLockBlockedForAlerts.mockResolvedValue([blocked({ billingCountryCode: null })]);
+
+    const outcome = await ADMIN_ALERT_FINDERS.billingNoTaxRule({ now: NOW, limit: LIMIT });
+
+    expect(outcome.findings[0]?.detail.facts).toContainEqual(['Billing country', 'Not on file']);
+  });
+
+  it('reports batchFilled when the read fills its limit', async () => {
+    mockListTaxLockBlockedForAlerts.mockResolvedValue(
+      Array.from({ length: 2 }, (_, i) => blocked({ requestId: `req_${i}` }))
+    );
+
+    const outcome = await ADMIN_ALERT_FINDERS.billingNoTaxRule({ now: NOW, limit: 2 });
+
     expect(outcome.batchFilled).toBe(true);
   });
 });

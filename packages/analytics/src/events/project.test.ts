@@ -255,6 +255,8 @@ describe('PROJECT_SERVER_EVENTS', () => {
       'PROPOSAL_ATTACHMENT_DOWNLOADED',
       'BRIEF_PARSE_COMPLETED',
       'REQUEST_FLAGGED',
+      'PROJECT_TAX_LOCKED',
+      'PROJECT_TAX_LOCK_BLOCKED',
     ]);
   });
 
@@ -292,6 +294,32 @@ describe('PROJECT_SERVER_EVENTS', () => {
     expect(PROJECT_SERVER_EVENTS.PROPOSAL_SHARE_CREATED).toBe('project_proposal_share_created');
     expect(PROJECT_SERVER_EVENTS.PROPOSAL_SHARE_OPENED).toBe('project_proposal_share_opened');
     expect(PROJECT_SERVER_EVENTS.PROPOSAL_SHARE_REVOKED).toBe('project_proposal_share_revoked');
+  });
+});
+
+describe('PROJECT_SERVER_EVENTS tax lock events (BAL-713)', () => {
+  it('maps the two tax lock events to their exact names', () => {
+    expect(PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCKED).toBe('project_tax_locked');
+    expect(PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCK_BLOCKED).toBe('project_tax_lock_blocked');
+  });
+
+  it('types the locked payload without any tax number or company detail', () => {
+    expectTypeOf<
+      ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCKED]
+    >().toEqualTypeOf<{
+      request_id: string;
+      billing_entity: string;
+      rate_bps: number;
+      preview_differed: boolean;
+      delivered_to_australia: boolean;
+      distinct_id: string;
+    }>();
+  });
+
+  it('types the blocked payload with the single no_rule reason', () => {
+    expectTypeOf<
+      ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCK_BLOCKED]['reason']
+    >().toEqualTypeOf<'no_rule'>();
   });
 });
 
