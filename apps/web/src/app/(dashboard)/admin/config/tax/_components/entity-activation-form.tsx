@@ -37,6 +37,9 @@ export function EntityActivationForm({
       <p className="text-muted-foreground text-[13px] leading-relaxed">
         {`${entity.displayName} becomes available in Who bills whom. Its tax rules start applying once a region points to it.`}
       </p>
+      <p className="text-muted-foreground mt-2 text-[13px] leading-relaxed">
+        {`There's no way to switch ${entity.displayName} off from this page, so check its details and tax rates first.`}
+      </p>
     </InlineChangePanel>
   );
 }

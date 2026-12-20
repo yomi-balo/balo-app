@@ -269,6 +269,9 @@ describe('BillingEntitiesSection', () => {
       expect(
         screen.getByText('No client moves until you point a region to Balo IE.')
       ).toBeInTheDocument();
+      expect(
+        screen.getByText(/no way to switch Balo IE off from this page, so check its details/)
+      ).toBeInTheDocument();
       await userEvent.type(reason, 'Confirmed');
       await userEvent.click(screen.getByRole('button', { name: 'Switch on' }));
 

@@ -92,10 +92,12 @@ describe('clientScopeFor', () => {
     ).toBe('foreign');
   });
 
-  it('does not treat a malformed country as the home country', () => {
-    expect(
-      clientScopeFor({ entityCode: 'AU', clientCountry: '', deliveredToAustralia: false })
-    ).toBe('foreign');
+  it('returns null for a blank or malformed country, never a scope', () => {
+    for (const clientCountry of ['', '  ', 'A', 'AUS', '12']) {
+      expect(
+        clientScopeFor({ entityCode: 'AU', clientCountry, deliveredToAustralia: true })
+      ).toBeNull();
+    }
   });
 });
 

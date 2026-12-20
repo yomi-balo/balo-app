@@ -60,8 +60,11 @@ export function clientScopeFor(input: {
   entityCode: BillingEntityCode;
   clientCountry: string;
   deliveredToAustralia: boolean;
-}): TaxClientScope {
-  const country = normalizeCountryCode(input.clientCountry) ?? '';
+}): TaxClientScope | null {
+  const country = normalizeCountryCode(input.clientCountry);
+  if (country === null) {
+    return null;
+  }
   const home = BILLING_ENTITY_HOME[input.entityCode];
   if (country === home.countryCode || (input.entityCode === 'AU' && input.deliveredToAustralia)) {
     return 'domestic';
@@ -104,7 +107,12 @@ export function resolveTax(input: {
   deliveredToAustralia: boolean;
   rules: readonly TaxRuleForResolution[];
 }): TaxResolution {
-  if (normalizeCountryCode(input.clientCountry) === null) {
+  const clientScope = clientScopeFor({
+    entityCode: input.entityCode,
+    clientCountry: input.clientCountry,
+    deliveredToAustralia: input.deliveredToAustralia,
+  });
+  if (clientScope === null) {
     return {
       outcome: 'no_rule',
       billingEntityCode: input.entityCode,
@@ -112,11 +120,6 @@ export function resolveTax(input: {
       reason: 'unknown_country',
     };
   }
-  const clientScope = clientScopeFor({
-    entityCode: input.entityCode,
-    clientCountry: input.clientCountry,
-    deliveredToAustralia: input.deliveredToAustralia,
-  });
   const candidates = input.rules.filter(
     (rule) =>
       rule.billingEntityCode === input.entityCode &&

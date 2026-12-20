@@ -2,6 +2,7 @@ import 'server-only';
 
 import { revalidatePath } from 'next/cache';
 import { log } from '@/lib/logging';
+import { SAVE_FAILED_ERROR } from '../../../_lib/staff-action-copy';
 import { trackServerAndFlush, ADMIN_COMPANY_SERVER_EVENTS } from '@/lib/analytics/server';
 import type {
   CompanyDetailsActionResult,
@@ -11,7 +12,7 @@ import type {
 // ── Copy ───────────────────────────────────────────────────────────────────────────────
 
 export const INVALID_REQUEST = "That request wasn't valid. Refresh and try again.";
-export const SAVE_FAILED_ERROR = "Couldn't save that change. Nothing was changed — try again.";
+export { SAVE_FAILED_ERROR };
 export const INDUSTRY_UNAVAILABLE_ERROR = "That industry isn't available any more. Pick another.";
 export const COMPANY_GONE_ERROR = "We couldn't find that company. It may have been removed.";
 
