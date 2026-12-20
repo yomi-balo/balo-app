@@ -333,11 +333,13 @@ function fixedPriceEffect(
   if (settled) return { text, hint: null };
   if (isClient) {
     const amount = formatWholeCurrency(Math.abs(shown), currency);
+    // The client decides on this row, so an increase says the tax comes on top of it.
+    const taxed = vc.clientTaxLabel === null ? amount : `${amount} + ${vc.clientTaxLabel}`;
     return {
       text,
       hint:
         shown > 0
-          ? `If you approve, ${amount} is added to your final invoice.`
+          ? `If you approve, ${taxed} is added to your final invoice.`
           : `If you approve, ${amount} comes off your final invoice.`,
     };
   }

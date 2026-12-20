@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import { render, screen } from '@/test/utils';
 
@@ -51,6 +51,7 @@ vi.mock('@/lib/rate-limit/memory-window', () => ({
 }));
 
 const mockHydrate = vi.fn();
+let docOverrides: Record<string, unknown> = {};
 const mockResolveTaxBasis = vi.fn();
 vi.mock('@/lib/tax/company-tax-basis', () => ({
   resolveCompanyTaxBasis: (...a: unknown[]) => mockResolveTaxBasis(...a),
@@ -66,6 +67,7 @@ vi.mock('@/lib/project-request/proposal-audience-view', () => ({
       currency: 'aud',
       additionalTerms: ['One round of revisions'],
       expert: { name: 'Priya Nair', company: 'Meridian Consulting' },
+      ...docOverrides,
     };
   },
 }));
@@ -441,6 +443,46 @@ describe('SharedProposalPage', () => {
       await renderPage();
       expect(mockRecordAccess).toHaveBeenCalledWith(LINK_ID);
       expect(mockReportContactOpen).toHaveBeenCalledTimes(1);
+    });
+
+    describe("the accept dialog's opening line (BAL-712)", () => {
+      const APPLIES = {
+        state: 'applies',
+        label: 'GST',
+        rateBps: 1000,
+        countryCode: 'AU',
+        taxCents: 30_000,
+        totalCents: 330_000,
+      };
+      const openAccept = async (overrides: Record<string, unknown>): Promise<void> => {
+        docOverrides = overrides;
+        primeHappyPath({ isContactLink: true });
+        await renderPage(makeParams(TOKEN, { continue: 'accept' }));
+      };
+      afterEach(() => {
+        docOverrides = {};
+      });
+
+      it('adds the tax label to a fixed price when a tax applies', async () => {
+        await openAccept({ taxPreview: APPLIES });
+        expect(screen.getByText(/^A\$3,000 \+ GST, fixed price, with /)).toBeInTheDocument();
+      });
+
+      it('reads "est." before the tax label on a time-and-materials price', async () => {
+        await openAccept({ pricingMethod: 'tm', taxPreview: APPLIES });
+        expect(screen.getByText(/^A\$3,000 est\. \+ GST, /)).toBeInTheDocument();
+      });
+
+      it.each([
+        ['none', { state: 'none', label: 'GST', note: null, countryCode: 'NZ' }],
+        ['unknown', { state: 'unknown' }],
+        ['no_rule', { state: 'no_rule', countryCode: 'ZZ' }],
+        ['absent', undefined],
+      ])('adds nothing when the preview is %s', async (_name, taxPreview) => {
+        await openAccept({ taxPreview });
+        expect(screen.getByText(/^A\$3,000, fixed price, with /)).toBeInTheDocument();
+        expect(screen.queryByText(/\+ GST/)).not.toBeInTheDocument();
+      });
     });
 
     it('leaves the colleague view unchanged: no actions, the old footer', async () => {

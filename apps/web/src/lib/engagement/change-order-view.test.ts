@@ -318,6 +318,39 @@ describe('mapChangeOrdersToView — the tax line on an approved increase (BAL-71
     const cut = makeOrder({ ...approvedFixed, priceDeltaCents: -200_000 });
     expect(withLabel(cut, 'client').history[0]?.priceEffect?.text).not.toContain('GST');
   });
+
+  describe('the hint on a pending increase', () => {
+    it('tells the client the tax comes on top', () => {
+      expect(withLabel(sentFixed, 'client').open?.priceEffect?.hint).toBe(
+        'If you approve, A$1,250 + GST is added to your final invoice.'
+      );
+    });
+
+    it('names the label it is given', () => {
+      expect(withLabel(sentFixed, 'client', 'VAT').open?.priceEffect?.hint).toBe(
+        'If you approve, A$1,250 + VAT is added to your final invoice.'
+      );
+    });
+
+    it('is unchanged without a label', () => {
+      expect(withLabel(sentFixed, 'client', null).open?.priceEffect?.hint).toBe(
+        'If you approve, A$1,250 is added to your final invoice.'
+      );
+    });
+
+    it('leaves a decrease unchanged', () => {
+      const cut = makeOrder({ ...sentFixed, priceDeltaCents: -200_000 });
+      expect(withLabel(cut, 'client').open?.priceEffect?.hint).toBe(
+        'If you approve, A$2,500 comes off your final invoice.'
+      );
+    });
+
+    it('leaves the expert lens unchanged', () => {
+      expect(withLabel(sentFixed, 'expert').open?.priceEffect?.hint).toBe(
+        'If Northwind approves, the difference is settled at the end of the project.'
+      );
+    });
+  });
 });
 
 describe('mapChangeOrdersToView — time and materials', () => {
