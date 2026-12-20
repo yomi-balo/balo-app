@@ -37,7 +37,7 @@ function candidate(
     contactFirstName: 'Casey',
     pdfAttached: true,
     accessCount: 0,
-    expiresAt: new Date('2026-12-20T00:00:00.000Z'),
+    expiresAt: new Date('2099-01-01T00:00:00.000Z'),
     linkCreatedAt: LINK_CREATED_AT,
     proposalStatus: 'submitted',
     baloOwnerUserId: 'owner-1',
