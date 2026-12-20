@@ -165,7 +165,7 @@ function AmountInput({
 }>) {
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const dollars = parseFloat(e.target.value.replace(/[^0-9.]/g, '')) || 0;
+      const dollars = Number.parseFloat(e.target.value.replace(/[^0-9.]/g, '')) || 0;
       onChange(Math.round(dollars * 100));
     },
     [onChange]

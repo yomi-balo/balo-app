@@ -77,7 +77,7 @@ export interface SessionOverdraftBasis extends SessionOverdraftShare {
 
 function assertInteger(name: string, value: number): void {
   if (!Number.isInteger(value)) {
-    throw new Error(
+    throw new TypeError(
       `resolveSessionOverdraftShare: ${name} must be an integer (received ${String(value)})`
     );
   }

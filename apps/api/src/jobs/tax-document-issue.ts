@@ -97,7 +97,10 @@ export async function runTaxDocumentIssueSweep(): Promise<TaxDocumentIssueSweepR
 
   if (result.blocked > 0) {
     log.error(
-      { blocked: result.blocked, billingEntities: [...blockedEntities].sort() },
+      {
+        blocked: result.blocked,
+        billingEntities: [...blockedEntities].sort((a, b) => a.localeCompare(b)),
+      },
       'Tax documents are waiting on the billing company legal name or tax number — fill them in on /admin/config/tax'
     );
   }

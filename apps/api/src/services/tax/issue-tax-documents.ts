@@ -54,7 +54,7 @@ async function loadBuyer(companyId: string): Promise<TaxDocumentBuyerSnapshot> {
     throw new Error(`company ${companyId} has no legal name or company name to bill`);
   }
   const taxId = billing?.taxId?.trim();
-  return { legalName, taxNumber: taxId ? taxId : null };
+  return { legalName, taxNumber: taxId || null };
 }
 
 /** A note waits for the invoice it adjusts: it never takes a number ahead of it. */

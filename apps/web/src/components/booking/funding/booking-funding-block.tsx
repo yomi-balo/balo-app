@@ -433,9 +433,9 @@ function ManagerFunding({
                   </p>
                 )}
                 {(tax.state === 'blocked' || tax.state === 'unavailable') && (
-                  <p role="status" className="text-muted-foreground text-sm font-medium">
+                  <output className="text-muted-foreground block text-sm font-medium">
                     {TAX_PREVIEW_NOTICES[tax.state]}
-                  </p>
+                  </output>
                 )}
                 <PromoField promo={promo} onApplied={handleApplied} onRemoved={handleRemoved} />
                 <PaymentMethodSection

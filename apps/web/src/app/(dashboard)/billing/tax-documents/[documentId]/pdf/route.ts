@@ -17,7 +17,7 @@ export const runtime = 'nodejs';
 // Authorised, per-viewer content — never statically cached.
 export const dynamic = 'force-dynamic';
 
-const uuidParam = z.string().uuid();
+const uuidParam = z.uuid();
 
 /** Where a still-pending document sends the reader: the history list says it is being prepared. */
 const HISTORY_PATH = '/settings/billing#billing-history';

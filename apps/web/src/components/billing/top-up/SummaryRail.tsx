@@ -126,9 +126,9 @@ export function SummaryRail({
         </p>
 
         {(tax.state === 'blocked' || tax.state === 'unavailable') && (
-          <p role="status" className="text-muted-foreground mb-3 text-[13px] font-medium">
+          <output className="text-muted-foreground mb-3 block text-[13px] font-medium">
             {TAX_PREVIEW_NOTICES[tax.state]}
-          </p>
+          </output>
         )}
 
         {payAction}

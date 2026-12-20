@@ -253,9 +253,9 @@ export function TopUpComposer({
         <div className="px-5 pt-[18px] pb-6">
           {decisions}
           {(tax.state === 'blocked' || tax.state === 'unavailable') && (
-            <p role="status" className="text-muted-foreground mt-[22px] text-[13px] font-medium">
+            <output className="text-muted-foreground mt-[22px] block text-[13px] font-medium">
               {TAX_PREVIEW_NOTICES[tax.state]}
-            </p>
+            </output>
           )}
         </div>
         <MobilePayBar
