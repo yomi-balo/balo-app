@@ -22,6 +22,9 @@
  *     gated open the balance at open is ≥ 0 and no settlement is in flight; the only debit that
  *     is not S's own is `dormancy_expiry`, which zeroes a POSITIVE balance and cannot fire once
  *     S has ticked (every ledger write rolls `expires_at` forward). So `−balance ≤ ownConsumed`.
+ *     The one other such debit is `topup_refund` (a Stripe refund of a top-up, BAL-714): it can take
+ *     a balance negative with no session and no receivable behind it. A session never settles that
+ *     debt (property 1); it stays on the wallet until the client's next top-up credits it.
  *  4. NO DEBT WITHOUT AN OWNER — the repository's terminal writers check, inside the terminal
  *     transaction, that the `priorDebtLeftMinor` this returns is owned by an open receivable or
  *     an uncredited in-flight settlement of ANOTHER session ({@link SessionOverdraftBasis}).

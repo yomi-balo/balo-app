@@ -698,9 +698,13 @@ export interface CreditAutoTopupExecutedPayload {
   correlationId: string; // = auto_topup:{walletId}:{triggeringEntryId} (ledger key) → jobId dedup
   walletId: string;
   companyId: string; // → resolver hydrates data.billingUserIds (fan-out)
-  reloadedMinor: number; // AUD reload FACE value (balance_transaction.amount); no fee/margin
+  reloadedMinor: number; // ex-tax AUD reload credited; no fee/margin
   balanceAfterMinor: number; // wallet balance after the reload (the client's own balance)
   expiresAt: string; // ISO rolled expiry (rolling-expiry reassurance)
+  // BAL-714 — all optional so a queued job from the previous build still validates.
+  taxMinor?: number; // tax charged on top of the credit; absent/0 when none
+  taxLabel?: string; // e.g. 'GST'
+  taxDocumentId?: string; // the tax invoice to link; absent until one exists
 }
 
 // BAL-379 (ADR-1040) — a between-session auto-top-up reload charge could NOT complete
@@ -717,6 +721,7 @@ export interface CreditAutoTopupFailedPayload {
   companyId: string; // → fan-out
   reason: 'declined' | 'requires_action';
   attemptedMinor: number; // AUD reload face value we tried to charge (no trigger-balance in copy)
+  attemptedTaxMinor?: number; // BAL-714: tax we tried to charge on top; optional for queue skew
 }
 
 // BAL-535 (ADR-1040 Amendment 6 §F) — a cash-funded credit (`manual_purchase` / `auto_topup`)
@@ -858,18 +863,22 @@ export interface SessionTopupNudgePayload {
 // idempotency key `manual_purchase:${piId}` → per-purchase BullMQ jobId dedup, so a
 // webhook replay collapses to one receipt. NO fee field (BAL-357): a top-up buys AUD at
 // FACE VALUE — the Balo fee lives in the per-minute consume rate, never here; `creditedMinor`
-// is the GROSS settled AUD (`balance_transaction.amount`), never a fee-net figure. Defined
+// is the ex-tax credit (BAL-714: GST, when charged, sits on top and is carried in `taxMinor`). Defined
 // ONCE here to avoid Sonar new-code duplication across the api + web catalogs.
 export interface CreditTopupCompletedPayload {
   correlationId: string; // = manual_purchase:${piId} → BullMQ jobId dedup
   userId: string; // the purchaser → recipient 'self'; resolver hydrates data.user
   companyId: string; // context (the wallet's company)
-  creditedMinor: number; // GROSS settled AUD credited (balance_transaction.amount)
+  creditedMinor: number; // ex-tax AUD credited to the wallet
   chargedCurrency: string; // presentment currency, lowercase (e.g. 'usd', 'aud')
   chargedAmountMinor: number; // presentment minor units (what the card was billed)
   promoGrantedMinor: number; // 0 when no promo redeemed at settlement
   balanceAfterMinor: number; // wallet balance after the credit (+ any promo grant)
   expiresAt: string; // ISO — rolled expiry (rolling-expiry reassurance line)
+  // BAL-714 — all optional so a queued job from the previous build still validates.
+  taxMinor?: number; // tax charged on top of the credit; absent/0 when none
+  taxLabel?: string; // e.g. 'GST'
+  taxDocumentId?: string; // the tax invoice to link; absent until one exists
 }
 
 // BAL-391 (ADR-1043) — an action item was assigned to a SIDE of the engagement. One

@@ -88,6 +88,7 @@ describe('credit api-client', () => {
     walletId: 'wallet-1',
     presentmentCurrency: 'aud',
     presentmentAmountMinor: 100_000,
+    expectedTaxMinor: 10_000,
     initiatingMemberId: 'user-1',
     clientRequestId: 'req-1',
     promoCode: 'WELCOME50',
@@ -117,6 +118,31 @@ describe('credit api-client', () => {
         headers: expect.objectContaining({ 'x-internal-api-key': 'secret-123' }),
       })
     );
+  });
+
+  it('forwards the tax the rail showed alongside the credit', async () => {
+    mockLoggedFetch.mockResolvedValue(
+      jsonResponse({ outcome: 'complete', paymentIntentId: 'pi_saved' })
+    );
+
+    await createPurchaseIntent(purchaseInput);
+
+    const [, init] = mockLoggedFetch.mock.calls[0] as [string, { body: string }];
+    expect(JSON.parse(init.body)).toMatchObject({
+      presentmentAmountMinor: 100_000,
+      expectedTaxMinor: 10_000,
+    });
+  });
+
+  it('carries a tax_changed 409 body', async () => {
+    mockLoggedFetch.mockResolvedValue(
+      jsonResponse({ error: 'tax_changed', taxMinor: 0 }, false, 409)
+    );
+
+    await expect(createPurchaseIntent(purchaseInput)).rejects.toMatchObject({
+      status: 409,
+      body: { error: 'tax_changed' },
+    });
   });
 
   it('forwards the payment-method source to the api', async () => {

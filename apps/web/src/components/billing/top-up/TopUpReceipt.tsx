@@ -65,6 +65,8 @@ export function TopUpReceipt({
   const creditedFired = useRef(false);
   const {
     amountMinor,
+    taxMinor,
+    billingEntity,
     promoMinor,
     promoCode,
     promoCodeId,
@@ -102,6 +104,8 @@ export function TopUpReceipt({
     // two is the "charged but never credited" alarm.
     track(CREDIT_EVENTS.PURCHASE_COMPLETED, {
       amount_minor: amountMinor,
+      tax_minor: taxMinor,
+      billing_entity: billingEntity,
       promo_applied: promoMinor > 0,
       funding_method: 'card',
       low_balance_mode: lowBalanceMode,
@@ -110,8 +114,16 @@ export function TopUpReceipt({
     if (mandateCaptured && cardBackedIntent) {
       track(CREDIT_EVENTS.MANDATE_CAPTURED, { low_balance_mode: lowBalanceMode });
     }
-    toast.success(`Payment confirmed — ${formatAud(amountMinor)}.`);
-  }, [amountMinor, promoMinor, lowBalanceMode, mandateCaptured, cardBackedIntent]);
+    toast.success(`Payment confirmed — ${formatAud(amountMinor + taxMinor)}.`);
+  }, [
+    amountMinor,
+    taxMinor,
+    billingEntity,
+    promoMinor,
+    lowBalanceMode,
+    mandateCaptured,
+    cardBackedIntent,
+  ]);
 
   /**
    * ⚠⚠ THE CONFIRMATION TRANSITION — the one place the layout is refreshed, and the only place a
@@ -153,6 +165,7 @@ export function TopUpReceipt({
       <ReceiptHeadline
         status={status}
         amountMinor={amountMinor}
+        paidMinor={amountMinor + taxMinor}
         balanceMinor={shownBalanceMinor}
         paymentIntentId={paymentIntentId}
       />
@@ -161,6 +174,7 @@ export function TopUpReceipt({
         <ReceiptRows
           status={status}
           amountMinor={amountMinor}
+          paidMinor={amountMinor + taxMinor}
           promoMinor={promoMinor}
           promoGranted={promoGranted}
           balanceMinor={shownBalanceMinor}
@@ -199,7 +213,10 @@ export function TopUpReceipt({
 
 interface HeadlineProps {
   readonly status: TopUpCreditPollStatus;
+  /** The credit bought, ex-tax. */
   readonly amountMinor: number;
+  /** What the card was charged: the credit plus any GST. */
+  readonly paidMinor: number;
   readonly balanceMinor: number;
   readonly paymentIntentId: string;
 }
@@ -208,6 +225,7 @@ interface HeadlineProps {
 function ReceiptHeadline({
   status,
   amountMinor,
+  paidMinor,
   balanceMinor,
   paymentIntentId,
 }: Readonly<HeadlineProps>) {
@@ -248,7 +266,7 @@ function ReceiptHeadline({
       </h2>
       <p className="text-muted-foreground mt-2 text-sm">
         Your payment of{' '}
-        <span className="text-foreground font-semibold tabular-nums">{formatAud(amountMinor)}</span>{' '}
+        <span className="text-foreground font-semibold tabular-nums">{formatAud(paidMinor)}</span>{' '}
         went through and it&apos;s safe with us. The balance hasn&apos;t updated yet — that part is
         on us to finish, and it will land without you doing anything. No need to pay again.
       </p>
@@ -264,6 +282,8 @@ function ReceiptHeadline({
 interface RowsProps {
   readonly status: TopUpCreditPollStatus;
   readonly amountMinor: number;
+  /** What the card was charged: the credit plus any GST. */
+  readonly paidMinor: number;
   readonly promoMinor: number;
   readonly promoGranted: boolean | null;
   readonly balanceMinor: number;
@@ -301,6 +321,7 @@ function ReceiptRow({
 function ReceiptRows({
   status,
   amountMinor,
+  paidMinor,
   promoMinor,
   promoGranted,
   balanceMinor,
@@ -326,7 +347,7 @@ function ReceiptRows({
   if (status === 'pending') {
     return (
       <>
-        <ReceiptRow label="Paid" value={formatAud(amountMinor)} />
+        <ReceiptRow label="Paid" value={formatAud(paidMinor)} />
         {promoMinor > 0 && <PromoRow promoMinor={promoMinor} suffix=" — applied on arrival" />}
         <ReceiptRow label="Balance right now" value={`${formatAud(balanceMinor)} · updating`} />
       </>
@@ -337,7 +358,7 @@ function ReceiptRows({
   // is re-validated at settlement and we have not seen it land), and NO "New balance", ever.
   return (
     <>
-      <ReceiptRow label="Paid" value={formatAud(amountMinor)} />
+      <ReceiptRow label="Paid" value={formatAud(paidMinor)} />
       <ReceiptRow label="Balance right now" value={formatAud(balanceMinor)} />
     </>
   );

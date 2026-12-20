@@ -108,3 +108,17 @@ describe('ADMIN_ALERT_KINDS — BAL-710 injection and request-flag kinds', () =>
     });
   });
 });
+
+describe('ADMIN_ALERT_KINDS — BAL-714 topup.no_tax_rule', () => {
+  it('is a money event-driven kind targeting the company', () => {
+    const meta = ADMIN_ALERT_KINDS['topup.no_tax_rule'];
+    expect(meta.group).toBe('money');
+    expect(meta.finder).toBeNull();
+    expect(meta.cadence).toBeNull();
+    expect(meta.closes).toContain('tax rule is fixed');
+    expect(meta.target({ entityId: 'company-1', detail: DETAIL })).toEqual({
+      label: 'the company',
+      href: '/admin/companies/company-1',
+    });
+  });
+});

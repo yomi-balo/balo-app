@@ -15,6 +15,7 @@ const {
   mockIsFxRateStale,
   mockResolveBuyerCurrency,
   mockResolveDisplayQuote,
+  mockResolveTopupTaxPreview,
 } = vi.hoisted(() => ({
   mockRequireUser: vi.fn(),
   mockGetCompanyContext: vi.fn(),
@@ -26,6 +27,7 @@ const {
   mockIsFxRateStale: vi.fn(),
   mockResolveBuyerCurrency: vi.fn(),
   mockResolveDisplayQuote: vi.fn(),
+  mockResolveTopupTaxPreview: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
@@ -54,11 +56,24 @@ vi.mock('@/lib/credit/display-fx', () => ({
   resolveDisplayQuote: mockResolveDisplayQuote,
 }));
 
+vi.mock('@/lib/tax/topup-tax-preview', () => ({
+  resolveTopupTaxPreview: mockResolveTopupTaxPreview,
+}));
+
 // Stub the heavy client children — this stays a unit test of the page's gating + projection.
 vi.mock('@/components/billing/top-up/TopUpComposer', () => ({
-  TopUpComposer: ({ wallet, fx }: { wallet: WalletSnapshot; fx: DisplayFxSnapshot | null }) => (
+  TopUpComposer: ({
+    wallet,
+    fx,
+    tax,
+  }: {
+    wallet: WalletSnapshot;
+    fx: DisplayFxSnapshot | null;
+    tax: { state: string };
+  }) => (
     <div
       data-testid="composer"
+      data-tax={tax.state}
       data-balance={String(wallet.balanceMinor)}
       data-savedcard={wallet.savedCard === null ? 'none' : JSON.stringify(wallet.savedCard)}
       data-mode={wallet.lowBalanceMode}
@@ -136,6 +151,7 @@ beforeEach(() => {
   // Default: AUD buyer → no indicative FX quote.
   mockResolveBuyerCurrency.mockReturnValue('aud');
   mockResolveDisplayQuote.mockReturnValue(null);
+  mockResolveTopupTaxPreview.mockResolvedValue({ state: 'none', billingEntityCode: 'AU' });
 });
 
 describe('TopUpPage (RSC) — member (no MANAGE_BILLING) nudge branch', () => {
@@ -224,6 +240,22 @@ describe('TopUpPage (RSC) — billing holder composer branch', () => {
     expect(composer).toHaveAttribute('data-balance', '25000');
     expect(composer).toHaveAttribute('data-fx', 'none');
     expect(mockGetLatestFx).not.toHaveBeenCalled(); // AUD buyer → quote null → no FX fetch
+  });
+
+  it('resolves the company tax preview and hands it to the composer', async () => {
+    mockHasCapability.mockResolvedValue(true);
+    mockFindWallet.mockResolvedValue(WALLET);
+    mockResolveTopupTaxPreview.mockResolvedValue({
+      state: 'applies',
+      rateBps: 1000,
+      label: 'GST',
+      billingEntityCode: 'AU',
+    });
+
+    await renderPage();
+
+    expect(mockResolveTopupTaxPreview).toHaveBeenCalledWith('company-1');
+    expect(screen.getByTestId('composer')).toHaveAttribute('data-tax', 'applies');
   });
 
   it('projects the four display columns into a savedCard object', async () => {

@@ -35,6 +35,7 @@ export { AUTH_SERVER_EVENTS } from '../events/auth';
 export { ONBOARDING_REMINDER_SERVER_EVENTS } from '../events/onboarding-reminder';
 export { CREDIT_SERVER_EVENTS } from '../events/credit';
 export { PROMO_SERVER_EVENTS } from '../events/promo';
+export { TAX_SERVER_EVENTS } from '../events/tax';
 export { SESSION_SERVER_EVENTS } from '../events/session';
 export { CASE_BILLING_SERVER_EVENTS } from '../events/case-billing';
 // BAL-478 — the booking flow's first SERVER family. `apps/web`'s `enforceBookingFunding`

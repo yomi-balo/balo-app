@@ -545,6 +545,25 @@ describe('reconcileStuckAutoTopup — statuses an off-session intent can never l
     }
   );
 
+  it('reports the pinned ex-tax reload plus the tax, not the gross charge (BAL-714)', async () => {
+    mockRetrievePaymentIntentStatus.mockResolvedValue({
+      status: 'canceled',
+      hardDeclined: false,
+      refundedFully: false,
+      amountRefundedMinor: 0,
+      // Credit 10_000 + tax 1_000 charged: `pi.amount` is the gross.
+      amountMinor: 11_000,
+      currency: 'aud',
+      pinnedAmounts: { creditMinor: 10_000, taxMinor: 1_000 },
+    });
+
+    await reconcileStuckAutoTopup(wallet());
+
+    expect(mockPublishAutoTopupFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptedMinor: 10_000, attemptedTaxMinor: 1_000 })
+    );
+  });
+
   it('still reports `declined` when the PI is BOTH unpaid and hard-declined (arm order matters)', async () => {
     mockRetrievePaymentIntentStatus.mockResolvedValue({
       status: 'requires_payment_method',

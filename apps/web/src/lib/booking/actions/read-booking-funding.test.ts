@@ -7,6 +7,7 @@ const mockAssessBookingFunding = vi.fn();
 const mockEnforceBookingFunding = vi.fn();
 const mockResolveFundingSubject = vi.fn();
 const mockFindByCompanyId = vi.fn();
+const mockResolveTopupTaxPreview = vi.fn();
 const mockLogWarn = vi.fn();
 const mockGetCallNowRing = vi.fn();
 const mockLogError = vi.fn();
@@ -22,6 +23,9 @@ vi.mock('@balo/db', () => ({
   creditWalletsRepository: {
     findByCompanyId: (...args: unknown[]) => mockFindByCompanyId(...args),
   },
+}));
+vi.mock('@/lib/tax/topup-tax-preview', () => ({
+  resolveTopupTaxPreview: (...args: unknown[]) => mockResolveTopupTaxPreview(...args),
 }));
 vi.mock('@/lib/logging', () => ({
   log: {
@@ -53,6 +57,12 @@ import type { BookingFundingRequest } from './booking-funding-types';
 
 const COMPANY_ID = '33333333-3333-4333-8333-333333333333';
 const EXPERT_PROFILE_ID = '11111111-1111-4111-8111-111111111111';
+const GST_PREVIEW = {
+  state: 'applies',
+  rateBps: 1000,
+  label: 'GST',
+  billingEntityCode: 'AU',
+} as const;
 const USER = { id: 'user-1', onboardingCompleted: true, companyId: COMPANY_ID };
 
 const REQUEST: BookingFundingRequest = {
@@ -124,6 +134,7 @@ beforeEach(() => {
   });
   mockAssessBookingFunding.mockResolvedValue({ ok: true });
   mockFindByCompanyId.mockResolvedValue(WALLET_ROW);
+  mockResolveTopupTaxPreview.mockResolvedValue(GST_PREVIEW);
 });
 
 describe('readBookingFundingAction', () => {
@@ -326,8 +337,20 @@ describe('readBookingFundingAction', () => {
             topupThresholdMinor: DEFAULT_TOPUP_THRESHOLD_MINOR,
           },
         },
+        tax: GST_PREVIEW,
       });
       expect(mockFindByCompanyId).toHaveBeenCalledWith(COMPANY_ID);
+      expect(mockResolveTopupTaxPreview).toHaveBeenCalledWith(COMPANY_ID);
+    });
+
+    it('does not preview tax for a member, who cannot pay inline', async () => {
+      mockAssessBookingFunding.mockResolvedValue(unfunded({ canManageBilling: false }));
+
+      expect(await readBookingFundingAction(REQUEST)).toMatchObject({
+        kind: 'refused',
+        tax: { state: 'unavailable' },
+      });
+      expect(mockResolveTopupTaxPreview).not.toHaveBeenCalled();
     });
 
     it('a setup arm with a short wallet that has held credit is NOT first time', async () => {
@@ -446,6 +469,7 @@ describe('readBookingFundingAction', () => {
         'kind',
         'reservedBookingCount',
         'suggestedTopUpMinor',
+        'tax',
         'topUpNeededMinor',
         'wallet',
       ];

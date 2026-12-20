@@ -1,14 +1,24 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import type { TopupTaxPreview } from '@balo/shared/tax';
 import { SummaryRail } from './SummaryRail';
 
 const PAY = <button type="button">Pay A$1,000.00</button>;
+const NONE: TopupTaxPreview = { state: 'none', billingEntityCode: 'AU' };
+const GST: TopupTaxPreview = {
+  state: 'applies',
+  rateBps: 1000,
+  label: 'GST',
+  billingEntityCode: 'AU',
+};
 
 describe('SummaryRail', () => {
   it('composes the hero, the top-up line, the paying-with line and the Pay slot', () => {
     render(
       <SummaryRail
         amountMinor={100_000}
+        taxMinor={0}
+        tax={NONE}
         promoMinor={0}
         promoCode={null}
         fx={null}
@@ -23,10 +33,74 @@ describe('SummaryRail', () => {
     expect(screen.getByRole('button', { name: /Pay A\$1,000/i })).toBeInTheDocument();
   });
 
+  it('adds the GST and total rows when tax applies, with the promo outside the charge', () => {
+    render(
+      <SummaryRail
+        amountMinor={200_000}
+        taxMinor={20_000}
+        tax={GST}
+        promoMinor={5_000}
+        promoCode="WELCOME50"
+        fx={null}
+        payingWith="New card"
+        payAction={PAY}
+      />
+    );
+    expect(screen.getByText('GST (10%)')).toBeInTheDocument();
+    expect(screen.getByText('A$200.00')).toBeInTheDocument();
+    expect(screen.getByText('Total charged')).toBeInTheDocument();
+    // The card is charged credit + GST; the promo bonus is not charged.
+    expect(screen.getByText('A$2,200.00')).toBeInTheDocument();
+    expect(screen.getByText('Credited to wallet')).toBeInTheDocument();
+    expect(screen.getByText('A$2,050.00')).toBeInTheDocument();
+  });
+
+  it('shows no GST or total rows for a zero-rated company', () => {
+    render(
+      <SummaryRail
+        amountMinor={100_000}
+        taxMinor={0}
+        tax={NONE}
+        promoMinor={0}
+        promoCode={null}
+        fx={null}
+        payingWith="New card"
+        payAction={PAY}
+      />
+    );
+    expect(screen.queryByText(/GST/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Total charged')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'blocked',
+      'Top-ups are paused for your company while we update tax settings. Nothing has been charged.',
+    ],
+    ['unavailable', "We couldn't load the tax for this top-up. Refresh to try again."],
+  ] as const)('shows the %s notice and no tax rows', (state, notice) => {
+    render(
+      <SummaryRail
+        amountMinor={100_000}
+        taxMinor={0}
+        tax={{ state }}
+        promoMinor={0}
+        promoCode={null}
+        fx={null}
+        payingWith="New card"
+        payAction={PAY}
+      />
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(notice);
+    expect(screen.queryByText('Total charged')).not.toBeInTheDocument();
+  });
+
   it('shows the promo lines ONLY when a promo is applied', () => {
     const { rerender } = render(
       <SummaryRail
         amountMinor={100_000}
+        taxMinor={0}
+        tax={NONE}
         promoMinor={0}
         promoCode={null}
         fx={null}
@@ -40,6 +114,8 @@ describe('SummaryRail', () => {
     rerender(
       <SummaryRail
         amountMinor={100_000}
+        taxMinor={0}
+        tax={NONE}
         promoMinor={5_000}
         promoCode="WELCOME50"
         fx={null}
@@ -57,6 +133,8 @@ describe('SummaryRail', () => {
     render(
       <SummaryRail
         amountMinor={100_000}
+        taxMinor={0}
+        tax={NONE}
         promoMinor={0}
         promoCode={null}
         fx={null}
@@ -71,6 +149,8 @@ describe('SummaryRail', () => {
     render(
       <SummaryRail
         amountMinor={100_000}
+        taxMinor={0}
+        tax={NONE}
         promoMinor={0}
         promoCode={null}
         fx={{ currency: 'USD', audToQuote: 0.642 }}
@@ -86,6 +166,8 @@ describe('SummaryRail', () => {
     render(
       <SummaryRail
         amountMinor={100_000}
+        taxMinor={0}
+        tax={NONE}
         promoMinor={0}
         promoCode={null}
         fx={null}
@@ -101,6 +183,8 @@ describe('SummaryRail', () => {
     render(
       <SummaryRail
         amountMinor={100_000}
+        taxMinor={0}
+        tax={NONE}
         promoMinor={5_000}
         promoCode="WELCOME50"
         fx={null}
@@ -116,6 +200,8 @@ describe('SummaryRail', () => {
     render(
       <SummaryRail
         amountMinor={100_000}
+        taxMinor={0}
+        tax={NONE}
         promoMinor={0}
         promoCode={null}
         fx={null}

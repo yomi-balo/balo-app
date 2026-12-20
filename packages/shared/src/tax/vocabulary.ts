@@ -42,13 +42,13 @@ export const TAX_RATE_BPS_MAX = 10_000;
 /** The region whose routing can never be changed: Australia is always billed by Balo AU. */
 export const LOCKED_BILLING_REGION: BillingRegion = 'AU';
 
-/** Each billing company's home country and the tax area it sits in. */
+/** Each billing company's home country, tax area and the time zone its documents are dated in. */
 export const BILLING_ENTITY_HOME: Record<
   BillingEntityCode,
-  { countryCode: string; taxArea: 'AU' | 'EU' }
+  { countryCode: string; taxArea: 'AU' | 'EU'; timeZone: string }
 > = {
-  AU: { countryCode: 'AU', taxArea: 'AU' },
-  IE: { countryCode: 'IE', taxArea: 'EU' },
+  AU: { countryCode: 'AU', taxArea: 'AU', timeZone: 'Australia/Sydney' },
+  IE: { countryCode: 'IE', taxArea: 'EU', timeZone: 'Europe/Dublin' },
 };
 
 /** `audit_events.action` values written by the billing-config repository. */

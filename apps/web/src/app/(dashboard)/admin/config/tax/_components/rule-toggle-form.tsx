@@ -46,7 +46,7 @@ export function RuleToggleForm({
   if (turningOff) {
     warn = heldWarning(
       'Invoices for these clients will be held',
-      `No other ${entityName} rule covers "${audience}". While this rule is off, their invoices and top-ups aren't created, and the admin queue shows each one.`
+      `No other ${entityName} rule covers "${audience}". While this rule is off, their invoices are held and they can't top up by hand. Automatic top-ups and end-of-call charges still go through without tax. The admin queue shows each one.`
     );
   } else if (rule.rateBps === null) {
     warn = heldWarning(

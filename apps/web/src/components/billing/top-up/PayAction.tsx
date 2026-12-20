@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useElements, useStripe } from '@stripe/react-stripe-js';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -16,10 +17,16 @@ import {
 import { formatAud } from '@/lib/credit/display-constants';
 import type { PaymentMethodSource } from '@/lib/credit/api-client';
 import { forgetSetupIntent, rememberSetupIntent } from '@/lib/stripe/setup-intent-return';
+import { TAX_PREVIEW_NOTICES } from './tax-preview-copy';
 import type { PurchaseCompletion } from './types';
 
 interface PayActionProps {
+  /** The credit the buyer chose, ex-tax. */
   readonly amountMinor: number;
+  /** GST added on top of `amountMinor`, in AUD minor units; 0 when none applies. */
+  readonly taxMinor: number;
+  /** The billing entity that will invoice the charge, for the completion event. */
+  readonly billingEntity?: string | null;
   readonly promoMinor: number;
   readonly promoCode: string | null;
   readonly promoCodeId: string | null;
@@ -143,6 +150,8 @@ const DEFINITE_NON_COMPLETION_ERROR_TYPES: ReadonlySet<string> = new Set([
 const START_ERROR_COPY: Record<string, string> = {
   unauthorized: "You don't have permission to top up this balance.",
   invalid_input: 'Something looks off with the amount. Please adjust and try again.',
+  tax_changed: 'Tax for this top-up changed — check the new total and pay again.',
+  tax_unavailable: TAX_PREVIEW_NOTICES.blocked,
   stripe_error: "We couldn't start the payment just now — no charge was made. Give it another go?",
   saved_card_error: SAVED_CARD_ERROR_COPY,
   no_saved_card: "We couldn't find your saved card. Enter a card to continue.",
@@ -181,6 +190,8 @@ const START_ERROR_COPY: Record<string, string> = {
  */
 export function PayAction({
   amountMinor,
+  taxMinor,
+  billingEntity = null,
   promoMinor,
   promoCode,
   promoCodeId,
@@ -200,6 +211,7 @@ export function PayAction({
   onProcessingChange,
   errorCopy,
 }: Readonly<PayActionProps>) {
+  const router = useRouter();
   const stripe = useStripe();
   const elements = useElements();
   const [status, setStatus] = useState<'idle' | 'processing'>('idle');
@@ -214,8 +226,8 @@ export function PayAction({
 
   // Keep the PaymentElement's displayed amount in sync as the slider moves (deferred flow).
   useEffect(() => {
-    if (elements) void elements.update({ amount: amountMinor });
-  }, [elements, amountMinor]);
+    if (elements) void elements.update({ amount: amountMinor + taxMinor });
+  }, [elements, amountMinor, taxMinor]);
 
   useEffect(() => {
     onProcessingChange?.(status === 'processing');
@@ -543,6 +555,13 @@ export function PayAction({
           surface,
         });
       }
+      if (start.error === 'tax_changed') {
+        // The refused attempt is keyed to the stale preview. Rotate the key and re-render the
+        // server-fed preview so the rail, the Pay label and `expectedTaxMinor` all move to the
+        // new figure; this component stays mounted, so the message below survives the refresh.
+        onCardDeclined();
+        router.refresh();
+      }
       const message =
         (start.error === 'settlement_outstanding' || start.error === 'card_change_refused'
           ? errorCopy?.[start.error]
@@ -552,7 +571,7 @@ export function PayAction({
         null;
       fail(message, start.error === 'card_declined' ? 'declined' : 'error');
     },
-    [amountMinor, surface, errorCopy, fail, onCardDeclined]
+    [amountMinor, surface, errorCopy, fail, onCardDeclined, router]
   );
 
   const onPay = useCallback(async () => {
@@ -598,6 +617,8 @@ export function PayAction({
     // wallet whether the credit landed. It is the poll's terminal key, not a credit grant.
     onComplete({
       amountMinor,
+      taxMinor,
+      billingEntity,
       promoMinor,
       promoCode,
       promoCodeId,
@@ -614,6 +635,8 @@ export function PayAction({
     status,
     usingSavedCard,
     amountMinor,
+    taxMinor,
+    billingEntity,
     promoMinor,
     promoCode,
     promoCodeId,
@@ -673,7 +696,7 @@ export function PayAction({
           </>
         ) : (
           <>
-            {idleLabel ?? `Pay ${formatAud(amountMinor)}`}{' '}
+            {idleLabel ?? `Pay ${formatAud(amountMinor + taxMinor)}`}{' '}
             <ArrowRight className="size-4" strokeWidth={2.6} aria-hidden="true" />
           </>
         )}

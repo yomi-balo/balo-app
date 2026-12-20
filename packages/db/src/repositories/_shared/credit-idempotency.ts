@@ -26,7 +26,10 @@ export type IdempotencyKeyInput =
   // string key would collide with the old grant — the id key never does.
   | { reason: 'promo'; walletId: string; promoCodeId: string }
   // Admin supplies an explicit idempotency token.
-  | { reason: 'adjustment'; token: string };
+  | { reason: 'adjustment'; token: string }
+  // One debit per Stripe refund of a cash-in charge (BAL-714). The refund id is global in
+  // Stripe, so it needs no wallet or charge alongside it.
+  | { reason: 'topup_refund'; stripeRefundId: string };
 
 /**
  * Derive the deterministic `${reason}:${...state}` idempotency key. Exhaustive over
@@ -48,5 +51,7 @@ export function deriveIdempotencyKey(input: IdempotencyKeyInput): string {
       return `promo:${input.walletId}:${input.promoCodeId}`;
     case 'adjustment':
       return `adjustment:${input.token}`;
+    case 'topup_refund':
+      return `topup_refund:${input.stripeRefundId}`;
   }
 }

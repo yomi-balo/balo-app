@@ -10,6 +10,8 @@ const {
   mockHasOpenReceivable,
   mockGetLatestEntryId,
   mockCreateOffSessionCharge,
+  mockPinTopupTax,
+  mockRaiseNoTaxRuleAlert,
   mockPublish,
   mockTrackServer,
   mockLog,
@@ -23,6 +25,8 @@ const {
   mockHasOpenReceivable: vi.fn(),
   mockGetLatestEntryId: vi.fn(),
   mockCreateOffSessionCharge: vi.fn(),
+  mockPinTopupTax: vi.fn(),
+  mockRaiseNoTaxRuleAlert: vi.fn(),
   mockPublish: vi.fn(),
   mockTrackServer: vi.fn(),
   /** Stable logger — the indeterminate-arm test asserts on its `error` context. */
@@ -46,6 +50,10 @@ vi.mock('@balo/db', () => ({
   db: { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}) },
 }));
 vi.mock('../stripe/charges.js', () => ({ createOffSessionCharge: mockCreateOffSessionCharge }));
+vi.mock('../tax/topup-tax.js', () => ({
+  pinTopupTax: mockPinTopupTax,
+  raiseTopupNoTaxRuleAlert: mockRaiseNoTaxRuleAlert,
+}));
 vi.mock('../../notifications/publisher.js', () => ({
   notificationEvents: { publish: mockPublish },
 }));
@@ -57,6 +65,7 @@ vi.mock('@balo/analytics/server', () => ({
   },
 }));
 
+import type { TopupTaxPin } from '@balo/shared/tax';
 import {
   evaluateAutoTopup,
   publishAutoTopupExecuted,
@@ -84,6 +93,27 @@ const WALLET = {
   expiresAt: null,
 };
 
+/** A$100.00 reload + A$10.00 GST. */
+const GST_PIN: TopupTaxPin = {
+  kind: 'rule',
+  creditMinor: 10_000,
+  taxMinor: 1000,
+  rateBps: 1000,
+  taxLabel: 'GST',
+  taxRuleId: 'rule_1',
+  billingEntityId: 'entity_1',
+  billingEntityCode: 'AU',
+};
+
+/** A$100.00 reload, no rule covers the company. */
+const NO_RULE_PIN: TopupTaxPin = {
+  kind: 'no_rule',
+  creditMinor: 10_000,
+  taxMinor: 0,
+  reason: 'no_matching_rule',
+  billingEntityCode: null,
+};
+
 const EXPECTED_KEY = 'auto_topup:wallet_1:led_E';
 const TTL_MS = 15 * 60 * 1000;
 
@@ -98,6 +128,8 @@ beforeEach(() => {
   mockHasOpenReceivable.mockResolvedValue(false);
   mockGetLatestEntryId.mockResolvedValue('led_E');
   mockCreateOffSessionCharge.mockResolvedValue({ status: 'processing', paymentIntentId: 'pi_1' });
+  mockPinTopupTax.mockResolvedValue({ pin: GST_PIN, created: true });
+  mockRaiseNoTaxRuleAlert.mockResolvedValue(undefined);
   mockPublish.mockResolvedValue(undefined);
 });
 
@@ -310,6 +342,83 @@ describe('evaluateAutoTopup — the ABANDONED crossing is recorded before it is 
   });
 });
 
+describe('evaluateAutoTopup — tax pin (BAL-714)', () => {
+  it('pins the tax for the crossing key inside the phase-1 transaction, on the wallet reload', async () => {
+    await evaluateAutoTopup('wallet_1');
+
+    expect(mockPinTopupTax).toHaveBeenCalledTimes(1);
+    expect(mockPinTopupTax).toHaveBeenCalledWith(
+      {
+        idempotencyKey: EXPECTED_KEY,
+        walletId: 'wallet_1',
+        companyId: 'company_1',
+        creditMinor: 10_000,
+        persistNoRule: true,
+      },
+      {}
+    );
+  });
+
+  it('charges the PINNED reload, not the wallet column (a stale-marker re-fire reuses the pin)', async () => {
+    mockPinTopupTax.mockResolvedValue({
+      pin: { ...GST_PIN, creditMinor: 20_000, taxMinor: 2000 },
+      created: false,
+    });
+
+    const out = await evaluateAutoTopup('wallet_1');
+
+    expect(mockCreateOffSessionCharge).toHaveBeenCalledWith(
+      expect.objectContaining({ tax: { ...GST_PIN, creditMinor: 20_000, taxMinor: 2000 } })
+    );
+    expect(out).toMatchObject({ outcome: 'charged', reloadMinor: 20_000 });
+  });
+
+  it('raises the no-tax-rule alert once — when the no-rule pin is first created — and still charges', async () => {
+    mockPinTopupTax.mockResolvedValue({ pin: NO_RULE_PIN, created: true });
+
+    const out = await evaluateAutoTopup('wallet_1');
+
+    expect(mockRaiseNoTaxRuleAlert).toHaveBeenCalledTimes(1);
+    expect(mockRaiseNoTaxRuleAlert).toHaveBeenCalledWith({
+      companyId: 'company_1',
+      walletId: 'wallet_1',
+      chargeKind: 'auto_topup',
+      pin: NO_RULE_PIN,
+    });
+    expect(mockCreateOffSessionCharge).toHaveBeenCalledWith(
+      expect.objectContaining({ tax: NO_RULE_PIN })
+    );
+    expect(out.outcome).toBe('charged');
+  });
+
+  it('does NOT raise the alert again when the no-rule pin is reused', async () => {
+    mockPinTopupTax.mockResolvedValue({ pin: NO_RULE_PIN, created: false });
+
+    await evaluateAutoTopup('wallet_1');
+
+    expect(mockRaiseNoTaxRuleAlert).not.toHaveBeenCalled();
+    expect(mockCreateOffSessionCharge).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not alert for a pin that has a rule', async () => {
+    await evaluateAutoTopup('wallet_1');
+    expect(mockRaiseNoTaxRuleAlert).not.toHaveBeenCalled();
+  });
+
+  it('carries the attempted tax onto the failed notice when the card is declined', async () => {
+    mockCreateOffSessionCharge.mockRejectedValue(
+      Object.assign(new Error('declined'), { type: 'card_error', code: 'card_declined' })
+    );
+
+    await evaluateAutoTopup('wallet_1');
+
+    expect(mockPublish).toHaveBeenCalledWith(
+      'credit.auto_topup.failed',
+      expect.objectContaining({ attemptedMinor: 10_000, attemptedTaxMinor: 1000 })
+    );
+  });
+});
+
 describe('evaluateAutoTopup — charge path', () => {
   it('charges once with the crossing key + AUD reload amount; notifies/analytics NOTHING on processing', async () => {
     const out = await evaluateAutoTopup('wallet_1');
@@ -321,7 +430,7 @@ describe('evaluateAutoTopup — charge path', () => {
       customerId: 'cus_1',
       paymentMethodId: 'pm_1',
       currency: 'aud',
-      amountMinor: 10_000,
+      tax: GST_PIN,
       idempotencyKey: EXPECTED_KEY,
       triggeringEntryId: 'led_E',
     });
@@ -421,6 +530,7 @@ describe('evaluateAutoTopup — failure routing', () => {
       companyId: 'company_1',
       reason: 'requires_action',
       attemptedMinor: 10_000,
+      attemptedTaxMinor: 1000,
     });
     expect(mockTrackServer).toHaveBeenCalledWith('credit_auto_topup_failed', {
       amount_minor: 10_000,
@@ -453,6 +563,7 @@ describe('evaluateAutoTopup — failure routing', () => {
       companyId: 'company_1',
       reason: 'declined',
       attemptedMinor: 10_000,
+      attemptedTaxMinor: 1000,
     });
     expect(mockTrackServer).toHaveBeenCalledWith('credit_auto_topup_failed', {
       amount_minor: 10_000,
@@ -513,11 +624,17 @@ describe('publishAutoTopupExecuted', () => {
       triggerBalanceMinor: 1000,
       balanceAfterMinor: 11_000,
       expiresAt: '2028-01-01T00:00:00.000Z',
+      taxMinor: 1000,
+      taxLabel: 'GST',
+      taxDocumentId: 'doc_1',
+      billingEntityCode: 'AU',
     });
 
     expect(mockTrackServer).toHaveBeenCalledWith('credit_auto_topup_fired', {
       amount_minor: 10_000,
       trigger_balance_minor: 1000,
+      tax_minor: 1000,
+      billing_entity: 'AU',
       company_id: 'company_1',
       wallet_id: 'wallet_1',
       distinct_id: 'company_1',
@@ -529,6 +646,38 @@ describe('publishAutoTopupExecuted', () => {
       reloadedMinor: 10_000,
       balanceAfterMinor: 11_000,
       expiresAt: '2028-01-01T00:00:00.000Z',
+      taxMinor: 1000,
+      taxLabel: 'GST',
+      taxDocumentId: 'doc_1',
+    });
+  });
+
+  it('omits the tax fields from the notice when no tax was charged, and reports null entity', async () => {
+    await publishAutoTopupExecuted({
+      walletId: 'wallet_1',
+      companyId: 'company_1',
+      triggeringEntryId: 'led_E',
+      reloadedMinor: 10_000,
+      triggerBalanceMinor: 1000,
+      balanceAfterMinor: 11_000,
+      expiresAt: '',
+      taxMinor: 0,
+      taxLabel: null,
+      taxDocumentId: null,
+      billingEntityCode: null,
+    });
+
+    expect(mockTrackServer).toHaveBeenCalledWith(
+      'credit_auto_topup_fired',
+      expect.objectContaining({ tax_minor: 0, billing_entity: null })
+    );
+    expect(mockPublish).toHaveBeenCalledWith('credit.auto_topup.executed', {
+      correlationId: EXPECTED_KEY,
+      walletId: 'wallet_1',
+      companyId: 'company_1',
+      reloadedMinor: 10_000,
+      balanceAfterMinor: 11_000,
+      expiresAt: '',
     });
   });
 
@@ -543,6 +692,10 @@ describe('publishAutoTopupExecuted', () => {
         triggerBalanceMinor: 1000,
         balanceAfterMinor: 11_000,
         expiresAt: '',
+        taxMinor: 0,
+        taxLabel: null,
+        taxDocumentId: null,
+        billingEntityCode: null,
       })
     ).resolves.toBeUndefined();
   });
@@ -562,6 +715,36 @@ describe('triggerAutoTopupBestEffort', () => {
 });
 
 describe('publishAutoTopupFailed', () => {
+  it('adds attemptedTaxMinor to the notice only when tax was attempted', async () => {
+    await publishAutoTopupFailed({
+      walletId: 'wallet_1',
+      companyId: 'company_1',
+      triggeringEntryId: 'led_E',
+      reason: 'declined',
+      attemptedMinor: 10_000,
+      attemptedTaxMinor: 1000,
+      triggerBalanceMinor: 1000,
+      emitAnalytics: false,
+    });
+    await publishAutoTopupFailed({
+      walletId: 'wallet_1',
+      companyId: 'company_1',
+      triggeringEntryId: 'led_E',
+      reason: 'declined',
+      attemptedMinor: 10_000,
+      attemptedTaxMinor: 0,
+      triggerBalanceMinor: 1000,
+      emitAnalytics: false,
+    });
+
+    expect(mockPublish).toHaveBeenNthCalledWith(
+      1,
+      'credit.auto_topup.failed',
+      expect.objectContaining({ attemptedTaxMinor: 1000 })
+    );
+    expect(mockPublish.mock.calls[1]?.[1]).not.toHaveProperty('attemptedTaxMinor');
+  });
+
   it('with emitAnalytics=false publishes the notice but emits NO analytics (async recovery belt)', async () => {
     await publishAutoTopupFailed({
       walletId: 'wallet_1',

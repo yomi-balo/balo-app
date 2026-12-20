@@ -298,12 +298,12 @@ async function settleAndCollect(
     'presence',
     settlement.now
   );
-  // The card was asked for exactly this session's share — never more.
+  // The card was asked for exactly this session's share as the credit — never more; GST rides on top.
   expect(mockCreateOffSessionCharge).toHaveBeenLastCalledWith(
     expect.objectContaining({
       reason: 'overdraft_settlement',
       sessionId,
-      amountMinor: settled.overdraftMinor,
+      tax: expect.objectContaining({ creditMinor: settled.overdraftMinor }),
     })
   );
   return { session: settled.session, shareMinor: settled.overdraftMinor };
@@ -318,6 +318,12 @@ function settlementFields(amountMinor: number, paymentIntentId: string): Settlem
     stripePaymentIntentId: paymentIntentId,
     stripeChargeId: `ch_${paymentIntentId}`,
     stripeBalanceTransactionId: `txn_${paymentIntentId}`,
+    taxMinor: null,
+    taxRuleId: null,
+    billingEntityId: null,
+    billingEntityCode: null,
+    taxRateBps: null,
+    taxLabel: null,
   };
 }
 
@@ -372,6 +378,7 @@ function asyncSettlementFailure(
     sessionId,
     triggeringEntryId: null,
     amountMinor: null,
+    taxMinor: null,
   };
 }
 

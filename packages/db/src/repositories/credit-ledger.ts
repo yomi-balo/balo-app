@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { WALLET_EXPIRY_MONTHS } from '@balo/shared/pricing';
 import { db } from '../client';
 import {
@@ -69,6 +69,14 @@ export interface ApplyLedgerEntryInput {
    */
   stripeChargeId?: string | null;
   stripeBalanceTransactionId?: string | null;
+  /**
+   * BAL-714 tax triplet passthrough — record only. Set all three or none (the
+   * `credit_ledger_tax_triplet` CHECK). Tax charged ON TOP of `amountMinor`: NOT compared in
+   * `assertIdempotentMatch` and NOT in balance math.
+   */
+  taxMinor?: number | null;
+  taxRuleId?: string | null;
+  billingEntityId?: string | null;
 }
 
 export interface ApplyLedgerEntryResult {
@@ -125,8 +133,9 @@ async function findLedgerByKey(tx: DbTx, key: string): Promise<CreditLedgerEntry
  * identity + balance-affecting fields (wallet, signed amount, reason, entry-type); a
  * mismatch throws `LedgerIdempotencyConflictError` rather than deduping onto a different
  * operation (also catches cross-wallet reuse of a shared idempotency token — the unique is
- * global). Display/record-only fields (charged_*, fx_rate, session, stripe PI) are NOT
- * compared: they never move money and can legitimately vary between derivations.
+ * global). Display/record-only fields (charged_*, fx_rate, session, stripe PI, the tax
+ * triplet) are NOT compared: they never move money and can legitimately vary between
+ * derivations.
  */
 function assertIdempotentMatch(existing: CreditLedgerEntry, input: ApplyLedgerEntryInput): void {
   if (
@@ -157,8 +166,8 @@ function assertIdempotentMatch(existing: CreditLedgerEntry, input: ApplyLedgerEn
  *  4. Insert the ledger row; `onConflictDoNothing` on `idempotency_key` is the hard
  *     backstop — if it returns nothing (a race beat step 2) re-select and dedup.
  *  5. Update the balance cache; roll `expires_at` to now + WALLET_EXPIRY_MONTHS for
- *     EVERY entry EXCEPT `entry_type='expiry'` (a dormancy-expiry entry must not extend
- *     the wallet's own life).
+ *     EVERY entry EXCEPT `entry_type='expiry'` and `entry_type='refund'` (neither a
+ *     dormancy expiry nor a Stripe refund is activity that should extend the wallet's life).
  *  6. For session_consume / overdraft_settlement, write the member-attributed audit row
  *     in the SAME txn (invariant #7). A dev guard (top) throws if memberId is missing.
  *
@@ -210,6 +219,9 @@ export async function applyLedgerEntry(
       chargedCurrency: input.chargedCurrency ?? null,
       chargedAmountMinor: input.chargedAmountMinor ?? null,
       fxRate: input.fxRate ?? null,
+      taxMinor: input.taxMinor ?? null,
+      taxRuleId: input.taxRuleId ?? null,
+      billingEntityId: input.billingEntityId ?? null,
     });
 
   // 4. Insert the ledger row (UNIQUE + onConflictDoNothing is the backstop).
@@ -229,6 +241,9 @@ export async function applyLedgerEntry(
       stripePaymentIntentId: input.stripePaymentIntentId ?? null,
       stripeChargeId: input.stripeChargeId ?? null,
       stripeBalanceTransactionId: input.stripeBalanceTransactionId ?? null,
+      taxMinor: input.taxMinor ?? null,
+      taxRuleId: input.taxRuleId ?? null,
+      billingEntityId: input.billingEntityId ?? null,
       idempotencyKey: input.idempotencyKey,
     })
     .onConflictDoNothing({ target: creditLedger.idempotencyKey })
@@ -245,9 +260,9 @@ export async function applyLedgerEntry(
     return { entry: raced, wallet: currentWallet, deduped: true };
   }
 
-  // 5. Update the balance cache; roll expires_at EXCEPT for expiry entries.
+  // 5. Update the balance cache; roll expires_at EXCEPT for expiry and refund entries.
   const walletUpdate =
-    input.entryType === 'expiry'
+    input.entryType === 'expiry' || input.entryType === 'refund'
       ? { balanceMinor: balanceAfter }
       : {
           balanceMinor: balanceAfter,
@@ -298,6 +313,58 @@ export type ExpireDormantResult =
     }
   | { outcome: 'already_expired'; entry: CreditLedgerEntry; companyId: string; expiresAt: Date }
   | { outcome: 'skipped'; reason: 'not_expired' | 'no_balance' | 'not_found' };
+
+/**
+ * The cash-in reasons (BAL-714): the ledger rows that record a card charge crediting the
+ * wallet. All three are `entry_type='purchase'`.
+ */
+const CASH_IN_REASONS = [
+  'manual_purchase',
+  'auto_topup',
+  'overdraft_settlement',
+] as const satisfies readonly CreditLedgerReason[];
+
+export type CashInReason = (typeof CASH_IN_REASONS)[number];
+
+function isCashInReason(reason: CreditLedgerReason): reason is CashInReason {
+  return (CASH_IN_REASONS as readonly CreditLedgerReason[]).includes(reason);
+}
+
+/**
+ * One charge in the client's billing history (BAL-714). `amountMinor` is the credit the wallet
+ * received; `chargedAmountMinor` what the card paid (null on rows from before BAL-382);
+ * `taxMinor` the tax inside that charge (null when none was recorded). Carries no Stripe ids
+ * (they never reach a client surface).
+ */
+export interface TopupHistoryRow {
+  id: string;
+  reason: CashInReason;
+  amountMinor: number;
+  chargedAmountMinor: number | null;
+  taxMinor: number | null;
+  createdAt: Date;
+}
+
+export interface ApplyTopupRefundInput {
+  walletId: string;
+  /** Keys the debit (`topup_refund:{id}`), so a webhook replay debits once. */
+  stripeRefundId: string;
+  /** The refund's credit portion (`splitTopupRefund`), a non-negative integer. */
+  creditPortionMinor: number;
+  /** The refunded charge — record only, for reconciliation. */
+  stripeChargeId?: string | null;
+}
+
+export type ApplyTopupRefundResult =
+  | {
+      outcome: 'applied';
+      debitedMinor: number;
+      refundEntryId: string;
+      /** The wallet balance after the debit; negative when the refund outran the credit. */
+      balanceAfterMinor: number;
+    }
+  | { outcome: 'deduped' }
+  | { outcome: 'nothing_to_debit' };
 
 export const creditLedgerRepository = {
   /** Standalone convenience wrapper — self-wraps `applyLedgerEntry` in a transaction. */
@@ -401,6 +468,122 @@ export const creditLedgerRepository = {
       }
       return { outcome: 'skipped', reason: 'no_balance' };
     });
+  },
+
+  /**
+   * Debit the credit portion of ONE Stripe refund of a cash-in charge (BAL-714, user ruling
+   * "Allow negative wallet"). Runs in the CALLER's transaction — the `charge.refunded` webhook
+   * writes the adjustment note in the same one.
+   *
+   * The FULL portion is debited, with no clamp: if the client has already spent the credit,
+   * the balance goes negative. A session settles only its own usage (`min(ownConsumed,
+   * walletNegative)`), so that debt is not charged to the card; it clears when the client's next
+   * top-up credits the wallet, and meanwhile the gated session open refuses a negative balance. One `topup_refund` row (entry type `refund`) keyed `topup_refund:{refundId}`, plus one
+   * `credit_wallet.refunded` audit row with a null actor (a Stripe refund has no Balo member).
+   * A refund never rolls `expires_at` (`applyLedgerEntry` step 5).
+   *
+   * Outcomes:
+   *  - `applied`         — the debit was written.
+   *  - `deduped`         — this refund was already debited (webhook replay); nothing written.
+   *  - `nothing_to_debit` — the portion is 0 (a tiny refund whose split is all tax); nothing
+   *                         written, since a ledger row cannot carry 0.
+   *
+   * Throws `LedgerIdempotencyConflictError` if the refund was already debited for a different
+   * wallet or amount, and `WalletNotFoundError` for an unknown wallet.
+   */
+  async applyTopupRefund(tx: DbTx, input: ApplyTopupRefundInput): Promise<ApplyTopupRefundResult> {
+    const { walletId, stripeRefundId, creditPortionMinor } = input;
+    if (!Number.isInteger(creditPortionMinor) || creditPortionMinor < 0) {
+      throw new RangeError('creditPortionMinor must be a non-negative integer');
+    }
+    if (creditPortionMinor === 0) {
+      return { outcome: 'nothing_to_debit' };
+    }
+
+    // `applyLedgerEntry` takes the wallet lock, then dedups on the key under it.
+    const result = await applyLedgerEntry(tx, {
+      walletId,
+      entryType: 'refund',
+      reason: 'topup_refund',
+      amountMinor: -creditPortionMinor,
+      idempotencyKey: deriveIdempotencyKey({ reason: 'topup_refund', stripeRefundId }),
+      memberId: null,
+      stripeChargeId: input.stripeChargeId ?? null,
+    });
+    if (result.deduped) {
+      return { outcome: 'deduped' };
+    }
+
+    await recordCreditAudit(tx, {
+      actorUserId: null,
+      action: 'credit_wallet.refunded',
+      walletId,
+      ledgerEntryId: result.entry.id,
+      companyId: result.wallet.companyId,
+      sessionId: null,
+      entryType: 'refund',
+      reason: 'topup_refund',
+      amountMinor: result.entry.amountMinor,
+      balanceAfterMinor: result.entry.balanceAfterMinor,
+    });
+
+    return {
+      outcome: 'applied',
+      debitedMinor: creditPortionMinor,
+      refundEntryId: result.entry.id,
+      balanceAfterMinor: result.entry.balanceAfterMinor,
+    };
+  },
+
+  /**
+   * The cash-in row (`entry_type='purchase'`) that a Stripe charge credited, if any (BAL-714,
+   * the `charge.refunded` lookup). None means the charge has not been credited yet — the
+   * auto-top-up reconcile owns a refund that lands first. Tx-composable.
+   */
+  async findCashInByStripeChargeId(
+    chargeId: string,
+    exec: DbExecutor = db
+  ): Promise<CreditLedgerEntry | undefined> {
+    const [row] = await exec
+      .select()
+      .from(creditLedger)
+      .where(and(eq(creditLedger.stripeChargeId, chargeId), eq(creditLedger.entryType, 'purchase')))
+      .orderBy(asc(creditLedger.seq))
+      .limit(1);
+    return row;
+  },
+
+  /**
+   * The wallet's charges for the billing history (BAL-714): cash-in rows only, newest first by
+   * `seq`, at most `limit` (default 50). Promo grants, consumption, expiry and refund rows are
+   * not charges and are left out.
+   */
+  async listTopupHistory(
+    walletId: string,
+    { limit = 50 }: { limit?: number } = {}
+  ): Promise<TopupHistoryRow[]> {
+    const rows = await db
+      .select({
+        id: creditLedger.id,
+        reason: creditLedger.reason,
+        amountMinor: creditLedger.amountMinor,
+        chargedAmountMinor: creditLedger.chargedAmountMinor,
+        taxMinor: creditLedger.taxMinor,
+        createdAt: creditLedger.createdAt,
+      })
+      .from(creditLedger)
+      .where(
+        and(
+          eq(creditLedger.walletId, walletId),
+          eq(creditLedger.entryType, 'purchase'),
+          inArray(creditLedger.reason, [...CASH_IN_REASONS])
+        )
+      )
+      .orderBy(desc(creditLedger.seq))
+      .limit(limit);
+    return rows.flatMap((row) =>
+      isCashInReason(row.reason) ? [{ ...row, reason: row.reason }] : []
+    );
   },
 
   /** The ledger row for an idempotency key, if any. */

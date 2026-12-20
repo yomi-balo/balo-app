@@ -182,3 +182,53 @@ describe('getEmailTemplate — credit-topup-requested factory', () => {
     expect(html).toContain('A teammate asked for a top-up');
   });
 });
+
+// ── BAL-714: GST line + tax invoice link ─────────────────────────────────────
+describe('credit-topup-completed — tax (BAL-714)', () => {
+  const taxed = {
+    recipientName: 'Priya',
+    creditedMinor: 200_000,
+    chargedAmountMinor: 220_000,
+    chargedCurrency: 'aud',
+    promoGrantedMinor: 0,
+    balanceAfterMinor: 200_000,
+    expiresAt: '2027-07-12T00:00:00.000Z',
+    taxMinor: 20_000,
+    taxLabel: 'GST',
+    taxDocumentId: '3f1b6f0e-8a52-4a3a-9d51-0f2a4f6a1c11',
+  };
+
+  it('adds the GST and total-charged line and links the tax invoice when tax was charged', async () => {
+    const out = getEmailTemplate('credit-topup-completed', taxed);
+    const html = clean(await render(out.component));
+    expect(html).toContain('GST of A$200.00 was added on top, so A$2,200.00 was charged in total.');
+    expect(html).toContain('Download your tax invoice');
+    expect(html).toContain('/billing/tax-documents/3f1b6f0e-8a52-4a3a-9d51-0f2a4f6a1c11/pdf');
+    expect(html).not.toMatch(/stripe|markup|processing charge/i);
+  });
+
+  it('shows the GST line but no invoice link while the invoice id is absent', async () => {
+    const out = getEmailTemplate('credit-topup-completed', { ...taxed, taxDocumentId: undefined });
+    const html = clean(await render(out.component));
+    expect(html).toContain('GST of A$200.00 was added on top');
+    expect(html).not.toContain('Download your tax invoice');
+  });
+
+  it('renders no tax line and no link for an untaxed or legacy payload', async () => {
+    const out = getEmailTemplate('credit-topup-completed', {
+      ...taxed,
+      taxMinor: undefined,
+      taxLabel: undefined,
+      taxDocumentId: undefined,
+    });
+    const html = clean(await render(out.component));
+    expect(html).not.toContain('was added on top, so');
+    expect(html).not.toContain('Download your tax invoice');
+  });
+
+  it('falls back to a generic "Tax" label when none is carried', async () => {
+    const out = getEmailTemplate('credit-topup-completed', { ...taxed, taxLabel: undefined });
+    const html = clean(await render(out.component));
+    expect(html).toContain('Tax of A$200.00 was added on top');
+  });
+});

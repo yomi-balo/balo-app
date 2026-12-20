@@ -135,6 +135,7 @@ const CLIENT_REQUEST_ID = '11111111-1111-4111-8111-111111111111';
 function baseStartInput(overrides: Partial<StartPurchaseInput> = {}): StartPurchaseInput {
   return {
     amountMinor: 100_000,
+    expectedTaxMinor: 10_000,
     clientRequestId: CLIENT_REQUEST_ID,
     config: { lowBalanceMode: 'keep_going', topupReloadMinor: 30_000, topupThresholdMinor: 5_000 },
     ...overrides,
@@ -574,6 +575,50 @@ describe('credit actions', () => {
       expect(mockLogError).not.toHaveBeenCalled();
     });
 
+    it('maps a 409 tax_changed to tax_changed, and WARNS rather than errors', async () => {
+      mockCreatePurchaseIntent.mockRejectedValue(
+        new TestCreditApiError('changed', 409, { error: 'tax_changed' })
+      );
+      const res = await startPurchaseAction(baseStartInput({ expectedTaxMinor: 0 }));
+
+      expect(res).toEqual({ ok: false, error: 'tax_changed' });
+      expect(mockLogWarn).toHaveBeenCalledWith(
+        'Top-up refused on tax',
+        expect.objectContaining({ expectedTaxMinor: 0, reason: 'tax_changed' })
+      );
+      expect(mockLogError).not.toHaveBeenCalled();
+    });
+
+    it('maps a 422 no_tax_rule to tax_unavailable, and WARNS rather than errors', async () => {
+      mockCreatePurchaseIntent.mockRejectedValue(
+        new TestCreditApiError('no rule', 422, { error: 'no_tax_rule' })
+      );
+      const res = await startPurchaseAction(baseStartInput());
+
+      expect(res).toEqual({ ok: false, error: 'tax_unavailable' });
+      expect(mockLogError).not.toHaveBeenCalled();
+    });
+
+    it('rejects a purchase that omits the tax the rail showed as invalid_input', async () => {
+      const withoutTax: unknown = {
+        amountMinor: 100_000,
+        clientRequestId: CLIENT_REQUEST_ID,
+        lowBalance: 'keep',
+      };
+      const res = await startPurchaseAction(withoutTax as StartPurchaseInput);
+
+      expect(res).toEqual({ ok: false, error: 'invalid_input' });
+      expect(mockCreatePurchaseIntent).not.toHaveBeenCalled();
+    });
+
+    it('forwards the expected tax to the api beside the credit amount', async () => {
+      await startPurchaseAction(baseStartInput());
+
+      expect(mockCreatePurchaseIntent).toHaveBeenCalledWith(
+        expect.objectContaining({ presentmentAmountMinor: 100_000, expectedTaxMinor: 10_000 })
+      );
+    });
+
     it('maps a 400 no_saved_card body to no_saved_card', async () => {
       mockCreatePurchaseIntent.mockRejectedValue(
         new TestCreditApiError('no card', 400, { error: 'no_saved_card' })
@@ -753,6 +798,7 @@ describe('credit actions', () => {
       function keepInput(overrides: Partial<StartPurchaseInput> = {}): StartPurchaseInput {
         return {
           amountMinor: 100_000,
+          expectedTaxMinor: 10_000,
           clientRequestId: CLIENT_REQUEST_ID,
           lowBalance: 'keep',
           ...overrides,
@@ -881,6 +927,7 @@ describe('credit actions', () => {
           expect.objectContaining({
             walletId: 'wallet-1',
             presentmentAmountMinor: 100_000,
+            expectedTaxMinor: 10_000,
             clientRequestId: CLIENT_REQUEST_ID,
             promoCode: 'WELCOME',
             paymentMethodSource: 'new_card',
@@ -915,6 +962,7 @@ describe('credit actions', () => {
       it('rejects a persist purchase that carries no config as invalid_input', async () => {
         const res = await startPurchaseAction({
           amountMinor: 100_000,
+          expectedTaxMinor: 10_000,
           clientRequestId: CLIENT_REQUEST_ID,
         });
 

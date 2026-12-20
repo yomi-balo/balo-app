@@ -47,6 +47,7 @@ import type {
 } from './events/onboarding-reminder';
 import type { CreditEventMap, CreditServerEventMap } from './events/credit';
 import type { PromoServerEventMap, PromoEventMap } from './events/promo';
+import type { TaxServerEventMap } from './events/tax';
 import type { SessionEventMap, SessionServerEventMap } from './events/session';
 import type { CaseBillingEventMap, CaseBillingServerEventMap } from './events/case-billing';
 import type { RecapEventMap, RecapServerEventMap } from './events/recap';
@@ -225,6 +226,8 @@ export type ServerEvents = ExpertServerEventMap &
   AuthServerEventMap &
   OnboardingReminderServerEventMap &
   CreditServerEventMap &
+  // BAL-714 — SERVER-ONLY: tax document numbering happens in the API issuer job.
+  TaxServerEventMap &
   PromoServerEventMap &
   SessionServerEventMap &
   CaseBillingServerEventMap &

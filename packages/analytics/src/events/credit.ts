@@ -79,6 +79,10 @@ export interface CreditEventMap {
     payment_method_source?: PaymentMethodSourceProperty;
     /** What the receipt could VERIFY about the wallet at fire time — see the type's docblock. */
     credit_status?: CreditStatusProperty;
+    /** BAL-714: tax added on top of `amount_minor` (0 when none applies). */
+    tax_minor: number;
+    /** BAL-714: the Balo company that charged the tax; null when no rule applied. */
+    billing_entity: string | null;
   };
   [CREDIT_EVENTS.PROMO_REDEEMED]: { code: string; bonus_minor: number };
   [CREDIT_EVENTS.MANDATE_CAPTURED]: {
@@ -163,6 +167,10 @@ export interface CreditServerEventMap {
     amount_minor: number;
     /** Resting balance that triggered the reload (pre-reload). */
     trigger_balance_minor: number;
+    /** BAL-714: tax charged on top of the reload (0 when none applies). */
+    tax_minor: number;
+    /** BAL-714: the Balo company that charged the tax; null when no rule applied. */
+    billing_entity: string | null;
     company_id: string;
     wallet_id: string;
     /** = company_id (the natural subject of a wallet-level money event). */

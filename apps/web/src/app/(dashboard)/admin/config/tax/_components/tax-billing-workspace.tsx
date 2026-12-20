@@ -7,6 +7,7 @@ import { Check, ChevronLeft, Lock, Receipt } from 'lucide-react';
 import { InfoNote, SectionCard, SectionError } from '@/components/balo/section/section-states';
 import type { ConfigChangeDto, TaxConfigDto } from '../_lib/tax-config-types';
 import { BillingEntitiesSection } from './billing-entities-section';
+import { GstSummaryDownload } from './gst-summary-download';
 import type { OpenPanel, PanelControl, PanelKind } from './panel-state';
 import { RecentChangesSection } from './recent-changes-section';
 import { RoutingSection } from './routing-section';
@@ -135,6 +136,7 @@ export function TaxBillingWorkspace({
             canManage={canManage}
             control={control}
           />
+          {canManage && <GstSummaryDownload entities={config.entities} />}
         </>
       )}
 

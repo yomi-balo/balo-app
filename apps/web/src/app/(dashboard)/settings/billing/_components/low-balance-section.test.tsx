@@ -31,6 +31,7 @@ interface RenderSectionOverrides {
   cardLabel?: string | null;
   mandateActive?: boolean;
   hasUnsettledOverdraft?: boolean;
+  taxNote?: string | null;
 }
 
 function renderSection(overrides: RenderSectionOverrides = {}) {
@@ -42,6 +43,7 @@ function renderSection(overrides: RenderSectionOverrides = {}) {
     // BAL-523 — defaults to false so every pre-existing (unrelated) case in this file takes the
     // no-note / generic-toast path unchanged; only the R1 block below opts in.
     hasUnsettledOverdraft: false,
+    taxNote: null,
     ...overrides,
   };
   const view = render(
@@ -51,6 +53,7 @@ function renderSection(overrides: RenderSectionOverrides = {}) {
       cardLabel={props.cardLabel}
       mandateActive={props.mandateActive}
       hasUnsettledOverdraft={props.hasUnsettledOverdraft}
+      taxNote={props.taxNote}
     />
   );
   return {
@@ -71,6 +74,7 @@ function renderSection(overrides: RenderSectionOverrides = {}) {
           cardLabel={nextProps.cardLabel}
           mandateActive={nextProps.mandateActive}
           hasUnsettledOverdraft={nextProps.hasUnsettledOverdraft}
+          taxNote={nextProps.taxNote}
         />
       );
     },
@@ -317,6 +321,19 @@ describe('LowBalanceSection', () => {
     expect(inlineWarning).toHaveAttribute('role', 'alert');
   });
 
+  it('carries the GST-on-top note into the card-backed consent line, and omits it when none applies', () => {
+    const note = 'GST (10%) is added on top of each automatic top-up and end-of-call charge.';
+    const { rerender } = renderSection({
+      initialConfig: { mode: 'auto_topup', reloadMinor: 10_000, thresholdMinor: 2_000 },
+      taxNote: note,
+    });
+
+    expect(screen.getByText(note, { exact: false })).toBeInTheDocument();
+
+    rerender({ taxNote: null });
+    expect(screen.queryByText(/is added on top of each automatic top-up/)).not.toBeInTheDocument();
+  });
+
   it('fires onSaved with the persisted draft right after a successful Save (review CRITICAL — feeds the remove dialog)', async () => {
     mockSaveLowBalanceConfigAction.mockResolvedValue({ ok: true });
     const onSaved = vi.fn();
@@ -327,6 +344,7 @@ describe('LowBalanceSection', () => {
         cardLabel="Visa •••• 4242"
         mandateActive={true}
         hasUnsettledOverdraft={false}
+        taxNote={null}
         onSaved={onSaved}
       />
     );

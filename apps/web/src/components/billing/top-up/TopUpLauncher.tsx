@@ -1,5 +1,6 @@
 'use client';
 
+import type { TopupTaxPreview } from '@balo/shared/tax';
 import { ResponsiveModal, TopUpDialog } from './TopUpDialog';
 import { MemberWalletNudge } from './MemberWalletNudge';
 import type { WalletSnapshot, DisplayFxSnapshot } from './types';
@@ -17,6 +18,8 @@ interface TopUpLauncherProps {
   /** The wallet snapshot (present for a MANAGE_BILLING holder; may be null for a member). */
   readonly wallet: WalletSnapshot | null;
   readonly fx: DisplayFxSnapshot | null;
+  /** The tax the composer quotes (BAL-714); only the MANAGE_BILLING surface reads it. */
+  readonly tax: TopupTaxPreview;
   /** Team balance for the member-variant surface. */
   readonly balanceMinor: number;
   /** The billing holder's display name for the member nudge copy. */
@@ -41,12 +44,13 @@ export function TopUpLauncher({
   canManageBilling,
   wallet,
   fx,
+  tax,
   balanceMinor,
   adminLabel,
   hasEverHeldCredit,
 }: Readonly<TopUpLauncherProps>): React.JSX.Element {
   if (canManageBilling && wallet) {
-    return <TopUpDialog trigger={trigger} wallet={wallet} fx={fx} />;
+    return <TopUpDialog trigger={trigger} wallet={wallet} fx={fx} tax={tax} />;
   }
 
   return (

@@ -35,7 +35,12 @@ describe('TopUpDialog / TopUpLauncher', () => {
 
   it('opens the composer in a Dialog on desktop', async () => {
     render(
-      <TopUpDialog trigger={<button type="button">Top up</button>} wallet={WALLET} fx={null} />
+      <TopUpDialog
+        trigger={<button type="button">Top up</button>}
+        wallet={WALLET}
+        fx={null}
+        tax={{ state: 'none', billingEntityCode: 'AU' }}
+      />
     );
     expect(screen.queryByTestId('composer')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Top up/i }));
@@ -46,7 +51,12 @@ describe('TopUpDialog / TopUpLauncher', () => {
   it('opens the composer in a Sheet on mobile', async () => {
     mockUseIsMobile.mockReturnValue(true);
     render(
-      <TopUpDialog trigger={<button type="button">Top up</button>} wallet={WALLET} fx={null} />
+      <TopUpDialog
+        trigger={<button type="button">Top up</button>}
+        wallet={WALLET}
+        fx={null}
+        tax={{ state: 'none', billingEntityCode: 'AU' }}
+      />
     );
     await userEvent.click(screen.getByRole('button', { name: /Top up/i }));
     expect(await screen.findByTestId('composer')).toBeInTheDocument();
@@ -59,6 +69,7 @@ describe('TopUpDialog / TopUpLauncher', () => {
         canManageBilling
         wallet={WALLET}
         fx={null}
+        tax={{ state: 'none', billingEntityCode: 'AU' }}
         balanceMinor={50_000}
         adminLabel="Dana"
         hasEverHeldCredit
@@ -76,6 +87,7 @@ describe('TopUpDialog / TopUpLauncher', () => {
         canManageBilling={false}
         wallet={null}
         fx={null}
+        tax={{ state: 'none', billingEntityCode: 'AU' }}
         balanceMinor={50_000}
         adminLabel="Dana"
         hasEverHeldCredit

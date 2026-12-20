@@ -16,6 +16,9 @@ export interface CreditAutoTopupFailedEmailProps {
   readonly reason: AutoTopupFailureReason;
   readonly ctaUrl: string;
   readonly baseUrl: string;
+  /** BAL-714: tax label and formatted tax we tried to charge on top of `attempted`. Null when none. */
+  readonly taxLabel?: string | null;
+  readonly attemptedTax?: string | null;
 }
 
 /**
@@ -30,8 +33,13 @@ export function CreditAutoTopupFailedEmail({
   reason,
   ctaUrl,
   baseUrl,
+  taxLabel = null,
+  attemptedTax = null,
 }: Readonly<CreditAutoTopupFailedEmailProps>) {
   const needsConfirmation = reason === 'requires_action';
+  const attemptedWithTax = attemptedTax
+    ? `${attempted} plus ${attemptedTax} ${taxLabel ?? 'tax'}`
+    : attempted;
   const heroHeading = needsConfirmation
     ? 'Confirm your card to keep auto-top-up on'
     : 'A quick card update keeps auto-top-up on';
@@ -41,11 +49,11 @@ export function CreditAutoTopupFailedEmail({
   const ctaLabel = needsConfirmation ? 'Confirm your card' : 'Update payment';
   const bodyLines = needsConfirmation
     ? [
-        `We tried to add ${attempted} to your balance automatically, but the card needs a quick confirmation first.`,
+        `We tried to add ${attemptedWithTax} to your balance automatically, but the card needs a quick confirmation first.`,
         'Nothing is on hold — your team can keep using its current balance. Confirming the card just keeps auto-top-up ready for next time.',
       ]
     : [
-        `We tried to add ${attempted} to your balance automatically, but the payment didn't go through.`,
+        `We tried to add ${attemptedWithTax} to your balance automatically, but the payment didn't go through.`,
         'Nothing is owed and nothing is on hold — your team can keep using its current balance. A quick card update keeps auto-top-up ready for next time.',
       ];
 

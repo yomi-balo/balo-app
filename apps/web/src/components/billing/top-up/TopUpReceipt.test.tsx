@@ -23,6 +23,8 @@ import type { PurchaseCompletion } from './types';
 function completion(overrides: Partial<PurchaseCompletion> = {}): PurchaseCompletion {
   return {
     amountMinor: 100_000,
+    taxMinor: 0,
+    billingEntity: null,
     promoMinor: 0,
     promoCode: null,
     promoCodeId: null,
@@ -213,6 +215,19 @@ describe('TopUpReceipt — analytics', () => {
       })
     );
     await screen.findByText(/Payment received/i);
+  });
+
+  it('carries the tax and billing entity on PURCHASE_COMPLETED, and toasts the total charged', async () => {
+    renderReceipt({ taxMinor: 10_000, billingEntity: 'AU' });
+
+    expect(track).toHaveBeenCalledWith(
+      CREDIT_EVENTS.PURCHASE_COMPLETED,
+      expect.objectContaining({ amount_minor: 100_000, tax_minor: 10_000, billing_entity: 'AU' })
+    );
+    expect(toast.success).toHaveBeenCalledWith('Payment confirmed — A$1,100.00.');
+    // What was paid includes GST; what lands in the balance does not.
+    expect(await screen.findByText('A$1,100.00')).toBeInTheDocument();
+    expect(screen.getByText(/A\$1,000\.00/)).toBeInTheDocument();
   });
 
   it('⚠ a SKIPPED promo grant renders "didn\'t apply" and fires NO promo event', async () => {

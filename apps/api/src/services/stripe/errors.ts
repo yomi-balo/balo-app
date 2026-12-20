@@ -45,3 +45,17 @@ export class StripeWebhookCommitProofError extends Error {
     this.name = 'StripeWebhookCommitProofError';
   }
 }
+
+/**
+ * BAL-714 — a `charge.refunded` arrived for a charge whose credit has not landed yet, and the
+ * credit is expected (the PaymentIntent succeeded, the charge is recent). Thrown so the webhook
+ * answers 500 and Stripe redelivers once the credit exists; acking would lose the refund when
+ * the credit then lands without it. The window is bounded (`REFUND_BEFORE_CREDIT_RETRY_WINDOW_MS`)
+ * so a credit that never comes cannot keep the endpoint failing until Stripe disables it.
+ */
+export class StripeRefundBeforeCreditError extends Error {
+  constructor(chargeId: string) {
+    super(`Stripe refund for charge ${chargeId} arrived before its credit — retry`);
+    this.name = 'StripeRefundBeforeCreditError';
+  }
+}

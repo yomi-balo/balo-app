@@ -347,9 +347,7 @@ async function repairOrClear(
 
   // Post-commit side-effects, on PROVEN money — the webhook route's ordering, mirrored. Each
   // publish is best-effort and idempotent by `correlationId` (BullMQ jobId dedup).
-  for (const run of postCommit) {
-    await run();
-  }
+  await Promise.all(postCommit.map((run) => run()));
 
   log.warn(
     { ...walletLogFields(wallet), paymentIntentId, crossingKey, appliedByReconcile: true },
@@ -381,8 +379,9 @@ async function failClosed(
   triggeringEntryId: string,
   paymentIntentId: string,
   reason: 'declined' | 'requires_action',
-  attemptedMinor: number
+  attempted: { attemptedMinor: number; attemptedTaxMinor: number }
 ): Promise<AutoTopupReconcileOutcome> {
+  const { attemptedMinor, attemptedTaxMinor } = attempted;
   await creditWalletsRepository.clearPendingTopup({ walletId: wallet.id, triggeringEntryId });
   // `emitAnalytics: false` — the SYNC engine owns auto-top-up analytics, exactly the posture of
   // the async belt in `dispatch.ts`. The shared `…:failed` correlationId dedups this notice
@@ -393,11 +392,18 @@ async function failClosed(
     triggeringEntryId,
     reason,
     attemptedMinor,
+    ...(attemptedTaxMinor > 0 ? { attemptedTaxMinor } : {}),
     triggerBalanceMinor: wallet.balanceMinor,
     emitAnalytics: false,
   });
   log.warn(
-    { ...walletLogFields(wallet), paymentIntentId, failedReason: reason, attemptedMinor },
+    {
+      ...walletLogFields(wallet),
+      paymentIntentId,
+      failedReason: reason,
+      attemptedMinor,
+      attemptedTaxMinor,
+    },
     'Reconcile: auto-top-up PI cannot complete (canceled / hard-declined / authentication required) — cleared the marker and published the failed notice (the payment_failed webhook never landed)'
   );
   return { outcome: 'failed_closed', paymentIntentId };
@@ -418,20 +424,24 @@ const CANNOT_COMPLETE_OFF_SESSION: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The crossing-time amount the charge was made for, in AUD minor units.
+ * The crossing-time credit (ex tax) and tax the charge was made for, in AUD minor units.
  *
- * Every Balo off-session charge is created with `currency: 'aud'`, so `pi.amount` IS the AUD face
- * value that was attempted. The currency check is not paranoia: crediting or reporting a non-AUD
- * minor amount AS AUD is the same class of bug `retrieveSettlement`'s AUD guard exists for. On a
- * currency mismatch fall back to the wallet's configured reload and say so — a stale-but-AUD
- * figure beats a wrong-currency one.
+ * Every Balo off-session charge is created with `currency: 'aud'`. `pi.amount` is credit + tax,
+ * so the failed notice reads the pin off the PaymentIntent (the same figures the webhook's
+ * failed notice uses); a PaymentIntent with no pin predates BAL-714 and `pi.amount` is the credit.
+ * The currency check is not paranoia: reporting a non-AUD minor amount AS AUD is the same class
+ * of bug `retrieveSettlement`'s AUD guard exists for. On a currency mismatch fall back to the
+ * wallet's configured reload and say so — a stale-but-AUD figure beats a wrong-currency one.
  */
-function attemptedMinorFor(
+function attemptedAmountsFor(
   wallet: CreditWallet,
-  piStatus: { amountMinor: number; currency: string }
-): number {
+  piStatus: Pick<PaymentIntentStatusResult, 'amountMinor' | 'currency' | 'pinnedAmounts'>
+): { attemptedMinor: number; attemptedTaxMinor: number } {
   if (piStatus.currency === 'aud') {
-    return piStatus.amountMinor;
+    return {
+      attemptedMinor: piStatus.pinnedAmounts?.creditMinor ?? piStatus.amountMinor,
+      attemptedTaxMinor: piStatus.pinnedAmounts?.taxMinor ?? 0,
+    };
   }
   log.warn(
     {
@@ -441,7 +451,7 @@ function attemptedMinorFor(
     },
     'Reconcile: auto-top-up PaymentIntent is not in AUD — falling back to the wallet reload for the failed notice'
   );
-  return wallet.topupReloadMinor;
+  return { attemptedMinor: wallet.topupReloadMinor, attemptedTaxMinor: 0 };
 }
 
 /**
@@ -540,7 +550,7 @@ export async function reconcileStuckAutoTopup(
       triggeringEntryId,
       paymentIntentId,
       'declined',
-      attemptedMinorFor(wallet, piStatus)
+      attemptedAmountsFor(wallet, piStatus)
     );
   }
   if (CANNOT_COMPLETE_OFF_SESSION.has(piStatus.status)) {
@@ -559,7 +569,7 @@ export async function reconcileStuckAutoTopup(
       triggeringEntryId,
       paymentIntentId,
       'requires_action',
-      attemptedMinorFor(wallet, piStatus)
+      attemptedAmountsFor(wallet, piStatus)
     );
   }
 

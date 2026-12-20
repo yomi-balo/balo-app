@@ -23,6 +23,12 @@ interface BillingSettingsSectionsProps {
    * `router.refresh()`.
    */
   readonly hasUnsettledOverdraft: boolean;
+  /**
+   * BAL-714 — "GST (10%) is added on top of each automatic top-up and end-of-call charge." for a
+   * company whose rule applies, else `null`. Server-derived and static for the page load, so it
+   * is not lifted into state.
+   */
+  readonly taxNote: string | null;
 }
 
 const RECONCILED_REMOVE_TOAST = "Card removed — you're now on Just notify me.";
@@ -94,6 +100,7 @@ export function BillingSettingsSections({
   wallet,
   billingEmail,
   hasUnsettledOverdraft,
+  taxNote,
 }: Readonly<BillingSettingsSectionsProps>): React.JSX.Element {
   const router = useRouter();
   const [cardRemoved, setCardRemoved] = useState(false);
@@ -154,6 +161,7 @@ export function BillingSettingsSections({
         cardLabel={effectiveCard ? describeSavedCard(effectiveCard) : null}
         mandateActive={effectiveCard?.mandateActive === true}
         hasUnsettledOverdraft={hasUnsettledOverdraft}
+        taxNote={taxNote}
         onSaved={handleSaved}
       />
       <PaymentMethodManager

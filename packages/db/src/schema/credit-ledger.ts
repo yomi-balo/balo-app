@@ -14,6 +14,7 @@ import { relations, sql } from 'drizzle-orm';
 import { creditWallets } from './credit-wallets';
 import { creditSessions } from './credit-sessions';
 import { users } from './users';
+import { billingEntities, taxRules } from './billing-config';
 import { creditEntryTypeEnum, creditLedgerReasonEnum } from './enums';
 
 /**
@@ -30,6 +31,13 @@ import { creditEntryTypeEnum, creditLedgerReasonEnum } from './enums';
  * `idempotency_key` is a plain (non-partial) `uniqueIndex` — correct BECAUSE
  * append-only rows are never soft-deleted/recreated, so the soft-delete +
  * non-partial-unique recreate footgun does not apply.
+ *
+ * TAX (BAL-714): `tax_minor`, `tax_rule_id` and `billing_entity_id` record the tax charged on
+ * top of a cash-in row's credit. They are RECORD-ONLY and NEVER enter balance math: the card
+ * was billed `amount_minor + tax_minor`, the wallet moved by `amount_minor` alone
+ * (`balanceContribution` ignores them; its unit test pins that). All three are set together or
+ * all null (CHECK) — null on every non-cash-in row, on a pre-BAL-714 charge, and on a charge
+ * taken while no tax rule applied.
  */
 export const creditLedger = pgTable(
   'credit_ledger',
@@ -109,6 +117,16 @@ export const creditLedger = pgTable(
     stripeChargeId: text('stripe_charge_id'),
     stripeBalanceTransactionId: text('stripe_balance_transaction_id'),
 
+    // BAL-714 tax triplet — RECORD-ONLY (see the header). AUD minor units of tax charged on top
+    // of `amount_minor`; 0 for a 0%-rated (overseas) charge. NEVER in `balanceContribution`,
+    // NEVER compared in `assertIdempotentMatch`. RESTRICT: a ledger row never loses the rule or
+    // the billing company it was taxed under (both tables soft-delete, so it never fires).
+    taxMinor: integer('tax_minor'),
+    taxRuleId: uuid('tax_rule_id').references(() => taxRules.id, { onDelete: 'restrict' }),
+    billingEntityId: uuid('billing_entity_id').references(() => billingEntities.id, {
+      onDelete: 'restrict',
+    }),
+
     // State-derived (via `deriveIdempotencyKey`), NEVER a random UUID — Stripe replays
     // and BullMQ retries collapse to the same key. UNIQUE is the hard backstop behind
     // the advisory lock (invariant #4 / no double-credit).
@@ -129,6 +147,19 @@ export const creditLedger = pgTable(
       'credit_ledger_charged_amount_nonneg',
       sql`${t.chargedAmountMinor} IS NULL OR ${t.chargedAmountMinor} >= 0`
     ),
+    // BAL-714 — FK indexes for the tax triplet, and the `charge.refunded` lookup of the cash-in
+    // row a refunded charge credited (`findCashInByStripeChargeId`). Partial: most rows have no
+    // charge id.
+    index('credit_ledger_tax_rule_id_idx').on(t.taxRuleId),
+    index('credit_ledger_billing_entity_id_idx').on(t.billingEntityId),
+    index('credit_ledger_stripe_charge_idx')
+      .on(t.stripeChargeId)
+      .where(sql`${t.stripeChargeId} IS NOT NULL`),
+    check(
+      'credit_ledger_tax_triplet',
+      sql`(${t.taxMinor} IS NULL) = (${t.taxRuleId} IS NULL) AND (${t.taxRuleId} IS NULL) = (${t.billingEntityId} IS NULL)`
+    ),
+    check('credit_ledger_tax_minor_nonneg', sql`${t.taxMinor} IS NULL OR ${t.taxMinor} >= 0`),
   ]
 );
 

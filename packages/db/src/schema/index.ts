@@ -104,3 +104,8 @@ export * from './platform-settings';
 export * from './contact-messages';
 // BAL-711 / ADR-1066 — billing companies, region routing and tax rules.
 export * from './billing-config';
+// BAL-714 — the tax pinned to each cash-in charge, and the tax invoices / adjustment notes
+// issued for taxed top-ups. Own files: they hang off the ledger and billing config but belong
+// to neither.
+export * from './topup-tax-pins';
+export * from './tax-documents';

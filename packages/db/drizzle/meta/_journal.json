@@ -1044,6 +1044,13 @@
       "when": 1797768679721,
       "tag": "0148_bal713_tax_lock_at_kickoff",
       "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1797783479211,
+      "tag": "0149_bal714_topup_tax_and_documents",
+      "breakpoints": true
     }
   ]
 }

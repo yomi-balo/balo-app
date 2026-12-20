@@ -3,9 +3,46 @@ import { requireUser } from '@/lib/auth/session';
 import { buildNavContext } from '@/lib/navigation/nav-context';
 import { creditsChipIsInScope } from '@/components/layout/credits-chip-scope';
 import { loadBillingSettingsWallet, loadDashboardWalletData } from '@/lib/credit/wallet-read';
+import { loadTopupHistory, type TopupHistoryItem } from '@/lib/credit/topup-history';
 import { log } from '@/lib/logging';
+import { resolveTopupTaxPreview } from '@/lib/tax/topup-tax-preview';
+import { formatRatePercent, type TopupTaxPreview } from '@balo/shared/tax';
 import { CreditsSummary } from './_components/credits-summary';
 import { BillingSettingsSections } from './_components/billing-settings-sections';
+import { BillingHistorySection } from './_components/billing-history-section';
+
+/**
+ * The charge history, or `null` when it could not be read. It is a secondary section, so a
+ * failure here is logged and shown in place rather than failing the whole settings page.
+ * An unprovisioned wallet has no charges.
+ */
+async function loadHistorySafely(
+  walletId: string | null,
+  userId: string,
+  companyId: string
+): Promise<TopupHistoryItem[] | null> {
+  if (walletId === null) {
+    return [];
+  }
+  try {
+    return await loadTopupHistory(walletId);
+  } catch (error) {
+    log.error('Failed to load billing history', {
+      userId,
+      companyId,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+    return null;
+  }
+}
+
+/** The line under the auto top-up consent: GST is added on top, only where the rule applies. */
+function autoTopupTaxNote(tax: TopupTaxPreview): string | null {
+  return tax.state === 'applies'
+    ? `${tax.label} (${formatRatePercent(tax.rateBps)}) is added on top of each automatic top-up and end-of-call charge.`
+    : null;
+}
 
 /**
  * BAL-503 — Credits & billing. Reuses the existing `loadDashboardWalletData` helper (no new
@@ -47,6 +84,15 @@ export default async function CreditsBillingPage(): Promise<React.JSX.Element> {
       loadDashboardWalletData({ id: user.id }, user.companyId),
       loadBillingSettingsWallet({ id: user.id }, user.companyId),
     ]);
+    // The history and the tax preview both need the holder's wallet, so they follow the read
+    // above; only a `MANAGE_BILLING` holder (`billingSettings !== null`) ever gets either.
+    const [history, tax] =
+      billingSettings === null
+        ? [null, null]
+        : await Promise.all([
+            loadHistorySafely(billingSettings.wallet.walletId, user.id, user.companyId),
+            resolveTopupTaxPreview(user.companyId),
+          ]);
     return (
       <div className="mx-auto flex max-w-3xl flex-col gap-6">
         <CreditsSummary data={data} />
@@ -68,8 +114,10 @@ export default async function CreditsBillingPage(): Promise<React.JSX.Element> {
             wallet={billingSettings.wallet}
             billingEmail={billingSettings.billingEmail}
             hasUnsettledOverdraft={billingSettings.hasUnsettledOverdraft}
+            taxNote={tax === null ? null : autoTopupTaxNote(tax)}
           />
         )}
+        {billingSettings !== null && <BillingHistorySection history={history} />}
       </div>
     );
   } catch (error) {

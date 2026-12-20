@@ -6,6 +6,7 @@ import { creditWalletsRepository } from '@balo/db';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import { resolveRingMeetingToExclude } from '@/lib/call-now/resolve-ring-meeting-to-exclude';
+import { resolveTopupTaxPreview } from '@/lib/tax/topup-tax-preview';
 import { walletHasEverHeldCredit, projectBookingTopUpWallet } from '@/lib/credit/wallet-read';
 import { assessBookingFunding, type BookingFundingRefusal } from '../booking-funding-gate';
 import { bookingSlotSchema } from '../booking-slot-schema';
@@ -64,8 +65,21 @@ async function readManagerWallet(
   };
 }
 
+/** The tax is previewed only for the audience that can pay inline; it never throws. */
+function readManagerTax(
+  refusal: BookingFundingRefusal
+): Promise<Extract<BookingFundingView, { kind: 'refused' }>['tax']> {
+  if (!refusal.canManageBilling || !refusal.billingCompany.isActive) {
+    return Promise.resolve({ state: 'unavailable' });
+  }
+  return resolveTopupTaxPreview(refusal.billingCompany.id);
+}
+
 async function toRefusedView(refusal: BookingFundingRefusal): Promise<BookingFundingView> {
-  const { wallet, firstTime } = await readManagerWallet(refusal);
+  const [{ wallet, firstTime }, tax] = await Promise.all([
+    readManagerWallet(refusal),
+    readManagerTax(refusal),
+  ]);
   return {
     kind: 'refused',
     arm: ARM_BY_REASON[refusal.reason],
@@ -76,6 +90,7 @@ async function toRefusedView(refusal: BookingFundingRefusal): Promise<BookingFun
     reservedBookingCount: refusal.reason === 'reserved' ? refusal.reservedBookingCount : null,
     suggestedTopUpMinor: refusal.canManageBilling ? refusal.suggestedTopUpMinor : null,
     wallet,
+    tax,
   };
 }
 

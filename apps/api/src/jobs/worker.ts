@@ -52,6 +52,7 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     { startCallNowRingExpiryWorker },
     { startCallNowRingRepingWorker },
     { startReminderSequenceSweepWorker, registerReminderSequenceSweepCron },
+    { startTaxDocumentIssueWorker, registerTaxDocumentIssueSweepCron },
   ] = await Promise.all([
     import('./verify-beneficiary.js'),
     import('../notifications/engine/worker.js'),
@@ -91,6 +92,7 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     import('./call-now-ring-expiry.js'),
     import('./call-now-ring-reping.js'),
     import('./reminder-sequence-sweep.js'),
+    import('./tax-document-issue.js'),
   ]);
 
   startVerifyBeneficiaryWorker();
@@ -113,6 +115,11 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
   await registerWalletDormancySweepCron();
   startFxDisplayRateSweepWorker();
   await registerFxDisplayRateSweepCron();
+  // BAL-714: tax-document issuance — a one-off job per pending invoice or adjustment note, plus a
+  // 10-minute sweep that retries every pending one (and logs one error while the seller details
+  // are missing). ⚠ Its `vi.mock` in `worker.test.ts` must land in THIS commit.
+  startTaxDocumentIssueWorker();
+  await registerTaxDocumentIssueSweepCron();
   // BAL-709: daily 60-day retention sweep for unsubmitted project uploads and brief-parse rows.
   startProjectDocumentRetentionSweepWorker();
   await registerProjectDocumentRetentionSweepCron();

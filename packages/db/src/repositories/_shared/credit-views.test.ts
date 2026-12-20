@@ -85,6 +85,9 @@ function ledgerEntry(overrides: Partial<CreditLedgerEntry> = {}): CreditLedgerEn
     stripePaymentIntentId: null,
     stripeChargeId: null,
     stripeBalanceTransactionId: null,
+    taxMinor: null,
+    taxRuleId: null,
+    billingEntityId: null,
     idempotencyKey: 'manual_purchase:pi_1',
     createdAt: new Date('2026-06-01T00:00:00Z'),
     ...overrides,
@@ -218,6 +221,9 @@ describe('balanceContribution (invariant #8 — only amount_minor moves the bala
         chargedCurrency: 'GBP',
         chargedAmountMinor: 520,
         fxRate: '0.52',
+        taxMinor: null,
+        taxRuleId: null,
+        billingEntityId: null,
       })
     ).toBe(1000);
   });
@@ -229,6 +235,9 @@ describe('balanceContribution (invariant #8 — only amount_minor moves the bala
         chargedCurrency: 'USD',
         chargedAmountMinor: 999_999,
         fxRate: '400.00000000',
+        taxMinor: null,
+        taxRuleId: null,
+        billingEntityId: null,
       })
     ).toBe(-2500);
   });
@@ -240,8 +249,25 @@ describe('balanceContribution (invariant #8 — only amount_minor moves the bala
         chargedCurrency: null,
         chargedAmountMinor: null,
         fxRate: null,
+        taxMinor: null,
+        taxRuleId: null,
+        billingEntityId: null,
       })
     ).toBe(7777);
+  });
+
+  it('ignores the BAL-714 tax triplet: the card paid credit + GST, the wallet moves by the credit', () => {
+    expect(
+      balanceContribution({
+        amountMinor: 200_000,
+        chargedCurrency: 'AUD',
+        chargedAmountMinor: 220_000,
+        fxRate: null,
+        taxMinor: 20_000,
+        taxRuleId: '00000000-0000-4000-8000-000000000001',
+        billingEntityId: '00000000-0000-4000-8000-000000000002',
+      })
+    ).toBe(200_000);
   });
 });
 

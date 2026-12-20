@@ -61,7 +61,12 @@ export interface DisplayFxSnapshot {
  * import it without importing each other.
  */
 export interface PurchaseCompletion {
+  /** The credit bought, ex-tax. */
   amountMinor: number;
+  /** GST charged on top of `amountMinor` (AUD minor units); 0 when none applied. */
+  taxMinor: number;
+  /** The Balo entity that invoices the charge ('AU' / 'IE'), or `null` when none is known. */
+  billingEntity: string | null;
   promoMinor: number;
   promoCode: string | null;
   /**

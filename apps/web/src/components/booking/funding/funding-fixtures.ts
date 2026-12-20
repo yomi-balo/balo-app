@@ -24,6 +24,7 @@ export function refusedView(overrides: Partial<RefusedFundingView> = {}): Refuse
       savedCard: null,
       lowBalanceFigures: { topupReloadMinor: 10_000, topupThresholdMinor: 2_000 },
     },
+    tax: { state: 'none', billingEntityCode: 'AU' },
     ...overrides,
   };
 }

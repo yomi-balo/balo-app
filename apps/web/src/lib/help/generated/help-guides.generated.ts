@@ -627,7 +627,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "credit-billing"
     },
     "order": 1,
-    "updated": "2026-10-31",
+    "updated": "2026-12-21",
     "related": [
       "redeeming-a-promo-code",
       "booking-a-consultation"
@@ -729,6 +729,18 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           "width": 888,
           "height": 520
         }
+      },
+      {
+        "n": 6,
+        "title": "GST and tax invoices",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>If your company is based in Australia, GST is added on top of each top-up. The credit you receive\nis always the amount you chose, so topping up A$1,000 adds A$1,000 of credit, with the GST charged\non top of that. You'll see the GST and the total charged on the top-up page before you pay.</p>\n<p>Each top-up that includes GST comes with a tax invoice. Open <strong>Billing history</strong> in your billing\nsettings to download it, or use the link in your confirmation email. If a top-up is refunded, an\nadjustment note is added to the same entry.</p>",
+            "id": "s6-b0"
+          }
+        ],
+        "screenshot": null
       }
     ]
   },

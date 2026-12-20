@@ -789,7 +789,38 @@ export {
   LedgerIdempotencyConflictError,
   type ApplyLedgerEntryInput,
   type ApplyLedgerEntryResult,
+  // BAL-714 — the refund debit, and the billing history's charge rows.
+  type ApplyTopupRefundInput,
+  type ApplyTopupRefundResult,
+  type CashInReason,
+  type TopupHistoryRow,
 } from './credit-ledger';
+// BAL-714 — the tax pinned to each cash-in charge (the ONLY access path to `topup_tax_pins`).
+export {
+  topupTaxPinsRepository,
+  TopupTaxPinWalletMismatchError,
+  type StoredTopupTaxPin,
+  type PinTopupTaxOnceInput,
+  type PinTopupTaxOnceResult,
+} from './topup-tax-pins';
+export type { TopupTaxPinRecord, NewTopupTaxPinRecord } from '../schema';
+// BAL-714 — tax invoices and adjustment notes (the ONLY access path to `tax_documents` and
+// `tax_document_sequences`).
+export {
+  taxDocumentsRepository,
+  type CreatePendingInvoiceInput,
+  type CreatePendingAdjustmentNoteInput,
+  type AdjustableTaxInvoice,
+  type IssueTaxDocumentInput,
+  type TaxDocumentSummary,
+  type IssuedTaxDocumentReportRow,
+} from './tax-documents';
+export type {
+  TaxDocument,
+  NewTaxDocument,
+  TaxDocumentKindLabel,
+  TaxDocumentSequence,
+} from '../schema';
 export { creditHoldsRepository, InvalidHoldTransitionError } from './credit-holds';
 export {
   creditSessionsRepository,

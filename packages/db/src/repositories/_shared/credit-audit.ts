@@ -6,13 +6,15 @@ import type { DbExecutor } from './db-executor';
  * The credit audit vocabulary (BAL-376 / ADR-1030). `audit_events` (BAL-344) stores
  * `action`/`entityType` as open `text`, so this union keeps OUR emitted taxonomy
  * typo-safe at compile time WITHOUT the generic repo needing to know it — the same
- * discipline as `DeliveryAuditAction`. Only member-attributed money events (a
- * `manual_purchase`, `session_consume`, or `overdraft_settlement` ledger entry) write a row.
+ * discipline as `DeliveryAuditAction`. Member-attributed money events (a
+ * `manual_purchase`, `session_consume`, or `overdraft_settlement` ledger entry) write a row,
+ * and so does a `topup_refund` entry, with a null actor: a Stripe refund has no Balo member.
  */
 export type CreditAuditAction =
   | 'credit_wallet.purchased' // a manual_purchase ledger entry, member-attributed (BAL-382)
   | 'credit_wallet.consumed' // a session_consume ledger entry, member-attributed
-  | 'credit_wallet.settled'; // an overdraft_settlement ledger entry, member-attributed
+  | 'credit_wallet.settled' // an overdraft_settlement ledger entry, member-attributed
+  | 'credit_wallet.refunded'; // a topup_refund ledger entry, system (actor null) (BAL-714)
 
 /** Subject of a credit audit row is always the wallet (entity_id = wallet_id). */
 export type CreditAuditEntityType = 'credit_wallet';

@@ -1176,7 +1176,8 @@ function RuleToggleForm({ rule, save, onCancel, onSaved }) {
           <Attention title="Invoices for these clients will be held">
             <p>
               No other {ENTITY_NAME[rule.entity]} rule covers "{rule.who}". While this rule is off,
-              their invoices and top-ups aren't created, and the admin queue shows each one.
+              their invoices are held and they can't top up by hand. Automatic top-ups and
+              end-of-call charges still go through without tax. The admin queue shows each one.
             </p>
           </Attention>
         ) : null

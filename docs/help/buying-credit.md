@@ -6,7 +6,7 @@ category:
   client: credit-billing
 order: 1
 published: true
-updated: 2026-10-31
+updated: 2026-12-21
 related: [redeeming-a-promo-code, booking-a-consultation]
 ---
 
@@ -68,3 +68,13 @@ to top up**) lets the person who manages billing know. Once it's used up, the bu
 {name} to top up**.
 
 ![The Team balance card a team member sees, with the button asking a billing admin to top up highlighted.](05)
+
+## GST and tax invoices
+
+If your company is based in Australia, GST is added on top of each top-up. The credit you receive
+is always the amount you chose, so topping up A$1,000 adds A$1,000 of credit, with the GST charged
+on top of that. You'll see the GST and the total charged on the top-up page before you pay.
+
+Each top-up that includes GST comes with a tax invoice. Open **Billing history** in your billing
+settings to download it, or use the link in your confirmation email. If a top-up is refunded, an
+adjustment note is added to the same entry.

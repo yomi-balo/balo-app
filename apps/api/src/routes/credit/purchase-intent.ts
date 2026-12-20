@@ -4,6 +4,7 @@ import { creditWalletsRepository } from '@balo/db';
 import { createLogger } from '@balo/shared/logging';
 import { isWalletCardReusableOnSession, TOP_UP_LIMITS_MINOR } from '@balo/shared/credit';
 import { requireInternalAuth } from '../../lib/internal-auth.js';
+import { pinTopupTax } from '../../services/tax/topup-tax.js';
 import { resolveAppUrl } from '../../lib/app-url.js';
 import {
   ensureCustomer,
@@ -34,14 +35,23 @@ const log = createLogger('credit');
  * the money path. Deriving the source here makes the separation structural: a client that reuses
  * one request id across a switch now gets two distinct keys instead of an error.
  *
+ * BAL-714 — THE AMOUNT IS THE CREDIT, TAX IS ON TOP. `presentmentAmountMinor` is the ex-tax credit
+ * the wallet receives (the wire name is kept so the web contract is stable); the card is charged
+ * credit + the tax pinned for this charge. The tax is resolved ONCE per Stripe idempotency key
+ * (`pinTopupTax`), so a retry or replay sends Stripe identical params. `expectedTaxMinor` is the
+ * figure the buyer's rail showed (absent = 0): a pinned tax that differs is refused with
+ * `409 tax_changed` BEFORE Stripe is called, so a buyer is never charged tax they were not shown.
+ * A company no tax rule covers cannot buy by hand: `422 no_tax_rule`, nothing pinned or charged.
+ *
  * DEFENCE-IN-DEPTH (behind `requireInternalAuth`): the amount + currency are re-asserted here,
  * independently of the web limits, so a compromised/misused internal caller can't mint an
- * arbitrary charge. Bounds mirror the web slider (A$300 … A$10,000) and the currency is
- * restricted to the supported allowlist (the charge itself is always AUD at face value).
+ * arbitrary charge. Bounds mirror the web slider (A$300 … A$10,000) and apply to the credit;
+ * the currency is AUD only — a non-AUD charge cannot carry an AUD credit + tax that sums to the
+ * settled amount.
  */
-const MIN_PRESENTMENT_MINOR = TOP_UP_LIMITS_MINOR.min; // A$300 — the same limits the web top-up page reads
-const MAX_PRESENTMENT_MINOR = TOP_UP_LIMITS_MINOR.max; // A$10,000 — the same limits the web top-up page reads
-const SUPPORTED_PRESENTMENT_CURRENCIES = ['aud', 'usd', 'gbp', 'eur'] as const;
+const MIN_CREDIT_MINOR = TOP_UP_LIMITS_MINOR.min; // A$300 — the same limits the web top-up page reads
+const MAX_CREDIT_MINOR = TOP_UP_LIMITS_MINOR.max; // A$10,000 — the same limits the web top-up page reads
+const SUPPORTED_PRESENTMENT_CURRENCIES = ['aud'] as const;
 
 const purchaseIntentBodySchema = z.object({
   walletId: z.uuid(),
@@ -54,7 +64,9 @@ const purchaseIntentBodySchema = z.object({
         (SUPPORTED_PRESENTMENT_CURRENCIES as readonly string[]).includes(c),
       { message: 'unsupported_currency' }
     ),
-  presentmentAmountMinor: z.number().int().min(MIN_PRESENTMENT_MINOR).max(MAX_PRESENTMENT_MINOR),
+  presentmentAmountMinor: z.number().int().min(MIN_CREDIT_MINOR).max(MAX_CREDIT_MINOR),
+  /** The tax the buyer's rail showed, in AUD minor units; absent counts as 0 (no tax shown). */
+  expectedTaxMinor: z.number().int().min(0).optional(),
   initiatingMemberId: z.uuid(),
   clientRequestId: z.uuid(),
   promoCode: z.string().min(1).max(64).optional(),
@@ -86,8 +98,8 @@ export async function purchaseIntentRoute(fastify: FastifyInstance): Promise<voi
 
       const {
         walletId,
-        presentmentCurrency,
-        presentmentAmountMinor,
+        presentmentAmountMinor: creditAmountMinor,
+        expectedTaxMinor,
         initiatingMemberId,
         clientRequestId,
         promoCode,
@@ -107,6 +119,35 @@ export async function purchaseIntentRoute(fastify: FastifyInstance): Promise<voi
       // protecting a SERVER-side guarantee. Deriving it here makes it structural: a client that
       // reuses one request id across a switch now gets two distinct keys instead of a 400.
       const idempotencyKey = `purchase:${walletId}:${paymentMethodSource}:${clientRequestId}`;
+
+      // BAL-714 — pin the tax for THIS charge before anything else can reach Stripe.
+      const pinned = await pinTopupTax({
+        idempotencyKey,
+        walletId,
+        companyId: wallet.companyId,
+        creditMinor: creditAmountMinor,
+        persistNoRule: false,
+      });
+      if ('refused' in pinned) {
+        log.warn(
+          { op: 'purchaseIntent', walletId, companyId: wallet.companyId, reason: pinned.refused },
+          'Manual top-up refused — no tax rule applies to this company'
+        );
+        return reply.status(422).send({ error: 'no_tax_rule' });
+      }
+      const { pin } = pinned;
+      if (pin.taxMinor !== (expectedTaxMinor ?? 0) || pin.creditMinor !== creditAmountMinor) {
+        log.warn(
+          {
+            op: 'purchaseIntent',
+            walletId,
+            expectedTaxMinor: expectedTaxMinor ?? 0,
+            taxMinor: pin.taxMinor,
+          },
+          'Manual top-up tax differs from the figure the buyer was shown'
+        );
+        return reply.status(409).send({ error: 'tax_changed', taxMinor: pin.taxMinor });
+      }
 
       if (paymentMethodSource === 'saved_card') {
         const { stripeCustomerId, stripePaymentMethodId } = wallet;
@@ -129,8 +170,7 @@ export async function purchaseIntentRoute(fastify: FastifyInstance): Promise<voi
           walletId,
           customerId: stripeCustomerId,
           paymentMethodId: stripePaymentMethodId,
-          presentmentCurrency,
-          presentmentAmountMinor,
+          tax: pin,
           initiatingMemberId,
           idempotencyKey,
           // SERVER-derived, never client-supplied — an open redirect otherwise (R15).
@@ -171,9 +211,7 @@ export async function purchaseIntentRoute(fastify: FastifyInstance): Promise<voi
       const { clientSecret, paymentIntentId } = await createOnSessionPurchaseIntent({
         walletId,
         customerId,
-        // Already normalised to lower-case + allowlisted by the schema transform.
-        presentmentCurrency,
-        presentmentAmountMinor,
+        tax: pin,
         initiatingMemberId,
         idempotencyKey,
         promoCode,

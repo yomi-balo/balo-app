@@ -252,6 +252,9 @@ export {
   type CreditServerEventMap,
   type FxDisplayQuoteCode,
 } from './credit';
+// BAL-714 — SERVER-ONLY: a tax invoice / adjustment note was numbered. Own file because the
+// ticket-specified value `tax_document_issued` is not `credit_`-prefixed.
+export { TAX_SERVER_EVENTS, type TaxServerEventMap } from './tax';
 export {
   PROMO_SERVER_EVENTS,
   type PromoServerEventMap,

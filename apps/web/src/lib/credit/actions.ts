@@ -51,10 +51,11 @@ import {
  * on session membership). Analytics are CLIENT-fired via `track()` in the composer/receipt
  * (the webhook is the money source of truth), so these actions emit no `trackServer`.
  *
- * FEE NON-LEAK (BAL-357): a top-up buys AUD at FACE VALUE — the charge is in AUD
- * (`presentmentCurrency: 'aud'`, `presentmentAmountMinor` = the chosen AUD amount), so the
- * wallet is credited exactly what the user selected and the Balo fee (which lives in the
- * per-minute consume rate) never appears here. The "≈ US$…" figure is display-FX only.
+ * FEE NON-LEAK (BAL-357): a top-up buys AUD at FACE VALUE — the wallet is credited the amount
+ * chosen (`presentmentCurrency: 'aud'`, `presentmentAmountMinor` = the chosen AUD amount) and the
+ * Balo fee (which lives in the per-minute consume rate) never appears here. BAL-714: for an AU
+ * company GST is charged on top, and `expectedTaxMinor` is the figure the rail showed, which the
+ * api re-checks before it charges. The "≈ US$…" figure is display-FX only.
  */
 
 const lowBalanceModeSchema = z.enum(['auto_topup', 'keep_going', 'notify_only']);
@@ -91,6 +92,11 @@ const promoCodeSchema = z.string().min(1).max(64);
 const startPurchaseSchema = z
   .object({
     amountMinor: z.number().int().min(MIN_AMOUNT_MINOR).max(MAX_AMOUNT_MINOR),
+    /**
+     * BAL-714 — the GST the buyer's rail showed for `amountMinor`. Required, never defaulted: a
+     * caller that omits it would be quoting a total it never displayed.
+     */
+    expectedTaxMinor: z.number().int().nonnegative(),
     clientRequestId: z.uuid(),
     promoCode: promoCodeSchema.optional(),
     /** The low-balance preference to persist. Required unless `lowBalance` is `'keep'`. */
@@ -188,6 +194,10 @@ export type StartPurchaseResult =
         | 'saved_card_error'
         | 'no_saved_card'
         | 'card_declined'
+        /** BAL-714 — the tax the buyer was shown no longer matches; nothing was charged. */
+        | 'tax_changed'
+        /** BAL-714 — no tax rule covers the company, so a manual top-up is paused; nothing was charged. */
+        | 'tax_unavailable'
         /**
          * FIX ROUND 2 (R4, security) — the composer asked to move the wallet OUT of a card-backed
          * `low_balance_mode` while a consultation is live, and `persistLowBalanceConfig` refused.
@@ -625,6 +635,12 @@ function mapPurchaseFailure(
   if (error.body?.error === 'no_saved_card') {
     return { ok: false, error: 'no_saved_card' };
   }
+  if (error.status === 409 && error.body?.error === 'tax_changed') {
+    return { ok: false, error: 'tax_changed' };
+  }
+  if (error.status === 422 && error.body?.error === 'no_tax_rule') {
+    return { ok: false, error: 'tax_unavailable' };
+  }
   return undefined;
 }
 
@@ -746,6 +762,52 @@ function purchaseStarted(
 }
 
 /**
+ * The result for a purchase that threw. A decline and a tax refusal are USER outcomes (warn, and
+ * nothing was charged for the tax ones); everything else is logged as a fault.
+ */
+function purchaseFailureResult(
+  error: unknown,
+  input: z.infer<typeof startPurchaseSchema>
+): Extract<StartPurchaseResult, { ok: false }> {
+  const mapped = mapPurchaseFailure(error);
+  if (mapped?.error === 'card_declined') {
+    // A decline is a USER outcome, not a system fault — warn, not error.
+    log.warn('Top-up card declined', {
+      amountMinor: input.amountMinor,
+      paymentMethodSource: input.paymentMethodSource,
+      declineCode: mapped.declineCode,
+    });
+    return mapped;
+  }
+  if (mapped?.error === 'tax_changed' || mapped?.error === 'tax_unavailable') {
+    // The api refused BEFORE calling Stripe — a user outcome (the rule moved, or none covers the
+    // company), not a system fault. Nothing was charged.
+    log.warn('Top-up refused on tax', {
+      amountMinor: input.amountMinor,
+      expectedTaxMinor: input.expectedTaxMinor,
+      reason: mapped.error,
+    });
+    return mapped;
+  }
+  log.error('Top-up purchase intent creation failed', {
+    amountMinor: input.amountMinor,
+    hasPromo: Boolean(input.promoCode),
+    paymentMethodSource: input.paymentMethodSource,
+    error: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined,
+  });
+  if (mapped?.error === 'no_saved_card') {
+    return mapped;
+  }
+  // ⚠ R14: the saved-card branch must NOT reuse the new-card "no charge was made" copy —
+  // on that path the charge is attempted inside the call above.
+  return {
+    ok: false,
+    error: input.paymentMethodSource === 'saved_card' ? 'saved_card_error' : 'stripe_error',
+  };
+}
+
+/**
  * Start a card top-up: gate MANAGE_BILLING, resolve the wallet, persist low-balance config
  * (unless `lowBalance: 'keep'`, a pure top-up that writes no config, so
  * `settlement_outstanding` cannot arise, and attempts no mandate beyond re-arming an existing one
@@ -829,6 +891,7 @@ export async function startPurchaseAction(
       // (the "≈ US$…" honest estimate); the wallet is credited exactly the chosen AUD amount.
       presentmentCurrency: 'aud',
       presentmentAmountMinor: input.amountMinor,
+      expectedTaxMinor: input.expectedTaxMinor,
       initiatingMemberId: actor.userId,
       clientRequestId: input.clientRequestId,
       promoCode: input.promoCode,
@@ -848,32 +911,7 @@ export async function startPurchaseAction(
 
     return purchaseStarted(purchase, mandate, wallet.id);
   } catch (error) {
-    const mapped = mapPurchaseFailure(error);
-    if (mapped?.error === 'card_declined') {
-      // A decline is a USER outcome, not a system fault — warn, not error.
-      log.warn('Top-up card declined', {
-        amountMinor: input.amountMinor,
-        paymentMethodSource: input.paymentMethodSource,
-        declineCode: mapped.declineCode,
-      });
-      return mapped;
-    }
-    log.error('Top-up purchase intent creation failed', {
-      amountMinor: input.amountMinor,
-      hasPromo: Boolean(input.promoCode),
-      paymentMethodSource: input.paymentMethodSource,
-      error: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : undefined,
-    });
-    if (mapped?.error === 'no_saved_card') {
-      return mapped;
-    }
-    // ⚠ R14: the saved-card branch must NOT reuse the new-card "no charge was made" copy —
-    // on that path the charge is attempted inside the call above.
-    return {
-      ok: false,
-      error: input.paymentMethodSource === 'saved_card' ? 'saved_card_error' : 'stripe_error',
-    };
+    return purchaseFailureResult(error, input);
   }
 }
 

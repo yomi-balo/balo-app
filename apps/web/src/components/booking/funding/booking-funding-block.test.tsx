@@ -15,6 +15,9 @@ vi.mock('@/lib/credit/actions', () => ({
   getTopUpCreditStatusAction: vi.fn(),
 }));
 
+const { mockRefresh } = vi.hoisted(() => ({ mockRefresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+
 const mockCaptureException = vi.fn();
 vi.mock('@sentry/nextjs', () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
@@ -506,6 +509,50 @@ describe('BookingFundingBlock', () => {
         'new_card'
       );
     });
+  });
+
+  describe('tax (BAL-714)', () => {
+    const gstView = (): RefusedFundingView =>
+      savedCardView({
+        tax: { state: 'applies', rateBps: 1000, label: 'GST', billingEntityCode: 'AU' },
+      });
+
+    it('shows the GST under the amount and sends the tax it showed', async () => {
+      vi.mocked(startPurchaseAction).mockResolvedValue({ ok: false, error: 'stripe_error' });
+      renderBlock(gstView());
+
+      expect(screen.getByText(/\+ A\$30\.00 GST \(10%\)/)).toBeInTheDocument();
+      expect(screen.getByText(/A\$330\.00 charged in total/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: ctaName('A\\$300') }));
+
+      expect(startPurchaseAction).toHaveBeenCalledWith(
+        expect.objectContaining({ amountMinor: 30_000, expectedTaxMinor: 3_000 })
+      );
+    });
+
+    it('refreshes the server-fed preview when the api reports the tax changed', async () => {
+      vi.mocked(startPurchaseAction).mockResolvedValue({ ok: false, error: 'tax_changed' });
+      renderBlock(gstView());
+
+      await userEvent.click(screen.getByRole('button', { name: ctaName('A\\$300') }));
+
+      await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+      expect(screen.getByRole('alert')).toHaveTextContent(/Tax for this top-up changed/i);
+    });
+
+    it('shows no GST line when no tax applies', () => {
+      renderBlock(savedCardView());
+      expect(screen.queryByText(/GST/)).not.toBeInTheDocument();
+    });
+
+    it.each([{ state: 'blocked' as const }, { state: 'unavailable' as const }])(
+      'pauses the top-up and says so when the preview is $state',
+      ({ state }) => {
+        renderBlock(savedCardView({ tax: { state } }));
+        expect(screen.getByRole('button', { name: ctaName('A\\$300') })).toBeDisabled();
+        expect(screen.getAllByRole('status').length).toBeGreaterThan(0);
+      }
+    );
   });
 
   describe('amount radiogroup keyboard', () => {

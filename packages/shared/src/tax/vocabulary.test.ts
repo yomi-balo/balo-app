@@ -21,5 +21,7 @@ describe('tax vocabulary', () => {
     }
     expect(BILLING_ENTITY_HOME.IE.taxArea).toBe('EU');
     expect(BILLING_ENTITY_HOME.AU.taxArea).toBe('AU');
+    expect(BILLING_ENTITY_HOME.AU.timeZone).toBe('Australia/Sydney');
+    expect(BILLING_ENTITY_HOME.IE.timeZone).toBe('Europe/Dublin');
   });
 });
