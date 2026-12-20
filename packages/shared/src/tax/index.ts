@@ -5,3 +5,4 @@ export * from './tax-amount';
 export * from './activation';
 export * from './rate-percent';
 export * from './audit-metadata';
+export * from './tax-id-state';

@@ -13,6 +13,7 @@ import type {
   AiInjectionSignal,
   RequestRiskSignal,
 } from '@balo/shared/project-requests';
+import type { NoRuleReason } from '@balo/shared/tax';
 
 export const PROJECT_EVENTS = {
   PROJECT_DRAWER_OPENED: 'project_drawer_opened',
@@ -580,6 +581,12 @@ export const PROJECT_SERVER_EVENTS = {
   // queue. SERVER-SIDE, from the submit action. Carries the closed signal vocabulary only: never
   // the title, the description, a link or a contact detail.
   REQUEST_FLAGGED: 'project_request_flagged',
+  // BAL-713: the client's tax locked onto a kickoff request, or the lock was held because no tax
+  // rule applies. SERVER-SIDE, from the web layer once the gate or "Try again" has committed.
+  // `distinct_id` is the acting user, or a `system:` id when the board's auto-skip confirmed the
+  // gate. Rate and billing company only: never a tax number, address or company name.
+  PROJECT_TAX_LOCKED: 'project_tax_locked',
+  PROJECT_TAX_LOCK_BLOCKED: 'project_tax_lock_blocked',
 } as const;
 
 /** Why a would-be participant was denied. Extend as more terminal-negative
@@ -748,6 +755,23 @@ export interface ProjectServerEventMap {
     request_id: string;
     signals: RequestRiskSignal[];
     send_to: 'direct' | 'match';
+    distinct_id: string;
+  };
+  [PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCKED]: {
+    request_id: string;
+    billing_entity: string;
+    rate_bps: number;
+    preview_differed: boolean;
+    delivered_to_australia: boolean;
+    /** Whether the client's own billing confirmation locked it, or staff used "Try again". */
+    source: 'billing_confirmed' | 'staff_retry';
+    distinct_id: string;
+  };
+  [PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCK_BLOCKED]: {
+    request_id: string;
+    /** Why no rule applied: the resolver's reason, or a gate confirmed with no billing row. */
+    reason: NoRuleReason | 'no_billing_details';
+    source: 'billing_confirmed' | 'staff_retry';
     distinct_id: string;
   };
 }

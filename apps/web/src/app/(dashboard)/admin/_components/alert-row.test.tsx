@@ -382,6 +382,7 @@ describe('AlertRow', () => {
   it.each([
     ['project.change_order_stale', 'marketplace'],
     ['project.change_order_credit_required', 'money'],
+    ['billing.no_tax_rule', 'money'],
   ] as const)('renders the %s kind with its own icon and the project link', (kind, group) => {
     const { container } = render(
       <AlertRow

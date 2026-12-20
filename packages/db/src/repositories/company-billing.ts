@@ -5,6 +5,7 @@ import { companyBillingDetails, type CompanyBillingDetails } from '../schema';
 // avoid any import cycle. Neither project-requests.ts nor companies.ts may import this file.
 import { companiesRepository } from './companies';
 import { projectRequestsRepository } from './project-requests';
+import type { KickoffTaxLockOutcome } from './_shared/lock-request-tax-tx';
 
 // ── Input types ──────────────────────────────────────────────────
 
@@ -93,8 +94,8 @@ export const companyBillingRepository = {
 
 /**
  * Safe, idempotent primitive that auto-confirms a request's `client_billing`
- * kickoff gate ONLY when it is applicable, delegating the actual write to the
- * existing `projectRequestsRepository.confirmKickoffGate` (never modifying it).
+ * kickoff gate ONLY when it is applicable, delegating the actual write to
+ * `projectRequestsRepository.confirmKickoffGate`, which also locks the tax (BAL-713).
  *
  * Under normal sequential use it does not throw on a valid-but-not-ready request:
  *  1. Unknown / soft-deleted request → throw (fail loud on a bad/dead id).
@@ -105,6 +106,9 @@ export const companyBillingRepository = {
  *     guard so the common not-ready case never surfaces InvalidKickoffStateError).
  *  5. Applicable → delegate to the idempotent, FOR-UPDATE-locked gate confirmer.
  *
+ * Returns `null` on every no-op arm, and the tax-lock outcome when the gate was confirmed,
+ * so the caller can log and track it (`@balo/db` emits no analytics).
+ *
  * Concurrency note: the step-4 status check is unlocked. If another writer advances
  * the request from `accepted` to `kickoff_approved` between step 4 and the delegated
  * call, confirmKickoffGate will throw InvalidKickoffStateError. That window is left
@@ -114,24 +118,30 @@ export const companyBillingRepository = {
  * Import direction is one-way: this file imports `project-requests`, never the
  * reverse.
  */
-export async function ensureClientBillingGateConfirmed(requestId: string): Promise<void> {
+export async function ensureClientBillingGateConfirmed(
+  requestId: string
+): Promise<KickoffTaxLockOutcome | null> {
   const request = await projectRequestsRepository.findById(requestId);
   if (request === undefined) {
     throw new Error(`Project request not found: ${requestId}`);
   }
 
   if (request.clientBillingConfirmedAt !== null) {
-    return;
+    return null;
   }
 
   const billing = await companyBillingRepository.findByCompanyId(request.companyId);
   if (billing === undefined) {
-    return;
+    return null;
   }
 
   if (request.status !== 'accepted') {
-    return;
+    return null;
   }
 
-  await projectRequestsRepository.confirmKickoffGate({ id: requestId, gate: 'client_billing' });
+  const { taxLock } = await projectRequestsRepository.confirmKickoffGate({
+    id: requestId,
+    gate: 'client_billing',
+  });
+  return taxLock;
 }

@@ -11,7 +11,10 @@
  */
 export const ADMIN_ALERT_GROUPS = {
   marketplace: { label: 'Marketplace', hint: 'Applications, reviews, project triage' },
-  money: { label: 'Money', hint: 'Receivables, reloads, disputes, payouts, unbilled sessions' },
+  money: {
+    label: 'Money',
+    hint: 'Receivables, reloads, disputes, payouts, unbilled sessions, tax locks',
+  },
   capture: { label: 'Capture', hint: 'Recording, transcription, recap' },
   meetings: { label: 'Meetings & calendar', hint: 'Calendar sync, amends, call rooms' },
 } as const;
@@ -21,7 +24,9 @@ export const ADMIN_ALERT_GROUP_ORDER = ['marketplace', 'money', 'capture', 'meet
 export type AdminAlertTileGroup = (typeof ADMIN_ALERT_GROUP_ORDER)[number];
 
 /**
- * ⚠ THE FIFTH GROUP, `platform`, HAS NO TILE — AND THAT IS A DELIBERATE, DOCUMENTED GAP-FILL
+ * ⚠ THE FIFTH GROUP, `platform`, HAS NO TILE. A fifth tile would break the four-column Home grid.
+ *
+ * `platform` IS A DELIBERATE, DOCUMENTED GAP-FILL
  * (rulings addendum §A1). ADR-1055 names four DOMAIN groups and separately names `sweep.failed`
  * "on the sentinel", without assigning it one of the four. A sweep failure is not a
  * marketplace, money, capture or meetings problem; forcing it into one would make the tile

@@ -10,6 +10,7 @@ import {
   projectEngagementsRepository,
   InvalidStatusTransitionError,
   KickoffGatesIncompleteError,
+  TaxNotLockedError,
   EngagementTermsCoherenceError,
   ExpertNoLongerAvailableError,
   type Proposal,
@@ -39,6 +40,8 @@ const INVALID_REQUEST = 'Invalid request.';
 const STALE = 'This request is no longer awaiting kickoff approval.';
 const GATES_INCOMPLETE =
   'The client needs to add billing details, and the upfront invoice must be raised first.';
+const TAX_NOT_LOCKED =
+  "The tax hasn't locked yet, so the invoice amount isn't final. Fix the tax rule, then try again.";
 const GENERIC_FAILURE = 'Could not approve this kickoff. Please try again.';
 // ADR-1062 — the expert's login was retired (agency departure), suspended or deleted.
 const EXPERT_UNAVAILABLE =
@@ -110,10 +113,10 @@ async function loadApprovableKickoff(
  * (`materializeFromKickoff`), snapshotting the proposal's terms. A benign
  * double-approve race (another admin already advanced) trips
  * `InvalidStatusTransitionError`; a gate unconfirmed between the load and the
- * locked write trips `KickoffGatesIncompleteError`; an incoherent terms snapshot
+ * locked write trips `KickoffGatesIncompleteError`; a request whose tax has not locked trips `TaxNotLockedError`; an incoherent terms snapshot
  * trips `EngagementTermsCoherenceError` (defensive — a coherent accepted proposal
  * always passes); an expert whose login is no longer live trips
- * `ExpertNoLongerAvailableError` (ADR-1062) — all four map to friendly copy. Any other error
+ * `ExpertNoLongerAvailableError` (ADR-1062) — all five map to friendly copy. Any other error
  * rethrows to the action's generic boundary.
  *
  * The same transaction re-anchors the won thread's live calls onto the engagement (BAL-616). A
@@ -157,6 +160,9 @@ async function commitKickoff(
     }
     if (error instanceof KickoffGatesIncompleteError) {
       return { error: GATES_INCOMPLETE };
+    }
+    if (error instanceof TaxNotLockedError) {
+      return { error: TAX_NOT_LOCKED };
     }
     if (error instanceof ExpertNoLongerAvailableError) {
       log.warn('Kickoff approval refused: the expert is no longer live', {

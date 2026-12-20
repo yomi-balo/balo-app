@@ -20,6 +20,7 @@ import {
 import { engagements } from './engagements';
 import { proposals, requestExpertRelationships } from './request-origination';
 import { projectRequests } from './project-requests';
+import { billingEntities, taxRules } from './billing-config';
 import { users } from './users';
 import { timestamps, softDelete } from './helpers';
 
@@ -108,6 +109,20 @@ export const projectEngagements = pgTable(
     rateCents: integer('rate_cents'),
     cadence: proposalCadenceEnum('cadence'),
 
+    // ── Snapshotted tax lock (BAL-713, copied at create from `project_requests`) ──
+    // The request's tax lock as it stood at kickoff approval, written only by
+    // `materializeFromKickoff`. All NULL when the request reached approval unlocked (a deal
+    // with nothing due upfront can be approved before the tax locks). The billing company,
+    // rule, rate and label are set together (CHECK); the note may be NULL on its own. RESTRICT
+    // on both FKs: billing companies and rules are soft-deleted, never hard-deleted in use.
+    billingEntityId: uuid('billing_entity_id').references(() => billingEntities.id, {
+      onDelete: 'restrict',
+    }),
+    taxRuleId: uuid('tax_rule_id').references(() => taxRules.id, { onDelete: 'restrict' }),
+    taxRateBps: integer('tax_rate_bps'),
+    taxLabel: text('tax_label'),
+    taxNote: text('tax_note'),
+
     // ── Billing / approval model (the "how money flows" notion) ──
     billingModel: text('billing_model').notNull().default('proposal'),
     approvalModel: text('approval_model').notNull().default('admin_invoice'),
@@ -161,6 +176,9 @@ export const projectEngagements = pgTable(
     index('project_engagement_source_proposal_idx').on(t.sourceProposalId),
     index('project_engagement_relationship_idx').on(t.relationshipId),
     index('project_engagement_request_idx').on(t.projectRequestId),
+    // FK-column rule (BAL-713) — also the restrict FKs' delete-time scans.
+    index('project_engagement_billing_entity_idx').on(t.billingEntityId),
+    index('project_engagement_tax_rule_idx').on(t.taxRuleId),
     // At most ONE live project engagement per project_request — defence-in-depth behind
     // `materializeFromKickoff`'s status-guard-under-lock (BAL-291 review follow-up):
     // any FUTURE writer that inserts an engagement outside that method still can't
@@ -201,6 +219,17 @@ export const projectEngagements = pgTable(
     check(
       'project_engagement_rate_cents_nonneg',
       sql`${t.rateCents} IS NULL OR ${t.rateCents} >= 0`
+    ),
+    // The snapshotted lock is whole or absent: company, rule, rate and label together.
+    check(
+      'project_engagement_tax_lock_complete',
+      sql`(${t.billingEntityId} IS NULL) = (${t.taxRuleId} IS NULL)
+          AND (${t.billingEntityId} IS NULL) = (${t.taxRateBps} IS NULL)
+          AND (${t.billingEntityId} IS NULL) = (${t.taxLabel} IS NULL)`
+    ),
+    check(
+      'project_engagement_tax_rate_range',
+      sql`${t.taxRateBps} IS NULL OR ${t.taxRateBps} BETWEEN 0 AND 10000`
     ),
     foreignKey({
       columns: [t.engagementId, t.engagementType],

@@ -104,6 +104,8 @@ const KIND_ICONS: Readonly<Record<string, LucideIcon>> = {
   'ai.injection_signal': ShieldAlert,
   // BAL-710 — a client request carrying contact details, risky links or off-platform payment wording.
   'project.request_flagged': Flag,
+  // BAL-713 — an accepted request whose tax could not lock, so the upfront invoice is held.
+  'billing.no_tax_rule': ReceiptText,
 };
 
 const ENTITY_ICONS: Readonly<Record<string, LucideIcon>> = {

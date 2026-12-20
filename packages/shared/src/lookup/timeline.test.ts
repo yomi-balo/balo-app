@@ -391,6 +391,21 @@ describe('describeAuditEvent — mapped actions', () => {
       expected: 'Balo owner cleared',
     },
     {
+      action: 'project_request.tax_locked',
+      metadata: { rate_bps: 1000 },
+      expected: 'Tax locked',
+    },
+    {
+      action: 'project_request.delivered_to_australia_set',
+      metadata: { from: false, to: true, reason: 'Work is for the Sydney office' },
+      expected: 'Marked as delivered to a team in Australia — "Work is for the Sydney office"',
+    },
+    {
+      action: 'project_request.delivered_to_australia_set',
+      metadata: { from: true, to: false, reason: 'Entered by mistake' },
+      expected: 'Team in Australia flag removed — "Entered by mistake"',
+    },
+    {
       action: 'project_request.closed',
       metadata: {
         reason: 'won',

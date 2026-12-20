@@ -115,7 +115,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The\nproposal shows it as <strong>+ GST</strong> beside the price, with the GST amount and the total underneath.\nThat is a preview, worked out for your company's country. It's confirmed when you add your billing\ndetails. If the proposal doesn't know your company's country yet, ask an admin of your company to\nadd it.</p>",
+            "html": "<p>Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The\nproposal shows it as <strong>+ GST</strong> beside the price, with the GST amount and the total underneath.\nThat is a preview, worked out for your company's country. It's confirmed when you add your billing\ndetails. If the proposal doesn't know your company's country yet, ask an admin of your company to\nadd it. If your billing country differs from your company's, the first invoice shows the updated total.</p>",
             "id": "s8-b0"
           }
         ],
@@ -2400,7 +2400,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The\nproposal shows it as <strong>+ GST</strong> beside the price, with the GST amount and the total underneath.\nThat is a preview, worked out for your company's country. It's confirmed when you add your billing\ndetails. If the proposal asks for your company's country, an owner or admin can add it right there.</p>",
+            "html": "<p>Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The\nproposal shows it as <strong>+ GST</strong> beside the price, with the GST amount and the total underneath.\nThat is a preview, worked out for your company's country. It's confirmed when you add your billing\ndetails. If the proposal asks for your company's country, an owner or admin can add it right there. If your billing country differs from your company's, the first invoice shows the updated total.</p>",
             "id": "s5-b0"
           }
         ],

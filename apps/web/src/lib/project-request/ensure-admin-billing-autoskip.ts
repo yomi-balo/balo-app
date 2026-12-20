@@ -5,6 +5,10 @@ import {
   type ProjectRequestWithRelations,
 } from '@balo/db';
 import { log } from '@/lib/logging';
+import { reportKickoffTaxLock } from '@/lib/tax/report-kickoff-tax-lock';
+
+/** The analytics actor when this read path, not a person, confirmed the gate. */
+const AUTOSKIP_ACTOR = 'system:kickoff-billing-autoskip';
 
 /**
  * BAL-324 — repeat-company auto-skip in the admin board's READ path.
@@ -47,7 +51,8 @@ export async function ensureAdminBillingAutoskip(
   }
 
   try {
-    await ensureClientBillingGateConfirmed(request.id);
+    const taxLock = await ensureClientBillingGateConfirmed(request.id);
+    reportKickoffTaxLock(request.id, taxLock, AUTOSKIP_ACTOR, 'billing_confirmed');
     const fresh = await projectRequestsRepository.findByIdWithRelations(request.id);
     return fresh ?? request;
   } catch (error) {

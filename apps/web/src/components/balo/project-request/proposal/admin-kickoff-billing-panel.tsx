@@ -3,6 +3,7 @@ import { formatWholeCurrency } from '@/lib/utils/currency';
 import { getTaxIdLabel } from '@/lib/billing/tax-id-labels';
 import type { AdminKickoffBillingView } from '@/lib/project-request/admin-kickoff-billing-view';
 import { RequestCard } from '../request-card';
+import { AdminKickoffTaxSection } from './admin-kickoff-tax-section';
 import { RemindClientButton } from './remind-client-button';
 import { pricingMethodLabel } from './proposal-summary-cells';
 
@@ -14,6 +15,11 @@ interface AdminKickoffBillingPanelProps {
   clientBillingConfirmed: boolean;
   /** The request is `kickoff_approved` — the settled note credits approval, not a confirmation. */
   approved: boolean;
+}
+
+/** " + GST" after a total that the locked tax will be added to; empty for any other state. */
+function taxSuffixFor(tax: AdminKickoffBillingView['tax'] | null): string {
+  return tax?.state === 'locked' && tax.rateBps > 0 ? ` + ${tax.label}` : '';
 }
 
 /** Human label for a billing cadence. */
@@ -48,8 +54,8 @@ function formatMilestoneValue(
 
 /**
  * BAL-324 — admin-only billing + payment-terms panel. Server-rendered, semantic
- * tokens only (light + dark aware), amounts in `font-mono tabular-nums`. Two
- * sections: the client's company billing identity, and the accepted proposal's
+ * tokens only (light + dark aware), amounts in `font-mono tabular-nums`. Three
+ * sections: the client's company billing identity, the BAL-713 tax lock, and the accepted proposal's
  * payment terms (branching Fixed → total + installments vs T&M → deposit / rate /
  * cadence + estimate). Data-driven rows — no copy-pasted branches. While the
  * client-billing gate is outstanding it invites the admin to remind the client.
@@ -78,9 +84,16 @@ export function AdminKickoffBillingPanel({
         acceptedRelationshipId={acceptedRelationshipId}
       />
 
+      {view !== null && (
+        <>
+          <div className="border-border my-5 border-t" />
+          <AdminKickoffTaxSection tax={view.tax} requestId={requestId} />
+        </>
+      )}
+
       <div className="border-border my-5 border-t" />
 
-      <TermsSection terms={view?.terms ?? null} />
+      <TermsSection terms={view?.terms ?? null} taxSuffix={taxSuffixFor(view?.tax ?? null)} />
     </RequestCard>
   );
 }
@@ -178,10 +191,11 @@ function BillingEmptyState({
 
 interface TermsSectionProps {
   terms: NonNullable<AdminKickoffBillingView['terms']> | null;
+  taxSuffix: string;
 }
 
 /** The accepted proposal's payment terms — Fixed vs T&M shapes. */
-function TermsSection({ terms }: Readonly<TermsSectionProps>): React.JSX.Element {
+function TermsSection({ terms, taxSuffix }: Readonly<TermsSectionProps>): React.JSX.Element {
   return (
     <section aria-labelledby="admin-payment-terms-heading">
       <div className="mb-3 flex items-center gap-1.5">
@@ -202,9 +216,9 @@ function TermsSection({ terms }: Readonly<TermsSectionProps>): React.JSX.Element
         <div className="flex flex-col gap-2.5">
           <DetailRow label="Pricing method" value={pricingMethodLabel(terms.pricingMethod)} />
           {terms.pricingMethod === 'tm' ? (
-            <TimeAndMaterialsTerms terms={terms} />
+            <TimeAndMaterialsTerms terms={terms} taxSuffix={taxSuffix} />
           ) : (
-            <FixedTerms terms={terms} />
+            <FixedTerms terms={terms} taxSuffix={taxSuffix} />
           )}
           <MilestonesList terms={terms} />
         </div>
@@ -213,7 +227,10 @@ function TermsSection({ terms }: Readonly<TermsSectionProps>): React.JSX.Element
   );
 }
 
-type TermsProps = Readonly<{ terms: NonNullable<AdminKickoffBillingView['terms']> }>;
+type TermsProps = Readonly<{
+  terms: NonNullable<AdminKickoffBillingView['terms']>;
+  taxSuffix: string;
+}>;
 
 /** A labelled group of line-item rows (Installments / Milestones). */
 function LineItemGroup({
@@ -246,12 +263,12 @@ function LineItemRow({
 }
 
 /** T&M terms: non-binding estimate + deposit / rate / cadence. */
-function TimeAndMaterialsTerms({ terms }: TermsProps): React.JSX.Element {
+function TimeAndMaterialsTerms({ terms, taxSuffix }: TermsProps): React.JSX.Element {
   return (
     <>
       <DetailRow
         label="Estimate"
-        value={formatWholeCurrency(terms.priceCents, terms.currency)}
+        value={`${formatWholeCurrency(terms.priceCents, terms.currency)}${taxSuffix}`}
         mono
       />
       {terms.rateCents !== null && (
@@ -275,10 +292,14 @@ function TimeAndMaterialsTerms({ terms }: TermsProps): React.JSX.Element {
 }
 
 /** Fixed terms: committed total + % installment schedule (derived amounts). */
-function FixedTerms({ terms }: TermsProps): React.JSX.Element {
+function FixedTerms({ terms, taxSuffix }: TermsProps): React.JSX.Element {
   return (
     <>
-      <DetailRow label="Total" value={formatWholeCurrency(terms.priceCents, terms.currency)} mono />
+      <DetailRow
+        label="Total"
+        value={`${formatWholeCurrency(terms.priceCents, terms.currency)}${taxSuffix}`}
+        mono
+      />
       {terms.installments.length > 0 && (
         <LineItemGroup heading="Installments">
           {terms.installments.map((inst) => (
@@ -300,7 +321,7 @@ function FixedTerms({ terms }: TermsProps): React.JSX.Element {
 }
 
 /** Milestone list — Fixed shows line value, T&M shows estimated effort. */
-function MilestonesList({ terms }: TermsProps): React.JSX.Element | null {
+function MilestonesList({ terms }: Pick<TermsProps, 'terms'>): React.JSX.Element | null {
   if (terms.milestones.length === 0) return null;
   const isTm = terms.pricingMethod === 'tm';
 

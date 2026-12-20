@@ -322,6 +322,9 @@ export const AUDIT_ACTION_SENTENCES: Record<
   'project_request.balo_fee_overridden': () => 'Balo fee overridden',
   'project_request.converted_from_case': () => 'Converted from a case',
   'project_request.upfront_invoice_raised': () => 'Upfront invoice raised',
+  'project_request.tax_locked': () => 'Tax locked',
+  'project_request.delivered_to_australia_set': (m) =>
+    `${m.to === true ? 'Marked as delivered to a team in Australia' : 'Team in Australia flag removed'}${reasonSuffix(m)}`,
   'project_request.owner_assigned': (m) =>
     m.to === null ? 'Balo owner cleared' : 'Balo owner assigned',
   'project_request.closed': (m) => {

@@ -1037,6 +1037,13 @@
       "when": 1797749149225,
       "tag": "0147_bal712_company_country",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1797768679721,
+      "tag": "0148_bal713_tax_lock_at_kickoff",
+      "breakpoints": true
     }
   ]
 }

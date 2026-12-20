@@ -20,6 +20,7 @@ import {
 } from '@/lib/analytics/server';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { log } from '@/lib/logging';
+import { reportKickoffTaxLock } from '@/lib/tax/report-kickoff-tax-lock';
 import { billingDetailsSchema } from './billing-details-schema';
 
 // The billing fields + the request/relationship the capture belongs to. The
@@ -90,9 +91,10 @@ async function authorizeClientBillingSubmit(
  * primitive (no-ops if already confirmed or the status advanced). A status that
  * moved off `accepted` since the authorization read surfaces as friendly stale copy.
  */
-async function confirmClientBillingGate(requestId: string): Promise<Guard> {
+async function confirmClientBillingGate(requestId: string, userId: string): Promise<Guard> {
   try {
-    await ensureClientBillingGateConfirmed(requestId);
+    const taxLock = await ensureClientBillingGateConfirmed(requestId);
+    reportKickoffTaxLock(requestId, taxLock, userId, 'billing_confirmed');
     return { ok: true };
   } catch (error) {
     if (error instanceof InvalidKickoffStateError) {
@@ -229,7 +231,7 @@ export async function submitBillingDetailsAction(
     });
 
     // 2. Auto-confirm the client_billing kickoff gate.
-    const gate = await confirmClientBillingGate(requestId);
+    const gate = await confirmClientBillingGate(requestId, user.id);
     if (!gate.ok) {
       return { success: false, error: gate.error };
     }

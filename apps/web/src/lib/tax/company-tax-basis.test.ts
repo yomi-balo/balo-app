@@ -68,6 +68,13 @@ describe('resolveCompanyTaxBasis', () => {
     });
   });
 
+  it('passes the delivered-to-Australia flag through to the resolver (BAL-713)', async () => {
+    await resolveCompanyTaxBasis(COMPANY_ID, { deliveredToAustralia: true });
+    expect(resolveForClient).toHaveBeenCalledWith(
+      expect.objectContaining({ deliveredToAustralia: true })
+    );
+  });
+
   it('prefers the billing country over the company country', async () => {
     findByCompanyId.mockResolvedValue({ countryCode: 'NZ', taxId: null });
     await resolveCompanyTaxBasis(COMPANY_ID);

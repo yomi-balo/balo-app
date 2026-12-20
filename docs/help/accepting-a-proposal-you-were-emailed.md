@@ -94,4 +94,4 @@ Prices on a proposal are before tax. If your company is in Australia, GST is add
 proposal shows it as **+ GST** beside the price, with the GST amount and the total underneath.
 That is a preview, worked out for your company's country. It's confirmed when you add your billing
 details. If the proposal doesn't know your company's country yet, ask an admin of your company to
-add it.
+add it. If your billing country differs from your company's, the first invoice shows the updated total.

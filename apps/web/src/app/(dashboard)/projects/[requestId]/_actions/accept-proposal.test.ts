@@ -104,6 +104,11 @@ const {
   };
 });
 
+const mockReportTaxLock = vi.fn();
+vi.mock('@/lib/tax/report-kickoff-tax-lock', () => ({
+  reportKickoffTaxLock: (...a: unknown[]) => mockReportTaxLock(...a),
+}));
+
 vi.mock('@balo/db', () => ({
   proposalsRepository: {
     findById: (...a: unknown[]) => mockFindById(...a),
@@ -527,6 +532,37 @@ describe('acceptProposalAction', () => {
   });
 
   // ── BAL-343: the acceptance-time `client_billing` gate confirm ──────────────
+
+  it('reports the tax lock outcome of the gate confirm for the accepting user (BAL-713)', async () => {
+    const taxLock = {
+      outcome: 'locked',
+      billingEntityCode: 'AU',
+      ruleId: 'rule-1',
+      rateBps: 1000,
+      label: 'GST',
+      previewDiffered: false,
+      deliveredToAustralia: false,
+    };
+    mockEnsureBillingGate.mockResolvedValue(taxLock);
+
+    await acceptProposalAction(VALID_INPUT);
+
+    expect(mockReportTaxLock).toHaveBeenCalledWith(
+      REQUEST_ID,
+      taxLock,
+      expect.any(String),
+      'billing_confirmed'
+    );
+  });
+
+  it('does not report a tax lock when the gate confirm throws (BAL-713)', async () => {
+    mockEnsureBillingGate.mockRejectedValue(new Error('gate down'));
+
+    const result = await acceptProposalAction(VALID_INPUT);
+
+    expect(result.success).toBe(true);
+    expect(mockReportTaxLock).not.toHaveBeenCalled();
+  });
 
   it('confirms the client_billing kickoff gate AFTER the accept commits (BAL-343)', async () => {
     const result = await acceptProposalAction(VALID_INPUT);

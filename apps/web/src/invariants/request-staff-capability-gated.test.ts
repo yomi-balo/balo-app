@@ -101,6 +101,24 @@ const PINNED: readonly PinnedFile[] = [
     token: 'MANAGE_ANY_KICKOFF_GATE',
   },
   {
+    rel: 'mark-upfront-invoice-raised.ts',
+    anchor: 'export async function markUpfrontInvoiceRaisedAction(',
+    gate: 'helper',
+    token: 'MANAGE_ANY_KICKOFF_GATE',
+  },
+  {
+    rel: 'retry-tax-lock.ts',
+    anchor: 'export async function retryTaxLockAction(',
+    gate: 'helper',
+    token: 'MANAGE_ANY_KICKOFF_GATE',
+  },
+  {
+    rel: 'set-delivered-to-australia.ts',
+    anchor: 'export async function setDeliveredToAustraliaAction(',
+    gate: 'helper',
+    token: 'MANAGE_ANY_KICKOFF_GATE',
+  },
+  {
     rel: '_shared/require-request-staff-capability.ts',
     anchor: 'export async function requireRequestStaffCapability(',
     gate: 'definition',
@@ -154,7 +172,7 @@ const FILES: readonly ReadFile[] = PINNED.map((entry) => readPinned(entry.rel));
 describe('invariant: the migrated request-staff actions never read a platform role, and each gate is pinned (BAL-558)', () => {
   it('B1: every pinned file exists, is non-empty, and carries its anchor', () => {
     expect(ACTIONS_DIR).not.toBe('');
-    expect(PINNED).toHaveLength(8);
+    expect(PINNED).toHaveLength(11);
     for (const [index, entry] of PINNED.entries()) {
       const file = FILES[index];
       expect(file, `${entry.rel} must be read`).toBeDefined();
@@ -179,7 +197,7 @@ describe('invariant: the migrated request-staff actions never read a platform ro
 
   it('B3: each helper-gated action calls the helper ONCE with ITS token, and never the other', () => {
     const helperGated = PINNED.filter((entry) => entry.gate === 'helper');
-    expect(helperGated).toHaveLength(6);
+    expect(helperGated).toHaveLength(9);
     for (const entry of helperGated) {
       const file = FILES[PINNED.indexOf(entry)];
       if (file === undefined || entry.token === undefined) continue;

@@ -258,6 +258,75 @@ describe('mapRequestToDetailView — Balo owner never leaks onto ANY lens (BAL-5
   });
 });
 
+/**
+ * BAL-713 — the ten staff-only tax columns on `project_requests` reach staff through
+ * `loadAdminKickoffBilling`'s separate view, never through this mapper. Each carries a sentinel here
+ * and must neither serialise nor appear as a key on the client or expert views.
+ */
+describe('mapRequestToDetailView — staff-only tax columns never leak (BAL-713)', () => {
+  const RULE_SENTINEL = '00000000-beef-4bad-9713-000000000001';
+  const ENTITY_SENTINEL = '00000000-beef-4bad-9713-000000000002';
+  const LABEL_SENTINEL = 'TAX-LABEL-SENTINEL-713';
+  const NOTE_SENTINEL = 'TAX-NOTE-SENTINEL-713';
+  const COUNTRY_SENTINEL = 'QQ';
+  const RATE_SENTINEL = 713_713;
+  const PREVIEW_RATE_SENTINEL = 713_714;
+
+  const STAFF_ONLY_KEYS = [
+    'taxRuleId',
+    'billingEntityId',
+    'taxRateBps',
+    'taxLabel',
+    'taxNote',
+    'taxCountryCode',
+    'taxLockedAt',
+    'taxPreviewDiffered',
+    'taxPreviewRateBps',
+    'deliveredToAustralia',
+  ];
+
+  const SENTINEL_VALUES = [
+    RULE_SENTINEL,
+    ENTITY_SENTINEL,
+    LABEL_SENTINEL,
+    NOTE_SENTINEL,
+    String(RATE_SENTINEL),
+    String(PREVIEW_RATE_SENTINEL),
+  ];
+
+  function taxedRequest(): ProjectRequestWithRelations {
+    return request({
+      taxRuleId: RULE_SENTINEL,
+      billingEntityId: ENTITY_SENTINEL,
+      taxRateBps: RATE_SENTINEL,
+      taxLabel: LABEL_SENTINEL,
+      taxNote: NOTE_SENTINEL,
+      taxCountryCode: COUNTRY_SENTINEL,
+      taxLockedAt: new Date('2025-01-09T00:00:00Z'),
+      taxPreviewDiffered: true,
+      taxPreviewRateBps: PREVIEW_RATE_SENTINEL,
+      deliveredToAustralia: true,
+    });
+  }
+
+  it.each([
+    ['client', ctx({ lens: 'client', archetype: 'participant', relationshipId: null })],
+    ['expert', ctx({ lens: 'expert', archetype: 'participant', relationshipId: 'rel-1' })],
+  ])('%s lens: no staff-only tax key or sentinel value serialises', (_lens, viewer) => {
+    const view = mapRequestToDetailView(taxedRequest(), viewer, NOW);
+    const serialised = JSON.stringify(view);
+
+    for (const key of STAFF_ONLY_KEYS) {
+      expect(key in view).toBe(false);
+      expect(serialised).not.toContain(`"${key}"`);
+    }
+    for (const value of SENTINEL_VALUES) {
+      expect(serialised).not.toContain(value);
+    }
+    expect(serialised).not.toContain(`"${COUNTRY_SENTINEL}"`);
+  });
+});
+
 describe('mapRequestToDetailView — viewerEoi (expert lens)', () => {
   const liveEoi = [
     { id: 'eoi-1', submittedAt: new Date('2025-01-09T00:00:00Z'), message: '<p>My pitch</p>' },

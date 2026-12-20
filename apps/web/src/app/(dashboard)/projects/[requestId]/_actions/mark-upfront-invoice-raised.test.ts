@@ -28,9 +28,11 @@ const {
   mockMarkRaised,
   InvalidKickoffStateError,
   UpfrontInvoiceBeforeBillingError,
+  UpfrontInvoiceBeforeTaxLockError,
 } = vi.hoisted(() => {
   class InvalidKickoffStateError extends Error {}
   class UpfrontInvoiceBeforeBillingError extends Error {}
+  class UpfrontInvoiceBeforeTaxLockError extends Error {}
   return {
     mockFindByIdWithRelations: vi.fn(),
     mockFindCurrentByRelationship: vi.fn(),
@@ -38,6 +40,7 @@ const {
     mockMarkRaised: vi.fn(),
     InvalidKickoffStateError,
     UpfrontInvoiceBeforeBillingError,
+    UpfrontInvoiceBeforeTaxLockError,
   };
 });
 
@@ -54,6 +57,7 @@ vi.mock('@balo/db', () => ({
   },
   InvalidKickoffStateError,
   UpfrontInvoiceBeforeBillingError,
+  UpfrontInvoiceBeforeTaxLockError,
 }));
 
 import { markUpfrontInvoiceRaisedAction } from './mark-upfront-invoice-raised';
@@ -64,6 +68,8 @@ const ADMIN = { id: 'user-admin', platformRole: 'admin' as const };
 const PERMISSION_DENIED = 'You do not have permission to do this.';
 const STALE = 'This request is no longer awaiting kickoff.';
 const BILLING_FIRST = 'The client needs to add billing details before the invoice is raised.';
+const TAX_NOT_LOCKED =
+  "The tax hasn't locked yet, so the invoice amount isn't final. Fix the tax rule, then try again.";
 const NOTHING_DUE = 'Nothing is due upfront on this deal — approve kickoff instead.';
 
 const VALID_INPUT = { requestId: REQUEST_ID, relationshipId: REL_ID };
@@ -84,6 +90,7 @@ function requestGraph(overrides: Record<string, unknown> = {}) {
     id: REQUEST_ID,
     status: 'accepted',
     clientBillingConfirmedAt: new Date('2026-06-01T00:00:00Z'),
+    taxLockedAt: new Date('2026-06-01T00:00:00Z'),
     upfrontInvoiceRaisedAt: null,
     relationships: [{ id: REL_ID, status: 'accepted' }],
     ...overrides,
@@ -157,6 +164,15 @@ describe('markUpfrontInvoiceRaisedAction', () => {
     expect(mockMarkRaised).not.toHaveBeenCalled();
   });
 
+  it('rejects while the tax has not locked, and records nothing (BAL-713)', async () => {
+    mockFindByIdWithRelations.mockResolvedValue(requestGraph({ taxLockedAt: null }));
+    expect(await markUpfrontInvoiceRaisedAction(VALID_INPUT)).toEqual({
+      success: false,
+      error: TAX_NOT_LOCKED,
+    });
+    expect(mockMarkRaised).not.toHaveBeenCalled();
+  });
+
   it('rejects when the deal has nothing due upfront', async () => {
     mockListInstallments.mockResolvedValue([{ pct: 0 }, { pct: 100 }]);
     expect(await markUpfrontInvoiceRaisedAction(VALID_INPUT)).toEqual({
@@ -216,6 +232,14 @@ describe('markUpfrontInvoiceRaisedAction', () => {
     expect(await markUpfrontInvoiceRaisedAction(VALID_INPUT)).toEqual({
       success: false,
       error: BILLING_FIRST,
+    });
+  });
+
+  it('maps UpfrontInvoiceBeforeTaxLockError to the tax-not-locked copy (BAL-713)', async () => {
+    mockMarkRaised.mockRejectedValue(new UpfrontInvoiceBeforeTaxLockError());
+    expect(await markUpfrontInvoiceRaisedAction(VALID_INPUT)).toEqual({
+      success: false,
+      error: TAX_NOT_LOCKED,
     });
   });
 

@@ -1,10 +1,12 @@
-import { and, count, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 // BAL-541 — the ONE place a platform role string may be interpreted (ADR-1029). `assignOwner`
 // asks it whether a CANDIDATE owner is Balo staff; it never spells the role set itself.
 import { platformRoleIsStaff } from '@balo/shared/authz';
 import { mapWithConcurrency } from '@balo/shared/async';
 import { db } from '../client';
 import {
+  companies,
+  companyBillingDetails,
   expertProfiles,
   expressionsOfInterest,
   projectRequestStatusEnum,
@@ -24,6 +26,7 @@ import { conversationsRepository } from './conversations';
 import { cancelMeetingTx } from './_shared/cancel-meeting-tx';
 import { deriveRequestStatus } from './_shared/derive-request-status';
 import type { DbExecutor } from './_shared/db-executor';
+import { lockRequestTaxTx, type KickoffTaxLockOutcome } from './_shared/lock-request-tax-tx';
 import { acquireRequestLock } from './_shared/request-lock';
 import { unionById } from './_shared/union-by-id';
 import { meetingContextsRepository } from './meeting-contexts';
@@ -121,6 +124,46 @@ export class UpfrontInvoiceBeforeBillingError extends Error {
     super('The upfront invoice cannot be raised before client billing details are confirmed');
     this.name = 'UpfrontInvoiceBeforeBillingError';
   }
+}
+
+/** The tax locks from the client's billing details, so "Try again" needs the gate confirmed. */
+export class TaxLockBeforeBillingError extends Error {
+  constructor() {
+    super('The tax cannot lock before client billing details are confirmed');
+    this.name = 'TaxLockBeforeBillingError';
+  }
+}
+
+/** A locked tax is final: the inputs it was resolved from can no longer change. */
+export class TaxAlreadyLockedError extends Error {
+  constructor() {
+    super('The tax has already locked for this request');
+    this.name = 'TaxAlreadyLockedError';
+  }
+}
+
+/** The upfront invoice amount includes the tax, so the tax must lock before it is raised. */
+export class UpfrontInvoiceBeforeTaxLockError extends Error {
+  constructor() {
+    super('The upfront invoice cannot be raised before the tax has locked');
+    this.name = 'UpfrontInvoiceBeforeTaxLockError';
+  }
+}
+
+/** One accepted request whose billing is confirmed but whose tax could not lock (admin alert). */
+export interface TaxLockBlockedAlertRow {
+  requestId: string;
+  title: string;
+  companyName: string;
+  /** The billing-details country as saved; `null` when no billing row is on file. */
+  billingCountryCode: string | null;
+  clientBillingConfirmedAt: Date;
+}
+
+/** A gate confirm or a "Try again": the request as written, and what the tax lock did. */
+export interface KickoffTaxLockResult {
+  request: ProjectRequest;
+  taxLock: KickoffTaxLockOutcome;
 }
 
 export interface ProjectRequestDocumentInput {
@@ -477,6 +520,23 @@ export async function assignOwnerInTx(
   };
 }
 
+/**
+ * Read one live request and lock it FOR UPDATE for the rest of the transaction. A missing or
+ * soft-deleted request throws. The relational `db.query.*` API cannot lock, hence the core builder.
+ */
+async function lockLiveRequestTx(tx: DbTx, id: string): Promise<ProjectRequest> {
+  const [current] = await tx
+    .select()
+    .from(projectRequests)
+    .where(and(eq(projectRequests.id, id), isNull(projectRequests.deletedAt)))
+    .for('update');
+
+  if (current === undefined) {
+    throw new Error(`Project request not found: ${id}`);
+  }
+  return current;
+}
+
 export const projectRequestsRepository = {
   /**
    * BAL-690 — how many live, still-open ({@link OPEN_REQUEST_STATUSES}) requests of `companyId`
@@ -635,6 +695,18 @@ export const projectRequestsRepository = {
         // it on NO lens, not even the admin one (pinned by the sentinel leak test). Selected
         // here rather than re-read because the panel already has this row in hand.
         baloOwnerUserId: true,
+        // BAL-713 — the kickoff tax lock and the team-in-Australia flag. STAFF-AUDIENCE: the
+        // admin kickoff panel loader reads them; the detail-view mapper carries none of them.
+        billingEntityId: true,
+        taxRuleId: true,
+        taxRateBps: true,
+        taxLabel: true,
+        taxNote: true,
+        taxCountryCode: true,
+        taxLockedAt: true,
+        taxPreviewDiffered: true,
+        taxPreviewRateBps: true,
+        deliveredToAustralia: true,
       },
       with: {
         company: { columns: { id: true, name: true } },
@@ -815,26 +887,27 @@ export const projectRequestsRepository = {
   },
 
   /**
-   * Confirm the participant kickoff gate (`client_billing`) on a request.
+   * Confirm the participant kickoff gate (`client_billing`) on a request, and lock its tax in
+   * the same transaction (BAL-713, ADR-1066).
    * Idempotent — the first confirmation's timestamp is PRESERVED on re-confirm
    * (the audit records when the gate was FIRST cleared, not the latest click).
    * Status-guarded to `accepted` (the only state the kickoff board renders in):
    * a gate cannot be set before acceptance or after approval —
    * `InvalidKickoffStateError` otherwise. Locks the row FOR UPDATE for the
    * duration of the txn, exactly like `transitionStatus`, serialising concurrent
-   * confirmations. Returns the updated row.
+   * confirmations.
+   *
+   * The tax lock (`lockRequestTaxTx`) is a system act (`actor_user_id` null). It never fails
+   * the gate: with no rule it leaves the lock null and reports `no_rule`, and the
+   * `billing.no_tax_rule` admin alert takes it from there. A re-confirm of a locked request
+   * reports `already_locked` and rewrites nothing. Returns the updated row and that outcome.
    */
-  async confirmKickoffGate(input: { id: string; gate: KickoffGate }): Promise<ProjectRequest> {
+  async confirmKickoffGate(input: {
+    id: string;
+    gate: KickoffGate;
+  }): Promise<KickoffTaxLockResult> {
     return db.transaction(async (tx) => {
-      const [current] = await tx
-        .select()
-        .from(projectRequests)
-        .where(and(eq(projectRequests.id, input.id), isNull(projectRequests.deletedAt)))
-        .for('update');
-
-      if (current === undefined) {
-        throw new Error(`Project request not found: ${input.id}`);
-      }
+      const current = await lockLiveRequestTx(tx, input.id);
 
       if (current.status !== 'accepted') {
         throw new InvalidKickoffStateError(current.status);
@@ -850,8 +923,139 @@ export const projectRequestsRepository = {
         throw new Error(`Failed to update project request: ${input.id}`);
       }
 
-      return updated;
+      return lockRequestTaxTx(tx, updated, { actorUserId: null, source: 'billing_confirmed' });
     });
+  },
+
+  /**
+   * Staff "Try again" on a held tax lock (BAL-713): re-resolve the tax from the billing details
+   * and the rules as they are now, and lock it if a rule applies. One transaction, row locked
+   * FOR UPDATE, so it serialises against the gate confirm; whichever runs second sees
+   * `already_locked`.
+   *
+   * Guards, in order: a missing or soft-deleted request throws `Error`; a request no longer
+   * `accepted` throws `InvalidKickoffStateError`; an unconfirmed billing gate throws
+   * `TaxLockBeforeBillingError`. A `no_rule` outcome is returned, not thrown. The audit row
+   * names the staff member.
+   */
+  async retryTaxLock(input: {
+    requestId: string;
+    actorUserId: string;
+  }): Promise<KickoffTaxLockResult> {
+    return db.transaction(async (tx) => {
+      const current = await lockLiveRequestTx(tx, input.requestId);
+
+      if (current.status !== 'accepted') {
+        throw new InvalidKickoffStateError(current.status);
+      }
+      if (current.clientBillingConfirmedAt === null) {
+        throw new TaxLockBeforeBillingError();
+      }
+
+      return lockRequestTaxTx(tx, current, {
+        actorUserId: input.actorUserId,
+        source: 'staff_retry',
+      });
+    });
+  },
+
+  /**
+   * Staff set or clear "delivered to a team in Australia" (BAL-713). An overseas client buying
+   * work for its Australian team is then billed GST as a domestic client when the tax locks.
+   *
+   * One transaction, row locked FOR UPDATE. Guards: a missing or soft-deleted request throws
+   * `Error`; a request no longer `accepted` throws `InvalidKickoffStateError`; a locked tax
+   * throws `TaxAlreadyLockedError` (the flag only feeds the lock, so it is final once the lock
+   * is). An unchanged value writes nothing and returns `changed: false`. Otherwise the flag,
+   * its actor and its timestamp are written with one `project_request.delivered_to_australia_set`
+   * audit row carrying `{ from, to, reason }`. The caller validates the reason.
+   */
+  async setDeliveredToAustralia(input: {
+    requestId: string;
+    deliveredToAustralia: boolean;
+    actorUserId: string;
+    reason: string;
+  }): Promise<{ request: ProjectRequest; changed: boolean }> {
+    return db.transaction(async (tx) => {
+      const current = await lockLiveRequestTx(tx, input.requestId);
+
+      if (current.status !== 'accepted') {
+        throw new InvalidKickoffStateError(current.status);
+      }
+      if (current.taxLockedAt !== null) {
+        throw new TaxAlreadyLockedError();
+      }
+      if (current.deliveredToAustralia === input.deliveredToAustralia) {
+        return { request: current, changed: false };
+      }
+
+      const [updated] = await tx
+        .update(projectRequests)
+        .set({
+          deliveredToAustralia: input.deliveredToAustralia,
+          deliveredToAustraliaSetByUserId: input.actorUserId,
+          deliveredToAustraliaSetAt: new Date(),
+        })
+        .where(eq(projectRequests.id, input.requestId))
+        .returning();
+
+      if (updated === undefined) {
+        throw new Error(`Failed to update project request: ${input.requestId}`);
+      }
+
+      await auditEventsRepository.record(
+        {
+          actorUserId: input.actorUserId,
+          action: 'project_request.delivered_to_australia_set',
+          entityType: 'project_request',
+          entityId: input.requestId,
+          metadata: {
+            from: current.deliveredToAustralia,
+            to: input.deliveredToAustralia,
+            reason: input.reason,
+          },
+        },
+        tx
+      );
+
+      return { request: updated, changed: true };
+    });
+  },
+
+  /**
+   * The `billing.no_tax_rule` admin alert's input (BAL-713): live `accepted` requests whose
+   * billing gate is confirmed but whose tax has not locked, oldest confirmation first, capped
+   * at `limit`. Served by the partial `project_requests_tax_lock_pending_idx`. The billing
+   * country is left-joined so a request confirmed without a billing row still shows.
+   */
+  async listTaxLockBlockedForAlerts(limit: number): Promise<TaxLockBlockedAlertRow[]> {
+    return db
+      .select({
+        requestId: projectRequests.id,
+        title: projectRequests.title,
+        companyName: companies.name,
+        billingCountryCode: companyBillingDetails.countryCode,
+        // Non-null by the WHERE below; `mapWith(column)` types it as the column's `Date`.
+        clientBillingConfirmedAt: sql`${projectRequests.clientBillingConfirmedAt}`.mapWith(
+          projectRequests.clientBillingConfirmedAt
+        ),
+      })
+      .from(projectRequests)
+      .innerJoin(companies, eq(companies.id, projectRequests.companyId))
+      .leftJoin(
+        companyBillingDetails,
+        eq(companyBillingDetails.companyId, projectRequests.companyId)
+      )
+      .where(
+        and(
+          eq(projectRequests.status, 'accepted'),
+          isNotNull(projectRequests.clientBillingConfirmedAt),
+          isNull(projectRequests.taxLockedAt),
+          isNull(projectRequests.deletedAt)
+        )
+      )
+      .orderBy(asc(projectRequests.clientBillingConfirmedAt), asc(projectRequests.id))
+      .limit(limit);
   },
 
   /**
@@ -865,7 +1069,9 @@ export const projectRequestsRepository = {
    * the FIRST raise's timestamp and actor are preserved and no second audit row is
    * written (`changed: false`). Status-guarded to `accepted` (`InvalidKickoffStateError`)
    * and FOR UPDATE-locked. Refuses to run before the client's billing details are
-   * confirmed (`UpfrontInvoiceBeforeBillingError`) — the invoice is raised from them.
+   * confirmed (`UpfrontInvoiceBeforeBillingError`) — the invoice is raised from them —
+   * and before the tax has locked (`UpfrontInvoiceBeforeTaxLockError`, BAL-713), since the
+   * invoice amount includes it. A repeat raise of an already-raised invoice stays a no-op.
    * Whether the deal has anything due upfront is the caller's check (it reads the
    * proposal, and passes the amount it found).
    */
@@ -897,6 +1103,10 @@ export const projectRequestsRepository = {
 
       if (current.upfrontInvoiceRaisedAt !== null) {
         return { request: current, changed: false };
+      }
+
+      if (current.taxLockedAt === null) {
+        throw new UpfrontInvoiceBeforeTaxLockError();
       }
 
       const [updated] = await tx

@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../client';
 import {
+  billingEntities,
   companies,
+  companyBillingDetails,
   companyMembers,
   categories,
   products,
@@ -18,7 +20,10 @@ import {
   requestExpertRelationships,
   auditEvents,
   engagements,
+  taxRules,
   users,
+  type NewProjectRequest,
+  type ProjectRequest,
 } from '../schema';
 import {
   caseEngagementFactory,
@@ -37,6 +42,9 @@ import {
   InvalidStatusTransitionError,
   InvalidKickoffStateError,
   UpfrontInvoiceBeforeBillingError,
+  UpfrontInvoiceBeforeTaxLockError,
+  TaxAlreadyLockedError,
+  TaxLockBeforeBillingError,
   DIRECT_REQUEST_EOI_MESSAGE,
 } from './project-requests';
 
@@ -1245,19 +1253,79 @@ describe('project_requests balo_fee_bps CHECK constraint (project_requests_balo_
   });
 });
 
+// ── Tax lock fixtures (BAL-713) ──────────────────────────────────────
+
+/** Gives the request's company billing details in `countryCode` (raw: no company-country fill). */
+async function seedBillingDetails(request: ProjectRequest, countryCode: string): Promise<void> {
+  await db.insert(companyBillingDetails).values({
+    companyId: request.companyId,
+    legalName: 'Acme Legal Pty Ltd',
+    countryCode,
+    billingEmail: 'billing@acme.test',
+    submittedByUserId: request.createdByUserId,
+  });
+}
+
+/** The live seeded (migration 0146) Balo AU domestic rule, the GST one. */
+async function auDomesticRule(): Promise<{ id: string; billingEntityId: string }> {
+  const [row] = await db
+    .select({ id: taxRules.id, billingEntityId: taxRules.billingEntityId })
+    .from(taxRules)
+    .innerJoin(billingEntities, eq(billingEntities.id, taxRules.billingEntityId))
+    .where(
+      and(
+        eq(billingEntities.code, 'AU'),
+        eq(taxRules.clientScope, 'domestic'),
+        isNull(taxRules.deletedAt)
+      )
+    );
+  if (row === undefined) throw new Error('seeded Balo AU domestic rule missing');
+  return row;
+}
+
+async function setRuleEnabled(ruleId: string, enabled: boolean): Promise<void> {
+  await db.update(taxRules).set({ enabled }).where(eq(taxRules.id, ruleId));
+}
+
+/** A complete GST lock, for seeding a request that has already locked. */
+async function seededGstLock(): Promise<Partial<NewProjectRequest>> {
+  const rule = await auDomesticRule();
+  return {
+    billingEntityId: rule.billingEntityId,
+    taxRuleId: rule.id,
+    taxRateBps: 1000,
+    taxLabel: 'GST',
+    taxCountryCode: 'AU',
+    taxLockedAt: new Date(),
+  };
+}
+
+async function auditRowsFor(
+  requestId: string,
+  action: string
+): Promise<(typeof auditEvents.$inferSelect)[]> {
+  return db
+    .select()
+    .from(auditEvents)
+    .where(and(eq(auditEvents.entityId, requestId), eq(auditEvents.action, action)));
+}
+
 // ── confirmKickoffGate ───────────────────────────────────────────────
 
 describe('projectRequestsRepository.confirmKickoffGate', () => {
   it('sets client_billing_confirmed_at when status is accepted, leaving the invoice step null', async () => {
     const created = await projectRequestFactory({ status: 'accepted' });
 
-    const updated = await projectRequestsRepository.confirmKickoffGate({
+    const { request: updated, taxLock } = await projectRequestsRepository.confirmKickoffGate({
       id: created.id,
       gate: 'client_billing',
     });
 
     expect(updated.clientBillingConfirmedAt).toBeInstanceOf(Date);
     expect(updated.upfrontInvoiceRaisedAt).toBeNull();
+    // No billing row on file: the gate still confirms and the tax stays unlocked.
+    expect(taxLock).toEqual({ outcome: 'no_rule', reason: 'no_billing_details' });
+    expect(updated.taxLockedAt).toBeNull();
 
     // Persisted (not just returned).
     const reloaded = await projectRequestsRepository.findById(created.id);
@@ -1268,14 +1336,14 @@ describe('projectRequestsRepository.confirmKickoffGate', () => {
   it('is idempotent — a second confirmation preserves the original timestamp', async () => {
     const created = await projectRequestFactory({ status: 'accepted' });
 
-    const first = await projectRequestsRepository.confirmKickoffGate({
+    const { request: first } = await projectRequestsRepository.confirmKickoffGate({
       id: created.id,
       gate: 'client_billing',
     });
     const firstAt = first.clientBillingConfirmedAt;
     expect(firstAt).toBeInstanceOf(Date);
 
-    const second = await projectRequestsRepository.confirmKickoffGate({
+    const { request: second } = await projectRequestsRepository.confirmKickoffGate({
       id: created.id,
       gate: 'client_billing',
     });
@@ -1283,6 +1351,65 @@ describe('projectRequestsRepository.confirmKickoffGate', () => {
     // The first confirmation's timestamp is preserved (records when the gate was
     // FIRST cleared, not the latest click).
     expect(second.clientBillingConfirmedAt?.getTime()).toBe(firstAt?.getTime());
+  });
+
+  it('locks GST in the gate’s transaction for an Australian billing country, as a system act', async () => {
+    const created = await projectRequestFactory({ status: 'accepted' });
+    await seedBillingDetails(created, 'AU');
+    const rule = await auDomesticRule();
+
+    const { request, taxLock } = await projectRequestsRepository.confirmKickoffGate({
+      id: created.id,
+      gate: 'client_billing',
+    });
+
+    expect(taxLock).toMatchObject({ outcome: 'locked', ruleId: rule.id, rateBps: 1000 });
+    expect(request.taxRateBps).toBe(1000);
+    expect(request.taxLabel).toBe('GST');
+    expect(request.billingEntityId).toBe(rule.billingEntityId);
+    expect(request.taxLockedAt).toBeInstanceOf(Date);
+    const audits = await auditRowsFor(created.id, 'project_request.tax_locked');
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.actorUserId).toBeNull();
+    expect(audits[0]?.metadata).toMatchObject({ source: 'billing_confirmed', rate_bps: 1000 });
+  });
+
+  it('reports already_locked on a re-confirm and leaves the lock untouched', async () => {
+    const created = await projectRequestFactory({ status: 'accepted' });
+    await seedBillingDetails(created, 'AU');
+    const { request: first } = await projectRequestsRepository.confirmKickoffGate({
+      id: created.id,
+      gate: 'client_billing',
+    });
+
+    const { request: second, taxLock } = await projectRequestsRepository.confirmKickoffGate({
+      id: created.id,
+      gate: 'client_billing',
+    });
+
+    expect(taxLock).toEqual({ outcome: 'already_locked' });
+    expect(second.taxLockedAt?.getTime()).toBe(first.taxLockedAt?.getTime());
+    expect(second.taxRuleId).toBe(first.taxRuleId);
+    expect(await auditRowsFor(created.id, 'project_request.tax_locked')).toHaveLength(1);
+  });
+
+  it('still confirms the gate when no rule applies, leaving the tax unlocked', async () => {
+    const created = await projectRequestFactory({ status: 'accepted' });
+    await seedBillingDetails(created, 'AU');
+    await setRuleEnabled((await auDomesticRule()).id, false);
+
+    const { request, taxLock } = await projectRequestsRepository.confirmKickoffGate({
+      id: created.id,
+      gate: 'client_billing',
+    });
+
+    expect(taxLock).toEqual({ outcome: 'no_rule', reason: 'rule_disabled' });
+    expect(request.clientBillingConfirmedAt).toBeInstanceOf(Date);
+    const reloaded = await projectRequestsRepository.findById(created.id);
+    expect(reloaded?.clientBillingConfirmedAt).toBeInstanceOf(Date);
+    expect(reloaded?.taxLockedAt).toBeNull();
+    expect(reloaded?.taxRuleId).toBeNull();
+    expect(await auditRowsFor(created.id, 'project_request.tax_locked')).toHaveLength(0);
   });
 
   it('throws InvalidKickoffStateError when status is not accepted, leaving the row unchanged', async () => {
@@ -1330,11 +1457,12 @@ async function invoiceRaisedAuditRows(
 }
 
 describe('projectRequestsRepository.markUpfrontInvoiceRaised', () => {
-  /** An accepted request with billing confirmed, plus the staffer raising its invoice. */
+  /** An accepted request with billing confirmed and the tax locked, plus the staffer raising it. */
   async function seedRaisable(): Promise<{ requestId: string; actorUserId: string }> {
     const created = await projectRequestFactory({
       status: 'accepted',
       clientBillingConfirmedAt: new Date(),
+      ...(await seededGstLock()),
     });
     const actor = await userFactory();
     return { requestId: created.id, actorUserId: actor.id };
@@ -1408,6 +1536,27 @@ describe('projectRequestsRepository.markUpfrontInvoiceRaised', () => {
     expect(await invoiceRaisedAuditRows(created.id)).toHaveLength(0);
   });
 
+  it('throws UpfrontInvoiceBeforeTaxLockError while the tax is unlocked, writing nothing', async () => {
+    const created = await projectRequestFactory({
+      status: 'accepted',
+      clientBillingConfirmedAt: new Date(),
+    });
+    const actor = await userFactory();
+
+    await expect(
+      projectRequestsRepository.markUpfrontInvoiceRaised({
+        id: created.id,
+        actorUserId: actor.id,
+        ...AMOUNT,
+      })
+    ).rejects.toBeInstanceOf(UpfrontInvoiceBeforeTaxLockError);
+
+    const reloaded = await projectRequestsRepository.findById(created.id);
+    expect(reloaded?.upfrontInvoiceRaisedAt).toBeNull();
+    expect(reloaded?.upfrontInvoiceRaisedByUserId).toBeNull();
+    expect(await invoiceRaisedAuditRows(created.id)).toHaveLength(0);
+  });
+
   it('throws InvalidKickoffStateError when status is not accepted, writing nothing', async () => {
     const created = await projectRequestFactory({
       status: 'kickoff_approved',
@@ -1449,6 +1598,309 @@ describe('projectRequestsRepository.markUpfrontInvoiceRaised', () => {
       sql`UPDATE project_requests SET upfront_invoice_raised_by_user_id = ${actorUserId} WHERE id = ${requestId}`,
       'project_requests_upfront_invoice_raised_pair'
     );
+  });
+});
+
+// ── retryTaxLock (BAL-713) ───────────────────────────────────────────
+
+describe('projectRequestsRepository.retryTaxLock', () => {
+  it('locks once the rule is switched back on, naming the staff member', async () => {
+    const staff = await userFactory();
+    const created = await projectRequestFactory({ status: 'accepted' });
+    await seedBillingDetails(created, 'AU');
+    const rule = await auDomesticRule();
+    await setRuleEnabled(rule.id, false);
+    await projectRequestsRepository.confirmKickoffGate({ id: created.id, gate: 'client_billing' });
+
+    const held = await projectRequestsRepository.retryTaxLock({
+      requestId: created.id,
+      actorUserId: staff.id,
+    });
+    expect(held.taxLock).toEqual({ outcome: 'no_rule', reason: 'rule_disabled' });
+    expect(held.request.taxLockedAt).toBeNull();
+
+    await setRuleEnabled(rule.id, true);
+    const { request, taxLock } = await projectRequestsRepository.retryTaxLock({
+      requestId: created.id,
+      actorUserId: staff.id,
+    });
+
+    expect(taxLock).toMatchObject({ outcome: 'locked', ruleId: rule.id, rateBps: 1000 });
+    expect(request.taxLockedAt).toBeInstanceOf(Date);
+    const audits = await auditRowsFor(created.id, 'project_request.tax_locked');
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.actorUserId).toBe(staff.id);
+    expect(audits[0]?.metadata).toMatchObject({ source: 'staff_retry' });
+  });
+
+  it('returns already_locked for a request whose tax has locked', async () => {
+    const staff = await userFactory();
+    const created = await projectRequestFactory({
+      status: 'accepted',
+      clientBillingConfirmedAt: new Date(),
+      ...(await seededGstLock()),
+    });
+
+    const { taxLock } = await projectRequestsRepository.retryTaxLock({
+      requestId: created.id,
+      actorUserId: staff.id,
+    });
+
+    expect(taxLock).toEqual({ outcome: 'already_locked' });
+    expect(await auditRowsFor(created.id, 'project_request.tax_locked')).toHaveLength(0);
+  });
+
+  it('throws TaxLockBeforeBillingError while the billing gate is open', async () => {
+    const staff = await userFactory();
+    const created = await projectRequestFactory({ status: 'accepted' });
+    await seedBillingDetails(created, 'AU');
+
+    await expect(
+      projectRequestsRepository.retryTaxLock({ requestId: created.id, actorUserId: staff.id })
+    ).rejects.toBeInstanceOf(TaxLockBeforeBillingError);
+    expect((await projectRequestsRepository.findById(created.id))?.taxLockedAt).toBeNull();
+  });
+
+  it('throws InvalidKickoffStateError once the request has moved on', async () => {
+    const staff = await userFactory();
+    const created = await projectRequestFactory({
+      status: 'kickoff_approved',
+      clientBillingConfirmedAt: new Date(),
+    });
+    await seedBillingDetails(created, 'AU');
+
+    await expect(
+      projectRequestsRepository.retryTaxLock({ requestId: created.id, actorUserId: staff.id })
+    ).rejects.toBeInstanceOf(InvalidKickoffStateError);
+    expect((await projectRequestsRepository.findById(created.id))?.taxLockedAt).toBeNull();
+  });
+
+  it('throws for an unknown or soft-deleted request', async () => {
+    const staff = await userFactory();
+    const deleted = await projectRequestFactory({
+      status: 'accepted',
+      clientBillingConfirmedAt: new Date(),
+      deletedAt: new Date(),
+    });
+
+    await expect(
+      projectRequestsRepository.retryTaxLock({ requestId: randomUUID(), actorUserId: staff.id })
+    ).rejects.toThrow('Project request not found');
+    await expect(
+      projectRequestsRepository.retryTaxLock({ requestId: deleted.id, actorUserId: staff.id })
+    ).rejects.toThrow('Project request not found');
+  });
+});
+
+// ── setDeliveredToAustralia (BAL-713) ────────────────────────────────
+
+describe('projectRequestsRepository.setDeliveredToAustralia', () => {
+  const REASON = 'The work is for their Sydney office.';
+
+  it('sets the flag with its actor and one audit row carrying from, to and reason', async () => {
+    const staff = await userFactory();
+    const created = await projectRequestFactory({ status: 'accepted' });
+
+    const { request, changed } = await projectRequestsRepository.setDeliveredToAustralia({
+      requestId: created.id,
+      deliveredToAustralia: true,
+      actorUserId: staff.id,
+      reason: REASON,
+    });
+
+    expect(changed).toBe(true);
+    expect(request.deliveredToAustralia).toBe(true);
+    expect(request.deliveredToAustraliaSetByUserId).toBe(staff.id);
+    expect(request.deliveredToAustraliaSetAt).toBeInstanceOf(Date);
+    const reloaded = await projectRequestsRepository.findById(created.id);
+    expect(reloaded?.deliveredToAustralia).toBe(true);
+    const audits = await auditRowsFor(created.id, 'project_request.delivered_to_australia_set');
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.actorUserId).toBe(staff.id);
+    expect(audits[0]?.entityType).toBe('project_request');
+    expect(audits[0]?.metadata).toEqual({ from: false, to: true, reason: REASON });
+  });
+
+  it('writes nothing when the value is unchanged', async () => {
+    const staff = await userFactory();
+    const created = await projectRequestFactory({ status: 'accepted' });
+
+    const { request, changed } = await projectRequestsRepository.setDeliveredToAustralia({
+      requestId: created.id,
+      deliveredToAustralia: false,
+      actorUserId: staff.id,
+      reason: REASON,
+    });
+
+    expect(changed).toBe(false);
+    expect(request.deliveredToAustraliaSetByUserId).toBeNull();
+    expect(request.deliveredToAustraliaSetAt).toBeNull();
+    expect(
+      await auditRowsFor(created.id, 'project_request.delivered_to_australia_set')
+    ).toHaveLength(0);
+  });
+
+  it('records an untick against the latest actor, keeping the actor and timestamp set', async () => {
+    const first = await userFactory();
+    const second = await userFactory();
+    const created = await projectRequestFactory({ status: 'accepted' });
+    await projectRequestsRepository.setDeliveredToAustralia({
+      requestId: created.id,
+      deliveredToAustralia: true,
+      actorUserId: first.id,
+      reason: REASON,
+    });
+
+    const { request, changed } = await projectRequestsRepository.setDeliveredToAustralia({
+      requestId: created.id,
+      deliveredToAustralia: false,
+      actorUserId: second.id,
+      reason: 'Their Sydney office closed.',
+    });
+
+    expect(changed).toBe(true);
+    expect(request.deliveredToAustralia).toBe(false);
+    expect(request.deliveredToAustraliaSetByUserId).toBe(second.id);
+    expect(request.deliveredToAustraliaSetAt).toBeInstanceOf(Date);
+    const audits = await auditRowsFor(created.id, 'project_request.delivered_to_australia_set');
+    expect(audits.map((row) => row.metadata)).toEqual(
+      expect.arrayContaining([
+        { from: true, to: false, reason: 'Their Sydney office closed.' },
+        { from: false, to: true, reason: REASON },
+      ])
+    );
+  });
+
+  it('throws TaxAlreadyLockedError once the tax has locked, writing nothing', async () => {
+    const staff = await userFactory();
+    const created = await projectRequestFactory({
+      status: 'accepted',
+      clientBillingConfirmedAt: new Date(),
+      ...(await seededGstLock()),
+    });
+
+    await expect(
+      projectRequestsRepository.setDeliveredToAustralia({
+        requestId: created.id,
+        deliveredToAustralia: true,
+        actorUserId: staff.id,
+        reason: REASON,
+      })
+    ).rejects.toBeInstanceOf(TaxAlreadyLockedError);
+    expect((await projectRequestsRepository.findById(created.id))?.deliveredToAustralia).toBe(
+      false
+    );
+  });
+
+  it('throws InvalidKickoffStateError on a request that is not accepted', async () => {
+    const staff = await userFactory();
+    const created = await projectRequestFactory({ status: 'proposal_submitted' });
+
+    await expect(
+      projectRequestsRepository.setDeliveredToAustralia({
+        requestId: created.id,
+        deliveredToAustralia: true,
+        actorUserId: staff.id,
+        reason: REASON,
+      })
+    ).rejects.toBeInstanceOf(InvalidKickoffStateError);
+  });
+
+  it('throws for an unknown request', async () => {
+    const staff = await userFactory();
+    await expect(
+      projectRequestsRepository.setDeliveredToAustralia({
+        requestId: randomUUID(),
+        deliveredToAustralia: true,
+        actorUserId: staff.id,
+        reason: REASON,
+      })
+    ).rejects.toThrow('Project request not found');
+  });
+
+  it('feeds the lock: an overseas client flagged before confirming is billed GST', async () => {
+    const staff = await userFactory();
+    const created = await projectRequestFactory({ status: 'accepted' });
+    await seedBillingDetails(created, 'US');
+    await projectRequestsRepository.setDeliveredToAustralia({
+      requestId: created.id,
+      deliveredToAustralia: true,
+      actorUserId: staff.id,
+      reason: REASON,
+    });
+
+    const { taxLock } = await projectRequestsRepository.confirmKickoffGate({
+      id: created.id,
+      gate: 'client_billing',
+    });
+
+    expect(taxLock).toMatchObject({
+      outcome: 'locked',
+      rateBps: 1000,
+      label: 'GST',
+      deliveredToAustralia: true,
+    });
+  });
+});
+
+// ── listTaxLockBlockedForAlerts (BAL-713) ────────────────────────────
+
+describe('projectRequestsRepository.listTaxLockBlockedForAlerts', () => {
+  it('lists accepted, confirmed, unlocked, live requests oldest confirmation first', async () => {
+    const older = await projectRequestFactory({
+      status: 'accepted',
+      title: 'Older held request',
+      clientBillingConfirmedAt: new Date('2026-12-01T00:00:00.000Z'),
+    });
+    await seedBillingDetails(older, 'NZ');
+    const newer = await projectRequestFactory({
+      status: 'accepted',
+      clientBillingConfirmedAt: new Date('2026-12-02T00:00:00.000Z'),
+    });
+    const gateOpen = await projectRequestFactory({ status: 'accepted' });
+    const locked = await projectRequestFactory({
+      status: 'accepted',
+      clientBillingConfirmedAt: new Date(),
+      ...(await seededGstLock()),
+    });
+    const approved = await projectRequestFactory({
+      status: 'kickoff_approved',
+      clientBillingConfirmedAt: new Date(),
+    });
+    const deleted = await projectRequestFactory({
+      status: 'accepted',
+      clientBillingConfirmedAt: new Date(),
+      deletedAt: new Date(),
+    });
+    const excluded = [gateOpen, locked, approved, deleted];
+
+    const rows = await projectRequestsRepository.listTaxLockBlockedForAlerts(100);
+    const ids = new Set([older.id, newer.id, ...excluded.map((row) => row.id)]);
+    const mine = rows.filter((row) => ids.has(row.requestId));
+
+    expect(mine).toEqual([
+      {
+        requestId: older.id,
+        title: 'Older held request',
+        companyName: 'Acme Co',
+        billingCountryCode: 'NZ',
+        clientBillingConfirmedAt: new Date('2026-12-01T00:00:00.000Z'),
+      },
+      {
+        requestId: newer.id,
+        title: newer.title,
+        companyName: 'Acme Co',
+        billingCountryCode: null,
+        clientBillingConfirmedAt: new Date('2026-12-02T00:00:00.000Z'),
+      },
+    ]);
+  });
+
+  it('honours the limit', async () => {
+    await projectRequestFactory({ status: 'accepted', clientBillingConfirmedAt: new Date() });
+    await projectRequestFactory({ status: 'accepted', clientBillingConfirmedAt: new Date() });
+
+    expect(await projectRequestsRepository.listTaxLockBlockedForAlerts(1)).toHaveLength(1);
   });
 });
 
