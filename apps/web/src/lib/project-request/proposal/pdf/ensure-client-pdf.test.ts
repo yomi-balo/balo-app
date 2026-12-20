@@ -12,6 +12,11 @@ vi.mock('@balo/db', () => ({
   proposalsRepository: { findExpertOrgName: vi.fn().mockResolvedValue('Meridian Consulting') },
 }));
 
+const mockResolveBasis = vi.fn().mockResolvedValue({ state: 'unknown' });
+vi.mock('@/lib/tax/company-tax-basis', () => ({
+  resolveCompanyTaxBasis: (...a: unknown[]) => mockResolveBasis(...a),
+}));
+
 const mockHydrate = vi.fn().mockReturnValue({ id: PROPOSAL_ID, audience: 'client' });
 vi.mock('@/lib/project-request/proposal-audience-view', () => ({
   hydrateReviewDoc: (...a: unknown[]) => mockHydrate(...a),
@@ -46,7 +51,7 @@ import {
 } from './ensure-client-pdf';
 
 const TARGET = {
-  request: { title: 'CPQ', company: { name: 'Acme' } },
+  request: { title: 'CPQ', companyId: 'co-1', company: { name: 'Acme' } },
   relationship: { id: 'rel-1' },
   proposal: { id: PROPOSAL_ID, version: 3, acceptedAt: null },
 } as never;
@@ -62,6 +67,24 @@ describe('generateClientProposalPdf', () => {
       expect.objectContaining({ audience: 'client' })
     );
     expect(mockRender).toHaveBeenCalledTimes(1);
+  });
+
+  it("hydrates with the request company's live tax basis", async () => {
+    mockResolveBasis.mockResolvedValueOnce({
+      state: 'applies',
+      countryCode: 'AU',
+      label: 'GST',
+      rateBps: 1000,
+    });
+    await generateClientProposalPdf(TARGET);
+    expect(mockResolveBasis).toHaveBeenCalledWith('co-1');
+    expect(mockHydrate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        taxBasis: { state: 'applies', countryCode: 'AU', label: 'GST', rateBps: 1000 },
+      })
+    );
   });
 
   it('passes the absolute public Project T&Cs URL to the renderer', async () => {
@@ -119,7 +142,7 @@ describe('freezeAcceptedProposalPdf', () => {
     try {
       vi.setSystemTime(new Date('2026-01-01T00:02:00.000Z'));
       await freezeAcceptedProposalPdf({
-        request: { title: 'CPQ', company: { name: 'Acme' } },
+        request: { title: 'CPQ', companyId: 'co-1', company: { name: 'Acme' } },
         relationship: { id: 'rel-1' },
         proposal: { id: PROPOSAL_ID, version: 3, acceptedAt: new Date('2026-01-01T00:00:00.000Z') },
       } as never);

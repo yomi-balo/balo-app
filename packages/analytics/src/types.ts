@@ -29,6 +29,7 @@ import type {
   ProposalSharingServerEventMap,
 } from './events/proposal-sharing';
 import type { ClientSetupServerEventMap } from './events/client-setup';
+import type { CompanyServerEventMap } from './events/company';
 import type { SignupDomainServerEventMap } from './events/signup-domain';
 import type { OrgIntentServerEventMap } from './events/org-intent';
 import type { PartyJoinServerEventMap } from './events/party-join';
@@ -215,6 +216,8 @@ export type ServerEvents = ExpertServerEventMap &
   // counterpart is `ProposalSharingEventMap`).
   ProposalSharingServerEventMap &
   ClientSetupServerEventMap &
+  // BAL-712 — SERVER-ONLY: every country write is a Server Action or repository-backed flow.
+  CompanyServerEventMap &
   PartyJoinServerEventMap &
   SignupDomainServerEventMap &
   OrgIntentServerEventMap &

@@ -4,6 +4,7 @@ import {
   pricingMethodLabel,
 } from '@/components/balo/project-request/proposal/proposal-summary-cells';
 import type { ProposalReviewDoc } from '@/components/balo/project-request/proposal/proposal-review-types';
+import { taxAmountSuffix } from '@/components/balo/project-request/proposal/proposal-tax-copy';
 import { formatWholeCurrency } from '@/lib/utils/currency';
 
 /** The payload schema caps each summary string at 200 characters. */
@@ -20,7 +21,7 @@ function counted(count: number, noun: string): string {
 function totalOf(doc: ProposalReviewDoc): string {
   const price = formatWholeCurrency(doc.priceCents, doc.currency);
   const estimate = doc.pricingMethod === 'tm' ? ' est.' : '';
-  return `${price}${estimate}, ${pricingMethodLabel(doc.pricingMethod).toLowerCase()}`;
+  return `${price}${estimate}${taxAmountSuffix(doc)}, ${pricingMethodLabel(doc.pricingMethod).toLowerCase()}`;
 }
 
 function timelineOf(doc: ProposalReviewDoc): string {

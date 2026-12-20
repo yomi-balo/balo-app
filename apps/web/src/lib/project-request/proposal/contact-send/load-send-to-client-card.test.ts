@@ -176,7 +176,8 @@ describe('loadSendToClientCard', () => {
     expect(mockClientDoc).toHaveBeenCalledWith(
       { id: 'p-1', status: 'submitted' },
       RELATIONSHIP,
-      'Northwind'
+      'Northwind',
+      'co-1'
     );
   });
 

@@ -291,3 +291,24 @@ describe('PricingSection — Time & materials', () => {
     expect(screen.queryByRole('button', { name: 'Add payment' })).not.toBeInTheDocument();
   });
 });
+
+describe('PricingSection — tax help copy (BAL-712)', () => {
+  it('tells the expert the Fixed project price excludes GST, which Balo adds to the invoice', () => {
+    renderSection(fixedState());
+    expect(
+      screen.getByText(
+        "The full amount you'll receive, excluding GST. Any GST is added to the client's invoice automatically."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('tells the expert the T&M hourly rate excludes GST, and leaves the deposit help alone', () => {
+    renderSection(tmState());
+    expect(
+      screen.getByText(
+        "What you'll bill per hour, excluding GST. Any GST is added to the client's invoice automatically."
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByText('Paid before work starts.')).toBeInTheDocument();
+  });
+});

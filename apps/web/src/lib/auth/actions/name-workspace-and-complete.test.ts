@@ -12,6 +12,7 @@ const {
   mockEmitOrg,
   mockFindForSessionSync,
   mockGetMemberRole,
+  mockTrack,
 } = vi.hoisted(() => ({
   mockUpdateName: vi.fn(),
   mockPromote: vi.fn(),
@@ -22,10 +23,11 @@ const {
   // BAL-568 — the account-liveness gate reads the LIVE row through `readLiveUserRow`.
   mockFindForSessionSync: vi.fn(),
   mockGetMemberRole: vi.fn(),
+  mockTrack: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
-  companiesRepository: { updateName: mockUpdateName, promoteToOrganization: mockPromote },
+  companiesRepository: { updateNameAndCountry: mockUpdateName, promoteToOrganization: mockPromote },
   usersRepository: {
     findById: mockFindById,
     update: mockUsersUpdate,
@@ -40,8 +42,9 @@ vi.mock('react', async (importOriginal) => {
   return { ...actual, cache: <T>(fn: T): T => fn };
 });
 vi.mock('@/lib/analytics/server', () => ({
-  trackServerAndFlush: vi.fn(),
+  trackServerAndFlush: (...a: unknown[]) => mockTrack(...a),
   AUTH_SERVER_EVENTS: { SESSION_INVALIDATED: 'auth_session_invalidated' },
+  COMPANY_SERVER_EVENTS: { COUNTRY_SET: 'company_country_set' },
 }));
 
 const LIVE_ROW = { status: 'active', deletedAt: null };
@@ -91,7 +94,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
 
   describe('input validation', () => {
     it('rejects an empty / whitespace-only name without touching the DB', async () => {
-      const result = await nameWorkspaceAndCompleteAction('   ');
+      const result = await nameWorkspaceAndCompleteAction('   ', 'AU');
       expect(result).toEqual({ success: false, error: 'Enter a name for your workspace' });
       expect(mockFindById).not.toHaveBeenCalled();
       expect(mockUpdateName).not.toHaveBeenCalled();
@@ -100,10 +103,82 @@ describe('nameWorkspaceAndCompleteAction', () => {
     });
 
     it('rejects a name longer than 120 characters', async () => {
-      const result = await nameWorkspaceAndCompleteAction('a'.repeat(121));
+      const result = await nameWorkspaceAndCompleteAction('a'.repeat(121), 'AU');
       expect(result).toEqual({ success: false, error: 'That name is too long' });
       expect(mockFindById).not.toHaveBeenCalled();
       expect(mockUpdateName).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('BAL-712 — company country', () => {
+    it('rejects a missing country without touching the DB', async () => {
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', '');
+      expect(result).toEqual({ success: false, error: "Choose your company's country" });
+      expect(mockFindById).not.toHaveBeenCalled();
+      expect(mockUpdateName).not.toHaveBeenCalled();
+      expect(mockPromote).not.toHaveBeenCalled();
+    });
+
+    it('rejects an off-list country without touching the DB', async () => {
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'ZZ');
+      expect(result).toEqual({ success: false, error: "Choose your company's country" });
+      expect(mockUpdateName).not.toHaveBeenCalled();
+      expect(mockPromote).not.toHaveBeenCalled();
+    });
+
+    it('normalises the country to uppercase on the rename arm', async () => {
+      await nameWorkspaceAndCompleteAction('Acme Corp', ' gb ');
+      expect(mockUpdateName).toHaveBeenCalledWith('company-1', {
+        name: 'Acme Corp',
+        countryCode: 'GB',
+      });
+    });
+
+    it('emits company_country_set with source onboarding after the session is saved', async () => {
+      await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
+      expect(mockTrack).toHaveBeenCalledWith('company_country_set', {
+        source: 'onboarding',
+        country_code: 'AU',
+        company_id: 'company-1',
+        distinct_id: 'user-1',
+      });
+      expect(mockSave.mock.invocationCallOrder[0]).toBeLessThan(
+        mockTrack.mock.invocationCallOrder[0] ?? 0
+      );
+    });
+
+    it('persists the country on the promote arm and emits the event', async () => {
+      mockFindById.mockResolvedValue({ id: 'user-1', email: 'a@acme.io', emailVerified: true });
+      mockPromote.mockResolvedValue({
+        outcome: 'promoted',
+        company: { id: 'company-1', name: 'Acme' },
+      });
+
+      await nameWorkspaceAndCompleteAction('Acme', 'NZ');
+
+      expect(mockPromote).toHaveBeenCalledWith(expect.objectContaining({ countryCode: 'NZ' }));
+      expect(mockTrack).toHaveBeenCalledWith(
+        'company_country_set',
+        expect.objectContaining({ source: 'onboarding', country_code: 'NZ' })
+      );
+    });
+
+    it('persists the country on the conflict-fallback rename', async () => {
+      mockFindById.mockResolvedValue({ id: 'user-1', email: 'a@acme.io', emailVerified: true });
+      mockPromote.mockResolvedValue({ outcome: 'domain_conflict_same_type' });
+
+      await nameWorkspaceAndCompleteAction('Acme', 'AU');
+
+      expect(mockUpdateName).toHaveBeenCalledWith('company-1', {
+        name: 'Acme',
+        countryCode: 'AU',
+      });
+    });
+
+    it('emits nothing when the write fails', async () => {
+      mockUpdateName.mockRejectedValue(new Error('DB error'));
+      await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
+      expect(mockTrack).not.toHaveBeenCalled();
     });
   });
 
@@ -112,7 +187,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
     it('⚠ refuses a SUSPENDED actor before any repository read or write', async () => {
       mockFindForSessionSync.mockResolvedValue(SUSPENDED_ROW);
 
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
 
       expect(result).toEqual({ success: false, error: 'Unauthorized' });
       expect(mockFindById).not.toHaveBeenCalled();
@@ -124,7 +199,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
     it('fails CLOSED when the live-row read throws', async () => {
       mockFindForSessionSync.mockRejectedValue(new Error('connection terminated'));
 
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
 
       expect(result).toEqual({ success: false, error: 'Unauthorized' });
       expect(mockUpdateName).not.toHaveBeenCalled();
@@ -133,7 +208,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
     it('⚠ an unauthenticated caller pays ZERO live-row reads', async () => {
       mockSessionObj = { save: mockSave };
 
-      await nameWorkspaceAndCompleteAction('Acme Corp');
+      await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
 
       expect(mockFindForSessionSync).not.toHaveBeenCalled();
     });
@@ -142,7 +217,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
   describe('authentication guards', () => {
     it('returns Unauthorized when there is no session user', async () => {
       mockSessionObj = { save: mockSave };
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(result).toEqual({ success: false, error: 'Unauthorized' });
       expect(mockFindById).not.toHaveBeenCalled();
       expect(mockUpdateName).not.toHaveBeenCalled();
@@ -150,7 +225,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
 
     it('rejects when onboarding is already completed', async () => {
       (mockSessionObj.user as Record<string, unknown>).onboardingCompleted = true;
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(result).toEqual({ success: false, error: 'Onboarding already completed' });
       expect(mockFindById).not.toHaveBeenCalled();
       expect(mockUpdateName).not.toHaveBeenCalled();
@@ -158,7 +233,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
 
     it('rejects a plain member without touching the DB (least-privilege)', async () => {
       mockGetMemberRole.mockResolvedValue('member');
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(result).toEqual({ success: false, error: 'Unauthorized' });
       expect(mockFindById).not.toHaveBeenCalled();
       expect(mockUpdateName).not.toHaveBeenCalled();
@@ -168,14 +243,14 @@ describe('nameWorkspaceAndCompleteAction', () => {
 
     it('allows an admin (holds manage_members)', async () => {
       mockGetMemberRole.mockResolvedValue('admin');
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(result).toEqual({ success: true, data: { redirectTo: '/dashboard' } });
       expect(mockGetMemberRole).toHaveBeenCalledWith('company', 'company-1', 'user-1');
     });
 
     it('rejects a caller with no live membership', async () => {
       mockGetMemberRole.mockResolvedValue(undefined);
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(result).toEqual({ success: false, error: 'Unauthorized' });
       expect(mockFindById).not.toHaveBeenCalled();
       expect(mockUsersUpdate).not.toHaveBeenCalled();
@@ -183,7 +258,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
 
     it('returns the retryable error without throwing when the membership read fails', async () => {
       mockGetMemberRole.mockRejectedValue(new Error('db down'));
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(result).toEqual({ success: false, error: RETRYABLE });
       expect(mockFindById).not.toHaveBeenCalled();
       expect(mockUsersUpdate).not.toHaveBeenCalled();
@@ -192,13 +267,16 @@ describe('nameWorkspaceAndCompleteAction', () => {
 
   describe('personal workspace path (freemail / unverified)', () => {
     it('renames the company with the trimmed name (freemail default)', async () => {
-      await nameWorkspaceAndCompleteAction('  Acme Corp  ');
-      expect(mockUpdateName).toHaveBeenCalledWith('company-1', 'Acme Corp');
+      await nameWorkspaceAndCompleteAction('  Acme Corp  ', 'AU');
+      expect(mockUpdateName).toHaveBeenCalledWith('company-1', {
+        name: 'Acme Corp',
+        countryCode: 'AU',
+      });
       expect(mockPromote).not.toHaveBeenCalled();
     });
 
     it('completes onboarding in client mode', async () => {
-      await nameWorkspaceAndCompleteAction('Acme Corp');
+      await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(mockUsersUpdate).toHaveBeenCalledWith('user-1', {
         activeMode: 'client',
         onboardingCompleted: true,
@@ -206,7 +284,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
     });
 
     it('refreshes the session and saves it, then returns the dashboard redirect', async () => {
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       const user = mockSessionObj.user as Record<string, unknown>;
       expect(user.onboardingCompleted).toBe(true);
       expect(user.activeMode).toBe('client');
@@ -219,17 +297,20 @@ describe('nameWorkspaceAndCompleteAction', () => {
       // Corporate domain but the DB says the email is NOT verified → stays personal.
       mockFindById.mockResolvedValue({ id: 'user-1', email: 'a@acme.io', emailVerified: false });
 
-      const result = await nameWorkspaceAndCompleteAction('Acme');
+      const result = await nameWorkspaceAndCompleteAction('Acme', 'AU');
 
       expect(mockPromote).not.toHaveBeenCalled();
-      expect(mockUpdateName).toHaveBeenCalledWith('company-1', 'Acme');
+      expect(mockUpdateName).toHaveBeenCalledWith('company-1', {
+        name: 'Acme',
+        countryCode: 'AU',
+      });
       expect(mockEmitOrg).not.toHaveBeenCalled();
       expect(mockPublish).not.toHaveBeenCalled();
       expect(result).toEqual({ success: true, data: { redirectTo: '/dashboard' } });
     });
 
     it('does not emit or publish anything on the freemail path', async () => {
-      await nameWorkspaceAndCompleteAction('Acme Corp');
+      await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(mockEmitOrg).not.toHaveBeenCalled();
       expect(mockPublish).not.toHaveBeenCalled();
     });
@@ -246,12 +327,13 @@ describe('nameWorkspaceAndCompleteAction', () => {
         company: { id: 'company-1', name: 'Acme' },
       });
 
-      const result = await nameWorkspaceAndCompleteAction('Acme');
+      const result = await nameWorkspaceAndCompleteAction('Acme', 'AU');
 
       expect(mockPromote).toHaveBeenCalledWith({
         companyId: 'company-1',
         name: 'Acme',
         domain: 'acme.io',
+        countryCode: 'AU',
         actorUserId: 'user-1',
       });
       expect(mockUpdateName).not.toHaveBeenCalled();
@@ -264,7 +346,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
         company: { id: 'company-1', name: 'Acme' },
       });
 
-      await nameWorkspaceAndCompleteAction('Acme');
+      await nameWorkspaceAndCompleteAction('Acme', 'AU');
 
       expect(mockEmitOrg).toHaveBeenCalledWith('company', 'corporate', 'user-1');
       expect(mockPublish).toHaveBeenCalledWith('company.provisioned', {
@@ -280,7 +362,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
         company: { id: 'company-1', name: 'Acme' },
       });
 
-      await nameWorkspaceAndCompleteAction('Acme');
+      await nameWorkspaceAndCompleteAction('Acme', 'AU');
 
       const user = mockSessionObj.user as Record<string, unknown>;
       expect(user.companyName).toBe('Acme');
@@ -296,11 +378,14 @@ describe('nameWorkspaceAndCompleteAction', () => {
     it('same-type conflict (a live company owns the domain) → falls back to a personal rename (no error)', async () => {
       mockPromote.mockResolvedValue({ outcome: 'domain_conflict_same_type' });
 
-      const result = await nameWorkspaceAndCompleteAction('Acme');
+      const result = await nameWorkspaceAndCompleteAction('Acme', 'AU');
 
       // Retry is futile (the live owner never disappears), so onboarding completes
       // NON-BLOCKED as a personal workspace — identical to the other-type branch.
-      expect(mockUpdateName).toHaveBeenCalledWith('company-1', 'Acme');
+      expect(mockUpdateName).toHaveBeenCalledWith('company-1', {
+        name: 'Acme',
+        countryCode: 'AU',
+      });
       expect(mockEmitOrg).not.toHaveBeenCalled();
       expect(mockPublish).not.toHaveBeenCalled();
       expect(result).toEqual({ success: true, data: { redirectTo: '/dashboard' } });
@@ -309,7 +394,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
     it('retryable conflict (transient release race) → retryable error, nothing changed (no completion)', async () => {
       mockPromote.mockResolvedValue({ outcome: 'domain_conflict_retryable' });
 
-      const result = await nameWorkspaceAndCompleteAction('Acme');
+      const result = await nameWorkspaceAndCompleteAction('Acme', 'AU');
 
       expect(result).toEqual({ success: false, error: RETRYABLE });
       expect(mockUpdateName).not.toHaveBeenCalled();
@@ -322,9 +407,12 @@ describe('nameWorkspaceAndCompleteAction', () => {
     it('other-type conflict → falls back to a personal rename (stays personal, no error)', async () => {
       mockPromote.mockResolvedValue({ outcome: 'domain_conflict_other_type' });
 
-      const result = await nameWorkspaceAndCompleteAction('Acme');
+      const result = await nameWorkspaceAndCompleteAction('Acme', 'AU');
 
-      expect(mockUpdateName).toHaveBeenCalledWith('company-1', 'Acme');
+      expect(mockUpdateName).toHaveBeenCalledWith('company-1', {
+        name: 'Acme',
+        countryCode: 'AU',
+      });
       expect(mockEmitOrg).not.toHaveBeenCalled();
       expect(mockPublish).not.toHaveBeenCalled();
       expect(result).toEqual({ success: true, data: { redirectTo: '/dashboard' } });
@@ -337,7 +425,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
       });
       mockPublish.mockRejectedValue(new Error('publish boom'));
 
-      const result = await nameWorkspaceAndCompleteAction('Acme');
+      const result = await nameWorkspaceAndCompleteAction('Acme', 'AU');
 
       expect(result).toEqual({ success: true, data: { redirectTo: '/dashboard' } });
       expect(mockEmitOrg).toHaveBeenCalledWith('company', 'corporate', 'user-1');
@@ -348,7 +436,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
     it('returns retryable and does NOT complete when the authoritative user row is missing', async () => {
       mockFindById.mockResolvedValue(undefined);
 
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
 
       expect(result).toEqual({ success: false, error: RETRYABLE });
       expect(mockPromote).not.toHaveBeenCalled();
@@ -359,7 +447,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
 
     it('returns a retryable error and logs when the rename throws', async () => {
       mockUpdateName.mockRejectedValue(new Error('DB error'));
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(result).toEqual({ success: false, error: RETRYABLE });
       expect(mockSave).not.toHaveBeenCalled();
       expect(vi.mocked(log.error)).toHaveBeenCalled();
@@ -370,7 +458,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
     it('the capability gate still passes with a NULL active_company_id (unchanged pre-onboarding behaviour)', async () => {
       // No `activeCompanyId` concept in the session at all — this pins that the guard
       // (`manage_members`) is untouched by BAL-494.
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(result).toEqual({ success: true, data: { redirectTo: '/dashboard' } });
     });
 
@@ -385,7 +473,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
       };
       (mockSessionObj.user as Record<string, unknown>).activeWorkspace = workspace;
 
-      await nameWorkspaceAndCompleteAction('Acme Corp');
+      await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
 
       const user = mockSessionObj.user as { activeWorkspace: typeof workspace };
       expect(user.activeWorkspace.name).toBe('Acme Corp');
@@ -404,7 +492,7 @@ describe('nameWorkspaceAndCompleteAction', () => {
       };
       (mockSessionObj.user as Record<string, unknown>).activeWorkspace = otherWorkspace;
 
-      await nameWorkspaceAndCompleteAction('Acme Corp');
+      await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
 
       const user = mockSessionObj.user as { activeWorkspace: typeof otherWorkspace };
       expect(user.activeWorkspace.name).toBe('Other Co');
@@ -424,14 +512,14 @@ describe('nameWorkspaceAndCompleteAction', () => {
       };
       (mockSessionObj.user as Record<string, unknown>).activeWorkspace = workspace;
 
-      await nameWorkspaceAndCompleteAction('Acme Corp');
+      await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
 
       expect(mockSessionObj.user).not.toHaveProperty('workspaces');
     });
 
     it('does not crash when the session carries no activeWorkspace yet (pre-BAL-494 mid-onboarding)', async () => {
       // activeWorkspace is simply absent — default mockSessionObj shape.
-      const result = await nameWorkspaceAndCompleteAction('Acme Corp');
+      const result = await nameWorkspaceAndCompleteAction('Acme Corp', 'AU');
       expect(result).toEqual({ success: true, data: { redirectTo: '/dashboard' } });
       expect((mockSessionObj.user as Record<string, unknown>).activeWorkspace).toBeUndefined();
     });

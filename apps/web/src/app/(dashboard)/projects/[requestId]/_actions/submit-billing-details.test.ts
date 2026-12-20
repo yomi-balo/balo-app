@@ -55,6 +55,7 @@ const mockTrack = vi.fn();
 vi.mock('@/lib/analytics/server', () => ({
   trackServerAndFlush: (...a: unknown[]) => mockTrack(...a),
   BILLING_SERVER_EVENTS: { DETAILS_SUBMITTED: 'billing_details_submitted' },
+  COMPANY_SERVER_EVENTS: { COUNTRY_SET: 'company_country_set' },
 }));
 
 const mockPublish = vi.fn();
@@ -106,9 +107,36 @@ describe('submitBillingDetailsAction', () => {
     mockResolveAccess.mockResolvedValue(accessOk());
     mockGetMemberRole.mockResolvedValue('owner');
     mockFindByCompanyId.mockResolvedValue(undefined); // first-time by default
-    mockUpsert.mockResolvedValue({ id: 'billing-1' });
+    mockUpsert.mockResolvedValue({ details: { id: 'billing-1' }, companyCountryFilled: false });
+    mockPublish.mockResolvedValue(undefined);
     mockEnsureGate.mockResolvedValue(undefined);
     mockFindCurrentByRel.mockResolvedValue({ acceptedAt: new Date(Date.now() - 2 * 3_600_000) });
+  });
+
+  describe('BAL-712 — company country', () => {
+    it('emits company_country_set with source billing_details when the capture filled the country', async () => {
+      mockUpsert.mockResolvedValue({ details: { id: 'billing-1' }, companyCountryFilled: true });
+      await submitBillingDetailsAction(VALID_INPUT);
+      expect(mockTrack).toHaveBeenCalledWith('company_country_set', {
+        source: 'billing_details',
+        country_code: 'AU',
+        company_id: COMPANY_ID,
+        distinct_id: 'user-1',
+      });
+    });
+
+    it('emits nothing when the company already had a country', async () => {
+      await submitBillingDetailsAction(VALID_INPUT);
+      expect(mockTrack).not.toHaveBeenCalledWith('company_country_set', expect.anything());
+      expect(mockTrack).toHaveBeenCalledWith('billing_details_submitted', expect.anything());
+    });
+
+    it('emits nothing when the gate refuses after the upsert', async () => {
+      mockUpsert.mockResolvedValue({ details: { id: 'billing-1' }, companyCountryFilled: true });
+      mockEnsureGate.mockRejectedValue(new InvalidKickoffStateError('nope'));
+      await submitBillingDetailsAction(VALID_INPUT);
+      expect(mockTrack).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects when not signed in', async () => {

@@ -10,6 +10,11 @@ import {
   pricingMethodLabel,
   proposalTotalLabel,
 } from '@/components/balo/project-request/proposal/proposal-summary-cells';
+import {
+  taxAmountSuffix,
+  taxInvoiceNote,
+  taxStripView,
+} from '@/components/balo/project-request/proposal/proposal-tax-copy';
 import type {
   ProposalReviewDoc,
   ProposalReviewMilestone,
@@ -44,6 +49,9 @@ export interface ProposalPdfDocumentProps {
   /** Absolute URL of the public Projects MSA page, printed in the terms box. */
   projectTermsUrl: string;
 }
+
+/** A PDF cannot link to settings, so the `unknown` tax state says when the tax will be known. */
+const PDF_TAX_PENDING_COPY = 'Any tax is confirmed when billing details are added.';
 
 const styles = StyleSheet.create({
   page: {
@@ -108,6 +116,18 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
+  taxStrip: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: PDF_COLORS.hair,
+  },
+  taxRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 1.5 },
+  taxRowLabel: { fontSize: PDF_TYPE.small, color: PDF_COLORS.muted },
+  taxRowValue: { fontSize: PDF_TYPE.small, color: PDF_COLORS.muted },
+  taxRowStrong: { fontWeight: 700, color: PDF_COLORS.text },
+  taxFine: { fontSize: PDF_TYPE.label, color: PDF_COLORS.muted, marginTop: 3, lineHeight: 1.4 },
+  paymentNote: { fontSize: PDF_TYPE.small, color: PDF_COLORS.muted, marginTop: 6 },
   summaryGrid: { flexDirection: 'row' },
   summaryCell: { flex: 1, paddingVertical: 10, paddingHorizontal: 14 },
   summaryCellDivider: { borderRightWidth: 1, borderRightColor: PDF_COLORS.hair },
@@ -270,6 +290,8 @@ function SummaryBox({ doc }: Readonly<{ doc: ProposalReviewDoc }>): React.JSX.El
   const isTM = doc.pricingMethod === 'tm';
   const cells = buildProposalSummaryCells(doc);
   const lastIndex = cells.length - 1;
+  const tax = taxStripView(doc);
+  const amountSuffix = taxAmountSuffix(doc);
   return (
     <View style={styles.summaryBox}>
       <View style={styles.summaryTotalRow}>
@@ -277,8 +299,32 @@ function SummaryBox({ doc }: Readonly<{ doc: ProposalReviewDoc }>): React.JSX.El
         <Text style={styles.money}>
           {formatWholeCurrency(doc.priceCents, doc.currency)}
           {isTM ? <Text style={styles.moneyEst}> est.</Text> : null}
+          {amountSuffix === '' ? null : <Text style={styles.moneyEst}>{amountSuffix}</Text>}
         </Text>
       </View>
+      {tax === null ? null : (
+        <View style={styles.taxStrip}>
+          {tax.kind === 'ask' ? (
+            <Text style={styles.taxRowLabel}>{PDF_TAX_PENDING_COPY}</Text>
+          ) : (
+            <>
+              {tax.rows.map((row) => (
+                <View key={row.label} style={styles.taxRow}>
+                  <Text style={[styles.taxRowLabel, row.strong ? styles.taxRowStrong : {}]}>
+                    {row.label}
+                  </Text>
+                  {row.value === null ? null : (
+                    <Text style={[styles.taxRowValue, row.strong ? styles.taxRowStrong : {}]}>
+                      {row.value}
+                    </Text>
+                  )}
+                </View>
+              ))}
+              <Text style={styles.taxFine}>{tax.fine}</Text>
+            </>
+          )}
+        </View>
+      )}
       <View style={styles.summaryGrid}>
         {cells.map((cell, index) => (
           <View
@@ -335,21 +381,28 @@ function MilestoneRow({
 }
 
 function PaymentTerms({ doc }: Readonly<{ doc: ProposalReviewDoc }>): React.JSX.Element {
+  const suffix = taxAmountSuffix(doc);
+  const invoiceNote = taxInvoiceNote(doc);
+  const note = invoiceNote === null ? null : <Text style={styles.paymentNote}>{invoiceNote}</Text>;
   if (doc.pricingMethod === 'tm') {
     const deposit =
       doc.depositCents === null
         ? null
-        : `${formatWholeCurrency(doc.depositCents, doc.currency)} deposit on acceptance`;
+        : `${formatWholeCurrency(doc.depositCents, doc.currency)}${suffix} deposit on acceptance`;
     const rate =
-      doc.rateCents === null ? null : `${formatWholeCurrency(doc.rateCents, doc.currency)}/hr`;
+      doc.rateCents === null
+        ? null
+        : `${formatWholeCurrency(doc.rateCents, doc.currency)}/hr${suffix}`;
     const invoiced = doc.cadence === null ? null : `Invoiced ${doc.cadence}`;
     const parts = [deposit, rate, invoiced].filter((part): part is string => part !== null);
     return (
       <View style={styles.paymentBox}>
         <Text style={styles.tmLine}>
           {parts.length > 0 ? `${parts.join(', then ')}. ` : ''}
-          {formatWholeCurrency(doc.priceCents, doc.currency)} is an estimate, not a cap.
+          {formatWholeCurrency(doc.priceCents, doc.currency)}
+          {suffix} is an estimate, not a cap.
         </Text>
+        {note}
       </View>
     );
   }
@@ -359,8 +412,10 @@ function PaymentTerms({ doc }: Readonly<{ doc: ProposalReviewDoc }>): React.JSX.
     return (
       <View style={styles.paymentBox}>
         <Text style={styles.tmLine}>
-          Full amount: {formatWholeCurrency(doc.priceCents, doc.currency)}, due in full.
+          Full amount: {formatWholeCurrency(doc.priceCents, doc.currency)}
+          {suffix}, due in full.
         </Text>
+        {note}
       </View>
     );
   }
@@ -374,10 +429,12 @@ function PaymentTerms({ doc }: Readonly<{ doc: ProposalReviewDoc }>): React.JSX.
               Math.round((doc.priceCents * installment.pct) / 100),
               doc.currency
             )}
+            {suffix}
           </Text>
           <Text style={styles.paymentPct}>{installment.pct}%</Text>
         </View>
       ))}
+      {note}
     </View>
   );
 }

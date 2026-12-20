@@ -3,7 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { CAPABILITIES } from '@balo/shared/authz';
 import { db } from '../client';
-import { companies, companyMembers, users, auditEvents, industries, partyDomains } from '../schema';
+import {
+  companies,
+  companyBillingDetails,
+  companyMembers,
+  users,
+  auditEvents,
+  industries,
+  partyDomains,
+} from '../schema';
 import {
   userFactory,
   companyFactory,
@@ -216,49 +224,77 @@ describe('companiesRepository.findByUserId', () => {
   });
 });
 
-// ── companiesRepository.updateName (BAL-350 onboarding rename) ───────────
+// ── companiesRepository.updateNameAndCountry (BAL-350 rename + BAL-712 country) ──
 //
 // NOTE: the `companies` table has NO `deleted_at` column (only `company_members`
 // is soft-deletable — see schema/companies.ts), so there is no soft-delete
 // "resurrection" case to assert here: the not-found guard is the only liveness
 // check this table admits, and it is covered below.
 
-describe('companiesRepository.updateName', () => {
-  it('renames the company, bumps updatedAt, and returns the updated row', async () => {
+describe('companiesRepository.updateNameAndCountry', () => {
+  it('renames the company, sets its country, bumps updatedAt, and returns the updated row', async () => {
     const company = await companyFactory({
       name: 'Old Name',
       updatedAt: new Date('2020-01-01T00:00:00.000Z'),
     });
+    expect(company.countryCode).toBeNull();
 
-    const updated = await companiesRepository.updateName(company.id, 'New Name');
+    const updated = await companiesRepository.updateNameAndCountry(company.id, {
+      name: 'New Name',
+      countryCode: 'AU',
+    });
 
     expect(updated.id).toBe(company.id);
     expect(updated.name).toBe('New Name');
+    expect(updated.countryCode).toBe('AU');
     // updatedAt is bumped past the seeded value.
     expect(updated.updatedAt.getTime()).toBeGreaterThan(
       new Date('2020-01-01T00:00:00.000Z').getTime()
     );
 
-    // The rename is persisted, not just reflected in the returned row.
+    // Both columns are persisted, not just reflected in the returned row.
     const reread = await companiesRepository.findById(company.id);
     expect(reread?.name).toBe('New Name');
+    expect(reread?.countryCode).toBe('AU');
   });
 
   it('throws for an unknown company id', async () => {
-    await expect(companiesRepository.updateName(randomUUID(), 'Whatever')).rejects.toThrow(
-      /Company not found/
-    );
+    await expect(
+      companiesRepository.updateNameAndCountry(randomUUID(), {
+        name: 'Whatever',
+        countryCode: 'AU',
+      })
+    ).rejects.toThrow(/Company not found/);
   });
 
-  it('scopes the rename to the target id and leaves other companies untouched', async () => {
+  it('scopes the write to the target id and leaves other companies untouched', async () => {
     const target = await companyFactory({ name: 'Target Co' });
     const other = await companyFactory({ name: 'Bystander Co' });
 
-    await companiesRepository.updateName(target.id, 'Renamed Co');
+    await companiesRepository.updateNameAndCountry(target.id, {
+      name: 'Renamed Co',
+      countryCode: 'NZ',
+    });
 
     const otherAfter = await companiesRepository.findById(other.id);
     expect(otherAfter?.name).toBe('Bystander Co');
+    expect(otherAfter?.countryCode).toBeNull();
   });
+
+  it.each(['', 'au', 'AUS', ' A'])(
+    'refuses the malformed country code %j and writes nothing',
+    async (countryCode) => {
+      const company = await companyFactory({ name: 'Old Name' });
+
+      await expect(
+        companiesRepository.updateNameAndCountry(company.id, { name: 'New Name', countryCode })
+      ).rejects.toThrow(/countryCode must be an uppercase ISO 3166-1 alpha-2 code/);
+
+      const reread = await companiesRepository.findById(company.id);
+      expect(reread?.name).toBe('Old Name');
+      expect(reread?.countryCode).toBeNull();
+    }
+  );
 });
 
 // ── companiesRepository.setDomainJoinMode (BAL-347 join-mode) ────────────
@@ -348,7 +384,7 @@ describe('companiesRepository.promoteToOrganization', () => {
       .values({ partyType, partyId, domain, source: 'auto_captured', createdByUserId });
   }
 
-  it('promotes an unowned corporate domain: flips is_personal, sets name, claims the domain, writes both audits', async () => {
+  it('promotes an unowned corporate domain: flips is_personal, sets name and country, claims the domain, writes both audits', async () => {
     const actor = await userFactory();
     const company = await companyFactory({ isPersonal: true, name: 'Personal WS' });
 
@@ -356,6 +392,7 @@ describe('companiesRepository.promoteToOrganization', () => {
       companyId: company.id,
       name: 'Acme',
       domain: 'acme.io',
+      countryCode: 'AU',
       actorUserId: actor.id,
     });
 
@@ -363,11 +400,13 @@ describe('companiesRepository.promoteToOrganization', () => {
     if (result.outcome !== 'promoted') throw new Error('expected promoted outcome');
     expect(result.company.isPersonal).toBe(false);
     expect(result.company.name).toBe('Acme');
+    expect(result.company.countryCode).toBe('AU');
 
     // Persisted, not just reflected in the returned row.
     const reread = await companiesRepository.findById(company.id);
     expect(reread?.isPersonal).toBe(false);
     expect(reread?.name).toBe('Acme');
+    expect(reread?.countryCode).toBe('AU');
 
     // Exactly one live party_domains row for this company, with the right source.
     const domains = await liveDomainsForCompany(company.id);
@@ -392,7 +431,7 @@ describe('companiesRepository.promoteToOrganization', () => {
     const [promoteAudit] = promoteAudits;
     if (promoteAudit === undefined) throw new Error('expected a promote audit');
     expect(promoteAudit.actorUserId).toBe(actor.id);
-    expect(promoteAudit.metadata).toEqual({ domain: 'acme.io', name: 'Acme' });
+    expect(promoteAudit.metadata).toEqual({ domain: 'acme.io', name: 'Acme', countryCode: 'AU' });
   });
 
   it('same-type collision (another company owns the domain) → domain_conflict_same_type, no write', async () => {
@@ -407,6 +446,7 @@ describe('companiesRepository.promoteToOrganization', () => {
       companyId: company.id,
       name: 'Acme',
       domain: 'acme.io',
+      countryCode: 'AU',
       actorUserId: actor.id,
     });
 
@@ -416,6 +456,7 @@ describe('companiesRepository.promoteToOrganization', () => {
     const reread = await companiesRepository.findById(company.id);
     expect(reread?.isPersonal).toBe(true);
     expect(reread?.name).toBe('Personal WS');
+    expect(reread?.countryCode).toBeNull();
 
     // No claim created for our company; no promote audit.
     await expect(liveDomainsForCompany(company.id)).resolves.toHaveLength(0);
@@ -436,6 +477,7 @@ describe('companiesRepository.promoteToOrganization', () => {
       companyId: company.id,
       name: 'Acme',
       domain: 'acme.io',
+      countryCode: 'AU',
       actorUserId: actor.id,
     });
 
@@ -445,6 +487,7 @@ describe('companiesRepository.promoteToOrganization', () => {
     const reread = await companiesRepository.findById(company.id);
     expect(reread?.isPersonal).toBe(true);
     expect(reread?.name).toBe('Personal WS');
+    expect(reread?.countryCode).toBeNull();
     await expect(liveDomainsForCompany(company.id)).resolves.toHaveLength(0);
     await expect(
       auditsFor('company', company.id, 'company.promoted_to_organization')
@@ -473,6 +516,7 @@ describe('companiesRepository.promoteToOrganization', () => {
       companyId: company.id,
       name: 'Acme',
       domain: 'acme.io',
+      countryCode: 'AU',
       actorUserId: actor.id,
     });
 
@@ -484,6 +528,7 @@ describe('companiesRepository.promoteToOrganization', () => {
     const reread = await companiesRepository.findById(company.id);
     expect(reread?.isPersonal).toBe(true);
     expect(reread?.name).toBe('Personal WS');
+    expect(reread?.countryCode).toBeNull();
     await expect(liveDomainsForCompany(company.id)).resolves.toHaveLength(0);
     await expect(
       auditsFor('company', company.id, 'company.promoted_to_organization')
@@ -509,6 +554,7 @@ describe('companiesRepository.promoteToOrganization', () => {
       companyId: company.id,
       name: 'Acme',
       domain: 'acme.io',
+      countryCode: 'AU',
       actorUserId: actor.id,
     });
 
@@ -547,6 +593,7 @@ describe('companiesRepository.promoteToOrganization', () => {
         companyId: company.id,
         name: 'Acme',
         domain: 'acme.io',
+        countryCode: 'AU',
         actorUserId: actor.id,
       })
     ).rejects.toThrow('audit boom');
@@ -558,6 +605,7 @@ describe('companiesRepository.promoteToOrganization', () => {
     const reread = await companiesRepository.findById(company.id);
     expect(reread?.isPersonal).toBe(true);
     expect(reread?.name).toBe('Personal WS');
+    expect(reread?.countryCode).toBeNull();
   });
 
   it('rolls the company UPDATE back too when the PROMOTE audit (step 4) throws (atomicity)', async () => {
@@ -579,6 +627,7 @@ describe('companiesRepository.promoteToOrganization', () => {
         companyId: company.id,
         name: 'Acme',
         domain: 'acme.io',
+        countryCode: 'AU',
         actorUserId: actor.id,
       })
     ).rejects.toThrow('promote audit boom');
@@ -590,6 +639,7 @@ describe('companiesRepository.promoteToOrganization', () => {
     const reread = await companiesRepository.findById(company.id);
     expect(reread?.isPersonal).toBe(true);
     expect(reread?.name).toBe('Personal WS');
+    expect(reread?.countryCode).toBeNull();
     await expect(liveDomainsForCompany(company.id)).resolves.toHaveLength(0);
     await expect(
       auditsFor('company', company.id, 'company.promoted_to_organization')
@@ -607,6 +657,7 @@ describe('companiesRepository.promoteToOrganization', () => {
       companyId: company.id,
       name: 'Acme',
       domain: 'acme.io',
+      countryCode: 'AU',
       actorUserId: actor.id,
     });
 
@@ -615,12 +666,34 @@ describe('companiesRepository.promoteToOrganization', () => {
     expect(reread?.isPersonal).toBe(false);
     expect(reread?.name).toBe('Acme');
 
+    expect(reread?.countryCode).toBe('AU');
+
     // Still exactly one live claim (no duplicate insert on the idempotent path).
     await expect(liveDomainsForCompany(company.id)).resolves.toHaveLength(1);
     // The promote audit is written even on the idempotent claim path.
     await expect(
       auditsFor('company', company.id, 'company.promoted_to_organization')
     ).resolves.toHaveLength(1);
+  });
+
+  it('refuses a malformed country code before claiming the domain, writing nothing', async () => {
+    const actor = await userFactory();
+    const company = await companyFactory({ isPersonal: true, name: 'Personal WS' });
+
+    await expect(
+      companiesRepository.promoteToOrganization({
+        companyId: company.id,
+        name: 'Acme',
+        domain: 'acme.io',
+        countryCode: '',
+        actorUserId: actor.id,
+      })
+    ).rejects.toThrow(/countryCode must be an uppercase ISO 3166-1 alpha-2 code/);
+
+    const reread = await companiesRepository.findById(company.id);
+    expect(reread?.isPersonal).toBe(true);
+    expect(reread?.countryCode).toBeNull();
+    await expect(liveDomainsForCompany(company.id)).resolves.toHaveLength(0);
   });
 });
 
@@ -2081,5 +2154,291 @@ describe('companiesRepository.transferOwnership (BAL-691)', () => {
 
     expect((await companyRolesByUser(team.companyId)).get(team.ownerId)).toBe('owner');
     expect(await companyAuditRows(team.companyId, OWNERSHIP_TRANSFERRED)).toHaveLength(0);
+  });
+});
+
+// ── BAL-712: the company's country ───────────────────────────────────
+
+const COUNTRY_SET = 'company.country_set';
+
+/** `country_code` and `updatedAt` of one company, read raw. */
+async function countryColumnsOf(
+  companyId: string
+): Promise<{ countryCode: string | null; updatedAt: Date }> {
+  const [row] = await db
+    .select({ countryCode: companies.countryCode, updatedAt: companies.updatedAt })
+    .from(companies)
+    .where(eq(companies.id, companyId));
+  if (row === undefined) throw new Error(`company ${companyId} not found`);
+  return row;
+}
+
+/** Every audit row about one company, whatever its action. */
+async function allCompanyAudits(companyId: string): Promise<(typeof auditEvents.$inferSelect)[]> {
+  return db
+    .select()
+    .from(auditEvents)
+    .where(and(eq(auditEvents.entityType, 'company'), eq(auditEvents.entityId, companyId)));
+}
+
+/**
+ * A billing row written BEFORE BAL-712, when billing capture left the company country alone.
+ * Inserted raw on purpose: `companyBillingRepository.upsertByCompanyId` now fills a NULL
+ * company country in the same transaction, so it can no longer produce the state the D9
+ * backfill exists for.
+ */
+async function seedPreBal712BillingRow(companyId: string, countryCode: string): Promise<void> {
+  const submitter = await userFactory();
+  await db.insert(companyBillingDetails).values({
+    companyId,
+    legalName: 'Legacy Legal Pty Ltd',
+    countryCode,
+    billingEmail: 'billing@legacy.test',
+    submittedByUserId: submitter.id,
+  });
+}
+
+describe('migration 0147 — companies.country_code (BAL-712)', () => {
+  it('adds a nullable char(2) with no default, and a fresh company has no country', async () => {
+    const rows = await db.execute(sql`
+      SELECT data_type, character_maximum_length, is_nullable, column_default
+      FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'companies' AND column_name = 'country_code'
+    `);
+
+    expect(rows.map((r) => ({ ...r }))).toEqual([
+      {
+        data_type: 'character',
+        character_maximum_length: 2,
+        is_nullable: 'YES',
+        column_default: null,
+      },
+    ]);
+
+    const company = await companyFactory();
+    expect(company.countryCode).toBeNull();
+    expect((await countryColumnsOf(company.id)).countryCode).toBeNull();
+  });
+});
+
+describe('companiesRepository.setCountry (BAL-712)', () => {
+  it('sets a first country and writes exactly one company.country_set audit row', async () => {
+    const actor = await userFactory();
+    const company = await companyFactory({ updatedAt: SEEDED_UPDATED_AT });
+
+    const result = await companiesRepository.setCountry({
+      companyId: company.id,
+      countryCode: 'AU',
+      actorUserId: actor.id,
+    });
+
+    expect(result).toEqual({ outcome: 'changed', from: null, to: 'AU' });
+    const stored = await countryColumnsOf(company.id);
+    expect(stored.countryCode).toBe('AU');
+    expect(stored.updatedAt.getTime()).toBeGreaterThan(SEEDED_UPDATED_AT.getTime());
+
+    const audits = await companyAuditRows(company.id, COUNTRY_SET);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.actorUserId).toBe(actor.id);
+    expect(audits[0]?.metadata).toEqual({ from: null, to: 'AU' });
+  });
+
+  it('changes an existing country and records the previous one', async () => {
+    const actor = await userFactory();
+    const company = await companyFactory({ countryCode: 'AU' });
+
+    const result = await companiesRepository.setCountry({
+      companyId: company.id,
+      countryCode: 'NZ',
+      actorUserId: actor.id,
+    });
+
+    expect(result).toEqual({ outcome: 'changed', from: 'AU', to: 'NZ' });
+    expect((await countryColumnsOf(company.id)).countryCode).toBe('NZ');
+    const [audit] = await companyAuditRows(company.id, COUNTRY_SET);
+    expect(audit?.metadata).toEqual({ from: 'AU', to: 'NZ' });
+  });
+
+  it('records the impersonating staff member in the audit metadata when supplied', async () => {
+    const actor = await userFactory();
+    const staff = await userFactory();
+    const company = await companyFactory();
+
+    await companiesRepository.setCountry({
+      companyId: company.id,
+      countryCode: 'AU',
+      actorUserId: actor.id,
+      impersonatorUserId: staff.id,
+    });
+
+    const [audit] = await companyAuditRows(company.id, COUNTRY_SET);
+    expect(audit?.actorUserId).toBe(actor.id);
+    expect(audit?.metadata).toEqual({ from: null, to: 'AU', impersonatorUserId: staff.id });
+  });
+
+  it('omits the impersonatorUserId key when none is supplied', async () => {
+    const actor = await userFactory();
+    const company = await companyFactory();
+
+    await companiesRepository.setCountry({
+      companyId: company.id,
+      countryCode: 'AU',
+      actorUserId: actor.id,
+      impersonatorUserId: null,
+    });
+
+    const [audit] = await companyAuditRows(company.id, COUNTRY_SET);
+    expect(audit?.metadata).not.toHaveProperty('impersonatorUserId');
+  });
+
+  it('is a no-op for the same value: unchanged, no audit, updatedAt untouched', async () => {
+    const actor = await userFactory();
+    const company = await companyFactory({ countryCode: 'AU', updatedAt: SEEDED_UPDATED_AT });
+
+    const result = await companiesRepository.setCountry({
+      companyId: company.id,
+      countryCode: 'AU',
+      actorUserId: actor.id,
+    });
+
+    expect(result).toEqual({ outcome: 'unchanged' });
+    const stored = await countryColumnsOf(company.id);
+    expect(stored.countryCode).toBe('AU');
+    expect(stored.updatedAt.toISOString()).toBe(SEEDED_UPDATED_AT.toISOString());
+    await expect(companyAuditRows(company.id, COUNTRY_SET)).resolves.toHaveLength(0);
+  });
+
+  it('returns company_not_found for an unknown company', async () => {
+    const actor = await userFactory();
+    await expect(
+      companiesRepository.setCountry({
+        companyId: randomUUID(),
+        countryCode: 'AU',
+        actorUserId: actor.id,
+      })
+    ).resolves.toEqual({ outcome: 'company_not_found' });
+  });
+
+  it('rolls the column back when the audit insert throws (atomicity)', async () => {
+    const actor = await userFactory();
+    const company = await companyFactory();
+
+    const spy = vi
+      .spyOn(auditEventsRepository, 'record')
+      .mockRejectedValueOnce(new Error('audit boom'));
+
+    await expect(
+      companiesRepository.setCountry({
+        companyId: company.id,
+        countryCode: 'AU',
+        actorUserId: actor.id,
+      })
+    ).rejects.toThrow('audit boom');
+
+    spy.mockRestore();
+
+    expect((await countryColumnsOf(company.id)).countryCode).toBeNull();
+    await expect(companyAuditRows(company.id, COUNTRY_SET)).resolves.toHaveLength(0);
+  });
+
+  it('refuses a malformed code and writes nothing', async () => {
+    const actor = await userFactory();
+    const company = await companyFactory({ countryCode: 'AU' });
+
+    await expect(
+      companiesRepository.setCountry({
+        companyId: company.id,
+        countryCode: 'nz',
+        actorUserId: actor.id,
+      })
+    ).rejects.toThrow(/countryCode must be an uppercase ISO 3166-1 alpha-2 code/);
+
+    expect((await countryColumnsOf(company.id)).countryCode).toBe('AU');
+    await expect(companyAuditRows(company.id, COUNTRY_SET)).resolves.toHaveLength(0);
+  });
+});
+
+describe('companiesRepository.fillCountryIfNull (BAL-712)', () => {
+  it('fills a NULL country, returns true, and writes no audit row', async () => {
+    const company = await companyFactory({ updatedAt: SEEDED_UPDATED_AT });
+
+    await expect(companiesRepository.fillCountryIfNull(company.id, 'AU')).resolves.toBe(true);
+
+    const stored = await countryColumnsOf(company.id);
+    expect(stored.countryCode).toBe('AU');
+    expect(stored.updatedAt.getTime()).toBeGreaterThan(SEEDED_UPDATED_AT.getTime());
+    await expect(allCompanyAudits(company.id)).resolves.toHaveLength(0);
+  });
+
+  it('never overwrites a set country: returns false and leaves the row untouched', async () => {
+    const company = await companyFactory({ countryCode: 'AU', updatedAt: SEEDED_UPDATED_AT });
+
+    await expect(companiesRepository.fillCountryIfNull(company.id, 'NZ')).resolves.toBe(false);
+
+    const stored = await countryColumnsOf(company.id);
+    expect(stored.countryCode).toBe('AU');
+    expect(stored.updatedAt.toISOString()).toBe(SEEDED_UPDATED_AT.toISOString());
+  });
+
+  it('returns false for an unknown company', async () => {
+    await expect(companiesRepository.fillCountryIfNull(randomUUID(), 'AU')).resolves.toBe(false);
+  });
+
+  it('runs on the caller’s transaction and rolls back with it', async () => {
+    const company = await companyFactory();
+
+    await expect(
+      db.transaction(async (tx) => {
+        await expect(companiesRepository.fillCountryIfNull(company.id, 'AU', tx)).resolves.toBe(
+          true
+        );
+        throw new Error('force rollback');
+      })
+    ).rejects.toThrow('force rollback');
+
+    expect((await countryColumnsOf(company.id)).countryCode).toBeNull();
+  });
+
+  it('refuses a malformed code and writes nothing', async () => {
+    const company = await companyFactory();
+
+    await expect(companiesRepository.fillCountryIfNull(company.id, '')).rejects.toThrow(
+      /countryCode must be an uppercase ISO 3166-1 alpha-2 code/
+    );
+    expect((await countryColumnsOf(company.id)).countryCode).toBeNull();
+  });
+});
+
+describe('companiesRepository.listCountryBackfillCandidates (BAL-712, D9)', () => {
+  it('lists exactly the companies with no country AND a billing row, with the billing country', async () => {
+    const candidateA = await companyFactory();
+    const candidateB = await companyFactory();
+    const alreadySet = await companyFactory({ countryCode: 'AU' });
+    const noBilling = await companyFactory();
+    await seedPreBal712BillingRow(candidateA.id, 'NZ');
+    await seedPreBal712BillingRow(candidateB.id, 'GB');
+    await seedPreBal712BillingRow(alreadySet.id, 'NZ');
+
+    const mine = new Set([candidateA.id, candidateB.id, alreadySet.id, noBilling.id]);
+    const rows = (await companiesRepository.listCountryBackfillCandidates()).filter((row) =>
+      mine.has(row.companyId)
+    );
+
+    const expected = [
+      { companyId: candidateA.id, billingCountryCode: 'NZ' },
+      { companyId: candidateB.id, billingCountryCode: 'GB' },
+    ].sort((a, b) => (a.companyId < b.companyId ? -1 : 1));
+    // Ordered by company id (uuid byte order = lowercase hex order), so a run report is stable.
+    expect(rows).toEqual(expected);
+  });
+
+  it('drops a company once its country is filled', async () => {
+    const company = await companyFactory();
+    await seedPreBal712BillingRow(company.id, 'NZ');
+
+    await companiesRepository.fillCountryIfNull(company.id, 'NZ');
+
+    const rows = await companiesRepository.listCountryBackfillCandidates();
+    expect(rows.map((row) => row.companyId)).not.toContain(company.id);
   });
 });

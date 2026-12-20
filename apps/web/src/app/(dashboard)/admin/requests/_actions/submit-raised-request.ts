@@ -6,7 +6,11 @@ import { z } from 'zod';
 import { clientProvisioningRepository, type ProvisionClientRequestRefusal } from '@balo/db';
 import { DEFAULT_BALO_FEE_BPS } from '@balo/shared/pricing';
 import type { SessionUser } from '@/lib/auth/session';
-import { trackServerAndFlush, CLIENT_SETUP_SERVER_EVENTS } from '@/lib/analytics/server';
+import {
+  trackServerAndFlush,
+  CLIENT_SETUP_SERVER_EVENTS,
+  COMPANY_SERVER_EVENTS,
+} from '@/lib/analytics/server';
 import { actorHoldsPlatformCapability } from '@/lib/authz/live-platform-capability';
 import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { canRaiseRequestForCompany } from '@/lib/authz/raise-request-for-company';
@@ -38,6 +42,7 @@ type Step<T> = ({ ok: true } & T) | { ok: false; error: string; recheck?: boolea
 
 const inputSchema = z.object({ setup: clientSetupSchema, request: projectRequestInputSchema });
 const INVALID_INPUT = 'Check the details and try again.';
+const COUNTRY_REQUIRED = "Choose the company's country.";
 const CHECK_AGAIN = "That email's domain is already on Balo. Go back and check it again.";
 
 function parseRaisedInput(input: unknown): Step<{
@@ -90,21 +95,32 @@ async function resolveTarget(
     }
     return { ok: false, error: CLIENT_PROVISIONER_DENIED };
   }
+  // BAL-712 — a new company is always created with its country; an unclaimed one that already has a
+  // country keeps it (the repository fills a NULL and never overwrites).
   if (check.state === 'unclaimed') {
+    if (check.countryCode === null && setup.countryCode === null) {
+      return { ok: false, error: COUNTRY_REQUIRED };
+    }
     return {
       ok: true,
-      target: { kind: 'existing', companyId: check.companyId },
+      target: {
+        kind: 'existing',
+        companyId: check.companyId,
+        countryCode: check.countryCode === null ? setup.countryCode : null,
+      },
       companyName: check.companyName,
       domainCheck: 'unclaimed_existing',
       domain: check.domain,
     };
   }
+  if (setup.countryCode === null) return { ok: false, error: COUNTRY_REQUIRED };
   return {
     ok: true,
     target: {
       kind: 'new',
       companyName: setup.companyName,
       domain: check.state === 'personal' ? null : check.domain,
+      countryCode: setup.countryCode,
     },
     companyName: setup.companyName,
     domainCheck: check.state,
@@ -226,7 +242,16 @@ async function raise(user: SessionUser, rawInput: unknown): Promise<SubmitRaised
     domainCheck: resolved.domainCheck,
     inviteRole: result.inviteRole,
     companyProvisioned: resolved.target.kind === 'new',
+    countryCode: resolved.target.countryCode,
   });
+  if (result.countrySet && resolved.target.countryCode !== null) {
+    trackServerAndFlush(COMPANY_SERVER_EVENTS.COUNTRY_SET, {
+      source: 'staff_setup',
+      country_code: resolved.target.countryCode,
+      company_id: result.companyId,
+      distinct_id: user.id,
+    });
+  }
   trackServerAndFlush(CLIENT_SETUP_SERVER_EVENTS.COMPLETED, {
     domain_check: resolved.domainCheck,
     has_job_title: setup.contactJobTitle !== null,

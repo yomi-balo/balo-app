@@ -379,7 +379,12 @@ describe('sendProposalToContact — send', () => {
         { source: 'r2', key: 'proposals/p-1/client-v2.pdf', filename: 'CRM rebuild-v2.pdf' },
       ],
     });
-    expect(mockLoadClientDoc).toHaveBeenCalledWith(PROPOSAL, RELATIONSHIP, 'Northwind');
+    expect(mockLoadClientDoc).toHaveBeenCalledWith(
+      PROPOSAL,
+      RELATIONSHIP,
+      'Northwind',
+      'company-1'
+    );
     expect(JSON.stringify(payload)).not.toMatch(/payout|margin|expertPrice/i);
   });
 

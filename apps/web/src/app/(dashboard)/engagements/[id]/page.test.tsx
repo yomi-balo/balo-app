@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@/test/utils';
+import { fireEvent, render, screen } from '@/test/utils';
 import type { ProjectEngagementWithMilestones } from '@balo/db';
 import type { SessionUser } from '@/lib/auth/session';
 
@@ -40,6 +40,7 @@ const {
   mockHasDeliveryCapability,
   mockDeliveringStanding,
   mockFindPublicUsernames,
+  mockResolveTaxBasis,
 } = vi.hoisted(() => ({
   mockFindWithMilestones: vi.fn(),
   mockFindIdByProjectRequestId: vi.fn(),
@@ -64,6 +65,7 @@ const {
   mockHasDeliveryCapability: vi.fn(),
   mockDeliveringStanding: vi.fn(),
   mockFindPublicUsernames: vi.fn(),
+  mockResolveTaxBasis: vi.fn(),
 }));
 
 // `engagement-view.ts` value-imports `AUTO_ACCEPT_DAYS` from `@balo/db`; provide it
@@ -86,6 +88,7 @@ vi.mock('@balo/db', () => ({
   expertsRepository: { findPublicUsernamesByProfileIds: mockFindPublicUsernames },
 }));
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
+vi.mock('@/lib/tax/company-tax-basis', () => ({ resolveCompanyTaxBasis: mockResolveTaxBasis }));
 vi.mock('@/lib/authz', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/authz')>()),
   hasCapability: mockHasCapability,
@@ -219,6 +222,7 @@ beforeEach(() => {
     proposalAcceptedBy: null,
   });
   mockHasCapability.mockResolvedValue(true);
+  mockResolveTaxBasis.mockResolvedValue({ state: 'no_rule' });
   mockHasDeliveryCapability.mockResolvedValue(false);
   mockFindPublicUsernames.mockResolvedValue(new Map());
   mockLoadProjectSettlement.mockResolvedValue(
@@ -712,6 +716,49 @@ describe('EngagementWorkspacePage (RSC) — change orders and the staff money vi
     await renderPage();
 
     expect(mockListContentEdits).toHaveBeenCalledWith(['ms-edited']);
+  });
+
+  describe('the tax label on an approved increase', () => {
+    const APPROVED = {
+      status: 'approved',
+      sentAt: new Date('2026-10-18T00:00:00Z'),
+      decidedAt: new Date('2026-10-19T00:00:00Z'),
+      note: 'Adds a report',
+      priceDeltaCents: 100_000,
+    } as const;
+
+    beforeEach(() => {
+      mockFindWithMilestones.mockResolvedValue(
+        engagement({ pricingMethod: 'fixed', priceCents: 1_000_000, baloFeeBps: 2500 })
+      );
+      mockListChangeOrders.mockResolvedValue([makeOrder(APPROVED)]);
+      mockGetCurrentUser.mockResolvedValue(user({ companyId: COMPANY_ID }));
+    });
+
+    it("resolves the engagement company's basis and appends its label for the client", async () => {
+      mockResolveTaxBasis.mockResolvedValue({
+        state: 'applies',
+        countryCode: 'AU',
+        label: 'GST',
+        rateBps: 1000,
+      });
+
+      await renderPage();
+      fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+
+      expect(mockResolveTaxBasis).toHaveBeenCalledWith(COMPANY_ID);
+      expect(screen.getByText(/\(\+A\$1,250\) \+ GST$/)).toBeInTheDocument();
+    });
+
+    it('appends nothing when no tax applies', async () => {
+      mockResolveTaxBasis.mockResolvedValue({ state: 'unknown' });
+
+      await renderPage();
+      fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+
+      expect(screen.getByText(/Project price A\$12,500/)).toBeInTheDocument();
+      expect(screen.queryByText(/\+ GST/)).not.toBeInTheDocument();
+    });
   });
 
   describe('deciding on a sent change', () => {

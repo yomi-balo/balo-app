@@ -49,6 +49,11 @@ interface ProposalReviewProps {
   openShare?: boolean;
   /** Where the accept confirmation sends the client afterwards; defaults to the request page. */
   acceptedHref?: string;
+  /**
+   * Set only for a `manage_billing` holder viewing a company with no country (BAL-712): the
+   * summary box then offers an "Add country" button for that company. Null shows the ask copy.
+   */
+  countryPrompt?: { companyId: string } | null;
 }
 
 /** The landing params this surface consumes, dropped from the URL once honoured. */
@@ -112,6 +117,7 @@ export function ProposalReview({
   openChanges = false,
   openShare = false,
   acceptedHref,
+  countryPrompt = null,
 }: Readonly<ProposalReviewProps>): React.JSX.Element {
   const matched = useMemo(
     () => proposals.find((proposal) => proposal.relationshipId === activeRelationshipId),
@@ -279,6 +285,7 @@ export function ProposalReview({
                   showSummaryCells
                   onDownload={download}
                   downloadingId={downloadingId}
+                  countryPrompt={countryPrompt}
                 />
               </div>
             </div>
@@ -300,6 +307,7 @@ export function ProposalReview({
                 showSummaryCells
                 onDownload={download}
                 downloadingId={downloadingId}
+                countryPrompt={countryPrompt}
               />
             </div>
             {isAccepted && (

@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 3
 published: true
-updated: 2026-11-23
+updated: 2026-12-20
 related: [approving-a-change-to-your-project]
 ---
 
@@ -63,3 +63,10 @@ Choose an attachment on the proposal page to open the file. Attachments are only
 the expert has sent the proposal.
 
 ![The Attachments section of a proposal, with the Approval matrix PDF highlighted.](04)
+
+## Tax on the price
+
+Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The
+proposal shows it as **+ GST** beside the price, with the GST amount and the total underneath.
+That is a preview, worked out for your company's country. It's confirmed when you add your billing
+details. If the proposal asks for your company's country, an owner or admin can add it right there.

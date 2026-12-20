@@ -67,7 +67,12 @@ export async function loadSendToClientCard({
       ownerId === null ? Promise.resolve(false) : userMayReceiveContactAlerts(ownerId),
       proposalShareLinksRepository.findLiveContactLink(relationship.id),
       proposalsRepository.findExpertOrgName(proposal.id),
-      loadClientReviewDoc(proposal, relationship, request.company?.name ?? 'the client'),
+      loadClientReviewDoc(
+        proposal,
+        relationship,
+        request.company?.name ?? 'the client',
+        request.companyId
+      ),
       loadInviteEligibility('company', request.companyId),
     ]);
 

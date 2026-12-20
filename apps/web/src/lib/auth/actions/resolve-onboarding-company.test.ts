@@ -39,7 +39,7 @@ vi.mock('@balo/db', () => ({
   partyMembershipsRepository: { getPartyJoinSettings: mockGetPartyJoinSettings },
   companiesRepository: {
     findWithMembers: mockFindWithMembers,
-    updateName: mockUpdateName,
+    updateNameAndCountry: mockUpdateName,
   },
   usersRepository: { update: mockUsersUpdate, findForSessionSync: mockFindForSessionSync },
 }));

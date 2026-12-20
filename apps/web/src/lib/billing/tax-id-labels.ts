@@ -148,3 +148,12 @@ export function getTaxIdLabel(countryCode: string): TaxIdLabel {
   if (EU_VAT_COUNTRIES.has(code)) return EU_VAT_LABEL;
   return FALLBACK_TAX_ID_LABEL;
 }
+
+/**
+ * The display name for a billing country code (the `BILLING_COUNTRIES` name), or the code
+ * itself when it is not on the list. Case-insensitive on the code.
+ */
+export function billingCountryName(code: string): string {
+  const normalized = code.trim().toUpperCase();
+  return BILLING_COUNTRIES.find((country) => country.code === normalized)?.name ?? code;
+}

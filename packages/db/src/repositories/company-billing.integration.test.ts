@@ -1,11 +1,22 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { db } from '../client';
 import { companies, companyBillingDetails } from '../schema';
-import { userFactory, projectRequestFactory } from '../test/factories';
+import { companyFactory, userFactory, projectRequestFactory } from '../test/factories';
+import { companiesRepository } from './companies';
 import { companyBillingRepository, ensureClientBillingGateConfirmed } from './company-billing';
 import { projectRequestsRepository } from './project-requests';
+
+/** The company's own `country_code`, read raw. */
+async function companyCountryOf(companyId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ countryCode: companies.countryCode })
+    .from(companies)
+    .where(eq(companies.id, companyId));
+  if (row === undefined) throw new Error(`company ${companyId} not found`);
+  return row.countryCode;
+}
 
 /** Inserts a bare (non-personal-defaulting) company row and returns its id. */
 async function seedCompany(): Promise<string> {
@@ -32,7 +43,7 @@ describe('companyBillingRepository.upsertByCompanyId', () => {
   it('inserts a new row when none exists — fields round-trip, no deletedAt', async () => {
     const { companyId, userId } = await seedCompanyAndUser();
 
-    const row = await companyBillingRepository.upsertByCompanyId({
+    const { details: row } = await companyBillingRepository.upsertByCompanyId({
       companyId,
       legalName: 'Acme Legal Pty Ltd',
       countryCode: 'AU',
@@ -60,7 +71,7 @@ describe('companyBillingRepository.upsertByCompanyId', () => {
     const { companyId, userId } = await seedCompanyAndUser();
     const secondUser = await userFactory();
 
-    const first = await companyBillingRepository.upsertByCompanyId({
+    const { details: first } = await companyBillingRepository.upsertByCompanyId({
       companyId,
       legalName: 'Acme Legal Pty Ltd',
       countryCode: 'AU',
@@ -70,7 +81,7 @@ describe('companyBillingRepository.upsertByCompanyId', () => {
       submittedByUserId: userId,
     });
 
-    const second = await companyBillingRepository.upsertByCompanyId({
+    const { details: second } = await companyBillingRepository.upsertByCompanyId({
       companyId,
       legalName: 'Acme Global Inc',
       countryCode: 'US',
@@ -118,7 +129,7 @@ describe('companyBillingRepository.upsertByCompanyId', () => {
   it('persists null taxId and address when omitted (nullable columns)', async () => {
     const { companyId, userId } = await seedCompanyAndUser();
 
-    const row = await companyBillingRepository.upsertByCompanyId({
+    const { details: row } = await companyBillingRepository.upsertByCompanyId({
       companyId,
       legalName: 'No Tax Co',
       countryCode: 'AU',
@@ -133,7 +144,7 @@ describe('companyBillingRepository.upsertByCompanyId', () => {
   it('bumps updatedAt on update while preserving createdAt', async () => {
     const { companyId, userId } = await seedCompanyAndUser();
 
-    const first = await companyBillingRepository.upsertByCompanyId({
+    const { details: first } = await companyBillingRepository.upsertByCompanyId({
       companyId,
       legalName: 'First',
       countryCode: 'AU',
@@ -141,7 +152,7 @@ describe('companyBillingRepository.upsertByCompanyId', () => {
       submittedByUserId: userId,
     });
 
-    const second = await companyBillingRepository.upsertByCompanyId({
+    const { details: second } = await companyBillingRepository.upsertByCompanyId({
       companyId,
       legalName: 'Second',
       countryCode: 'AU',
@@ -185,6 +196,103 @@ describe('companyBillingRepository.upsertByCompanyId', () => {
         submittedByUserId: randomUUID(),
       })
     ).rejects.toThrow();
+  });
+
+  // ── BAL-712: the company country fill ──
+
+  it('fills a NULL company country from the billing country in the same call', async () => {
+    const { companyId, userId } = await seedCompanyAndUser();
+    expect(await companyCountryOf(companyId)).toBeNull();
+
+    const result = await companyBillingRepository.upsertByCompanyId({
+      companyId,
+      legalName: 'Kiwi Co Ltd',
+      countryCode: 'NZ',
+      billingEmail: 'billing@kiwi.test',
+      submittedByUserId: userId,
+    });
+
+    expect(result.companyCountryFilled).toBe(true);
+    expect(result.details.countryCode).toBe('NZ');
+    expect(await companyCountryOf(companyId)).toBe('NZ');
+  });
+
+  it('never overwrites a company country that is already set', async () => {
+    const company = await companyFactory({ countryCode: 'AU' });
+    const user = await userFactory();
+
+    const result = await companyBillingRepository.upsertByCompanyId({
+      companyId: company.id,
+      legalName: 'Acme Global Inc',
+      countryCode: 'US',
+      billingEmail: 'billing@acme.test',
+      submittedByUserId: user.id,
+    });
+
+    expect(result.companyCountryFilled).toBe(false);
+    expect(result.details.countryCode).toBe('US');
+    expect(await companyCountryOf(company.id)).toBe('AU');
+  });
+
+  it('reports no fill on an edit once the first capture has filled the country', async () => {
+    const { companyId, userId } = await seedCompanyAndUser();
+    const input = {
+      companyId,
+      legalName: 'Acme Legal Pty Ltd',
+      billingEmail: 'billing@acme.test',
+      submittedByUserId: userId,
+    };
+
+    const first = await companyBillingRepository.upsertByCompanyId({ ...input, countryCode: 'AU' });
+    const edit = await companyBillingRepository.upsertByCompanyId({ ...input, countryCode: 'NZ' });
+
+    expect(first.companyCountryFilled).toBe(true);
+    expect(edit.companyCountryFilled).toBe(false);
+    expect(edit.details.countryCode).toBe('NZ');
+    expect(await companyCountryOf(companyId)).toBe('AU');
+  });
+
+  it('fills on the upsert’s own transaction, never the base client', async () => {
+    // The test harness runs every statement on one connection, so a fill issued on the base
+    // `db` would still roll back with the savepoint and the rollback test below could not
+    // tell the two apart. Pinning the executor is what makes that regression visible.
+    const { companyId, userId } = await seedCompanyAndUser();
+    const spy = vi.spyOn(companiesRepository, 'fillCountryIfNull');
+
+    await companyBillingRepository.upsertByCompanyId({
+      companyId,
+      legalName: 'Acme Legal Pty Ltd',
+      countryCode: 'AU',
+      billingEmail: 'billing@acme.test',
+      submittedByUserId: userId,
+    });
+
+    const [call] = spy.mock.calls;
+    spy.mockRestore();
+    expect(call?.slice(0, 2)).toEqual([companyId, 'AU']);
+    expect(call?.[2]).toBeDefined();
+    expect(call?.[2]).not.toBe(db);
+  });
+
+  it('rolls the billing row back when the country fill throws (one transaction)', async () => {
+    const { companyId, userId } = await seedCompanyAndUser();
+    const spy = vi
+      .spyOn(companiesRepository, 'fillCountryIfNull')
+      .mockRejectedValueOnce(new Error('fill boom'));
+
+    await expect(
+      companyBillingRepository.upsertByCompanyId({
+        companyId,
+        legalName: 'Acme Legal Pty Ltd',
+        countryCode: 'AU',
+        billingEmail: 'billing@acme.test',
+        submittedByUserId: userId,
+      })
+    ).rejects.toThrow('fill boom');
+    spy.mockRestore();
+
+    await expect(companyBillingRepository.findByCompanyId(companyId)).resolves.toBeUndefined();
+    expect(await companyCountryOf(companyId)).toBeNull();
   });
 });
 

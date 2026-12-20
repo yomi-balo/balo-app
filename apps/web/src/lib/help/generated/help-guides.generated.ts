@@ -13,7 +13,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "cases-projects"
     },
     "order": 4,
-    "updated": "2026-12-13",
+    "updated": "2026-12-20",
     "related": [
       "reviewing-a-proposal"
     ],
@@ -105,6 +105,18 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
             "kind": "html",
             "html": "<p>If you open a proposal that was emailed to a colleague, sign in with your own work address. When it's on your company's domain and verified, you can join the company and accept right there. Tick the box to agree to the Balo Project T&amp;Cs for your company, then choose <strong>Join and accept</strong>. Or choose <strong>Join without accepting</strong> to join the workspace and look first. If your company approves new members first, ask to join and you can read the proposal while you wait for approval, then open it again to act on it. When a colleague accepts, the person the proposal was sent to and your Balo contact are both told. Any other address can read the proposal but can't act on it.</p>",
             "id": "s7-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 8,
+        "title": "Tax on the price",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The\nproposal shows it as <strong>+ GST</strong> beside the price, with the GST amount and the total underneath.\nThat is a preview, worked out for your company's country. It's confirmed when you add your billing\ndetails. If the proposal doesn't know your company's country yet, ask an admin of your company to\nadd it.</p>",
+            "id": "s8-b0"
           }
         ],
         "screenshot": null
@@ -2298,7 +2310,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "cases-projects"
     },
     "order": 3,
-    "updated": "2026-11-23",
+    "updated": "2026-12-20",
     "related": [
       "approving-a-change-to-your-project"
     ],
@@ -2381,6 +2393,18 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           "width": 1184,
           "height": 242
         }
+      },
+      {
+        "n": 5,
+        "title": "Tax on the price",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The\nproposal shows it as <strong>+ GST</strong> beside the price, with the GST amount and the total underneath.\nThat is a preview, worked out for your company's country. It's confirmed when you add your billing\ndetails. If the proposal asks for your company's country, an owner or admin can add it right there.</p>",
+            "id": "s5-b0"
+          }
+        ],
+        "screenshot": null
       }
     ]
   },
@@ -3052,7 +3076,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "projects"
     },
     "order": 2,
-    "updated": "2026-12-13",
+    "updated": "2026-12-20",
     "related": [
       "project-requests-for-experts"
     ],
@@ -3215,6 +3239,18 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
             "kind": "html",
             "html": "<p>These three sections are lists, and each one is optional. You can add up to 20 items to a list, and\neach item can run to 500 characters. An item is one line of plain text, so a line break becomes a\nspace and formatting isn't kept.</p>\n<ul>\n<li><strong>Assumptions</strong> — what your price and timeline rely on. If one turns out not to hold, it's your\nbasis for proposing a change.</li>\n<li><strong>Not included</strong> — anything explicitly out of scope.</li>\n<li><strong>Additional terms</strong> — terms of your own for this project. They add to Balo's Project T&amp;Cs and\ncan't replace them. Balo's terms sit at the top of the section, with the rule for the pricing\nmethod you chose, so you can see what already applies before you add your own.</li>\n</ul>\n<p>To work in a list:</p>\n<ul>\n<li>Type an item and press <strong>Enter</strong> to start the next one. An empty item is dropped when you leave it.</li>\n<li>Paste a list and each line becomes its own item, with any bullet or number removed.</li>\n<li>Move an item with the arrow keys or the reorder controls. Items keep the order you give them.</li>\n<li>Remove an item, then choose <strong>Undo</strong> if you change your mind.</li>\n<li>Once an item gets close to the limit, a character counter appears.</li>\n</ul>\n<p>If an item looks like it names a price or a rate, the editor warns you. Keep amounts in the price\nsection: the client sees your list items exactly as you typed them, without Balo's service added.</p>\n<p>If you leave <strong>Assumptions</strong> and <strong>Not included</strong> both empty, the checklist adds a gentle reminder.\nIt never stops you from sending. The summary beside the page shows how many items each list holds.</p>",
             "id": "s9-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 10,
+        "title": "Enter your price without GST",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Enter your price or rate excluding GST. Balo adds any GST to the client's invoice, so it never\ncomes out of the amount you receive. The tax preview only appears on the client's view of the\nproposal, never in the builder.</p>",
+            "id": "s10-b0"
           }
         ],
         "screenshot": null

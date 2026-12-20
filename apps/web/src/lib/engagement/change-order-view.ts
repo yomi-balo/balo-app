@@ -232,6 +232,8 @@ interface ViewContext {
   loggedMinutesByMilestone: Readonly<Record<string, number>>;
   /** The signed-in viewer, so "You" is only ever said about the viewer's own act. */
   viewerUserId: string | null;
+  /** The client company's tax label (e.g. "GST") when a tax applies to it, else null. */
+  clientTaxLabel: string | null;
 }
 
 /** The expert-side person behind an order's act, named from the viewer's engagement. */
@@ -322,7 +324,12 @@ function fixedPriceEffect(
   const { from, to, shown } = moneyMovement(order, index, vc);
   if (shown === 0) return { text: "The price doesn't change.", hint: null };
 
-  const text = `Project price ${formatWholeCurrency(from, currency)} → ${formatWholeCurrency(to, currency)} (${signedMoney(shown, currency)})`;
+  const base = `Project price ${formatWholeCurrency(from, currency)} → ${formatWholeCurrency(to, currency)} (${signedMoney(shown, currency)})`;
+  // BAL-712 — the approved increase is stated before tax; only the client lens is told the tax
+  // is added (the expert never sees a client-side tax line).
+  const addsTax =
+    isClient && order.status === 'approved' && shown > 0 && vc.clientTaxLabel !== null;
+  const text = addsTax ? `${base} + ${vc.clientTaxLabel}` : base;
   if (settled) return { text, hint: null };
   if (isClient) {
     const amount = formatWholeCurrency(Math.abs(shown), currency);
@@ -586,6 +593,11 @@ export interface ChangeOrderViewOptions {
   loggedMinutesByMilestone?: Readonly<Record<string, number>>;
   /** The signed-in viewer, so "You" is only ever said about the viewer's own act. */
   viewerUserId?: string | null;
+  /**
+   * The client company's tax label (BAL-712), e.g. "GST", when a tax applies to it. The caller
+   * passes it for every lens; it only ever appears on the client lens.
+   */
+  clientTaxLabel?: string | null;
 }
 
 /**
@@ -602,7 +614,12 @@ export function mapChangeOrdersToView(
   canDecide: boolean,
   options: ChangeOrderViewOptions = {}
 ): ChangeOrderPanelView {
-  const { now = new Date(), loggedMinutesByMilestone = {}, viewerUserId = null } = options;
+  const {
+    now = new Date(),
+    loggedMinutesByMilestone = {},
+    viewerUserId = null,
+    clientTaxLabel = null,
+  } = options;
   const vc: ViewContext = {
     engagement,
     lens: ctx.lens,
@@ -612,6 +629,7 @@ export function mapChangeOrdersToView(
     now,
     loggedMinutesByMilestone,
     viewerUserId,
+    clientTaxLabel,
   };
   const open = findOpenOrder(orders);
   const indexed = orders.map((order, index) => ({ order, index }));

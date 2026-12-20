@@ -34,6 +34,8 @@ const {
   mockFindPublicUsernames,
   mockListActiveShareLinks,
   mockLoadSendToClientCard,
+  mockResolveTaxBasis,
+  mockHasCapability,
 } = vi.hoisted(() => ({
   mockFindByIdWithRelations: vi.fn(),
   mockFindCurrentByRelationship: vi.fn(),
@@ -57,6 +59,8 @@ const {
   mockFindPublicUsernames: vi.fn(),
   mockListActiveShareLinks: vi.fn(),
   mockLoadSendToClientCard: vi.fn(),
+  mockResolveTaxBasis: vi.fn(),
+  mockHasCapability: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
@@ -83,6 +87,13 @@ vi.mock('@/components/balo/project-request/proposal/send-to-client/send-to-clien
   SendToClientCardUnavailable: () => <div data-testid="send-card-unavailable-stub" />,
 }));
 vi.mock('@/lib/auth/session', () => ({ getCurrentUser: mockGetCurrentUser }));
+vi.mock('@/lib/tax/company-tax-basis', () => ({
+  resolveCompanyTaxBasis: (...args: unknown[]) => mockResolveTaxBasis(...args),
+}));
+vi.mock('@/lib/authz', () => ({
+  hasCapability: (...args: unknown[]) => mockHasCapability(...args),
+  CAPABILITIES: { MANAGE_BILLING: 'manage_billing' },
+}));
 vi.mock('next/navigation', () => ({
   notFound: mockNotFound,
   redirect: mockRedirect,
@@ -349,6 +360,8 @@ beforeEach(() => {
   mockFindPublicUsernames.mockResolvedValue(new Map());
   mockListActiveShareLinks.mockResolvedValue([]);
   mockLoadSendToClientCard.mockResolvedValue(null);
+  mockResolveTaxBasis.mockResolvedValue({ state: 'no_rule' });
+  mockHasCapability.mockResolvedValue(false);
   mockNotFound.mockImplementation(() => {
     throw new Error('NEXT_NOT_FOUND');
   });
@@ -1101,6 +1114,62 @@ describe('ProposalSurfacePage (RSC) — client review branch', () => {
       (doc) => doc.expert.profileHref
     );
     expect(hrefs).toEqual(['/experts/priya-nair', null]);
+  });
+
+  describe('tax preview', () => {
+    const APPLIES = { state: 'applies', countryCode: 'AU', label: 'GST', rateBps: 1000 };
+
+    async function renderClientReview(): Promise<Record<string, unknown>> {
+      mockGetCurrentUser.mockResolvedValue(user({ expertProfileId: undefined }));
+      mockFindByIdWithRelations.mockResolvedValue(
+        request({ relationships: [relationship({ status: 'proposal_submitted' })] })
+      );
+      mockResolveRequestLens.mockReturnValue(clientCtx());
+      mockFindCurrentByRelationship.mockResolvedValue(draft({ status: 'submitted' }));
+      seedChildren();
+      await renderPage();
+      return mockReview.mock.calls[0]?.[0] as Record<string, unknown>;
+    }
+
+    it("resolves the request company's basis once and puts the preview on each client doc", async () => {
+      mockResolveTaxBasis.mockResolvedValue(APPLIES);
+
+      const props = await renderClientReview();
+
+      expect(mockResolveTaxBasis).toHaveBeenCalledTimes(1);
+      expect(mockResolveTaxBasis).toHaveBeenCalledWith(COMPANY_ID);
+      const [doc] = props.proposals as Array<{ priceCents: number; taxPreview?: unknown }>;
+      // 1_200_000 grossed up at 2500 bps is 1_500_000; 10% on that is 150_000.
+      expect(doc?.taxPreview).toEqual({ ...APPLIES, taxCents: 150_000, totalCents: 1_650_000 });
+      expect(props.countryPrompt).toBeNull();
+    });
+
+    it('offers the add-country prompt to a billing manager when the country is unknown', async () => {
+      mockResolveTaxBasis.mockResolvedValue({ state: 'unknown' });
+      mockHasCapability.mockResolvedValue(true);
+
+      const props = await renderClientReview();
+
+      expect(mockHasCapability).toHaveBeenCalledWith(expect.anything(), 'manage_billing', {
+        companyId: COMPANY_ID,
+      });
+      expect(props.countryPrompt).toEqual({ companyId: COMPANY_ID });
+    });
+
+    it('offers no prompt to a viewer without manage_billing', async () => {
+      mockResolveTaxBasis.mockResolvedValue({ state: 'unknown' });
+      mockHasCapability.mockResolvedValue(false);
+
+      expect((await renderClientReview()).countryPrompt).toBeNull();
+    });
+
+    it('does not resolve a capability when the country is already known', async () => {
+      mockResolveTaxBasis.mockResolvedValue(APPLIES);
+
+      await renderClientReview();
+
+      expect(mockHasCapability).not.toHaveBeenCalled();
+    });
   });
 
   it('renders the review with unlinked headers when the username read fails', async () => {

@@ -6,6 +6,8 @@
  * or DB types leak through here — every field is a plain serialisable primitive.
  */
 
+import type { ProposalTaxPreview } from '@/lib/tax/proposal-tax-preview';
+
 /** Expert identity as shown in the proposal header (display strings, not records). */
 export interface ProposalExpertIdentity {
   name: string; // full display name, or 'Your expert'
@@ -148,4 +150,9 @@ export interface ProposalReviewDoc {
    * never leak to a non-admin surface.
    */
   adminPricing?: AdminProposalPricing;
+  /**
+   * Client docs only (BAL-712, ADR-1066). The tax preview on the grossed-up price, recomputed
+   * on every read and stored nowhere. Structurally absent from expert/admin docs.
+   */
+  taxPreview?: ProposalTaxPreview;
 }

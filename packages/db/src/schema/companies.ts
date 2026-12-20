@@ -1,6 +1,7 @@
 import {
   pgTable,
   uuid,
+  char,
   text,
   boolean,
   timestamp,
@@ -29,6 +30,18 @@ export const companies = pgTable(
     slug: text('slug').unique(),
     logoUrl: text('logo_url'),
     domain: text('domain'),
+
+    // ADR-1066 — the client company's country (ISO 3166-1 alpha-2, the `BILLING_COUNTRIES`
+    // codes), the input to its tax preview. NULL until set: a personal workspace starts
+    // without one and onboarding, staff setup, settings or billing capture fills it. Where
+    // `company_billing_details.country_code` exists it WINS over this column; billing
+    // capture only fills this one while it is still NULL, and never overwrites it.
+    // No CHECK and no index: the settings, onboarding and staff-setup writes validate against
+    // `BILLING_COUNTRIES` server-side, while the billing-details fill copies the billing code
+    // as saved (shape-checked only). Every write is keyed by the primary key, and the only
+    // read that filters on it is the one-off country backfill, which drives from
+    // `company_billing_details`.
+    countryCode: char('country_code', { length: 2 }),
 
     isPersonal: boolean('is_personal').default(true).notNull(),
 

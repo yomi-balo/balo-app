@@ -37,7 +37,8 @@ function view(
   engagement = makeProject(),
   canDecide = true,
   loggedMinutesByMilestone: Record<string, number> = {},
-  viewerUserId: string | null = null
+  viewerUserId: string | null = null,
+  clientTaxLabel: string | null = null
 ): ReturnType<typeof mapChangeOrdersToView> {
   return mapChangeOrdersToView(
     orders,
@@ -45,7 +46,7 @@ function view(
     ctxFor(lens),
     deriveEngagementParties(engagement),
     canDecide,
-    { now: NOW, loggedMinutesByMilestone, viewerUserId }
+    { now: NOW, loggedMinutesByMilestone, viewerUserId, clientTaxLabel }
   );
 }
 
@@ -264,6 +265,58 @@ describe('mapChangeOrdersToView — fixed-price money, per lens (fee concealment
       hint: null,
     });
     expect(effectiveExpertPriceCents(1_000_000, [approved, next])).toBe(1_100_000);
+  });
+});
+
+describe('mapChangeOrdersToView — the tax line on an approved increase (BAL-712)', () => {
+  const approvedFixed = makeOrder({
+    ...sentFixed,
+    id: 'co-ok',
+    status: 'approved',
+    decidedAt: new Date('2026-10-20T00:00:00Z'),
+    decidedBy: DANA,
+  });
+  const withLabel = (
+    order: Parameters<typeof mapChangeOrdersToView>[0][number],
+    lens: EngagementLens,
+    label: string | null = 'GST'
+  ): ReturnType<typeof mapChangeOrdersToView> =>
+    view([order], lens, makeProject(), true, {}, null, label);
+
+  it('ends a client-lens approved increase with the tax label', () => {
+    expect(withLabel(approvedFixed, 'client').history[0]?.priceEffect).toEqual({
+      text: 'Project price A$12,500 → A$13,750 (+A$1,250) + GST',
+      hint: null,
+    });
+  });
+
+  it('names the label it is given, never a literal GST', () => {
+    expect(withLabel(approvedFixed, 'client', 'VAT').history[0]?.priceEffect?.text).toMatch(
+      / \+ VAT$/
+    );
+  });
+
+  it('never adds it for the expert or admin lens', () => {
+    for (const lens of ['expert', 'admin'] as const) {
+      expect(withLabel(approvedFixed, lens).history[0]?.priceEffect?.text).not.toContain('GST');
+    }
+  });
+
+  it('adds nothing without a label', () => {
+    expect(withLabel(approvedFixed, 'client', null).history[0]?.priceEffect?.text).toBe(
+      'Project price A$12,500 → A$13,750 (+A$1,250)'
+    );
+  });
+
+  it('leaves a sent order unchanged', () => {
+    expect(withLabel(sentFixed, 'client').open?.priceEffect?.text).toBe(
+      'Project price A$12,500 → A$13,750 (+A$1,250)'
+    );
+  });
+
+  it('leaves an approved price cut unchanged', () => {
+    const cut = makeOrder({ ...approvedFixed, priceDeltaCents: -200_000 });
+    expect(withLabel(cut, 'client').history[0]?.priceEffect?.text).not.toContain('GST');
   });
 });
 

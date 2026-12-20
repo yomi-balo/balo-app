@@ -6,7 +6,7 @@ category:
   expert: projects
 order: 2
 published: true
-updated: 2026-12-13
+updated: 2026-12-20
 related: [project-requests-for-experts]
 ---
 
@@ -183,3 +183,9 @@ section: the client sees your list items exactly as you typed them, without Balo
 
 If you leave **Assumptions** and **Not included** both empty, the checklist adds a gentle reminder.
 It never stops you from sending. The summary beside the page shows how many items each list holds.
+
+## Enter your price without GST
+
+Enter your price or rate excluding GST. Balo adds any GST to the client's invoice, so it never
+comes out of the amount you receive. The tax preview only appears on the client's view of the
+proposal, never in the builder.

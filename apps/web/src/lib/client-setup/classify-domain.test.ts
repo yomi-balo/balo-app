@@ -35,7 +35,13 @@ describe('classifyDomainOwner', () => {
     expect(
       classifyDomainOwner(
         'acme.com',
-        { partyType: 'company', partyId: 'co-1', partyName: 'Acme', memberCount: 0 },
+        {
+          partyType: 'company',
+          partyId: 'co-1',
+          partyName: 'Acme',
+          memberCount: 0,
+          countryCode: null,
+        },
         contact
       )
     ).toEqual({
@@ -43,15 +49,38 @@ describe('classifyDomainOwner', () => {
       domain: 'acme.com',
       companyId: 'co-1',
       companyName: 'Acme',
+      countryCode: null,
       contact,
     });
+  });
+
+  it('carries a country the unclaimed company already has', () => {
+    expect(
+      classifyDomainOwner(
+        'acme.com',
+        {
+          partyType: 'company',
+          partyId: 'co-1',
+          partyName: 'Acme',
+          memberCount: 0,
+          countryCode: 'GB',
+        },
+        null
+      )
+    ).toMatchObject({ state: 'unclaimed', countryCode: 'GB' });
   });
 
   it('is on_balo for a company with members', () => {
     expect(
       classifyDomainOwner(
         'acme.com',
-        { partyType: 'company', partyId: 'co-1', partyName: 'Acme', memberCount: 3 },
+        {
+          partyType: 'company',
+          partyId: 'co-1',
+          partyName: 'Acme',
+          memberCount: 3,
+          countryCode: null,
+        },
         null
       )
     ).toEqual({
@@ -67,7 +96,13 @@ describe('classifyDomainOwner', () => {
   it('is on_balo for ANY agency, even one with no members', () => {
     const check = classifyDomainOwner(
       'cloudpeak.com',
-      { partyType: 'agency', partyId: 'ag-1', partyName: 'CloudPeak', memberCount: 0 },
+      {
+        partyType: 'agency',
+        partyId: 'ag-1',
+        partyName: 'CloudPeak',
+        memberCount: 0,
+        countryCode: null,
+      },
       null
     );
     expect(check.state).toBe('on_balo');

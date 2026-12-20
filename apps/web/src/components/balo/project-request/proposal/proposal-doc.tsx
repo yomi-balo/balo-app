@@ -28,6 +28,8 @@ import { BaloTermsBlock } from './balo-terms-block';
 import { NumberedList } from './numbered-list';
 import { firstName } from './proposal-name';
 import { BALO_TERMS_ADDITIVE_SENTENCE } from './proposal-standard-terms';
+import { ProposalTaxStrip } from './proposal-tax-strip';
+import { taxAmountSuffix, taxInvoiceNote } from './proposal-tax-copy';
 import {
   buildProposalSummaryCells,
   pricingMethodLabel,
@@ -66,6 +68,11 @@ interface ProposalDocProps {
   onDownload?: (attachment: ProposalReviewAttachment) => void;
   /** The attachment id currently being fetched, which disables its row and shows a spinner. */
   downloadingId?: string | null;
+  /**
+   * Set only on the signed-in client proposal page, for a `manage_billing` holder (BAL-712).
+   * With no company country the summary box then offers "Add country"; null shows the ask copy.
+   */
+  countryPrompt?: { companyId: string } | null;
 }
 
 /** Props that anchor a section for the nav, or `{}` when un-anchored. */
@@ -111,6 +118,7 @@ export function ProposalDoc({
   showSummaryCells = false,
   onDownload,
   downloadingId = null,
+  countryPrompt = null,
 }: Readonly<ProposalDocProps>): React.JSX.Element {
   const isTM = doc.pricingMethod === 'tm';
 
@@ -180,7 +188,7 @@ export function ProposalDoc({
 
       {/* 2 — Money / timeframe banner (default), or the client summary box (BAL-392) */}
       {showSummaryCells ? (
-        <SummaryCells doc={doc} />
+        <SummaryCells doc={doc} countryPrompt={countryPrompt} />
       ) : (
         <div className="border-border from-primary/[0.07] to-primary/[0.02] flex items-end justify-between gap-3 rounded-2xl border bg-gradient-to-br p-[18px]">
           <div>
@@ -251,15 +259,7 @@ export function ProposalDoc({
       {/* 6 — Payment terms (adaptive) */}
       <section {...anchor('payment')}>
         <SectionLabel icon={DollarSign}>Payment terms</SectionLabel>
-        {isTM ? (
-          <TmTerms doc={doc} />
-        ) : (
-          <FixedTerms
-            installments={doc.installments}
-            priceCents={doc.priceCents}
-            currency={doc.currency}
-          />
-        )}
+        {isTM ? <TmTerms doc={doc} /> : <FixedTerms doc={doc} />}
       </section>
 
       {/* 7 — Terms: Balo's Project T&Cs, then the expert's additional terms */}
@@ -331,20 +331,30 @@ function ClauseGroup({
  * value is a supplement, never the only explanation — the full schedule is in PAYMENT
  * TERMS below.
  */
-function SummaryCells({ doc }: Readonly<{ doc: ProposalReviewDoc }>): React.JSX.Element {
+function SummaryCells({
+  doc,
+  countryPrompt,
+}: Readonly<{
+  doc: ProposalReviewDoc;
+  countryPrompt: { companyId: string } | null;
+}>): React.JSX.Element {
   const isTM = doc.pricingMethod === 'tm';
   const cells = buildProposalSummaryCells(doc);
   return (
     <div className="border-border overflow-hidden rounded-2xl border">
-      <div className="from-primary/[0.07] to-primary/[0.02] border-border flex items-end justify-between gap-3 border-b bg-gradient-to-br px-4 py-[14px]">
+      <div className="border-border bg-card flex items-end justify-between gap-3 border-b px-4 py-[14px]">
         <p className="text-muted-foreground truncate text-[11px] font-bold tracking-[0.05em] uppercase">
           {proposalTotalLabel(doc.pricingMethod)}
         </p>
         <p className="text-foreground text-[30px] leading-none font-extrabold whitespace-nowrap tabular-nums">
           {formatWholeCurrency(doc.priceCents, doc.currency)}
           {isTM && <span className="text-muted-foreground text-sm font-semibold"> est.</span>}
+          <span className="text-muted-foreground text-sm font-semibold">
+            {taxAmountSuffix(doc)}
+          </span>
         </p>
       </div>
+      <ProposalTaxStrip doc={doc} countryPrompt={countryPrompt} />
       <dl
         data-testid="proposal-summary-cells"
         className="bg-border grid grid-cols-2 gap-px sm:grid-cols-4"
@@ -414,15 +424,10 @@ function MilestoneRow({
   );
 }
 
-function FixedTerms({
-  installments,
-  priceCents,
-  currency,
-}: Readonly<{
-  installments: ProposalReviewDoc['installments'];
-  priceCents: number;
-  currency: string;
-}>): React.JSX.Element {
+function FixedTerms({ doc }: Readonly<{ doc: ProposalReviewDoc }>): React.JSX.Element {
+  const { installments, priceCents, currency } = doc;
+  const suffix = taxAmountSuffix(doc);
+  const invoiceNote = taxInvoiceNote(doc);
   return (
     <div className="flex flex-col gap-2">
       <div className="border-border flex h-[38px] overflow-hidden rounded-[10px] border">
@@ -451,22 +456,28 @@ function FixedTerms({
             <span className="text-foreground text-[13.5px] font-semibold">
               {inst.label} —{' '}
               {formatWholeCurrency(Math.round((priceCents * inst.pct) / 100), currency)}
+              {suffix}
             </span>
           </div>
           <span className="text-muted-foreground text-xs">{inst.pct}%</span>
         </div>
       ))}
+      {invoiceNote !== null && <p className="text-muted-foreground px-1 text-xs">{invoiceNote}</p>}
     </div>
   );
 }
 
 function TmTerms({ doc }: Readonly<{ doc: ProposalReviewDoc }>): React.JSX.Element {
+  const suffix = taxAmountSuffix(doc);
+  const invoiceNote = taxInvoiceNote(doc);
   const deposit =
     doc.depositCents === null
       ? null
-      : `${formatWholeCurrency(doc.depositCents, doc.currency)} deposit on acceptance`;
+      : `${formatWholeCurrency(doc.depositCents, doc.currency)}${suffix} deposit on acceptance`;
   const rate =
-    doc.rateCents === null ? null : `${formatWholeCurrency(doc.rateCents, doc.currency)}/hr`;
+    doc.rateCents === null
+      ? null
+      : `${formatWholeCurrency(doc.rateCents, doc.currency)}/hr${suffix}`;
   const invoiced = doc.cadence === null ? null : `Invoiced ${doc.cadence}`;
   const parts = [deposit, rate, invoiced].filter((p): p is string => p !== null);
 
@@ -474,8 +485,12 @@ function TmTerms({ doc }: Readonly<{ doc: ProposalReviewDoc }>): React.JSX.Eleme
     <div className="border-border rounded-xl border px-4 py-3.5">
       <p className="text-foreground text-[13.5px] leading-relaxed">
         {parts.length > 0 ? <span className="font-semibold">{parts.join(', then ')}. </span> : null}
-        {formatWholeCurrency(doc.priceCents, doc.currency)} is an estimate, not a cap.
+        {formatWholeCurrency(doc.priceCents, doc.currency)}
+        {suffix} is an estimate, not a cap.
       </p>
+      {invoiceNote !== null && (
+        <p className="text-muted-foreground mt-1.5 text-xs">{invoiceNote}</p>
+      )}
     </div>
   );
 }

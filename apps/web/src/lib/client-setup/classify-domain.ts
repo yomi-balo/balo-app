@@ -8,6 +8,8 @@ export type ClientSetupDomainCheck =
       domain: string;
       companyId: string;
       companyName: string;
+      /** BAL-712 — null until a country is set; staff then supply it (it fills the null only). */
+      countryCode: string | null;
       contact: { name: string; setUpOnIso: string } | null;
     }
   | {
@@ -31,6 +33,8 @@ export interface DomainOwnerFacts {
   partyId: string;
   partyName: string;
   memberCount: number;
+  /** The owning company's country (BAL-712); always null for an agency. */
+  countryCode: string | null;
 }
 
 /** Link to the party in Admin › Lookup. */
@@ -54,6 +58,7 @@ export function classifyDomainOwner(
       domain,
       companyId: owner.partyId,
       companyName: owner.partyName,
+      countryCode: owner.countryCode,
       contact,
     };
   }

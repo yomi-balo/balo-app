@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { track, PROJECT_EVENTS } from '@/lib/analytics';
 import type { AcceptProposalResult } from '@/app/(dashboard)/projects/[requestId]/_actions/accept-proposal';
 import type { ProposalReviewDoc } from './proposal-review-types';
+import type { ProposalTaxPreview } from '@/lib/tax/proposal-tax-preview';
 
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
@@ -245,6 +246,83 @@ describe('AcceptConfirmModal', () => {
     expect(screen.getByText('40% upfront')).toBeInTheDocument();
     expect(screen.getByText('on delivery')).toBeInTheDocument();
     expect(screen.getByText('Fixed price')).toBeInTheDocument();
+  });
+
+  describe('the tax preview (BAL-712)', () => {
+    const applies = (priceCents: number): Extract<ProposalTaxPreview, { state: 'applies' }> => ({
+      state: 'applies',
+      countryCode: 'AU',
+      label: 'GST',
+      rateBps: 1000,
+      taxCents: priceCents / 10,
+      totalCents: priceCents + priceCents / 10,
+    });
+    const NONE: ProposalTaxPreview = {
+      state: 'none',
+      countryCode: 'NZ',
+      label: 'GST',
+      note: null,
+    };
+
+    it('Fixed: the Total reads + GST, and Due now and Then carry the tax they will invoice', () => {
+      renderModal(fixedDoc({ taxPreview: applies(1_000_000) }));
+
+      expect(screen.getByText('A$10,000 + GST')).toBeInTheDocument();
+      // 40% = A$4,000 + A$400 GST; the remaining A$6,000 + A$600 GST.
+      expect(screen.getByText('A$4,400')).toBeInTheDocument();
+      expect(screen.getByText('40% upfront, incl. A$400 GST')).toBeInTheDocument();
+      expect(screen.getByText('A$6,600')).toBeInTheDocument();
+      expect(screen.getByText('on delivery, incl. A$600 GST')).toBeInTheDocument();
+    });
+
+    it('Fixed with no schedule: the full amount due now includes the tax', () => {
+      renderModal(fixedDoc({ installments: [], taxPreview: applies(1_000_000) }));
+
+      expect(screen.getByText('A$11,000')).toBeInTheDocument();
+      expect(screen.getByText('full amount, incl. A$1,000 GST')).toBeInTheDocument();
+    });
+
+    it('Fixed zero-rate: says the price is GST-free and adds nothing', () => {
+      renderModal(fixedDoc({ taxPreview: NONE }));
+
+      expect(screen.getByText('Fixed price · GST-free')).toBeInTheDocument();
+      expect(screen.getByText('A$10,000')).toBeInTheDocument();
+      expect(screen.getByText('A$4,000')).toBeInTheDocument();
+      expect(screen.getByText('40% upfront')).toBeInTheDocument();
+    });
+
+    it('T&M: the deposit includes the tax and the rate reads + GST', () => {
+      renderModal(tmDoc({ taxPreview: applies(5_000_000) }));
+
+      expect(screen.getByText('A$50,000 + GST')).toBeInTheDocument();
+      expect(screen.getByText('A$5,500')).toBeInTheDocument();
+      expect(screen.getByText('deposit, incl. A$500 GST')).toBeInTheDocument();
+      expect(screen.getByText('billed against time at A$250/hr + GST')).toBeInTheDocument();
+    });
+
+    it('says nothing about tax for no_rule', () => {
+      renderModal(fixedDoc({ taxPreview: { state: 'no_rule' } }));
+
+      expect(screen.queryByText(/GST/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/billing details/)).not.toBeInTheDocument();
+      expect(screen.getByText('A$4,000')).toBeInTheDocument();
+    });
+
+    it('shows one muted line that tax is confirmed with billing details for unknown', () => {
+      renderModal(fixedDoc({ taxPreview: { state: 'unknown' } }));
+
+      expect(screen.getAllByText('Tax is confirmed when you add billing details.')).toHaveLength(1);
+      expect(screen.queryByText(/GST/)).not.toBeInTheDocument();
+      expect(screen.getByText('A$4,000')).toBeInTheDocument();
+    });
+
+    it('names the rule label it is given, never a literal GST', () => {
+      renderModal(fixedDoc({ taxPreview: { ...applies(1_000_000), label: 'VAT' } }));
+
+      expect(screen.getByText('A$10,000 + VAT')).toBeInTheDocument();
+      expect(screen.getByText('40% upfront, incl. A$400 VAT')).toBeInTheDocument();
+      expect(screen.queryByText(/GST/)).not.toBeInTheDocument();
+    });
   });
 
   it('computes the T&M money summary (deposit now, billed against time)', () => {

@@ -50,16 +50,24 @@ vi.mock('@/lib/rate-limit/memory-window', () => ({
   checkMemoryLimit: (...a: unknown[]) => mockCheckLimit(...a),
 }));
 
+const mockHydrate = vi.fn();
+const mockResolveTaxBasis = vi.fn();
+vi.mock('@/lib/tax/company-tax-basis', () => ({
+  resolveCompanyTaxBasis: (...a: unknown[]) => mockResolveTaxBasis(...a),
+}));
 vi.mock('@/lib/project-request/proposal-audience-view', () => ({
-  hydrateReviewDoc: () => ({
-    id: PROPOSAL_ID,
-    version: 3,
-    pricingMethod: 'fixed',
-    priceCents: 300_000,
-    currency: 'aud',
-    additionalTerms: ['One round of revisions'],
-    expert: { name: 'Priya Nair', company: 'Meridian Consulting' },
-  }),
+  hydrateReviewDoc: (...a: unknown[]) => {
+    mockHydrate(...a);
+    return {
+      id: PROPOSAL_ID,
+      version: 3,
+      pricingMethod: 'fixed',
+      priceCents: 300_000,
+      currency: 'aud',
+      additionalTerms: ['One round of revisions'],
+      expert: { name: 'Priya Nair', company: 'Meridian Consulting' },
+    };
+  },
 }));
 
 const mockGetCurrentUser = vi.fn();
@@ -138,6 +146,7 @@ function primeHappyPath(
   } = {}
 ): void {
   mockCheckLimit.mockReturnValue(true);
+  mockResolveTaxBasis.mockResolvedValue({ state: 'unknown' });
   mockGetCurrentUser.mockResolvedValue(null);
   mockFindRefreshable.mockResolvedValue(undefined);
   mockHeaders.mockResolvedValue(new Headers({ 'x-forwarded-for': '1.2.3.4' }));
@@ -217,6 +226,35 @@ describe('SharedProposalPage', () => {
     );
     // Access is stamped once the proposal is confirmed renderable.
     expect(mockRecordAccess).toHaveBeenCalledWith(LINK_ID);
+  });
+
+  it("hydrates the client doc with the request company's live tax basis", async () => {
+    primeHappyPath();
+    mockResolveTaxBasis.mockResolvedValue({
+      state: 'applies',
+      countryCode: 'AU',
+      label: 'GST',
+      rateBps: 1000,
+    });
+    await renderPage();
+
+    expect(mockResolveTaxBasis).toHaveBeenCalledWith('company-1');
+    expect(mockHydrate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        audience: 'client',
+        taxBasis: { state: 'applies', countryCode: 'AU', label: 'GST', rateBps: 1000 },
+      })
+    );
+  });
+
+  it('never offers the add-country prompt on the shared page', async () => {
+    primeHappyPath();
+    await renderPage();
+
+    const props = mockProposalDocProps.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(props.countryPrompt ?? null).toBeNull();
   });
 
   it('reports the open to the contact-open alert with the new count, the link row and the request', async () => {

@@ -9,6 +9,7 @@ import { BaloCard } from '@/components/balo/card/balo-card';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { CompanyCountrySelect } from '@/components/balo/company/company-country-select';
 import { clearEntryPointDraft } from '@/components/balo/project-request/panel/use-project-draft';
 import type { ClientSetupDomainCheck } from '@/lib/client-setup/classify-domain';
 import type { ClientSetupInput } from '@/lib/client-setup/schema';
@@ -57,6 +58,7 @@ type CheckState =
   | { status: 'done'; email: string; check: ClientSetupDomainCheck };
 
 const UNASSIGNED = '';
+const COUNTRY_BLOCKED_REASON = "Choose the company's country to continue.";
 const WHITESPACE = /\s/;
 const FIELD_CLASS = 'flex flex-col gap-1.5';
 const TEXT_ACTION_CLASS =
@@ -131,6 +133,51 @@ function CompanyField({
   );
 }
 
+/** An unclaimed company that already has a country keeps it; staff are not asked again. */
+function hasCountryOnFile(check: ClientSetupDomainCheck | null): boolean {
+  return check?.state === 'unclaimed' && check.countryCode !== null;
+}
+
+/** The country in the setup payload: null when the field is hidden or still empty. */
+function countryToSend(hidden: boolean, code: string): string | null {
+  return hidden || code === '' ? null : code;
+}
+
+interface CountryFieldProps {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** True when the empty country is what is blocking Continue. */
+  invalid: boolean;
+  blockedReasonId: string;
+}
+
+function CountryField({
+  id,
+  value,
+  onChange,
+  invalid,
+  blockedReasonId,
+}: Readonly<CountryFieldProps>): React.JSX.Element {
+  return (
+    <div className={FIELD_CLASS}>
+      <Label htmlFor={id}>
+        Company country
+        <RequiredMark />
+      </Label>
+      <CompanyCountrySelect
+        id={id}
+        value={value}
+        onValueChange={onChange}
+        invalid={invalid}
+        required
+        aria-describedby={invalid ? blockedReasonId : undefined}
+      />
+      <p className="text-muted-foreground text-xs">Used to work out tax on their invoices.</p>
+    </div>
+  );
+}
+
 interface OwnerFieldProps {
   id: string;
   staff: readonly StaffOption[];
@@ -181,6 +228,8 @@ interface BlockedReasonInput {
   firstName: string;
   lastName: string;
   email: string;
+  /** True when the country field is on screen and still empty. */
+  countryMissing: boolean;
   status: CheckState['status'];
   check: ClientSetupDomainCheck | null;
 }
@@ -188,6 +237,7 @@ interface BlockedReasonInput {
 /** Why Continue is disabled, in one short line; null when it can be pressed. */
 function continueBlockedReason(input: Readonly<BlockedReasonInput>): string | null {
   if (input.companyName.trim() === '') return 'Add the company name to continue.';
+  if (input.countryMissing) return COUNTRY_BLOCKED_REASON;
   if (input.firstName.trim() === '' || input.lastName.trim() === '') {
     return "Add the contact's first and last name to continue.";
   }
@@ -218,6 +268,7 @@ export function ClientSetupScreen({
   const [lastName, setLastName] = useState('');
   const [jobTitle, setJobTitle] = useState('');
   const [email, setEmail] = useState('');
+  const [countryCode, setCountryCode] = useState('');
   const [ownerId, setOwnerId] = useState<string>(
     canChooseOwner && staff.some((person) => person.id === actorUserId) ? actorUserId : UNASSIGNED
   );
@@ -244,6 +295,9 @@ export function ClientSetupScreen({
   const check = current.status === 'done' ? current.check : null;
   const unclaimedName = check?.state === 'unclaimed' ? check.companyName : null;
   const shownCompanyName = unclaimedName ?? companyName;
+  // An unclaimed company that already has a country keeps it: the field is only for a new company
+  // or one with none, and the server fills a NULL and never overwrites.
+  const countryHidden = hasCountryOnFile(check);
 
   const runCheck = useCallback((target: string): void => {
     latestCheckRef.current = target;
@@ -279,6 +333,7 @@ export function ClientSetupScreen({
     firstName,
     lastName,
     email: normalisedEmail,
+    countryMissing: !countryHidden && countryCode === '',
     status: current.status,
     check,
   });
@@ -292,6 +347,7 @@ export function ClientSetupScreen({
       contactLastName: lastName.trim(),
       contactJobTitle: jobTitle.trim(),
       contactEmail: normalisedEmail,
+      countryCode: countryToSend(countryHidden, countryCode),
       baloOwnerUserId: canChooseOwner && ownerId !== UNASSIGNED ? ownerId : null,
     };
     return {
@@ -299,7 +355,17 @@ export function ClientSetupScreen({
       companyName: setup.companyName,
       contactName: `${setup.contactFirstName} ${setup.contactLastName}`,
     };
-  }, [shownCompanyName, firstName, lastName, jobTitle, normalisedEmail, canChooseOwner, ownerId]);
+  }, [
+    shownCompanyName,
+    firstName,
+    lastName,
+    jobTitle,
+    normalisedEmail,
+    countryHidden,
+    countryCode,
+    canChooseOwner,
+    ownerId,
+  ]);
 
   const handleSubmit = useCallback(
     (event: React.SyntheticEvent<HTMLFormElement>): void => {
@@ -368,6 +434,15 @@ export function ClientSetupScreen({
               locked={unclaimedName !== null}
               onChange={setCompanyName}
             />
+            {countryHidden ? null : (
+              <CountryField
+                id={`${ids}-country`}
+                value={countryCode}
+                onChange={setCountryCode}
+                invalid={blockedReason === COUNTRY_BLOCKED_REASON}
+                blockedReasonId={blockedReasonId}
+              />
+            )}
             <OwnerField
               id={`${ids}-owner`}
               staff={staff}

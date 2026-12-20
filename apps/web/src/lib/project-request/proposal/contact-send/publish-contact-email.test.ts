@@ -26,7 +26,12 @@ import {
   type PreparedContactEmail,
 } from './publish-contact-email';
 
-const request = { id: 'req-1', title: 'CPQ rollout', company: { name: 'Northwind' } };
+const request = {
+  id: 'req-1',
+  companyId: 'co-1',
+  title: 'CPQ rollout',
+  company: { name: 'Northwind' },
+};
 const relationship = { id: 'rel-1' };
 const proposal = { id: 'prop-1', version: 3 };
 const CLIENT_DOC = { expert: { name: 'Sam Lee' } };
@@ -58,7 +63,7 @@ describe('prepareContactProposalEmail', () => {
     ]);
     expect(prepared.clientDoc).toBe(CLIENT_DOC);
     expect(prepared.expertOrgName).toBe('CloudPeak');
-    expect(mocks.loadDoc).toHaveBeenCalledWith(proposal, relationship, 'Northwind');
+    expect(mocks.loadDoc).toHaveBeenCalledWith(proposal, relationship, 'Northwind', 'co-1');
   });
 
   it('renders nothing when no PDF is asked for', async () => {
@@ -76,7 +81,7 @@ describe('prepareContactProposalEmail', () => {
       attachPdf: false,
     } as unknown as Parameters<typeof prepareContactProposalEmail>[0]);
 
-    expect(mocks.loadDoc).toHaveBeenCalledWith(proposal, relationship, 'the client');
+    expect(mocks.loadDoc).toHaveBeenCalledWith(proposal, relationship, 'the client', 'co-1');
   });
 
   it('propagates a render failure', async () => {

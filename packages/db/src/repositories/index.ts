@@ -23,6 +23,11 @@ export type {
   SetCompanyReviewNameHiddenResult,
   // BAL-691 — the staff ownership transfer's company input.
   CompanyTransferOwnershipInput,
+  // BAL-712 — the company country writers (onboarding rename, settings, backfill).
+  UpdateNameAndCountryInput,
+  SetCompanyCountryInput,
+  SetCompanyCountryResult,
+  CountryBackfillCandidate,
 } from './companies';
 export { agenciesRepository, AgencyDomainCaptureConflictError } from './agencies';
 export type {
@@ -148,6 +153,7 @@ export {
   type PayoutDetailsWinner,
 } from './payouts';
 export { companyBillingRepository, ensureClientBillingGateConfirmed } from './company-billing';
+export type { UpsertCompanyBillingResult } from './company-billing';
 export type { CompanyBillingDetails, NewCompanyBillingDetails } from '../schema';
 export type {
   ProductsByCategory,
