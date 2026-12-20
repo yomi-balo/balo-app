@@ -494,6 +494,21 @@ export const PLATFORM_CAPABILITIES = {
    * `VIEW_PLATFORM_ADMIN`; the write action resolves this token itself, live.
    */
   MANAGE_HOME_FEATURED_EXPERTS: 'manage_home_featured_experts',
+  /**
+   * BAL-711 — change which Balo company invoices each client region, the legal details of a
+   * Balo billing company, and the tax rules (label, rate, invoice note, on/off) applied to
+   * invoices. Every write is audited with a reason.
+   *
+   * ⚠ A NEW TOKEN RATHER THAN A REUSED ONE, DELIBERATELY. It is NOT `VIEW_PLATFORM_ADMIN`
+   * (reachability, not a per-surface grant) and NOT `MANAGE_PLATFORM_FEES` (that prices a single
+   * project; this one decides the tax Balo charges on every invoice it issues).
+   *
+   * ADR-1066 / ADR-1035 §A1.3: granted to `super_admin` ONLY, OUTSIDE `PLATFORM_STAFF_BUNDLE`,
+   * so a staff `admin` can read the page but cannot change anything. No DB restriction —
+   * `users_platform_capabilities_staff_array` pins only the shape. Every action resolves this
+   * token itself, live.
+   */
+  MANAGE_BILLING_CONFIG: 'manage_billing_config',
 } as const;
 
 export type PlatformCapability = (typeof PLATFORM_CAPABILITIES)[keyof typeof PLATFORM_CAPABILITIES];
@@ -595,6 +610,10 @@ export const PLATFORM_CAPABILITY_LABELS: Readonly<
   },
   [PLATFORM_CAPABILITIES.MANAGE_PROMO_CODES]: {
     name: 'Create and manage promo codes',
+    group: 'money',
+  },
+  [PLATFORM_CAPABILITIES.MANAGE_BILLING_CONFIG]: {
+    name: 'Manage billing config',
     group: 'money',
   },
   [PLATFORM_CAPABILITIES.RESOLVE_ADMIN_ALERTS]: {
@@ -751,6 +770,7 @@ export const PLATFORM_ROLE_CAPABILITIES: Record<string, readonly PlatformCapabil
     PLATFORM_CAPABILITIES.MANAGE_STAFF_CAPABILITIES,
     PLATFORM_CAPABILITIES.TRANSFER_PARTY_OWNERSHIP,
     PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY,
+    PLATFORM_CAPABILITIES.MANAGE_BILLING_CONFIG,
   ],
 };
 
@@ -939,6 +959,7 @@ export const PLATFORM_CAPABILITY_SEAL_ORDER: readonly PlatformCapability[] = Obj
   PLATFORM_CAPABILITIES.TRANSFER_PARTY_OWNERSHIP, //            24 (BAL-691)
   PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY, //              25 (BAL-692)
   PLATFORM_CAPABILITIES.MANAGE_HOME_FEATURED_EXPERTS, //        26
+  PLATFORM_CAPABILITIES.MANAGE_BILLING_CONFIG, //               27 (BAL-711)
 ]);
 
 export type SealedPlatformCapabilityIndexes = number[];

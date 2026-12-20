@@ -48,6 +48,7 @@ describe('resolveActiveAdminSection', () => {
     ['/admin', 'home'],
     ['/admin/catalogue', 'catalogue'],
     ['/admin/catalogue/deep', 'catalogue'],
+    ['/admin/config/tax', 'catalogue'],
     ['/admin/requests', 'requests'],
     ['/admin/requests/new', 'requests'],
     ['/admin/applications', 'applications'],

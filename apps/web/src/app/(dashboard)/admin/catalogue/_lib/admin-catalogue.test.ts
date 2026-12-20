@@ -1,16 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { PLATFORM_CAPABILITIES, type PlatformCapability } from '@balo/shared/authz';
+import {
+  PLATFORM_CAPABILITIES,
+  PLATFORM_ROLE_CAPABILITIES,
+  type PlatformCapability,
+} from '@balo/shared/authz';
 import { ADMIN_CATALOGUE_ROWS, resolveCatalogueRows } from './admin-catalogue';
 
 const FULL_STAFF_SET: readonly PlatformCapability[] = Object.values(PLATFORM_CAPABILITIES);
 
 describe('ADMIN_CATALOGUE_ROWS (D9)', () => {
-  it('is the seven pinned rows, in order, with the design reference’s statuses and tones', () => {
+  it('is the eight pinned rows, in order, with the design reference’s statuses and tones', () => {
     // BAL-551 fix round F14 — the catalogue indexes "the admin surfaces that already exist",
     // and Lookup now exists.
     expect(ADMIN_CATALOGUE_ROWS.map((r) => [r.title, r.href, r.status, r.tone])).toEqual([
       ['Projects', '/projects?lens=admin', 'Shipped', 'success'],
       ['Platform config', '/admin/config', 'Not on main yet', 'warning'],
+      ['Tax and billing', '/admin/config/tax', 'Shipped', 'success'],
       ['Promo codes', '/promo-codes', 'Shipped', 'success'],
       ['Engagements', '/engagements', 'Shipped', 'success'],
       ['Lookup', '/admin/lookup', 'Shipped', 'success'],
@@ -33,9 +38,19 @@ describe('ADMIN_CATALOGUE_ROWS (D9)', () => {
 });
 
 describe('resolveCatalogueRows (D10)', () => {
-  it('a full staff bundle sees NO view-only row — the production state today', () => {
+  it('a super_admin (every token) sees NO view-only row', () => {
     const resolved = resolveCatalogueRows(ADMIN_CATALOGUE_ROWS, FULL_STAFF_SET);
     expect(resolved.every((r) => !r.isViewOnly)).toBe(true);
+  });
+
+  it('the REAL admin role set sees exactly Tax and billing as view-only (BAL-711)', () => {
+    // `MANAGE_BILLING_CONFIG` is super_admin only, so an admin who can open the catalogue sees
+    // that one row but cannot act on it. This is the production state for admins today.
+    const adminHeld = PLATFORM_ROLE_CAPABILITIES['admin'] ?? [];
+    expect(adminHeld.length).toBeGreaterThan(0);
+    const resolved = resolveCatalogueRows(ADMIN_CATALOGUE_ROWS, adminHeld);
+    expect(resolved.filter((r) => r.isViewOnly).map((r) => r.key)).toEqual(['tax_and_billing']);
+    expect(resolved.find((r) => r.key === 'tax_and_billing')?.linkHref).toBe('/admin/config/tax');
   });
 
   it('SYNTHETIC HELD SET omitting MANAGE_PROMO_CODES makes exactly the Promo codes row view-only', () => {
@@ -60,6 +75,7 @@ describe('resolveCatalogueRows (D10)', () => {
     // `true` for 'engagements' in production. This synthetic empty-held-set input is the only way
     // the branch is exercised at all (mirrors the SYNTHETIC HELD SET test above).
     expect(resolved.filter((r) => r.isViewOnly).map((r) => r.key)).toEqual([
+      'tax_and_billing',
       'promo_codes',
       'engagements',
       'lookup',
@@ -73,6 +89,7 @@ describe('resolveCatalogueRows (D10)', () => {
     const resolved = resolveCatalogueRows(ADMIN_CATALOGUE_ROWS, FULL_STAFF_SET);
     expect(resolved.filter((r) => r.linkHref !== null).map((r) => r.key)).toEqual([
       'projects',
+      'tax_and_billing',
       'promo_codes',
       'engagements',
       'lookup',

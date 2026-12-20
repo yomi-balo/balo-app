@@ -16,6 +16,7 @@ import {
   emitPartyDomainReassigned,
   emitPartyDomainRemoved,
 } from '@/lib/analytics/party-join';
+import { REASON_REQUIRED_ERROR, SAVE_FAILED_ERROR } from '../../../_lib/staff-action-copy';
 import { personName } from '../../_lib/staff-domain-view';
 import type {
   ConflictOwnerView,
@@ -36,8 +37,7 @@ export const rawDomainSchema = z.string().max(253);
 
 export const INVALID_REQUEST = 'Invalid request.';
 export const DOMAIN_FORMAT_ERROR = 'Enter a domain like acme.co.nz, without https:// or @.';
-export const REASON_REQUIRED_ERROR = 'Add a reason so the audit log shows why this changed.';
-export const SAVE_FAILED_ERROR = "Couldn't save that change. Nothing was changed — try again.";
+export { REASON_REQUIRED_ERROR, SAVE_FAILED_ERROR };
 export const ALREADY_REMOVED_ERROR = 'That domain was already removed.';
 
 export const blockedDomainError = (domain: string): string =>

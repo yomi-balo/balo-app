@@ -57,6 +57,7 @@ const APPENDED_SINCE_BAL_558: readonly string[] = [
   'transfer_party_ownership',
   'manage_expert_identity',
   'manage_home_featured_experts',
+  'manage_billing_config',
 ];
 
 const CAPABILITY_COMPARATOR = (a: string, b: string): number => a.localeCompare(b);
@@ -75,8 +76,8 @@ describe('PLATFORM_CAPABILITY_SEAL_ORDER — the frozen wire format', () => {
     ]);
   });
 
-  it('has exactly 27 entries (deliberate literal pin — adding a token is a conscious act)', () => {
-    expect(PLATFORM_CAPABILITY_SEAL_ORDER).toHaveLength(27);
+  it('has exactly 28 entries (deliberate literal pin — adding a token is a conscious act)', () => {
+    expect(PLATFORM_CAPABILITY_SEAL_ORDER).toHaveLength(28);
   });
 
   it('is exhaustive and unique over PLATFORM_CAPABILITIES', () => {
@@ -121,16 +122,17 @@ describe('encodeSealedPlatformCapabilities / decodeSealedPlatformCapabilities �
     expect(encodeSealedPlatformCapabilities(['transfer_party_ownership'])).toEqual([24]);
     expect(encodeSealedPlatformCapabilities(['manage_expert_identity'])).toEqual([25]);
     expect(encodeSealedPlatformCapabilities(['manage_home_featured_experts'])).toEqual([26]);
+    expect(encodeSealedPlatformCapabilities(['manage_billing_config'])).toEqual([27]);
     expect(decodeSealedPlatformCapabilities([17, 18])).toEqual([
       'manage_any_request_sourcing',
       'manage_any_kickoff_gate',
     ]);
   });
 
-  it('decodes the full encoded axis back to 27 tokens', () => {
+  it('decodes the full encoded axis back to 28 tokens', () => {
     const all = Object.values(PLATFORM_CAPABILITIES);
     expect(decodeSealedPlatformCapabilities(encodeSealedPlatformCapabilities(all))).toHaveLength(
-      27
+      28
     );
   });
 
@@ -152,7 +154,7 @@ describe('decodeSealedPlatformCapabilities — tri-state and fail-closed', () =>
   it('drops every malformed element and keeps only the valid index', () => {
     const result = decodeSealedPlatformCapabilities([
       0,
-      27,
+      28,
       -1,
       1.5,
       NaN,

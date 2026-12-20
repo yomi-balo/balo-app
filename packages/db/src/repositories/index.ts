@@ -294,6 +294,26 @@ export { expertReferralInvitesRepository } from './expert-referral-invites';
 // BAL-717 — the public contact form's store. Write-only; nothing reads it back yet.
 export { contactMessagesRepository, type CreateContactMessageInput } from './contact-messages';
 export type { ContactMessage, NewContactMessage, ContactMessageTopic } from '../schema';
+// BAL-711 / ADR-1066 — the ONLY access path to `billing_entities`, `billing_entity_routing` and
+// `tax_rules`. Every write records its `billing_config.*` audit row in the same transaction.
+export {
+  billingConfigRepository,
+  type BillingEntityRow,
+  type RoutingRow,
+  type TaxRuleRow,
+  type BillingConfigSnapshot,
+  type BillingConfigChangeRow,
+  type UpdateTaxRuleInput,
+  type UpdateTaxRuleResult,
+  type SetTaxRuleEnabledInput,
+  type SetTaxRuleEnabledResult,
+  type SetBillingRoutingInput,
+  type SetBillingRoutingResult,
+  type UpdateBillingEntityDetailsInput,
+  type UpdateBillingEntityDetailsResult,
+  type ActivateBillingEntityInput,
+  type ActivateBillingEntityResult,
+} from './billing-config';
 export {
   RELATIONSHIP_STATUS_TRANSITIONS,
   isAllowedRelationshipTransition,

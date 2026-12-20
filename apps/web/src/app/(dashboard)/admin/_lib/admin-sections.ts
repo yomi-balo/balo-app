@@ -69,9 +69,9 @@ const SECTION_KEYS = new Set<string>(ADMIN_SECTION_ORDER.map((section) => sectio
 /**
  * `/admin` → `'home'`; `/admin/catalogue` → `'catalogue'`; `/admin/applications/{id}` →
  * `'applications'` (segment index 2 only — the detail route's id is never inspected), and by the
- * same rule `/admin/health/capture` → `'health'`; anything else (including `/admin/__proto__`,
- * `/settings/admin`) → `null`. Segment index 2 tested
- * against a `Set` — never a regex (SonarCloud S5852) and never a bare object index (the
+ * same rule `/admin/health/capture` → `'health'`; `/admin/config/tax` → `'catalogue'` (no chip of
+ * its own); anything else (including `/admin/__proto__`, `/settings/admin`) → `null`. Segment
+ * index 2 tested against a `Set` — never a regex (SonarCloud S5852) and never a bare object index (the
  * `__proto__` / `constructor` prototype-pollution class `nav-registry.ts:317-322` documents).
  */
 export function resolveActiveAdminSection(pathname: string): AdminSectionKey | null {
@@ -79,5 +79,7 @@ export function resolveActiveAdminSection(pathname: string): AdminSectionKey | n
   const [, root, segment] = parts;
   if (root !== 'admin') return null;
   if (segment === undefined) return 'home';
+  // `/admin/config/*` (Tax and billing, BAL-711) lives under the "Config & catalogue" chip.
+  if (segment === 'config') return 'catalogue';
   return SECTION_KEYS.has(segment) ? (segment as AdminSectionKey) : null;
 }

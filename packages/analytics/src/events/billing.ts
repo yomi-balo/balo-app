@@ -25,6 +25,8 @@ export const BILLING_SERVER_EVENTS = {
   EMAIL_SEEDED: 'billing_email_seeded',
   /** BAL-522 — an explicit change from /settings/billing (never the seed). */
   EMAIL_UPDATED: 'billing_email_updated',
+  /** BAL-711 — staff changed a tax rule, a billing company or the region routing. */
+  CONFIG_CHANGED: 'billing_config_changed',
 } as const;
 
 export interface BillingServerEventMap {
@@ -51,6 +53,18 @@ export interface BillingServerEventMap {
     previous_source: 'seeded' | 'set' | null;
     /** Whole days between the previous write and this one; `null` when there was none. */
     days_since_set: number | null;
+    distinct_id: string;
+  };
+  [BILLING_SERVER_EVENTS.CONFIG_CHANGED]: {
+    change:
+      | 'rule_updated'
+      | 'rule_enabled'
+      | 'rule_disabled'
+      | 'routing_changed'
+      | 'entity_updated'
+      | 'entity_activated';
+    /** The billing company the change applied to; for routing, the company now billing. */
+    billing_entity: 'AU' | 'IE';
     distinct_id: string;
   };
 }
