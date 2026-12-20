@@ -41,11 +41,13 @@ const {
   mockMaterializeFromKickoff,
   InvalidStatusTransitionError,
   KickoffGatesIncompleteError,
+  TaxNotLockedError,
   EngagementTermsCoherenceError,
   ExpertNoLongerAvailableError,
 } = vi.hoisted(() => {
   class InvalidStatusTransitionError extends Error {}
   class KickoffGatesIncompleteError extends Error {}
+  class TaxNotLockedError extends Error {}
   class ExpertNoLongerAvailableError extends Error {}
   class EngagementTermsCoherenceError extends Error {
     public readonly rule: string;
@@ -62,6 +64,7 @@ const {
     mockMaterializeFromKickoff: vi.fn(),
     InvalidStatusTransitionError,
     KickoffGatesIncompleteError,
+    TaxNotLockedError,
     EngagementTermsCoherenceError,
     ExpertNoLongerAvailableError,
   };
@@ -82,6 +85,7 @@ vi.mock('@balo/db', () => ({
   },
   InvalidStatusTransitionError,
   KickoffGatesIncompleteError,
+  TaxNotLockedError,
   EngagementTermsCoherenceError,
   ExpertNoLongerAvailableError,
 }));
@@ -413,6 +417,16 @@ describe('approveKickoffAction', () => {
       success: false,
       error: GATES_INCOMPLETE,
     });
+  });
+
+  it('maps a TaxNotLockedError to the fix-the-rule copy and notifies nobody', async () => {
+    mockMaterializeFromKickoff.mockRejectedValue(new TaxNotLockedError());
+    expect(await approveKickoffAction(VALID_INPUT)).toEqual({
+      success: false,
+      error:
+        "The tax hasn't locked yet, so the invoice amount isn't final. Fix the tax rule, then try again.",
+    });
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('maps an EngagementTermsCoherenceError to clean terms copy + a warn (defensive, no analytics)', async () => {

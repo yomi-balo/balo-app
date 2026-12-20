@@ -282,15 +282,26 @@ describe('lockRequestTaxTx — preview comparison (X2)', () => {
     expect(reloaded.taxPreviewRateBps).toBe(0);
   });
 
-  it('does not flag a company with no country when billing is first given at the gate', async () => {
+  it('does not flag a company with no country when the locked rate is 0%', async () => {
     const request = await seedRequest({ billingCountry: 'NZ', companyCountry: null });
 
     const { taxLock } = await lockOnTx(request.id);
 
-    expect(taxLock).toMatchObject({ outcome: 'locked', previewDiffered: false });
+    expect(taxLock).toMatchObject({ outcome: 'locked', rateBps: 0, previewDiffered: false });
     const reloaded = await reload(request.id);
     expect(reloaded.taxPreviewDiffered).toBe(false);
-    expect(reloaded.taxPreviewRateBps).toBeNull();
+    expect(reloaded.taxPreviewRateBps).toBe(0);
+  });
+
+  it('flags a company with no country when the locked rate charges tax', async () => {
+    const request = await seedRequest({ billingCountry: 'AU', companyCountry: null });
+
+    const { taxLock } = await lockOnTx(request.id);
+
+    expect(taxLock).toMatchObject({ outcome: 'locked', rateBps: 1000, previewDiffered: true });
+    const reloaded = await reload(request.id);
+    expect(reloaded.taxPreviewDiffered).toBe(true);
+    expect(reloaded.taxPreviewRateBps).toBe(0);
   });
 
   it('flags a preview that had no rule, with no old rate', async () => {

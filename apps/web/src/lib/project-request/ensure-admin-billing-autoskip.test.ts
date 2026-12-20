@@ -59,7 +59,8 @@ describe('ensureAdminBillingAutoskip', () => {
     expect(mockReportTaxLock).toHaveBeenCalledWith(
       REQUEST_ID,
       taxLock,
-      'system:kickoff-billing-autoskip'
+      'system:kickoff-billing-autoskip',
+      'billing_confirmed'
     );
   });
 

@@ -22,7 +22,7 @@ import {
  * no mocks.
  */
 
-const ALL_GROUPS: readonly AdminAlertGroup[] = [...ADMIN_ALERT_GROUP_ORDER, 'platform', 'billing'];
+const ALL_GROUPS: readonly AdminAlertGroup[] = [...ADMIN_ALERT_GROUP_ORDER, 'platform'];
 
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -78,9 +78,9 @@ describe('ADMIN_ALERT_KINDS — the registry', () => {
     expect(target).toEqual({ label: 'the request', href: '/projects/request-1' });
   });
 
-  it('billing.no_tax_rule is a 15m billing finder kind targeting the request', () => {
+  it('billing.no_tax_rule is a 15m money finder kind targeting the request', () => {
     const meta = ADMIN_ALERT_KINDS['billing.no_tax_rule'];
-    expect(meta.group).toBe('billing');
+    expect(meta.group).toBe('money');
     expect(meta.finder).toBe('billingNoTaxRule');
     expect(meta.cadence).toBe('15m');
     expect(

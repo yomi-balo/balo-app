@@ -64,7 +64,7 @@ export async function retryTaxLockAction(input: RetryTaxLockInput): Promise<Retr
       requestId,
       actorUserId: admin.id,
     });
-    reportKickoffTaxLock(requestId, taxLock, admin.id);
+    reportKickoffTaxLock(requestId, taxLock, admin.id, 'staff_retry');
 
     if (taxLock.outcome === 'no_rule') {
       return { success: false, error: NO_RULE };

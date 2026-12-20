@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { KickoffTaxLockOutcome } from '@balo/db';
+import type { KickoffTaxLockOutcome, KickoffTaxLockSource } from '@balo/db';
 import { PROJECT_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 import { log } from '@/lib/logging';
 
@@ -10,7 +10,9 @@ import { log } from '@/lib/logging';
  * lock hands it here once the write has committed.
  *
  * `locked` → an info log and PROJECT_TAX_LOCKED. `no_rule` → a warning and
- * PROJECT_TAX_LOCK_BLOCKED, since staff must fix the rule before the invoice can be raised. A
+ * PROJECT_TAX_LOCK_BLOCKED (with the real reason), since staff must fix the rule before the
+ * invoice can be raised. Both events carry `source`: the client's billing confirmation or a staff
+ * retry. A
  * missing outcome (the gate was a no-op) and `already_locked` (nothing was written) report nothing.
  *
  * Never throws: the lock is already committed, and a logging or analytics fault must not turn a
@@ -19,7 +21,8 @@ import { log } from '@/lib/logging';
 export function reportKickoffTaxLock(
   requestId: string,
   outcome: KickoffTaxLockOutcome | null | undefined,
-  distinctId: string
+  distinctId: string,
+  source: KickoffTaxLockSource
 ): void {
   if (!outcome || outcome.outcome === 'already_locked') {
     return;
@@ -35,6 +38,7 @@ export function reportKickoffTaxLock(
         label: outcome.label,
         previewDiffered: outcome.previewDiffered,
         deliveredToAustralia: outcome.deliveredToAustralia,
+        source,
       });
       trackServerAndFlush(PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCKED, {
         request_id: requestId,
@@ -42,15 +46,17 @@ export function reportKickoffTaxLock(
         rate_bps: outcome.rateBps,
         preview_differed: outcome.previewDiffered,
         delivered_to_australia: outcome.deliveredToAustralia,
+        source,
         distinct_id: distinctId,
       });
       return;
     }
 
-    log.warn('Project tax lock blocked', { requestId, reason: outcome.reason });
+    log.warn('Project tax lock blocked', { requestId, reason: outcome.reason, source });
     trackServerAndFlush(PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCK_BLOCKED, {
       request_id: requestId,
-      reason: 'no_rule',
+      reason: outcome.reason,
+      source,
       distinct_id: distinctId,
     });
   } catch (error) {

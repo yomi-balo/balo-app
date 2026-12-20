@@ -52,6 +52,7 @@ import { expertsRepository } from './experts';
 import {
   projectEngagementsRepository,
   KickoffGatesIncompleteError,
+  TaxNotLockedError,
   InvalidEngagementTransitionError,
   MilestonesIncompleteError,
   ChangeRequestMilestoneMismatchError,
@@ -97,8 +98,31 @@ async function auditEventsForEntity(entityId: string): Promise<AuditEvent[]> {
  * billing confirmed AND the upfront invoice raised. Returns the proposal-factory result plus the request's
  * resolved `companyId` — the FK ids `materializeFromKickoff` needs.
  */
+/** Pin a GST-free tax lock on the request, the state the billing gate leaves behind. */
+async function lockGstFree(requestId: string): Promise<{ id: string; billingEntityId: string }> {
+  const [rule] = await db
+    .select({ id: taxRules.id, billingEntityId: taxRules.billingEntityId })
+    .from(taxRules)
+    .innerJoin(billingEntities, eq(billingEntities.id, taxRules.billingEntityId))
+    .where(and(eq(billingEntities.code, 'AU'), eq(taxRules.clientScope, 'foreign')));
+  if (rule === undefined) throw new Error('seeded Balo AU foreign rule missing');
+  await db
+    .update(projectRequests)
+    .set({
+      billingEntityId: rule.billingEntityId,
+      taxRuleId: rule.id,
+      taxRateBps: 0,
+      taxLabel: 'None',
+      taxNote: 'GST-free: export of services',
+      taxCountryCode: 'NZ',
+      taxLockedAt: new Date(),
+    })
+    .where(eq(projectRequests.id, requestId));
+  return rule;
+}
+
 async function seedAcceptedKickoff(
-  options: { bothGates?: boolean; milestoneCount?: number } = {}
+  options: { bothGates?: boolean; milestoneCount?: number; taxLocked?: boolean } = {}
 ): Promise<{ source: ProposalFactoryResult; companyId: string; adminId: string }> {
   const source = await proposalFactory({ values: { status: 'accepted' } });
 
@@ -129,6 +153,9 @@ async function seedAcceptedKickoff(
       upfrontInvoiceRaisedByUserId: gates === null ? null : admin.id,
     })
     .where(eq(projectRequests.id, source.projectRequestId));
+  if (gates !== null && options.taxLocked !== false) {
+    await lockGstFree(source.projectRequestId);
+  }
 
   const request = await projectRequestsRepository.findById(source.projectRequestId);
   if (request === undefined) throw new Error('seeded request vanished');
@@ -1052,6 +1079,7 @@ describe('projectEngagementsRepository.materializeFromKickoff — accept→appro
     billing: boolean;
     invoiceRaised: boolean;
     installmentPcts?: number[];
+    taxLocked?: boolean;
   }): Promise<{ attempt: Promise<unknown>; projectRequestId: string }> {
     const source = await proposalFactory({ values: { status: 'accepted' } });
     const admin = await userFactory({ platformRole: 'admin' });
@@ -1064,6 +1092,9 @@ describe('projectEngagementsRepository.materializeFromKickoff — accept→appro
         upfrontInvoiceRaisedByUserId: state.invoiceRaised ? admin.id : null,
       })
       .where(eq(projectRequests.id, source.projectRequestId));
+    if (state.taxLocked !== false) {
+      await lockGstFree(source.projectRequestId);
+    }
     const pcts = state.installmentPcts ?? [];
     if (pcts.length > 0) {
       await db.insert(proposalPaymentInstallments).values(
@@ -1131,6 +1162,18 @@ describe('projectEngagementsRepository.materializeFromKickoff — accept→appro
     });
 
     await expect(attempt).rejects.toBeInstanceOf(KickoffGatesIncompleteError);
+    await expectNothingMaterialised(projectRequestId);
+  });
+
+  it('throws TaxNotLockedError when billing and the invoice are in place but the tax has not locked', async () => {
+    const { attempt, projectRequestId } = await approveWith({
+      billing: true,
+      invoiceRaised: true,
+      installmentPcts: [30, 70],
+      taxLocked: false,
+    });
+
+    await expect(attempt).rejects.toBeInstanceOf(TaxNotLockedError);
     await expectNothingMaterialised(projectRequestId);
   });
 
@@ -1302,28 +1345,6 @@ describe('projectEngagementsRepository.materializeFromKickoff — tax lock copy 
   }
 
   /** Lock the seeded request on the seeded Balo AU export rule; returns that rule's ids. */
-  async function lockGstFree(requestId: string): Promise<{ id: string; billingEntityId: string }> {
-    const [rule] = await db
-      .select({ id: taxRules.id, billingEntityId: taxRules.billingEntityId })
-      .from(taxRules)
-      .innerJoin(billingEntities, eq(billingEntities.id, taxRules.billingEntityId))
-      .where(and(eq(billingEntities.code, 'AU'), eq(taxRules.clientScope, 'foreign')));
-    if (rule === undefined) throw new Error('seeded Balo AU foreign rule missing');
-    await db
-      .update(projectRequests)
-      .set({
-        billingEntityId: rule.billingEntityId,
-        taxRuleId: rule.id,
-        taxRateBps: 0,
-        taxLabel: 'None',
-        taxNote: 'GST-free: export of services',
-        taxCountryCode: 'NZ',
-        taxLockedAt: new Date(),
-      })
-      .where(eq(projectRequests.id, requestId));
-    return rule;
-  }
-
   it('copies the request’s locked billing company, rule, rate, label and note', async () => {
     const seeded = await seedAcceptedKickoff({ bothGates: true });
     const rule = await lockGstFree(seeded.source.projectRequestId);
@@ -1345,14 +1366,19 @@ describe('projectEngagementsRepository.materializeFromKickoff — tax lock copy 
     });
   });
 
-  it('leaves the five columns NULL for a request approved before its tax locked', async () => {
-    const child = await approve(await seedAcceptedKickoff({ bothGates: true }));
+  it('refuses approval while the tax has not locked, writing no engagement', async () => {
+    const seeded = await seedAcceptedKickoff({ bothGates: true, taxLocked: false });
 
-    expect(child.billingEntityId).toBeNull();
-    expect(child.taxRuleId).toBeNull();
-    expect(child.taxRateBps).toBeNull();
-    expect(child.taxLabel).toBeNull();
-    expect(child.taxNote).toBeNull();
+    await expect(approve(seeded)).rejects.toBeInstanceOf(TaxNotLockedError);
+
+    const reloaded = await projectRequestsRepository.findById(seeded.source.projectRequestId);
+    expect(reloaded?.status).toBe('accepted');
+    const rows = await db
+      .select()
+      .from(projectEngagements)
+      .where(eq(projectEngagements.projectRequestId, seeded.source.projectRequestId));
+    expect(rows).toHaveLength(0);
+    expect(await liveEngagementRowsForCompany(seeded.companyId)).toHaveLength(0);
   });
 
   it('the DB refuses a partial snapshot and a rate out of range', async () => {

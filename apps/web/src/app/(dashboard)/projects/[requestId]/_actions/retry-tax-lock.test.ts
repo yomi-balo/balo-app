@@ -101,7 +101,8 @@ describe('retryTaxLockAction', () => {
     expect(mockReport).toHaveBeenCalledWith(
       REQUEST_ID,
       expect.objectContaining({ outcome: 'locked' }),
-      ADMIN.id
+      ADMIN.id,
+      'staff_retry'
     );
     expect(revalidatePath).toHaveBeenCalledWith(`/projects/${REQUEST_ID}`);
   });
@@ -132,7 +133,7 @@ describe('retryTaxLockAction', () => {
       success: false,
       error: 'No tax rule applies yet. Fix the rule in Tax and billing, then try again.',
     });
-    expect(mockReport).toHaveBeenCalledWith(REQUEST_ID, taxLock, ADMIN.id);
+    expect(mockReport).toHaveBeenCalledWith(REQUEST_ID, taxLock, ADMIN.id, 'staff_retry');
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 

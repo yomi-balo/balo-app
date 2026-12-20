@@ -758,6 +758,17 @@ describe('Group A — the per-request advisory lock is taken before any row lock
     const source = await proposalFactory({ relationship: rel, values: { status: 'accepted' } });
     const now = new Date();
     const admin = await userFactory();
+    const [foreignRule] = await wardenDb
+      .select({ id: schema.taxRules.id, billingEntityId: schema.taxRules.billingEntityId })
+      .from(schema.taxRules)
+      .innerJoin(
+        schema.billingEntities,
+        eq(schema.billingEntities.id, schema.taxRules.billingEntityId)
+      )
+      .where(
+        and(eq(schema.billingEntities.code, 'AU'), eq(schema.taxRules.clientScope, 'foreign'))
+      );
+    if (foreignRule === undefined) throw new Error('seeded Balo AU foreign rule missing');
     await wardenDb
       .update(schema.projectRequests)
       .set({
@@ -765,6 +776,13 @@ describe('Group A — the per-request advisory lock is taken before any row lock
         clientBillingConfirmedAt: now,
         upfrontInvoiceRaisedAt: now,
         upfrontInvoiceRaisedByUserId: admin.id,
+        billingEntityId: foreignRule.billingEntityId,
+        taxRuleId: foreignRule.id,
+        taxRateBps: 0,
+        taxLabel: 'None',
+        taxNote: 'GST-free: export of services',
+        taxCountryCode: 'NZ',
+        taxLockedAt: now,
       })
       .where(eq(schema.projectRequests.id, source.projectRequestId));
     seededRequestIds.push(source.projectRequestId);

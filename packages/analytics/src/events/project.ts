@@ -13,6 +13,7 @@ import type {
   AiInjectionSignal,
   RequestRiskSignal,
 } from '@balo/shared/project-requests';
+import type { NoRuleReason } from '@balo/shared/tax';
 
 export const PROJECT_EVENTS = {
   PROJECT_DRAWER_OPENED: 'project_drawer_opened',
@@ -762,11 +763,15 @@ export interface ProjectServerEventMap {
     rate_bps: number;
     preview_differed: boolean;
     delivered_to_australia: boolean;
+    /** Whether the client's own billing confirmation locked it, or staff used "Try again". */
+    source: 'billing_confirmed' | 'staff_retry';
     distinct_id: string;
   };
   [PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCK_BLOCKED]: {
     request_id: string;
-    reason: 'no_rule';
+    /** Why no rule applied: the resolver's reason, or a gate confirmed with no billing row. */
+    reason: NoRuleReason | 'no_billing_details';
+    source: 'billing_confirmed' | 'staff_retry';
     distinct_id: string;
   };
 }

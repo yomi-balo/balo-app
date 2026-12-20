@@ -385,7 +385,7 @@ export const ADMIN_ALERT_KINDS: Readonly<Record<AdminAlertKind, AdminAlertKindMe
     target: targetProjectRequest,
   },
   'billing.no_tax_rule': {
-    group: 'billing',
+    group: 'money',
     finder: 'billingNoTaxRule',
     cadence: '15m',
     closes: 'Closes itself once the tax locks or the request moves on',

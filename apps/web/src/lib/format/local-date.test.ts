@@ -3,6 +3,7 @@ import {
   formatLocalShortDate,
   formatUtcShortDate,
   formatUtcLongDate,
+  formatZonedLongDate,
   formatUtcMonthYear,
 } from './local-date';
 
@@ -52,5 +53,23 @@ describe('formatUtcLongDate', () => {
   it('accepts a Date and reads the UTC calendar day', () => {
     // 23:30Z on the 13th is still the 13th in UTC (no local-zone rollover).
     expect(formatUtcLongDate(new Date('2026-08-13T23:30:00.000Z'))).toBe('13 August 2026');
+  });
+});
+
+describe('formatZonedLongDate', () => {
+  it('rolls a 23:30 UTC instant onto the next day in Melbourne', () => {
+    expect(formatZonedLongDate('2026-08-13T23:30:00.000Z', 'Australia/Melbourne')).toBe(
+      '14 August 2026'
+    );
+  });
+
+  it('keeps the same day when the zone has not rolled over', () => {
+    expect(formatZonedLongDate(new Date('2026-08-13T01:00:00.000Z'), 'Australia/Melbourne')).toBe(
+      '13 August 2026'
+    );
+  });
+
+  it('falls back to UTC for an unrecognised zone', () => {
+    expect(formatZonedLongDate('2026-08-13T23:30:00.000Z', 'Not/AZone')).toBe('13 August 2026');
   });
 });

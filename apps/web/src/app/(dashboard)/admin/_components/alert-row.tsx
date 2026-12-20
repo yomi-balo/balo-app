@@ -131,7 +131,6 @@ const GROUP_TONE: Readonly<
   capture: { text: 'text-violet', bg: 'bg-violet/10' },
   meetings: { text: 'text-info', bg: 'bg-info/10' },
   platform: { text: 'text-muted-foreground', bg: 'bg-muted' },
-  billing: { text: 'text-destructive', bg: 'bg-destructive/10' },
 };
 
 /**
@@ -147,7 +146,6 @@ const GROUP_LABEL: Readonly<Record<AdminAlertGroup, string>> = {
   capture: ADMIN_ALERT_GROUPS.capture.label,
   meetings: ADMIN_ALERT_GROUPS.meetings.label,
   platform: 'Platform',
-  billing: 'Billing',
 };
 
 function MoneyBlock({

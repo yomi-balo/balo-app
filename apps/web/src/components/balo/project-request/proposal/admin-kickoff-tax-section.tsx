@@ -3,7 +3,7 @@ import { AlertTriangle, Lock, ReceiptText } from 'lucide-react';
 import { formatRatePercent } from '@balo/shared/tax';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatUtcLongDate } from '@/lib/format/local-date';
+import { formatZonedLongDate } from '@/lib/format/local-date';
 import type { AdminKickoffTaxView } from '@/lib/project-request/admin-kickoff-billing-view';
 import type { CompanyTaxBasis } from '@/lib/tax/proposal-tax-preview';
 import { formatWholeCurrency } from '@/lib/utils/currency';
@@ -20,6 +20,8 @@ type PreviewTax = Extract<AdminKickoffTaxView, { state: 'preview' }>;
 type HeldTax = Extract<AdminKickoffTaxView, { state: 'held' }>;
 
 const TAX_RULES_HREF = '/admin/config/tax';
+/** Balo staff work in Melbourne, so a lock date reads as the day it landed there. */
+const STAFF_ZONE = 'Australia/Melbourne';
 
 const PREVIEW_UNKNOWN = 'Works out when the client confirms billing details';
 const PREVIEW_NO_RULE = 'No tax rule matches this client yet';
@@ -139,7 +141,7 @@ function LockedTaxBody({ tax }: Readonly<{ tax: LockedTax }>): React.JSX.Element
         <p className="text-foreground text-[15px] font-semibold">{tax.headline}</p>
         <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary gap-1">
           <Lock aria-hidden="true" />
-          Locked {formatUtcLongDate(tax.lockedAtIso)}
+          Locked {formatZonedLongDate(tax.lockedAtIso, STAFF_ZONE)}
         </Badge>
       </div>
 
@@ -215,7 +217,7 @@ function heldCopy(tax: HeldTax): HeldCopy {
     return {
       title: 'A tax rule applies now',
       tone: 'warning',
-      body: 'A rule applies now. Try again to lock the tax.',
+      body: 'Try again to lock the tax so the upfront invoice can go ahead.',
     };
   }
   if (tax.ruleGap) {
@@ -228,7 +230,7 @@ function heldCopy(tax: HeldTax): HeldCopy {
   return {
     title: 'Upfront invoice held: billing details need attention',
     tone: 'destructive',
-    body: `${tax.reasonSentence}, ${HELD_TAIL} The client needs to add or correct their billing details, and the tax locks once they do. ${HELD_CLEARS}`,
+    body: `${tax.reasonSentence}, ${HELD_TAIL} The client needs to add or correct their billing details. Once they have, use Try again to lock the tax. ${HELD_CLEARS}`,
   };
 }
 
@@ -242,11 +244,13 @@ function HeldTaxBody({
     <div className="flex flex-col gap-2.5">
       <Callout tone={tone} title={title}>
         <p>{body}</p>
-        {tax.ruleGap && (
+        {(tax.ruleGap || tax.canRetry) && (
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <Button asChild variant="outline" size="sm">
-              <Link href={TAX_RULES_HREF}>Open tax rules</Link>
-            </Button>
+            {tax.ruleGap && (
+              <Button asChild variant="outline" size="sm">
+                <Link href={TAX_RULES_HREF}>Open tax rules</Link>
+              </Button>
+            )}
             {tax.canRetry && <RetryTaxLockButton requestId={requestId} />}
           </div>
         )}

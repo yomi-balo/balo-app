@@ -962,7 +962,7 @@ async function billingNoTaxRule(ctx: AdminAlertFinderContext): Promise<AdminAler
     detail: {
       title: 'Upfront invoice held: no tax rule applies',
       entityLabel: `${row.title} · ${row.companyName}`,
-      evidence: `Billing details confirmed ${formatDateShort(row.clientBillingConfirmedAt)} but no tax rule covers this client, so the tax can't lock. Fix the rule, then use Try again on the request.`,
+      evidence: `Billing details confirmed ${formatDateShort(row.clientBillingConfirmedAt)} so the tax can't lock. Check the tax rules and the client's billing details, then use Try again on the request.`,
       facts: [
         ['Client', row.companyName],
         ['Billing country', row.billingCountryCode ?? 'Not on file'],

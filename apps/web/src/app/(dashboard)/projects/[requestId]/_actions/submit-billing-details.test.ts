@@ -283,7 +283,12 @@ describe('submitBillingDetailsAction', () => {
       submittedByUserId: 'user-1',
     });
     expect(mockEnsureGate).toHaveBeenCalledWith(REQUEST_ID);
-    expect(mockReportTaxLock).toHaveBeenCalledWith(REQUEST_ID, undefined, 'user-1');
+    expect(mockReportTaxLock).toHaveBeenCalledWith(
+      REQUEST_ID,
+      undefined,
+      'user-1',
+      'billing_confirmed'
+    );
     expect(mockTrack).toHaveBeenCalledWith(
       'billing_details_submitted',
       expect.objectContaining({

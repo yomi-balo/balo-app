@@ -1525,7 +1525,7 @@ describe('billingNoTaxRule', () => {
           title: 'Upfront invoice held: no tax rule applies',
           entityLabel: 'CRM rollout · Northwind',
           evidence:
-            "Billing details confirmed 1 Sept 2026 but no tax rule covers this client, so the tax can't lock. Fix the rule, then use Try again on the request.",
+            "Billing details confirmed 1 Sept 2026 so the tax can't lock. Check the tax rules and the client's billing details, then use Try again on the request.",
           facts: [
             ['Client', 'Northwind'],
             ['Billing country', 'NZ'],

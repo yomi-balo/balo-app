@@ -547,7 +547,12 @@ describe('acceptProposalAction', () => {
 
     await acceptProposalAction(VALID_INPUT);
 
-    expect(mockReportTaxLock).toHaveBeenCalledWith(REQUEST_ID, taxLock, expect.any(String));
+    expect(mockReportTaxLock).toHaveBeenCalledWith(
+      REQUEST_ID,
+      taxLock,
+      expect.any(String),
+      'billing_confirmed'
+    );
   });
 
   it('does not report a tax lock when the gate confirm throws (BAL-713)', async () => {

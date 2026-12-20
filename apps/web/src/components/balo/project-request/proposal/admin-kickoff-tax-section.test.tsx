@@ -58,6 +58,11 @@ describe('AdminKickoffTaxSection', () => {
       expect(screen.getByText(/Later rule changes don't touch this project\./)).toBeInTheDocument();
     });
 
+    it('dates the lock in Melbourne time, so 23:30 UTC reads as the next day', () => {
+      renderSection({ ...LOCKED, lockedAtIso: '2026-12-01T23:30:00.000Z' });
+      expect(screen.getByText('Locked 2 December 2026')).toBeInTheDocument();
+    });
+
     it('reads just the amount for a zero-rated lock', () => {
       renderSection({
         ...LOCKED,
@@ -262,13 +267,14 @@ describe('AdminKickoffTaxSection', () => {
       expect(screen.getByRole('group', { name: 'A tax rule applies now' })).toBeInTheDocument();
       expect(screen.queryByText(/no tax rule applies/)).not.toBeInTheDocument();
       expect(
-        screen.getByText('A rule applies now. Try again to lock the tax.')
+        screen.getByText('Try again to lock the tax so the upfront invoice can go ahead.')
       ).toBeInTheDocument();
+      expect(screen.getAllByText(/a tax rule applies now/i)).toHaveLength(1);
       expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     });
 
     it.each(['No billing details are on file', "The billing country isn't recognised"])(
-      'asks the client to fix billing details, with no rules link or retry, for "%s"',
+      'asks the client to fix billing details and offers Try again but no rules link, for "%s"',
       (reasonSentence) => {
         renderSection({ ...HELD, ruleGap: false, reasonSentence });
         expect(
@@ -277,10 +283,13 @@ describe('AdminKickoffTaxSection', () => {
           })
         ).toBeInTheDocument();
         expect(
-          screen.getByText(/The client needs to add or correct their billing details/)
+          screen.getByText(
+            /The client needs to add or correct their billing details\. Once they have, use Try again to lock the tax\./
+          )
         ).toBeInTheDocument();
+        expect(screen.queryByText(/the tax locks once they do/)).not.toBeInTheDocument();
         expect(screen.queryByRole('link', { name: 'Open tax rules' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
       }
     );
 
@@ -293,6 +302,22 @@ describe('AdminKickoffTaxSection', () => {
     it('shows the flag box when the viewer can flag', () => {
       renderSection({ ...HELD, canFlag: true });
       expect(screen.getByRole('checkbox')).toBeInTheDocument();
+    });
+  });
+
+  describe('held without a retry right', () => {
+    it('shows no actions at all for a billing-details hold the viewer cannot retry', () => {
+      renderSection({
+        state: 'held',
+        reasonSentence: 'No billing details are on file',
+        ruleGap: false,
+        ruleAppliesNow: false,
+        deliveredToAustralia: false,
+        canFlag: false,
+        canRetry: false,
+      });
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Open tax rules' })).not.toBeInTheDocument();
     });
   });
 

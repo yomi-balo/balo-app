@@ -14,6 +14,8 @@
  * locale (`en-AU`'s `month: 'short'` renders June as "June", not "Jun").
  */
 
+import { localIsoDate } from '@balo/shared/timezone';
+
 const SHORT_MONTHS = [
   'Jan',
   'Feb',
@@ -65,6 +67,18 @@ const LONG_MONTHS = [
 export function formatUtcLongDate(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
   return `${date.getUTCDate()} ${LONG_MONTHS[date.getUTCMonth()] ?? ''} ${date.getUTCFullYear()}`;
+}
+
+/**
+ * "14 August 2026" read in `timeZone` — the long date as the wall clock of that zone shows it,
+ * for a label whose reader works in a known zone (a 23:30 UTC lock is already tomorrow in
+ * Melbourne). Hand-rolled over `localIsoDate` (not `Intl`) so it never drifts by shell locale.
+ * An unrecognised zone falls back to UTC. Accepts a `Date` or an ISO string.
+ */
+export function formatZonedLongDate(value: Date | string, timeZone: string): string {
+  const date = value instanceof Date ? value : new Date(value);
+  const [year = '', month = '', day = ''] = localIsoDate(date, timeZone).split('-');
+  return `${Number(day)} ${LONG_MONTHS[Number(month) - 1] ?? ''} ${year}`;
 }
 
 /**

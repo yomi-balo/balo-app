@@ -52,7 +52,7 @@ export async function ensureAdminBillingAutoskip(
 
   try {
     const taxLock = await ensureClientBillingGateConfirmed(request.id);
-    reportKickoffTaxLock(request.id, taxLock, AUTOSKIP_ACTOR);
+    reportKickoffTaxLock(request.id, taxLock, AUTOSKIP_ACTOR, 'billing_confirmed');
     const fresh = await projectRequestsRepository.findByIdWithRelations(request.id);
     return fresh ?? request;
   } catch (error) {

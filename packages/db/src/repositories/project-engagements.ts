@@ -113,6 +113,18 @@ export class KickoffGatesIncompleteError extends Error {
   }
 }
 
+/**
+ * Approval is refused while the request's tax has not locked (BAL-713): the invoice amount is
+ * not final until a billing company, rule and rate are pinned, so approving would materialise
+ * an engagement against a figure that can still move.
+ */
+export class TaxNotLockedError extends Error {
+  constructor() {
+    super('The request tax must be locked before approval');
+    this.name = 'TaxNotLockedError';
+  }
+}
+
 // ── Delivery lifecycle transitions (BAL-330, relocated by BAL-417) ────────
 //
 // Mirrors the proposal transition pattern (proposals.ts): a `Record` transition
@@ -1246,6 +1258,9 @@ export const projectEngagementsRepository = {
         if (dueCents > 0) {
           throw new KickoffGatesIncompleteError();
         }
+      }
+      if (current.taxLockedAt === null) {
+        throw new TaxNotLockedError();
       }
 
       // COHERENCE (BAL-293): guard the snapshotted terms BEFORE the direct inserts.

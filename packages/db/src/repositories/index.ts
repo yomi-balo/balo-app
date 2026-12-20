@@ -413,6 +413,7 @@ export {
 export {
   projectEngagementsRepository,
   KickoffGatesIncompleteError,
+  TaxNotLockedError,
   PROJECT_DELIVERY_TRANSITIONS,
   isAllowedProjectDeliveryTransition,
   InvalidEngagementTransitionError,

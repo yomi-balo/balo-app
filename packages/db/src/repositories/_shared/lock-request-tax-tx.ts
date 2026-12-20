@@ -55,8 +55,8 @@ interface PreviewBasis {
 /**
  * What the client saw before the lock, rebuilt from `basis`. It differs from the lock when the
  * preview had a country and its rate is not the locked rate, or the preview had no rule. With no
- * preview country the client saw no tax line, so nothing changed for them. Never delivered to
- * Australia: the client-facing preview ignores staff's flag.
+ * preview country the client saw no tax line, so it is treated as a 0% preview and the lock
+ * differs whenever it charges tax. Never delivered to Australia: the client-facing preview ignores staff's flag.
  */
 function previewFor(
   snapshot: BillingConfigSnapshot,
@@ -65,7 +65,7 @@ function previewFor(
 ): TaxPreview {
   const country = basis.countryCode === null ? null : normalizeCountryCode(basis.countryCode);
   if (country === null) {
-    return { differed: false, rateBps: null };
+    return { differed: lockedRateBps > 0, rateBps: 0 };
   }
   const preview = resolveClientTax({
     routing: snapshot.routing,

@@ -94,7 +94,7 @@ async function authorizeClientBillingSubmit(
 async function confirmClientBillingGate(requestId: string, userId: string): Promise<Guard> {
   try {
     const taxLock = await ensureClientBillingGateConfirmed(requestId);
-    reportKickoffTaxLock(requestId, taxLock, userId);
+    reportKickoffTaxLock(requestId, taxLock, userId, 'billing_confirmed');
     return { ok: true };
   } catch (error) {
     if (error instanceof InvalidKickoffStateError) {

@@ -312,14 +312,26 @@ describe('PROJECT_SERVER_EVENTS tax lock events (BAL-713)', () => {
       rate_bps: number;
       preview_differed: boolean;
       delivered_to_australia: boolean;
+      source: 'billing_confirmed' | 'staff_retry';
       distinct_id: string;
     }>();
   });
 
-  it('types the blocked payload with the single no_rule reason', () => {
+  it('types the blocked payload with the real no-rule reason and the lock source', () => {
     expectTypeOf<
       ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCK_BLOCKED]['reason']
-    >().toEqualTypeOf<'no_rule'>();
+    >().toEqualTypeOf<
+      | 'no_route'
+      | 'unknown_country'
+      | 'entity_inactive'
+      | 'no_matching_rule'
+      | 'rule_disabled'
+      | 'rate_not_set'
+      | 'no_billing_details'
+    >();
+    expectTypeOf<
+      ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCK_BLOCKED]['source']
+    >().toEqualTypeOf<'billing_confirmed' | 'staff_retry'>();
   });
 });
 

@@ -134,7 +134,7 @@ async function confirmClientBillingGateBestEffort(
 ): Promise<void> {
   try {
     const taxLock = await ensureClientBillingGateConfirmed(requestId);
-    reportKickoffTaxLock(requestId, taxLock, userId);
+    reportKickoffTaxLock(requestId, taxLock, userId, 'billing_confirmed');
   } catch (error) {
     log.warn('Client billing gate auto-confirm failed after accept commit', {
       requestId,
