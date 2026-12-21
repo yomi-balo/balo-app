@@ -26,6 +26,7 @@ import { partyDomainsRepository } from './party-domains';
 import {
   insertUnsentCompanyInviteInTx,
   issueInviteInTx,
+  lockPendingOwnerInvitesInTx,
   partyInvitesRepository,
 } from './party-invites';
 import { partyMembershipsRepository, type AssignCompanyOwnerInput } from './party-memberships';
@@ -2406,6 +2407,23 @@ describe('companiesRepository.assignOwner (BAL-703)', () => {
     const roles = await companyRolesByUser(team.companyId);
     expect(roles.get(invitee.id)).toBe('member');
     expect(roles.get(team.memberId)).toBe('owner');
+  });
+
+  it('locks exactly the company’s pending owner invites, in id order, ahead of the member rows', async () => {
+    const team = await seedOwnerlessTeam();
+    const first = await sentOwnerInvite(team.companyId, team.staffId);
+    const second = await sentOwnerInvite(team.companyId, team.staffId);
+    const cancelled = await sentOwnerInvite(team.companyId, team.staffId);
+    await partyInvitesRepository.cancel({
+      inviteId: cancelled.inviteId,
+      actorUserId: team.staffId,
+    });
+    const otherTeam = await seedOwnerlessTeam();
+    await sentOwnerInvite(otherTeam.companyId, otherTeam.staffId);
+
+    const lockedIds = await db.transaction((tx) => lockPendingOwnerInvitesInTx(tx, team.companyId));
+
+    expect(lockedIds).toEqual([first.inviteId, second.inviteId].sort());
   });
 
   it('rolls the promotion and the invite change back when the audit insert throws (atomicity)', async () => {

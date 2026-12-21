@@ -788,6 +788,25 @@ export async function lockPendingOwnerInviteInTx(
 }
 
 /**
+ * Lock every pending owner invite to company `companyId` ({@link pendingOwnerInviteOf}) FOR
+ * UPDATE, in id order, inside the caller's transaction. Staff owner assignment takes these locks
+ * before the membership rows so it locks in the same order as an invite accept (invite row, then
+ * membership insert). Returns the locked ids.
+ */
+export async function lockPendingOwnerInvitesInTx(
+  tx: DbExecutor,
+  companyId: string
+): Promise<string[]> {
+  const rows = await tx
+    .select({ id: partyInvites.id })
+    .from(partyInvites)
+    .where(pendingOwnerInviteOf(companyId))
+    .orderBy(asc(partyInvites.id))
+    .for('update');
+  return rows.map((row) => row.id);
+}
+
+/**
  * Turn every pending owner invite to company `companyId` ({@link pendingOwnerInviteOf}: staged or
  * sent, expired or not) into a member invite, inside the caller's transaction (BAL-703: staff
  * made a live member the owner). The invitee can still join, as a member. Left as an owner

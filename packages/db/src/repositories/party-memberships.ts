@@ -26,7 +26,11 @@ import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
 // Import cycle with party-invites.ts (it imports this module back). Value-safe: neither module
 // touches the other at module init, only inside functions.
-import { cancelLiveInvitesForEmailInTx, downgradePendingOwnerInvitesInTx } from './party-invites';
+import {
+  cancelLiveInvitesForEmailInTx,
+  downgradePendingOwnerInvitesInTx,
+  lockPendingOwnerInvitesInTx,
+} from './party-invites';
 import { insertPersonalWorkspaceInTx, usersRepository } from './users';
 
 /**
@@ -1011,16 +1015,20 @@ const OWNER_ASSIGNED_ACTION = 'company.owner_assigned';
  * notification or event.
  *
  *   1. a personal workspace → `personal_workspace`
- *   2. lock every live membership row (live `users` row too), which queues a concurrent
+ *   2. lock the company's pending owner invites first. An owner-invite accept locks its invite
+ *      row and then inserts the membership, so taking the invite locks before the membership
+ *      locks keeps both paths in one order: a concurrent accept commits first (and step 4 sees
+ *      its owner) instead of the two deadlocking
+ *   3. lock every live membership row (live `users` row too), which queues a concurrent
  *      assignment or transfer of the same company behind this one
- *   3. a live owner exists → `has_owner`, read after the lock so an assignment that committed
- *      first is seen (a repeat of the same assignment lands here, so it writes no second audit
- *      row). An owner whose `users` row is soft-deleted counts too.
- *   4. the target is not a live member → `target_not_member`
- *   5. promote the target to `owner`
- *   6. turn the company's pending owner invites into member invites, so a later accept does not
+ *   4. a live owner exists → `has_owner`, read after the locks so an assignment or owner-invite
+ *      accept that committed first is seen (a repeat of the same assignment lands here, so it
+ *      writes no second audit row). An owner whose `users` row is soft-deleted counts too.
+ *   5. the target is not a live member → `target_not_member`
+ *   6. promote the target to `owner`
+ *   7. turn the company's pending owner invites into member invites, so a later accept does not
  *      insert a second owner
- *   7. audit `company.owner_assigned` with the reason and the downgraded invite ids
+ *   8. audit `company.owner_assigned` with the reason and the downgraded invite ids
  *
  * Every refusal returns before the first write. After it, a failed write throws so the whole
  * transaction rolls back.
@@ -1032,6 +1040,7 @@ export async function assignCompanyOwnerInTx(
   const { companyId, toUserId, actorUserId, reason } = input;
   if (await isPersonalCompany(tx, companyId)) return { ok: false, reason: 'personal_workspace' };
 
+  await lockPendingOwnerInvitesInTx(tx, companyId);
   const locked = await lockLiveMemberRows(tx, 'company', companyId);
   if (await liveCompanyOwnerExists(tx, companyId)) return { ok: false, reason: 'has_owner' };
   const to = locked.find((row) => row.userId === toUserId);
