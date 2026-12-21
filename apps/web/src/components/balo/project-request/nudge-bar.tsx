@@ -36,6 +36,11 @@ interface NudgeBarProps {
   viewerRelationshipId?: string | null;
   /** Enables a `pass` CTA — see `NudgeActions`. `null` for anyone without a passable track. */
   passOn?: NudgePassContext | null;
+  /**
+   * BAL-720 — the admin's invite asks each expert for a proposal straight away (nobody at the
+   * client company has joined). Forwarded to `NudgeActions`' invite dialog.
+   */
+  inviteToPropose?: boolean;
 }
 
 const EYEBROW: Record<NudgeVariant, string> = {
@@ -90,6 +95,7 @@ export function NudgeBar({
   requestId,
   viewerRelationshipId = null,
   passOn = null,
+  inviteToPropose = false,
 }: Readonly<NudgeBarProps>): React.JSX.Element {
   const { variant, icon: iconName, headline, sub, primary, secondary } = nudge;
   const Icon = NUDGE_ICONS[iconName];
@@ -125,6 +131,7 @@ export function NudgeBar({
               requestId={requestId}
               viewerRelationshipId={viewerRelationshipId}
               passOn={passOn}
+              inviteToPropose={inviteToPropose}
               primary={primary}
               secondary={secondary}
             />
@@ -310,6 +317,26 @@ const ADMIN_NUDGES: NudgeMap = {
   // CTA (settle + approve) and owns the kicked-off banner, so no global nudge here.
 };
 
+/**
+ * BAL-720 — the admin's `requested` / `exploratory_meeting_requested` cells while nobody at the
+ * client company has joined (ADR-1063): the same triage cell with the invite asking each expert
+ * for a proposal straight away. Built from {@link ADMIN_NUDGES} so only the invite copy differs.
+ */
+const AWAITING_CLAIM_INVITE_CTA: NudgeButtonDescriptor = {
+  label: 'Invite to send a proposal',
+  icon: 'users',
+};
+const AWAITING_CLAIM_INVITE_SUB =
+  'Nobody at the client has joined yet, so each expert you invite is asked for a proposal straight away.';
+const ADMIN_AWAITING_CLAIM_NUDGES: NudgeMap = Object.fromEntries(
+  (['requested', 'exploratory_meeting_requested'] as const).flatMap((status) => {
+    const base = ADMIN_NUDGES[status];
+    return base === undefined
+      ? []
+      : [[status, { ...base, sub: AWAITING_CLAIM_INVITE_SUB, primary: AWAITING_CLAIM_INVITE_CTA }]];
+  })
+);
+
 const NUDGES_BY_LENS: Record<RequestLens, NudgeMap> = {
   client: CLIENT_NUDGES,
   expert: EXPERT_NUDGES,
@@ -448,14 +475,21 @@ function expertNudgeFor(
  *
  * `directLeg` (set when `view.onDirectLeg`) swaps in the direct-request copy for the client
  * and the chosen expert, where the request-keyed cell would credit Balo with the invite.
+ *
+ * `awaitingClientClaim` (BAL-720, observer-only — the page never sets it for anyone else) swaps the admin's triage cells for the invite-to-propose copy.
  */
 export function nudgeFor(
   lens: RequestLens,
   status: ProjectRequestStatus,
   viewerRelationshipStatus: RelationshipStatus | null = null,
   viewerChangeRequest: ThreadChangeRequestView | null = null,
-  directLeg: DirectLeg | null = null
+  directLeg: DirectLeg | null = null,
+  awaitingClientClaim = false
 ): NudgeContent | null {
+  if (awaitingClientClaim) {
+    const override = ADMIN_AWAITING_CLAIM_NUDGES[status];
+    if (override !== undefined) return override;
+  }
   if (lens === 'expert' && viewerRelationshipStatus !== null) {
     return expertNudgeFor(status, viewerRelationshipStatus, viewerChangeRequest, directLeg);
   }

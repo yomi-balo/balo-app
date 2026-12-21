@@ -240,18 +240,28 @@ const projectProposalRequestedPayload = z.object({
   title: z.string().min(1).max(200),
   initiatedBy: z.enum(['client', 'admin']),
   recipientId: z.uuid().optional(),
+  // BAL-720: Balo invited the expert straight to a proposal — suppresses the client heads-up.
+  invitedToPropose: z.literal(true).optional(),
 });
 
 // BAL-288 proposal submit (expert → client). `correlationId` is the proposal id
 // — dedup per submitted proposal. `recipientId` is the client user id (drives
-// recipient:'client' resolution). Mirrors apps/web/src/lib/notifications/types.ts.
+// recipient:'client' resolution); BAL-720 makes it optional because nobody has joined a company
+// Balo set up, and adds the company + Balo-owner + labels behind the Balo alert.
+// Mirrors apps/web/src/lib/notifications/types.ts.
 const projectProposalSubmittedPayload = z.object({
   correlationId: z.uuid(),
   projectRequestId: z.uuid(),
   relationshipId: z.uuid(),
-  recipientId: z.uuid(),
+  recipientId: z.uuid().optional(),
   expertName: z.string().min(1).max(120),
   title: z.string().min(1).max(200),
+  // Expand/contract: a web build from before BAL-720 omits these four, so they stay optional.
+  // The gate and templates treat an absent value as "not awaiting claim" and use fallback copy.
+  companyId: z.uuid().optional(),
+  baloOwnerUserId: z.uuid().nullable().optional(),
+  clientCompanyName: z.string().min(1).max(160).optional(),
+  submitterLabel: z.string().min(1).max(200).optional(),
 });
 
 // BAL-289 proposal accept (client → expert + ops). `correlationId` is the proposal
@@ -299,6 +309,8 @@ const projectChangesRequestedPayload = z.object({
   projectTitle: z.string().min(1).max(200),
   section: z.enum(PROPOSAL_CHANGE_SECTIONS),
   note: z.string().min(1).max(4000),
+  // BAL-720: absent means the client raised it, so jobs already in flight keep working.
+  requestedBy: z.enum(['client', 'balo']).optional(),
 });
 
 // BAL-290 proposal resubmitted (expert → client). `recipientId` is the client user
@@ -308,12 +320,18 @@ const projectProposalResubmittedPayload = z.object({
   correlationId: z.string().min(1).max(80),
   projectRequestId: z.uuid(),
   relationshipId: z.uuid(),
-  recipientId: z.uuid(),
+  recipientId: z.uuid().optional(), // BAL-720: absent while nobody has joined the company
   expertName: z.string().min(1).max(120),
   projectTitle: z.string().min(1).max(200),
   version: z.number().int().positive(),
   priceCents: z.number().int().nonnegative(),
   currency: z.string().min(2).max(10),
+  // Expand/contract: a web build from before BAL-720 omits these four, so they stay optional.
+  // The gate and templates treat an absent value as "not awaiting claim" and use fallback copy.
+  companyId: z.uuid().optional(),
+  baloOwnerUserId: z.uuid().nullable().optional(),
+  clientCompanyName: z.string().min(1).max(160).optional(),
+  submitterLabel: z.string().min(1).max(200).optional(),
 });
 
 // BAL-324 admin billing reminder (kickoff board → outstanding client-billing

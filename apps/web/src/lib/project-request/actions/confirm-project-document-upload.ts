@@ -10,7 +10,12 @@ import {
   MAX_DOCUMENT_BYTES,
 } from '@/lib/storage/project-document';
 import { describeR2ErrorForLog } from '@/lib/storage/r2-error-log';
-import { isSessionOwnedProjectDocumentKey } from '@balo/shared/project-requests';
+import {
+  isSessionOwnedProjectDocumentKey,
+  isTextProjectDocumentContentType,
+  MAX_TEXT_DOCUMENT_BYTES,
+  MAX_TEXT_DOCUMENT_LABEL,
+} from '@balo/shared/project-requests';
 import { log } from '@/lib/logging';
 
 export interface ConfirmProjectDocumentUploadInput {
@@ -36,7 +41,7 @@ export interface ConfirmProjectDocumentUploadResult {
 /**
  * Server source of truth for an uploaded project document. Validates the key is
  * scoped to the session's company + user, HEAD-checks the R2 object's real size
- * and type, and returns a TRUSTED ref the client holds in its draft. Does NOT
+ * and type (a text file against the tighter 300 KB cap), and returns a TRUSTED ref the client holds in its draft. Does NOT
  * write to the DB — the document row is created transactionally at submit.
  */
 export const confirmProjectDocumentUploadAction = withAuth(
@@ -75,6 +80,18 @@ export const confirmProjectDocumentUploadAction = withAuth(
       if (!ALLOWED_CONTENT_TYPES.has(resolvedContentType)) {
         deleteProjectDocumentFromR2(input.key).catch(() => {});
         return { success: false, error: 'This file type is not supported.' };
+      }
+
+      // Text is held to a tighter cap than a PDF: it reaches the model as raw tokens.
+      if (
+        isTextProjectDocumentContentType(resolvedContentType) &&
+        contentLength > MAX_TEXT_DOCUMENT_BYTES
+      ) {
+        deleteProjectDocumentFromR2(input.key).catch(() => {});
+        return {
+          success: false,
+          error: `Text files can be up to ${MAX_TEXT_DOCUMENT_LABEL}. Please try a smaller file.`,
+        };
       }
 
       log.info('Project document upload confirmed', {

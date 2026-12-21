@@ -311,6 +311,62 @@ export async function advanceRelationshipStatus(
 }
 
 /**
+ * The shared body of `invite` and `inviteToPropose` (BAL-720): closed refusal under the request
+ * lock, a `DO NOTHING` insert of an `invited` row and its eagerly provisioned conversation.
+ * Returns `undefined` on a live duplicate.
+ *
+ * ⚠ THE CALLER MUST ALREADY HOLD THE PER-REQUEST ADVISORY LOCK (`acquireRequestLock`, taken first
+ * in its own `db.transaction` body).
+ */
+async function insertInvitedTx(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  input: { projectRequestId: string; expertProfileId: string; invitedByUserId: string }
+): Promise<RequestExpertRelationship | undefined> {
+  // ⚠ BAL-540 — REFUSE A CLOSED REQUEST, UNDER THE REQUEST LOCK. Without this, an admin
+  // invite racing a close leaves an `invited` track on a `closed` request that the
+  // cascade's snapshot never saw and nothing ever declines. Taking the REQUEST lock and
+  // then INSERTING introduces NO new deadlock pair: no relationship row is locked here,
+  // so this path can never hold a relationship lock while waiting on the request lock
+  // (the inversion `advanceRelationshipStatus`'s LOCK ORDER block guards against).
+  // A missing / soft-deleted request is left to the FK and the existing behaviour.
+  const [request] = await tx
+    .select({ status: projectRequests.status })
+    .from(projectRequests)
+    .where(and(eq(projectRequests.id, input.projectRequestId), isNull(projectRequests.deletedAt)))
+    .for('update');
+  if (request?.status === 'closed') {
+    throw new RequestClosedError(input.projectRequestId);
+  }
+
+  const [row] = await tx
+    .insert(requestExpertRelationships)
+    .values({
+      projectRequestId: input.projectRequestId,
+      expertProfileId: input.expertProfileId,
+      invitedByUserId: input.invitedByUserId,
+    })
+    .onConflictDoNothing({
+      target: [
+        requestExpertRelationships.projectRequestId,
+        requestExpertRelationships.expertProfileId,
+      ],
+      // The arbiter is the PARTIAL unique index, so its predicate must be given EXACTLY
+      // (42P10): `deleted_at` alone. A handed-over row keeps its slot, so re-inviting that
+      // expert to the same request is a no-op.
+      where: isNull(requestExpertRelationships.deletedAt),
+    })
+    .returning();
+
+  if (row !== undefined) {
+    await conversationsRepository.ensureForContext(
+      { contextType: 'relationship', contextId: row.id },
+      tx
+    );
+  }
+  return row;
+}
+
+/**
  * BAL-431 / ADR-1048 §5 (Ruling 2) — AWARD CLOSURE. Stamp `not_selected_at` on every LIVE,
  * not-already-closed relationship of a request EXCEPT the winner.
  *
@@ -650,53 +706,49 @@ export const requestExpertRelationshipsRepository = {
     return db.transaction(async (tx) => {
       // BAL-546 — the per-request advisory lock, the transaction's FIRST LOCK (R6). `invite` is
       // the racer named in `close()`'s own KNOWN RESIDUAL block: this lock is what makes that
-      // residual unreachable rather than merely narrowed.
+      // residual unreachable rather than merely narrowed. It stays in THIS body (not in
+      // `insertInvitedTx`) because `invariants/request-domain-writers-take-the-lock-first.test.ts`
+      // scans each `db.transaction(` body for it.
       await acquireRequestLock(tx, input.projectRequestId);
+      return insertInvitedTx(tx, input);
+    });
+  },
 
-      // ⚠ BAL-540 — REFUSE A CLOSED REQUEST, UNDER THE REQUEST LOCK. Without this, an admin
-      // invite racing a close leaves an `invited` track on a `closed` request that the
-      // cascade's snapshot never saw and nothing ever declines. Taking the REQUEST lock and
-      // then INSERTING introduces NO new deadlock pair: no relationship row is locked here,
-      // so this path can never hold a relationship lock while waiting on the request lock
-      // (the inversion `advanceRelationshipStatus`'s LOCK ORDER block guards against).
-      // A missing / soft-deleted request is left to the FK and the existing behaviour.
-      const [request] = await tx
-        .select({ status: projectRequests.status })
-        .from(projectRequests)
-        .where(
-          and(eq(projectRequests.id, input.projectRequestId), isNull(projectRequests.deletedAt))
-        )
-        .for('update');
-      if (request?.status === 'closed') {
-        throw new RequestClosedError(input.projectRequestId);
-      }
+  /**
+   * BAL-720 — invite an expert STRAIGHT TO A PROPOSAL, for a client company nobody has joined
+   * (ADR-1063). One transaction: the same `invited` insert as {@link requestExpertRelationshipsRepository.invite},
+   * then `advanceRelationshipStatus(invited → proposal_requested)` on that row. The advance (never
+   * an insert straight at `proposal_requested`) is what stamps `openedAt` and
+   * `proposalRequestedAt`, re-derives the request rollup and writes the audit row attributed to
+   * the inviter, so this path cannot drift from the ordinary "Request proposal" one.
+   *
+   * Returns `undefined` (and writes nothing) when a LIVE relationship for this (request, expert)
+   * already exists, exactly as `invite` does. Throws `RequestClosedError` on a closed request.
+   *
+   * ⚠ LOCK ORDER — A FIFTH ORDER, beside the four on `advanceRelationshipStatus`. This path locks
+   * the REQUEST row (the closed-request check) BEFORE the relationship row (the advance), the
+   * inverse of that function's rule. It cannot deadlock: the relationship row was inserted in
+   * this same transaction, so it is uncommitted and invisible to every other transaction, and
+   * the per-request advisory lock taken first already serialises every other writer on this
+   * request.
+   */
+  async inviteToPropose(input: {
+    projectRequestId: string;
+    expertProfileId: string;
+    invitedByUserId: string;
+  }): Promise<RequestExpertRelationship | undefined> {
+    return db.transaction(async (tx) => {
+      await acquireRequestLock(tx, input.projectRequestId);
+      const row = await insertInvitedTx(tx, input);
+      if (row === undefined) return undefined;
 
-      const [row] = await tx
-        .insert(requestExpertRelationships)
-        .values({
-          projectRequestId: input.projectRequestId,
-          expertProfileId: input.expertProfileId,
-          invitedByUserId: input.invitedByUserId,
-        })
-        .onConflictDoNothing({
-          target: [
-            requestExpertRelationships.projectRequestId,
-            requestExpertRelationships.expertProfileId,
-          ],
-          // The arbiter is the PARTIAL unique index, so its predicate must be given EXACTLY
-          // (42P10): `deleted_at` alone. A handed-over row keeps its slot, so re-inviting that
-          // expert to the same request is a no-op.
-          where: isNull(requestExpertRelationships.deletedAt),
-        })
-        .returning();
-
-      if (row !== undefined) {
-        await conversationsRepository.ensureForContext(
-          { contextType: 'relationship', contextId: row.id },
-          tx
-        );
-      }
-      return row;
+      const result = await advanceRelationshipStatus(tx, {
+        id: row.id,
+        to: 'proposal_requested',
+        expectedFrom: 'invited',
+        actorUserId: input.invitedByUserId,
+      });
+      return result.relationship;
     });
   },
 

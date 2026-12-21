@@ -83,6 +83,8 @@ const EMPTY_DRAFT: ProjectDraft = {
   tagIds: [],
   productIds: [],
   documents: [],
+  sharedDocumentKeys: [],
+  manualDocumentKeys: [],
   budgetMinCents: null,
   budgetMaxCents: null,
   timeline: null,

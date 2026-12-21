@@ -8,6 +8,8 @@ export interface ProjectChangesRequestedEmailProps extends ProjectEmailRecipient
   readonly section: string;
   /** The client's change note — surfaced verbatim in the callout. */
   readonly note: string;
+  /** BAL-720: Balo staff raised it on a company nobody has joined; the client is not involved. */
+  readonly requestedByBalo?: boolean;
 }
 
 /**
@@ -26,7 +28,27 @@ export function ProjectChangesRequestedEmail({
   projectTitle = 'a project',
   projectRequestId,
   baseUrl,
+  requestedByBalo = false,
 }: Readonly<ProjectChangesRequestedEmailProps>) {
+  if (requestedByBalo) {
+    // pending-MJ
+    return (
+      <ProjectStatusEmail
+        previewText={`${firstName}, ${clientName} asked for changes: ${projectTitle}`}
+        baseUrl={baseUrl}
+        projectRequestId={projectRequestId}
+        firstName={firstName}
+        heroHeading={`${clientName} asked for changes.`}
+        heroSubtext="A quick revision before Balo sends it to the client."
+        bodyText={`${clientName} reviewed your proposal and asked for a change to ${proposalChangeSectionPhrase(section)}. Re-open the composer to make your edits and resubmit an updated version.`}
+        summaryLabel="What Balo asked for"
+        projectTitle={note}
+        calloutText="Open your proposal to revise it — your previous version is preserved. When you resubmit, Balo reviews the new version before sending it."
+        ctaLabel="Revise your proposal"
+        supportPrefix="Questions about this request?"
+      />
+    );
+  }
   return (
     <ProjectStatusEmail
       previewText={`${firstName}, ${clientName} requested changes: ${projectTitle}`}

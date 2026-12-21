@@ -6,7 +6,7 @@ category:
   expert: projects
 order: 2
 published: true
-updated: 2026-12-20
+updated: 2026-12-21
 related: [project-requests-for-experts]
 ---
 
@@ -134,8 +134,9 @@ proposal, in the PDF and on a shared link. They agree to your additional terms w
 Your attachments open as files from the proposal page.
 
 Once you send, you'll see a confirmation. The client gets an email and a notification, and from
-there it's their call. If the client isn't on Balo yet, Balo staff send the proposal to the client's
-contact by email instead.
+there it's their call. If the client isn't on Balo yet, Balo reviews your proposal first. Balo then
+sends it to the client's contact by email, so nothing reaches the client until Balo has looked it
+over.
 
 ## Revising after feedback
 
@@ -150,6 +151,13 @@ A revision isn't saved as you go: the page says "Not saved until you resend". Yo
 the client when you choose **Preview and resend**, then **Resend**. If you leave before that, the
 version the client last saw stays as it was. You can't add or remove documents while revising: the
 ones already attached carry over to the version you resend.
+
+If the client hasn't joined Balo yet, the first read of your proposal is Balo's. Balo may ask you
+for changes before anything goes to the client. That note comes from "{name} @ Balo" and shows
+beside the section it's about, just like a client's note. The wording of the note is for you
+alone: the client never sees it. Your resend goes back to Balo, who look it over again and send it
+to the client when it's ready. The steps are the same: update the proposal, then **Preview and
+resend**, then **Resend**.
 
 If you're part of an agency, its owners and admins can work on your proposal too: they can update
 it, resend it or withdraw your interest, for example while you're away. Balo's first draft of the

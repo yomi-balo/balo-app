@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   MAX_BRIEF_DESCRIPTION_HTML_LENGTH,
   MAX_PARSE_DOCUMENT_BYTES,
+  PROJECT_DOCUMENT_CONTENT_TYPES,
+  type ProjectDocumentContentType,
 } from '@balo/shared/project-requests';
 
 /**
@@ -19,13 +21,25 @@ import {
  * and `description` gate submit.
  */
 
-/** Content types accepted for project documents (mirrors the storage allow-list). */
-export const PROJECT_DOCUMENT_CONTENT_TYPES = [
+/**
+ * Content types accepted for project documents. ⚠ RE-EXPORTED, NOT RESTATED — the storage
+ * allow-list, the draft reader and the worker's source-document type all derive from the one
+ * definition in `@balo/shared/project-requests`.
+ */
+export { PROJECT_DOCUMENT_CONTENT_TYPES };
+
+/**
+ * Content types a case file may be copied into a project's documents as: the four binary types,
+ * not text. Copying a case file into a project runs through a path this list was never widened
+ * for, so a text case file shows as an unsupported type in the case-file picker even though the
+ * same file can be uploaded directly.
+ */
+export const CASE_FILE_COPY_CONTENT_TYPES = [
   'application/pdf',
   'image/png',
   'image/jpeg',
   'image/webp',
-] as const;
+] as const satisfies readonly ProjectDocumentContentType[];
 
 /**
  * Max document size in bytes. ⚠ RE-EXPORTED, NOT RESTATED (BAL-254 W3) — the worker enforces

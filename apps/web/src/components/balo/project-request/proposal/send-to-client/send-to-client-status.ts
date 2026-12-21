@@ -1,3 +1,4 @@
+import { PROPOSAL_CHANGE_SECTION_PHRASE } from '@balo/shared/project-requests';
 import type { SendToClientCardView } from '@/lib/project-request/proposal/contact-send/types';
 
 type SentView = NonNullable<SendToClientCardView['sent']>;
@@ -153,7 +154,21 @@ export function readyLineOf(view: Pick<SendToClientCardView, 'totalLine'>): stri
   return `${view.totalLine} · Ready to send`;
 }
 
-/** The first word of a display name, for "Send {expert first}'s proposal to {first}". */
-export function firstWordOf(name: string): string {
-  return name.trim().split(/\s+/, 1)[0] ?? name;
+/**
+ * The card's line while the expert revises (BAL-720): "{You|{requester}} asked {expert} to revise
+ * the pricing today at 11:05 am. Balo tells you when version 3 is in." The viewer who asked reads
+ * "You". `now` is null before mount (the server pass has no viewer zone), which yields the
+ * untimed form, like `openedWhen`.
+ */
+export function changesRequestedLineOf(
+  changes: NonNullable<SendToClientCardView['changesRequested']>,
+  expertFirstName: string,
+  now: Date | null
+): string {
+  const who = changes.requestedByViewer ? 'You' : changes.requesterName;
+  const phrase = PROPOSAL_CHANGE_SECTION_PHRASE[changes.section];
+  const when = now === null ? '' : ` ${openedWhen(new Date(changes.askedAtIso), now)}`;
+  return `${who} asked ${expertFirstName} to revise ${phrase}${when}. Balo tells you when version ${changes.nextVersion} is in.`;
 }
+
+export { firstWordOf } from '@/lib/project-request/proposal/contact-send/first-word-of';

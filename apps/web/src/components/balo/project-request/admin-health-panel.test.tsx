@@ -176,6 +176,61 @@ describe('AdminHealthPanel', () => {
     );
   });
 
+  describe('awaiting a client claim (BAL-720)', () => {
+    it('relabels invite-another and opens the propose dialog, keeping "Request proposal" on pre-existing invited rows', async () => {
+      render(
+        <AdminHealthPanel
+          requestId={REQUEST_ID}
+          companyName="Northwind Industrial"
+          status="experts_invited"
+          relationships={[
+            rel({ status: 'invited' }),
+            rel({ id: 'rel-2', status: 'eoi_submitted' }),
+          ]}
+          awaitingClientClaim
+        />
+      );
+      expect(screen.getAllByRole('button', { name: /Request proposal from/i })).toHaveLength(2);
+      expect(
+        screen.queryByRole('button', { name: /^Invite another expert$/i })
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Invite another expert to send a proposal' })
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByRole('dialog', { name: 'Invite to send a proposal' })
+        ).toBeInTheDocument()
+      );
+    });
+
+    it('does not offer "Request proposal" on a row already at proposal_requested', () => {
+      render(
+        <AdminHealthPanel
+          requestId={REQUEST_ID}
+          companyName="Northwind Industrial"
+          status="proposal_requested"
+          relationships={[rel({ status: 'proposal_requested' })]}
+          awaitingClientClaim
+        />
+      );
+      expect(screen.queryByRole('button', { name: /Request proposal/i })).not.toBeInTheDocument();
+    });
+
+    it('keeps "Request proposal" when someone has joined', () => {
+      render(
+        <AdminHealthPanel
+          requestId={REQUEST_ID}
+          companyName="Northwind Industrial"
+          status="experts_invited"
+          relationships={[rel({ status: 'invited' })]}
+        />
+      );
+      expect(screen.getByRole('button', { name: /Request proposal/i })).toBeInTheDocument();
+    });
+  });
+
   describe('Request proposal control (BAL-315)', () => {
     it('renders the request-proposal control for an invited row', () => {
       render(

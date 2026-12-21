@@ -19,6 +19,7 @@ const {
   mockFindTimezoneContext,
   mockFindCaseByEngagementId,
   mockGetMemberRole,
+  mockGetPartyForStaff,
   mockLogWarn,
 } = vi.hoisted(() => ({
   mockFindById: vi.fn(),
@@ -39,6 +40,7 @@ const {
   mockFindTimezoneContext: vi.fn(),
   mockFindCaseByEngagementId: vi.fn(),
   mockGetMemberRole: vi.fn(),
+  mockGetPartyForStaff: vi.fn(),
   mockLogWarn: vi.fn(),
 }));
 
@@ -77,6 +79,7 @@ vi.mock('@balo/db', () => ({
     getExpertStanding: mockGetExpertStanding,
   },
   engagementsRepository: { findById: mockFindEngagementById },
+  partyDomainsStaffRepository: { getPartyForStaff: mockGetPartyForStaff },
 }));
 
 import { resolveContext } from './resolver.js';
@@ -1063,6 +1066,48 @@ describe('resolveContext', () => {
       expect(mockGetAgencySummaryById).not.toHaveBeenCalled();
     });
   });
+
+  // ── BAL-720 proposal submit / resubmit: Balo owner alert, owner-first ──
+  describe.each(['project.proposal_submitted', 'project.proposal_resubmitted'])(
+    '%s Balo owner hydration',
+    (event) => {
+      const proposalPayload = {
+        correlationId: 'prop-1',
+        projectRequestId: 'req-1',
+        relationshipId: 'rel-1',
+        companyId: 'company-1',
+        baloOwnerUserId: 'owner-1',
+      };
+
+      it('targets only the owner while nobody has joined, and flags the claim state', async () => {
+        mockGetPartyForStaff.mockResolvedValue({
+          name: 'Northwind',
+          isPersonal: false,
+          memberCount: 0,
+        });
+        mockFindIdsByPlatformRoles.mockResolvedValue(['admin-1', 'owner-1']);
+
+        const context = await resolveContext(event, proposalPayload);
+
+        expect(context.data.awaitingClientClaim).toBe(true);
+        expect(context.data.adminUserIds).toEqual(['owner-1']);
+      });
+
+      it('names nobody once the company has members', async () => {
+        mockGetPartyForStaff.mockResolvedValue({
+          name: 'Northwind',
+          isPersonal: false,
+          memberCount: 3,
+        });
+
+        const context = await resolveContext(event, proposalPayload);
+
+        expect(context.data.awaitingClientClaim).toBe(false);
+        expect(context.data.adminUserIds).toBeUndefined();
+        expect(mockFindIdsByPlatformRoles).not.toHaveBeenCalled();
+      });
+    }
+  );
 
   // ── BAL-604 project.track_passed admin recipients ──
   describe('project.track_passed admin hydration', () => {

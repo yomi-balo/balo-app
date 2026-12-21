@@ -154,6 +154,20 @@ describe('threadNudgeFor — client lens', () => {
     expect(nudge?.secondary?.action).toBe('reply');
   });
 
+  it('a Balo-raised change request reads neutrally to the client, with no note text', () => {
+    const nudge = threadNudgeFor(
+      'client',
+      'proposal_submitted',
+      thread({
+        relationshipStatus: 'proposal_submitted',
+        changeRequest: { requestedBy: 'Balo', notePreview: '', nextVersion: 2, raisedByBalo: true },
+      })
+    );
+    expect(nudge?.variant).toBe('waiting');
+    expect(nudge?.headline).toBe('Balo asked Priya for a revision');
+    expect(nudge?.sub).toBe("Version 2 will appear here once it's in.");
+  });
+
   it('BAL-272 divergence: thread B stays on the meet/reply cell while thread A is requested', () => {
     // The REQUEST advanced to proposal_requested via expert A; expert B's thread
     // is still eoi_submitted — B must NOT read "B is preparing the proposal".
@@ -340,6 +354,25 @@ describe('threadNudgeFor — expert lens', () => {
     expect(nudge?.sub).toBe('“Add more deliverables” — revise and resubmit as version 2.');
     expect(nudge?.primary).toMatchObject({ label: 'Revise proposal', action: 'build' });
     expect(nudge?.secondary?.action).toBe('reply');
+  });
+
+  it('a Balo-raised change request keeps the full note and "{first} @ Balo" for the expert', () => {
+    const nudge = threadNudgeFor(
+      'expert',
+      'proposal_submitted',
+      thread({
+        relationshipStatus: 'proposal_submitted',
+        changeRequest: {
+          requestedBy: 'Luke @ Balo',
+          notePreview: 'Lift the price',
+          nextVersion: 2,
+          raisedByBalo: true,
+        },
+      }),
+      'Northwind'
+    );
+    expect(nudge?.headline).toBe('Luke @ Balo requested changes to your proposal');
+    expect(nudge?.sub).toBe('“Lift the price” — revise and resubmit as version 2.');
   });
 
   it('BAL-272 divergence: a non-requested expert NEVER sees the build prompt', () => {

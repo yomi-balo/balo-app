@@ -451,6 +451,85 @@ describe('notificationRules', () => {
     expect(clientRule!.condition!(clientCtx)).toBe(false);
   });
 
+  it('project.proposal_requested skips the client heads-up when Balo invited the expert to propose (BAL-720)', () => {
+    const clientRule = notificationRules['project.proposal_requested']!.find(
+      (r) => r.recipient === 'client'
+    )!;
+    const ctx = (payload: Record<string, unknown>): RuleContext => ({
+      event: 'project.proposal_requested',
+      payload,
+      data: {},
+    });
+
+    expect(clientRule.condition!(ctx({ initiatedBy: 'admin', invitedToPropose: true }))).toBe(
+      false
+    );
+    expect(clientRule.condition!(ctx({ initiatedBy: 'admin' }))).toBe(true);
+  });
+
+  describe.each([
+    [
+      'project.proposal_submitted',
+      'project-proposal-submitted',
+      'project-proposal-submitted-admin',
+    ],
+    [
+      'project.proposal_resubmitted',
+      'project-proposal-resubmitted',
+      'project-proposal-resubmitted-admin',
+    ],
+  ])('%s (BAL-720)', (event, clientTemplate, adminTemplate) => {
+    const rules = notificationRules[event]!;
+    const ctx = (payload: Record<string, unknown>, data: Record<string, unknown>): RuleContext => ({
+      event,
+      payload,
+      data,
+    });
+
+    it('has a client pair and a Balo (admin_users) pair, each email + in-app', () => {
+      expect(rules).toHaveLength(4);
+      for (const [recipient, template] of [
+        ['client', clientTemplate],
+        ['admin_users', adminTemplate],
+      ] as const) {
+        const pair = rules.filter((r) => r.recipient === recipient);
+        expect(pair.map((r) => r.channel).sort((a, b) => a.localeCompare(b))).toEqual([
+          'email',
+          'in-app',
+        ]);
+        expect(pair.every((r) => r.template === template && r.timing === 'immediate')).toBe(true);
+      }
+    });
+
+    it('fires the client arm only when there is a recipient', () => {
+      for (const rule of rules.filter((r) => r.recipient === 'client')) {
+        expect(rule.condition!(ctx({ recipientId: 'client-1' }, {}))).toBe(true);
+        expect(rule.condition!(ctx({}, {}))).toBe(false);
+      }
+    });
+
+    it('fires the Balo arm only while the company is awaiting claim', () => {
+      for (const rule of rules.filter((r) => r.recipient === 'admin_users')) {
+        expect(rule.condition!(ctx({}, { awaitingClientClaim: true }))).toBe(true);
+        expect(rule.condition!(ctx({}, { awaitingClientClaim: false }))).toBe(false);
+        expect(rule.condition!(ctx({}, {}))).toBe(false);
+      }
+    });
+
+    it('resolves both Balo templates to real in-app and email copy', () => {
+      expect(
+        getInAppTemplate(adminTemplate, {
+          title: 'CPQ',
+          projectTitle: 'CPQ',
+          submitterLabel: 'Ada',
+        }).title
+      ).toContain('ready to review');
+      expect(
+        getEmailTemplate(adminTemplate, { title: 'CPQ', projectTitle: 'CPQ' }).subject
+      ).toContain('ready to review');
+    });
+  });
+
   it('project.proposal_accepted fans out to expert, non-selected experts, and admins (BAL-289)', () => {
     const rules = notificationRules['project.proposal_accepted'];
     expect(rules).toBeDefined();

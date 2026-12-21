@@ -3,6 +3,10 @@
 import { Pencil, FileText, Image as ImageIcon, MessageSquare } from 'lucide-react';
 import { RichTextViewer } from '@/components/balo/rich-text-editor';
 import { formatBytes } from '@/components/balo/document-uploader/upload-file';
+import {
+  DocumentShareTag,
+  type DocumentSharing,
+} from '@/components/balo/document-uploader/document-share-controls';
 import { formatBudgetRange } from '@/lib/utils/currency';
 import { ExpertAvatarMedia, MatchMedia } from './recipient-media';
 import { allDraftDocuments, type ProjectDraft } from './use-project-draft';
@@ -31,6 +35,52 @@ interface ReviewSummaryProps {
   unmatchedProductLabels?: string[];
   /** BAL-254 — the Regenerate sub-state: swaps each block's content for a skeleton pulse. */
   skeleton?: boolean;
+  /**
+   * BAL-721 — raise mode only. Present: each document is tagged Shared or Brief only and a line
+   * explains who can't open the private ones. Absent (a client's own request): every file is
+   * shared, so nothing is tagged.
+   */
+  documentSharing?: DocumentSharing;
+}
+
+/**
+ * The note under the review's file list when at least one file is private, or `null` when every
+ * file is shared (or there are none). `readByBrief` is true on the AI path, where a private file
+ * still feeds the brief; on the write-it-yourself path nothing reads it, so the line says only
+ * that it is not attached.
+ */
+export function privateFilesLine(
+  count: number,
+  companyName: string,
+  readByBrief: boolean
+): string | null {
+  if (count <= 0) return null;
+  const subject = count === 1 ? '1 file is' : `${count} files are`;
+  const object = count === 1 ? 'it' : 'them';
+  if (readByBrief) {
+    return `${subject} used for the brief only. The expert and ${companyName} won't be able to open ${object}.`;
+  }
+  return `${subject} private: ${object === 'it' ? "it won't" : "they won't"} be attached to the request, so the expert and ${companyName} won't be able to open ${object}.`;
+}
+
+/**
+ * The private-files note for a review whose files were not all read by the brief: one line for
+ * the files the brief read and one for those it did not (added on the write-it-yourself step),
+ * each present only when it has files. `null` when no file is private.
+ */
+function joinedPrivateLines(
+  documents: readonly { r2Key: string }[],
+  sharing: DocumentSharing
+): string | null {
+  const unshared = documents.filter((doc) => !sharing.isShared(doc.r2Key));
+  const readCount = unshared.filter(
+    (doc) => sharing.isReadByBrief?.(doc.r2Key) ?? sharing.readByBrief !== false
+  ).length;
+  const lines = [
+    privateFilesLine(readCount, sharing.clientCompanyName, true),
+    privateFilesLine(unshared.length - readCount, sharing.clientCompanyName, false),
+  ].filter((line): line is string => line !== null);
+  return lines.length === 0 ? null : lines.join(' ');
 }
 
 /** BAL-254 — the skeleton-pulse treatment for the Regenerate sub-state (`layouts-states.md`). */
@@ -104,6 +154,7 @@ export function ReviewSummary({
   unmatchedTagLabels,
   unmatchedProductLabels,
   skeleton = false,
+  documentSharing,
 }: Readonly<ReviewSummaryProps>): React.JSX.Element {
   // Direct routing only resolves to a named expert when one is bound; every other draft reads as
   // a match.
@@ -114,6 +165,8 @@ export function ReviewSummary({
   // ⚠ Every document the request carries: the uploader's own PLUS every
   // case-file copy, which `draft.documents` alone never holds.
   const documents = allDraftDocuments(draft);
+  const privateLine =
+    documentSharing === undefined ? null : joinedPrivateLines(documents, documentSharing);
 
   return (
     <div className="space-y-3">
@@ -223,10 +276,21 @@ export function ReviewSummary({
                   <span className="text-muted-foreground ml-auto font-mono text-xs tabular-nums">
                     {formatBytes(doc.sizeBytes)}
                   </span>
+                  {documentSharing && (
+                    <DocumentShareTag
+                      shared={documentSharing.isShared(doc.r2Key)}
+                      readByBrief={
+                        documentSharing.isReadByBrief?.(doc.r2Key) ?? documentSharing.readByBrief
+                      }
+                    />
+                  )}
                 </li>
               );
             })}
           </ul>
+        )}
+        {privateLine !== null && (
+          <p className="text-muted-foreground mt-2 text-xs leading-relaxed">{privateLine}</p>
         )}
       </SummaryBlock>
 

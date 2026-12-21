@@ -156,6 +156,31 @@ describe('getInAppTemplate', () => {
       expect(result.body).not.toContain('payment_terms');
     });
 
+    it('says Balo reviews the revision first when staff raised it (BAL-720)', () => {
+      const result = getInAppTemplate('project-changes-requested', {
+        clientName: 'Luke @ Balo',
+        section: 'pricing',
+        projectTitle: 'CPQ implementation',
+        projectRequestId: 'req-1',
+        requestedBy: 'balo',
+      });
+      expect(result.body).toBe(
+        `Luke @ Balo asked for a change to ${proposalChangeSectionPhrase('pricing')} in your proposal for "CPQ implementation" before Balo sends it to the client`
+      );
+    });
+
+    it('keeps the client copy byte-identical for requestedBy:client', () => {
+      const base = {
+        clientName: 'Dana',
+        section: 'pricing',
+        projectTitle: 'CPQ implementation',
+        projectRequestId: 'req-1',
+      };
+      expect(
+        getInAppTemplate('project-changes-requested', { ...base, requestedBy: 'client' })
+      ).toEqual(getInAppTemplate('project-changes-requested', base));
+    });
+
     it('reads as the whole proposal when the section is missing', () => {
       const result = getInAppTemplate('project-changes-requested', {});
       expect(result.body).toBe(
@@ -400,10 +425,79 @@ describe('getInAppTemplate', () => {
       });
     });
 
+    it('says Balo invited the expert when invitedToPropose is set (BAL-720)', () => {
+      const result = getInAppTemplate('project-proposal-requested', {
+        title: 'CPQ implementation',
+        projectRequestId: 'req-1',
+        invitedToPropose: true,
+      });
+      expect(result).toEqual({
+        title: 'Proposal requested',
+        body: 'Balo invited you to send a proposal for "CPQ implementation"',
+        actionUrl: '/projects/req-1',
+      });
+    });
+
     it('falls back when the title is missing and omits the url without an id', () => {
       const result = getInAppTemplate('project-proposal-requested', {});
       expect(result.body).toBe('The client requested your proposal for "a project"');
       expect(result.actionUrl).toBeUndefined();
+    });
+  });
+
+  describe('project-proposal-submitted-admin (BAL-720)', () => {
+    it('names the submitter and company and deep-links to the Send-to-client card', () => {
+      const result = getInAppTemplate('project-proposal-submitted-admin', {
+        title: 'CPQ implementation',
+        submitterLabel: 'Ada @ CloudPeak',
+        clientCompanyName: 'Northwind',
+        projectRequestId: 'req-1',
+        relationshipId: 'rel-1',
+      });
+      expect(result).toEqual({
+        title: 'Proposal ready to review',
+        body: 'Ada @ CloudPeak sent a proposal for "CPQ implementation". Review it and send it to Northwind.',
+        actionUrl: '/projects/req-1/proposal/rel-1',
+      });
+    });
+
+    it('falls back to the request page without a relationship id, and to neutral names', () => {
+      const result = getInAppTemplate('project-proposal-submitted-admin', {
+        projectRequestId: 'req-1',
+      });
+      expect(result.body).toBe(
+        'An expert sent a proposal for "a project". Review it and send it to the client.'
+      );
+      expect(result.actionUrl).toBe('/projects/req-1');
+    });
+
+    it('omits the url without a request id', () => {
+      expect(getInAppTemplate('project-proposal-submitted-admin', {}).actionUrl).toBeUndefined();
+    });
+  });
+
+  describe('project-proposal-resubmitted-admin (BAL-720)', () => {
+    it('names the version and deep-links to the Send-to-client card', () => {
+      const result = getInAppTemplate('project-proposal-resubmitted-admin', {
+        projectTitle: 'CPQ implementation',
+        submitterLabel: 'Ada',
+        clientCompanyName: 'Northwind',
+        version: 3,
+        projectRequestId: 'req-1',
+        relationshipId: 'rel-1',
+      });
+      expect(result).toEqual({
+        title: 'Updated proposal ready to review',
+        body: 'Ada sent an updated proposal (v3) for "CPQ implementation". Review it and send it to Northwind.',
+        actionUrl: '/projects/req-1/proposal/rel-1',
+      });
+    });
+
+    it('drops the version when it is absent', () => {
+      const result = getInAppTemplate('project-proposal-resubmitted-admin', {});
+      expect(result.body).toBe(
+        'An expert sent an updated proposal for "a project". Review it and send it to the client.'
+      );
     });
   });
 

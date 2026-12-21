@@ -165,16 +165,18 @@ export interface ProposalAcceptedByColleaguePayload {
 // BAL-290 (A6.4) changes-requested loop. The CLIENT requested changes on the
 // expert's submitted proposal — targets the EXPERT (via `expertProfileId`, the
 // resolver hydrates data.expert exactly like project.proposal_accepted), carrying
-// the client's section + note for the email/in-app body.
+// the requester's section + note for the email/in-app body. BAL-720: Balo staff raise it too,
+// on a company nobody has joined (`requestedBy: 'balo'`).
 export interface ProjectChangesRequestedPayload {
   correlationId: string; // proposalId — distinct row per round, naturally unique
   projectRequestId: string;
   relationshipId: string;
   expertProfileId: string; // → resolver hydrates data.expert; recipient:'expert'
-  clientName: string; // requesting client's display name — email/in-app body
+  clientName: string; // requester display name — email/in-app body; "{first} @ Balo" when staff raised it
   projectTitle: string; // request title — email/in-app body
   section: ProposalChangeSection; // which part of the proposal needs work
-  note: string; // the client's change note — email/in-app body
+  note: string; // the requester's change note — email/in-app body
+  requestedBy?: 'client' | 'balo'; // BAL-720 — absent means client, so in-flight jobs keep working
 }
 
 // BAL-323 client billing captured. The CLIENT (a company owner/admin) submitted
@@ -197,12 +199,16 @@ export interface ProjectProposalResubmittedPayload {
   correlationId: string; // "<v2ProposalId>--v<version>" — uuid + version suffix
   projectRequestId: string;
   relationshipId: string;
-  recipientId: string; // = client user id → resolves recipient:'client'
+  recipientId?: string; // = client user id → resolves recipient:'client'; absent while nobody has joined (BAL-720)
   expertName: string; // resubmitting expert's display name — email/in-app body
   projectTitle: string; // request title — email/in-app body
   version: number; // the new proposal version (≥2)
   priceCents: number; // updated proposal price — email/in-app body
   currency: string; // e.g. 'aud' — email/in-app body
+  companyId?: string; // BAL-720 — the resolver reads the company's membership to decide the Balo alert
+  baloOwnerUserId?: string | null; // BAL-720 — the request's Balo owner; null ⇒ every admin is alerted
+  clientCompanyName?: string; // BAL-720 — "Review it and send it to {clientCompanyName}"; 'the client' fallback
+  submitterLabel?: string; // BAL-720 — "{first} @ {agency}", or the first name alone when independent
 }
 
 // BAL-332 (D2) expert milestone completed. The delivering EXPERT marked a milestone

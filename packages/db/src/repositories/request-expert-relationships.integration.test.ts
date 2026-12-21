@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../client';
 import {
+  auditEvents,
   conversationContexts,
   conversations,
   expertProfiles,
@@ -19,6 +20,7 @@ import {
 import {
   requestExpertRelationshipsRepository,
   InvalidRelationshipTransitionError,
+  RequestClosedError,
 } from './request-expert-relationships';
 import { projectRequestsRepository } from './project-requests';
 import { conversationsRepository } from './conversations';
@@ -193,6 +195,130 @@ describe('requestExpertRelationshipsRepository.invite', () => {
       .from(conversationContexts)
       .where(eq(conversationContexts.contextId, relationship.id));
     expect(context?.deletedAt).toBeNull();
+  });
+});
+
+describe('requestExpertRelationshipsRepository.inviteToPropose (BAL-720)', () => {
+  async function relationshipAudits(
+    relationshipId: string
+  ): Promise<(typeof auditEvents.$inferSelect)[]> {
+    return db
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.entityType, 'request_expert_relationship'),
+          eq(auditEvents.entityId, relationshipId)
+        )
+      );
+  }
+
+  it('lands the row at proposal_requested in one write, with both stamps and the request rolled up', async () => {
+    const request = await projectRequestFactory({ status: 'requested' });
+    const admin = await userFactory({ platformRole: 'admin' });
+    const expertId = request.expertProfileId;
+    if (expertId === null) throw new Error('seeded request has no expert');
+
+    const row = await requestExpertRelationshipsRepository.inviteToPropose({
+      projectRequestId: request.id,
+      expertProfileId: expertId,
+      invitedByUserId: admin.id,
+    });
+    if (row === undefined) throw new Error('expected inviteToPropose to create a row');
+
+    expect(row.status).toBe('proposal_requested');
+    expect(row.openedAt).toBeInstanceOf(Date);
+    expect(row.proposalRequestedAt).toBeInstanceOf(Date);
+    expect(row.invitedByUserId).toBe(admin.id);
+
+    const [after] = await db
+      .select()
+      .from(projectRequests)
+      .where(eq(projectRequests.id, request.id));
+    expect(after?.status).toBe('proposal_requested');
+
+    const audits = await relationshipAudits(row.id);
+    expect(audits.map((a) => a.action)).toEqual(['request_expert_relationship.proposal_requested']);
+    expect(audits[0]?.actorUserId).toBe(admin.id);
+  });
+
+  it('provisions the relationship conversation like invite does', async () => {
+    const request = await projectRequestFactory({ status: 'requested' });
+    const admin = await userFactory({ platformRole: 'admin' });
+    const expertId = request.expertProfileId;
+    if (expertId === null) throw new Error('seeded request has no expert');
+
+    const row = await requestExpertRelationshipsRepository.inviteToPropose({
+      projectRequestId: request.id,
+      expertProfileId: expertId,
+      invitedByUserId: admin.id,
+    });
+    if (row === undefined) throw new Error('expected inviteToPropose to create a row');
+
+    const conversation = await conversationsRepository.findByContext({
+      contextType: 'relationship',
+      contextId: row.id,
+    });
+    expect(conversation).toBeDefined();
+  });
+
+  it('returns undefined and writes nothing for a duplicate LIVE row', async () => {
+    const { relationship, projectRequestId, expertProfileId, invitedByUserId } =
+      await requestExpertRelationshipFactory();
+    const auditsBefore = await relationshipAudits(relationship.id);
+
+    const dup = await requestExpertRelationshipsRepository.inviteToPropose({
+      projectRequestId,
+      expertProfileId,
+      invitedByUserId,
+    });
+
+    expect(dup).toBeUndefined();
+    const [unchanged] = await db
+      .select()
+      .from(requestExpertRelationships)
+      .where(eq(requestExpertRelationships.id, relationship.id));
+    expect(unchanged?.status).toBe('invited');
+    expect(await relationshipAudits(relationship.id)).toHaveLength(auditsBefore.length);
+  });
+
+  it('throws RequestClosedError on a closed request and inserts nothing', async () => {
+    const request = await projectRequestFactory({ status: 'closed' });
+    const admin = await userFactory({ platformRole: 'admin' });
+    const expertId = request.expertProfileId;
+    if (expertId === null) throw new Error('seeded request has no expert');
+
+    await expect(
+      requestExpertRelationshipsRepository.inviteToPropose({
+        projectRequestId: request.id,
+        expertProfileId: expertId,
+        invitedByUserId: admin.id,
+      })
+    ).rejects.toBeInstanceOf(RequestClosedError);
+
+    const rows = await db
+      .select()
+      .from(requestExpertRelationships)
+      .where(eq(requestExpertRelationships.projectRequestId, request.id));
+    expect(rows).toHaveLength(0);
+  });
+
+  it('is never picked up by the invitation reminder sweep', async () => {
+    const request = await projectRequestFactory({ status: 'requested' });
+    const admin = await userFactory({ platformRole: 'admin' });
+    const expertId = request.expertProfileId;
+    if (expertId === null) throw new Error('seeded request has no expert');
+    const row = await requestExpertRelationshipsRepository.inviteToPropose({
+      projectRequestId: request.id,
+      expertProfileId: expertId,
+      invitedByUserId: admin.id,
+    });
+    if (row === undefined) throw new Error('expected inviteToPropose to create a row');
+
+    const candidates = await requestExpertRelationshipsRepository.listInvitationReminderCandidates({
+      relationshipId: row.id,
+    });
+    expect(candidates).toEqual([]);
   });
 });
 

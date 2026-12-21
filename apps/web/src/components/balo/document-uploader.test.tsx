@@ -243,7 +243,9 @@ describe('DocumentUploader', () => {
     it('defaults to MAX_DOCUMENTS (4) when omitted — unchanged for every other caller', () => {
       render(<DocumentUploader onDocumentsChange={vi.fn()} />);
       expect(
-        screen.getByText('PDF, PNG, JPEG or WEBP · up to 4 files · 5 MB each')
+        screen.getByText(
+          'PDF, PNG, JPEG, WEBP, TXT or VTT · up to 4 files · 5 MB each; TXT and VTT files up to 500 KB'
+        )
       ).toBeInTheDocument();
     });
 
@@ -277,6 +279,156 @@ describe('DocumentUploader', () => {
       await user.upload(input, makeFile('two.pdf', 'application/pdf', 100));
       expect(mockToast.error).toHaveBeenCalledWith(expect.stringContaining('two.pdf not added'));
       expect(screen.getAllByText('Attached')).toHaveLength(1);
+    });
+  });
+
+  // ── BAL-721 — text uploads and the empty-MIME .vtt ────────────────────────────────────────
+  describe('text uploads (BAL-721)', () => {
+    let xhrs: MockXhr[];
+
+    beforeEach(() => {
+      xhrs = [];
+      class CapturingXhr extends MockXhr {
+        constructor() {
+          super();
+          xhrs.push(this);
+        }
+      }
+      globalThis.XMLHttpRequest = CapturingXhr as unknown as typeof XMLHttpRequest;
+    });
+
+    it('a notes.vtt with an empty MIME type sends text/vtt to presign, the PUT and confirm', async () => {
+      mockConfirm.mockResolvedValue({
+        success: true,
+        document: {
+          r2Key: 'project-documents/c/u/k',
+          fileName: 'notes.vtt',
+          contentType: 'text/vtt',
+          sizeBytes: 1000,
+        },
+      });
+      const onChange = vi.fn();
+      const { container } = render(<DocumentUploader onDocumentsChange={onChange} />);
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+
+      fireEvent.change(input, { target: { files: [makeFile('notes.vtt', '', 1000)] } });
+
+      await waitFor(() => expect(screen.getByText('Attached')).toBeInTheDocument());
+      expect(mockRequest).toHaveBeenCalledWith({ contentType: 'text/vtt', fileName: 'notes.vtt' });
+      expect(xhrs[0]?.setRequestHeader).toHaveBeenCalledWith('Content-Type', 'text/vtt');
+      expect(mockConfirm).toHaveBeenCalledWith(
+        expect.objectContaining({ fileName: 'notes.vtt', contentType: 'text/vtt' })
+      );
+      expect(onChange).toHaveBeenLastCalledWith([
+        expect.objectContaining({ contentType: 'text/vtt' }),
+      ]);
+    });
+
+    it('Retry re-sends the resolved content type for an empty-MIME file', async () => {
+      const user = userEvent.setup();
+      mockConfirm.mockResolvedValueOnce({ success: false, error: 'nope' });
+      const { container } = render(<DocumentUploader onDocumentsChange={vi.fn()} />);
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+
+      fireEvent.change(input, { target: { files: [makeFile('call.txt', '', 1000)] } });
+      await user.click(await screen.findByRole('button', { name: /retry/i }));
+
+      await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(2));
+      expect(mockRequest).toHaveBeenLastCalledWith({
+        contentType: 'text/plain',
+        fileName: 'call.txt',
+      });
+      expect(xhrs[1]?.setRequestHeader).toHaveBeenCalledWith('Content-Type', 'text/plain');
+    });
+
+    it('rejects an empty-MIME file with an unknown extension before any network call', async () => {
+      const { container } = render(<DocumentUploader onDocumentsChange={vi.fn()} />);
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+
+      fireEvent.change(input, { target: { files: [makeFile('run.exe', '', 100)] } });
+
+      await waitFor(() =>
+        expect(mockToast.error).toHaveBeenCalledWith(
+          expect.stringMatching(/Use PDF, PNG, JPEG, WEBP, TXT or VTT\./)
+        )
+      );
+      expect(mockRequest).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── BAL-721 — raise-mode share controls ─────────────────────────────────────────────────────
+  describe('documentSharing (BAL-721)', () => {
+    function makeSharing(shared: readonly string[] = []) {
+      return {
+        isShared: vi.fn((key: string) => shared.includes(key)),
+        setShared: vi.fn(),
+        clientCompanyName: 'Harbourline',
+      };
+    }
+
+    it('renders an unticked tick and a "Brief only" tag for a confirmed row, not "Attached"', async () => {
+      const user = userEvent.setup();
+      const sharing = makeSharing();
+      const { container } = render(
+        <DocumentUploader onDocumentsChange={vi.fn()} documentSharing={sharing} />
+      );
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+
+      await user.upload(input, makeFile('spec.pdf', 'application/pdf', 1000));
+
+      const tick = await screen.findByRole('checkbox', {
+        name: 'Share spec.pdf with the expert and client',
+      });
+      expect(tick).not.toBeChecked();
+      expect(screen.getByText('Share with the expert and client')).toBeInTheDocument();
+      expect(screen.getByText('Brief only')).toBeInTheDocument();
+      expect(screen.queryByText('Attached')).not.toBeInTheDocument();
+    });
+
+    it('ticking calls setShared with the row r2Key', async () => {
+      const user = userEvent.setup();
+      const sharing = makeSharing();
+      const { container } = render(
+        <DocumentUploader onDocumentsChange={vi.fn()} documentSharing={sharing} />
+      );
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+      await user.upload(input, makeFile('spec.pdf', 'application/pdf', 1000));
+
+      await user.click(await screen.findByRole('checkbox', { name: /share spec\.pdf/i }));
+
+      expect(sharing.setShared).toHaveBeenCalledWith('project-documents/c/u/k', true);
+    });
+
+    it('a shared seeded row shows a ticked box and the "Shared" tag', () => {
+      const sharing = makeSharing(['project-documents/c/u/k1']);
+      render(
+        <DocumentUploader
+          initialDocuments={[
+            {
+              r2Key: 'project-documents/c/u/k1',
+              fileName: 'rfp.pdf',
+              contentType: 'application/pdf',
+              sizeBytes: 1000,
+            },
+          ]}
+          onDocumentsChange={vi.fn()}
+          documentSharing={sharing}
+        />
+      );
+
+      expect(screen.getByRole('checkbox', { name: /share rfp\.pdf/i })).toBeChecked();
+      expect(screen.getByText('Shared')).toBeInTheDocument();
+    });
+
+    it('renders no tick and keeps "Attached" when documentSharing is absent', async () => {
+      const user = userEvent.setup();
+      const { container } = render(<DocumentUploader onDocumentsChange={vi.fn()} />);
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+
+      await user.upload(input, makeFile('spec.pdf', 'application/pdf', 1000));
+
+      await waitFor(() => expect(screen.getByText('Attached')).toBeInTheDocument());
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     });
   });
 

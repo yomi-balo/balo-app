@@ -83,13 +83,17 @@ const { mockUploaderHandlers } = vi.hoisted(() => ({
 }));
 vi.mock('@/components/balo/document-uploader', async () => {
   const { useState } = await import('react');
+  const { DocumentShareToggle, DocumentShareTag } =
+    await import('@/components/balo/document-uploader/document-share-controls');
   return {
     DocumentUploader: function MockDocumentUploader({
       initialDocuments,
       onDocumentsChange,
       onRequireAuth,
       maxDocuments,
+      documentSharing,
     }: {
+      documentSharing?: DocumentSharing;
       initialDocuments?: readonly MockDoc[];
       onDocumentsChange: (docs: MockDoc[]) => void;
       onRequireAuth?: () => void;
@@ -107,7 +111,24 @@ vi.mock('@/components/balo/document-uploader', async () => {
           <p>{`seeded: ${rows.length}`}</p>
           <p>{`maxDocuments: ${maxDocuments ?? 'default'}`}</p>
           {rows.map((doc) => (
-            <p key={doc.r2Key}>{doc.fileName}</p>
+            <div key={doc.r2Key}>
+              <p>{doc.fileName}</p>
+              {documentSharing && (
+                <>
+                  <DocumentShareToggle
+                    r2Key={doc.r2Key}
+                    fileName={doc.fileName}
+                    sharing={documentSharing}
+                  />
+                  <DocumentShareTag
+                    shared={documentSharing.isShared(doc.r2Key)}
+                    readByBrief={
+                      documentSharing.isReadByBrief?.(doc.r2Key) ?? documentSharing.readByBrief
+                    }
+                  />
+                </>
+              )}
+            </div>
           ))}
           <button
             type="button"
@@ -177,6 +198,7 @@ vi.mock('@/components/balo/rich-text-editor', async () => ({
   RichTextViewer: ({ value }: { value: string }) => <div data-testid="rt-viewer">{value}</div>,
 }));
 
+import type { DocumentSharing } from '@/components/balo/document-uploader/document-share-controls';
 import { ProjectRequestPanel } from './project-request-panel';
 import type { ProjectRequestSeed } from './project-seed';
 import { NEW_REQUEST_NOTICE_COPY } from './new-request-notice';
@@ -2763,6 +2785,7 @@ describe('ProjectRequestPanel', () => {
       expect(mockSubmitRaised).toHaveBeenCalledWith({
         setup: RAISE_FOR.setup,
         request: expect.objectContaining({ sendTo: 'match', title: 'Lead routing rebuild' }),
+        sharedDocumentKeys: [],
       });
       expect(mockSubmit).not.toHaveBeenCalled();
     });
@@ -2826,6 +2849,315 @@ describe('ProjectRequestPanel', () => {
       await user.click(screen.getByRole('button', { name: 'Submit request' }));
 
       await waitFor(() => expect(onRaiseRefused).toHaveBeenCalledWith(false));
+    });
+
+    describe('private brief files (BAL-721)', () => {
+      const DRAFTED = {
+        title: 'AI-drafted title',
+        descriptionHtml: '<p>AI-drafted description</p>',
+        tagIds: ['11111111-1111-1111-1111-111111111111'],
+        productIds: ['33333333-3333-3333-3333-333333333333'],
+        unmatchedTagLabels: [],
+        unmatchedProductLabels: [],
+        promptVersion: 'v6',
+      };
+      const UPLOAD_ARGS = {
+        expertProfileId: undefined,
+        expert: undefined,
+        entryPoint: 'admin_raise' as const,
+        raiseFor: RAISE_FOR,
+      };
+
+      async function raiseToUploadStep(): Promise<ReturnType<typeof userEvent.setup>> {
+        const user = userEvent.setup();
+        renderPanel(UPLOAD_ARGS);
+        await user.click(screen.getByRole('button', { name: /upload docs/i }));
+        return user;
+      }
+
+      /** Attaches `count` files (rfp-0.pdf, rfp-1.pdf, …) through the stand-in. */
+      async function attach(
+        user: ReturnType<typeof userEvent.setup>,
+        count: number
+      ): Promise<void> {
+        for (let i = 0; i < count; i += 1) {
+          await user.click(screen.getByRole('button', { name: /attach test file/i }));
+        }
+      }
+
+      it('shows the raise intro and footer and an unticked "Brief only" row for each file', async () => {
+        const user = await raiseToUploadStep();
+        expect(screen.getByText(/call transcripts, screenshots or notes/i)).toBeInTheDocument();
+        expect(
+          screen.getByText(
+            'Every file helps draft the brief. Only shared files are attached to the request.'
+          )
+        ).toBeInTheDocument();
+
+        await attach(user, 1);
+        expect(
+          screen.getByRole('checkbox', { name: 'Share rfp-0.pdf with the expert and client' })
+        ).not.toBeChecked();
+        expect(screen.getByText('Share with the expert and client')).toBeInTheDocument();
+        expect(screen.getByText('Brief only')).toBeInTheDocument();
+      });
+
+      it('a client mount renders no tick, no tag and the client copy', async () => {
+        const user = userEvent.setup();
+        renderPanel();
+        await user.click(screen.getByRole('button', { name: /upload docs/i }));
+        await user.click(screen.getByRole('button', { name: /attach test file/i }));
+
+        expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+        expect(screen.queryByText('Brief only')).not.toBeInTheDocument();
+        expect(screen.queryByText(/call transcripts/i)).not.toBeInTheDocument();
+        expect(screen.getByText(/nothing else to upload later/i)).toBeInTheDocument();
+      });
+
+      it('ticking a file flips its tag to Shared', async () => {
+        const user = await raiseToUploadStep();
+        await attach(user, 1);
+        await user.click(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i }));
+
+        expect(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i })).toBeChecked();
+        expect(screen.getByText('Shared')).toBeInTheDocument();
+        expect(screen.queryByText('Brief only')).not.toBeInTheDocument();
+      });
+
+      it('Generate sends every file, shared or private, to the brief parse', async () => {
+        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: DRAFTED });
+        const user = await raiseToUploadStep();
+        await attach(user, 2);
+        await user.click(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i }));
+        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+
+        await waitFor(() => expect(mockStartBrief).toHaveBeenCalled());
+        expect(mockStartBrief).toHaveBeenCalledWith({
+          documents: [
+            expect.objectContaining({ r2Key: 'project-documents/c/u/k0' }),
+            expect.objectContaining({ r2Key: 'project-documents/c/u/k1' }),
+          ],
+        });
+      }, 8000);
+
+      it('submits only the ticked keys; the review tags each file and explains the private one', async () => {
+        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: DRAFTED });
+        const user = await raiseToUploadStep();
+        await attach(user, 2);
+        await user.click(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i }));
+        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+
+        expect(screen.getByText('Shared')).toBeInTheDocument();
+        expect(screen.getByText('Brief only')).toBeInTheDocument();
+        expect(
+          screen.getByText(
+            "1 file is used for the brief only. The expert and Northwind won't be able to open it."
+          )
+        ).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: 'Submit request' }));
+        await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+        expect(mockSubmitRaised).toHaveBeenCalledWith({
+          setup: RAISE_FOR.setup,
+          request: expect.objectContaining({
+            documents: [
+              expect.objectContaining({ r2Key: 'project-documents/c/u/k0' }),
+              expect.objectContaining({ r2Key: 'project-documents/c/u/k1' }),
+            ],
+          }),
+          sharedDocumentKeys: ['project-documents/c/u/k1'],
+        });
+      }, 10000);
+
+      it('drops a ticked key whose file was removed, so only live shared keys are sent', async () => {
+        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: DRAFTED });
+        const user = await raiseToUploadStep();
+        await attach(user, 1);
+        await user.click(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i }));
+        // The stand-in's own row state ignores removal, so play the uploader publishing an empty
+        // list, as the real one does after Remove, then a replacement file.
+        act(() => mockUploaderHandlers.at(-1)?.([]));
+        act(() =>
+          mockUploaderHandlers.at(-1)?.([
+            {
+              r2Key: 'project-documents/c/u/other',
+              fileName: 'other.pdf',
+              contentType: 'application/pdf',
+              sizeBytes: 10,
+            },
+          ])
+        );
+        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+        await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+        await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+        expect(mockSubmitRaised).toHaveBeenCalledWith(
+          expect.objectContaining({ sharedDocumentKeys: [] })
+        );
+      }, 10000);
+
+      describe('write-it-yourself path (files default to shared)', () => {
+        async function raiseToManualStep(): Promise<ReturnType<typeof userEvent.setup>> {
+          const user = userEvent.setup();
+          renderPanel(UPLOAD_ARGS);
+          await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+          await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
+          await user.type(
+            screen.getByLabelText(/project description/i),
+            'Rebuild our lead routing in Flow.'
+          );
+          return user;
+        }
+
+        it('a file added on the manual step is ticked Shared by default', async () => {
+          const user = await raiseToManualStep();
+          await attach(user, 1);
+
+          expect(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i })).toBeChecked();
+          expect(screen.getByText('Shared')).toBeInTheDocument();
+          expect(screen.queryByText('Brief only')).not.toBeInTheDocument();
+        });
+
+        it('submits every file shared, and counts them all in document_count', async () => {
+          const user = await raiseToManualStep();
+          await attach(user, 2);
+          await user.click(screen.getByRole('button', { name: /^review/i }));
+          await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+          await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+          expect(mockSubmitRaised).toHaveBeenCalledWith(
+            expect.objectContaining({
+              sharedDocumentKeys: ['project-documents/c/u/k0', 'project-documents/c/u/k1'],
+            })
+          );
+          expect(mockTrack).toHaveBeenCalledWith(
+            PROJECT_EVENTS.PROJECT_REQUEST_SUBMITTED,
+            expect.objectContaining({ document_count: 2 })
+          );
+        });
+
+        it('an unticked file stays private: review explains it was never read, and it is not counted', async () => {
+          const user = await raiseToManualStep();
+          await attach(user, 2);
+          await user.click(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i }));
+          await user.click(screen.getByRole('button', { name: /^review/i }));
+
+          expect(screen.getByText('Private')).toBeInTheDocument();
+          expect(
+            screen.getByText(
+              "1 file is private: it won't be attached to the request, so the expert and Northwind won't be able to open it."
+            )
+          ).toBeInTheDocument();
+          expect(screen.queryByText(/used for the brief/)).not.toBeInTheDocument();
+
+          await user.click(screen.getByRole('button', { name: 'Submit request' }));
+          await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+          expect(mockSubmitRaised).toHaveBeenCalledWith(
+            expect.objectContaining({ sharedDocumentKeys: ['project-documents/c/u/k1'] })
+          );
+          expect(mockTrack).toHaveBeenCalledWith(
+            PROJECT_EVENTS.PROJECT_REQUEST_SUBMITTED,
+            expect.objectContaining({ document_count: 1 })
+          );
+        });
+
+        it('a file unticked once is not re-shared when a later file is added', async () => {
+          const user = await raiseToManualStep();
+          await attach(user, 1);
+          await user.click(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i }));
+          await attach(user, 1);
+
+          expect(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i })).not.toBeChecked();
+          expect(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i })).toBeChecked();
+        });
+      });
+
+      it('a file added on the manual step after an AI draft is ticked by default and reads as private, not brief-only', async () => {
+        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: DRAFTED });
+        const user = await raiseToUploadStep();
+        await attach(user, 1);
+        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+
+        // Review → Edit: the manual step reopens over the AI draft, still `source: 'ai'`.
+        await user.click(screen.getAllByRole('button', { name: /edit/i })[0] as HTMLElement);
+        await attach(user, 1);
+
+        // The file the AI read stays unticked; the one added here was never read, so it is shared.
+        expect(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i })).not.toBeChecked();
+        expect(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i })).toBeChecked();
+
+        await user.click(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i }));
+        expect(screen.getByText('Brief only')).toBeInTheDocument();
+        expect(screen.getByText('Private')).toBeInTheDocument();
+        await user.click(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i }));
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+        await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+        await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+        expect(mockSubmitRaised).toHaveBeenCalledWith(
+          expect.objectContaining({ sharedDocumentKeys: ['project-documents/c/u/k1'] })
+        );
+      }, 12000);
+
+      it('a private file added on the manual step after an AI draft is explained as not attached', async () => {
+        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: DRAFTED });
+        const user = await raiseToUploadStep();
+        await attach(user, 1);
+        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+        await user.click(screen.getAllByRole('button', { name: /edit/i })[0] as HTMLElement);
+        await attach(user, 1);
+        await user.click(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i }));
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+
+        expect(
+          screen.getByText(
+            "1 file is used for the brief only. The expert and Northwind won't be able to open it. 1 file is private: it won't be attached to the request, so the expert and Northwind won't be able to open it."
+          )
+        ).toBeInTheDocument();
+      }, 12000);
+
+      it('files uploaded on the AI step keep their private default when the user then edits the brief', async () => {
+        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: DRAFTED });
+        const user = await raiseToUploadStep();
+        await attach(user, 1);
+        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+        await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+        await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+        expect(mockSubmitRaised).toHaveBeenCalledWith(
+          expect.objectContaining({ sharedDocumentKeys: [] })
+        );
+        expect(mockTrack).toHaveBeenCalledWith(
+          PROJECT_EVENTS.PROJECT_REQUEST_SUBMITTED,
+          expect.objectContaining({ document_count: 0 })
+        );
+      }, 10000);
+
+      it('a client submit carries no sharedDocumentKeys', async () => {
+        mockSubmit.mockResolvedValue({ success: true, projectRequestId: 'pr-1' });
+        const user = userEvent.setup();
+        renderPanel();
+        await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+        await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
+        await user.type(screen.getByLabelText(/project description/i), 'Rebuild our lead routing.');
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+        await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+        await waitFor(() => expect(mockSubmit).toHaveBeenCalledTimes(1));
+        expect(mockSubmit.mock.calls[0]).toHaveLength(1);
+        expect(mockSubmitRaised).not.toHaveBeenCalled();
+      });
     });
 
     it('closing the panel calls neither submit action', async () => {

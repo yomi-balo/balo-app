@@ -19,6 +19,7 @@ import { attachRequestFileCards } from '@/lib/request-files/thread-file-cards';
 import { isRealtimeConfigured } from '@/lib/realtime/ably-server';
 import { log } from '@/lib/logging';
 import type { RequestViewerContext } from './resolve-request-lens';
+import { resolveChangeRequester } from './change-request-requester';
 import { listUpcomingCallsByThread } from './upcoming-calls';
 import { loadHandedOverThreads, type HandedOverThread } from './handed-over-threads';
 import {
@@ -241,15 +242,21 @@ async function loadChangeRequests(
         // `listByProposal` returns newest-first — the most recent note is the open ask.
         const [latest] = await proposalChangeRequestsRepository.listByProposal(proposal.id);
         if (latest === undefined) return null;
-        const requester = await usersRepository.findById(latest.requestedByUserId);
-        const firstName = requester?.firstName?.trim() ?? '';
-        const companyName = request.company.name.trim();
-        const requestedBy =
-          [firstName, companyName].filter((part) => part.length > 0).join(' @ ') || 'The client';
+        const requester = await resolveChangeRequester({
+          requestedByUserId: latest.requestedByUserId,
+          companyId: request.companyId,
+          companyName: request.company.name,
+        });
+        // A staff note on a company nobody had joined is the expert's alone: it is never serialised
+        // to any other lens, so a client who joins later cannot read it from the page payload.
+        const hideNote = requester.raisedByBalo && ctx.lens !== 'expert';
         const view: ThreadChangeRequestView = {
-          requestedBy,
-          notePreview: previewOfPlainText(latest.note.replaceAll(/\s+/g, ' ').trim()),
+          requestedBy: hideNote ? 'Balo' : requester.label,
+          notePreview: hideNote
+            ? ''
+            : previewOfPlainText(latest.note.replaceAll(/\s+/g, ' ').trim()),
           nextVersion: proposal.version + 1,
+          ...(requester.raisedByBalo ? { raisedByBalo: true } : {}),
         };
         return [proposal.relationshipId, view] as const;
       })

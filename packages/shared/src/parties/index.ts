@@ -178,6 +178,7 @@ export {
   soloAgencyName,
   type SoloAgencyFacts,
 } from './solo-agency';
+export { isCompanyAwaitingClaim } from './awaiting-claim';
 export { possessive } from './possessive';
 export { departureRetiresLogin } from './departure';
 export * from './invites';

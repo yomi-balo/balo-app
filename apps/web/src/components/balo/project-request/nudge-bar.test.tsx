@@ -357,6 +357,52 @@ describe('NudgeBar', () => {
     });
   });
 
+  describe('nudgeFor — admin invite to propose (BAL-720)', () => {
+    it.each(['requested', 'exploratory_meeting_requested'] as const)(
+      'swaps the %s cell to the invite-to-propose copy while nobody has joined',
+      (status) => {
+        const base = nudgeFor('admin', status)!;
+        const nudge = nudgeFor('admin', status, null, null, null, true)!;
+        expect(nudge.primary?.label).toBe('Invite to send a proposal');
+        expect(nudge.sub).toBe(
+          'Nobody at the client has joined yet, so each expert you invite is asked for a proposal straight away.'
+        );
+        // Everything else is the ordinary triage cell.
+        expect(nudge.headline).toBe(base.headline);
+        expect(nudge.secondary).toEqual(base.secondary);
+      }
+    );
+
+    it('leaves a status with no override untouched', () => {
+      expect(nudgeFor('admin', 'experts_invited', null, null, null, true)).toEqual(
+        nudgeFor('admin', 'experts_invited')
+      );
+    });
+
+    it('keeps the ordinary invite copy when the flag is false', () => {
+      expect(nudgeFor('admin', 'requested', null, null, null, false)?.primary?.label).toBe(
+        'Invite experts'
+      );
+    });
+
+    it('opens the invite-to-propose dialog from the override CTA', async () => {
+      const nudge = nudgeFor('admin', 'requested', null, null, null, true)!;
+      render(
+        <NudgeBar
+          nudge={nudge}
+          lens="admin"
+          status="requested"
+          requestId={REQUEST_ID}
+          inviteToPropose
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Invite to send a proposal' }));
+      expect(
+        await screen.findByRole('dialog', { name: 'Invite to send a proposal' })
+      ).toBeInTheDocument();
+    });
+  });
+
   describe('nudgeFor — expert relationship keying (BAL-272 divergence fix)', () => {
     it('keys the expert proposal-phase cell by the VIEWER relationship, not the request aggregate', () => {
       // Request advanced via another expert; this viewer is still eoi_submitted.

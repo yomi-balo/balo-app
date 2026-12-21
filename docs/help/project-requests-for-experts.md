@@ -6,12 +6,14 @@ category:
   expert: projects
 order: 1
 published: true
-updated: 2026-12-14
+updated: 2026-12-21
 related: [pausing-new-work]
 ---
 
 When a request started life as a case, the new-request notification names the case it came
 from, so you know there's message history and consultation records behind it before you reply.
+Sometimes Balo invites you to send a proposal straight away. You'll get one email, and the request
+opens at the proposal step.
 
 If you haven't answered an invitation or a direct request yet, we'll send you up to two short
 reminder emails: the first a day or two after it arrived and the second a day or more after

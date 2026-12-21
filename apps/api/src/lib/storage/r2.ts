@@ -44,7 +44,8 @@ export async function getR2ObjectBytes(key: string): Promise<Uint8Array> {
 }
 
 /**
- * The object's REAL size in bytes, straight from R2's own metadata.
+ * The object's REAL size in bytes and the content type R2 STORED it under, straight from R2's
+ * own metadata. `contentType` is `undefined` when R2 holds none.
  *
  * ⚠⚠ BAL-254 fix round F1 — THIS EXISTS BECAUSE A DECLARED SIZE IS NOT A SIZE. The
  * presigned PUT (`apps/web/src/lib/storage/project-document.ts`) carries no
@@ -52,15 +53,18 @@ export async function getR2ObjectBytes(key: string): Promise<Uint8Array> {
  * client-initiated call that an attacker simply never makes. So an object of any size
  * can sit under a key that genuinely belongs to its uploader while the row that names
  * it declares a kilobyte. Any caller that budgets memory against a client-supplied
- * `sizeBytes` must re-derive it here FIRST, before a single `GetObject`.
+ * `sizeBytes` must re-derive it here FIRST, before a single `GetObject`. The same goes for the
+ * declared content type: the stored one is what the PUT actually carried.
  *
  * Same message discipline as {@link getR2ObjectBytes}: never name the key.
  */
-export async function headR2ObjectSize(key: string): Promise<number> {
+export async function headR2Object(
+  key: string
+): Promise<{ size: number; contentType: string | undefined }> {
   const response = await r2Client.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }));
   const contentLength = response.ContentLength;
   if (contentLength === undefined) {
     throw new Error('R2 object has no ContentLength');
   }
-  return contentLength;
+  return { size: contentLength, contentType: response.ContentType };
 }

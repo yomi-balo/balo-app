@@ -1,4 +1,5 @@
 import type { ProposalContactEmailSummary } from '@balo/shared/notifications';
+import type { ProposalChangeSection } from '@balo/shared/project-requests';
 
 /** The contact as staff see and confirm them on the send dialog. */
 export interface SendToClientContact {
@@ -17,7 +18,11 @@ export interface SendToClientCardView {
   relationshipId: string;
   proposalTitle: string;
   proposalVersion: number;
+  /** The proposal Ask-to-revise acts on: the relationship's current, submitted one. */
+  proposalId: string;
   expertName: string;
+  /** The expert's first name for revise copy; the display name's when the profile has none. */
+  expertFirstName: string;
   expertOrgName: string | null;
   totalLine: string;
   contact: SendToClientContact;
@@ -41,8 +46,26 @@ export interface SendToClientCardView {
    * configured), so the copy says replies are saved with the request.
    */
   repliesFiled: boolean;
+  /** The viewing staff member's first name: the expert sees a revise note as "{first} @ Balo". */
+  viewerFirstName: string;
   /** A session-only render hint; the send action re-resolves the capability server-side. */
   canSend: boolean;
+  /**
+   * A render hint for "Ask {expert} to revise": the session may send proposals AND nobody has
+   * joined the company. The action re-checks both server-side.
+   */
+  canRevise: boolean;
+  /**
+   * The open change request while the expert revises (the card then reads "Changes requested"),
+   * or null. `requesterName` is the person who raised it, first name only.
+   */
+  changesRequested: {
+    requesterName: string;
+    requestedByViewer: boolean;
+    section: ProposalChangeSection;
+    askedAtIso: string;
+    nextVersion: number;
+  } | null;
   /** The live contact link, or null before the first send (and after a revoke). */
   sent: {
     sentAtIso: string;

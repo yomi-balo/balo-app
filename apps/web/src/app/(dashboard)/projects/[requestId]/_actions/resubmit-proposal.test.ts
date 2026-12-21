@@ -7,6 +7,7 @@ const V2_ID = 'f0000000-0000-4000-8000-000000000006';
 const EXPERT_PROFILE_ID = 'd0000000-0000-4000-8000-000000000004';
 const CLIENT_USER_ID = 'e0000000-0000-4000-8000-000000000005';
 const UPLOADER_ID = 'a1000000-0000-4000-8000-000000000007';
+const BALO_OWNER_ID = 'a2000000-0000-4000-8000-000000000008';
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -25,6 +26,10 @@ const mockResolveBookingExpertDisplay = vi.fn();
 vi.mock('@/lib/booking/load-booking-context', () => ({
   FALLBACK_EXPERT_PARTY_LABEL: 'An expert',
   resolveBookingExpertDisplay: (...args: unknown[]) => mockResolveBookingExpertDisplay(...args),
+}));
+
+vi.mock('@/lib/client-setup/company-awaiting-claim', () => ({
+  companyAwaitsClaim: () => Promise.resolve(true),
 }));
 
 const mockResolveAccess = vi.fn();
@@ -174,7 +179,13 @@ function accessOk(overrides: Record<string, unknown> = {}) {
     ok: true,
     ctx: { lens: 'expert' },
     relationship: { id: REL_ID, expertProfileId: EXPERT_PROFILE_ID, status: 'proposal_submitted' },
-    request: { status: 'proposal_submitted', title: 'CPQ implementation', companyId: 'company-1' },
+    request: {
+      status: 'proposal_submitted',
+      title: 'CPQ implementation',
+      companyId: 'company-1',
+      baloOwnerUserId: BALO_OWNER_ID,
+      company: { id: 'company-1', name: 'Northwind' },
+    },
     recipient: { role: 'client', userId: CLIENT_USER_ID },
     ...overrides,
   };
@@ -296,11 +307,15 @@ describe('resubmitProposalAction', () => {
     );
   });
 
-  it('does not resolve a party label when no client notification fires', async () => {
+  it('still publishes, without recipientId, when the access has no client recipient (BAL-720)', async () => {
     mockResolveAccess.mockResolvedValue(accessOk({ recipient: { role: 'expert', userId: 'x' } }));
     await resubmitProposalAction(VALID_INPUT);
-    expect(mockResolveBookingExpertDisplay).not.toHaveBeenCalled();
-    expect(mockPublish).not.toHaveBeenCalled();
+    expect(mockResolveClientRecipient).not.toHaveBeenCalled();
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    const [event, payload] = mockPublish.mock.calls[0] ?? [];
+    expect(event).toBe('project.proposal_resubmitted');
+    expect(payload).not.toHaveProperty('recipientId');
+    expect(payload).toMatchObject({ companyId: 'company-1', baloOwnerUserId: BALO_OWNER_ID });
   });
 
   it('bubbles the access guard error', async () => {
@@ -659,6 +674,10 @@ describe('resubmitProposalAction', () => {
       version: 2,
       priceCents: 500000,
       currency: 'aud',
+      companyId: 'company-1',
+      baloOwnerUserId: BALO_OWNER_ID,
+      clientCompanyName: 'Northwind',
+      submitterLabel: 'Ada @ CloudPeak',
     });
   });
 
@@ -680,11 +699,12 @@ describe('resubmitProposalAction', () => {
     );
   });
 
-  it('commits the resubmit but publishes nothing when no client recipient resolves', async () => {
+  it('commits the resubmit and publishes without recipientId when no client recipient resolves', async () => {
     mockResolveClientRecipient.mockResolvedValue(undefined);
     const result = await resubmitProposalAction(VALID_INPUT);
     expect(result.success).toBe(true);
-    expect(mockPublish).not.toHaveBeenCalled();
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockPublish.mock.calls[0]?.[1]).not.toHaveProperty('recipientId');
   });
 
   it('does NOT advance the relationship or the request aggregate', async () => {

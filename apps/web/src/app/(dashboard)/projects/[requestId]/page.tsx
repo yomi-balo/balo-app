@@ -22,6 +22,7 @@ import { loadRequestDelivery } from '@/lib/project-request/request-delivery';
 import { resolveEndedTrackView } from '@/lib/project-request/resolve-ended-track-view';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
+import { companyAwaitsClaim } from '@/lib/client-setup/company-awaiting-claim';
 import { trackServerAndFlush, PROJECT_SERVER_EVENTS } from '@/lib/analytics/server';
 import {
   resolveWorkspaceForEntity,
@@ -199,6 +200,14 @@ async function loadEoiBookableSteps(
     });
     return null;
   }
+}
+
+/** BAL-720 — whether nobody at the client company has joined; read for the observer archetype only. */
+async function loadAwaitingClientClaim(
+  ctx: RequestViewerContext,
+  companyId: string
+): Promise<boolean> {
+  return ctx.archetype === 'observer' ? companyAwaitsClaim(companyId) : false;
 }
 
 /**
@@ -543,14 +552,24 @@ export default async function RequestDetailPage({
     });
   }
 
-  const [adminBilling, billingCapture, kickoffUpfront, kickoffNextCallStartIso, bookableSteps] =
-    await Promise.all([
-      loadAdminBilling(ctx, view, request, user),
-      loadBillingCapture(ctx, view, user.companyRole, request.companyId),
-      loadKickoffUpfrontFor(ctx, view),
-      loadKickoffNextCallStartIso(view, requestId),
-      loadEoiBookableSteps(user, request, ctx, view),
-    ]);
+  // BAL-720 — `awaitingClientClaim`: whether nobody at the client company has joined (ADR-1063),
+  // read for the observer archetype only. It drives the admin's "Invite to send a proposal" copy
+  // and nobody else pays for the read; the invite action re-checks it server-side.
+  const [
+    adminBilling,
+    billingCapture,
+    kickoffUpfront,
+    kickoffNextCallStartIso,
+    bookableSteps,
+    awaitingClientClaim,
+  ] = await Promise.all([
+    loadAdminBilling(ctx, view, request, user),
+    loadBillingCapture(ctx, view, user.companyRole, request.companyId),
+    loadKickoffUpfrontFor(ctx, view),
+    loadKickoffNextCallStartIso(view, requestId),
+    loadEoiBookableSteps(user, request, ctx, view),
+    loadAwaitingClientClaim(ctx, request.companyId),
+  ]);
 
   // BAL-283 (D12) — the VIEWER's OWN email domain (never a counterparty's — ADR-1044 is not
   // engaged), for the intro-call dialog's guest composer disclosure. Same precedent as the
@@ -599,6 +618,7 @@ export default async function RequestDetailPage({
         canCloseAsAdmin={canCloseAsAdmin}
         canDecline={canDecline}
         baloPanel={baloPanel}
+        awaitingClientClaim={awaitingClientClaim}
         initialAction={parseInitialAction(query.open)}
         calendarReturn={isCalendarReturn(query, bookableSteps !== null)}
         acceptedWelcome={buildAcceptedWelcome(query.welcome, ctx, view, kickoffUpfront, user)}

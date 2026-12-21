@@ -12,8 +12,12 @@ import {
   isNothingToDraftFailure,
   MAX_PARSE_INPUT_BYTES,
   MAX_PARSE_DOCUMENT_BYTES,
+  MAX_TEXT_DOCUMENT_BYTES,
+  MAX_TEXT_DOCUMENTS_TOTAL_BYTES,
   MAX_BRIEF_DESCRIPTION_HTML_LENGTH,
   PARSE_DEADLINE_MS,
+  PROJECT_DOCUMENT_CONTENT_TYPES,
+  isTextProjectDocumentContentType,
 } from './index';
 
 /**
@@ -153,6 +157,36 @@ describe('brief-parse caps (BAL-254)', () => {
   it('MAX_PARSE_DOCUMENT_BYTES is 5 MiB and is strictly below the whole-parse ceiling', () => {
     expect(MAX_PARSE_DOCUMENT_BYTES).toBe(5 * 1024 * 1024);
     expect(MAX_PARSE_DOCUMENT_BYTES).toBeLessThan(MAX_PARSE_INPUT_BYTES);
+  });
+
+  it('the text caps are 500 KB per file and 600 KB in total, both well under the binary caps', () => {
+    expect(MAX_TEXT_DOCUMENT_BYTES).toBe(500_000);
+    expect(MAX_TEXT_DOCUMENTS_TOTAL_BYTES).toBe(600_000);
+    expect(MAX_TEXT_DOCUMENT_BYTES).toBeLessThan(MAX_PARSE_DOCUMENT_BYTES);
+    expect(MAX_TEXT_DOCUMENTS_TOTAL_BYTES).toBeGreaterThan(MAX_TEXT_DOCUMENT_BYTES);
+    expect(MAX_TEXT_DOCUMENTS_TOTAL_BYTES).toBeLessThan(MAX_PARSE_INPUT_BYTES);
+  });
+
+  it('PROJECT_DOCUMENT_CONTENT_TYPES lists the four binary types then the two text types', () => {
+    expect([...PROJECT_DOCUMENT_CONTENT_TYPES]).toEqual([
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'text/plain',
+      'text/vtt',
+    ]);
+  });
+
+  it.each([
+    ['text/plain', true],
+    ['text/vtt', true],
+    ['application/pdf', false],
+    ['text/csv', false],
+    [undefined, false],
+    [42, false],
+  ])('isTextProjectDocumentContentType(%j) is %s', (value, expected) => {
+    expect(isTextProjectDocumentContentType(value)).toBe(expected);
   });
 
   /** BAL-254 W7 — must equal `actions/schemas.ts`' `description` max; it IS the submit gate. */
