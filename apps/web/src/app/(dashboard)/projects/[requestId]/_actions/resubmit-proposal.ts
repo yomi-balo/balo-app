@@ -3,11 +3,9 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { mapWithConcurrency } from '@balo/shared/async';
 import { revalidatePath } from 'next/cache';
 import {
   proposalsRepository,
-  proposalDocumentsRepository,
   proposalClausesRepository,
   InvalidProposalTransitionError,
   InvalidRelationshipTransitionError,
@@ -28,10 +26,7 @@ import {
   resolveBookingExpertDisplay,
 } from '@/lib/booking/load-booking-context';
 import { sanitizeProjectHtml, sanitizeProposalOverviewHtml } from '@/lib/sanitize/project-html';
-import {
-  copyProposalDocumentObject,
-  generateProposalDocumentKey,
-} from '@/lib/storage/proposal-document';
+import { carryOverProposalDocuments } from '@/lib/proposals/carry-over-proposal-documents';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { validateProposalReadiness } from './proposal-readiness';
@@ -243,52 +238,6 @@ function coherenceFailure(args: {
   return { success: false, error: COHERENCE_COPY, coherence: args };
 }
 
-/**
- * Best-effort carryover of v1's documents onto v2. Each v1 R2 object is copied to a
- * FRESH key (the `proposal_documents.r2Key` index is globally unique, so the source
- * key can't be reused) and re-registered on v2. A per-doc failure is warn-logged and
- * skipped — a missing attachment must NEVER fail the resubmit (the header + children
- * are already committed).
- *
- * Sequential on purpose (concurrency 1): v2's attachments are listed by `createdAt`, so
- * inserting one at a time in v1's order keeps them in the order the client saw on v1.
- */
-async function carryOverDocuments(fromProposalId: string, toProposalId: string): Promise<void> {
-  const v1Docs = await proposalDocumentsRepository.listByProposal(fromProposalId);
-  // Order is load-bearing (see above), so concurrency is 1.
-  await mapWithConcurrency(v1Docs, 1, (doc) =>
-    carryOverDocument(doc, fromProposalId, toProposalId)
-  );
-}
-
-/** Copies one v1 document onto v2; a failure is warn-logged and skipped, never thrown. */
-async function carryOverDocument(
-  doc: Awaited<ReturnType<typeof proposalDocumentsRepository.listByProposal>>[number],
-  fromProposalId: string,
-  toProposalId: string
-): Promise<void> {
-  try {
-    const destKey = generateProposalDocumentKey(toProposalId, doc.uploadedByUserId);
-    await copyProposalDocumentObject(doc.r2Key, destKey);
-    await proposalDocumentsRepository.addDocument({
-      proposalId: toProposalId,
-      r2Key: destKey,
-      fileName: doc.fileName,
-      contentType: doc.contentType,
-      sizeBytes: doc.sizeBytes,
-      kind: 'ref',
-      uploadedByUserId: doc.uploadedByUserId,
-    });
-  } catch (error) {
-    log.warn('Proposal document carryover failed (skipped)', {
-      fromProposalId,
-      toProposalId,
-      sourceDocumentId: doc.id,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
 type GrantedAccess = Extract<Awaited<ReturnType<typeof resolveConversationAccess>>, { ok: true }>;
 
 /**
@@ -309,7 +258,7 @@ async function finishResubmit(args: {
 
   // Document carryover (best-effort, AFTER the header + children commit — a missing
   // attachment must never fail the resubmit).
-  await carryOverDocuments(fromProposalId, v2.id);
+  await carryOverProposalDocuments(fromProposalId, v2.id, () => 'ref');
 
   const actingForTeammate = user.expertProfileId !== access.relationship.expertProfileId;
 

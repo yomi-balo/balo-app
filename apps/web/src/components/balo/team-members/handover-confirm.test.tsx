@@ -100,4 +100,24 @@ describe('HandoverConfirm', () => {
 
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('uses a custom question as the heading and the group name', () => {
+    setup({ question: 'Hand Dana’s proposal for Flow audit to Ana Ruiz' });
+
+    expect(
+      screen.getByRole('group', { name: 'Hand Dana’s proposal for Flow audit to Ana Ruiz' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Hand Dana’s proposal for Flow audit to Ana Ruiz?')
+    ).toBeInTheDocument();
+  });
+
+  it('replaces the told line with the proposal line', () => {
+    setup({ proposalLine: 'We’ll copy Dana’s proposal to Ana Ruiz and let Northwind know.' });
+
+    expect(
+      screen.getByText('We’ll copy Dana’s proposal to Ana Ruiz and let Northwind know.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Northwind will be told.')).not.toBeInTheDocument();
+  });
 });

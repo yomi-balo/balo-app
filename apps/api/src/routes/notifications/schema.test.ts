@@ -231,6 +231,66 @@ describe('publishBodySchema — engagement.expert_reassigned', () => {
   });
 });
 
+describe('publishBodySchema — proposal.expert_reassigned', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440000',
+    projectRequestId: '550e8400-e29b-41d4-a716-446655440001',
+    relationshipId: '550e8400-e29b-41d4-a716-446655440005',
+    title: 'Sales Cloud rollout',
+    agencyName: 'CloudPeak',
+    clientCompanyName: 'Northwind Industrial',
+    expertProfileId: '550e8400-e29b-41d4-a716-446655440002',
+    expertName: 'Priya Nair',
+    formerExpertName: 'Sam Okafor',
+    proposalStatus: 'submitted',
+    cancelledCallStartsIso: ['2030-01-01T09:00:00.000Z'],
+    shareLinksRevoked: true,
+    recipientUserIds: ['550e8400-e29b-41d4-a716-446655440003'],
+    assignedToSelf: false,
+    actorUserId: '550e8400-e29b-41d4-a716-446655440004',
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'proposal.expert_reassigned', payload: p }).success;
+
+  it('accepts a valid payload, an empty recipient list and no cancelled calls', () => {
+    expect(parse(payload)).toBe(true);
+    expect(parse({ ...payload, recipientUserIds: [] })).toBe(true);
+    expect(parse({ ...payload, cancelledCallStartsIso: [] })).toBe(true);
+  });
+
+  it.each(['draft', 'submitted', 'changes_requested'])('accepts the %s status', (status) => {
+    expect(parse({ ...payload, proposalStatus: status })).toBe(true);
+  });
+
+  it('rejects an unknown status', () => {
+    expect(parse({ ...payload, proposalStatus: 'accepted' })).toBe(false);
+  });
+
+  it('bounds the recipient list at 100 and the cancelled calls at 25', () => {
+    const ids = (n: number): string[] =>
+      Array.from({ length: n }, (_, i) => `550e8400-e29b-41d4-a716-${String(i).padStart(12, '0')}`);
+    const starts = (n: number): string[] =>
+      Array.from({ length: n }, () => '2030-01-01T09:00:00.000Z');
+    expect(parse({ ...payload, recipientUserIds: ids(100) })).toBe(true);
+    expect(parse({ ...payload, recipientUserIds: ids(101) })).toBe(false);
+    expect(parse({ ...payload, cancelledCallStartsIso: starts(25) })).toBe(true);
+    expect(parse({ ...payload, cancelledCallStartsIso: starts(26) })).toBe(false);
+  });
+
+  it('rejects a non-ISO call start, a non-UUID id, a missing flag and an extra key', () => {
+    expect(parse({ ...payload, cancelledCallStartsIso: ['tomorrow'] })).toBe(false);
+    expect(parse({ ...payload, relationshipId: 'nope' })).toBe(false);
+    expect(parse({ ...payload, recipientUserIds: ['nope'] })).toBe(false);
+    expect(parse({ ...payload, shareLinksRevoked: undefined })).toBe(false);
+    expect(parse({ ...payload, assignedToSelf: undefined })).toBe(false);
+    expect(parse({ ...payload, extra: true })).toBe(false);
+  });
+
+  it('rejects a missing former expert name', () => {
+    expect(parse({ ...payload, formerExpertName: undefined })).toBe(false);
+  });
+});
+
 describe('publishBodySchema — BAL-689 party invites', () => {
   const invited = {
     correlationId: '550e8400-e29b-41d4-a716-446655440000',

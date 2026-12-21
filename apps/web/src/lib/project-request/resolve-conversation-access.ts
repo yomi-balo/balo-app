@@ -10,6 +10,7 @@ import type { SessionUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import type { RequestViewerContext } from './resolve-request-lens';
 import { resolveRequestLens } from './resolve-request-lens-server';
+import { loadRequestDelivery } from './request-delivery';
 import { threadAdmits, type ThreadAdmission } from './conversation-view-types';
 
 /**
@@ -117,14 +118,34 @@ type AuthorizedThread =
  * company, else the company's owner. With no owner to resolve (a staff-raised request nobody has
  * claimed yet) it falls back to the creator, so the callers' creator-participation gate still
  * skips the notice.
+ *
+ * On the won thread of a kicked-off request the expert is the engagement's CURRENT expert, not the
+ * relationship's: an expert handover keeps the won relationship (BAL-702), which still names the
+ * former expert.
  */
+async function resolveThreadExpertProfileId(
+  request: ProjectRequestWithRelations,
+  relationship: ProjectRequestWithRelations['relationships'][number]
+): Promise<string> {
+  if (request.status !== 'kickoff_approved') {
+    return relationship.expertProfileId;
+  }
+  const delivery = await loadRequestDelivery(request.id);
+  return delivery?.wonRelationshipId === relationship.id
+    ? delivery.expertProfileId
+    : relationship.expertProfileId;
+}
+
 async function resolveRecipient(
   ctx: RequestViewerContext,
   request: ProjectRequestWithRelations,
   relationship: ProjectRequestWithRelations['relationships'][number]
 ): Promise<ConversationRecipient> {
   if (ctx.lens === 'client') {
-    return { role: 'expert', expertProfileId: relationship.expertProfileId };
+    return {
+      role: 'expert',
+      expertProfileId: await resolveThreadExpertProfileId(request, relationship),
+    };
   }
   const clientRecipientId = await resolveRequestClientRecipientId(request);
   return { role: 'client', userId: clientRecipientId ?? request.createdByUserId };

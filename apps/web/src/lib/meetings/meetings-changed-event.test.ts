@@ -20,6 +20,7 @@ describe('isMeetingChangeNotification', () => {
     ['conversation.message_posted', false],
     ['project.kickoff_approved', true],
     ['engagement.expert_reassigned', true],
+    ['proposal.expert_reassigned', true],
     ['engagement.completion_requested', false],
     ['project.proposal_sent', false],
     ['booking', true],
@@ -41,6 +42,7 @@ describe('isMeetingChangeNotification', () => {
       'conversation.intro_call_booked',
       'project.kickoff_approved',
       'engagement.expert_reassigned',
+      'proposal.expert_reassigned',
       'call.ringing',
       'call.no_answer',
     ]);

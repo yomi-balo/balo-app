@@ -774,6 +774,22 @@ describe('resolveContext', () => {
       expect(context.data).not.toHaveProperty('deliveringExpertDeparted');
     });
 
+    it('hydrates the new expert on proposal.expert_reassigned and never reroutes it', async () => {
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      const context = await resolveContext('proposal.expert_reassigned', {
+        correlationId: 'audit-1',
+        projectRequestId: 'request-1',
+        relationshipId: 'rel-1',
+        expertProfileId: PROFILE_ID,
+        recipientUserIds: ['client-1'],
+      });
+
+      expect(context.data.expert).toBeDefined();
+      expect(context.data).not.toHaveProperty('deliveringExpertDeparted');
+      expect(mockGetMemberRole).not.toHaveBeenCalled();
+    });
+
     it('warns once, with exactly the refusal message and { userId, engagementId, surface }', async () => {
       mockGetMemberRole.mockResolvedValue(undefined);
 

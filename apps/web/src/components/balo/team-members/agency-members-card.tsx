@@ -49,6 +49,7 @@ function focusTargetAfter(
  */
 export function AgencyMembersCard({ dto }: Readonly<{ dto: TeamMembersDto }>): React.JSX.Element {
   const { assignedIds, countDeltas, pendingId, isBusy, assign } = useWorkHandover({
+    agencyId: dto.partyId,
     awaitingExpert: dto.awaitingExpert,
     activeCounts: dto.activeCounts,
   });

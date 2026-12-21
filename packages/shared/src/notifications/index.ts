@@ -1198,6 +1198,36 @@ export interface EngagementExpertReassignedPayload {
 }
 
 /**
+ * An agency owner or admin handed a departed expert's open proposal to a teammate. PUBLISHABLE
+ * over HTTP (the web action publishes it), so it carries a `publishBodySchema` arm.
+ *
+ * Two audiences from one event: the client side (`meeting_party_participants`, over the
+ * publisher-resolved `recipientUserIds`) and the NEW expert (`expertProfileId` → `data.expert`).
+ * The new expert is skipped when they assigned themselves (`assignedToSelf`). The departed expert
+ * is not told. `relationshipId` is the NEW relationship; the old one is soft-deleted.
+ * `cancelledCallStartsIso` lists the start of each pre-kickoff call the handover cancelled and
+ * `shareLinksRevoked` is true when at least one live share link was revoked; both feed lines in
+ * the client-side copy.
+ */
+export interface ProposalExpertReassignedPayload {
+  correlationId: string; // the handover audit id → BullMQ jobId dedup
+  projectRequestId: string; // deep-link target: /projects/{projectRequestId}
+  relationshipId: string; // the NEW relationship
+  title: string; // the request title — email/in-app body
+  agencyName: string; // the assigning agency
+  clientCompanyName: string; // the client side's company
+  expertProfileId: string; // the NEW expert → resolver hydrates data.expert → recipient 'expert'
+  expertName: string; // the NEW expert's display name
+  formerExpertName: string; // the departed expert's display name
+  proposalStatus: 'draft' | 'submitted' | 'changes_requested';
+  cancelledCallStartsIso: string[]; // ISO instants, at most 25
+  shareLinksRevoked: boolean;
+  recipientUserIds: string[]; // client side, publisher-resolved → 'meeting_party_participants'
+  assignedToSelf: boolean; // the actor assigned themselves → no notice to the new expert
+  actorUserId: string;
+}
+
+/**
  * BAL-408 / ADR-1044 — a guest was invited to a meeting.
  *
  * EXTERNAL `email_address` path (the `expert.referral_invited` / `proposal.shared`

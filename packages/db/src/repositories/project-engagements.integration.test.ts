@@ -796,7 +796,25 @@ describe('projectEngagementsRepository.findByProjectRequestId (BAL-331 deep-link
     expect(await projectEngagementsRepository.findByProjectRequestId(requestId)).toEqual({
       id: engagement.id,
       status: 'active',
+      relationshipId: engagement.relationshipId,
     });
+  });
+
+  it('reports the won relationship id, and null once that relationship is unlinked', async () => {
+    const { engagement, sourceProposal } = await engagementFactory({ withSourceProposal: true });
+    const requestId = engagement.projectRequestId;
+    if (requestId === null || sourceProposal === undefined) throw new Error('expected a seed');
+
+    const found = await projectEngagementsRepository.findByProjectRequestId(requestId);
+    expect(found?.relationshipId).toBe(sourceProposal.relationshipId);
+
+    await db
+      .update(projectEngagements)
+      .set({ relationshipId: null })
+      .where(eq(projectEngagements.engagementId, engagement.id));
+
+    const unlinked = await projectEngagementsRepository.findByProjectRequestId(requestId);
+    expect(unlinked?.relationshipId).toBeNull();
   });
 
   it('reports the parent status, so a completed or cancelled project is distinguishable (BAL-616)', async () => {
@@ -810,6 +828,7 @@ describe('projectEngagementsRepository.findByProjectRequestId (BAL-331 deep-link
     expect(await projectEngagementsRepository.findByProjectRequestId(requestId)).toEqual({
       id: engagement.id,
       status: 'cancelled',
+      relationshipId: engagement.relationshipId,
     });
   });
 

@@ -56,6 +56,13 @@ describe('toWorkItemView', () => {
     });
   });
 
+  it('gives a proposal row no link, because a manager cannot open the departed expert’s request', () => {
+    expect(toWorkItemView(row({ kind: 'proposal' }))).toMatchObject({
+      kind: 'proposal',
+      href: null,
+    });
+  });
+
   it('falls back when the title or the client name is missing', () => {
     expect(toWorkItemView(row({ title: null, clientName: null }))).toMatchObject({
       title: 'Untitled work',

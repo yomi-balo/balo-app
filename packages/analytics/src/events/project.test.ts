@@ -257,6 +257,7 @@ describe('PROJECT_SERVER_EVENTS', () => {
       'REQUEST_FLAGGED',
       'PROJECT_TAX_LOCKED',
       'PROJECT_TAX_LOCK_BLOCKED',
+      'PROPOSAL_EXPERT_REASSIGNED',
     ]);
   });
 
@@ -332,6 +333,28 @@ describe('PROJECT_SERVER_EVENTS tax lock events (BAL-713)', () => {
     expectTypeOf<
       ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCK_BLOCKED]['source']
     >().toEqualTypeOf<'billing_confirmed' | 'staff_retry'>();
+  });
+});
+
+describe('PROJECT_SERVER_EVENTS.PROPOSAL_EXPERT_REASSIGNED (BAL-702)', () => {
+  it('maps to the exact event name in the feature_noun_verb convention', () => {
+    expect(PROJECT_SERVER_EVENTS.PROPOSAL_EXPERT_REASSIGNED).toBe(
+      'project_proposal_expert_reassigned'
+    );
+    expect(PROJECT_SERVER_EVENTS.PROPOSAL_EXPERT_REASSIGNED).toMatch(/^project_[a-z]+(_[a-z]+)*$/);
+  });
+
+  it('types the payload with counts, a status and the actor only', () => {
+    expectTypeOf<
+      ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.PROPOSAL_EXPERT_REASSIGNED]
+    >().toEqualTypeOf<{
+      proposal_status: 'draft' | 'submitted' | 'changes_requested';
+      hours_waiting: number;
+      assigned_to_self: boolean;
+      cancelled_call_count: number;
+      direct_request: boolean;
+      distinct_id: string;
+    }>();
   });
 });
 

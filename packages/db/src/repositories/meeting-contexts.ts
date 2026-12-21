@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@balo/shared/async';
 import { and, asc, eq, gt, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import {
   findPrimaryMeetingContextRepoint,
@@ -291,12 +292,12 @@ export async function reanchorRequestCallsToEngagementTx(
     .orderBy(asc(meetings.scheduledStart), asc(meetings.id));
 
   const reads = ownerReadsTx(tx);
-  const reanchored: string[] = [];
-  for (const { meetingId } of candidates) {
-    await reanchorOneMeetingTx(tx, reads, meetingId, input.engagementId);
-    reanchored.push(meetingId);
-  }
-  return reanchored;
+  // Concurrency 1: every statement runs on the one transaction connection, in list order, and
+  // the first refusal stops the loop.
+  await mapWithConcurrency(candidates, 1, ({ meetingId }) =>
+    reanchorOneMeetingTx(tx, reads, meetingId, input.engagementId)
+  );
+  return candidates.map(({ meetingId }) => meetingId);
 }
 
 /** One meeting of {@link reanchorRequestCallsToEngagementTx}: insert, then assert ownership. */
@@ -344,6 +345,85 @@ async function reanchorOneMeetingTx(
   }
 
   await assertProjectionExpertUnchangedTx(tx, meetingId);
+}
+
+/**
+ * BAL-702 — remove the won relationship's `request_interaction` context from the given meetings
+ * of a delivered project, after the engagement's expert changed (BAL-686). Such a call carries
+ * `{project_call, engagement}` (the primary) beside `{request_interaction, relationship}`, and
+ * the relationship still names the former expert, so the two contexts disagree about who the
+ * call is with.
+ *
+ * It removes a NON-PRIMARY row, with the primary context asserted unchanged on both sides: the
+ * closure BAL-471 names for `detach` ("the same `findPrimaryMeetingContextRepoint` call"), done
+ * here as an explicit before/after assertion so nothing is repointed. `detach` itself keeps its
+ * zero production callers. A meeting whose primary is not `{project_call, engagementId}`, before
+ * or after, throws {@link MeetingReanchorOwnerMismatchError} and the caller's transaction rolls
+ * back. A meeting that carries no live `{request_interaction, relationshipId}` row is passed
+ * over and not counted.
+ *
+ * @returns the number of context rows removed.
+ */
+export async function detachWonThreadRequestInteractionsTx(
+  tx: DbExecutor,
+  input: { engagementId: string; relationshipId: string; meetingIds: readonly string[] }
+): Promise<number> {
+  // Concurrency 1: every statement runs on the one transaction connection, in list order.
+  const removed = await mapWithConcurrency([...input.meetingIds], 1, (meetingId) =>
+    detachOneWonThreadContextTx(tx, meetingId, input)
+  );
+  return removed.reduce((total, count) => total + count, 0);
+}
+
+function primaryIsEngagementCall(
+  primary: ReturnType<typeof selectPrimaryMeetingContext>,
+  engagementId: string
+): boolean {
+  return (
+    primary.ok &&
+    primary.context.contextType === 'project_call' &&
+    primary.context.contextId === engagementId
+  );
+}
+
+/**
+ * One meeting of {@link detachWonThreadRequestInteractionsTx}. Returns 1 when a row was removed
+ * and 0 when the meeting carries no live won-thread row, which is checked before the primary
+ * context is asserted so a kickoff call (no `request_interaction`) is passed over.
+ */
+async function detachOneWonThreadContextTx(
+  tx: DbExecutor,
+  meetingId: string,
+  input: { engagementId: string; relationshipId: string }
+): Promise<number> {
+  const wonThreadRow = and(
+    eq(meetingContexts.meetingId, meetingId),
+    eq(meetingContexts.contextType, 'request_interaction'),
+    eq(meetingContexts.contextId, input.relationshipId),
+    isNull(meetingContexts.deletedAt)
+  );
+  const [carried] = await tx
+    .select({ id: meetingContexts.id })
+    .from(meetingContexts)
+    .where(wonThreadRow)
+    .limit(1);
+  if (carried === undefined) return 0;
+
+  const before = selectPrimaryMeetingContext(await liveContextRowsTx(tx, meetingId));
+  if (!primaryIsEngagementCall(before, input.engagementId)) {
+    throw new MeetingReanchorOwnerMismatchError(meetingId, 'no_primary_before');
+  }
+  const now = new Date();
+  const removed = await tx
+    .update(meetingContexts)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(wonThreadRow)
+    .returning({ id: meetingContexts.id });
+  const after = selectPrimaryMeetingContext(await liveContextRowsTx(tx, meetingId));
+  if (!primaryIsEngagementCall(after, input.engagementId)) {
+    throw new MeetingReanchorOwnerMismatchError(meetingId, 'not_engagement_after');
+  }
+  return removed.length;
 }
 
 /**

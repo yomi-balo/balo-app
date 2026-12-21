@@ -21,7 +21,7 @@ import {
 } from '../test/factories';
 import { expectConstraintViolation } from '../test/helpers/expect-check-violation';
 import { insertUnsentCompanyInviteInTx } from './party-invites';
-import { proposalShareLinksRepository } from './proposal-share-links';
+import { proposalShareLinksRepository, revokeLiveForRelationshipTx } from './proposal-share-links';
 
 const tokenHash = (): string => randomBytes(32).toString('hex');
 
@@ -872,5 +872,77 @@ describe('proposalShareLinksRepository.revoke', () => {
     const again = await proposalShareLinksRepository.revoke({ id: link.id, actorUserId: actor.id });
     expect(again).toBeUndefined();
     expect(await auditRowsFor(link.id)).toHaveLength(1);
+  });
+});
+
+describe('revokeLiveForRelationshipTx (BAL-702)', () => {
+  it('revokes every live link of the relationship, contact links included, and attributes them to the actor', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    const actor = await userFactory();
+    const plain = await proposalShareLinkFactory({ relationship: rel });
+    const contact = await proposalShareLinkFactory({
+      relationship: rel,
+      contact: {},
+      values: { recipientEmail: 'dana@example.com' },
+    });
+
+    const revoked = await db.transaction((tx) =>
+      revokeLiveForRelationshipTx(tx, {
+        relationshipId: rel.relationship.id,
+        revokedByUserId: actor.id,
+      })
+    );
+
+    expect(revoked).toBe(2);
+    const rows = await db
+      .select()
+      .from(proposalShareLinks)
+      .where(eq(proposalShareLinks.relationshipId, rel.relationship.id));
+    expect(rows.map((row) => row.id).sort()).toEqual([plain.link.id, contact.link.id].sort());
+    for (const row of rows) {
+      expect(row.revokedAt).not.toBeNull();
+      expect(row.revokedByUserId).toBe(actor.id);
+    }
+  });
+
+  it('skips an already revoked link, a soft-deleted one and another relationship', async () => {
+    const rel = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    const other = await requestExpertRelationshipFactory({
+      values: { status: 'proposal_submitted' },
+    });
+    const actor = await userFactory();
+    const earlierActor = await userFactory();
+    const revokedBefore = await proposalShareLinkFactory({
+      relationship: rel,
+      values: { revokedAt: new Date(Date.now() - 1000), revokedByUserId: earlierActor.id },
+    });
+    await proposalShareLinkFactory({
+      relationship: rel,
+      values: { deletedAt: new Date(), recipientEmail: 'gone@example.com' },
+    });
+    const elsewhere = await proposalShareLinkFactory({ relationship: other });
+
+    const revoked = await db.transaction((tx) =>
+      revokeLiveForRelationshipTx(tx, {
+        relationshipId: rel.relationship.id,
+        revokedByUserId: actor.id,
+      })
+    );
+
+    expect(revoked).toBe(0);
+    const [kept] = await db
+      .select()
+      .from(proposalShareLinks)
+      .where(eq(proposalShareLinks.id, revokedBefore.link.id));
+    expect(kept?.revokedByUserId).toBe(earlierActor.id);
+    const [untouched] = await db
+      .select()
+      .from(proposalShareLinks)
+      .where(eq(proposalShareLinks.id, elsewhere.link.id));
+    expect(untouched?.revokedAt).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ const mockResolveConversationAccess = vi.fn();
 const mockAssertRelationshipBookable = vi.fn();
 const mockAssertUnderUpcomingCallCap = vi.fn();
 const mockFindIdByProjectRequestId = vi.fn();
+const mockFindEngagementById = vi.fn();
 const mockDeriveBookingIdempotencyKey = vi.fn();
 const mockResolveBookingExpertDisplay = vi.fn();
 const mockPostBookMeeting = vi.fn();
@@ -40,6 +41,9 @@ vi.mock('@/lib/project-request/assert-under-upcoming-call-cap', () => ({
   assertUnderUpcomingCallCap: (...args: unknown[]) => mockAssertUnderUpcomingCallCap(...args),
 }));
 vi.mock('@balo/db', () => ({
+  engagementsRepository: {
+    findById: (...args: unknown[]) => mockFindEngagementById(...args),
+  },
   projectEngagementsRepository: {
     findByProjectRequestId: (...args: unknown[]) => mockFindIdByProjectRequestId(...args),
   },
@@ -135,6 +139,10 @@ beforeEach(() => {
   mockAssertRelationshipBookable.mockResolvedValue(true);
   mockAssertUnderUpcomingCallCap.mockResolvedValue(true);
   mockFindIdByProjectRequestId.mockResolvedValue({ id: ENGAGEMENT_ID, status: 'active' });
+  mockFindEngagementById.mockResolvedValue({
+    id: ENGAGEMENT_ID,
+    expertProfileId: EXPERT_PROFILE_ID,
+  });
   mockResolveBookingExpertDisplay.mockResolvedValue({
     firstName: 'Dana',
     lastName: 'Okoro',
@@ -382,6 +390,43 @@ describe('bookIntroCallAction', () => {
         'Call booked',
         expect.objectContaining({ contextType: 'project_call' })
       );
+    });
+
+    it("the won project_call publishes with the engagement's current expert, not the relationship's (BAL-702)", async () => {
+      const currentExpertProfileId = '66666666-6666-4666-8666-666666666666';
+      mockFindEngagementById.mockResolvedValue({
+        id: ENGAGEMENT_ID,
+        expertProfileId: currentExpertProfileId,
+      });
+      mockResolveConversationAccess.mockResolvedValue(
+        accessOk({ status: 'kickoff_approved', relationshipStatus: 'accepted' })
+      );
+      await bookIntroCallAction(input());
+      expect(mockFindEngagementById).toHaveBeenCalledWith(ENGAGEMENT_ID);
+      expect(mockResolveBookingExpertDisplay).toHaveBeenCalledWith(currentExpertProfileId, {
+        from: 'expert_profile',
+      });
+      expect(mockPublishNotificationEvent).toHaveBeenCalledWith(
+        'conversation.intro_call_booked',
+        expect.objectContaining({ expertProfileId: currentExpertProfileId })
+      );
+    });
+
+    it('falls back to the relationship expert when the engagement row cannot be read', async () => {
+      mockFindEngagementById.mockResolvedValue(undefined);
+      mockResolveConversationAccess.mockResolvedValue(
+        accessOk({ status: 'kickoff_approved', relationshipStatus: 'accepted' })
+      );
+      await bookIntroCallAction(input());
+      expect(mockPublishNotificationEvent).toHaveBeenCalledWith(
+        'conversation.intro_call_booked',
+        expect.objectContaining({ expertProfileId: EXPERT_PROFILE_ID })
+      );
+    });
+
+    it('a request_interaction booking never reads the engagement expert', async () => {
+      await bookIntroCallAction(input());
+      expect(mockFindEngagementById).not.toHaveBeenCalled();
     });
 
     it.each([

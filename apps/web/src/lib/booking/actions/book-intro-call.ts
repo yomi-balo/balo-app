@@ -2,7 +2,7 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { projectEngagementsRepository } from '@balo/db';
+import { engagementsRepository, projectEngagementsRepository } from '@balo/db';
 // ⚠ `@balo/analytics/events` — the PURE constants subpath, never `/client` (which pulls
 // `posthog-js` into a `server-only` module's graph).
 import { CONVERSATION_CALL_SURFACES } from '@balo/analytics/events';
@@ -118,11 +118,16 @@ type ConversationAccessOk = Extract<
 >;
 type BookMeetingFailure = Extract<Awaited<ReturnType<typeof postBookMeeting>>, { ok: false }>;
 
-/** Where the call is booked: the context pair `apps/api` takes, and the engagement the cap reads. */
+/**
+ * Where the call is booked: the context pair `apps/api` takes, and the engagement the cap reads.
+ * `expertProfileId` is the engagement's CURRENT expert on a `project_call`, null otherwise: an
+ * expert handover keeps the won relationship, which still names the former expert (BAL-702).
+ */
 interface CallTarget {
   contextType: UpcomingCallContextType;
   contextId: string;
   engagementId: string | null;
+  expertProfileId: string | null;
 }
 
 /**
@@ -151,6 +156,7 @@ async function resolveCallTarget(
     contextType: 'request_interaction',
     contextId: relationshipId,
     engagementId: null,
+    expertProfileId: null,
   };
 
   if (requestStatus === 'closed') {
@@ -178,9 +184,15 @@ async function resolveCallTarget(
       return { ok: false, code: 'not_permitted' };
     }
     const engagementId = engagement.id;
+    const delivering = await engagementsRepository.findById(engagementId);
     return {
       ok: true,
-      target: { contextType: 'project_call', contextId: engagementId, engagementId },
+      target: {
+        contextType: 'project_call',
+        contextId: engagementId,
+        engagementId,
+        expertProfileId: delivering?.expertProfileId ?? null,
+      },
     };
   }
   if (won) {
@@ -362,7 +374,7 @@ export async function bookIntroCallAction(
       guestCount: input.guests.length,
     });
 
-    const expertProfileId = access.relationship.expertProfileId;
+    const expertProfileId = target.expertProfileId ?? access.relationship.expertProfileId;
     const won = access.relationship.status === 'accepted';
     const expertDisplay = await resolveBookingExpertDisplay(expertProfileId, {
       from: 'expert_profile',

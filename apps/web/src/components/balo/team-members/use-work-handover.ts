@@ -4,7 +4,11 @@ import { useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as Sentry from '@sentry/nextjs';
 import { toast } from 'sonner';
-import { assignAwaitingWork } from '@/lib/actions/team-members/assign-awaiting-work';
+import { assignAwaitingProposal } from '@/lib/actions/team-members/assign-awaiting-proposal';
+import {
+  assignAwaitingWork,
+  type AssignAwaitingWorkResult,
+} from '@/lib/actions/team-members/assign-awaiting-work';
 import { HANDOVER_FAILED_ERROR } from '@/lib/actions/team-members/member-action-errors';
 import type {
   AwaitingWorkItemView,
@@ -14,6 +18,8 @@ import type {
 
 /** The server's view the optimistic state is laid over; a new identity for either is a fresh read. */
 interface ServerView {
+  /** The agency whose band this is; a proposal handover is scoped to it. */
+  agencyId: string;
   awaitingExpert: TeamMembersDto['awaitingExpert'];
   activeCounts: TeamMembersDto['activeCounts'];
 }
@@ -31,13 +37,29 @@ interface WorkHandover {
 }
 
 function handedOverMessage(item: AwaitingWorkItemView, candidate: HandoverCandidateView): string {
+  if (item.kind === 'proposal') {
+    const who = candidate.isViewer ? 'You now have' : `${candidate.name} now has`;
+    return `${who} the proposal for ${item.title}. We’ve let ${item.clientName || 'the client'} know.`;
+  }
   const who = candidate.isViewer ? 'You take' : `${candidate.name} takes`;
   return `${who} over ${item.title}. We’ll let ${item.clientName} know.`;
 }
 
+/** Routes the handover to the action for the item's kind. */
+function handOver(
+  agencyId: string,
+  item: AwaitingWorkItemView,
+  candidate: HandoverCandidateView
+): Promise<AssignAwaitingWorkResult> {
+  if (item.kind === 'proposal') {
+    return assignAwaitingProposal({ agencyId, proposalId: item.id, toUserId: candidate.userId });
+  }
+  return assignAwaitingWork({ engagementId: item.id, toUserId: candidate.userId });
+}
+
 /**
- * Handing awaiting work to a teammate from the "Needs an expert" band (BAL-686). On success the
- * row is hidden, the teammate's active count goes up by one and a toast names who takes over,
+ * Handing awaiting work to a teammate from the "Needs an expert" band (BAL-686, and open proposals in BAL-702). On success the
+ * row is hidden, the teammate's active count goes up by one (not for a proposal) and a toast names who takes over,
  * then the route refreshes to the truth. When the refreshed `server` view arrives (a new
  * `awaitingExpert` or `activeCounts` identity) the counts are dropped, because the server's
  * already include the move, and so are hidden ids whose rows it no longer lists. A repeat reads
@@ -62,18 +84,18 @@ export function useWorkHandover(server: ServerView): WorkHandover {
   const run = useCallback(
     async (item: AwaitingWorkItemView, candidate: HandoverCandidateView): Promise<void> => {
       try {
-        const result = await assignAwaitingWork({
-          engagementId: item.id,
-          toUserId: candidate.userId,
-        });
+        const result = await handOver(server.agencyId, item, candidate);
         if (!result.success) {
           toast.error(result.error);
         } else if (result.assigned) {
           setAssignedIds((current) => [...current, item.id]);
-          setCountDeltas((current) => ({
-            ...current,
-            [candidate.userId]: (current[candidate.userId] ?? 0) + 1,
-          }));
+          // A proposal isn't an engagement, so it adds nothing to the teammate's active count.
+          if (item.kind !== 'proposal') {
+            setCountDeltas((current) => ({
+              ...current,
+              [candidate.userId]: (current[candidate.userId] ?? 0) + 1,
+            }));
+          }
           toast.success(handedOverMessage(item, candidate));
         } else {
           toast.info('This was already handed over');
@@ -84,7 +106,7 @@ export function useWorkHandover(server: ServerView): WorkHandover {
         toast.error(HANDOVER_FAILED_ERROR);
       }
     },
-    [router]
+    [router, server.agencyId]
   );
 
   const assign = useCallback(

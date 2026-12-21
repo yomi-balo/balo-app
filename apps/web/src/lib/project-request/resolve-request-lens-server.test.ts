@@ -22,6 +22,7 @@ const DELIVERY = {
   status: 'active',
   expertProfileId: EXPERT_PROFILE_ID,
   deliveringAgencyId: 'agency-a',
+  wonRelationshipId: 'rel-1',
 };
 
 function request(overrides: Record<string, unknown> = {}): ProjectRequestWithRelations {
@@ -469,5 +470,106 @@ describe('resolveRequestLens (server) — agency arm after kickoff', () => {
       expect.objectContaining({ id: 'rel-1' }),
       expect.objectContaining({ from: 'engagement', deliveringAgencyId: 'agency-a' })
     );
+  });
+});
+
+describe('resolveRequestLens (server) — after an expert handover (BAL-702)', () => {
+  const NEW_EXPERT_PROFILE_ID = 'expert-new';
+  const HANDED_OVER = { ...DELIVERY, expertProfileId: NEW_EXPERT_PROFILE_ID };
+  const WON = {
+    id: 'rel-1',
+    expertProfileId: EXPERT_PROFILE_ID,
+    status: 'accepted',
+    invitedAt: new Date(1000),
+  };
+  const LOSER = {
+    id: 'rel-2',
+    expertProfileId: 'e-loser',
+    status: 'invited',
+    invitedAt: new Date(500),
+  };
+  const NEW_EXPERT = user({ id: 'user-new', expertProfileId: NEW_EXPERT_PROFILE_ID });
+  const FORMER_EXPERT = user({ id: 'user-former', expertProfileId: EXPERT_PROFILE_ID });
+
+  beforeEach(() => {
+    mockLoadDelivery.mockResolvedValue(HANDED_OVER);
+  });
+
+  it("admits the engagement's current expert on the won relationship as the invited expert", async () => {
+    const ctx = await resolveRequestLens(NEW_EXPERT, request({ relationships: [WON] }));
+    expect(ctx).toMatchObject({
+      lens: 'expert',
+      archetype: 'participant',
+      isInvitedExpert: true,
+      relationshipId: 'rel-1',
+      canSeeContact: true,
+    });
+    expect(mockStanding).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'user-new' }),
+      {
+        expertProfileId: NEW_EXPERT_PROFILE_ID,
+        agency: { from: 'engagement', deliveringAgencyId: 'agency-a' },
+      },
+      { engagementId: 'eng-1', surface: 'request_lens' }
+    );
+    expect(mockHolds).not.toHaveBeenCalled();
+  });
+
+  it('returns null for the current expert whose membership of the delivering agency ended', async () => {
+    mockStanding.mockResolvedValue('membership_ended');
+    mockHolds.mockResolvedValue(true);
+    expect(await resolveRequestLens(NEW_EXPERT, request({ relationships: [WON] }))).toBeNull();
+    expect(mockHolds).not.toHaveBeenCalled();
+  });
+
+  it('admits the current expert even when they hint at the won relationship', async () => {
+    const ctx = await resolveRequestLens(NEW_EXPERT, request({ relationships: [WON] }), {
+      relationshipId: 'rel-1',
+    });
+    expect(ctx).toMatchObject({ isInvitedExpert: true, relationshipId: 'rel-1' });
+  });
+
+  it('admits a pinned-agency administrator on the won relationship, evaluated as the current expert', async () => {
+    mockHolds.mockResolvedValue(true);
+    const admin = user({ id: 'user-agency-admin', expertProfileId: undefined });
+    const ctx = await resolveRequestLens(admin, request({ relationships: [WON] }));
+    expect(ctx).toMatchObject({ lens: 'expert', isInvitedExpert: false, relationshipId: 'rel-1' });
+    expect(mockHolds).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'user-agency-admin' }),
+      { id: 'rel-1', expertProfileId: NEW_EXPERT_PROFILE_ID },
+      { from: 'engagement', engagementId: 'eng-1', deliveringAgencyId: 'agency-a' }
+    );
+  });
+
+  it('strips the former expert of their lens on the won relationship', async () => {
+    expect(await resolveRequestLens(FORMER_EXPERT, request({ relationships: [WON] }))).toBeNull();
+    expect(mockStanding).not.toHaveBeenCalled();
+  });
+
+  it('lets the former expert back in through the agency arm only when they hold delivery', async () => {
+    mockHolds.mockResolvedValue(true);
+    const ctx = await resolveRequestLens(FORMER_EXPERT, request({ relationships: [WON] }));
+    expect(ctx).toMatchObject({ isInvitedExpert: false, relationshipId: 'rel-1' });
+  });
+
+  it('keeps a losing candidate on their own relationship', async () => {
+    mockStanding.mockResolvedValue('not_delivering_expert');
+    const loser = user({ id: 'user-loser', expertProfileId: 'e-loser' });
+    const ctx = await resolveRequestLens(loser, request({ relationships: [WON, LOSER] }));
+    expect(ctx).toMatchObject({ lens: 'expert', isInvitedExpert: true, relationshipId: 'rel-2' });
+  });
+
+  it('falls back to matching the engagement expert when the won relationship id is null', async () => {
+    mockLoadDelivery.mockResolvedValue({ ...DELIVERY, wonRelationshipId: null });
+    mockHolds.mockResolvedValue(true);
+    const admin = user({ id: 'user-agency-admin', expertProfileId: undefined });
+    const ctx = await resolveRequestLens(admin, request({ relationships: [LOSER, WON] }));
+    expect(ctx?.relationshipId).toBe('rel-1');
+  });
+
+  it('keeps the own-relationship lens of the delivering expert when no won relationship id exists', async () => {
+    mockLoadDelivery.mockResolvedValue({ ...DELIVERY, wonRelationshipId: null });
+    const ctx = await resolveRequestLens(user(), request({ relationships: [WON] }));
+    expect(ctx).toMatchObject({ isInvitedExpert: true, relationshipId: 'rel-1' });
   });
 });

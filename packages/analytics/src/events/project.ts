@@ -587,6 +587,10 @@ export const PROJECT_SERVER_EVENTS = {
   // gate. Rate and billing company only: never a tax number, address or company name.
   PROJECT_TAX_LOCKED: 'project_tax_locked',
   PROJECT_TAX_LOCK_BLOCKED: 'project_tax_lock_blocked',
+  // BAL-702: an agency owner/admin handed a departed expert's open proposal to a teammate.
+  // SERVER-SIDE, from the web action once the handover has committed. `distinct_id` is the
+  // acting user. Counts, ids and a status only: never a name, a title or a client detail.
+  PROPOSAL_EXPERT_REASSIGNED: 'project_proposal_expert_reassigned',
 } as const;
 
 /** Why a would-be participant was denied. Extend as more terminal-negative
@@ -772,6 +776,16 @@ export interface ProjectServerEventMap {
     /** Why no rule applied: the resolver's reason, or a gate confirmed with no billing row. */
     reason: NoRuleReason | 'no_billing_details';
     source: 'billing_confirmed' | 'staff_retry';
+    distinct_id: string;
+  };
+  // BAL-702: `hours_waiting` is whole hours since the expert departed; `direct_request` is true
+  // when the request named the expert and the handover repointed it.
+  [PROJECT_SERVER_EVENTS.PROPOSAL_EXPERT_REASSIGNED]: {
+    proposal_status: 'draft' | 'submitted' | 'changes_requested';
+    hours_waiting: number;
+    assigned_to_self: boolean;
+    cancelled_call_count: number;
+    direct_request: boolean;
     distinct_id: string;
   };
 }

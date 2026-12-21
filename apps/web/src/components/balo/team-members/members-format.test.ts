@@ -10,6 +10,7 @@ import {
   filterMembers,
   firstNameOf,
   handoverCandidates,
+  handoverProposalLine,
   handoverRateLine,
   inviteHint,
   isSoloTeam,
@@ -500,6 +501,14 @@ describe('handoverRateLine', () => {
   it('uses a single-word name whole', () => {
     expect(handoverRateLine('Ana', 1250, null)).toBe(
       'Ana’s rate is A$12.50/min from the next consultation.'
+    );
+  });
+});
+
+describe('handoverProposalLine', () => {
+  it('says what moves, what the client gets, the cancelled call and that they are told', () => {
+    expect(handoverProposalLine('Dana Cole', 'Northwind', 'Ana Ruiz')).toBe(
+      'We’ll copy the proposal to Ana Ruiz. Northwind gets a new proposal link and a fresh conversation, and any call booked with Dana Cole is cancelled so Northwind can book Ana Ruiz. We’ll let Northwind know.'
     );
   });
 });

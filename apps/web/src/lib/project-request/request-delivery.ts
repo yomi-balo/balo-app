@@ -7,12 +7,18 @@ import { engagementsRepository, projectEngagementsRepository } from '@balo/db';
  * The delivery engagement of a project request: what the request page, and the lens that
  * guards it, need to know once a kickoff has created one. `undefined` while no engagement
  * exists (not yet approved, or soft-deleted).
+ *
+ * `wonRelationshipId` is the relationship the kickoff won on (`project_engagements.relationship_id`),
+ * and `expertProfileId` is the engagement's CURRENT expert. They name the same expert until an
+ * expert handover moves the engagement to a teammate: the won relationship is kept for its file
+ * lineage and still names the former expert. `null` once the relationship row is gone.
  */
 export interface RequestDelivery {
   readonly id: string;
   readonly status: string;
   readonly expertProfileId: string;
   readonly deliveringAgencyId: string | null;
+  readonly wonRelationshipId: string | null;
 }
 
 /**
@@ -34,6 +40,7 @@ export const loadRequestDelivery = cache(
       status: found.status,
       expertProfileId: engagement.expertProfileId,
       deliveringAgencyId: engagement.deliveringAgencyId,
+      wonRelationshipId: found.relationshipId,
     };
   }
 );

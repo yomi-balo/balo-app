@@ -7,34 +7,34 @@ import { stripComments } from '@balo/shared/testing';
  * ⚠⚠ INVARIANT (BAL-546 fix round R4) — MEMBERSHIP IN THE PER-REQUEST ADVISORY LOCK'S
  * SERIALISED SET IS MECHANICALLY FENCED, NOT PROSE-ENFORCED.
  *
- * `_shared/request-lock.ts`'s docblock names TWELVE writers that must take
+ * `_shared/request-lock.ts`'s docblock names THIRTEEN writers that must take
  * `acquireRequestLock` / `acquireRequestLockViaRelationshipTx` / `acquireRequestLockViaProposalTx`
  * as their transaction's FIRST LOCK — not necessarily its first statement (fix round R6; see
  * `_shared/request-lock.ts`'s own docblock for why those two are not the same claim). For every
- * one of the twelve, taking the lock call as the literal first statement of their `db.transaction(`
+ * one of the thirteen, taking the lock call as the literal first statement of their `db.transaction(`
  * body is how that first-lock requirement is met in practice, and it is exactly that source-text
  * position this scan checks below. Before this file, that claim was
- * enforced only by a reviewer re-reading five source files and counting by eye — Group A of the
- * concurrency suite covers 5 of the 12, and the ticket this fix round answers exists BECAUSE a
+ * enforced only by a reviewer re-reading six source files and counting by eye — Group A of the
+ * concurrency suite covers 5 of the 13, and the ticket this fix round answers exists BECAUSE a
  * membership rule stated in prose (D3/D13) missed a writer (`resubmit`) on its first pass. A
- * thirteenth writer added to one of these five files without taking the lock first would compile,
+ * fourteenth writer added to one of these six files without taking the lock first would compile,
  * pass every existing test, and silently reopen the exact AB/BA class this ticket closed.
  *
  * ⚠ WHY A SOURCE SCAN. There is no runtime signal that distinguishes "this writer takes the
  * lock first" from "this writer takes the lock second, after a row lock" — both look identical
- * to an integration suite that never races two real connections against every one of the twelve
+ * to an integration suite that never races two real connections against every one of the thirteen
  * (the concurrency suite proves interleaving for the writers it covers; it does not enumerate
- * every writer in these five files). A source scan is the only mechanical way to say "these
- * twelve, and NO OTHERS, open with the lock" without trusting a human recount.
+ * every writer in these six files). A source scan is the only mechanical way to say "these
+ * thirteen, and NO OTHERS, open with the lock" without trusting a human recount.
  *
  * ⚠ THIS IS A GENUINE SET-EQUALITY OVER AN UNFILTERED DISCOVERY, NOT A HAND-PICKED ALLOWLIST.
- * `discoverWriters()` below does not start from the twelve names and check each is present — it
- * walks EVERY `db.transaction(` call site in the five request-domain files, resolves its
+ * `discoverWriters()` below does not start from the thirteen names and check each is present — it
+ * walks EVERY `db.transaction(` call site in the six request-domain files, resolves its
  * enclosing method, and records whether that method's first statement is one of the three lock
- * helpers. The twelve-item `EXPECTED_LOCK_TAKERS` list is compared against that full discovery
+ * helpers. The thirteen-item `EXPECTED_LOCK_TAKERS` list is compared against that full discovery
  * with `toEqual`, exactly like `an-account-hold-outlives-only-an-unpaid-balance.test.ts`'s
  * `ADVISORY_LOCK_CLASSES` carrier check. A writer that starts taking the lock, or one of the
- * twelve that stops, changes the DISCOVERED set and fails the comparison — the list cannot grow
+ * thirteen that stops, changes the DISCOVERED set and fails the comparison — the list cannot grow
  * or shrink silently in either direction.
  *
  * ⚠ COMMENTS ARE STRIPPED FIRST (`@balo/shared/testing`'s `stripComments`) — several of these
@@ -47,14 +47,14 @@ import { stripComments } from '@balo/shared/testing';
  * scan's walk regardless — but the discipline is followed anyway, for the same reason the
  * concurrency suite follows it: so a future copy-paste into `repositories/` doesn't trip it.)
  *
- * ⚠⚠ THE RESIDUAL, NAMED (fix round R10) — `TARGET_FILES` IS A HARDCODED FIVE-FILE LIST, NOT A
+ * ⚠⚠ THE RESIDUAL, NAMED (fix round R10) — `TARGET_FILES` IS A HARDCODED SIX-FILE LIST, NOT A
  * WALK OF `repositories/`. Unlike `an-account-hold-outlives-only-an-unpaid-balance.test.ts`'s
  * two-lock-class check (which walks EVERY `.ts` file under `repositories/` unfiltered, because it
- * only needs to grep for the literal `pg_advisory`), this scan is METHOD-GRAIN WITHIN FIVE NAMED
+ * only needs to grep for the literal `pg_advisory`), this scan is METHOD-GRAIN WITHIN SIX NAMED
  * FILES. A brand-new SIXTH repository file containing a multi-table request-domain writer — one
  * that writes two-or-more of `proposals` / `request_expert_relationships` / `project_requests`
  * for one request, or inserts an open proposal — is INVISIBLE to this scan until a human adds its
- * filename to `TARGET_FILES`. Within the five named files, the coverage is real: a new or renamed
+ * filename to `TARGET_FILES`. Within the six named files, the coverage is real: a new or renamed
  * METHOD that skips the lock is caught by the set-equality check below. A wholly new FILE joining
  * the serialised set is not.
  *
@@ -81,6 +81,7 @@ const TARGET_FILES: readonly string[] = [
   'request-expert-relationships.ts',
   'expressions-of-interest.ts',
   'project-engagements.ts',
+  'proposal-handovers.ts',
 ];
 
 /** The three, and only three, symbols that legitimately open a request-domain writer's lock. */
@@ -113,7 +114,7 @@ interface WriterRecord {
  * what happens if a `db.transaction(` call site is ever placed INSIDE a module-level
  * `async function <name>(` helper: this function does not throw for that call site. The `throw`
  * a few lines below only fires when NO preceding `async <name>(` header exists anywhere earlier
- * in the file — which will not happen in any of these five populated files, since a repository
+ * in the file — which will not happen in any of these six populated files, since a repository
  * method always precedes any later helper. Instead, `best` silently resolves to whichever NAMED
  * `async <method>(` header happens to be the NEAREST ONE PRECEDING that call site by index — the
  * `db.transaction(` call gets SILENTLY MISATTRIBUTED to that unrelated method's name, not
@@ -186,7 +187,7 @@ function firstLockCall(stripped: string, transactionIndex: number): string | und
   return undefined;
 }
 
-/** Every `db.transaction(` call site across the five request-domain repository files, with its
+/** Every `db.transaction(` call site across the six request-domain repository files, with its
  *  enclosing method and (if any) the lock helper it opens with. An UNFILTERED discovery — every
  *  call site in these files is recorded, not just the ones this suite expects to find. */
 function discoverWriters(): WriterRecord[] {
@@ -211,7 +212,7 @@ function discoverWriters(): WriterRecord[] {
 }
 
 /**
- * The twelve named writers (orchestrator D13, plus BAL-604's `passTrack`) — cross-checked
+ * The thirteen named writers (orchestrator D13, BAL-604's `passTrack` and BAL-702's `handOverOpenProposal`) — cross-checked
  * against `discoverWriters()`'s exhaustive walk, never trusted alone. `resubmit` and
  * `createDraft` are here even though the membership RULE they satisfy is "inserts an open
  * proposal onto a request" rather than "writes two-or-more tables" (fix round R3) — this scan
@@ -231,15 +232,16 @@ const EXPECTED_LOCK_TAKERS: readonly string[] = [
   'request-expert-relationships.ts:transitionStatus',
   'expressions-of-interest.ts:submit',
   'project-engagements.ts:materializeFromKickoff',
+  'proposal-handovers.ts:handOverOpenProposal',
 ]
   .slice()
   .sort();
 
-describe('INVARIANT: the twelve request-domain writers, and only these, take the per-request advisory lock first (BAL-546, D13, fix round R4)', () => {
+describe('INVARIANT: the thirteen request-domain writers, and only these, take the per-request advisory lock first (BAL-546, D13, fix round R4)', () => {
   const records = discoverWriters();
 
-  it('⚠ POSITIVE CONTROL — the scan finds more db.transaction( sites than the twelve (non-vacuity)', () => {
-    // If this ever shrinks to ⇐ 12, the discovery loop itself is broken (e.g. an early break),
+  it('⚠ POSITIVE CONTROL — the scan finds more db.transaction( sites than the thirteen (non-vacuity)', () => {
+    // If this ever shrinks to ⇐ 13, the discovery loop itself is broken (e.g. an early break),
     // and the set-equality assertion below would no longer be exercising real discrimination.
     expect(records.length).toBeGreaterThan(EXPECTED_LOCK_TAKERS.length);
   });
@@ -254,7 +256,7 @@ describe('INVARIANT: the twelve request-domain writers, and only these, take the
     expect(outOfSet?.lockCall).toBeUndefined();
   });
 
-  it('the discovered lock-first writer set equals the twelve named writers exactly', () => {
+  it('the discovered lock-first writer set equals the thirteen named writers exactly', () => {
     const discovered = records
       .filter((r) => r.lockCall !== undefined)
       .map((r) => `${r.file}:${r.method}`)

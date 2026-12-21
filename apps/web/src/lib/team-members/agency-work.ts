@@ -18,9 +18,11 @@ export interface AgencyWorkData {
   awaitingExpert: AwaitingWorkItemView[] | null | undefined;
 }
 
-const HREF_PREFIX: Record<AgencyWorkRow['kind'], string> = {
-  case: '/cases',
-  project: '/engagements',
+const HREF_BUILDERS: Record<AgencyWorkRow['kind'], (targetId: string) => string | null> = {
+  case: (targetId) => `/cases/${targetId}`,
+  project: (targetId) => `/engagements/${targetId}`,
+  // A manager can't open a departed expert's request: the agency arm needs the profile's agency.
+  proposal: () => null,
 };
 
 /** One repository row as the Team tab renders it. */
@@ -30,7 +32,7 @@ export function toWorkItemView(row: AgencyWorkRow): AgencyWorkItemView {
     kind: row.kind,
     title: row.title ?? UNTITLED_WORK,
     clientName: row.clientName ?? CLIENT_FALLBACK,
-    href: `${HREF_PREFIX[row.kind]}/${row.targetId}`,
+    href: HREF_BUILDERS[row.kind](row.targetId),
   };
 }
 

@@ -1,11 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { CASE_INACTIVITY_DAYS, isCaseInactive } from '@balo/shared/engagements';
 import { selectPrimaryMeetingContext } from '@balo/shared/meetings';
 import { db } from '../client';
 import {
   auditEvents,
+  consultations,
   creditSessions,
   engagements,
   meetingContexts,
@@ -32,7 +33,7 @@ import {
   userFactory,
 } from '../test/factories';
 import { expectConstraintViolation } from '../test/helpers/expect-check-violation';
-import { findProjectionForMeeting } from './_shared/consultation-projection';
+import { findProjectionDrift, findProjectionForMeeting } from './_shared/consultation-projection';
 import { MEETING_SCHEDULING_AUDIT_ACTIONS } from './_shared/meeting-audit';
 import { actionItemsRepository } from './action-items';
 import { conversationsRepository } from './conversations';
@@ -41,6 +42,7 @@ import {
   meetingContextsRepository,
   MeetingAdminContextExistsError,
   MeetingPrimaryContextRepointedError,
+  detachWonThreadRequestInteractionsTx,
   MeetingReanchorOwnerMismatchError,
   reanchorRequestCallsToEngagementTx,
   type ConsultationTimestamps,
@@ -1995,5 +1997,163 @@ describe('reanchorRequestCallsToEngagementTx (BAL-616 — the kickoff re-anchor,
       reanchor({ relationshipId: pair.relationshipId, engagementId: engagement.id })
     ).rejects.toMatchObject({ meetingId, reason: 'no_primary_before' });
     expect(await liveContextTypes(meetingId)).toEqual(['request_interaction']);
+  });
+});
+
+describe('detachWonThreadRequestInteractionsTx (BAL-702 — the won thread after an expert handover)', () => {
+  interface WonThread {
+    relationshipId: string;
+    engagementId: string;
+    meetingId: string;
+  }
+
+  /**
+   * A kicked-off project's call: booked on the won relationship, then re-anchored onto the
+   * engagement, so it carries `project_call(E)` beside `request_interaction(W)`.
+   */
+  async function seedWonThreadCall(
+    status: MeetingStatus = 'scheduled'
+  ): Promise<WonThread & { companyId: string; expertProfileId: string }> {
+    const request = await projectRequestFactory();
+    const expertProfileId = request.expertProfileId;
+    if (expertProfileId === null) throw new Error('fixture: a direct request names an expert');
+    const { relationship } = await requestExpertRelationshipFactory({
+      projectRequestId: request.id,
+      expertProfileId,
+      values: { status: 'accepted' },
+    });
+    const { engagement } = await engagementFactory({
+      companyId: request.companyId,
+      expertProfileId,
+    });
+    const { meeting } = await meetingFactory({
+      contexts: [
+        { contextType: 'request_interaction', contextId: relationship.id },
+        { contextType: 'project_call', contextId: engagement.id },
+      ],
+      values: { status },
+    });
+    return {
+      relationshipId: relationship.id,
+      engagementId: engagement.id,
+      meetingId: meeting.id,
+      companyId: request.companyId,
+      expertProfileId,
+    };
+  }
+
+  function detach(input: {
+    engagementId: string;
+    relationshipId: string;
+    meetingIds: string[];
+  }): Promise<number> {
+    return db.transaction((tx) => detachWonThreadRequestInteractionsTx(tx, input));
+  }
+
+  async function liveContexts(meetingId: string): Promise<Array<[string, string | null]>> {
+    const rows = await meetingContextsRepository.listByMeeting(meetingId);
+    return rows
+      .map((row): [string, string | null] => [row.contextType, row.contextId])
+      .sort((a, b) => a[0].localeCompare(b[0]));
+  }
+
+  it('soft-deletes only the request_interaction row and keeps the engagement as the primary', async () => {
+    const thread = await seedWonThreadCall();
+
+    const removed = await detach({
+      engagementId: thread.engagementId,
+      relationshipId: thread.relationshipId,
+      meetingIds: [thread.meetingId],
+    });
+
+    expect(removed).toBe(1);
+    expect(await liveContexts(thread.meetingId)).toEqual([['project_call', thread.engagementId]]);
+    const all = await db
+      .select({ contextType: meetingContexts.contextType, deletedAt: meetingContexts.deletedAt })
+      .from(meetingContexts)
+      .where(eq(meetingContexts.meetingId, thread.meetingId));
+    expect(all).toHaveLength(2);
+    expect(all.find((row) => row.contextType === 'request_interaction')?.deletedAt).not.toBeNull();
+  });
+
+  it('leaves findProjectionDrift empty, and a later attach no longer ambiguous', async () => {
+    const thread = await seedWonThreadCall();
+    const [meeting] = await db.select().from(meetings).where(eq(meetings.id, thread.meetingId));
+    if (meeting === undefined) throw new Error('fixture: the meeting exists');
+    await db.insert(consultations).values({
+      meetingId: thread.meetingId,
+      expertProfileId: thread.expertProfileId,
+      startAt: meeting.scheduledStart,
+      endAt: meeting.scheduledEnd,
+      status: 'confirmed',
+    });
+    await detach({
+      engagementId: thread.engagementId,
+      relationshipId: thread.relationshipId,
+      meetingIds: [thread.meetingId],
+    });
+
+    expect(await findProjectionDrift({ meetingIds: [thread.meetingId] })).toEqual([]);
+    await expect(
+      meetingContextsRepository.attach({
+        meetingId: thread.meetingId,
+        contextType: 'project_call',
+        contextId: thread.engagementId,
+      })
+    ).resolves.not.toThrow();
+    expect(await liveContexts(thread.meetingId)).toEqual([['project_call', thread.engagementId]]);
+  });
+
+  it('counts only the rows it removed, and passes over a meeting that has none', async () => {
+    const thread = await seedWonThreadCall();
+    const bare = await meetingFactory({
+      contexts: [{ contextType: 'project_call', contextId: thread.engagementId }],
+    });
+
+    const removed = await detach({
+      engagementId: thread.engagementId,
+      relationshipId: thread.relationshipId,
+      meetingIds: [thread.meetingId, bare.meeting.id],
+    });
+
+    expect(removed).toBe(1);
+    expect(await liveContexts(bare.meeting.id)).toEqual([['project_call', thread.engagementId]]);
+  });
+
+  it('removes nothing from a meeting not named in the input', async () => {
+    const thread = await seedWonThreadCall();
+    const other = await seedWonThreadCall();
+
+    await detach({
+      engagementId: thread.engagementId,
+      relationshipId: thread.relationshipId,
+      meetingIds: [thread.meetingId],
+    });
+
+    expect(await liveContexts(other.meetingId)).toHaveLength(2);
+  });
+
+  it('throws, rolling back, when the primary context is not the engagement call', async () => {
+    const thread = await seedWonThreadCall();
+    await db
+      .update(meetingContexts)
+      .set({ deletedAt: new Date() })
+      .where(
+        and(
+          eq(meetingContexts.meetingId, thread.meetingId),
+          eq(meetingContexts.contextType, 'project_call')
+        )
+      );
+
+    await expect(
+      detach({
+        engagementId: thread.engagementId,
+        relationshipId: thread.relationshipId,
+        meetingIds: [thread.meetingId],
+      })
+    ).rejects.toBeInstanceOf(MeetingReanchorOwnerMismatchError);
+    expect(await liveContexts(thread.meetingId)).toEqual([
+      ['request_interaction', thread.relationshipId],
+    ]);
   });
 });

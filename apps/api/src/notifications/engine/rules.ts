@@ -165,7 +165,10 @@ const recipientPhoneVerified: NonNullable<NotificationRule['condition']> = (ctx)
 const rescheduleProposalIsUrgent: NonNullable<NotificationRule['condition']> = (ctx) =>
   typeof ctx.payload.hoursToStart === 'number' && ctx.payload.hoursToStart < 2;
 
-/** `engagement.expert_reassigned`: the new expert is told unless they assigned themselves. */
+/**
+ * `engagement.expert_reassigned` and `proposal.expert_reassigned`: the new expert is told unless
+ * they assigned themselves.
+ */
 const reassignedToSomeoneElse: NonNullable<NotificationRule['condition']> = (ctx) =>
   ctx.payload.assignedToSelf !== true;
 
@@ -1292,6 +1295,19 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       priority: 'critical',
       condition: (ctx) => hasPartyRecipients(ctx) && nextConsultationIsImminent(ctx),
     },
+  ],
+  // An agency owner/admin handed a departed expert's open proposal to a teammate. The client side
+  // (`meeting_party_participants`, over the publisher-resolved `payload.recipientUserIds`) hears by
+  // email + in-app. The NEW expert (`expert`, via `payload.expertProfileId`) hears by email + in-app
+  // unless they assigned themselves. No SMS: nothing here is time-critical, and the departed expert
+  // is not told.
+  'proposal.expert_reassigned': [
+    ...emailAndInApp(
+      'meeting_party_participants',
+      'proposal-expert-reassigned-client',
+      hasPartyRecipients
+    ),
+    ...emailAndInApp('expert', 'proposal-expert-reassigned-expert', reassignedToSomeoneElse),
   ],
   // BAL-390: the star-rating nudge at +24h / +7d off the terminal anchor
   // (server-published by the hourly review-nudge sweep). EMAIL ONLY to the reviewer

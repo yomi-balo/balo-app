@@ -4,11 +4,18 @@ import { toast } from 'sonner';
 import * as Sentry from '@sentry/nextjs';
 import type { AwaitingWorkItemView, HandoverCandidateView } from '@/lib/team-members/types';
 
-const mocks = vi.hoisted(() => ({ refresh: vi.fn(), assignAwaitingWork: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  assignAwaitingWork: vi.fn(),
+  assignAwaitingProposal: vi.fn(),
+}));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock('@/lib/actions/team-members/assign-awaiting-work', () => ({
   assignAwaitingWork: (...a: unknown[]) => mocks.assignAwaitingWork(...a),
+}));
+vi.mock('@/lib/actions/team-members/assign-awaiting-proposal', () => ({
+  assignAwaitingProposal: (...a: unknown[]) => mocks.assignAwaitingProposal(...a),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
@@ -38,6 +45,7 @@ const SAM: HandoverCandidateView = {
 };
 
 const SERVER: Parameters<typeof useWorkHandover>[0] = {
+  agencyId: 'agency-1',
   awaitingExpert: [ITEM],
   activeCounts: { sam: 2 },
 };
@@ -168,7 +176,9 @@ describe('useWorkHandover', () => {
     await waitFor(() => expect(result.current.countDeltas).toEqual({ ana: 1 }));
     await waitFor(() => expect(result.current.isBusy).toBe(false));
 
-    rerender({ server: { awaitingExpert: [], activeCounts: { sam: 2, ana: 1 } } });
+    rerender({
+      server: { agencyId: 'agency-1', awaitingExpert: [], activeCounts: { sam: 2, ana: 1 } },
+    });
 
     expect(result.current.countDeltas).toEqual({});
     expect(result.current.assignedIds).toEqual([]);
@@ -183,7 +193,9 @@ describe('useWorkHandover', () => {
     act(() => result.current.assign(ITEM, ANA));
     await waitFor(() => expect(result.current.assignedIds).toEqual(['eng-1']));
 
-    rerender({ server: { awaitingExpert: [{ ...ITEM }], activeCounts: { sam: 2 } } });
+    rerender({
+      server: { agencyId: 'agency-1', awaitingExpert: [{ ...ITEM }], activeCounts: { sam: 2 } },
+    });
 
     expect(result.current.assignedIds).toEqual(['eng-1']);
     expect(result.current.countDeltas).toEqual({});
@@ -203,5 +215,48 @@ describe('useWorkHandover', () => {
 
     await act(async () => resolve({ success: false, error: 'No.' }));
     await waitFor(() => expect(result.current.pendingId).toBeNull());
+  });
+  describe('a proposal', () => {
+    const PROPOSAL: AwaitingWorkItemView = {
+      id: 'prop-1',
+      kind: 'proposal',
+      title: 'Data cloud migration',
+      clientName: 'Northwind',
+      href: null,
+      fromName: 'Dana',
+      clientRatePerMinuteMinor: null,
+    };
+
+    it('calls the proposal action with the agency and adds no active-count delta', async () => {
+      mocks.assignAwaitingProposal.mockResolvedValue({ success: true, assigned: true });
+      const { result } = renderHook(() => useWorkHandover(SERVER));
+
+      act(() => result.current.assign(PROPOSAL, ANA));
+
+      await waitFor(() => expect(result.current.assignedIds).toEqual(['prop-1']));
+      expect(mocks.assignAwaitingProposal).toHaveBeenCalledWith({
+        agencyId: 'agency-1',
+        proposalId: 'prop-1',
+        toUserId: 'ana',
+      });
+      expect(mocks.assignAwaitingWork).not.toHaveBeenCalled();
+      expect(result.current.countDeltas).toEqual({});
+      expect(toast.success).toHaveBeenCalledWith(
+        'Ana Ruiz now has the proposal for Data cloud migration. We’ve let Northwind know.'
+      );
+    });
+
+    it('speaks in the second person when the viewer takes the proposal', async () => {
+      mocks.assignAwaitingProposal.mockResolvedValue({ success: true, assigned: true });
+      const { result } = renderHook(() => useWorkHandover(SERVER));
+
+      act(() => result.current.assign(PROPOSAL, SAM));
+
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith(
+          'You now have the proposal for Data cloud migration. We’ve let Northwind know.'
+        )
+      );
+    });
   });
 });

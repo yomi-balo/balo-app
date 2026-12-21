@@ -302,4 +302,74 @@ describe('NeedsAnExpertBand', () => {
       expect(trigger).toBeDisabled();
     }
   });
+
+  describe('a proposal row', () => {
+    const PROPOSAL: AwaitingWorkItemView = {
+      id: 'p-1',
+      kind: 'proposal',
+      title: 'Billing rebuild',
+      clientName: 'Fabrikam',
+      href: null,
+      fromName: 'Dana Cole',
+      clientRatePerMinuteMinor: null,
+    };
+
+    it('has no Open link and labels the row as a proposal', () => {
+      band({ items: [PROPOSAL] });
+
+      expect(screen.getByText('Proposal for Fabrikam')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Open Billing rebuild' })).not.toBeInTheDocument();
+    });
+
+    it('uses the proposal intro when every item is a proposal', () => {
+      band({ items: [PROPOSAL] });
+
+      expect(
+        screen.getByText(
+          'Hand each proposal to a teammate. We’ll copy it across and tell the client.'
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/host and manage this work/)).not.toBeInTheDocument();
+    });
+
+    it('keeps the general intro when a proposal is listed with other work', () => {
+      band({ items: [PROPOSAL, ...ITEMS] });
+
+      expect(screen.getByText(/host and manage this work in the meantime/)).toBeInTheDocument();
+    });
+
+    it('offers every candidate, with no rate filter', async () => {
+      const user = userEvent.setup();
+      band({ items: [PROPOSAL], clientRates: {} });
+
+      await user.click(screen.getByRole('button', { name: 'Assign Billing rebuild' }));
+
+      expect(await screen.findByRole('menuitem', { name: /Sam Okafor/ })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: /Ana Ruiz/ })).toBeInTheDocument();
+    });
+
+    it('shows the proposal confirm line and hands over on confirm', async () => {
+      const user = userEvent.setup();
+      const { onAssign } = band({ items: [PROPOSAL] });
+
+      await user.click(screen.getByRole('button', { name: 'Assign Billing rebuild' }));
+      await user.click(await screen.findByRole('menuitem', { name: /Ana Ruiz/ }));
+
+      expect(
+        screen.getByText(
+          'We’ll copy the proposal to Ana Ruiz. Fabrikam gets a new proposal link and a fresh conversation, and any call booked with Dana Cole is cancelled so Fabrikam can book Ana Ruiz. We’ll let Fabrikam know.'
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('group', {
+          name: 'Hand Dana Cole’s proposal for Billing rebuild to Ana Ruiz',
+        })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText('Hand Dana Cole’s proposal for Billing rebuild to Ana Ruiz?')
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Hand over' }));
+      expect(onAssign).toHaveBeenCalledWith(PROPOSAL, CANDIDATES[1]);
+    });
+  });
 });

@@ -114,6 +114,30 @@ export interface ContactUnopenedCandidateRow extends ContactLinkUnopenedRow {
   pdfAttached: boolean | null;
 }
 
+/**
+ * Revoke every live link of ONE relationship inside the caller's transaction, contact links
+ * included (BAL-694), and return how many were revoked. Used when a relationship is retired
+ * (BAL-702): a link points at the retired relationship's proposal, so it must stop working and
+ * the client is told to share the new one. Mirrors the single-link revoke: `revoked_at` is now,
+ * `revoked_by_user_id` the actor. Writes no per-link audit row; the caller's own audit row
+ * carries the count.
+ */
+export async function revokeLiveForRelationshipTx(
+  tx: DbExecutor,
+  input: { relationshipId: string; revokedByUserId: string }
+): Promise<number> {
+  const revoked = await tx
+    .update(proposalShareLinks)
+    .set({
+      revokedAt: sql`now()`,
+      revokedByUserId: input.revokedByUserId,
+      updatedAt: sql`now()`,
+    })
+    .where(and(eq(proposalShareLinks.relationshipId, input.relationshipId), liveLink()))
+    .returning({ id: proposalShareLinks.id });
+  return revoked.length;
+}
+
 export const proposalShareLinksRepository = {
   /**
    * Mint a share link for (relationship, recipient). In ONE transaction: revoke any

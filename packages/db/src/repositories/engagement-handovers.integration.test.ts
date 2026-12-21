@@ -9,6 +9,7 @@ import {
   creditSessions,
   engagements,
   expertProfiles,
+  meetingContexts,
   projectRequests,
   reviews,
   users,
@@ -23,6 +24,7 @@ import {
   expertFactory,
   meetingFactory,
   projectRequestFactory,
+  requestExpertRelationshipFactory,
   reviewFactory,
   userFactory,
 } from '../test/factories';
@@ -31,7 +33,9 @@ import {
   type HandoverRefusal,
   type ReassignDeliveringExpertResult,
 } from './engagement-handovers';
+import { findProjectionDrift } from './_shared/consultation-projection';
 import { expertsRepository } from './experts';
+import { meetingContextsRepository } from './meeting-contexts';
 
 /**
  * `engagementHandoversRepository.reassignDeliveringExpert` against real Postgres: the move and
@@ -53,6 +57,8 @@ interface Seeded {
   toProfileId: string;
   toUserId: string;
   departedAt: Date;
+  /** The won relationship of a project seeded with `wonThread`. */
+  wonRelationshipId?: string;
 }
 
 /**
@@ -78,7 +84,7 @@ async function seedTeammate(
  */
 async function seedHandover(
   kind: 'case' | 'project' = 'case',
-  options: { toRateCents?: number | null; projectRequestId?: string } = {}
+  options: { toRateCents?: number | null; projectRequestId?: string; wonThread?: boolean } = {}
 ): Promise<Seeded> {
   const agency = await agencyFactory();
   const admin = await userFactory();
@@ -86,12 +92,26 @@ async function seedHandover(
   const from = await seedTeammate(agency.id);
   const to = await seedTeammate(agency.id, 'expert', options.toRateCents);
 
+  let wonThread: { projectRequestId: string; relationshipId: string } | undefined;
+  if (options.wonThread === true) {
+    const request = await projectRequestFactory({ expertProfileId: from.profileId });
+    const { relationship } = await requestExpertRelationshipFactory({
+      projectRequestId: request.id,
+      expertProfileId: from.profileId,
+      values: { status: 'accepted' },
+    });
+    wonThread = { projectRequestId: request.id, relationshipId: relationship.id };
+  }
+
   const seeded =
     kind === 'case'
       ? await caseEngagementFactory({ expertProfileId: from.profileId })
       : await engagementFactory({
           expertProfileId: from.profileId,
-          projectValues: { projectRequestId: options.projectRequestId },
+          projectValues: {
+            projectRequestId: wonThread?.projectRequestId ?? options.projectRequestId,
+            relationshipId: wonThread?.relationshipId,
+          },
         });
   const engagementId = seeded.engagement.id;
 
@@ -111,6 +131,7 @@ async function seedHandover(
     toProfileId: to.profileId,
     toUserId: to.userId,
     departedAt,
+    wonRelationshipId: wonThread?.relationshipId,
   };
 }
 
@@ -709,5 +730,137 @@ describe('engagementHandoversRepository.reassignDeliveringExpert', () => {
 
       expect(result.outcome).toBe('reassigned');
     });
+  });
+});
+
+describe('engagementHandoversRepository.reassignDeliveringExpert — the won thread (BAL-702)', () => {
+  /**
+   * A kicked-off project whose won relationship W names the departed expert. Each call carries
+   * `project_call(E)` beside `request_interaction(W)`, and a confirmed consultation.
+   */
+  async function seedWonThread(
+    callCount = 1
+  ): Promise<{ seed: Seeded; relationshipId: string; meetingIds: string[] }> {
+    const seed = await seedHandover('project', { wonThread: true });
+    const relationshipId = seed.wonRelationshipId;
+    if (relationshipId === undefined) throw new Error('fixture: a won relationship');
+    const meetingIds: string[] = [];
+    for (let index = 0; index < callCount; index += 1) {
+      const start = new Date(Date.now() + (index + 2) * HOUR_MS);
+      const { meeting } = await meetingFactory({
+        contexts: [
+          { contextType: 'request_interaction', contextId: relationshipId },
+          { contextType: 'project_call', contextId: seed.engagementId },
+        ],
+        values: { scheduledStart: start, scheduledEnd: new Date(start.getTime() + HOUR_MS) },
+      });
+      await seedConsultation(meeting.id, seed.fromProfileId, start);
+      meetingIds.push(meeting.id);
+    }
+    return { seed, relationshipId, meetingIds };
+  }
+
+  it('detaches the won relationship from each upcoming call and reports the count', async () => {
+    const { seed, relationshipId, meetingIds } = await seedWonThread(2);
+
+    const result = await reassign(seed);
+
+    expect(result.outcome).toBe('reassigned');
+    for (const meetingId of meetingIds) {
+      const rows = await meetingContextsRepository.listByMeeting(meetingId);
+      expect(rows.map((row) => [row.contextType, row.contextId])).toEqual([
+        ['project_call', seed.engagementId],
+      ]);
+      expect(await consultationExpertOf(meetingId)).toBe(seed.toProfileId);
+    }
+    expect(await findProjectionDrift({ meetingIds })).toEqual([]);
+    const [audit] = await handoverAuditRows(seed.engagementId);
+    expect(audit?.metadata).toMatchObject({ detachedRequestInteractionCount: 2 });
+    const [rel] = await db
+      .select({ deletedAt: meetingContexts.deletedAt })
+      .from(meetingContexts)
+      .where(
+        and(
+          eq(meetingContexts.contextId, relationshipId),
+          eq(meetingContexts.contextType, 'request_interaction')
+        )
+      );
+    expect(rel?.deletedAt).not.toBeNull();
+  });
+
+  it('lets a later attach of the engagement context through', async () => {
+    const { seed, meetingIds } = await seedWonThread();
+    await reassign(seed);
+    const [meetingId] = meetingIds;
+    if (meetingId === undefined) throw new Error('fixture: one call');
+
+    await expect(
+      meetingContextsRepository.attach({
+        meetingId,
+        contextType: 'project_call',
+        contextId: seed.engagementId,
+      })
+    ).resolves.not.toThrow();
+  });
+
+  it('keeps both contexts on an ended call', async () => {
+    const { seed, relationshipId } = await seedWonThread(0);
+    const past = new Date(Date.now() - 24 * HOUR_MS);
+    const { meeting } = await meetingFactory({
+      contexts: [
+        { contextType: 'request_interaction', contextId: relationshipId },
+        { contextType: 'project_call', contextId: seed.engagementId },
+      ],
+      values: {
+        status: 'ended',
+        outcome: 'completed',
+        scheduledStart: past,
+        scheduledEnd: new Date(past.getTime() + HOUR_MS),
+      },
+    });
+
+    await reassign(seed);
+
+    const rows = await meetingContextsRepository.listByMeeting(meeting.id);
+    expect(rows).toHaveLength(2);
+    const [audit] = await handoverAuditRows(seed.engagementId);
+    expect(audit?.metadata).toMatchObject({ detachedRequestInteractionCount: 0 });
+  });
+
+  it('passes over an upcoming kickoff call that carries no won-thread context', async () => {
+    const { seed, meetingIds } = await seedWonThread();
+    const start = new Date(Date.now() + 5 * HOUR_MS);
+    const { meeting: kickoff } = await meetingFactory({
+      contexts: [{ contextType: 'project_kickoff', contextId: seed.engagementId }],
+      values: { scheduledStart: start, scheduledEnd: new Date(start.getTime() + HOUR_MS) },
+    });
+    await seedConsultation(kickoff.id, seed.fromProfileId, start);
+
+    const result = await reassign(seed);
+
+    expect(result.outcome).toBe('reassigned');
+    const kickoffRows = await meetingContextsRepository.listByMeeting(kickoff.id);
+    expect(kickoffRows.map((row) => [row.contextType, row.contextId])).toEqual([
+      ['project_kickoff', seed.engagementId],
+    ]);
+    expect(await consultationExpertOf(kickoff.id)).toBe(seed.toProfileId);
+    const [audit] = await handoverAuditRows(seed.engagementId);
+    expect(audit?.metadata).toMatchObject({ detachedRequestInteractionCount: meetingIds.length });
+  });
+
+  it('detaches nothing for a case', async () => {
+    const seed = await seedHandover();
+    const start = new Date(Date.now() + 2 * HOUR_MS);
+    const { meeting } = await meetingFactory({
+      contexts: [{ contextType: 'case', contextId: seed.engagementId }],
+      values: { scheduledStart: start, scheduledEnd: new Date(start.getTime() + HOUR_MS) },
+    });
+    await seedConsultation(meeting.id, seed.fromProfileId, start);
+
+    await reassign(seed);
+
+    expect(await meetingContextsRepository.listByMeeting(meeting.id)).toHaveLength(1);
+    const [audit] = await handoverAuditRows(seed.engagementId);
+    expect(audit?.metadata).toMatchObject({ detachedRequestInteractionCount: 0 });
   });
 });
