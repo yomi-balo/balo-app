@@ -291,11 +291,14 @@ export async function processEmailJob(job: Job<DeliveryPayload>): Promise<void> 
 
   // 2. Render template. `recipientName` and `recipientTimezone` come AFTER both spreads so a
   //    payload key can never override them; the zone is always set, even to null.
+  //    `deliveryRecipientId` is who this delivery is for (BAL-700): `recipientId` is already a
+  //    payload key some events use for the client.
   const { component, subject } = getEmailTemplate(payload.template, {
     ...payload.data,
     ...payload.payload,
     recipientName,
     recipientTimezone,
+    deliveryRecipientId: payload.recipientId,
   });
 
   const html = await render(component);

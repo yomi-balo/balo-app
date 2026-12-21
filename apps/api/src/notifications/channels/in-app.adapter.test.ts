@@ -83,6 +83,22 @@ describe('processInAppJob', () => {
     vi.clearAllMocks();
   });
 
+  describe('delivery recipient (BAL-700)', () => {
+    it('stamps the delivery recipient after the payload, so no payload key can override it', async () => {
+      await processInAppJob(
+        makeJob({
+          data: { clientName: 'Alice', deliveryRecipientId: 'someone-else' },
+          payload: { correlationId: 'corr-1', deliveryRecipientId: 'someone-else' },
+        })
+      );
+
+      expect(mockGetInAppTemplate).toHaveBeenCalledWith(
+        'booking-confirmed',
+        expect.objectContaining({ deliveryRecipientId: 'user-1' })
+      );
+    });
+  });
+
   // -- Happy path ----------------------------------------------------------
 
   describe('happy path', () => {
@@ -93,6 +109,7 @@ describe('processInAppJob', () => {
         clientName: 'Alice',
         correlationId: 'corr-1',
         caseId: 'case-1',
+        deliveryRecipientId: 'user-1',
       });
 
       expect(mockInsert).toHaveBeenCalledWith({
