@@ -111,7 +111,9 @@ import { isWalletMandateActive } from '@balo/shared/credit';
 import { createLogger } from '@balo/shared/logging';
 import { TOPUP_IN_FLIGHT_TTL_MS } from '@balo/shared/pricing';
 import { trackServer, CREDIT_SERVER_EVENTS } from '@balo/analytics/server';
+import type { BillingEntityCode, TopupTaxPin } from '@balo/shared/tax';
 import { createOffSessionCharge } from '../stripe/charges.js';
+import { pinTopupTax, raiseTopupNoTaxRuleAlert } from '../tax/topup-tax.js';
 import { notificationEvents } from '../../notifications/publisher.js';
 
 const log = createLogger('credit-auto-topup');
@@ -152,10 +154,15 @@ export interface AutoTopupExecutedInput {
   walletId: string;
   companyId: string;
   triggeringEntryId: string;
-  reloadedMinor: number; // AUD reload FACE value credited
+  reloadedMinor: number; // ex-tax AUD reload credited
   triggerBalanceMinor: number; // resting balance that triggered the reload (pre-reload)
   balanceAfterMinor: number; // wallet balance after the reload
   expiresAt: string; // ISO rolled expiry, or '' when unknown
+  /** BAL-714 — tax charged on top of the reload (0 when none) and its context. */
+  taxMinor: number;
+  taxLabel: string | null;
+  taxDocumentId: string | null;
+  billingEntityCode: BillingEntityCode | null;
 }
 
 /** The failure notice/analytics inputs (from the sync engine OR the async recovery belt). */
@@ -164,7 +171,9 @@ export interface AutoTopupFailedInput {
   companyId: string;
   triggeringEntryId: string;
   reason: 'declined' | 'requires_action';
-  attemptedMinor: number; // AUD reload face value we tried to charge
+  attemptedMinor: number; // ex-tax AUD reload credit we tried to charge
+  attemptedTaxMinor?: number; // BAL-714: tax we tried to charge on top of it
+  taxLabel?: string; // BAL-714: that tax's label, e.g. 'GST'
   triggerBalanceMinor: number; // resting balance at fire time (analytics only)
   failureCode?: string; // Stripe decline code when present (analytics only)
   /** SYNC engine emits analytics (true); the async webhook belt is notification-only (false). */
@@ -176,10 +185,18 @@ interface AutoTopupChargeParams {
   customerId: string;
   paymentMethodId: string;
   companyId: string;
-  reloadMinor: number;
+  /** The tax pin for this crossing (BAL-714); its `creditMinor` IS the reload, pinned. */
+  pin: TopupTaxPin;
+  /** `true` only for the evaluation that wrote the pin (the no-rule alert keys off it). */
+  pinCreated: boolean;
   triggerBalanceMinor: number;
   triggeringEntryId: string;
   idempotencyKey: string;
+}
+
+/** The tax label a pin carries, as an optional spread; empty when the pin has no rule. */
+function pinTaxLabel(pin: TopupTaxPin): { taxLabel?: string } {
+  return pin.kind === 'rule' ? { taxLabel: pin.taxLabel } : {};
 }
 
 type Phase1Result =
@@ -361,6 +378,25 @@ async function loadAndDecide(walletId: string): Promise<Phase1Result> {
       );
     }
 
+    // BAL-714 — pin the tax for THIS crossing (once per idempotency key). A re-fire of the same
+    // crossing reuses the pin — including the reload amount it was pinned with — so Stripe sees
+    // identical params. A company with no covering tax rule is charged the credit alone.
+    const idempotencyKey = crossingKey(walletId, triggeringEntryId);
+    const pinned = await pinTopupTax(
+      {
+        idempotencyKey,
+        walletId,
+        companyId: wallet.companyId,
+        creditMinor: wallet.topupReloadMinor,
+        persistNoRule: true,
+      },
+      tx
+    );
+    if ('refused' in pinned) {
+      // Unreachable with `persistNoRule: true`; narrows the union without an assertion.
+      throw new Error(`Auto-top-up tax pin refused for ${idempotencyKey}`);
+    }
+
     await creditWalletsRepository.armPendingTopup({ walletId, at: now, triggeringEntryId }, tx);
 
     return {
@@ -369,10 +405,11 @@ async function loadAndDecide(walletId: string): Promise<Phase1Result> {
         customerId: wallet.stripeCustomerId,
         paymentMethodId: wallet.stripePaymentMethodId,
         companyId: wallet.companyId,
-        reloadMinor: wallet.topupReloadMinor,
+        pin: pinned.pin,
+        pinCreated: pinned.created,
         triggerBalanceMinor: wallet.balanceMinor,
         triggeringEntryId,
-        idempotencyKey: crossingKey(walletId, triggeringEntryId),
+        idempotencyKey,
       },
     };
   });
@@ -393,19 +430,30 @@ export async function evaluateAutoTopup(walletId: string): Promise<AutoTopupOutc
   }
 
   const { params } = decision;
+  const reloadMinor = params.pin.creditMinor;
+  // BAL-714 — a company no tax rule covers is charged without tax; staff are told once, when the
+  // pin is first written, before the charge goes out.
+  if (params.pin.kind === 'no_rule' && params.pinCreated) {
+    await raiseTopupNoTaxRuleAlert({
+      companyId: params.companyId,
+      walletId,
+      chargeKind: 'auto_topup',
+      pin: params.pin,
+    });
+  }
   // BAL-515 — hoisted so BOTH catch arms can name the PaymentIntent this evaluation created. On
   // the indeterminate arm especially, the id is the difference between "a charge may be in
   // flight somewhere" and an actionable log the reconcile can be checked against.
   let inFlightPaymentIntentId: string | null = null;
   try {
-    // Phase 2 — charge OUTSIDE the lock. amountMinor is the AUD reload face value.
+    // Phase 2 — charge OUTSIDE the lock. The card is charged the pinned credit + tax.
     const result = await createOffSessionCharge({
       reason: 'auto_topup',
       walletId,
       customerId: params.customerId,
       paymentMethodId: params.paymentMethodId,
       currency: 'aud',
-      amountMinor: params.reloadMinor,
+      tax: params.pin,
       idempotencyKey: params.idempotencyKey,
       triggeringEntryId: params.triggeringEntryId,
     });
@@ -442,7 +490,8 @@ export async function evaluateAutoTopup(walletId: string): Promise<AutoTopupOutc
           op: 'evaluateAutoTopup',
           walletId,
           paymentIntentId: result.paymentIntentId,
-          reloadMinor: params.reloadMinor,
+          reloadMinor,
+          taxMinor: params.pin.taxMinor,
           triggeringEntryId: params.triggeringEntryId,
         },
         'Auto-top-up processing — credit + executed notice land via the webhook'
@@ -451,7 +500,7 @@ export async function evaluateAutoTopup(walletId: string): Promise<AutoTopupOutc
         outcome: 'charged',
         paymentIntentId: result.paymentIntentId,
         triggeringEntryId: params.triggeringEntryId,
-        reloadMinor: params.reloadMinor,
+        reloadMinor,
       };
     }
 
@@ -476,7 +525,9 @@ export async function evaluateAutoTopup(walletId: string): Promise<AutoTopupOutc
       companyId: params.companyId,
       triggeringEntryId: params.triggeringEntryId,
       reason: 'requires_action',
-      attemptedMinor: params.reloadMinor,
+      attemptedMinor: reloadMinor,
+      attemptedTaxMinor: params.pin.taxMinor,
+      ...pinTaxLabel(params.pin),
       triggerBalanceMinor: params.triggerBalanceMinor,
       emitAnalytics: true,
     });
@@ -512,7 +563,9 @@ export async function evaluateAutoTopup(walletId: string): Promise<AutoTopupOutc
         companyId: params.companyId,
         triggeringEntryId: params.triggeringEntryId,
         reason: 'declined',
-        attemptedMinor: params.reloadMinor,
+        attemptedMinor: reloadMinor,
+        attemptedTaxMinor: params.pin.taxMinor,
+        ...pinTaxLabel(params.pin),
         triggerBalanceMinor: params.triggerBalanceMinor,
         failureCode,
         emitAnalytics: true,
@@ -579,6 +632,8 @@ export async function publishAutoTopupExecuted(input: AutoTopupExecutedInput): P
     trackServer(CREDIT_SERVER_EVENTS.AUTO_TOPUP_FIRED, {
       amount_minor: input.reloadedMinor,
       trigger_balance_minor: input.triggerBalanceMinor,
+      tax_minor: input.taxMinor,
+      billing_entity: input.billingEntityCode,
       company_id: input.companyId,
       wallet_id: input.walletId,
       distinct_id: input.companyId,
@@ -590,6 +645,13 @@ export async function publishAutoTopupExecuted(input: AutoTopupExecutedInput): P
       reloadedMinor: input.reloadedMinor,
       balanceAfterMinor: input.balanceAfterMinor,
       expiresAt: input.expiresAt,
+      ...(input.taxMinor > 0
+        ? {
+            taxMinor: input.taxMinor,
+            ...(input.taxLabel === null ? {} : { taxLabel: input.taxLabel }),
+            ...(input.taxDocumentId === null ? {} : { taxDocumentId: input.taxDocumentId }),
+          }
+        : {}),
     });
   } catch (error) {
     log.error(
@@ -631,6 +693,12 @@ export async function publishAutoTopupFailed(input: AutoTopupFailedInput): Promi
       companyId: input.companyId,
       reason: input.reason,
       attemptedMinor: input.attemptedMinor,
+      ...(input.attemptedTaxMinor !== undefined && input.attemptedTaxMinor > 0
+        ? {
+            attemptedTaxMinor: input.attemptedTaxMinor,
+            ...(input.taxLabel === undefined ? {} : { taxLabel: input.taxLabel }),
+          }
+        : {}),
     });
   } catch (error) {
     log.error(

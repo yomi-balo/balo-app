@@ -53,7 +53,8 @@ card or add a new one, and the call books as soon as the credit lands. Nothing y
 lost along the way. See [Buying credit](/help/buying-credit) for more on topping up.
 
 When your company has no payment on hold, you'll also see **Pay after the call** beside the top-up. Choose it if you'd rather not top up first. Nothing is charged now,
-and any time beyond your balance is charged to the card after the call. Choosing it switches your
+and any time beyond your balance is charged to the card after the call, plus GST for Australian
+companies. Choosing it switches your
 team's low-balance setting to **Keep me going**, and you can change that setting any time in
 Billing settings.
 

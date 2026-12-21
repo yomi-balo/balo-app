@@ -7,7 +7,8 @@ import { getStripe } from '@/lib/stripe/loader';
 
 interface TopUpElementsProps {
   /**
-   * The amount the Payment Element is created with. Read ONCE, at first render: the Element
+   * The amount the Payment Element is created with — the total the card is charged (credit plus
+   * any GST). Read ONCE, at first render: the Element
    * is kept in sync afterwards via `elements.update({ amount })` in `PayAction`, and
    * re-creating `options.amount` on every slider tick would re-init the Element and lose typed
    * digits.

@@ -283,7 +283,7 @@ describe('TaxRulesSection', () => {
       const warning = screen.getByRole('note');
       expect(warning).toHaveTextContent('Invoices for these clients will be held');
       expect(warning).toHaveTextContent(
-        'No other Balo AU rule covers "Clients in Australia". While this rule is off, their invoices and top-ups aren\'t created, and the admin queue shows each one.'
+        'No other Balo AU rule covers "Clients in Australia". While this rule is off, their invoices are held and they can\'t top up by hand. Automatic top-ups and end-of-call charges still go through without tax. The admin queue shows each one.'
       );
       expect(warning.className).toContain('border-warning/30');
 

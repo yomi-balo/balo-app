@@ -13,7 +13,11 @@ vi.mock('@sentry/node', () => ({ captureException: mockCaptureException }));
 // inside the terminal transaction, where it was consistent. If this module ever imported a
 // repository, it would load the real `@balo/db` in this suite and any call would fail loudly.
 
-import { WALLET_DEBT_WITHOUT_OWNER_MSG, reportOwnerlessPriorDebt } from './debt-owner-alarm.js';
+import {
+  OWNERLESS_DEBT_REFUND_NOTE,
+  WALLET_DEBT_WITHOUT_OWNER_MSG,
+  reportOwnerlessPriorDebt,
+} from './debt-owner-alarm.js';
 
 const BASE = { sessionId: 'session_1', walletId: 'wallet_1', companyId: 'company_1' } as const;
 
@@ -34,6 +38,11 @@ describe('reportOwnerlessPriorDebt (BAL-474, D7.3)', () => {
     expect(WALLET_DEBT_WITHOUT_OWNER_MSG).toBe(
       'Wallet carries debt that no open receivable and no in-flight settlement owns — a coverage clear or a settlement stamp has lost a debt (ADR-1040 Amendment 7 §A)'
     );
+  });
+
+  it('names a top-up refund as a legitimate source of the reading, without touching the pinned message', () => {
+    expect(OWNERLESS_DEBT_REFUND_NOTE).toContain('top-up refund');
+    expect(OWNERLESS_DEBT_REFUND_NOTE).toContain('topup_refunded');
   });
 
   it('is SILENT when every unit of older debt still has an owner', () => {
@@ -60,6 +69,7 @@ describe('reportOwnerlessPriorDebt (BAL-474, D7.3)', () => {
       companyId: 'company_1',
       priorDebtLeftMinor: 10_000,
       ownerlessPriorDebtMinor: 10_000,
+      note: OWNERLESS_DEBT_REFUND_NOTE,
     };
     expect(mockLogError).toHaveBeenCalledTimes(1);
     expect(mockLogError).toHaveBeenCalledWith(expectedFields, WALLET_DEBT_WITHOUT_OWNER_MSG);

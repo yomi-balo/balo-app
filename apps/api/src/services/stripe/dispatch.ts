@@ -7,6 +7,7 @@ import {
   creditSessionsRepository,
   creditWalletsRepository,
   promoRedemptionsRepository,
+  taxDocumentsRepository,
   db,
   deriveIdempotencyKey,
   type ApplyLedgerEntryResult,
@@ -17,15 +18,18 @@ import {
 import { createLogger } from '@balo/shared/logging';
 import { trackServer, CREDIT_SERVER_EVENTS } from '@balo/analytics/server';
 import { toSettleableSession, isDebtCoveringCreditReason } from '@balo/shared/credit';
+import { parseTopupTaxMetadata, TAX_DOCUMENT_DESCRIPTION } from '@balo/shared/tax';
 import {
   assessCashCoverage,
   clearLateOpenedReceivableIfCovered,
 } from '../credit/receivable-coverage.js';
 import { getStripeClient } from '../../lib/stripe.js';
+import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
 import {
   publishSessionSettled,
   publishSettlementFailure,
   publishReceivableCleared,
+  type SettlementReceiptTax,
 } from '../credit-session/notify.js';
 import {
   publishAutoTopupExecuted,
@@ -34,12 +38,21 @@ import {
 } from '../credit/auto-topup.js';
 import { publishSavedCardDetached } from '../credit/saved-card-notify.js';
 import { notificationEvents } from '../../notifications/publisher.js';
+import { enqueueTaxDocumentIssue } from '../tax/issue-tax-documents.js';
 import { retrieveSettlement } from './charges.js';
 import { retrieveCardDisplay } from './mandate.js';
+import {
+  applyTopupRefunded,
+  applyTopupRefundedWithBalance,
+  listChargeRefunds,
+  resolveChargeRefunded,
+  type RefundedChargePaymentIntent,
+} from './refund-effect.js';
 import type {
   CardOnFileFields,
   CreditTopupReceipt,
   PostCommitEffect,
+  SettlementFields,
   StripeEffect,
 } from './types.js';
 
@@ -74,17 +87,31 @@ async function resolveFailureOutcome(pi: Stripe.PaymentIntent): Promise<unknown>
     const stripe = getStripeClient();
     const charge = await stripe.charges.retrieve(chargeId);
     return charge.outcome ?? pi.last_payment_error ?? null;
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.warn(
       {
         op: 'resolveFailureOutcome',
         stripeId: chargeId,
-        error: err instanceof Error ? err.message : String(err),
+        error: error instanceof Error ? error.message : String(error),
       },
       'Could not retrieve charge outcome for failed payment — using last_payment_error'
     );
     return pi.last_payment_error ?? null;
   }
+}
+
+/**
+ * The PaymentIntent behind a refunded charge: its wallet, and whether it succeeded.
+ * A refund event carries no wallet metadata of its own.
+ */
+async function resolveRefundedChargePaymentIntent(
+  paymentIntentId: string
+): Promise<RefundedChargePaymentIntent> {
+  const pi = await getStripeClient().paymentIntents.retrieve(paymentIntentId);
+  return {
+    walletId: pi.metadata.walletId ?? null,
+    succeeded: pi.status === 'succeeded',
+  };
 }
 
 /** The dispute event carries no wallet metadata — recover it from the PaymentIntent. */
@@ -138,6 +165,7 @@ async function resolvePaymentIntentSucceeded(
   // manual purchase (an auto-top-up / settlement charge already ran against a stored card, so
   // there is nothing new to learn). Same by-construction guarantee as `promoCode` below.
   const cardOnFile = reason === 'manual_purchase' ? await resolveCardOnFile(pi) : null;
+  const earlyRefunds = await resolveEarlyRefunds(settlement);
   return {
     kind: 'credit',
     reason,
@@ -150,12 +178,72 @@ async function resolvePaymentIntentSucceeded(
     promoCode: reason === 'manual_purchase' ? (pi.metadata.promoCode ?? null) : null,
     cardOnFile,
     settlement,
+    earlyRefunds,
   };
+}
+
+/**
+ * BAL-714 — refunds the charge already has at Stripe when its credit is about to land. A
+ * `charge.refunded` delivered before `payment_intent.succeeded` found no ledger row and was acked
+ * with no effect, so without this the credit would land in full. Read only when the charge shows
+ * a refunded amount, so an ordinary credit costs no extra Stripe call. A non-AUD charge is left
+ * alone, as `resolveChargeRefunded` leaves it: a wallet only holds AUD.
+ */
+async function resolveEarlyRefunds(
+  settlement: SettlementFields
+): Promise<{ refundId: string; amountMinor: number }[]> {
+  if ((settlement.amountRefundedMinor ?? 0) <= 0) {
+    return [];
+  }
+  if (settlement.chargedCurrency !== 'aud') {
+    log.error(
+      {
+        op: 'resolveStripeEffect',
+        eventType: 'payment_intent.succeeded',
+        stripeId: settlement.stripeChargeId,
+        currency: settlement.chargedCurrency,
+      },
+      'Refunded charge is not in AUD — a wallet only holds AUD, so its refunds are not applied'
+    );
+    return [];
+  }
+  return (await listChargeRefunds(settlement.stripeChargeId)) ?? [];
+}
+
+/**
+ * BAL-714 — the credit (ex tax) and tax a failed PaymentIntent was pinned to charge. `pi.amount`
+ * is credit + tax, so it is the credit only for a PaymentIntent that carries no pin (created
+ * before BAL-714). A pin that cannot be read degrades to `pi.amount` rather than failing the
+ * event: this feeds a notice, never the ledger.
+ */
+function pinnedChargeAmounts(pi: Stripe.PaymentIntent): {
+  creditMinor: number;
+  taxMinor: number | null;
+  taxLabel: string | null;
+} {
+  try {
+    const pin = parseTopupTaxMetadata(pi.metadata);
+    return pin === null
+      ? { creditMinor: pi.amount, taxMinor: null, taxLabel: null }
+      : { creditMinor: pin.creditMinor, taxMinor: pin.taxMinor, taxLabel: pin.taxLabel };
+  } catch (error: unknown) {
+    log.warn(
+      {
+        op: 'resolveStripeEffect',
+        eventType: 'payment_intent.payment_failed',
+        stripeId: pi.id,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      'Failed PaymentIntent carries an unreadable tax pin — notice falls back to the charged amount'
+    );
+    return { creditMinor: pi.amount, taxMinor: null, taxLabel: null };
+  }
 }
 
 async function resolvePaymentIntentFailed(pi: Stripe.PaymentIntent): Promise<StripeEffect> {
   const code = pi.last_payment_error?.code ?? pi.last_payment_error?.decline_code ?? null;
   const outcome = await resolveFailureOutcome(pi);
+  const attempted = pinnedChargeAmounts(pi);
   return {
     kind: 'charge_failed',
     walletId: pi.metadata.walletId ?? null,
@@ -165,10 +253,12 @@ async function resolvePaymentIntentFailed(pi: Stripe.PaymentIntent): Promise<Str
     // BAL-378: route an ASYNC overdraft-settlement failure to the receivable/dunning path.
     reason: pi.metadata.reason ?? null,
     sessionId: pi.metadata.sessionId ?? null,
-    // BAL-379: route an ASYNC auto_topup failure to the failed NOTICE (no receivable). `pi.amount`
-    // is the AUD reload minor amount we tried to charge.
+    // BAL-379: route an ASYNC auto_topup failure to the failed NOTICE (no receivable). BAL-714:
+    // `pi.amount` is credit + tax, so the reload we tried to credit is the pinned `creditMinor`.
     triggeringEntryId: pi.metadata.triggeringEntryId ?? null,
-    amountMinor: pi.amount,
+    amountMinor: attempted.creditMinor,
+    taxMinor: attempted.taxMinor,
+    taxLabel: attempted.taxLabel,
   };
 }
 
@@ -365,6 +455,10 @@ export async function resolveStripeEffect(event: Stripe.Event): Promise<StripeEf
       return resolveSetupIntentFailed(event.data.object);
     case 'charge.dispute.created':
       return resolveDisputeCreated(event.data.object);
+    // BAL-714 — ⚠ SHIPS DEAD UNTIL `charge.refunded` IS ENABLED ON THE WEBHOOK ENDPOINT IN EACH
+    // ENVIRONMENT (Stripe Dashboard configuration per endpoint, like the BAL-515 arms below).
+    case 'charge.refunded':
+      return resolveChargeRefunded(event.data.object, resolveRefundedChargePaymentIntent);
     // BAL-515 — the two saved-card hygiene arms. ⚠ BOTH SHIP DEAD UNTIL THE EVENT TYPES ARE
     // ENABLED ON THE WEBHOOK ENDPOINT IN EACH ENVIRONMENT: there is no allow-list in this repo,
     // the subscribed set is Stripe Dashboard configuration per endpoint, per environment.
@@ -427,7 +521,8 @@ async function markSettlementSettled(
   tx: DbTx,
   sessionId: string,
   paymentIntentId: string,
-  deduped: boolean
+  deduped: boolean,
+  tax: SettlementReceiptTax
 ): Promise<{ publishes: PostCommitEffect[]; ownCleared: CreditReceivable | undefined }> {
   const session = await creditSessionsRepository.findById(sessionId);
   if (session === undefined) {
@@ -451,7 +546,8 @@ async function markSettlementSettled(
     ownCleared,
     publishes: [
       // BAL-412 (D7) — thread `settlementShape` when the settled session was presence-derived.
-      () => publishSessionSettled(settleable, new Date(), session.settlementShape ?? undefined),
+      () =>
+        publishSessionSettled(settleable, new Date(), session.settlementShape ?? undefined, tax),
       // BAL-379: an overdraft settlement lands the wallet at ~0 (< threshold) with an active
       // mandate ⇒ a legitimate between-session reload crossing. Best-effort, post-commit — a
       // trigger fault must never make Stripe retry the (already-committed) settlement webhook.
@@ -520,13 +616,13 @@ async function grantPromoBestEffort(
     }
     // already_redeemed — a replay or the company already used this code; no NEW bonus.
     return 0;
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.error(
       {
         op: 'applyStripeEffect',
         kind: 'promo_skipped',
         walletId: effect.walletId,
-        error: err instanceof Error ? err.message : String(err),
+        error: error instanceof Error ? error.message : String(error),
       },
       'Promo re-validation failed at settlement — skipping bonus (base purchase still credited)'
     );
@@ -555,12 +651,12 @@ function emitManualPurchaseCredited(receipt: CreditTopupReceipt): void {
       wallet_id: receipt.walletId,
       distinct_id: receipt.companyId,
     });
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.warn(
       {
         op: 'emitManualPurchaseCredited',
         correlationId: receipt.correlationId,
-        error: err instanceof Error ? err.message : String(err),
+        error: error instanceof Error ? error.message : String(error),
       },
       'Failed to emit credit_manual_purchase_credited (money committed; analytics best-effort)'
     );
@@ -598,13 +694,20 @@ async function publishTopupReceipt(receipt: CreditTopupReceipt): Promise<void> {
       promoGrantedMinor: receipt.promoGrantedMinor,
       balanceAfterMinor: receipt.balanceAfterMinor,
       expiresAt: receipt.expiresAt ?? '',
+      ...(receipt.taxMinor > 0
+        ? {
+            taxMinor: receipt.taxMinor,
+            ...(receipt.taxLabel === null ? {} : { taxLabel: receipt.taxLabel }),
+            ...(receipt.taxDocumentId === null ? {} : { taxDocumentId: receipt.taxDocumentId }),
+          }
+        : {}),
     });
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.error(
       {
         op: 'publishTopupReceipt',
         correlationId: receipt.correlationId,
-        error: err instanceof Error ? err.message : String(err),
+        error: error instanceof Error ? error.message : String(error),
       },
       'Failed to publish credit.topup.completed receipt (money committed; notification best-effort)'
     );
@@ -667,7 +770,8 @@ function noReceivableClear(openRemains: boolean): ReceivableClearOutcome {
  * outstanding, so the exclusion now holds however the promo arrived. The predicate is STILL a
  * live balance figure and STILL never reads the receivable's stale `amount_minor`.
  *
- * ⚠ `base.wallet.balanceMinor` — NEVER A FRESH READ. `applyLedgerEntry` already returns the
+ * ⚠ `walletBalanceMinor` (`base.wallet.balanceMinor`, less any refund the charge already carried) — NEVER
+ * A FRESH READ. `applyLedgerEntry` already returns the
  * post-credit wallet (the current read AND the deduped-replay read both carry it), so this adds
  * NO wallet read anywhere — the money-invariant suite's pinned `creditWalletsRepository.findById(`
  * counts in `end-session.ts` are untouched by this file. It also already holds the wallet's
@@ -684,13 +788,14 @@ function noReceivableClear(openRemains: boolean): ReceivableClearOutcome {
 async function clearReceivablesCoveredByCredit(
   tx: DbTx,
   effect: Extract<StripeEffect, { kind: 'credit' }>,
-  base: ApplyLedgerEntryResult
+  base: ApplyLedgerEntryResult,
+  walletBalanceMinor: number
 ): Promise<ReceivableClearOutcome> {
   const { reason } = effect;
   if (!isDebtCoveringCreditReason(reason)) {
     return noReceivableClear(true);
   }
-  const coverage = await assessCashCoverage(tx, effect.walletId, base.wallet.balanceMinor);
+  const coverage = await assessCashCoverage(tx, effect.walletId, walletBalanceMinor);
   if (!coverage.covered) {
     return noReceivableClear(coverage.hasOpenReceivable);
   }
@@ -809,10 +914,11 @@ async function clearReceivablesCoveredByCredit(
 function ownAccountClearNotice(input: {
   effect: Extract<StripeEffect, { kind: 'credit' }>;
   base: ApplyLedgerEntryResult;
+  walletBalanceMinor: number;
   receivableClear: ReceivableClearOutcome;
   ownCleared: CreditReceivable | undefined;
 }): PostCommitEffect[] {
-  const { effect, base, receivableClear, ownCleared } = input;
+  const { effect, base, walletBalanceMinor, receivableClear, ownCleared } = input;
   if (receivableClear.clearedCount > 0 || ownCleared === undefined || receivableClear.openRemains) {
     return [];
   }
@@ -824,10 +930,43 @@ function ownAccountClearNotice(input: {
         walletId: effect.walletId,
         receivableCount: 1,
         clearedMinor: ownCleared.amountMinor,
-        balanceAfterMinor: base.wallet.balanceMinor,
+        balanceAfterMinor: walletBalanceMinor,
         clearedBy: 'overdraft_settlement',
       }),
   ];
+}
+
+/**
+ * BAL-714 — write the pending tax invoice for a FRESH taxed credit, in the credit's transaction.
+ * Only a charge with `tax_minor > 0` gets one: a legacy PaymentIntent (no pin), a no-rule charge
+ * and an overseas client (a rule at rate 0) all carry no tax and so no invoice. Returns the new
+ * document id, or `null` when there is nothing to invoice.
+ */
+async function writePendingTaxInvoice(
+  tx: DbTx,
+  effect: Extract<StripeEffect, { kind: 'credit' }>,
+  base: ApplyLedgerEntryResult
+): Promise<string | null> {
+  const { taxMinor, billingEntityId, taxLabel, taxRateBps, creditAmountMinor } = effect.settlement;
+  if (
+    taxMinor === null ||
+    taxMinor <= 0 ||
+    billingEntityId === null ||
+    taxLabel === null ||
+    taxRateBps === null
+  ) {
+    return null;
+  }
+  return taxDocumentsRepository.createPendingInvoice(tx, {
+    billingEntityId,
+    companyId: base.wallet.companyId,
+    creditLedgerId: base.entry.id,
+    amountExTaxMinor: creditAmountMinor,
+    taxMinor,
+    taxLabel,
+    taxRateBps,
+    description: TAX_DOCUMENT_DESCRIPTION,
+  });
 }
 
 async function applyCredit(
@@ -849,7 +988,37 @@ async function applyCredit(
     stripePaymentIntentId: effect.settlement.stripePaymentIntentId,
     stripeChargeId: effect.settlement.stripeChargeId,
     stripeBalanceTransactionId: effect.settlement.stripeBalanceTransactionId,
+    // BAL-714 — record-only tax triplet. Never part of the balance: the wallet moved by the credit.
+    taxMinor: effect.settlement.taxMinor,
+    taxRuleId: effect.settlement.taxRuleId,
+    billingEntityId: effect.settlement.billingEntityId,
   });
+  // BAL-714 — a taxed charge gets a PENDING tax invoice in this same transaction; the api job
+  // numbers it (gapless, fail closed on seller details). Fresh credits only: a replay wrote it.
+  const taxDocumentId = base.deduped ? null : await writePendingTaxInvoice(tx, effect, base);
+  // BAL-714 — refunds Stripe already held when this credit landed apply in the same transaction,
+  // after the invoice so each refund's adjustment note finds it. Per-refund dedup makes a replay
+  // write nothing, and a deduped (replayed) credit skips it entirely.
+  const earlyRefunds = effect.earlyRefunds ?? [];
+  const earlyRefundApplication =
+    base.deduped || earlyRefunds.length === 0
+      ? { postCommit: [], balanceAfterMinor: null }
+      : await applyTopupRefundedWithBalance(tx, {
+          kind: 'topup_refunded',
+          walletId: effect.walletId,
+          chargeId: effect.settlement.stripeChargeId,
+          paymentIntentId: effect.settlement.stripePaymentIntentId,
+          refunds: earlyRefunds,
+        });
+  // The wallet's balance once the credit AND any refund Stripe already held have landed. Every
+  // judgement of "how much cash does this wallet hold" below reads this, never `base.wallet`: a
+  // charge refunded in full holds none, and ADR-1040 Amendment 6 §F lets only held cash clear a
+  // debt. A replayed credit applies no refund, and its `base.wallet` is already a current read.
+  const walletBalanceMinor = earlyRefundApplication.balanceAfterMinor ?? base.wallet.balanceMinor;
+  const issueTaxDocument: PostCommitEffect[] = [
+    ...(taxDocumentId === null ? [] : [() => enqueueTaxDocumentIssue(taxDocumentId)]),
+    ...earlyRefundApplication.postCommit,
+  ];
   log.info(
     {
       op: 'applyStripeEffect',
@@ -913,14 +1082,28 @@ async function applyCredit(
       tx,
       effect.sessionId,
       effect.settlement.stripePaymentIntentId,
-      base.deduped
+      base.deduped,
+      // BAL-714 — the GST charged on top of the overdraft, and the invoice that records it, so the
+      // settled receipt states what the card was actually billed. The invoice may still be pending.
+      {
+        taxMinor: effect.settlement.taxMinor ?? 0,
+        taxLabel: effect.settlement.taxLabel,
+        taxDocumentId,
+      }
     );
-    const settlementClear = await clearReceivablesCoveredByCredit(tx, effect, base);
+    const settlementClear = await clearReceivablesCoveredByCredit(
+      tx,
+      effect,
+      base,
+      walletBalanceMinor
+    );
     return [
-      ...settlementClear.publish(base.wallet.balanceMinor),
+      ...issueTaxDocument,
+      ...settlementClear.publish(walletBalanceMinor),
       ...ownAccountClearNotice({
         effect,
         base,
+        walletBalanceMinor,
         receivableClear: settlementClear,
         ownCleared: settled.ownCleared,
       }),
@@ -934,7 +1117,12 @@ async function applyCredit(
   // excluded a promo bundled onto this same purchase. No-op on every reason but
   // `manual_purchase` / `auto_topup`, and no-op whenever there is no open receivable — the
   // overwhelmingly common case, and the one that costs a single indexed read.
-  const receivableClear = await clearReceivablesCoveredByCredit(tx, effect, base);
+  const receivableClear = await clearReceivablesCoveredByCredit(
+    tx,
+    effect,
+    base,
+    walletBalanceMinor
+  );
 
   // BAL-379: a FRESH auto_topup credit surfaces the executed notice + AUTO_TOPUP_FIRED analytics
   // as a post-commit publish. `base.wallet.balanceMinor` is the POST-credit balance, so the
@@ -943,7 +1131,7 @@ async function applyCredit(
   // no re-analytics). `ledgerKeyForCredit` guarantees a non-null `triggeringEntryId` here.
   if (effect.reason === 'auto_topup') {
     if (base.deduped || effect.triggeringEntryId === null) {
-      return receivableClear.publish(base.wallet.balanceMinor);
+      return receivableClear.publish(walletBalanceMinor);
     }
     // BAL-379: the reload landed — CLEAR the single-in-flight marker in the SAME webhook txn so
     // future reloads can fire.
@@ -969,12 +1157,18 @@ async function applyCredit(
       triggeringEntryId: effect.triggeringEntryId,
       reloadedMinor,
       triggerBalanceMinor: base.wallet.balanceMinor - reloadedMinor,
-      balanceAfterMinor: base.wallet.balanceMinor,
+      balanceAfterMinor: walletBalanceMinor,
       expiresAt: base.wallet.expiresAt ? base.wallet.expiresAt.toISOString() : '',
+      // BAL-714 — the tax charged on top of the reload and the invoice that records it.
+      taxMinor: effect.settlement.taxMinor ?? 0,
+      taxLabel: effect.settlement.taxLabel,
+      taxDocumentId,
+      billingEntityCode: effect.settlement.billingEntityCode,
     };
     // No promo rides the auto_topup arm, so the display balance IS the post-credit balance.
     return [
-      ...receivableClear.publish(base.wallet.balanceMinor),
+      ...issueTaxDocument,
+      ...receivableClear.publish(walletBalanceMinor),
       () => publishAutoTopupExecuted(executed),
     ];
   }
@@ -984,14 +1178,17 @@ async function applyCredit(
   // own lane (above) and overdraft_settlement is handled above. A deduped replay also grants no
   // promo, so its display balance is the post-credit balance unmodified.
   if (effect.reason !== 'manual_purchase' || base.deduped) {
-    return receivableClear.publish(base.wallet.balanceMinor);
+    return receivableClear.publish(walletBalanceMinor);
   }
-  const promoGrantedMinor = await grantPromoBestEffort(tx, effect, base.wallet.companyId);
+  // A charge Stripe had already refunded when its credit landed gets no promo bonus: the buyer
+  // got the money back, and the bonus would stay on a wallet that no longer holds the purchase.
+  const promoGrantedMinor =
+    earlyRefunds.length > 0 ? 0 : await grantPromoBestEffort(tx, effect, base.wallet.companyId);
   // The promo grant (when present) adds to the post-base balance in the same txn. This is the
   // TRUE final balance and therefore the only figure either of the two emails below may quote:
   // both reach the same person (a top-up requires MANAGE_BILLING), seconds apart, and M3 is the
   // finding that they must not disagree about the balance.
-  const displayBalanceMinor = base.wallet.balanceMinor + promoGrantedMinor;
+  const displayBalanceMinor = walletBalanceMinor + promoGrantedMinor;
   const receipt: CreditTopupReceipt = {
     correlationId: idempotencyKey, // = manual_purchase:{piId}
     walletId: effect.walletId,
@@ -1000,11 +1197,19 @@ async function applyCredit(
     creditedMinor: effect.settlement.creditAmountMinor,
     chargedCurrency: effect.settlement.chargedCurrency,
     chargedAmountMinor: effect.settlement.chargedAmountMinor,
+    taxMinor: effect.settlement.taxMinor ?? 0,
+    taxLabel: effect.settlement.taxLabel,
+    taxDocumentId,
+    billingEntityCode: effect.settlement.billingEntityCode,
     promoGrantedMinor,
     balanceAfterMinor: displayBalanceMinor,
     expiresAt: base.wallet.expiresAt ? base.wallet.expiresAt.toISOString() : null,
   };
-  return [...receivableClear.publish(displayBalanceMinor), () => publishTopupReceipt(receipt)];
+  return [
+    ...issueTaxDocument,
+    ...receivableClear.publish(displayBalanceMinor),
+    () => publishTopupReceipt(receipt),
+  ];
 }
 
 /**
@@ -1181,6 +1386,8 @@ async function applyChargeFailed(
       triggeringEntryId,
       reason: 'declined' as const,
       attemptedMinor: effect.amountMinor ?? wallet.topupReloadMinor,
+      ...(effect.taxMinor === null ? {} : { attemptedTaxMinor: effect.taxMinor }),
+      ...(effect.taxLabel === null ? {} : { taxLabel: effect.taxLabel }),
       triggerBalanceMinor: wallet.balanceMinor,
       failureCode: effect.code ?? undefined,
       emitAnalytics: false,
@@ -1233,6 +1440,8 @@ export async function applyStripeEffect(
       return [];
     case 'charge_failed':
       return applyChargeFailed(tx, effect);
+    case 'topup_refunded':
+      return applyTopupRefunded(tx, effect);
     case 'card_display_refreshed':
       // ⚠ `refreshSavedCardDisplay`, NEVER `applySavedCardDisplay`. The latter is a CONSENT
       // boundary that revokes the mandate when the card changes — on a network reissue that
@@ -1425,9 +1634,8 @@ export async function applyOverdraftSettlementFromStripe(
       settlement,
     });
   });
-  for (const run of postCommit) {
-    await run();
-  }
+  // One at a time, in order: the receipt goes out before the auto-top-up trigger evaluates.
+  await mapWithConcurrency(postCommit, 1, (run) => run());
 }
 
 /**

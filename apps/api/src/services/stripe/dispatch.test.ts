@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type Stripe from 'stripe';
-import type { SettlementFields } from './types.js';
+import type { SettlementFields, StripeEffect } from './types.js';
 
 interface DeriveInput {
   reason: string;
@@ -44,6 +44,14 @@ const {
   mockClearSavedCardAndReconcileMode,
   mockRetrieveCardDisplay,
   mockTrackServer,
+  mockCreatePendingInvoice,
+  mockCreatePendingAdjustmentNote,
+  mockFindInvoiceForLedgerEntry,
+  mockFindCashInByStripeChargeId,
+  mockApplyTopupRefund,
+  mockEnqueueTaxDocumentIssue,
+  mockRefundsList,
+  mockLog,
   REPAIR_TX,
 } = vi.hoisted(() => ({
   // Default: a fresh credit onto a wallet the receipt can read (companyId/balance/expiry).
@@ -129,12 +137,36 @@ const {
   // carry no customer / payment_method). Individual cases override it.
   mockRetrieveCardDisplay: vi.fn(async () => null),
   mockTrackServer: vi.fn(),
+  // BAL-714 — tax documents + refunds.
+  mockCreatePendingInvoice: vi.fn(async () => 'doc_inv_1'),
+  mockCreatePendingAdjustmentNote: vi.fn(async (): Promise<string | null> => 'doc_adj_1'),
+  mockFindInvoiceForLedgerEntry: vi.fn(
+    async (): Promise<Record<string, unknown> | undefined> => undefined
+  ),
+  mockFindCashInByStripeChargeId: vi.fn(
+    async (): Promise<Record<string, unknown> | undefined> => undefined
+  ),
+  mockApplyTopupRefund: vi.fn(
+    async (): Promise<{
+      outcome: string;
+      debitedMinor?: number;
+      refundEntryId?: string;
+      balanceAfterMinor?: number;
+    }> => ({
+      outcome: 'applied',
+      debitedMinor: 0,
+      refundEntryId: 'refund_row',
+    })
+  ),
+  mockEnqueueTaxDocumentIssue: vi.fn(async () => undefined),
+  mockRefundsList: vi.fn(),
+  mockLog: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   /** Identity marker for the transaction `applyOverdraftSettlementFromStripe` opens itself. */
   REPAIR_TX: { __repairTx: true },
 }));
 
 vi.mock('@balo/shared/logging', () => ({
-  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+  createLogger: () => mockLog,
 }));
 vi.mock('@balo/analytics/server', () => ({
   trackServer: mockTrackServer,
@@ -164,7 +196,16 @@ vi.mock('@balo/db', () => ({
     clearOpenForWallet: mockReceivableClearOpenForWallet,
     earliestOpenDebtAnchor: mockEarliestOpenDebtAnchor,
   },
-  creditLedgerRepository: { sumPromoGrantedSince: mockSumPromoGrantedSince },
+  creditLedgerRepository: {
+    sumPromoGrantedSince: mockSumPromoGrantedSince,
+    findCashInByStripeChargeId: mockFindCashInByStripeChargeId,
+    applyTopupRefund: mockApplyTopupRefund,
+  },
+  taxDocumentsRepository: {
+    createPendingInvoice: mockCreatePendingInvoice,
+    createPendingAdjustmentNote: mockCreatePendingAdjustmentNote,
+    findInvoiceForLedgerEntry: mockFindInvoiceForLedgerEntry,
+  },
   acquireWalletLock: mockAcquireWalletLock,
   promoRedemptionsRepository: { redeem: mockRedeem },
   deriveIdempotencyKey: mockDeriveIdempotencyKey,
@@ -185,7 +226,11 @@ vi.mock('../../lib/stripe.js', () => ({
   getStripeClient: () => ({
     paymentIntents: { retrieve: mockPaymentIntentsRetrieve },
     charges: { retrieve: mockChargesRetrieve },
+    refunds: { list: mockRefundsList },
   }),
+}));
+vi.mock('../tax/issue-tax-documents.js', () => ({
+  enqueueTaxDocumentIssue: mockEnqueueTaxDocumentIssue,
 }));
 vi.mock('./charges.js', () => ({ retrieveSettlement: mockRetrieveSettlement }));
 vi.mock('./mandate.js', () => ({ retrieveCardDisplay: mockRetrieveCardDisplay }));
@@ -201,7 +246,7 @@ import {
   applyStripeEffect,
   resolveStripeEffect,
 } from './dispatch.js';
-import { StripeSettlementError } from './errors.js';
+import { StripeRefundBeforeCreditError, StripeSettlementError } from './errors.js';
 
 /** Build a minimal Stripe.Event shell for the dispatcher's `switch (event.type)`. */
 function event(type: string, object: Record<string, unknown>): Stripe.Event {
@@ -216,6 +261,30 @@ const SETTLEMENT: SettlementFields = {
   stripePaymentIntentId: 'pi_1',
   stripeChargeId: 'ch_1',
   stripeBalanceTransactionId: 'txn_1',
+  // BAL-714 — no tax: a legacy PaymentIntent / overseas client.
+  taxMinor: null,
+  taxRuleId: null,
+  billingEntityId: null,
+  billingEntityCode: null,
+  taxRateBps: null,
+  taxLabel: null,
+};
+
+/** A$100.00 credit + A$10.00 GST, settled as A$110.00. */
+const TAXED_SETTLEMENT: SettlementFields = {
+  creditAmountMinor: 10_000,
+  chargedCurrency: 'aud',
+  chargedAmountMinor: 11_000,
+  fxRate: null,
+  stripePaymentIntentId: 'pi_tax',
+  stripeChargeId: 'ch_tax',
+  stripeBalanceTransactionId: 'txn_tax',
+  taxMinor: 1000,
+  taxRuleId: 'rule_1',
+  billingEntityId: 'entity_1',
+  billingEntityCode: 'AU',
+  taxRateBps: 1000,
+  taxLabel: 'GST',
 };
 
 /** A stub transaction handle — the mocked repos ignore it. */
@@ -244,6 +313,7 @@ describe('resolveStripeEffect', () => {
       promoCode: null,
       cardOnFile: null,
       settlement: SETTLEMENT,
+      earlyRefunds: [],
     });
     expect(mockRetrieveSettlement).toHaveBeenCalledWith('pi_1');
   });
@@ -311,6 +381,8 @@ describe('resolveStripeEffect', () => {
       sessionId: null,
       triggeringEntryId: null,
       amountMinor: 5000,
+      taxMinor: null,
+      taxLabel: null,
     });
   });
 
@@ -419,6 +491,81 @@ describe('resolveStripeEffect', () => {
     expect(mockRetrieveCardDisplay).not.toHaveBeenCalled();
   });
 
+  it('lists the charge refunds for a credit whose charge is already refunded (BAL-714)', async () => {
+    mockRetrieveSettlement.mockResolvedValue({ ...TAXED_SETTLEMENT, amountRefundedMinor: 11_000 });
+    mockRefundsList.mockResolvedValue({
+      has_more: false,
+      data: [{ id: 're_early', amount: 11_000, created: 1, status: 'succeeded' }],
+    });
+
+    const effect = await resolveStripeEffect(
+      event('payment_intent.succeeded', {
+        id: 'pi_tax',
+        metadata: { walletId: 'wallet_1', reason: 'auto_topup', triggeringEntryId: 'entry_1' },
+      })
+    );
+
+    expect(mockRefundsList).toHaveBeenCalledWith({ charge: 'ch_tax', limit: 100 });
+    expect(effect).toMatchObject({
+      kind: 'credit',
+      earlyRefunds: [{ refundId: 're_early', amountMinor: 11_000 }],
+    });
+  });
+
+  it('applies no early refunds when the charge lists more than one page, and says so', async () => {
+    mockRetrieveSettlement.mockResolvedValue({ ...TAXED_SETTLEMENT, amountRefundedMinor: 11_000 });
+    mockRefundsList.mockResolvedValue({
+      has_more: true,
+      data: [{ id: 're_early', amount: 11_000, created: 1, status: 'succeeded' }],
+    });
+
+    const effect = await resolveStripeEffect(
+      event('payment_intent.succeeded', {
+        id: 'pi_tax',
+        metadata: { walletId: 'wallet_1', reason: 'auto_topup', triggeringEntryId: 'entry_1' },
+      })
+    );
+
+    expect(mockLog.error).toHaveBeenCalledWith(
+      expect.objectContaining({ stripeId: 'ch_tax' }),
+      expect.stringContaining('more than')
+    );
+    expect(effect).toMatchObject({ kind: 'credit', earlyRefunds: [] });
+  });
+
+  it('reads no refunds for a credit whose charge has none', async () => {
+    mockRetrieveSettlement.mockResolvedValue({ ...TAXED_SETTLEMENT, amountRefundedMinor: 0 });
+
+    const effect = await resolveStripeEffect(
+      event('payment_intent.succeeded', {
+        id: 'pi_tax',
+        metadata: { walletId: 'wallet_1', reason: 'auto_topup', triggeringEntryId: 'entry_1' },
+      })
+    );
+
+    expect(mockRefundsList).not.toHaveBeenCalled();
+    expect(effect).toMatchObject({ kind: 'credit', earlyRefunds: [] });
+  });
+
+  it('applies no early refunds for a refunded charge that is not in AUD, and says so', async () => {
+    mockRetrieveSettlement.mockResolvedValue({
+      ...TAXED_SETTLEMENT,
+      chargedCurrency: 'usd',
+      amountRefundedMinor: 500,
+    });
+
+    const effect = await resolveStripeEffect(
+      event('payment_intent.succeeded', {
+        id: 'pi_tax',
+        metadata: { walletId: 'wallet_1', reason: 'auto_topup', triggeringEntryId: 'entry_1' },
+      })
+    );
+
+    expect(mockRefundsList).not.toHaveBeenCalled();
+    expect(mockLog.error).toHaveBeenCalled();
+    expect(effect).toMatchObject({ kind: 'credit', earlyRefunds: [] });
+  });
+
   it('still credits when the card read fails (fail-soft — a money effect never depends on it)', async () => {
     mockRetrieveSettlement.mockResolvedValue(SETTLEMENT);
     mockRetrieveCardDisplay.mockResolvedValueOnce(null);
@@ -490,6 +637,8 @@ describe('resolveStripeEffect', () => {
       sessionId: null,
       triggeringEntryId: null,
       amountMinor: 10_000,
+      taxMinor: null,
+      taxLabel: null,
     });
     expect(mockChargesRetrieve).not.toHaveBeenCalled();
   });
@@ -515,6 +664,8 @@ describe('resolveStripeEffect', () => {
       sessionId: null,
       triggeringEntryId: null,
       amountMinor: 10_000,
+      taxMinor: null,
+      taxLabel: null,
     });
   });
 
@@ -952,6 +1103,10 @@ describe('applyStripeEffect', () => {
       triggerBalanceMinor: 10_000,
       balanceAfterMinor: 17_600,
       expiresAt: new Date('2027-01-01').toISOString(),
+      taxMinor: 0,
+      taxLabel: null,
+      taxDocumentId: null,
+      billingEntityCode: null,
     });
   });
 
@@ -1033,6 +1188,8 @@ describe('applyStripeEffect', () => {
       sessionId: null,
       triggeringEntryId: null,
       amountMinor: null,
+      taxMinor: null,
+      taxLabel: null,
     });
     expect(mockApplyLedgerEntry).not.toHaveBeenCalled();
     expect(mockMarkSettlementResult).not.toHaveBeenCalled();
@@ -1051,6 +1208,8 @@ describe('applyStripeEffect', () => {
       sessionId: null,
       triggeringEntryId: 'entry_7',
       amountMinor: 10_000,
+      taxMinor: null,
+      taxLabel: null,
     });
     // NO receivable, NO settlement mark — an auto-top-up failure is not money owed.
     expect(mockReceivableOpen).not.toHaveBeenCalled();
@@ -1088,6 +1247,8 @@ describe('applyStripeEffect', () => {
       sessionId: null,
       triggeringEntryId: 'entry_7',
       amountMinor: 10_000,
+      taxMinor: null,
+      taxLabel: null,
     });
     expect(postCommit).toEqual([]);
     expect(mockPublishAutoTopupFailed).not.toHaveBeenCalled();
@@ -1222,6 +1383,8 @@ describe('applyStripeEffect', () => {
       sessionId: 'session_2',
       triggeringEntryId: null,
       amountMinor: null,
+      taxMinor: null,
+      taxLabel: null,
     });
     expect(mockMarkSettlementResult).toHaveBeenCalledWith(
       tx,
@@ -1275,6 +1438,8 @@ describe('applyStripeEffect', () => {
       sessionId: 'session_2',
       triggeringEntryId: null,
       amountMinor: null,
+      taxMinor: null,
+      taxLabel: null,
     });
     expect(postCommit).toHaveLength(0);
     expect(mockReceivableOpen).not.toHaveBeenCalled();
@@ -1306,6 +1471,8 @@ describe('applyStripeEffect', () => {
       sessionId: 'session_2',
       triggeringEntryId: null,
       amountMinor: null,
+      taxMinor: null,
+      taxLabel: null,
     });
     // M2 — the wallet is locked before anything is written.
     expect(mockAcquireWalletLock).toHaveBeenCalledWith(tx, 'wallet_2');
@@ -1356,6 +1523,8 @@ describe('applyStripeEffect', () => {
       sessionId: 'session_2',
       triggeringEntryId: null,
       amountMinor: null,
+      taxMinor: null,
+      taxLabel: null,
     });
     expect(mockReceivableClear).not.toHaveBeenCalled();
     expect(postCommit).toHaveLength(1);
@@ -1385,6 +1554,8 @@ describe('applyStripeEffect', () => {
       sessionId: 'session_2',
       triggeringEntryId: null,
       amountMinor: null,
+      taxMinor: null,
+      taxLabel: null,
     });
     expect(mockReceivableOpen).toHaveBeenCalled();
     expect(postCommit).toEqual([]);
@@ -1419,6 +1590,8 @@ describe('applyStripeEffect', () => {
       sessionId: 'session_2',
       triggeringEntryId: null,
       amountMinor: null,
+      taxMinor: null,
+      taxLabel: null,
     });
     expect(mockReceivableClear).toHaveBeenCalledWith({ receivableId: 'rcv_2' }, tx);
     expect(mockAuditRecord).toHaveBeenCalledWith(
@@ -1443,6 +1616,8 @@ describe('applyStripeEffect', () => {
       sessionId: 'session_missing',
       triggeringEntryId: null,
       amountMinor: null,
+      taxMinor: null,
+      taxLabel: null,
     });
     expect(mockMarkSettlementResult).not.toHaveBeenCalled();
     expect(mockReceivableOpen).not.toHaveBeenCalled();
@@ -2479,5 +2654,965 @@ describe('applyAutoTopupFromStripe (the auto-top-up repair arm, BAL-515)', () =>
 
     expect(mockApplyLedgerEntry).not.toHaveBeenCalled();
     expect(mockClearPendingTopup).not.toHaveBeenCalled();
+  });
+});
+
+describe('BAL-714 — tax on a credit (applyStripeEffect)', () => {
+  const creditEffect = (
+    reason: 'manual_purchase' | 'auto_topup' | 'overdraft_settlement',
+    settlement: SettlementFields
+  ): Parameters<typeof applyStripeEffect>[1] => ({
+    kind: 'credit',
+    reason,
+    walletId: 'wallet_1',
+    memberId: reason === 'auto_topup' ? null : 'member_1',
+    sessionId: reason === 'overdraft_settlement' ? 'session_1' : null,
+    triggeringEntryId: reason === 'auto_topup' ? 'entry_1' : null,
+    promoCode: null,
+    cardOnFile: null,
+    settlement,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApplyLedgerEntry.mockResolvedValue({
+      deduped: false,
+      entry: { id: 'ledger_1' },
+      wallet: { companyId: 'company_1', balanceMinor: 17600, expiresAt: new Date('2027-01-01') },
+    });
+    mockCreatePendingInvoice.mockResolvedValue('doc_inv_1');
+    mockSessionFindById.mockResolvedValue({ id: 'session_1', walletId: 'wallet_1' });
+  });
+
+  it('credits the ex-tax amount and records the tax triplet on the ledger row', async () => {
+    await applyStripeEffect(tx, creditEffect('manual_purchase', TAXED_SETTLEMENT));
+
+    expect(mockApplyLedgerEntry).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        amountMinor: 10_000,
+        chargedAmountMinor: 11_000,
+        taxMinor: 1000,
+        taxRuleId: 'rule_1',
+        billingEntityId: 'entity_1',
+      })
+    );
+  });
+
+  it('writes a PENDING tax invoice in the same transaction for a fresh taxed credit', async () => {
+    await applyStripeEffect(tx, creditEffect('manual_purchase', TAXED_SETTLEMENT));
+
+    expect(mockCreatePendingInvoice).toHaveBeenCalledWith(tx, {
+      billingEntityId: 'entity_1',
+      companyId: 'company_1',
+      creditLedgerId: 'ledger_1',
+      amountExTaxMinor: 10_000,
+      taxMinor: 1000,
+      taxLabel: 'GST',
+      taxRateBps: 1000,
+      description: 'Balo credit',
+    });
+  });
+
+  it('enqueues the issuance AFTER commit (a returned thunk), never inside the transaction', async () => {
+    const postCommit = await applyStripeEffect(
+      tx,
+      creditEffect('manual_purchase', TAXED_SETTLEMENT)
+    );
+
+    expect(mockEnqueueTaxDocumentIssue).not.toHaveBeenCalled();
+    for (const run of postCommit) {
+      await run();
+    }
+    expect(mockEnqueueTaxDocumentIssue).toHaveBeenCalledWith('doc_inv_1');
+  });
+
+  it('threads the tax and the invoice into the top-up receipt', async () => {
+    const postCommit = await applyStripeEffect(
+      tx,
+      creditEffect('manual_purchase', TAXED_SETTLEMENT)
+    );
+    for (const run of postCommit) {
+      await run();
+    }
+
+    expect(mockNotificationPublish).toHaveBeenCalledWith(
+      'credit.topup.completed',
+      expect.objectContaining({
+        creditedMinor: 10_000,
+        chargedAmountMinor: 11_000,
+        taxMinor: 1000,
+        taxLabel: 'GST',
+        taxDocumentId: 'doc_inv_1',
+      })
+    );
+  });
+
+  it('threads the tax, label and pending invoice into the session-settled receipt', async () => {
+    mockSessionFindById.mockResolvedValue({
+      id: 'session_1',
+      companyId: 'company_1',
+      walletId: 'wallet_1',
+      expertProfileId: 'expert_1',
+      overdraftSettledMinor: 10_000,
+    });
+    const postCommit = await applyStripeEffect(
+      tx,
+      creditEffect('overdraft_settlement', TAXED_SETTLEMENT)
+    );
+    for (const run of postCommit) {
+      await run();
+    }
+
+    expect(mockPublishSessionSettled).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Date),
+      undefined,
+      { taxMinor: 1000, taxLabel: 'GST', taxDocumentId: 'doc_inv_1' }
+    );
+  });
+
+  it('carries no tax on the session-settled receipt for an untaxed settlement', async () => {
+    mockSessionFindById.mockResolvedValue({
+      id: 'session_1',
+      companyId: 'company_1',
+      walletId: 'wallet_1',
+      expertProfileId: 'expert_1',
+      overdraftSettledMinor: 7600,
+    });
+    const postCommit = await applyStripeEffect(
+      tx,
+      creditEffect('overdraft_settlement', SETTLEMENT)
+    );
+    for (const run of postCommit) {
+      await run();
+    }
+
+    expect(mockPublishSessionSettled).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Date),
+      undefined,
+      { taxMinor: 0, taxLabel: null, taxDocumentId: null }
+    );
+  });
+
+  it('writes no invoice for an untaxed credit (legacy PI, no-rule pin, or an overseas client at 0%)', async () => {
+    const zeroTax: SettlementFields = { ...TAXED_SETTLEMENT, taxMinor: 0 };
+    for (const settlement of [SETTLEMENT, zeroTax]) {
+      mockCreatePendingInvoice.mockClear();
+      const postCommit = await applyStripeEffect(tx, creditEffect('manual_purchase', settlement));
+      expect(mockCreatePendingInvoice).not.toHaveBeenCalled();
+      for (const run of postCommit) {
+        await run();
+      }
+    }
+    expect(mockEnqueueTaxDocumentIssue).not.toHaveBeenCalled();
+    expect(mockNotificationPublish).toHaveBeenLastCalledWith(
+      'credit.topup.completed',
+      expect.not.objectContaining({ taxDocumentId: expect.anything() })
+    );
+  });
+
+  it('writes no second invoice on a replayed (deduped) credit', async () => {
+    mockApplyLedgerEntry.mockResolvedValueOnce({
+      deduped: true,
+      entry: { id: 'ledger_1' },
+      wallet: { companyId: 'company_1', balanceMinor: 17600, expiresAt: new Date('2027-01-01') },
+    });
+
+    const postCommit = await applyStripeEffect(
+      tx,
+      creditEffect('manual_purchase', TAXED_SETTLEMENT)
+    );
+
+    expect(mockCreatePendingInvoice).not.toHaveBeenCalled();
+    expect(postCommit).toEqual([]);
+  });
+
+  describe('refunds that landed before the credit (BAL-714)', () => {
+    const EARLY = [{ refundId: 're_early', amountMinor: 11_000 }];
+    const withEarlyRefunds = (): Extract<StripeEffect, { kind: 'credit' }> => ({
+      kind: 'credit',
+      reason: 'manual_purchase',
+      walletId: 'wallet_1',
+      memberId: 'member_1',
+      sessionId: null,
+      triggeringEntryId: null,
+      promoCode: null,
+      cardOnFile: null,
+      settlement: TAXED_SETTLEMENT,
+      earlyRefunds: EARLY,
+    });
+
+    beforeEach(() => {
+      mockFindCashInByStripeChargeId.mockResolvedValue({
+        id: 'ledger_1',
+        walletId: 'wallet_1',
+        amountMinor: 10_000,
+        chargedAmountMinor: 11_000,
+      });
+      mockFindInvoiceForLedgerEntry.mockResolvedValue({
+        id: 'doc_inv_1',
+        kind: 'tax_invoice',
+        companyId: 'company_1',
+      });
+      mockApplyTopupRefund.mockResolvedValue({
+        outcome: 'applied',
+        debitedMinor: 10_000,
+        refundEntryId: 'refund_row',
+        balanceAfterMinor: 7_600,
+      });
+      mockCreatePendingAdjustmentNote.mockResolvedValue('doc_adj_1');
+    });
+
+    it('debits the refunded credit and writes the adjustment note in the credit transaction', async () => {
+      const postCommit = await applyStripeEffect(tx, withEarlyRefunds());
+
+      expect(mockFindCashInByStripeChargeId).toHaveBeenCalledWith('ch_tax', tx);
+      expect(mockApplyTopupRefund).toHaveBeenCalledTimes(1);
+      expect(mockApplyTopupRefund).toHaveBeenCalledWith(tx, {
+        walletId: 'wallet_1',
+        stripeRefundId: 're_early',
+        creditPortionMinor: 10_000,
+        stripeChargeId: 'ch_tax',
+      });
+      expect(mockCreatePendingAdjustmentNote).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          stripeRefundId: 're_early',
+          amountExTaxMinor: 10_000,
+          taxMinor: 1000,
+        })
+      );
+      for (const run of postCommit) {
+        await run();
+      }
+      expect(mockEnqueueTaxDocumentIssue).toHaveBeenCalledWith('doc_inv_1');
+      expect(mockEnqueueTaxDocumentIssue).toHaveBeenCalledWith('doc_adj_1');
+    });
+
+    it('applies nothing on a replayed (deduped) credit, so the net debit lands once', async () => {
+      mockApplyLedgerEntry.mockResolvedValueOnce({
+        deduped: true,
+        entry: { id: 'ledger_1' },
+        wallet: { companyId: 'company_1', balanceMinor: 7_600, expiresAt: new Date('2027-01-01') },
+      });
+
+      await applyStripeEffect(tx, withEarlyRefunds());
+
+      expect(mockApplyTopupRefund).not.toHaveBeenCalled();
+      expect(mockCreatePendingAdjustmentNote).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing twice when a refund is already debited and noted', async () => {
+      mockApplyTopupRefund.mockResolvedValue({ outcome: 'deduped' });
+      mockCreatePendingAdjustmentNote.mockResolvedValue(null);
+
+      const postCommit = await applyStripeEffect(tx, withEarlyRefunds());
+
+      for (const run of postCommit) {
+        await run();
+      }
+      expect(mockEnqueueTaxDocumentIssue).toHaveBeenCalledTimes(1);
+      expect(mockEnqueueTaxDocumentIssue).toHaveBeenCalledWith('doc_inv_1');
+    });
+
+    describe('a charge refunded in full as its credit lands', () => {
+      const ANCHOR = new Date('2026-09-01T00:00:00Z');
+      /** Owed A$10.00 before; the credit lands at +9,000 and the full refund takes it to −1,000. */
+      const owing = (): void => {
+        mockApplyLedgerEntry.mockResolvedValue({
+          deduped: false,
+          entry: { id: 'ledger_1' },
+          wallet: {
+            companyId: 'company_1',
+            balanceMinor: 9_000,
+            expiresAt: new Date('2027-01-01'),
+          },
+        });
+        mockApplyTopupRefund.mockResolvedValue({
+          outcome: 'applied',
+          debitedMinor: 10_000,
+          refundEntryId: 'refund_row',
+          balanceAfterMinor: -1_000,
+        });
+        mockEarliestOpenDebtAnchor.mockResolvedValueOnce(ANCHOR);
+        mockSumPromoGrantedSince.mockResolvedValueOnce(0);
+      };
+
+      it('clears no receivable: the cash was handed back, so it covers no debt', async () => {
+        owing();
+        mockReceivableClearOpenForWallet.mockResolvedValueOnce([
+          {
+            id: 'rcv_1',
+            companyId: 'company_1',
+            sessionId: 's1',
+            amountMinor: 1_000,
+            status: 'cleared',
+          },
+        ]);
+
+        const postCommit = await applyStripeEffect(tx, withEarlyRefunds());
+        for (const run of postCommit) {
+          await run();
+        }
+
+        expect(mockReceivableClearOpenForWallet).not.toHaveBeenCalled();
+        expect(mockPublishReceivableCleared).not.toHaveBeenCalled();
+      });
+
+      it('grants no promo bonus, and the receipt quotes the post-refund balance', async () => {
+        owing();
+        mockRedeem.mockResolvedValueOnce({
+          outcome: 'redeemed',
+          grantMinor: 5_000,
+          ledgerEntryId: 'le_2',
+        });
+
+        const postCommit = await applyStripeEffect(tx, {
+          ...withEarlyRefunds(),
+          promoCode: 'WELCOME',
+        });
+        for (const run of postCommit) {
+          await run();
+        }
+
+        expect(mockRedeem).not.toHaveBeenCalled();
+        expect(mockNotificationPublish).toHaveBeenCalledWith(
+          'credit.topup.completed',
+          expect.objectContaining({ promoGrantedMinor: 0, balanceAfterMinor: -1_000 })
+        );
+      });
+
+      it('quotes the post-refund balance in the auto-top-up notice too', async () => {
+        owing();
+
+        const postCommit = await applyStripeEffect(tx, {
+          ...withEarlyRefunds(),
+          reason: 'auto_topup',
+          memberId: null,
+          triggeringEntryId: 'entry_1',
+        });
+        for (const run of postCommit) {
+          await run();
+        }
+
+        expect(mockPublishAutoTopupExecuted).toHaveBeenCalledWith(
+          expect.objectContaining({ balanceAfterMinor: -1_000 })
+        );
+      });
+
+      it('still clears when the refund is partial and the cash that remains covers the debt', async () => {
+        owing();
+        mockApplyTopupRefund.mockResolvedValue({
+          outcome: 'applied',
+          debitedMinor: 2_000,
+          refundEntryId: 'refund_row',
+          balanceAfterMinor: 7_000,
+        });
+        mockReceivableClearOpenForWallet.mockResolvedValueOnce([
+          {
+            id: 'rcv_1',
+            companyId: 'company_1',
+            sessionId: 's1',
+            amountMinor: 1_000,
+            status: 'cleared',
+          },
+        ]);
+
+        await applyStripeEffect(tx, withEarlyRefunds());
+
+        expect(mockReceivableClearOpenForWallet).toHaveBeenCalledWith({ walletId: 'wallet_1' }, tx);
+      });
+    });
+
+    it('applies no refund step when the credit carries none', async () => {
+      await applyStripeEffect(tx, creditEffect('manual_purchase', TAXED_SETTLEMENT));
+
+      expect(mockFindCashInByStripeChargeId).not.toHaveBeenCalled();
+      expect(mockApplyTopupRefund).not.toHaveBeenCalled();
+    });
+  });
+
+  it('credits an auto-top-up ex-tax and carries the tax into the executed notice', async () => {
+    const postCommit = await applyStripeEffect(tx, creditEffect('auto_topup', TAXED_SETTLEMENT));
+
+    expect(mockCreatePendingInvoice).toHaveBeenCalledTimes(1);
+    for (const run of postCommit) {
+      await run();
+    }
+    expect(mockEnqueueTaxDocumentIssue).toHaveBeenCalledWith('doc_inv_1');
+    expect(mockPublishAutoTopupExecuted).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reloadedMinor: 10_000,
+        taxMinor: 1000,
+        taxLabel: 'GST',
+        taxDocumentId: 'doc_inv_1',
+        billingEntityCode: 'AU',
+        // balance after (17,600) − the EX-TAX reload (10,000).
+        triggerBalanceMinor: 7600,
+      })
+    );
+  });
+
+  it('invoices an overdraft settlement charge too', async () => {
+    const postCommit = await applyStripeEffect(
+      tx,
+      creditEffect('overdraft_settlement', TAXED_SETTLEMENT)
+    );
+    for (const run of postCommit) {
+      await run();
+    }
+
+    expect(mockCreatePendingInvoice).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueTaxDocumentIssue).toHaveBeenCalledWith('doc_inv_1');
+  });
+});
+
+describe('BAL-714 — a failed auto-top-up reports the pinned credit, not the charged total', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockChargesRetrieve.mockResolvedValue({ outcome: null });
+  });
+
+  const failedEvent = (metadata: Record<string, string>): Stripe.Event =>
+    event('payment_intent.payment_failed', {
+      id: 'pi_f',
+      amount: 11_000,
+      latest_charge: 'ch_f',
+      metadata,
+      last_payment_error: { code: 'card_declined' },
+    });
+
+  it('uses the metadata credit and carries the tax', async () => {
+    const effect = await resolveStripeEffect(
+      failedEvent({
+        walletId: 'wallet_1',
+        reason: 'auto_topup',
+        triggeringEntryId: 'entry_1',
+        creditMinor: '10000',
+        taxMinor: '1000',
+        taxLabel: 'GST',
+      })
+    );
+    expect(effect).toMatchObject({ amountMinor: 10_000, taxMinor: 1000, taxLabel: 'GST' });
+  });
+
+  it('falls back to pi.amount with no tax for a PaymentIntent without a pin', async () => {
+    const effect = await resolveStripeEffect(
+      failedEvent({ walletId: 'wallet_1', reason: 'auto_topup', triggeringEntryId: 'entry_1' })
+    );
+    expect(effect).toMatchObject({ amountMinor: 11_000, taxMinor: null, taxLabel: null });
+  });
+
+  it('falls back to pi.amount rather than failing the event when the pin is unreadable', async () => {
+    const effect = await resolveStripeEffect(
+      failedEvent({ walletId: 'wallet_1', creditMinor: 'oops', taxMinor: '1' })
+    );
+    expect(effect).toMatchObject({ amountMinor: 11_000, taxMinor: null });
+  });
+
+  it('passes the attempted tax to the failed notice', async () => {
+    mockWalletFindById.mockResolvedValue({
+      companyId: 'company_1',
+      balanceMinor: 500,
+      topupReloadMinor: 10_000,
+    });
+    const postCommit = await applyStripeEffect(tx, {
+      kind: 'charge_failed',
+      walletId: 'wallet_1',
+      paymentIntentId: 'pi_f',
+      code: 'card_declined',
+      outcome: null,
+      reason: 'auto_topup',
+      sessionId: null,
+      triggeringEntryId: 'entry_7',
+      amountMinor: 10_000,
+      taxMinor: 1000,
+      taxLabel: 'GST',
+    });
+    await postCommit[0]?.();
+    expect(mockPublishAutoTopupFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ attemptedMinor: 10_000, attemptedTaxMinor: 1000, taxLabel: 'GST' })
+    );
+  });
+});
+
+const CHARGE_CREATED_SEC = 1_800_000_000;
+
+describe('BAL-714 — charge.refunded', () => {
+  const charge = {
+    id: 'ch_r',
+    currency: 'aud',
+    payment_intent: 'pi_r',
+    created: CHARGE_CREATED_SEC,
+  };
+  const refund = (id: string, amount: number, created: number, status = 'succeeded') => ({
+    id,
+    amount,
+    created,
+    status,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPaymentIntentsRetrieve.mockResolvedValue({
+      status: 'succeeded',
+      metadata: { walletId: 'wallet_1' },
+    });
+    mockRefundsList.mockResolvedValue({ has_more: false, data: [] });
+  });
+
+  describe('resolveStripeEffect', () => {
+    it('lists the charge refunds oldest first and keeps only those that returned money', async () => {
+      mockRefundsList.mockResolvedValue({
+        has_more: false,
+        data: [
+          refund('re_b', 3000, 200),
+          refund('re_failed', 9999, 150, 'failed'),
+          refund('re_a', 2000, 100),
+          refund('re_pending', 500, 300, 'pending'),
+        ],
+      });
+
+      const effect = await resolveStripeEffect(event('charge.refunded', charge));
+
+      expect(mockRefundsList).toHaveBeenCalledWith({ charge: 'ch_r', limit: 100 });
+      expect(effect).toEqual({
+        kind: 'topup_refunded',
+        walletId: 'wallet_1',
+        chargeId: 'ch_r',
+        paymentIntentId: 'pi_r',
+        refunds: [
+          { refundId: 're_a', amountMinor: 2000 },
+          { refundId: 're_b', amountMinor: 3000 },
+          { refundId: 're_pending', amountMinor: 500 },
+        ],
+        chargeCreatedSec: CHARGE_CREATED_SEC,
+        creditExpected: true,
+      });
+    });
+
+    it('does not expect a credit for a PaymentIntent that has not succeeded', async () => {
+      mockPaymentIntentsRetrieve.mockResolvedValue({
+        status: 'requires_payment_method',
+        metadata: { walletId: 'wallet_1' },
+      });
+      const effect = await resolveStripeEffect(event('charge.refunded', charge));
+      expect(effect).toMatchObject({ kind: 'topup_refunded', creditExpected: false });
+    });
+
+    it('expects a credit for an auto-top-up too: the webhook credits it from a pre-transaction refund list', async () => {
+      mockPaymentIntentsRetrieve.mockResolvedValue({
+        status: 'succeeded',
+        metadata: { walletId: 'wallet_1', reason: 'auto_topup' },
+      });
+      const effect = await resolveStripeEffect(event('charge.refunded', charge));
+      expect(effect).toMatchObject({ kind: 'topup_refunded', creditExpected: true });
+    });
+
+    it('orders refunds created in the same second by id, so every delivery splits identically', async () => {
+      mockRefundsList.mockResolvedValue({
+        has_more: false,
+        data: [refund('re_z', 100, 50), refund('re_a', 100, 50)],
+      });
+      const effect = await resolveStripeEffect(event('charge.refunded', charge));
+      expect(effect).toMatchObject({
+        refunds: [
+          { refundId: 're_a', amountMinor: 100 },
+          { refundId: 're_z', amountMinor: 100 },
+        ],
+      });
+    });
+
+    it('acks with no effect for a charge with no payment_intent', async () => {
+      await expect(
+        resolveStripeEffect(event('charge.refunded', { ...charge, payment_intent: null }))
+      ).resolves.toBeNull();
+      expect(mockRefundsList).not.toHaveBeenCalled();
+    });
+
+    it('acks with no effect for a non-AUD charge', async () => {
+      await expect(
+        resolveStripeEffect(event('charge.refunded', { ...charge, currency: 'usd' }))
+      ).resolves.toBeNull();
+      expect(mockRefundsList).not.toHaveBeenCalled();
+    });
+
+    it('acks with no effect when the PaymentIntent names no wallet', async () => {
+      mockPaymentIntentsRetrieve.mockResolvedValue({ metadata: {} });
+      await expect(resolveStripeEffect(event('charge.refunded', charge))).resolves.toBeNull();
+    });
+
+    it('acks with no effect when there are more refunds than one page (a cumulative split would be wrong)', async () => {
+      mockRefundsList.mockResolvedValue({ has_more: true, data: [refund('re_a', 100, 1)] });
+      await expect(resolveStripeEffect(event('charge.refunded', charge))).resolves.toBeNull();
+    });
+  });
+
+  describe('applyStripeEffect', () => {
+    const refundedEffect = (refunds: { refundId: string; amountMinor: number }[]) =>
+      ({
+        kind: 'topup_refunded',
+        walletId: 'wallet_1',
+        chargeId: 'ch_r',
+        paymentIntentId: 'pi_r',
+        refunds,
+      }) as const;
+
+    /** A$100.00 credit + A$10.00 GST, charged A$110.00. */
+    const CASH_IN = {
+      id: 'ledger_in',
+      walletId: 'wallet_1',
+      amountMinor: 10_000,
+      chargedAmountMinor: 11_000,
+    };
+    const INVOICE = {
+      id: 'doc_inv',
+      kind: 'tax_invoice',
+      billingEntityId: 'entity_1',
+      companyId: 'company_1',
+      creditLedgerId: 'ledger_in',
+      currency: 'AUD',
+      taxLabel: 'GST',
+      taxRateBps: 1000,
+      description: 'Balo credit',
+    };
+
+    beforeEach(() => {
+      mockFindCashInByStripeChargeId.mockResolvedValue(CASH_IN);
+      mockFindInvoiceForLedgerEntry.mockResolvedValue(INVOICE);
+      mockApplyTopupRefund.mockImplementation(async () => ({
+        outcome: 'applied',
+        debitedMinor: 0,
+        refundEntryId: 'refund_row',
+      }));
+      mockCreatePendingAdjustmentNote.mockResolvedValue('doc_adj_1');
+    });
+
+    it('debits the credit portion of a full refund and writes an adjustment note for credit and tax', async () => {
+      const postCommit = await applyStripeEffect(
+        tx,
+        refundedEffect([{ refundId: 're_1', amountMinor: 11_000 }])
+      );
+
+      expect(mockFindCashInByStripeChargeId).toHaveBeenCalledWith('ch_r', tx);
+      expect(mockApplyTopupRefund).toHaveBeenCalledWith(tx, {
+        walletId: 'wallet_1',
+        stripeRefundId: 're_1',
+        creditPortionMinor: 10_000,
+        stripeChargeId: 'ch_r',
+      });
+      expect(mockCreatePendingAdjustmentNote).toHaveBeenCalledWith(tx, {
+        original: INVOICE,
+        stripeRefundId: 're_1',
+        amountExTaxMinor: 10_000,
+        taxMinor: 1000,
+      });
+      expect(mockEnqueueTaxDocumentIssue).not.toHaveBeenCalled();
+      for (const run of postCommit) {
+        await run();
+      }
+      expect(mockEnqueueTaxDocumentIssue).toHaveBeenCalledWith('doc_adj_1');
+    });
+
+    it('splits two partial refunds cumulatively, in order — together they never exceed the credit', async () => {
+      await applyStripeEffect(
+        tx,
+        refundedEffect([
+          { refundId: 're_1', amountMinor: 5_500 },
+          { refundId: 're_2', amountMinor: 5_500 },
+        ])
+      );
+
+      const credits = mockApplyTopupRefund.mock.calls.map(
+        (call) =>
+          (call as unknown as [unknown, { creditPortionMinor: number }])[1].creditPortionMinor
+      );
+      expect(credits).toEqual([5000, 5000]);
+      const notes = mockCreatePendingAdjustmentNote.mock.calls.map(
+        (call) => (call as unknown as [unknown, { amountExTaxMinor: number; taxMinor: number }])[1]
+      );
+      expect(notes.map((n) => n.amountExTaxMinor + n.taxMinor)).toEqual([5500, 5500]);
+      expect(notes.reduce((sum, n) => sum + n.taxMinor, 0)).toBe(1000);
+    });
+
+    it('writes no adjustment note when the charge has no tax invoice (legacy or overseas) — debit only', async () => {
+      mockFindInvoiceForLedgerEntry.mockResolvedValue(undefined);
+      mockFindCashInByStripeChargeId.mockResolvedValue({
+        ...CASH_IN,
+        chargedAmountMinor: 10_000,
+      });
+
+      const postCommit = await applyStripeEffect(
+        tx,
+        refundedEffect([{ refundId: 're_1', amountMinor: 4_000 }])
+      );
+
+      expect(mockApplyTopupRefund).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ creditPortionMinor: 4_000 })
+      );
+      expect(mockCreatePendingAdjustmentNote).not.toHaveBeenCalled();
+      expect(postCommit).toEqual([]);
+    });
+
+    it('treats a row with no recorded charged amount as an untaxed charge of the credit', async () => {
+      mockFindInvoiceForLedgerEntry.mockResolvedValue(undefined);
+      mockFindCashInByStripeChargeId.mockResolvedValue({ ...CASH_IN, chargedAmountMinor: null });
+
+      await applyStripeEffect(tx, refundedEffect([{ refundId: 're_1', amountMinor: 10_000 }]));
+
+      expect(mockApplyTopupRefund).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ creditPortionMinor: 10_000 })
+      );
+    });
+
+    it('enqueues nothing for a replayed refund whose note already exists', async () => {
+      mockApplyTopupRefund.mockResolvedValue({ outcome: 'deduped' });
+      mockCreatePendingAdjustmentNote.mockResolvedValue(null);
+
+      const postCommit = await applyStripeEffect(
+        tx,
+        refundedEffect([{ refundId: 're_1', amountMinor: 11_000 }])
+      );
+
+      expect(postCommit).toEqual([]);
+    });
+
+    it('skips a charge with no ledger credit and logs an error (the refund landed before the credit)', async () => {
+      mockFindCashInByStripeChargeId.mockResolvedValue(undefined);
+
+      const postCommit = await applyStripeEffect(
+        tx,
+        refundedEffect([{ refundId: 're_1', amountMinor: 11_000 }])
+      );
+
+      expect(postCommit).toEqual([]);
+      expect(mockApplyTopupRefund).not.toHaveBeenCalled();
+      expect(mockCreatePendingAdjustmentNote).not.toHaveBeenCalled();
+      expect(mockLog.error).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'topup_refunded', stripeId: 'ch_r' }),
+        expect.stringContaining('no ledger credit')
+      );
+    });
+
+    it('warns when a refund leaves the wallet balance negative', async () => {
+      mockApplyTopupRefund.mockResolvedValue({
+        outcome: 'applied',
+        debitedMinor: 10_000,
+        refundEntryId: 'refund_row',
+        balanceAfterMinor: -2_500,
+      });
+
+      await applyStripeEffect(tx, refundedEffect([{ refundId: 're_1', amountMinor: 11_000 }]));
+
+      expect(mockLog.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ walletId: 'wallet_1', balanceAfterMinor: -2_500 }),
+        expect.stringContaining('negative')
+      );
+    });
+
+    it('does not warn when the balance stays non-negative after a refund', async () => {
+      mockApplyTopupRefund.mockResolvedValue({
+        outcome: 'applied',
+        debitedMinor: 10_000,
+        refundEntryId: 'refund_row',
+        balanceAfterMinor: 0,
+      });
+
+      await applyStripeEffect(tx, refundedEffect([{ refundId: 're_1', amountMinor: 11_000 }]));
+
+      expect(mockLog.warn).not.toHaveBeenCalled();
+    });
+
+    it('refuses a refund whose metadata wallet differs from the wallet the charge credited', async () => {
+      mockFindCashInByStripeChargeId.mockResolvedValue({ ...CASH_IN, walletId: 'wallet_other' });
+
+      const postCommit = await applyStripeEffect(
+        tx,
+        refundedEffect([{ refundId: 're_1', amountMinor: 11_000 }])
+      );
+
+      expect(postCommit).toEqual([]);
+      expect(mockApplyTopupRefund).not.toHaveBeenCalled();
+    });
+
+    it('lets a refund larger than the charge fail loudly rather than debit more than the credit', async () => {
+      await expect(
+        applyStripeEffect(tx, refundedEffect([{ refundId: 're_1', amountMinor: 12_000 }]))
+      ).rejects.toThrow(RangeError);
+      expect(mockApplyTopupRefund).not.toHaveBeenCalled();
+    });
+
+    describe('a refund that beats its credit', () => {
+      const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+      const NOW = new Date('2027-01-15T00:00:00Z');
+      const chargeCreatedAgo = (ageMs: number): number => (NOW.getTime() - ageMs) / 1000;
+      const noCreditYet = (overrides: {
+        ageMs: number;
+        creditExpected: boolean;
+      }): Parameters<typeof applyStripeEffect>[1] => ({
+        ...refundedEffect([{ refundId: 're_1', amountMinor: 11_000 }]),
+        chargeCreatedSec: chargeCreatedAgo(overrides.ageMs),
+        creditExpected: overrides.creditExpected,
+      });
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(NOW);
+        mockFindCashInByStripeChargeId.mockResolvedValue(undefined);
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('fails the webhook (so Stripe redelivers) while the credit is expected and the charge is young', async () => {
+        await expect(
+          applyStripeEffect(tx, noCreditYet({ ageMs: 60_000, creditExpected: true }))
+        ).rejects.toBeInstanceOf(StripeRefundBeforeCreditError);
+
+        expect(mockLog.warn).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'topup_refunded', stripeId: 'ch_r' }),
+          expect.stringContaining('redeliver')
+        );
+        expect(mockApplyTopupRefund).not.toHaveBeenCalled();
+      });
+
+      it('still fails the webhook one millisecond inside the six-hour window', async () => {
+        await expect(
+          applyStripeEffect(tx, noCreditYet({ ageMs: SIX_HOURS_MS - 1, creditExpected: true }))
+        ).rejects.toBeInstanceOf(StripeRefundBeforeCreditError);
+      });
+
+      it('acks, logging an error, from exactly six hours on', async () => {
+        const postCommit = await applyStripeEffect(
+          tx,
+          noCreditYet({ ageMs: SIX_HOURS_MS, creditExpected: true })
+        );
+
+        expect(postCommit).toEqual([]);
+        expect(mockLog.error).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'topup_refunded', stripeId: 'ch_r' }),
+          expect.stringContaining('no ledger credit')
+        );
+      });
+
+      it('acks when no credit is expected (PaymentIntent not succeeded)', async () => {
+        await expect(
+          applyStripeEffect(tx, noCreditYet({ ageMs: 60_000, creditExpected: false }))
+        ).resolves.toEqual([]);
+        expect(mockLog.error).toHaveBeenCalled();
+      });
+
+      it('acks when the effect carries no charge age', async () => {
+        await expect(
+          applyStripeEffect(tx, { ...refundedEffect([]), creditExpected: true })
+        ).resolves.toEqual([]);
+      });
+    });
+  });
+
+  describe('ordering — the refund event beats the credit, then Stripe redelivers', () => {
+    /** A$100.00 credit + A$10.00 GST on a charge that is later refunded in full. */
+    const FULL_REFUND = [{ refundId: 're_1', amountMinor: 11_000 }];
+    const wallet = { balanceMinor: 0 };
+    const seen = new Set<string>();
+    let credited = false;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2027-01-15T00:00:00Z'));
+      wallet.balanceMinor = 0;
+      seen.clear();
+      credited = false;
+      mockFindCashInByStripeChargeId.mockImplementation(async () =>
+        credited
+          ? {
+              id: 'ledger_1',
+              walletId: 'wallet_1',
+              amountMinor: 10_000,
+              chargedAmountMinor: 11_000,
+            }
+          : undefined
+      );
+      mockFindInvoiceForLedgerEntry.mockResolvedValue(undefined);
+      mockApplyLedgerEntry.mockImplementation((async (
+        _tx: unknown,
+        input: { idempotencyKey: string; amountMinor: number }
+      ) => {
+        const deduped = seen.has(input.idempotencyKey);
+        if (!deduped) {
+          seen.add(input.idempotencyKey);
+          wallet.balanceMinor += input.amountMinor;
+        }
+        return {
+          deduped,
+          entry: { id: 'ledger_1' },
+          wallet: { companyId: 'company_1', balanceMinor: wallet.balanceMinor, expiresAt: null },
+        };
+      }) as unknown as Parameters<typeof mockApplyLedgerEntry.mockImplementation>[0]);
+      mockApplyTopupRefund.mockImplementation((async (
+        _tx: unknown,
+        input: { stripeRefundId: string; creditPortionMinor: number }
+      ) => {
+        if (seen.has(input.stripeRefundId)) {
+          return { outcome: 'deduped' };
+        }
+        seen.add(input.stripeRefundId);
+        wallet.balanceMinor -= input.creditPortionMinor;
+        return {
+          outcome: 'applied',
+          debitedMinor: input.creditPortionMinor,
+          refundEntryId: 'refund_row',
+          balanceAfterMinor: wallet.balanceMinor,
+        };
+      }) as unknown as Parameters<typeof mockApplyTopupRefund.mockImplementation>[0]);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const refundEvent = (): Parameters<typeof applyStripeEffect>[1] => ({
+      kind: 'topup_refunded',
+      walletId: 'wallet_1',
+      chargeId: 'ch_tax',
+      paymentIntentId: 'pi_tax',
+      refunds: FULL_REFUND,
+      chargeCreatedSec: Date.now() / 1000 - 30,
+      creditExpected: true,
+    });
+    // The credit read Stripe BEFORE the refund existed, so it carries no early refunds.
+    const creditEvent = (): Parameters<typeof applyStripeEffect>[1] => ({
+      kind: 'credit',
+      reason: 'manual_purchase',
+      walletId: 'wallet_1',
+      memberId: 'member_1',
+      sessionId: null,
+      triggeringEntryId: null,
+      promoCode: null,
+      cardOnFile: null,
+      settlement: TAXED_SETTLEMENT,
+      earlyRefunds: [],
+    });
+
+    it('ends at credit − refund, and replaying both events changes nothing', async () => {
+      await expect(applyStripeEffect(tx, refundEvent())).rejects.toBeInstanceOf(
+        StripeRefundBeforeCreditError
+      );
+      expect(wallet.balanceMinor).toBe(0);
+
+      await applyStripeEffect(tx, creditEvent());
+      credited = true;
+      expect(wallet.balanceMinor).toBe(10_000);
+
+      await applyStripeEffect(tx, refundEvent());
+      expect(wallet.balanceMinor).toBe(0);
+
+      await applyStripeEffect(tx, creditEvent());
+      await applyStripeEffect(tx, refundEvent());
+      expect(wallet.balanceMinor).toBe(0);
+    });
   });
 });

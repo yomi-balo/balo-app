@@ -1,4 +1,12 @@
-import { EmailShell, Greeting, Lead, Paragraph, PrimaryButton, Title } from './email-kit.js';
+import {
+  EmailShell,
+  Greeting,
+  Lead,
+  Paragraph,
+  PrimaryButton,
+  SecondaryButton,
+  Title,
+} from './email-kit.js';
 
 /**
  * Props for the auto-top-up executed email (BAL-379). `reloaded` / `balanceAfter` are
@@ -14,6 +22,13 @@ export interface CreditAutoTopupExecutedEmailProps {
   readonly expiryDate: string;
   readonly ctaUrl: string;
   readonly baseUrl: string;
+  /** BAL-714: tax label (e.g. "GST") and the formatted tax on top of the reload. Null when untaxed. */
+  readonly taxLabel?: string | null;
+  readonly tax?: string | null;
+  /** BAL-714: the formatted total charged (reload + tax), shown with `tax`. */
+  readonly totalCharged?: string | null;
+  /** BAL-714: link to the tax invoice PDF; null while no invoice exists. */
+  readonly invoiceUrl?: string | null;
 }
 
 /**
@@ -31,6 +46,10 @@ export function CreditAutoTopupExecutedEmail({
   expiryDate,
   ctaUrl,
   baseUrl,
+  taxLabel = null,
+  tax = null,
+  totalCharged = null,
+  invoiceUrl = null,
 }: Readonly<CreditAutoTopupExecutedEmailProps>) {
   const previewText = `Auto-top-up added ${reloaded} — your balance is now ${balanceAfter}.`;
 
@@ -47,6 +66,11 @@ export function CreditAutoTopupExecutedEmail({
         Your team&apos;s balance was running low, so auto-top-up added {reloaded} on your saved card
         to keep things moving — no action needed.
       </Paragraph>
+      {tax && totalCharged && (
+        <Paragraph>
+          {`${taxLabel ?? 'Tax'} of ${tax} was added on top, so ${totalCharged} was charged in total.`}
+        </Paragraph>
+      )}
       <Paragraph>
         Your balance is now {balanceAfter}.
         {expiryDate
@@ -54,6 +78,7 @@ export function CreditAutoTopupExecutedEmail({
           : ''}
       </Paragraph>
       <PrimaryButton href={ctaUrl}>View billing</PrimaryButton>
+      {invoiceUrl && <SecondaryButton href={invoiceUrl}>Download your tax invoice</SecondaryButton>}
     </EmailShell>
   );
 }

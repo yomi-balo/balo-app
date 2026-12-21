@@ -36,6 +36,7 @@ import {
   type CreditSettlementStatus,
 } from '@balo/db';
 import { CAPABILITIES } from '@balo/shared/authz';
+import type { TopupTaxPin } from '@balo/shared/tax';
 import {
   isWalletMandateActive,
   resolveSettlementInstrument,
@@ -56,6 +57,7 @@ import { finalizeBilling } from './finalize-billing.js';
 import { reportOwnerlessPriorDebt } from './debt-owner-alarm.js';
 import { publishSessionSettled, publishSettlementFailure } from './notify.js';
 import { settlementIdempotencyKey } from './settlement.js';
+import { pinTopupTax, raiseTopupNoTaxRuleAlert } from '../tax/topup-tax.js';
 import type { EndSessionServiceOutcome, EndSessionServiceResult } from './types.js';
 
 // SETTLEMENT_NO_USABLE_MANDATE_MSG and SETTLEMENT_PIN_DISAGREES_MSG are matched by EXACT string
@@ -222,6 +224,38 @@ async function openReceivableAndDun(
   return 'opened';
 }
 
+/**
+ * BAL-714 — pin the tax for a settlement charge (once per idempotency key). The reaper's
+ * re-invoke reuses the pin, so Stripe sees identical params. A company no tax rule covers is
+ * charged the credit alone and staff are told once, when the pin is first written. Receivables
+ * and dunning stay ex-tax (`overdraftMinor`): tax is on the charge, not the debt.
+ */
+async function pinSettlementTax(
+  session: CreditSession,
+  overdraftMinor: number
+): Promise<TopupTaxPin> {
+  const pinned = await pinTopupTax({
+    idempotencyKey: settlementIdempotencyKey(session.id),
+    walletId: session.walletId,
+    companyId: session.companyId,
+    creditMinor: overdraftMinor,
+    persistNoRule: true,
+  });
+  if ('refused' in pinned) {
+    // Unreachable with `persistNoRule: true`; narrows the union without an assertion.
+    throw new Error(`Settlement tax pin refused for session ${session.id}`);
+  }
+  if (pinned.created && pinned.pin.kind === 'no_rule') {
+    await raiseTopupNoTaxRuleAlert({
+      companyId: session.companyId,
+      walletId: session.walletId,
+      chargeKind: 'overdraft_settlement',
+      pin: pinned.pin,
+    });
+  }
+  return pinned.pin;
+}
+
 /** Settle a positive terminal overdraft off-session, handling all three charge outcomes. */
 async function settleOverdraft(
   session: CreditSession,
@@ -358,6 +392,8 @@ async function settleOverdraft(
   // in-flight stamp and its read-back, the SCA arm's receivable) is a DATABASE step: a fault there
   // is not a card decline and must never be misread as one — it propagates to the caller's catch /
   // the backstop instead of opening a receivable against a charge Stripe may have taken.
+  const pin = await pinSettlementTax(session, overdraftMinor);
+
   let result: Awaited<ReturnType<typeof createOffSessionCharge>>;
   try {
     result = await createOffSessionCharge({
@@ -366,7 +402,7 @@ async function settleOverdraft(
       customerId: instrument.customerId,
       paymentMethodId: instrument.paymentMethodId,
       currency: 'aud',
-      amountMinor: overdraftMinor,
+      tax: pin,
       idempotencyKey: settlementIdempotencyKey(session.id),
       memberId: session.initiatingMemberId,
       sessionId: session.id,

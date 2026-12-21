@@ -133,13 +133,20 @@ export function toClientWalletView(
 /**
  * The ONLY balance-affecting figure of a ledger entry — used by `applyLedgerEntry` and
  * reconciliation. Returns `entry.amountMinor` REGARDLESS of charged_currency /
- * charged_amount_minor / fx_rate. This is the testable heart of invariant #8: the
- * display/record fields NEVER enter balance math.
+ * charged_amount_minor / fx_rate and the BAL-714 tax triplet (tax_minor / tax_rule_id /
+ * billing_entity_id). This is the testable heart of invariant #8: the display/record fields
+ * NEVER enter balance math — the card pays credit + tax, the wallet moves by the credit.
  */
 export function balanceContribution(
   entry: Pick<
     CreditLedgerEntry,
-    'amountMinor' | 'chargedCurrency' | 'chargedAmountMinor' | 'fxRate'
+    | 'amountMinor'
+    | 'chargedCurrency'
+    | 'chargedAmountMinor'
+    | 'fxRate'
+    | 'taxMinor'
+    | 'taxRuleId'
+    | 'billingEntityId'
   >
 ): number {
   return entry.amountMinor;

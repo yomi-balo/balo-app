@@ -1,5 +1,11 @@
 import Stripe from 'stripe';
 import { createLogger } from '@balo/shared/logging';
+import {
+  parseTopupTaxMetadata,
+  topupChargeTotalMinor,
+  topupTaxMetadata,
+  type TopupTaxPin,
+} from '@balo/shared/tax';
 import { getStripeClient } from '../../lib/stripe.js';
 import { StripeSettlementError } from './errors.js';
 import type { OffSessionChargeInput, OffSessionChargeResult, SettlementFields } from './types.js';
@@ -23,21 +29,24 @@ function stripeErrorLogFields(err: unknown): { code: string | null; requestId: s
 function manualPurchaseMetadata(input: {
   walletId: string;
   initiatingMemberId: string;
+  tax: TopupTaxPin;
   promoCode?: string;
 }): Record<string, string> {
-  // Stripe metadata values must be strings — include `promoCode` only when present.
+  // Stripe metadata values must be strings — include `promoCode` only when present. The pinned
+  // tax rides along (`creditMinor`, `taxMinor`, …) so the webhook credits the credit, not the total.
   const metadata: Record<string, string> = {
     walletId: input.walletId,
     reason: 'manual_purchase',
     memberId: input.initiatingMemberId,
+    ...topupTaxMetadata(input.tax),
   };
   if (input.promoCode) metadata.promoCode = input.promoCode;
   return metadata;
 }
 
 /**
- * On-session purchase / top-up (BAL-377). Creates a PaymentIntent in the PRESENTMENT
- * currency with `setup_future_usage: 'off_session'` (asks Stripe to save the confirmed
+ * On-session purchase / top-up (BAL-377). Creates a PaymentIntent in AUD for the pinned credit
+ * plus its tax (BAL-714) with `setup_future_usage: 'off_session'` (asks Stripe to save the confirmed
  * payment method for later reuse) and returns the `client_secret` for frontend confirmation.
  *
  * `idempotencyKey` is a caller-supplied STABLE business key — today
@@ -55,7 +64,8 @@ function manualPurchaseMetadata(input: {
  * source switch — and into the server-derived key, so the two paths are structurally unable to
  * collide however the caller behaves.
  *
- * Stamps webhook metadata `{ walletId, reason: 'manual_purchase', memberId, promoCode? }`; the
+ * Stamps webhook metadata `{ walletId, reason: 'manual_purchase', memberId, promoCode?, creditMinor,
+ * taxMinor, … }` (the pinned tax, `topupTaxMetadata`); the
  * credit is applied on `payment_intent.succeeded`, keyed on the resulting PI id
  * (`manual_purchase:{piId}`), so the lane never applies the ledger effect itself.
  * `initiatingMemberId` is REQUIRED — a manual purchase is member-attributed (Decision C),
@@ -72,8 +82,8 @@ function manualPurchaseMetadata(input: {
 export async function createOnSessionPurchaseIntent(input: {
   walletId: string;
   customerId: string;
-  presentmentCurrency: string;
-  presentmentAmountMinor: number;
+  /** BAL-714 — the pinned tax: the card is charged credit + tax (AUD), the wallet gets the credit. */
+  tax: TopupTaxPin;
   initiatingMemberId: string;
   idempotencyKey: string;
   /** BAL-377 — an unadvertised promo code to grant on successful payment (webhook). */
@@ -83,8 +93,8 @@ export async function createOnSessionPurchaseIntent(input: {
   try {
     const pi = await stripe.paymentIntents.create(
       {
-        amount: input.presentmentAmountMinor,
-        currency: input.presentmentCurrency,
+        amount: topupChargeTotalMinor(input.tax),
+        currency: 'aud',
         customer: input.customerId,
         setup_future_usage: 'off_session',
         metadata: manualPurchaseMetadata(input),
@@ -102,24 +112,25 @@ export async function createOnSessionPurchaseIntent(input: {
         op: 'createOnSessionPurchaseIntent',
         walletId: input.walletId,
         stripeId: pi.id,
-        amountMinor: input.presentmentAmountMinor,
-        currency: input.presentmentCurrency,
+        creditMinor: input.tax.creditMinor,
+        taxMinor: input.tax.taxMinor,
+        currency: 'aud',
       },
       'Created on-session purchase PaymentIntent'
     );
 
     return { clientSecret, paymentIntentId: pi.id };
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.error(
       {
         op: 'createOnSessionPurchaseIntent',
         walletId: input.walletId,
-        ...stripeErrorLogFields(err),
-        error: err instanceof Error ? err.message : String(err),
+        ...stripeErrorLogFields(error),
+        error: error instanceof Error ? error.message : String(error),
       },
       'Failed to create on-session purchase PaymentIntent'
     );
-    throw err;
+    throw error;
   }
 }
 
@@ -169,8 +180,8 @@ export async function createOnSessionSavedCardCharge(input: {
   walletId: string;
   customerId: string;
   paymentMethodId: string;
-  presentmentCurrency: string;
-  presentmentAmountMinor: number;
+  /** BAL-714 — the pinned tax: the card is charged credit + tax (AUD), the wallet gets the credit. */
+  tax: TopupTaxPin;
   initiatingMemberId: string;
   idempotencyKey: string;
   returnUrl: string;
@@ -180,8 +191,8 @@ export async function createOnSessionSavedCardCharge(input: {
   try {
     const pi = await stripe.paymentIntents.create(
       {
-        amount: input.presentmentAmountMinor,
-        currency: input.presentmentCurrency,
+        amount: topupChargeTotalMinor(input.tax),
+        currency: 'aud',
         customer: input.customerId,
         payment_method: input.paymentMethodId,
         off_session: false,
@@ -216,18 +227,19 @@ export async function createOnSessionSavedCardCharge(input: {
         walletId: input.walletId,
         stripeId: pi.id,
         status: pi.status,
-        amountMinor: input.presentmentAmountMinor,
-        currency: input.presentmentCurrency,
+        creditMinor: input.tax.creditMinor,
+        taxMinor: input.tax.taxMinor,
+        currency: 'aud',
       },
       'Confirmed on-session purchase against the stored card (credit arrives via webhook)'
     );
 
     return { outcome: 'confirmed', status: pi.status, clientSecret, paymentIntentId: pi.id };
-  } catch (err: unknown) {
-    if (err instanceof Stripe.errors.StripeCardError) {
-      const rawPi: unknown = err.payment_intent;
+  } catch (error: unknown) {
+    if (error instanceof Stripe.errors.StripeCardError) {
+      const rawPi: unknown = error.payment_intent;
       const pi = (rawPi ?? undefined) as { id?: string } | undefined;
-      const code = declineCodeOf(err);
+      const code = declineCodeOf(error);
       log.warn(
         {
           op: 'createOnSessionSavedCardCharge',
@@ -244,12 +256,12 @@ export async function createOnSessionSavedCardCharge(input: {
       {
         op: 'createOnSessionSavedCardCharge',
         walletId: input.walletId,
-        ...stripeErrorLogFields(err),
-        error: err instanceof Error ? err.message : String(err),
+        ...stripeErrorLogFields(error),
+        error: error instanceof Error ? error.message : String(error),
       },
       'Failed to create on-session saved-card PaymentIntent'
     );
-    throw err;
+    throw error;
   }
 }
 
@@ -275,6 +287,7 @@ export async function createOffSessionCharge(
     walletId: input.walletId,
     reason: input.reason,
     idempotencyKey: input.idempotencyKey,
+    ...topupTaxMetadata(input.tax),
   };
   if (input.memberId) metadata.memberId = input.memberId;
   if (input.sessionId) metadata.sessionId = input.sessionId;
@@ -283,7 +296,7 @@ export async function createOffSessionCharge(
   try {
     const pi = await stripe.paymentIntents.create(
       {
-        amount: input.amountMinor,
+        amount: topupChargeTotalMinor(input.tax),
         currency: input.currency,
         customer: input.customerId,
         payment_method: input.paymentMethodId,
@@ -300,16 +313,20 @@ export async function createOffSessionCharge(
         walletId: input.walletId,
         reason: input.reason,
         stripeId: pi.id,
-        amountMinor: input.amountMinor,
+        creditMinor: input.tax.creditMinor,
+        taxMinor: input.tax.taxMinor,
         currency: input.currency,
       },
       'Created off-session charge (processing — credit arrives via webhook)'
     );
 
     return { status: 'processing', paymentIntentId: pi.id };
-  } catch (err: unknown) {
-    if (err instanceof Stripe.errors.StripeCardError && err.code === 'authentication_required') {
-      const rawPi: unknown = err.payment_intent;
+  } catch (error: unknown) {
+    if (
+      error instanceof Stripe.errors.StripeCardError &&
+      error.code === 'authentication_required'
+    ) {
+      const rawPi: unknown = error.payment_intent;
       const pi = (rawPi ?? undefined) as { id?: string; client_secret?: string | null } | undefined;
       const paymentIntentId = pi?.id ?? '';
       const clientSecret = pi?.client_secret ?? '';
@@ -319,7 +336,7 @@ export async function createOffSessionCharge(
           op: 'createOffSessionCharge',
           walletId: input.walletId,
           reason: input.reason,
-          code: err.code,
+          code: error.code,
           stripeId: paymentIntentId,
         },
         'Off-session charge requires authentication (SCA) — surfacing to consumer lane'
@@ -333,12 +350,39 @@ export async function createOffSessionCharge(
         op: 'createOffSessionCharge',
         walletId: input.walletId,
         reason: input.reason,
-        ...stripeErrorLogFields(err),
-        error: err instanceof Error ? err.message : String(err),
+        ...stripeErrorLogFields(error),
+        error: error instanceof Error ? error.message : String(error),
       },
       'Off-session charge failed (hard decline / error) — re-throwing for dunning'
     );
-    throw err;
+    throw error;
+  }
+}
+
+/** The pinned credit, tax and tax label (e.g. 'GST') off a PaymentIntent. */
+interface PinnedAmounts {
+  creditMinor: number;
+  taxMinor: number;
+  taxLabel: string | null;
+}
+
+/** The pinned credit and tax off a PaymentIntent; `null` when it has no pin or the pin is unreadable. */
+function readPinnedAmounts(pi: Stripe.PaymentIntent): PinnedAmounts | null {
+  try {
+    const pin = parseTopupTaxMetadata(pi.metadata);
+    return pin === null
+      ? null
+      : { creditMinor: pin.creditMinor, taxMinor: pin.taxMinor, taxLabel: pin.taxLabel };
+  } catch (error: unknown) {
+    log.warn(
+      {
+        op: 'retrievePaymentIntentStatus',
+        stripeId: pi.id,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      'PaymentIntent carries an unreadable tax pin — reported as unpinned'
+    );
+    return null;
   }
 }
 
@@ -379,6 +423,12 @@ export interface PaymentIntentStatusResult {
   amountMinor: number;
   /** The PI's currency, lower-case (`'aud'` for every Balo off-session charge). */
   currency: string;
+  /**
+   * BAL-714 — the ex-tax credit and the tax the PI was pinned to charge on top of it
+   * (`amountMinor` is their sum). `null` for a PI created before BAL-714 or whose pin cannot be
+   * read; the caller then treats `amountMinor` as the credit.
+   */
+  pinnedAmounts: PinnedAmounts | null;
 }
 
 /**
@@ -423,14 +473,15 @@ export async function retrievePaymentIntentStatus(
       amountRefundedMinor: charge?.amount_refunded ?? 0,
       amountMinor: pi.amount,
       currency: pi.currency.toLowerCase(),
+      pinnedAmounts: readPinnedAmounts(pi),
     };
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.error(
       {
         op: 'retrievePaymentIntentStatus',
         stripeId: paymentIntentId,
-        ...stripeErrorLogFields(err),
-        error: err instanceof Error ? err.message : String(err),
+        ...stripeErrorLogFields(error),
+        error: error instanceof Error ? error.message : String(error),
       },
       'Failed to retrieve PaymentIntent status for settlement reconcile'
     );
@@ -459,10 +510,31 @@ export const BALANCE_TRANSACTION_RETRY_DELAYS_MS = [250, 500, 1000, 2000] as con
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
+ * Read the charge with its `balance_transaction` expanded, re-reading after each delay while the
+ * balance transaction is still `null` (the race documented above). Sequential by nature — each
+ * read decides whether the next happens — so it recurses rather than looping on `await`.
+ */
+async function retrieveChargeWithBalanceTransaction(
+  stripe: Stripe,
+  chargeId: string,
+  retryDelaysMs: readonly number[]
+): Promise<Stripe.Charge> {
+  const charge = await stripe.charges.retrieve(chargeId, { expand: ['balance_transaction'] });
+  const [nextDelayMs, ...remainingDelaysMs] = retryDelaysMs;
+  if (charge.balance_transaction !== null || nextDelayMs === undefined) {
+    return charge;
+  }
+  await sleep(nextDelayMs);
+  return retrieveChargeWithBalanceTransaction(stripe, chargeId, remainingDelaysMs);
+}
+
+/**
  * Retrieve the settlement fields for a succeeded PaymentIntent (Decision D). Reads the PI
  * to find its `latest_charge`, then the charge with an expanded `balance_transaction`. The
- * credit is `balance_transaction.amount` (GROSS settled AUD — the Stripe fee is Balo's cost
- * absorbed in the 25% markup, never deducted from the client's credit); `exchange_rate` is
+ * credit is the PaymentIntent's pinned ex-tax `creditMinor` (BAL-714), asserted against
+ * `balance_transaction.amount` (GROSS settled AUD — the Stripe fee is Balo's cost absorbed in the
+ * 25% markup, never deducted from the client's credit); a PaymentIntent with no pin credits
+ * `balance_transaction.amount` as before. `exchange_rate` is
  * the fx rate (null for AUD→AUD); `charge.currency`/`charge.amount` are the presentment
  * record. No app-side rate is ever used (invariant #8). Called by the webhook dispatcher.
  */
@@ -478,12 +550,7 @@ export async function retrieveSettlement(
     throw new Error(`PaymentIntent ${paymentIntentId} has no latest_charge to settle`);
   }
 
-  let charge = await stripe.charges.retrieve(chargeId, { expand: ['balance_transaction'] });
-  for (const delayMs of retryDelaysMs) {
-    if (charge.balance_transaction !== null) break;
-    await sleep(delayMs);
-    charge = await stripe.charges.retrieve(chargeId, { expand: ['balance_transaction'] });
-  }
+  const charge = await retrieveChargeWithBalanceTransaction(stripe, chargeId, retryDelaysMs);
 
   const balanceTransaction = charge.balance_transaction;
   if (typeof balanceTransaction === 'string') {
@@ -523,7 +590,7 @@ export async function retrieveSettlement(
   }
 
   return {
-    creditAmountMinor: balanceTransaction.amount,
+    ...settlementCredit(paymentIntentId, pi.metadata, balanceTransaction.amount),
     chargedCurrency: charge.currency,
     chargedAmountMinor: charge.amount,
     fxRate:
@@ -531,6 +598,74 @@ export async function retrieveSettlement(
     stripePaymentIntentId: paymentIntentId,
     stripeChargeId: charge.id,
     stripeBalanceTransactionId: balanceTransaction.id,
+    amountRefundedMinor: charge.amount_refunded,
+  };
+}
+
+type SettlementCredit = Pick<
+  SettlementFields,
+  | 'creditAmountMinor'
+  | 'taxMinor'
+  | 'taxRuleId'
+  | 'billingEntityId'
+  | 'billingEntityCode'
+  | 'taxRateBps'
+  | 'taxLabel'
+>;
+
+/**
+ * BAL-714 — the credit and tax of a settled PaymentIntent, from the pin stamped on its metadata.
+ *
+ * With a pin the wallet is credited the pinned ex-tax `creditMinor`, and `creditMinor + taxMinor`
+ * MUST equal what Stripe settled (`balance_transaction.amount`): any other split would credit
+ * money the card never paid, or hold back money it did. A mismatch throws, so the webhook 500s,
+ * Stripe retries, and the charge sits uncredited until a human acts — never a wrong credit.
+ *
+ * Without a pin (a PaymentIntent created before BAL-714) the credit is the settled amount and
+ * no tax is recorded. The tax triplet is all-or-nothing, so `taxMinor` is `null` unless the pin
+ * names a rule.
+ */
+function settlementCredit(
+  paymentIntentId: string,
+  metadata: Record<string, string>,
+  settledMinor: number
+): SettlementCredit {
+  const pin = parseTopupTaxMetadata(metadata);
+  if (pin === null) {
+    return {
+      creditAmountMinor: settledMinor,
+      taxMinor: null,
+      taxRuleId: null,
+      billingEntityId: null,
+      billingEntityCode: null,
+      taxRateBps: null,
+      taxLabel: null,
+    };
+  }
+  if (pin.creditMinor + pin.taxMinor !== settledMinor) {
+    log.error(
+      {
+        op: 'retrieveSettlement',
+        stripeId: paymentIntentId,
+        creditMinor: pin.creditMinor,
+        taxMinor: pin.taxMinor,
+        settledMinor,
+      },
+      'Pinned credit + tax does not equal the settled amount — money charged, credit held for a human'
+    );
+    throw new StripeSettlementError(
+      `Pinned credit ${pin.creditMinor} + tax ${pin.taxMinor} does not equal the settled ${settledMinor} for PaymentIntent ${paymentIntentId}`
+    );
+  }
+  const hasRule = pin.taxRuleId !== null && pin.billingEntityId !== null;
+  return {
+    creditAmountMinor: pin.creditMinor,
+    taxMinor: hasRule ? pin.taxMinor : null,
+    taxRuleId: hasRule ? pin.taxRuleId : null,
+    billingEntityId: hasRule ? pin.billingEntityId : null,
+    billingEntityCode: pin.billingEntityCode,
+    taxRateBps: pin.taxRateBps,
+    taxLabel: pin.taxLabel,
   };
 }
 
@@ -602,13 +737,13 @@ export async function findPaymentIntentByIdempotencyKey(input: {
     // `has_more` is the ONLY thing that can turn a miss into a non-proof: the window itself is
     // already bounded, so a fully-listed page means the charge does not exist.
     return { found: false, exhaustive: !page.has_more };
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.error(
       {
         op: 'findPaymentIntentByIdempotencyKey',
         customerId: input.customerId,
-        ...stripeErrorLogFields(err),
-        error: err instanceof Error ? err.message : String(err),
+        ...stripeErrorLogFields(error),
+        error: error instanceof Error ? error.message : String(error),
       },
       'Could not list PaymentIntents to recover a lost auto-top-up charge — reporting inconclusive'
     );

@@ -53,6 +53,12 @@ describe('deriveIdempotencyKey — per-reason shape', () => {
   it('keys an adjustment on the admin-supplied token', () => {
     expect(deriveIdempotencyKey({ reason: 'adjustment', token: 'tok_1' })).toBe('adjustment:tok_1');
   });
+
+  it('keys a top-up refund debit on the Stripe refund id (one debit per refund)', () => {
+    expect(deriveIdempotencyKey({ reason: 'topup_refund', stripeRefundId: 're_123' })).toBe(
+      'topup_refund:re_123'
+    );
+  });
 });
 
 describe('deriveIdempotencyKey — determinism & collision-freedom', () => {

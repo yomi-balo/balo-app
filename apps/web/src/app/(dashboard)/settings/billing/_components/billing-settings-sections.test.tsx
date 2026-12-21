@@ -67,6 +67,7 @@ describe('BillingSettingsSections', () => {
         wallet={WALLET}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
 
@@ -109,6 +110,7 @@ describe('BillingSettingsSections', () => {
         wallet={WALLET}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
 
@@ -132,6 +134,7 @@ describe('BillingSettingsSections', () => {
         wallet={wallet}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
 
@@ -167,6 +170,7 @@ describe('BillingSettingsSections', () => {
         wallet={WALLET}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
 
@@ -192,6 +196,7 @@ describe('BillingSettingsSections', () => {
         wallet={walletAfterRemoval}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
     expect(screen.getByRole('button', { name: /add a card/i })).toBeInTheDocument();
@@ -214,6 +219,7 @@ describe('BillingSettingsSections', () => {
         wallet={walletWithNewCard}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
 
@@ -234,6 +240,7 @@ describe('BillingSettingsSections', () => {
         wallet={wallet}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
 
@@ -256,6 +263,7 @@ describe('BillingSettingsSections', () => {
         wallet={WALLET}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
 
@@ -299,6 +307,7 @@ describe('BillingSettingsSections', () => {
         wallet={WALLET}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
 
@@ -318,6 +327,7 @@ describe('BillingSettingsSections', () => {
         wallet={staleFirstRefresh}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
     expect(screen.getByRole('button', { name: /add a card/i })).toBeInTheDocument();
@@ -340,6 +350,7 @@ describe('BillingSettingsSections', () => {
         wallet={genuinelyNewCard}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
     expect(await screen.findByText('Mastercard •••• 1111')).toBeInTheDocument();
@@ -364,6 +375,7 @@ describe('BillingSettingsSections', () => {
           wallet={wallet}
           billingEmail={BILLING_EMAIL}
           hasUnsettledOverdraft={false}
+          taxNote={null}
         />
       );
     }
@@ -416,6 +428,7 @@ describe('BillingSettingsSections', () => {
         wallet={wallet}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={false}
+        taxNote={null}
       />
     );
     expect(
@@ -431,6 +444,7 @@ describe('BillingSettingsSections', () => {
         wallet={wallet}
         billingEmail={BILLING_EMAIL}
         hasUnsettledOverdraft={true}
+        taxNote={null}
       />
     );
     expect(screen.getByText(/email support@balo\.expert/)).toBeInTheDocument();

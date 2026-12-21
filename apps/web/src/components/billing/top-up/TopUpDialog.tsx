@@ -18,6 +18,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
+import type { TopupTaxPreview } from '@balo/shared/tax';
 import { TopUpComposer } from './TopUpComposer';
 import type { WalletSnapshot, DisplayFxSnapshot } from './types';
 
@@ -83,6 +84,7 @@ interface TopUpDialogProps {
   readonly trigger: React.ReactNode;
   readonly wallet: WalletSnapshot;
   readonly fx: DisplayFxSnapshot | null;
+  readonly tax: TopupTaxPreview;
 }
 
 /**
@@ -90,7 +92,7 @@ interface TopUpDialogProps {
  * by the real `/billing/top-up` route for email + in-session deep-links. On a successful
  * purchase the composer swaps to its receipt; its "Done" action calls `close` to dismiss.
  */
-export function TopUpDialog({ trigger, wallet, fx }: Readonly<TopUpDialogProps>) {
+export function TopUpDialog({ trigger, wallet, fx, tax }: Readonly<TopUpDialogProps>) {
   return (
     <ResponsiveModal
       trigger={trigger}
@@ -102,7 +104,9 @@ export function TopUpDialog({ trigger, wallet, fx }: Readonly<TopUpDialogProps>)
         340px summary rail cannot hold its own column no matter how wide the viewport is. This is
         the caller-known answer `useContainerLayout` exists to accept.
       */}
-      {(close) => <TopUpComposer wallet={wallet} fx={fx} onClose={close} layoutHint="stacked" />}
+      {(close) => (
+        <TopUpComposer wallet={wallet} fx={fx} tax={tax} onClose={close} layoutHint="stacked" />
+      )}
     </ResponsiveModal>
   );
 }

@@ -31,7 +31,7 @@ Balo checks that your company can cover the minimum before the call starts.
 
 - **A card on file.** If your company has a card saved for automatic charging and nothing left
   unpaid from an earlier call, you're ready. Any time beyond your balance is charged to the card
-  after the call. While an earlier call is left unpaid, a top-up is needed first, even with a card.
+  after the call, plus GST for Australian companies. While an earlier call is left unpaid, a top-up is needed first, even with a card.
 - **Credit.** Otherwise, your company needs enough credit for 15 minutes with your expert, on top
   of what your upcoming booked consultations will need. If it falls short, Balo shows how
   much to add. See [Buying credit](/help/buying-credit).

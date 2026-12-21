@@ -48,6 +48,12 @@ interface LowBalanceModePickerProps {
    * would be duplication in both the UX and the Sonar sense.
    */
   readonly cardLabel?: string | null;
+  /**
+   * BAL-714 — "GST (10%) is added on top of each automatic top-up and end-of-call charge." for a
+   * company whose top-ups carry tax; `null` (the default) for everyone else. Shown inside the
+   * consent note, so the buyer reads it where they agree to automatic charging. Copy pending MJ.
+   */
+  readonly taxNote?: string | null;
 }
 
 interface ModeOption {
@@ -159,7 +165,7 @@ function AmountInput({
 }>) {
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const dollars = parseFloat(e.target.value.replace(/[^0-9.]/g, '')) || 0;
+      const dollars = Number.parseFloat(e.target.value.replace(/[^0-9.]/g, '')) || 0;
       onChange(Math.round(dollars * 100));
     },
     [onChange]
@@ -286,6 +292,7 @@ export function LowBalanceModePicker({
   settlesToCardOnFile,
   errors,
   cardLabel = null,
+  taxNote = null,
 }: Readonly<LowBalanceModePickerProps>) {
   const describe = useCallback(
     (option: ModeOption): string => {
@@ -362,8 +369,8 @@ export function LowBalanceModePicker({
           />
           <span>
             You&apos;re letting Balo charge {cardLabel ?? 'this card'} for consultation time beyond
-            your balance and for automatic top-ups, per your settings above. Change or turn this off
-            anytime.
+            your balance and for automatic top-ups, per your settings above.
+            {taxNote === null ? '' : ` ${taxNote}`} Change or turn this off anytime.
           </span>
         </p>
       )}

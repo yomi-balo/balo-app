@@ -7,12 +7,16 @@ const {
   mockRequireUser,
   mockLoadDashboardWalletData,
   mockLoadBillingSettingsWallet,
+  mockLoadTopupHistory,
+  mockResolveTopupTaxPreview,
   mockNotFound,
   mockBuildNavContext,
 } = vi.hoisted(() => ({
   mockRequireUser: vi.fn(),
   mockLoadDashboardWalletData: vi.fn(),
   mockLoadBillingSettingsWallet: vi.fn(),
+  mockLoadTopupHistory: vi.fn(),
+  mockResolveTopupTaxPreview: vi.fn(),
   mockNotFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
@@ -26,6 +30,18 @@ vi.mock('@/lib/credit/wallet-read', () => ({
   loadDashboardWalletData: mockLoadDashboardWalletData,
   loadBillingSettingsWallet: mockLoadBillingSettingsWallet,
 }));
+vi.mock('@/lib/credit/topup-history', () => ({ loadTopupHistory: mockLoadTopupHistory }));
+vi.mock('@/lib/tax/topup-tax-preview', () => ({
+  resolveTopupTaxPreview: mockResolveTopupTaxPreview,
+}));
+vi.mock('./_components/billing-history-section', () => ({
+  BillingHistorySection: ({ history }: { history: unknown[] | null }) => (
+    <div
+      data-testid="billing-history"
+      data-count={history === null ? 'failed' : String(history.length)}
+    />
+  ),
+}));
 vi.mock('./_components/credits-summary', () => ({
   CreditsSummary: ({ data }: { data: DashboardWalletData }) => (
     <div
@@ -37,8 +53,18 @@ vi.mock('./_components/credits-summary', () => ({
   ),
 }));
 vi.mock('./_components/billing-settings-sections', () => ({
-  BillingSettingsSections: ({ wallet }: { wallet: { walletId: string | null } }) => (
-    <div data-testid="billing-settings-sections" data-wallet-id={String(wallet.walletId)} />
+  BillingSettingsSections: ({
+    wallet,
+    taxNote,
+  }: {
+    wallet: { walletId: string | null };
+    taxNote: string | null;
+  }) => (
+    <div
+      data-testid="billing-settings-sections"
+      data-wallet-id={String(wallet.walletId)}
+      data-tax-note={taxNote ?? ''}
+    />
   ),
 }));
 
@@ -52,6 +78,8 @@ beforeEach(() => {
   // Default to a company workspace; the expert case overrides it.
   mockBuildNavContext.mockResolvedValue({ workspaceType: 'company', capabilities: [] });
   mockLoadBillingSettingsWallet.mockResolvedValue(null);
+  mockLoadTopupHistory.mockResolvedValue([]);
+  mockResolveTopupTaxPreview.mockResolvedValue({ state: 'none', billingEntityCode: 'AU' });
 });
 
 describe('CreditsBillingPage', () => {
@@ -216,5 +244,99 @@ describe('CreditsBillingPage', () => {
 
     expect(screen.getByTestId('summary')).toBeInTheDocument();
     expect(screen.queryByTestId('billing-settings-sections')).not.toBeInTheDocument();
+  });
+  describe('billing history and GST note (BAL-714)', () => {
+    const HOLDER_SETTINGS = (walletId: string | null) => ({
+      wallet: {
+        walletId,
+        balanceMinor: 25_000,
+        lowBalanceMode: 'notify_only',
+        savedCard: null,
+        topupReloadMinor: 10_000,
+        topupThresholdMinor: 2_000,
+      },
+      billingEmail: {
+        email: null,
+        source: null,
+        setAt: null,
+        setByName: null,
+        setByIsFormerMember: false,
+      },
+      hasUnsettledOverdraft: false,
+    });
+
+    beforeEach(() => {
+      mockRequireUser.mockResolvedValue({ id: 'user-1', companyId: 'company-1' });
+      mockLoadDashboardWalletData.mockResolvedValue({ kind: 'holder', balanceMinor: 0, fx: null });
+    });
+
+    it('loads the wallet history and tax preview for a holder and renders the history section', async () => {
+      mockLoadBillingSettingsWallet.mockResolvedValue(HOLDER_SETTINGS('wallet-1'));
+      mockLoadTopupHistory.mockResolvedValue([{ id: 'a' }, { id: 'b' }]);
+
+      render(await CreditsBillingPage());
+
+      expect(mockLoadTopupHistory).toHaveBeenCalledWith('wallet-1');
+      expect(mockResolveTopupTaxPreview).toHaveBeenCalledWith('company-1');
+      expect(screen.getByTestId('billing-history')).toHaveAttribute('data-count', '2');
+    });
+
+    it('hands the picker the GST-on-top note only when the rule applies', async () => {
+      mockLoadBillingSettingsWallet.mockResolvedValue(HOLDER_SETTINGS('wallet-1'));
+      mockResolveTopupTaxPreview.mockResolvedValue({
+        state: 'applies',
+        rateBps: 1000,
+        label: 'GST',
+        billingEntityCode: 'AU',
+      });
+
+      render(await CreditsBillingPage());
+
+      expect(screen.getByTestId('billing-settings-sections')).toHaveAttribute(
+        'data-tax-note',
+        'GST (10%) is added on top of each automatic top-up and end-of-call charge.'
+      );
+    });
+
+    it('passes no note when the company pays no GST', async () => {
+      mockLoadBillingSettingsWallet.mockResolvedValue(HOLDER_SETTINGS('wallet-1'));
+
+      render(await CreditsBillingPage());
+
+      expect(screen.getByTestId('billing-settings-sections')).toHaveAttribute('data-tax-note', '');
+    });
+
+    it('shows an empty history for an unprovisioned wallet without reading the ledger', async () => {
+      mockLoadBillingSettingsWallet.mockResolvedValue(HOLDER_SETTINGS(null));
+
+      render(await CreditsBillingPage());
+
+      expect(mockLoadTopupHistory).not.toHaveBeenCalled();
+      expect(screen.getByTestId('billing-history')).toHaveAttribute('data-count', '0');
+    });
+
+    it('logs and shows the failure state when only the history read fails, keeping the page', async () => {
+      mockLoadBillingSettingsWallet.mockResolvedValue(HOLDER_SETTINGS('wallet-1'));
+      mockLoadTopupHistory.mockRejectedValue(new Error('ledger down'));
+
+      render(await CreditsBillingPage());
+
+      expect(screen.getByTestId('billing-history')).toHaveAttribute('data-count', 'failed');
+      expect(screen.getByTestId('billing-settings-sections')).toBeInTheDocument();
+      expect(log.error).toHaveBeenCalledWith(
+        'Failed to load billing history',
+        expect.objectContaining({ userId: 'user-1', companyId: 'company-1', error: 'ledger down' })
+      );
+    });
+
+    it('renders no history section and reads neither for a non-holder', async () => {
+      mockLoadBillingSettingsWallet.mockResolvedValue(null);
+
+      render(await CreditsBillingPage());
+
+      expect(screen.queryByTestId('billing-history')).not.toBeInTheDocument();
+      expect(mockLoadTopupHistory).not.toHaveBeenCalled();
+      expect(mockResolveTopupTaxPreview).not.toHaveBeenCalled();
+    });
   });
 });

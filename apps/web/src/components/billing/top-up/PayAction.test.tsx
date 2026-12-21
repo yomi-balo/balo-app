@@ -11,6 +11,8 @@ const mockRetrievePaymentIntent = vi.fn();
 const mockSubmit = vi.fn();
 const mockUpdate = vi.fn();
 
+const { mockRefresh } = vi.hoisted(() => ({ mockRefresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
 vi.mock('@stripe/react-stripe-js', () => ({
   useStripe: () => ({
     confirmPayment: mockConfirmPayment,
@@ -54,6 +56,7 @@ function renderAction(overrides: {
   const source = overrides.paymentMethodSource ?? 'new_card';
   const buildStartInput = (): StartPurchaseInput => ({
     amountMinor: 100_000,
+    expectedTaxMinor: 0,
     clientRequestId: '550e8400-e29b-41d4-a716-446655440002',
     config: {
       lowBalanceMode: overrides.lowBalanceMode ?? 'keep_going',
@@ -65,6 +68,7 @@ function renderAction(overrides: {
   render(
     <PayAction
       amountMinor={100_000}
+      taxMinor={0}
       promoMinor={0}
       promoCodeId={null}
       promoCode={null}
@@ -186,6 +190,63 @@ describe('PayAction', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(mockConfirmPayment).not.toHaveBeenCalled();
     expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  // ── Tax (BAL-714) ─────────────────────────────────────────────────────────
+
+  it('labels Pay with credit + GST and keeps the Payment Element on that total', async () => {
+    renderAction({ extra: { taxMinor: 10_000 } });
+
+    expect(screen.getByRole('button', { name: 'Pay A$1,100.00' })).toBeEnabled();
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ amount: 110_000 }));
+  });
+
+  it('hands the receipt the tax and billing entity of the charge', async () => {
+    const { onComplete } = renderAction({
+      extra: { taxMinor: 10_000, billingEntity: 'AU' },
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /Pay/i }));
+
+    await waitFor(() => expect(onComplete).toHaveBeenCalled());
+    expect(onComplete).toHaveBeenCalledWith(
+      expect.objectContaining({ amountMinor: 100_000, taxMinor: 10_000, billingEntity: 'AU' })
+    );
+  });
+
+  it('defaults the billing entity to null', async () => {
+    const { onComplete } = renderAction({});
+    await userEvent.click(screen.getByRole('button', { name: /Pay/i }));
+    await waitFor(() => expect(onComplete).toHaveBeenCalled());
+    expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ billingEntity: null }));
+  });
+
+  it('shows the tax_unavailable copy and charges nothing', async () => {
+    mockStartPurchaseAction.mockResolvedValue({ ok: false, error: 'tax_unavailable' });
+    const { onComplete, onCardDeclined } = renderAction({});
+
+    await userEvent.click(screen.getByRole('button', { name: /Pay/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Top-ups are paused for your company/i
+    );
+    expect(mockConfirmPayment).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onCardDeclined).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it('on tax_changed keeps the message, rotates the request id and refreshes the preview', async () => {
+    mockStartPurchaseAction.mockResolvedValue({ ok: false, error: 'tax_changed' });
+    const { onComplete, onCardDeclined } = renderAction({});
+
+    await userEvent.click(screen.getByRole('button', { name: /Pay/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Tax for this top-up changed/i);
+    expect(mockConfirmPayment).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onCardDeclined).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
   // ── The <Elements> hoist regression test ──────────────────────────────────

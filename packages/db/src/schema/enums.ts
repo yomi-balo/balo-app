@@ -493,8 +493,11 @@ export const creditEntryTypeEnum = pgEnum('credit_entry_type', [
  * The granular ledger "why" (full set per ADR-1040, incl. promo). Maps onto
  * `credit_entry_type` (documented in the reason→entry_type table in the plan):
  * manual_purchase/auto_topup/overdraft_settlement → purchase; session_consume →
- * consume; dormancy_expiry → expiry; promo/adjustment → adjustment. Only
- * session_consume + overdraft_settlement write a member-attributed audit row.
+ * consume; dormancy_expiry → expiry; promo/adjustment → adjustment; topup_refund →
+ * refund. Only session_consume + overdraft_settlement write a member-attributed audit row.
+ *
+ * APPEND-ONLY. `topup_refund` (BAL-714) arrived by `ALTER TYPE … ADD VALUE`: no default,
+ * CHECK or index predicate names it, so the migration that adds it never uses it (55P04).
  */
 export const creditLedgerReasonEnum = pgEnum('credit_ledger_reason', [
   'manual_purchase',
@@ -504,6 +507,8 @@ export const creditLedgerReasonEnum = pgEnum('credit_ledger_reason', [
   'dormancy_expiry',
   'promo',
   'adjustment',
+  // BAL-714 — the credit portion of one Stripe refund of a cash-in charge (entry_type `refund`).
+  'topup_refund',
 ]);
 
 /**
@@ -1696,3 +1701,12 @@ export const taxIdConditionEnum = pgEnum('tax_id_condition', [
   'valid',
   'invalid_or_missing',
 ]);
+
+// ── BAL-714 — tax documents on credit top-ups ─────────────────────────────────────────────
+//
+// Restated as `TAX_DOCUMENT_KINDS` in `@balo/shared/tax`; the type-agreement pin in
+// `schema/tax-documents.ts` holds the two together. A standalone `CREATE TYPE`, so its literals
+// are safe in the same migration's CHECKs and partial-index predicates. APPEND-ONLY.
+
+/** The legal document a taxed top-up carries (`tax_documents.kind`, `tax_document_sequences.kind`). */
+export const taxDocumentKindEnum = pgEnum('tax_document_kind', ['tax_invoice', 'adjustment_note']);

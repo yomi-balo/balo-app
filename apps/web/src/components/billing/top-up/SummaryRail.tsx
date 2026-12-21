@@ -1,14 +1,19 @@
 'use client';
 
 import { Clock, CreditCard, Gift, type LucideIcon } from 'lucide-react';
+import { bpsToPercentInput, type TopupTaxPreview } from '@balo/shared/tax';
 import { cn } from '@/lib/utils';
 import { BaloCard } from '@/components/balo/card/balo-card';
 import { TopUpHero } from './TopUpHero';
 import { formatAud, formatIndicative, timeStr } from '@/lib/credit/display-constants';
+import { TAX_PREVIEW_NOTICES } from './tax-preview-copy';
 import type { DisplayFxSnapshot } from './types';
 
 interface SummaryRailProps {
   readonly amountMinor: number;
+  /** What GST adds to this top-up, in AUD minor units; 0 unless `tax` applies. */
+  readonly taxMinor: number;
+  readonly tax: TopupTaxPreview;
   readonly promoMinor: number;
   readonly promoCode: string | null;
   readonly fx: DisplayFxSnapshot | null;
@@ -70,6 +75,8 @@ function SummaryLine({
  */
 export function SummaryRail({
   amountMinor,
+  taxMinor,
+  tax,
   promoMinor,
   promoCode,
   fx,
@@ -100,6 +107,15 @@ export function SummaryRail({
             <SummaryLine label="Credited to wallet" value={formatAud(creditedMinor)} strong />
           </>
         )}
+        {tax.state === 'applies' && (
+          <>
+            <SummaryLine
+              label={`${tax.label} (${bpsToPercentInput(tax.rateBps)}%)`}
+              value={formatAud(taxMinor)}
+            />
+            <SummaryLine label="Total charged" value={formatAud(amountMinor + taxMinor)} strong />
+          </>
+        )}
         <SummaryLine icon={CreditCard} label="Paying with" value={payingWith} />
 
         <div className="bg-border/60 my-3 h-px" />
@@ -108,6 +124,12 @@ export function SummaryRail({
           <Clock className="size-3.5" strokeWidth={2.3} aria-hidden="true" /> Buys ≈{' '}
           {timeStr(creditedMinor)}
         </p>
+
+        {(tax.state === 'blocked' || tax.state === 'unavailable') && (
+          <output className="text-muted-foreground mb-3 block text-[13px] font-medium">
+            {TAX_PREVIEW_NOTICES[tax.state]}
+          </output>
+        )}
 
         {payAction}
 

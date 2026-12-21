@@ -14,7 +14,39 @@ import {
   retrieveSettlement,
 } from './charges.js';
 import { StripeSettlementError } from './errors.js';
+import type { TopupTaxPin } from '@balo/shared/tax';
 import { mockStripe, MockStripeCardError, resetStripeMock } from '../../test/mocks/stripe.js';
+
+/** A$50.00 credit + A$5.00 GST. */
+const GST_PIN: TopupTaxPin = {
+  kind: 'rule',
+  creditMinor: 5000,
+  taxMinor: 500,
+  rateBps: 1000,
+  taxLabel: 'GST',
+  taxRuleId: 'rule_1',
+  billingEntityId: 'entity_1',
+  billingEntityCode: 'AU',
+};
+
+/** A$100.00 credit, no rule — charged without tax. */
+const NO_RULE_PIN: TopupTaxPin = {
+  kind: 'no_rule',
+  creditMinor: 10000,
+  taxMinor: 0,
+  reason: 'no_matching_rule',
+  billingEntityCode: 'AU',
+};
+
+const GST_METADATA = {
+  creditMinor: '5000',
+  taxMinor: '500',
+  taxRuleId: 'rule_1',
+  billingEntityId: 'entity_1',
+  billingEntity: 'AU',
+  taxRateBps: '1000',
+  taxLabel: 'GST',
+};
 
 describe('charges', () => {
   const originalKey = process.env.STRIPE_SECRET_KEY;
@@ -39,8 +71,7 @@ describe('charges', () => {
       const result = await createOnSessionPurchaseIntent({
         walletId: 'wallet_1',
         customerId: 'cus_1',
-        presentmentCurrency: 'usd',
-        presentmentAmountMinor: 5000,
+        tax: GST_PIN,
         initiatingMemberId: 'member_1',
         idempotencyKey: 'purchase:wallet_1:req_1',
       });
@@ -50,11 +81,17 @@ describe('charges', () => {
       // create returns the SAME PI, so the wallet is never double-credited.
       expect(mockStripe.paymentIntents.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          amount: 5000,
-          currency: 'usd',
+          // BAL-714 — the card is charged credit + tax, in AUD.
+          amount: 5500,
+          currency: 'aud',
           customer: 'cus_1',
           setup_future_usage: 'off_session',
-          metadata: { walletId: 'wallet_1', reason: 'manual_purchase', memberId: 'member_1' },
+          metadata: {
+            walletId: 'wallet_1',
+            reason: 'manual_purchase',
+            memberId: 'member_1',
+            ...GST_METADATA,
+          },
         }),
         { idempotencyKey: 'purchase:wallet_1:req_1' }
       );
@@ -73,8 +110,7 @@ describe('charges', () => {
       await createOnSessionPurchaseIntent({
         walletId: 'wallet_1',
         customerId: 'cus_1',
-        presentmentCurrency: 'usd',
-        presentmentAmountMinor: 5000,
+        tax: GST_PIN,
         initiatingMemberId: 'member_1',
         idempotencyKey: 'purchase:wallet_1:req_1',
         promoCode: 'WELCOME50',
@@ -86,6 +122,7 @@ describe('charges', () => {
             walletId: 'wallet_1',
             reason: 'manual_purchase',
             memberId: 'member_1',
+            ...GST_METADATA,
             promoCode: 'WELCOME50',
           },
         }),
@@ -102,8 +139,7 @@ describe('charges', () => {
       await createOnSessionPurchaseIntent({
         walletId: 'wallet_1',
         customerId: 'cus_1',
-        presentmentCurrency: 'usd',
-        presentmentAmountMinor: 5000,
+        tax: GST_PIN,
         initiatingMemberId: 'member_1',
         idempotencyKey: 'purchase:wallet_1:req_1',
       });
@@ -119,8 +155,7 @@ describe('charges', () => {
         createOnSessionPurchaseIntent({
           walletId: 'wallet_1',
           customerId: 'cus_1',
-          presentmentCurrency: 'usd',
-          presentmentAmountMinor: 5000,
+          tax: GST_PIN,
           initiatingMemberId: 'member_1',
           idempotencyKey: 'purchase:wallet_1:req_1',
         })
@@ -133,8 +168,7 @@ describe('charges', () => {
       walletId: 'wallet_1',
       customerId: 'cus_1',
       paymentMethodId: 'pm_1',
-      presentmentCurrency: 'aud',
-      presentmentAmountMinor: 100_000,
+      tax: GST_PIN,
       initiatingMemberId: 'member_1',
       idempotencyKey: 'purchase:wallet_1:req_1',
       returnUrl: 'https://app.balo.test/billing/top-up',
@@ -157,7 +191,7 @@ describe('charges', () => {
       });
       expect(mockStripe.paymentIntents.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          amount: 100_000,
+          amount: 5500,
           currency: 'aud',
           customer: 'cus_1',
           payment_method: 'pm_1',
@@ -188,8 +222,7 @@ describe('charges', () => {
       await createOnSessionPurchaseIntent({
         walletId: 'wallet_1',
         customerId: 'cus_1',
-        presentmentCurrency: 'aud',
-        presentmentAmountMinor: 100_000,
+        tax: GST_PIN,
         initiatingMemberId: 'member_1',
         idempotencyKey: 'purchase:wallet_1:req_1',
         promoCode: 'WELCOME50',
@@ -205,6 +238,7 @@ describe('charges', () => {
         walletId: 'wallet_1',
         reason: 'manual_purchase',
         memberId: 'member_1',
+        ...GST_METADATA,
         promoCode: 'WELCOME50',
       });
     });
@@ -270,7 +304,7 @@ describe('charges', () => {
         customerId: 'cus_1',
         paymentMethodId: 'pm_1',
         currency: 'aud',
-        amountMinor: 10000,
+        tax: GST_PIN,
         reason: 'overdraft_settlement',
         idempotencyKey: 'overdraft_settlement:session_1',
         memberId: 'member_1',
@@ -280,7 +314,7 @@ describe('charges', () => {
       expect(result).toEqual({ status: 'processing', paymentIntentId: 'pi_2' });
       expect(mockStripe.paymentIntents.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          amount: 10000,
+          amount: 5500,
           currency: 'aud',
           customer: 'cus_1',
           payment_method: 'pm_1',
@@ -292,6 +326,7 @@ describe('charges', () => {
             idempotencyKey: 'overdraft_settlement:session_1',
             memberId: 'member_1',
             sessionId: 'session_1',
+            ...GST_METADATA,
           }),
         }),
         { idempotencyKey: 'overdraft_settlement:session_1' }
@@ -311,7 +346,7 @@ describe('charges', () => {
         customerId: 'cus_1',
         paymentMethodId: 'pm_1',
         currency: 'aud',
-        amountMinor: 10000,
+        tax: NO_RULE_PIN,
         reason: 'auto_topup',
         idempotencyKey: 'auto_topup:wallet_1:entry_1',
         triggeringEntryId: 'entry_1',
@@ -335,7 +370,7 @@ describe('charges', () => {
           customerId: 'cus_1',
           paymentMethodId: 'pm_1',
           currency: 'aud',
-          amountMinor: 10000,
+          tax: NO_RULE_PIN,
           reason: 'auto_topup',
           idempotencyKey: 'auto_topup:wallet_1:entry_1',
           triggeringEntryId: 'entry_1',
@@ -356,6 +391,7 @@ describe('charges', () => {
 
       const settlement = await retrieveSettlement('pi_4');
 
+      // No pin on the PaymentIntent (created before BAL-714): credit = settled amount, no tax.
       expect(settlement).toEqual({
         creditAmountMinor: 10000,
         chargedCurrency: 'aud',
@@ -364,10 +400,101 @@ describe('charges', () => {
         stripePaymentIntentId: 'pi_4',
         stripeChargeId: 'ch_4',
         stripeBalanceTransactionId: 'txn_4',
+        taxMinor: null,
+        taxRuleId: null,
+        billingEntityId: null,
+        billingEntityCode: null,
+        taxRateBps: null,
+        taxLabel: null,
       });
       expect(mockStripe.charges.retrieve).toHaveBeenCalledWith('ch_4', {
         expand: ['balance_transaction'],
       });
+    });
+
+    it('credits the PINNED ex-tax amount and records the tax when credit + tax = the settled amount', async () => {
+      mockStripe.paymentIntents.retrieve.mockResolvedValue({
+        id: 'pi_t1',
+        latest_charge: 'ch_t1',
+        metadata: {
+          creditMinor: '200000',
+          taxMinor: '20000',
+          taxRuleId: 'rule_1',
+          billingEntityId: 'entity_1',
+          billingEntity: 'AU',
+          taxRateBps: '1000',
+          taxLabel: 'GST',
+        },
+      });
+      mockStripe.charges.retrieve.mockResolvedValue({
+        id: 'ch_t1',
+        currency: 'aud',
+        amount: 220000,
+        balance_transaction: { id: 'txn_t1', amount: 220000, currency: 'aud', exchange_rate: null },
+      });
+
+      const settlement = await retrieveSettlement('pi_t1');
+
+      expect(settlement.creditAmountMinor).toBe(200000);
+      expect(settlement.chargedAmountMinor).toBe(220000);
+      expect(settlement).toMatchObject({
+        taxMinor: 20000,
+        taxRuleId: 'rule_1',
+        billingEntityId: 'entity_1',
+        billingEntityCode: 'AU',
+        taxRateBps: 1000,
+        taxLabel: 'GST',
+      });
+    });
+
+    it('reports how much of the charge was already refunded (BAL-714)', async () => {
+      mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_rf', latest_charge: 'ch_rf' });
+      mockStripe.charges.retrieve.mockResolvedValue({
+        id: 'ch_rf',
+        currency: 'aud',
+        amount: 10000,
+        amount_refunded: 4000,
+        balance_transaction: { id: 'txn_rf', amount: 10000, currency: 'aud', exchange_rate: null },
+      });
+
+      expect((await retrieveSettlement('pi_rf')).amountRefundedMinor).toBe(4000);
+    });
+
+    it('records no tax triplet for a no-rule pin: the credit is the pinned credit', async () => {
+      mockStripe.paymentIntents.retrieve.mockResolvedValue({
+        id: 'pi_t2',
+        latest_charge: 'ch_t2',
+        metadata: { creditMinor: '30000', taxMinor: '0' },
+      });
+      mockStripe.charges.retrieve.mockResolvedValue({
+        id: 'ch_t2',
+        currency: 'aud',
+        amount: 30000,
+        balance_transaction: { id: 'txn_t2', amount: 30000, currency: 'aud', exchange_rate: null },
+      });
+
+      const settlement = await retrieveSettlement('pi_t2');
+
+      expect(settlement.creditAmountMinor).toBe(30000);
+      expect(settlement.taxMinor).toBeNull();
+      expect(settlement.taxRuleId).toBeNull();
+      expect(settlement.billingEntityId).toBeNull();
+    });
+
+    it('throws StripeSettlementError when pinned credit + tax differs from the settled amount', async () => {
+      mockStripe.paymentIntents.retrieve.mockResolvedValue({
+        id: 'pi_t3',
+        latest_charge: 'ch_t3',
+        metadata: { creditMinor: '200000', taxMinor: '20000', taxRuleId: 'rule_1' },
+      });
+      mockStripe.charges.retrieve.mockResolvedValue({
+        id: 'ch_t3',
+        currency: 'aud',
+        amount: 210000,
+        balance_transaction: { id: 'txn_t3', amount: 210000, currency: 'aud', exchange_rate: null },
+      });
+
+      await expect(retrieveSettlement('pi_t3')).rejects.toBeInstanceOf(StripeSettlementError);
     });
 
     it('maps a USD→AUD charge: gross settled AUD credit distinct from presentment, fx captured', async () => {
@@ -514,9 +641,29 @@ describe('charges', () => {
         amountRefundedMinor: 0,
         amountMinor: 10_000,
         currency: 'aud',
+        pinnedAmounts: null,
       });
       // READ-ONLY — it only retrieves; it never creates a charge.
       expect(mockStripe.paymentIntents.create).not.toHaveBeenCalled();
+    });
+
+    it('reports the pinned ex-tax credit and tax, and null for a missing or unreadable pin (BAL-714)', async () => {
+      const base = { id: 'pi_pin', status: 'canceled', amount: 11_000, currency: 'aud' };
+      mockStripe.paymentIntents.retrieve.mockResolvedValueOnce({
+        ...base,
+        metadata: { creditMinor: '10000', taxMinor: '1000', taxLabel: 'GST' },
+      });
+      expect((await retrievePaymentIntentStatus('pi_pin'))?.pinnedAmounts).toEqual({
+        creditMinor: 10_000,
+        taxMinor: 1000,
+        taxLabel: 'GST',
+      });
+
+      mockStripe.paymentIntents.retrieve.mockResolvedValueOnce({
+        ...base,
+        metadata: { creditMinor: '10000', taxMinor: 'x' },
+      });
+      expect((await retrievePaymentIntentStatus('pi_pin'))?.pinnedAmounts).toBeNull();
     });
 
     it('EXPANDS latest_charge — a refund is invisible without it', async () => {

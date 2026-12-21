@@ -5,6 +5,7 @@ import {
   Notice,
   Paragraph,
   PrimaryButton,
+  SecondaryButton,
   Title,
 } from './email-kit.js';
 
@@ -27,6 +28,13 @@ export interface CreditTopupCompletedEmailProps {
   readonly expiryDate: string;
   readonly ctaUrl: string;
   readonly baseUrl: string;
+  /** BAL-714: tax label (e.g. "GST") and the formatted tax on top of the credit. Null when untaxed. */
+  readonly taxLabel?: string | null;
+  readonly tax?: string | null;
+  /** BAL-714: the formatted total charged (credit + tax), shown with `tax`. */
+  readonly totalCharged?: string | null;
+  /** BAL-714: link to the tax invoice PDF; null while no invoice exists. */
+  readonly invoiceUrl?: string | null;
 }
 
 /**
@@ -48,6 +56,10 @@ export function CreditTopupCompletedEmail({
   expiryDate,
   ctaUrl,
   baseUrl,
+  taxLabel = null,
+  tax = null,
+  totalCharged = null,
+  invoiceUrl = null,
 }: Readonly<CreditTopupCompletedEmailProps>) {
   const previewText = `You're topped up — ${balanceAfter} is ready to spend.`;
 
@@ -64,6 +76,11 @@ export function CreditTopupCompletedEmail({
         Your top-up went through. {credited} of credit has been added to your balance
         {showCharged ? `, charged as ${charged} in your local currency` : ''}.
       </Paragraph>
+      {tax && totalCharged && (
+        <Paragraph>
+          {`${taxLabel ?? 'Tax'} of ${tax} was added on top, so ${totalCharged} was charged in total.`}
+        </Paragraph>
+      )}
       {promoBonus && (
         <Notice tone="success" heading="Bonus credit applied">
           {`${promoBonus} of promo credit was added on top of your top-up.`}
@@ -74,6 +91,7 @@ export function CreditTopupCompletedEmail({
         top-up keeps it going, so nothing is left hanging.
       </Paragraph>
       <PrimaryButton href={ctaUrl}>Find an expert</PrimaryButton>
+      {invoiceUrl && <SecondaryButton href={invoiceUrl}>Download your tax invoice</SecondaryButton>}
     </EmailShell>
   );
 }

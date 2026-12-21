@@ -1,3 +1,5 @@
+import type { BillingEntityCode, TopupTaxPin } from '@balo/shared/tax';
+
 /**
  * Shared types for the Stripe provider layer (BAL-382). Pure type module — no runtime,
  * no Stripe import — so it is safe to import from anywhere in the provider surface.
@@ -9,7 +11,11 @@
  * compute an app-side rate). All amounts are integer minor units.
  */
 export interface SettlementFields {
-  /** AUD minor units credited = `balance_transaction.amount` (GROSS settled AUD, not net). */
+  /**
+   * AUD minor units credited to the wallet: the PaymentIntent's pinned ex-tax `creditMinor`
+   * (BAL-714), asserted to equal `balance_transaction.amount − taxMinor`. A PaymentIntent from
+   * before BAL-714 carries no pin: it is `balance_transaction.amount` (GROSS settled AUD).
+   */
   creditAmountMinor: number;
   /** `charge.currency` — the presentment currency, lowercase (e.g. 'usd', 'aud'). */
   chargedCurrency: string;
@@ -20,6 +26,24 @@ export interface SettlementFields {
   stripePaymentIntentId: string;
   stripeChargeId: string;
   stripeBalanceTransactionId: string;
+  /**
+   * BAL-714 — the tax pinned on the PaymentIntent, charged ON TOP of `creditAmountMinor`. All
+   * six are `null` for a PaymentIntent that carries no pin (created before BAL-714) and for a
+   * pin with no rule; `taxMinor` is `null` unless `taxRuleId` is set (the ledger's tax triplet
+   * is all-or-nothing).
+   */
+  taxMinor: number | null;
+  taxRuleId: string | null;
+  billingEntityId: string | null;
+  billingEntityCode: BillingEntityCode | null;
+  taxRateBps: number | null;
+  taxLabel: string | null;
+  /**
+   * BAL-714 — `charge.amount_refunded` when the settlement was read: `> 0` means money already
+   * went back to the card, so the credit must apply those refunds with it. Absent on a settlement
+   * built outside `retrieveSettlement`.
+   */
+  amountRefundedMinor?: number;
 }
 
 /**
@@ -62,7 +86,8 @@ export type OffSessionChargeInput = {
   customerId: string;
   paymentMethodId: string;
   currency: string;
-  amountMinor: number;
+  /** BAL-714 — the pinned tax: the card is charged `creditMinor + taxMinor`, the wallet gets the credit. */
+  tax: TopupTaxPin;
   /** Stable state-derived key (from `deriveIdempotencyKey`) — Stripe key AND webhook metadata. */
   idempotencyKey: string;
 } & (
@@ -119,6 +144,12 @@ export type StripeEffect =
        * "Visa •••• 4242" is cosmetic, a failed credit is a money bug).
        */
       cardOnFile: CardOnFileFields | null;
+      /**
+       * BAL-714 — refunds of this charge that Stripe already holds when the credit lands (a
+       * `charge.refunded` processed before the credit was acked with no effect). Applied in the
+       * credit's transaction on a fresh credit; empty when the charge has none.
+       */
+      earlyRefunds?: { refundId: string; amountMinor: number }[];
       settlement: SettlementFields;
     }
   | {
@@ -157,6 +188,10 @@ export type StripeEffect =
        */
       triggeringEntryId: string | null;
       amountMinor: number | null;
+      /** BAL-714: the tax charged on top of `amountMinor` (the pinned credit); `null` off the auto_topup arm. */
+      taxMinor: number | null;
+      /** BAL-714: that tax's label (e.g. 'GST'); `null` when the PI carries none. */
+      taxLabel: string | null;
     }
   | {
       kind: 'dispute';
@@ -167,6 +202,27 @@ export type StripeEffect =
       amountMinor: number;
       currency: string;
       reason: string;
+    }
+  | {
+      /**
+       * BAL-714 — a charge was refunded (`charge.refunded`). `refunds` are the charge's Stripe
+       * refunds (succeeded or pending), oldest first, each with the amount it returned to the
+       * card. The applier splits each into credit and tax and debits the credit.
+       */
+      kind: 'topup_refunded';
+      walletId: string;
+      chargeId: string;
+      paymentIntentId: string;
+      refunds: { refundId: string; amountMinor: number }[];
+      /** Unix seconds the charge was created (`charge.created`). Absent on the credit path. */
+      chargeCreatedSec?: number;
+      /**
+       * The PaymentIntent has succeeded and a webhook credit is still due for it (manual purchases
+       * and auto-top-ups alike), so a charge with no ledger row yet is an ordering race to retry
+       * rather than a refund to drop. `false` for a PaymentIntent that has not succeeded. Absent on
+       * the credit path.
+       */
+      creditExpected?: boolean;
     }
   | {
       /**
@@ -223,9 +279,13 @@ export interface CreditTopupReceipt {
   walletId: string;
   companyId: string;
   purchaserUserId: string | null; // the initiating member (recipient 'self')
-  creditedMinor: number; // GROSS settled AUD credited
+  creditedMinor: number; // ex-tax AUD credited (BAL-714: tax rides on top, below)
   chargedCurrency: string; // presentment currency (lowercase)
-  chargedAmountMinor: number; // presentment minor units
+  chargedAmountMinor: number; // presentment minor units (credit + tax)
+  taxMinor: number; // BAL-714: tax charged on top of the credit (0 when none)
+  taxLabel: string | null; // BAL-714: e.g. 'GST'
+  taxDocumentId: string | null; // BAL-714: the pending/issued tax invoice, when one was written
+  billingEntityCode: BillingEntityCode | null; // BAL-714
   promoGrantedMinor: number; // 0 when no promo was redeemed at settlement
   balanceAfterMinor: number; // wallet balance after the credit (+ any promo grant)
   expiresAt: string | null; // ISO rolled expiry (rolling-expiry reassurance)

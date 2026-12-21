@@ -49,6 +49,12 @@ export type {
 export { scheduledNotificationFactory } from './scheduled-notification.factory';
 export { creditWalletFactory } from './credit-wallet.factory';
 export type { CreditWalletFactoryResult } from './credit-wallet.factory';
+export { seededAuGst, taxedCashInFactory, pendingTaxInvoiceFactory } from './tax-document.factory';
+export type {
+  SeededAuGst,
+  TaxedCashInFactoryResult,
+  PendingTaxInvoiceFactoryResult,
+} from './tax-document.factory';
 export { promoCodeFactory, promoRedemptionFactory } from './promo-code.factory';
 export type { PromoRedemptionFactoryResult } from './promo-code.factory';
 export { rescheduleProposalFactory } from './reschedule-proposal.factory';

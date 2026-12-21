@@ -3,13 +3,13 @@ import type { AdminAlertDetail } from './detail';
 import type { AdminAlertGroup, AdminAlertCadence } from './groups';
 
 /**
- * BAL-548 / ADR-1055 — the kind registry: THE twenty-seven-row table (twenty-seven registered kinds,
- * twelve of which — the ten event-driven kinds plus the `sweep.failed` and
+ * BAL-548 / ADR-1055 — the kind registry: THE twenty-eight-row table (twenty-eight registered kinds,
+ * thirteen of which — the eleven event-driven kinds plus the `sweep.failed` and
  * `scheduled_notification.failed` sentinels — have no finder) that a `packages/db` invariant
  * (`admin-alert-kinds-have-exactly-one-writer.test.ts`) value-imports to prove every kind has
  * EXACTLY one writer: a finder XOR a `raise()` call site.
  *
- * ⚠ FIFTEEN FINDER KINDS, TEN EVENT-DRIVEN, PLUS TWO NO-FINDER SENTINELS (`sweep.failed`,
+ * ⚠ FIFTEEN FINDER KINDS, ELEVEN EVENT-DRIVEN, PLUS TWO NO-FINDER SENTINELS (`sweep.failed`,
  * `scheduled_notification.failed`).
  * `calendar.subscription_lapse` is ONE kind consuming THREE finder reads;
  * `session.presence_stuck` is ONE kind consuming TWO (overrunning and unsettled).
@@ -42,6 +42,7 @@ export const ADMIN_ALERT_KIND_KEYS = [
   'ai.injection_signal',
   'project.request_flagged',
   'billing.no_tax_rule',
+  'topup.no_tax_rule',
 ] as const;
 
 export type AdminAlertKind = (typeof ADMIN_ALERT_KIND_KEYS)[number];
@@ -105,7 +106,7 @@ function targetCompanyCatalogue(): AdminAlertTarget {
   return { label: 'the company', href: '/admin/catalogue' };
 }
 
-/** `ai.injection_signal` — keyed on the uploading company's id, which is its admin page. */
+/** `ai.injection_signal` and `topup.no_tax_rule` — keyed on the company's id, which is its admin page. */
 function targetCompany(input: AdminAlertTargetInput): AdminAlertTarget {
   return { label: 'the company', href: `/admin/companies/${input.entityId}` };
 }
@@ -390,6 +391,14 @@ export const ADMIN_ALERT_KINDS: Readonly<Record<AdminAlertKind, AdminAlertKindMe
     cadence: '15m',
     closes: 'Closes itself once the tax locks or the request moves on',
     target: targetProjectRequest,
+  },
+  'topup.no_tax_rule': {
+    group: 'money',
+    finder: null,
+    cadence: null,
+    closes:
+      'No row to re-check — closes with a note once the tax rule is fixed and staff have followed up on the charge.',
+    target: targetCompany,
   },
 };
 

@@ -11,6 +11,8 @@ const {
   mockAcquireWalletLock,
   mockAuditRecord,
   mockCreateOffSessionCharge,
+  mockPinTopupTax,
+  mockRaiseNoTaxRuleAlert,
   mockRetrievePaymentIntentStatus,
   mockApplyOverdraftSettlementFromStripe,
   mockFindLedgerByIdempotencyKey,
@@ -41,6 +43,23 @@ const {
   // N2 — an R3b clear leaves a distinct audit trace.
   mockAuditRecord: vi.fn(),
   mockCreateOffSessionCharge: vi.fn(),
+  // BAL-714 — default: a 10% GST pin on whatever credit is asked for, freshly written.
+  mockPinTopupTax: vi.fn(
+    async (input: { creditMinor: number }): Promise<unknown> => ({
+      pin: {
+        kind: 'rule',
+        creditMinor: input.creditMinor,
+        taxMinor: Math.round(input.creditMinor / 10),
+        rateBps: 1000,
+        taxLabel: 'GST',
+        taxRuleId: 'rule_1',
+        billingEntityId: 'entity_1',
+        billingEntityCode: 'AU',
+      },
+      created: true,
+    })
+  ),
+  mockRaiseNoTaxRuleAlert: vi.fn(),
   mockRetrievePaymentIntentStatus: vi.fn(),
   mockApplyOverdraftSettlementFromStripe: vi.fn(),
   mockFindLedgerByIdempotencyKey: vi.fn(),
@@ -93,6 +112,10 @@ vi.mock('../stripe/index.js', () => ({
   createOffSessionCharge: mockCreateOffSessionCharge,
   retrievePaymentIntentStatus: mockRetrievePaymentIntentStatus,
   applyOverdraftSettlementFromStripe: mockApplyOverdraftSettlementFromStripe,
+}));
+vi.mock('../tax/topup-tax.js', () => ({
+  pinTopupTax: mockPinTopupTax,
+  raiseTopupNoTaxRuleAlert: mockRaiseNoTaxRuleAlert,
 }));
 vi.mock('./meter-driver.js', () => ({ driveSession: mockDriveSession }));
 vi.mock('./debt-owner-alarm.js', () => ({
@@ -330,11 +353,20 @@ describe('endSession', () => {
       expect.objectContaining({
         reason: 'overdraft_settlement',
         currency: 'aud',
-        amountMinor: 1200,
+        // BAL-714 — the card is charged the pinned credit + tax; the debt itself stays ex-tax.
+        tax: expect.objectContaining({ kind: 'rule', creditMinor: 1200, taxMinor: 120 }),
         idempotencyKey: 'overdraft_settlement:session_1',
         sessionId: 'session_1',
       })
     );
+    expect(mockPinTopupTax).toHaveBeenCalledWith({
+      idempotencyKey: 'overdraft_settlement:session_1',
+      walletId: 'wallet_1',
+      companyId: 'company_1',
+      creditMinor: 1200,
+      persistNoRule: true,
+    });
+    expect(mockRaiseNoTaxRuleAlert).not.toHaveBeenCalled();
     // FIX 6a — stamp the in-flight PI so the reaper can check its real status before re-charging.
     expect(mockMarkSettlementResult).toHaveBeenCalledWith(
       expect.anything(),
@@ -346,6 +378,52 @@ describe('endSession', () => {
     );
     expect(mockReceivableOpen).not.toHaveBeenCalled();
     expect(mockPublishSessionSettled).not.toHaveBeenCalled();
+  });
+
+  it('BAL-714: a company with no tax rule is charged the credit alone and staff are alerted once, on the fresh pin', async () => {
+    const noRule = {
+      kind: 'no_rule',
+      creditMinor: 1200,
+      taxMinor: 0,
+      reason: 'no_matching_rule',
+      billingEntityCode: null,
+    };
+    mockEnd.mockResolvedValue(endResult({ overdraftMinor: 1200, mandateActive: true }));
+    mockCreateOffSessionCharge.mockResolvedValue({ status: 'processing', paymentIntentId: 'pi_1' });
+    mockPinTopupTax.mockResolvedValueOnce({ pin: noRule, created: true });
+
+    await endSession('session_1', 'user_1');
+
+    expect(mockCreateOffSessionCharge).toHaveBeenCalledWith(
+      expect.objectContaining({ tax: noRule })
+    );
+    expect(mockRaiseNoTaxRuleAlert).toHaveBeenCalledTimes(1);
+    expect(mockRaiseNoTaxRuleAlert).toHaveBeenCalledWith({
+      companyId: 'company_1',
+      walletId: 'wallet_1',
+      chargeKind: 'overdraft_settlement',
+      pin: noRule,
+    });
+  });
+
+  it('BAL-714: a re-invoked settlement reuses the pin — no second alert, the same pinned total', async () => {
+    const noRule = {
+      kind: 'no_rule',
+      creditMinor: 1200,
+      taxMinor: 0,
+      reason: 'no_matching_rule',
+      billingEntityCode: null,
+    };
+    mockEnd.mockResolvedValue(endResult({ overdraftMinor: 1200, mandateActive: true }));
+    mockCreateOffSessionCharge.mockResolvedValue({ status: 'processing', paymentIntentId: 'pi_1' });
+    mockPinTopupTax.mockResolvedValueOnce({ pin: noRule, created: false });
+
+    await endSession('session_1', 'user_1');
+
+    expect(mockRaiseNoTaxRuleAlert).not.toHaveBeenCalled();
+    expect(mockCreateOffSessionCharge).toHaveBeenCalledWith(
+      expect.objectContaining({ tax: noRule })
+    );
   });
 
   it('duns only when THIS path opened the receivable (once-only, FIX 5)', async () => {

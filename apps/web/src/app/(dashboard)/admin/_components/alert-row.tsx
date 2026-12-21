@@ -106,6 +106,8 @@ const KIND_ICONS: Readonly<Record<string, LucideIcon>> = {
   'project.request_flagged': Flag,
   // BAL-713 — an accepted request whose tax could not lock, so the upfront invoice is held.
   'billing.no_tax_rule': ReceiptText,
+  // BAL-714 — a top-up charged with no tax rule to apply.
+  'topup.no_tax_rule': ReceiptText,
 };
 
 const ENTITY_ICONS: Readonly<Record<string, LucideIcon>> = {

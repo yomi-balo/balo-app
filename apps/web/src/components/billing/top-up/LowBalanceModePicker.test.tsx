@@ -86,6 +86,25 @@ describe('LowBalanceModePicker', () => {
     expect(screen.getByText(/letting Balo charge this card/i)).toBeInTheDocument();
   });
 
+  it('puts the GST sentence inside the consent note, before the way out', () => {
+    renderPicker({
+      mode: 'keep_going',
+      taxNote: 'GST (10%) is added on top of each automatic top-up and end-of-call charge.',
+    });
+    expect(
+      screen.getByText(
+        /per your settings above\. GST \(10%\) is added on top of each automatic top-up and end-of-call charge\. Change or turn this off anytime\./
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the consent note unchanged when there is no tax note', () => {
+    renderPicker({ mode: 'keep_going', taxNote: null });
+    expect(
+      screen.getByText(/per your settings above\. Change or turn this off anytime\./)
+    ).toBeInTheDocument();
+  });
+
   it('shows the consent note ONLY for a card-backed mode', () => {
     renderPicker({ mode: 'notify_only', cardLabel: 'Visa •••• 4242' });
     expect(screen.queryByText(/letting Balo charge/i)).not.toBeInTheDocument();

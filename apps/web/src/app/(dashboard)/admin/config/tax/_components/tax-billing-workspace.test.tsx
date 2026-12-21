@@ -46,6 +46,21 @@ describe('TaxBillingWorkspace', () => {
     expect(screen.queryByText(/manage billing config permission/i)).not.toBeInTheDocument();
   });
 
+  it('offers the GST summary download only to a viewer who can manage billing config', () => {
+    const { unmount } = render(<TaxBillingWorkspace config={CONFIG} changes={CHANGES} canManage />);
+    expect(screen.getByRole('heading', { level: 2, name: 'GST summary' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download CSV' })).toBeInTheDocument();
+    unmount();
+
+    render(<TaxBillingWorkspace config={CONFIG} changes={CHANGES} canManage={false} />);
+    expect(screen.queryByRole('heading', { name: 'GST summary' })).not.toBeInTheDocument();
+  });
+
+  it('has no GST summary when the config failed to load', () => {
+    render(<TaxBillingWorkspace config={null} changes={CHANGES} canManage />);
+    expect(screen.queryByRole('heading', { name: 'GST summary' })).not.toBeInTheDocument();
+  });
+
   it('is read-only for a viewer without the capability', () => {
     render(<TaxBillingWorkspace config={CONFIG} changes={CHANGES} canManage={false} />);
 

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Sentry from '@sentry/nextjs';
+import { bpsToPercentInput, expectedTaxMinorFor } from '@balo/shared/tax';
 import { Button } from '@/components/ui/button';
 import type { BookingFundingMethodProperty } from '@balo/analytics/events';
 import { track, BOOKING_EVENTS, CREDIT_EVENTS } from '@/lib/analytics';
@@ -12,7 +13,9 @@ import { PaymentMethodSection } from '@/components/billing/top-up/PaymentMethodS
 import { PromoField, type AppliedPromo } from '@/components/billing/top-up/PromoField';
 import { TopUpElements, isStripeConfigured } from '@/components/billing/top-up/TopUpElements';
 import { usePurchaseRequestId } from '@/components/billing/top-up/use-purchase-request-id';
+import { TAX_PREVIEW_NOTICES } from '@/components/billing/top-up/tax-preview-copy';
 import type { PurchaseCompletion } from '@/components/billing/top-up/types';
+import { formatAud } from '@/lib/credit/display-constants';
 import type { BookingTopUpWallet, FundedVia } from '@/lib/booking/actions/booking-funding-types';
 import { companyLabels, type CaseSavedNote } from '../booking-error-panels';
 import { CreditAwaiter } from './credit-awaiter';
@@ -246,9 +249,13 @@ function ManagerFunding({
   const effectiveMinor = effectiveAmount(amountMinor, parsedOther);
   const payAmount = effectiveMinor ?? suggested;
   const promoMinor = promo?.minor ?? 0;
+  const { tax } = view;
+  const taxMinor = expectedTaxMinorFor(tax, payAmount);
+  const taxPayable = tax.state === 'applies' || tax.state === 'none';
+  const billingEntity = taxPayable ? tax.billingEntityCode : null;
 
   const { clientRequestId, rotate } = usePurchaseRequestId(
-    `${payAmount}:${promo?.code ?? ''}:${source}`
+    `${payAmount}:${taxMinor}:${promo?.code ?? ''}:${source}`
   );
 
   const handleSourceChange = useCallback(
@@ -274,12 +281,13 @@ function ManagerFunding({
   const buildStartInput = useCallback(
     (): StartPurchaseInput => ({
       amountMinor: payAmount,
+      expectedTaxMinor: taxMinor,
       clientRequestId,
       promoCode: promo?.code,
       lowBalance: 'keep',
       paymentMethodSource: source,
     }),
-    [payAmount, clientRequestId, promo?.code, source]
+    [payAmount, taxMinor, clientRequestId, promo?.code, source]
   );
 
   const handleComplete = useCallback(
@@ -354,11 +362,13 @@ function ManagerFunding({
     cta = (
       <PayAction
         amountMinor={payAmount}
+        taxMinor={taxMinor}
+        billingEntity={billingEntity}
         promoMinor={promoMinor}
         promoCode={promo?.code ?? null}
         promoCodeId={promo?.promoCodeId ?? null}
         paymentMethodSource={source}
-        disabled={ctaDisabled || effectiveMinor === null}
+        disabled={ctaDisabled || effectiveMinor === null || !taxPayable}
         buildStartInput={buildStartInput}
         onComplete={handleComplete}
         onUseDifferentCard={handleUseDifferentCard}
@@ -395,7 +405,7 @@ function ManagerFunding({
   const statusText = stageStatusText(copy, stage, paying, companyName);
 
   return (
-    <TopUpElements initialAmountMinor={suggested}>
+    <TopUpElements initialAmountMinor={suggested + taxMinor}>
       <div className="space-y-3">
         <FundingSection view={view} caseSaved={caseSaved} draftKept context={context}>
           <div className="flex flex-col gap-[18px] p-4 sm:p-[18px]">
@@ -416,6 +426,17 @@ function ManagerFunding({
                   promoMinor={promoMinor}
                   companyLabel={companyLabels(companyName).mid}
                 />
+                {tax.state === 'applies' && (
+                  <p className="text-muted-foreground text-sm font-medium tabular-nums">
+                    + {formatAud(taxMinor)} {tax.label} ({bpsToPercentInput(tax.rateBps)}%) —{' '}
+                    {formatAud(payAmount + taxMinor)} charged in total
+                  </p>
+                )}
+                {(tax.state === 'blocked' || tax.state === 'unavailable') && (
+                  <output className="text-muted-foreground block text-sm font-medium">
+                    {TAX_PREVIEW_NOTICES[tax.state]}
+                  </output>
+                )}
                 <PromoField promo={promo} onApplied={handleApplied} onRemoved={handleRemoved} />
                 <PaymentMethodSection
                   savedCard={wallet.savedCard}

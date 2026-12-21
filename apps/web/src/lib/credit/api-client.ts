@@ -125,7 +125,10 @@ export type PaymentMethodSource = 'new_card' | 'saved_card';
 export interface PurchaseIntentInput {
   walletId: string;
   presentmentCurrency: string;
+  /** The credit the buyer chose, ex-tax — the wallet is credited exactly this. */
   presentmentAmountMinor: number;
+  /** The GST the buyer's rail showed (AUD minor units). The api refuses `tax_changed` on a mismatch. */
+  expectedTaxMinor: number;
   initiatingMemberId: string;
   clientRequestId: string;
   promoCode?: string;

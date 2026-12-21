@@ -48,8 +48,18 @@ vi.mock('@stripe/react-stripe-js', () => ({
   useElements: () => mockElementsApi,
 }));
 
+import type { TopupTaxPreview } from '@balo/shared/tax';
+import { TAX_PREVIEW_NOTICES } from './tax-preview-copy';
 import { TopUpComposer } from './TopUpComposer';
 import { startPurchaseAction, getTopUpCreditStatusAction } from '@/lib/credit/actions';
+
+const NONE: TopupTaxPreview = { state: 'none', billingEntityCode: 'AU' };
+const GST: TopupTaxPreview = {
+  state: 'applies',
+  rateBps: 1000,
+  label: 'GST',
+  billingEntityCode: 'AU',
+};
 
 const SAVED_CARD: SavedCard = {
   brand: 'visa',
@@ -121,7 +131,7 @@ describe('TopUpComposer', () => {
   });
 
   it('renders the compose surface: hero, amount, promo, modes, payment method', () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     expect(screen.getByText(/Your top-up buys/i)).toBeInTheDocument();
     expect(screen.getByText(/Choose an amount/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /have a promo code/i })).toBeInTheDocument();
@@ -130,7 +140,7 @@ describe('TopUpComposer', () => {
   });
 
   it('no longer offers a "Pay with" funding control (one option is not a choice)', () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     expect(screen.queryByText(/Pay with/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Invoice \/ transfer/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Coming soon/i)).not.toBeInTheDocument();
@@ -139,7 +149,7 @@ describe('TopUpComposer', () => {
   });
 
   it('hoists <Elements> ABOVE both columns so the rail Pay button can reach useStripe', () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     const provider = screen.getByTestId('elements-provider');
     // Both the payment section (left) and the Pay button (rail) must be INSIDE the provider.
     expect(provider).toContainElement(screen.getByTestId('payment-element'));
@@ -148,13 +158,13 @@ describe('TopUpComposer', () => {
   });
 
   it('renders exactly ONE Pay button and ONE hero (only one layout branch exists)', () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} layoutHint="wide" />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} layoutHint="wide" />);
     expect(screen.getAllByRole('button', { name: /^Pay A\$/i })).toHaveLength(1);
     expect(screen.getAllByText(/Your top-up buys/i)).toHaveLength(1);
   });
 
   it('swaps to the receipt on a completed purchase', async () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     await userEvent.click(screen.getByRole('button', { name: /^Pay A\$/i }));
     expect(await screen.findByText(/You're topped up/i)).toBeInTheDocument();
   });
@@ -162,16 +172,16 @@ describe('TopUpComposer', () => {
   // ── clientRequestId stability (Stripe idempotency) ────────────────────────
 
   it('keeps the clientRequestId STABLE across re-renders of the same configuration', async () => {
-    const { rerender } = render(<TopUpComposer wallet={wallet()} fx={null} />);
+    const { rerender } = render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     const first = await pressPayAndReadRequestId();
     expect(first).toBeTruthy();
 
-    rerender(<TopUpComposer wallet={wallet()} fx={null} />);
+    rerender(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     expect(await pressPayAndReadRequestId()).toBe(first);
   });
 
   it('REGENERATES the clientRequestId when the amount changes', async () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     const first = await pressPayAndReadRequestId();
 
     await userEvent.click(screen.getByRole('button', { name: /A\$5,000/i }));
@@ -179,7 +189,7 @@ describe('TopUpComposer', () => {
   });
 
   it('REGENERATES the clientRequestId when the low-balance mode changes', async () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     const first = await pressPayAndReadRequestId();
 
     await userEvent.click(screen.getByRole('radio', { name: /Just notify me/i }));
@@ -187,7 +197,7 @@ describe('TopUpComposer', () => {
   });
 
   it('REGENERATES the clientRequestId when the PAYMENT-METHOD SOURCE changes (R3)', async () => {
-    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} />);
+    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} tax={NONE} />);
     const first = await pressPayAndReadRequestId();
 
     // The two sources build PaymentIntents with DIFFERENT params. Reusing one Stripe
@@ -201,7 +211,7 @@ describe('TopUpComposer', () => {
   });
 
   it('tags the payment-method change with the billing surface', async () => {
-    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} />);
+    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} tax={NONE} />);
 
     await userEvent.click(screen.getByRole('button', { name: /change/i }));
 
@@ -217,7 +227,7 @@ describe('TopUpComposer', () => {
     // issuer. insufficient_funds / try-again-later declines would be permanent for this
     // configuration. Contrast with the stability test above: a `stripe_error` retry keeps the
     // SAME key on purpose (Stripe should dedup a transient failure) — only a DECLINE rotates.
-    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} />);
+    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} tax={NONE} />);
     vi.mocked(startPurchaseAction).mockResolvedValue({
       ok: false,
       error: 'card_declined',
@@ -233,13 +243,13 @@ describe('TopUpComposer', () => {
   // ── Saved card ────────────────────────────────────────────────────────────
 
   it('starts on the saved card for a returning buyer and says so in the rail', () => {
-    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} />);
+    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} tax={NONE} />);
     expect(screen.getByText('Paying with')).toBeInTheDocument();
     expect(screen.getAllByText('Visa •••• 4242').length).toBeGreaterThan(0);
   });
 
   it('sends paymentMethodSource: saved_card when paying with the card on file', async () => {
-    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} />);
+    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} tax={NONE} />);
     await userEvent.click(screen.getByRole('button', { name: /^Pay A\$/i }));
     expect(startPurchaseAction).toHaveBeenCalledWith(
       expect.objectContaining({ paymentMethodSource: 'saved_card' })
@@ -247,7 +257,7 @@ describe('TopUpComposer', () => {
   });
 
   it('sends paymentMethodSource: new_card for a first-time buyer', async () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     await userEvent.click(screen.getByRole('button', { name: /^Pay A\$/i }));
     expect(startPurchaseAction).toHaveBeenCalledWith(
       expect.objectContaining({ paymentMethodSource: 'new_card' })
@@ -259,6 +269,7 @@ describe('TopUpComposer', () => {
       <TopUpComposer
         wallet={wallet({ savedCard: SAVED_CARD, lowBalanceMode: 'keep_going' })}
         fx={null}
+        tax={NONE}
       />
     );
     const notes = screen.getAllByText(/letting Balo charge/i);
@@ -267,7 +278,9 @@ describe('TopUpComposer', () => {
   });
 
   it('falls back to "this card" in the disclosure when a new card will be entered', () => {
-    render(<TopUpComposer wallet={wallet({ lowBalanceMode: 'keep_going' })} fx={null} />);
+    render(
+      <TopUpComposer wallet={wallet({ lowBalanceMode: 'keep_going' })} fx={null} tax={NONE} />
+    );
     const notes = screen.getAllByText(/letting Balo charge/i);
     expect(notes).toHaveLength(1);
     expect(notes[0]).toHaveTextContent(/charge this card/);
@@ -287,7 +300,7 @@ describe('TopUpComposer', () => {
       error: 'card_declined',
       declineCode: 'insufficient_funds',
     });
-    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} />);
+    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} tax={NONE} />);
 
     // Lazy: the saved card is shown, so no Stripe iframe has been created yet.
     expect(screen.queryByTestId('payment-element')).not.toBeInTheDocument();
@@ -315,6 +328,7 @@ describe('TopUpComposer', () => {
       <TopUpComposer
         wallet={wallet({ savedCard: SAVED_CARD, lowBalanceMode: 'keep_going' })}
         fx={null}
+        tax={NONE}
       />
     );
 
@@ -347,6 +361,7 @@ describe('TopUpComposer', () => {
       <TopUpComposer
         wallet={wallet({ savedCard: SAVED_CARD, lowBalanceMode: 'notify_only' })}
         fx={null}
+        tax={NONE}
       />
     );
 
@@ -364,7 +379,7 @@ describe('TopUpComposer', () => {
   });
 
   it('never disables a card-backed mode — every path is a card now', () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     expect(screen.getByRole('radio', { name: /Auto top-up/i })).toBeEnabled();
     expect(screen.getByRole('radio', { name: /Keep me going/i })).toBeEnabled();
     expect(screen.queryByText(/Add a card to use this/i)).not.toBeInTheDocument();
@@ -378,7 +393,7 @@ describe('TopUpComposer', () => {
    * wallet's REAL mandate state, so re-hardcoding it (or dropping the mandate half) fails here.
    */
   it('F3 — makes NO settlement-to-card claim to a first-time buyer with no card on file', () => {
-    render(<TopUpComposer wallet={wallet({ savedCard: null })} fx={null} />);
+    render(<TopUpComposer wallet={wallet({ savedCard: null })} fx={null} tax={NONE} />);
     expect(screen.queryByText(/settles to the card on file/i)).not.toBeInTheDocument();
     expect(screen.getByText(/needs settling — your next top-up covers it/i)).toBeInTheDocument();
   });
@@ -388,20 +403,90 @@ describe('TopUpComposer', () => {
       <TopUpComposer
         wallet={wallet({ savedCard: { ...SAVED_CARD, mandateActive: false } })}
         fx={null}
+        tax={NONE}
       />
     );
     expect(screen.queryByText(/settles to the card on file/i)).not.toBeInTheDocument();
   });
 
   it('F3 — states the settlement fact once the saved card carries a live mandate', () => {
-    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} />);
+    render(<TopUpComposer wallet={wallet({ savedCard: SAVED_CARD })} fx={null} tax={NONE} />);
     expect(screen.getByText(/still settles to the card on file/i)).toBeInTheDocument();
+  });
+
+  // ── Tax (BAL-714) ────────────────────────────────────────────────────────
+
+  it('quotes credit + GST on the Pay button and sends the tax the rail showed', async () => {
+    vi.mocked(startPurchaseAction).mockResolvedValue({ ok: false, error: 'stripe_error' });
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={GST} />);
+
+    expect(screen.getByText('GST (10%)')).toBeInTheDocument();
+    expect(screen.getByText('Total charged')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Pay A$1,100.00' }));
+
+    expect(startPurchaseAction).toHaveBeenCalledWith(
+      expect.objectContaining({ amountMinor: 100_000, expectedTaxMinor: 10_000 })
+    );
+    expect(mockElementsApi.update).toHaveBeenCalledWith({ amount: 110_000 });
+  });
+
+  it('sends expectedTaxMinor 0 for a zero-rated company', async () => {
+    vi.mocked(startPurchaseAction).mockResolvedValue({ ok: false, error: 'stripe_error' });
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Pay A$1,000.00' }));
+    expect(startPurchaseAction).toHaveBeenCalledWith(
+      expect.objectContaining({ amountMinor: 100_000, expectedTaxMinor: 0 })
+    );
+  });
+
+  it('tells the buyer GST is added to automatic charges, inside the consent note', () => {
+    render(<TopUpComposer wallet={wallet({ lowBalanceMode: 'keep_going' })} fx={null} tax={GST} />);
+    expect(
+      screen.getByText(
+        /GST \(10%\) is added on top of each automatic top-up and end-of-call charge/i
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('adds no GST sentence when no tax applies', () => {
+    render(
+      <TopUpComposer wallet={wallet({ lowBalanceMode: 'keep_going' })} fx={null} tax={NONE} />
+    );
+    expect(screen.queryByText(/is added on top of each automatic/i)).not.toBeInTheDocument();
+  });
+
+  it.each([{ state: 'blocked' as const }, { state: 'unavailable' as const }])(
+    'disables Pay and quotes no tax when the preview is $state',
+    ({ state }) => {
+      render(<TopUpComposer wallet={wallet()} fx={null} tax={{ state }} />);
+      expect(screen.getByRole('button', { name: /^Pay A\$/i })).toBeDisabled();
+      expect(screen.getByRole('status')).toBeInTheDocument();
+    }
+  );
+
+  it.each([{ state: 'blocked' as const }, { state: 'unavailable' as const }])(
+    'gives a disabled Pay a reason in the stacked layout too when the preview is $state',
+    ({ state }) => {
+      render(<TopUpComposer wallet={wallet()} fx={null} tax={{ state }} layoutHint="stacked" />);
+      expect(screen.getByRole('button', { name: /^Pay A\$/i })).toBeDisabled();
+      expect(screen.getByRole('status')).toHaveTextContent(TAX_PREVIEW_NOTICES[state]);
+    }
+  );
+
+  it('mints a new client request id when the tax changes', async () => {
+    const { rerender } = render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
+    const before = await pressPayAndReadRequestId();
+
+    rerender(<TopUpComposer wallet={wallet()} fx={null} tax={GST} />);
+    const after = await pressPayAndReadRequestId();
+
+    expect(after).not.toBe(before);
   });
 
   // ── Config validation + missing key ───────────────────────────────────────
 
   it('blocks Pay while an out-of-range auto-top-up amount is entered', async () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     await userEvent.click(screen.getByRole('radio', { name: /Auto top-up/i }));
     const addInput = screen.getByLabelText(/^Add$/i);
     await userEvent.clear(addInput);
@@ -412,13 +497,13 @@ describe('TopUpComposer', () => {
   });
 
   it('uses the shared per-key loader, never a private singleton', () => {
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
     expect(mockGetStripe).toHaveBeenCalledWith('pk_test_123');
   });
 
   it('renders without <Elements> and without Pay when Stripe is not configured', () => {
     delete process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-    render(<TopUpComposer wallet={wallet()} fx={null} />);
+    render(<TopUpComposer wallet={wallet()} fx={null} tax={NONE} />);
 
     expect(screen.queryByTestId('elements-provider')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Pay A\$/i })).not.toBeInTheDocument();

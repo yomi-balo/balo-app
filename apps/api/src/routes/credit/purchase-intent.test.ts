@@ -16,7 +16,13 @@ vi.mock('../../services/stripe/index.js', () => ({
   createOnSessionSavedCardCharge: (...args: unknown[]) => mockCreateSavedCardCharge(...args),
 }));
 
+const mockPinTopupTax = vi.fn();
+vi.mock('../../services/tax/topup-tax.js', () => ({
+  pinTopupTax: (...args: unknown[]) => mockPinTopupTax(...args),
+}));
+
 import Fastify, { type FastifyInstance } from 'fastify';
+import type { TopupTaxPin } from '@balo/shared/tax';
 import { purchaseIntentRoute } from './purchase-intent.js';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -25,12 +31,26 @@ const TEST_SECRET = 'test-internal-secret';
 const WALLET_ID = '550e8400-e29b-41d4-a716-446655440000';
 const MEMBER_ID = '550e8400-e29b-41d4-a716-446655440001';
 const REQUEST_ID = '550e8400-e29b-41d4-a716-446655440002';
+const COMPANY_ID = '550e8400-e29b-41d4-a716-446655440003';
+
+/** A$1,000.00 credit + A$100.00 GST. */
+const GST_PIN: TopupTaxPin = {
+  kind: 'rule',
+  creditMinor: 100_000,
+  taxMinor: 10_000,
+  rateBps: 1000,
+  taxLabel: 'GST',
+  taxRuleId: 'rule_1',
+  billingEntityId: 'entity_1',
+  billingEntityCode: 'AU',
+};
 
 function validBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     walletId: WALLET_ID,
     presentmentCurrency: 'AUD',
     presentmentAmountMinor: 100_000,
+    expectedTaxMinor: 10_000,
     initiatingMemberId: MEMBER_ID,
     clientRequestId: REQUEST_ID,
     ...overrides,
@@ -56,9 +76,11 @@ describe('POST /credit/purchase-intent', () => {
     vi.clearAllMocks();
     mockFindById.mockResolvedValue({
       id: WALLET_ID,
+      companyId: COMPANY_ID,
       stripeCustomerId: null,
       stripePaymentMethodId: null,
     });
+    mockPinTopupTax.mockResolvedValue({ pin: GST_PIN, created: true });
     mockEnsureCustomer.mockResolvedValue('cus_1');
     mockCreatePurchaseIntent.mockResolvedValue({
       clientSecret: 'pi_secret',
@@ -74,7 +96,12 @@ describe('POST /credit/purchase-intent', () => {
 
   /** A wallet with a usable stored card (both Stripe ids present). */
   function savedCardWallet() {
-    return { id: WALLET_ID, stripeCustomerId: 'cus_1', stripePaymentMethodId: 'pm_1' };
+    return {
+      id: WALLET_ID,
+      companyId: COMPANY_ID,
+      stripeCustomerId: 'cus_1',
+      stripePaymentMethodId: 'pm_1',
+    };
   }
 
   function inject(body?: Record<string, unknown>, headers?: Record<string, string>) {
@@ -123,12 +150,100 @@ describe('POST /credit/purchase-intent', () => {
     expect(mockCreatePurchaseIntent).not.toHaveBeenCalled();
   });
 
-  it('returns 400 for a currency outside the allowlist', async () => {
-    const res = await inject(validBody({ presentmentCurrency: 'jpy' }), {
+  it.each(['jpy', 'usd', 'gbp', 'eur'])(
+    'returns 400 for a currency other than AUD (%s) — credit + tax is charged in AUD only',
+    async (presentmentCurrency) => {
+      const res = await inject(validBody({ presentmentCurrency }), {
+        'x-internal-api-key': TEST_SECRET,
+      });
+      expect(res.statusCode).toBe(400);
+      expect(mockCreatePurchaseIntent).not.toHaveBeenCalled();
+      expect(mockPinTopupTax).not.toHaveBeenCalled();
+    }
+  );
+
+  it('bounds apply to the CREDIT: A$10,000 credit with A$1,000 GST is accepted (total A$11,000)', async () => {
+    mockPinTopupTax.mockResolvedValue({
+      pin: { ...GST_PIN, creditMinor: 1_000_000, taxMinor: 100_000 },
+      created: true,
+    });
+    const res = await inject(
+      validBody({ presentmentAmountMinor: 1_000_000, expectedTaxMinor: 100_000 }),
+      { 'x-internal-api-key': TEST_SECRET }
+    );
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('returns 400 for a negative or fractional expectedTaxMinor', async () => {
+    const negative = await inject(validBody({ expectedTaxMinor: -1 }), {
       'x-internal-api-key': TEST_SECRET,
     });
-    expect(res.statusCode).toBe(400);
-    expect(mockCreatePurchaseIntent).not.toHaveBeenCalled();
+    const fractional = await inject(validBody({ expectedTaxMinor: 1.5 }), {
+      'x-internal-api-key': TEST_SECRET,
+    });
+    expect(negative.statusCode).toBe(400);
+    expect(fractional.statusCode).toBe(400);
+  });
+
+  describe('tax pinning (BAL-714)', () => {
+    it('pins the tax against the charge idempotency key, refusing a no-rule outcome', async () => {
+      await inject(validBody(), { 'x-internal-api-key': TEST_SECRET });
+      expect(mockPinTopupTax).toHaveBeenCalledWith({
+        idempotencyKey: `purchase:${WALLET_ID}:new_card:${REQUEST_ID}`,
+        walletId: WALLET_ID,
+        companyId: COMPANY_ID,
+        creditMinor: 100_000,
+        persistNoRule: false,
+      });
+    });
+
+    it('answers 422 no_tax_rule when no rule applies — Stripe is never called', async () => {
+      mockPinTopupTax.mockResolvedValue({ refused: 'no_matching_rule' });
+      const res = await inject(validBody(), { 'x-internal-api-key': TEST_SECRET });
+      expect(res.statusCode).toBe(422);
+      expect(res.json()).toEqual({ error: 'no_tax_rule' });
+      expect(mockEnsureCustomer).not.toHaveBeenCalled();
+      expect(mockCreatePurchaseIntent).not.toHaveBeenCalled();
+      expect(mockCreateSavedCardCharge).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 tax_changed when the pinned tax differs from the figure shown — before Stripe', async () => {
+      const res = await inject(validBody({ expectedTaxMinor: 9_000 }), {
+        'x-internal-api-key': TEST_SECRET,
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({ error: 'tax_changed', taxMinor: 10_000 });
+      expect(mockCreatePurchaseIntent).not.toHaveBeenCalled();
+    });
+
+    it('treats an absent expectedTaxMinor as 0, so a stale client never charges tax it did not show', async () => {
+      const body = validBody();
+      delete body.expectedTaxMinor;
+      const res = await inject(body, { 'x-internal-api-key': TEST_SECRET });
+      expect(res.statusCode).toBe(409);
+      expect(mockCreatePurchaseIntent).not.toHaveBeenCalled();
+    });
+
+    it('charges a pin with no tax when none was expected (overseas company)', async () => {
+      mockPinTopupTax.mockResolvedValue({
+        pin: { ...GST_PIN, taxMinor: 0, rateBps: 0 },
+        created: true,
+      });
+      const body = validBody();
+      delete body.expectedTaxMinor;
+      const res = await inject(body, { 'x-internal-api-key': TEST_SECRET });
+      expect(res.statusCode).toBe(200);
+    });
+
+    it('answers 409 when the pinned credit differs from the requested credit (a replayed key with a new amount)', async () => {
+      mockPinTopupTax.mockResolvedValue({
+        pin: { ...GST_PIN, creditMinor: 50_000, taxMinor: 5_000 },
+        created: false,
+      });
+      const res = await inject(validBody(), { 'x-internal-api-key': TEST_SECRET });
+      expect(res.statusCode).toBe(409);
+      expect(mockCreatePurchaseIntent).not.toHaveBeenCalled();
+    });
   });
 
   it('returns 404 when the wallet is not found', async () => {
@@ -139,7 +254,7 @@ describe('POST /credit/purchase-intent', () => {
     expect(mockCreatePurchaseIntent).not.toHaveBeenCalled();
   });
 
-  it('lowercases the currency, builds the purchase idempotency key, and returns the client secret', async () => {
+  it('builds the purchase idempotency key, and returns the client secret', async () => {
     const res = await inject(validBody({ promoCode: 'WELCOME50' }), {
       'x-internal-api-key': TEST_SECRET,
     });
@@ -155,6 +270,7 @@ describe('POST /credit/purchase-intent', () => {
     expect(mockEnsureCustomer).toHaveBeenCalledWith(
       {
         id: WALLET_ID,
+        companyId: COMPANY_ID,
         stripeCustomerId: null,
         stripePaymentMethodId: null,
       },
@@ -163,8 +279,7 @@ describe('POST /credit/purchase-intent', () => {
     expect(mockCreatePurchaseIntent).toHaveBeenCalledWith({
       walletId: WALLET_ID,
       customerId: 'cus_1',
-      presentmentCurrency: 'aud',
-      presentmentAmountMinor: 100_000,
+      tax: GST_PIN,
       initiatingMemberId: MEMBER_ID,
       idempotencyKey: `purchase:${WALLET_ID}:new_card:${REQUEST_ID}`,
       promoCode: 'WELCOME50',
@@ -187,6 +302,7 @@ describe('POST /credit/purchase-intent', () => {
     it('returns 400 no_saved_card when only the customer id is stored (half a card)', async () => {
       mockFindById.mockResolvedValue({
         id: WALLET_ID,
+        companyId: COMPANY_ID,
         stripeCustomerId: 'cus_1',
         stripePaymentMethodId: null,
       });
@@ -206,8 +322,7 @@ describe('POST /credit/purchase-intent', () => {
           walletId: WALLET_ID,
           customerId: 'cus_1',
           paymentMethodId: 'pm_1',
-          presentmentCurrency: 'aud',
-          presentmentAmountMinor: 100_000,
+          tax: GST_PIN,
           initiatingMemberId: MEMBER_ID,
           // BAL-515 — the payment-method source is folded into the key ON THE SERVER, so the
           // two paths cannot collide even if a client reuses one request id across a switch.

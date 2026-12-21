@@ -1916,9 +1916,16 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     const overdraft = numberOrZero(data.overdraftSettledMinor);
     const expertName = (data.expertName as string) ?? 'your expert';
     if (overdraft > 0) {
+      // BAL-714 — GST charged on top of the extra time: state the card total, and that the tax is on top.
+      const taxMinor = numberOrZero(data.taxMinor);
+      const taxLabel = typeof data.taxLabel === 'string' && data.taxLabel ? data.taxLabel : 'tax';
+      const taxClause =
+        taxMinor > 0
+          ? `, plus ${formatAudMinor(taxMinor)} ${taxLabel} — ${formatAudMinor(overdraft + taxMinor)} charged in total`
+          : '';
       return {
         title: 'Extra time settled',
-        body: `We settled ${formatAudMinor(overdraft)} of extra time from your session with ${expertName} to your card.`,
+        body: `We settled ${formatAudMinor(overdraft)} of extra time from your session with ${expertName} to your card${taxClause}.`,
         actionUrl: '/settings/billing',
       };
     }

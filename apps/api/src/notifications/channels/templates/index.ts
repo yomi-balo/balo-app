@@ -252,6 +252,31 @@ function numberCount(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
+/**
+ * BAL-714: the tax lines of a cash-charge email (top-up receipts and the session-settled receipt). Every field is optional on the payload (queue skew:
+ * a job enqueued by the previous build carries none), so absent or zero tax renders no tax line
+ * and no invoice link. The invoice link points at the web download route, which answers a
+ * not-yet-issued invoice with a redirect to the billing history.
+ */
+function topupTaxEmailProps(
+  data: Record<string, unknown>,
+  chargedBaseMinor: number
+): {
+  taxLabel: string | null;
+  tax: string | null;
+  totalCharged: string | null;
+  invoiceUrl: string | null;
+} {
+  const taxMinor = numberCount(data.taxMinor);
+  const taxDocumentId = typeof data.taxDocumentId === 'string' ? data.taxDocumentId : '';
+  return {
+    taxLabel: typeof data.taxLabel === 'string' && data.taxLabel ? data.taxLabel : null,
+    tax: taxMinor > 0 ? formatAudMinor(taxMinor) : null,
+    totalCharged: taxMinor > 0 ? formatAudMinor(chargedBaseMinor + taxMinor) : null,
+    invoiceUrl: taxDocumentId ? `${BASE_URL}/billing/tax-documents/${taxDocumentId}/pdf` : null,
+  };
+}
+
 /** The recipient's zone as injected by the email adapter; null when absent or not a string. */
 function readRecipientTimezone(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
@@ -2136,6 +2161,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         expiryDate: expiresAtIso ? formatExpiryDateLong(expiresAtIso) : '',
         ctaUrl: `${BASE_URL}/settings/billing`,
         baseUrl: BASE_URL,
+        ...topupTaxEmailProps(data, numberCount(data.reloadedMinor)),
       }),
       subject: "Auto-top-up complete — your team's balance is topped up",
     };
@@ -2153,6 +2179,15 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         reason,
         ctaUrl: `${BASE_URL}/settings/billing`,
         baseUrl: BASE_URL,
+        taxLabel: typeof data.taxLabel === 'string' && data.taxLabel ? data.taxLabel : null,
+        attemptedTax:
+          numberCount(data.attemptedTaxMinor) > 0
+            ? formatAudMinor(numberCount(data.attemptedTaxMinor))
+            : null,
+        attemptedTotal:
+          numberCount(data.attemptedTaxMinor) > 0
+            ? formatAudMinor(numberCount(data.attemptedMinor) + numberCount(data.attemptedTaxMinor))
+            : null,
       }),
       subject:
         reason === 'requires_action'
@@ -2195,6 +2230,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         hadOverdraft,
         ctaUrl: `${BASE_URL}/settings/billing`,
         baseUrl: BASE_URL,
+        ...topupTaxEmailProps(data, overdraft),
       }),
       subject: hadOverdraft
         ? `Settled: your session with ${sanitizeSubjectTitle(expertName)}`
@@ -2257,6 +2293,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         expiryDate: formatExpiryDateLong((data.expiresAt as string) ?? ''),
         ctaUrl: `${BASE_URL}/experts`,
         baseUrl: BASE_URL,
+        ...topupTaxEmailProps(data, numberCount(data.creditedMinor)),
       }),
       subject: "You're topped up — your balance is ready",
     };

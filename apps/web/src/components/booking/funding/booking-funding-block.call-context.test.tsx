@@ -21,6 +21,7 @@ vi.mock('@/lib/stripe/resolve-setup-next-action', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/lib/stripe/loader', () => ({
   getStripe: (publishableKey: string) => Promise.resolve({ publishableKey }),
 }));

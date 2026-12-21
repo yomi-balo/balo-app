@@ -42,6 +42,8 @@ interface LowBalanceSectionProps {
    * `residualSettlementLever`.
    */
   readonly hasUnsettledOverdraft: boolean;
+  /** BAL-714 — the GST-on-top line for the picker's consent text, or `null` when no GST applies. */
+  readonly taxNote: string | null;
   /**
    * FIX ROUND (review CRITICAL) — fired with the just-persisted config right after a successful
    * Save. `BillingSettingsSections` lifts this into its own `savedConfig` state so the remove
@@ -219,6 +221,7 @@ export function LowBalanceSection({
   cardLabel,
   mandateActive,
   hasUnsettledOverdraft,
+  taxNote,
   onSaved,
 }: Readonly<LowBalanceSectionProps>): React.JSX.Element {
   const [draft, setDraft] = useState<LowBalanceDraft>(initialConfig);
@@ -413,6 +416,7 @@ export function LowBalanceSection({
         settlesToCardOnFile={settlesToCardOnFile}
         errors={errors}
         cardLabel={cardLabel}
+        taxNote={taxNote}
       />
 
       {showResidualSettlementNote && (

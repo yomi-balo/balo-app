@@ -9,7 +9,14 @@ import {
   creditWallets,
   type AuditEvent,
 } from '../schema';
-import { creditWalletFactory, expertFactory, userFactory } from '../test/factories';
+import {
+  creditWalletFactory,
+  expertFactory,
+  seededAuGst,
+  taxedCashInFactory,
+  userFactory,
+} from '../test/factories';
+import { expectConstraintViolation } from '../test/helpers/expect-check-violation';
 import {
   applyLedgerEntry,
   creditLedgerRepository,
@@ -1075,5 +1082,378 @@ describe('creditLedgerRepository.sumPromoGrantedSince', () => {
         await creditLedgerRepository.sumPromoGrantedSince({ walletId: wallet.id, since: ANCHOR })
       ).toBe(0);
     });
+  });
+});
+
+// ── BAL-714 — tax on cash-in rows, refunds, history ──────────────────────────────────────
+
+describe('applyLedgerEntry — BAL-714 tax triplet (record-only)', () => {
+  it('records the tax triplet but moves the balance by amount_minor only', async () => {
+    const { wallet } = await creditWalletFactory();
+    const gst = await seededAuGst();
+
+    const { entry, wallet: after } = await creditLedgerRepository.postEntry({
+      walletId: wallet.id,
+      entryType: 'purchase',
+      reason: 'auto_topup',
+      amountMinor: 200_000, // the credit — the ONLY balance-affecting figure
+      chargedCurrency: 'AUD',
+      chargedAmountMinor: 220_000, // what the card paid: credit + GST
+      taxMinor: 20_000,
+      taxRuleId: gst.taxRuleId,
+      billingEntityId: gst.billingEntityId,
+      idempotencyKey: 'tax_1',
+    });
+
+    expect(entry).toMatchObject({
+      taxMinor: 20_000,
+      taxRuleId: gst.taxRuleId,
+      billingEntityId: gst.billingEntityId,
+      balanceAfterMinor: 200_000,
+    });
+    expect(after.balanceMinor).toBe(200_000);
+    expect(await creditLedgerRepository.sumAmountByWallet(wallet.id)).toBe(200_000);
+  });
+
+  it('a replay with DIFFERENT tax fields dedups (tax is not part of the idempotent identity)', async () => {
+    const { wallet } = await creditWalletFactory();
+    const gst = await seededAuGst();
+    const base: ApplyLedgerEntryInput = {
+      walletId: wallet.id,
+      entryType: 'purchase',
+      reason: 'auto_topup',
+      amountMinor: 50_000,
+      idempotencyKey: 'tax_replay',
+    };
+    await creditLedgerRepository.postEntry({
+      ...base,
+      taxMinor: 5_000,
+      taxRuleId: gst.taxRuleId,
+      billingEntityId: gst.billingEntityId,
+    });
+
+    const replay = await creditLedgerRepository.postEntry(base);
+
+    expect(replay.deduped).toBe(true);
+    expect(replay.entry.taxMinor).toBe(5_000);
+    expect(replay.wallet.balanceMinor).toBe(50_000);
+  });
+
+  it('refuses a partial triplet (CHECK credit_ledger_tax_triplet)', async () => {
+    const { wallet } = await creditWalletFactory();
+    await expectConstraintViolation(
+      '23514',
+      (tx) =>
+        applyLedgerEntry(tx, {
+          walletId: wallet.id,
+          entryType: 'purchase',
+          reason: 'auto_topup',
+          amountMinor: 1_000,
+          taxMinor: 100,
+          idempotencyKey: 'tax_partial',
+        }),
+      'credit_ledger_tax_triplet'
+    );
+  });
+
+  it('leaves the triplet null when omitted', async () => {
+    const { wallet } = await creditWalletFactory();
+    const { entry } = await creditLedgerRepository.postEntry({
+      walletId: wallet.id,
+      entryType: 'purchase',
+      reason: 'auto_topup',
+      amountMinor: 1_000,
+      idempotencyKey: 'tax_none',
+    });
+    expect(entry).toMatchObject({ taxMinor: null, taxRuleId: null, billingEntityId: null });
+  });
+});
+
+describe('creditLedgerRepository.applyTopupRefund (BAL-714, "Allow negative wallet")', () => {
+  async function seedBalance(walletId: string, amountMinor: number): Promise<void> {
+    await creditLedgerRepository.postEntry({
+      walletId,
+      entryType: 'purchase',
+      reason: 'auto_topup',
+      amountMinor,
+      idempotencyKey: `seed:${walletId}`,
+    });
+  }
+
+  it('debits the FULL credit portion even past zero: balance 50000, refund 100000 → −50000', async () => {
+    const { wallet } = await creditWalletFactory();
+    await seedBalance(wallet.id, 50_000);
+
+    const result = await db.transaction((tx) =>
+      creditLedgerRepository.applyTopupRefund(tx, {
+        walletId: wallet.id,
+        stripeRefundId: 're_full',
+        creditPortionMinor: 100_000,
+        stripeChargeId: 'ch_refunded',
+      })
+    );
+
+    if (result.outcome !== 'applied') {
+      throw new Error(`expected applied, got ${result.outcome}`);
+    }
+    expect(result.debitedMinor).toBe(100_000);
+    expect(result.balanceAfterMinor).toBe(-50_000);
+    const rows = await creditLedgerRepository.listByWallet(wallet.id);
+    expect(rows).toHaveLength(2);
+    const refund = rows.find((r) => r.id === result.refundEntryId);
+    expect(refund).toMatchObject({
+      entryType: 'refund',
+      reason: 'topup_refund',
+      amountMinor: -100_000,
+      balanceAfterMinor: -50_000,
+      idempotencyKey: 'topup_refund:re_full',
+      stripeChargeId: 'ch_refunded',
+      memberId: null,
+    });
+    const [after] = await db.select().from(creditWallets).where(eq(creditWallets.id, wallet.id));
+    expect(after?.balanceMinor).toBe(-50_000);
+    expect(await creditLedgerRepository.sumAmountByWallet(wallet.id)).toBe(-50_000);
+  });
+
+  it('writes exactly one credit_wallet.refunded audit row with a null actor', async () => {
+    const { wallet, companyId } = await creditWalletFactory();
+    await seedBalance(wallet.id, 30_000);
+
+    const result = await db.transaction((tx) =>
+      creditLedgerRepository.applyTopupRefund(tx, {
+        walletId: wallet.id,
+        stripeRefundId: 're_audit',
+        creditPortionMinor: 10_000,
+      })
+    );
+
+    const audits = await auditRowsFor(wallet.id, 'credit_wallet.refunded');
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.actorUserId).toBeNull();
+    expect(audits[0]?.metadata).toMatchObject({
+      ledgerEntryId: result.outcome === 'applied' ? result.refundEntryId : 'none',
+      companyId,
+      entryType: 'refund',
+      reason: 'topup_refund',
+      amountMinor: -10_000,
+      balanceAfterMinor: 20_000,
+    });
+  });
+
+  it('a replay of the same refund is deduped: no second row, balance and audit unchanged', async () => {
+    const { wallet } = await creditWalletFactory();
+    await seedBalance(wallet.id, 30_000);
+    const input = { walletId: wallet.id, stripeRefundId: 're_replay', creditPortionMinor: 10_000 };
+
+    await db.transaction((tx) => creditLedgerRepository.applyTopupRefund(tx, input));
+    const replay = await db.transaction((tx) => creditLedgerRepository.applyTopupRefund(tx, input));
+
+    expect(replay).toEqual({ outcome: 'deduped' });
+    expect(await creditLedgerRepository.listByWallet(wallet.id)).toHaveLength(2);
+    expect(await creditLedgerRepository.sumAmountByWallet(wallet.id)).toBe(20_000);
+    expect(await auditRowsFor(wallet.id, 'credit_wallet.refunded')).toHaveLength(1);
+  });
+
+  it('a replay with a different amount is a conflict, not a silent dedup', async () => {
+    const { wallet } = await creditWalletFactory();
+    await seedBalance(wallet.id, 30_000);
+    await db.transaction((tx) =>
+      creditLedgerRepository.applyTopupRefund(tx, {
+        walletId: wallet.id,
+        stripeRefundId: 're_conflict',
+        creditPortionMinor: 10_000,
+      })
+    );
+
+    await expect(
+      db.transaction((tx) =>
+        creditLedgerRepository.applyTopupRefund(tx, {
+          walletId: wallet.id,
+          stripeRefundId: 're_conflict',
+          creditPortionMinor: 9_000,
+        })
+      )
+    ).rejects.toBeInstanceOf(LedgerIdempotencyConflictError);
+  });
+
+  it('a zero credit portion is nothing_to_debit and writes nothing', async () => {
+    const { wallet } = await creditWalletFactory();
+    await seedBalance(wallet.id, 30_000);
+
+    const result = await db.transaction((tx) =>
+      creditLedgerRepository.applyTopupRefund(tx, {
+        walletId: wallet.id,
+        stripeRefundId: 're_zero',
+        creditPortionMinor: 0,
+      })
+    );
+
+    expect(result).toEqual({ outcome: 'nothing_to_debit' });
+    expect(await creditLedgerRepository.listByWallet(wallet.id)).toHaveLength(1);
+  });
+
+  it('refuses a negative or fractional portion before any write', async () => {
+    const { wallet } = await creditWalletFactory();
+    for (const creditPortionMinor of [-1, 1.5]) {
+      await expect(
+        db.transaction((tx) =>
+          creditLedgerRepository.applyTopupRefund(tx, {
+            walletId: wallet.id,
+            stripeRefundId: `re_bad_${creditPortionMinor}`,
+            creditPortionMinor,
+          })
+        )
+      ).rejects.toBeInstanceOf(RangeError);
+    }
+    expect(await creditLedgerRepository.listByWallet(wallet.id)).toHaveLength(0);
+  });
+
+  it('does not roll expires_at forward (a refund is not wallet activity)', async () => {
+    const { wallet } = await creditWalletFactory();
+    await seedBalance(wallet.id, 30_000);
+    const stamped = new Date('2027-03-01T00:00:00Z');
+    await db
+      .update(creditWallets)
+      .set({ expiresAt: stamped })
+      .where(eq(creditWallets.id, wallet.id));
+
+    await db.transaction((tx) =>
+      creditLedgerRepository.applyTopupRefund(tx, {
+        walletId: wallet.id,
+        stripeRefundId: 're_expiry',
+        creditPortionMinor: 10_000,
+      })
+    );
+
+    const [after] = await db.select().from(creditWallets).where(eq(creditWallets.id, wallet.id));
+    expect(after?.expiresAt?.getTime()).toBe(stamped.getTime());
+  });
+
+  it('rolls back with the caller: a refund in an aborted transaction leaves no row', async () => {
+    const { wallet } = await creditWalletFactory();
+    await seedBalance(wallet.id, 30_000);
+
+    await expect(
+      db.transaction(async (tx) => {
+        await creditLedgerRepository.applyTopupRefund(tx, {
+          walletId: wallet.id,
+          stripeRefundId: 're_abort',
+          creditPortionMinor: 10_000,
+        });
+        throw new Error('abort after refund');
+      })
+    ).rejects.toThrow('abort after refund');
+
+    expect(await creditLedgerRepository.listByWallet(wallet.id)).toHaveLength(1);
+    expect(await auditRowsFor(wallet.id, 'credit_wallet.refunded')).toHaveLength(0);
+  });
+});
+
+describe('creditLedgerRepository.findCashInByStripeChargeId (BAL-714)', () => {
+  it('returns the cash-in row a charge credited, never the refund row carrying the same charge id', async () => {
+    const { entry, wallet, stripeChargeId } = await taxedCashInFactory();
+    await db.transaction((tx) =>
+      creditLedgerRepository.applyTopupRefund(tx, {
+        walletId: wallet.id,
+        stripeRefundId: 're_lookup',
+        creditPortionMinor: 1_000,
+        stripeChargeId,
+      })
+    );
+
+    expect((await creditLedgerRepository.findCashInByStripeChargeId(stripeChargeId))?.id).toBe(
+      entry.id
+    );
+  });
+
+  it('returns undefined for a charge that has not been credited', async () => {
+    expect(await creditLedgerRepository.findCashInByStripeChargeId('ch_unknown')).toBeUndefined();
+  });
+
+  it("composes under the caller's transaction", async () => {
+    const { entry, stripeChargeId } = await taxedCashInFactory();
+    const found = await db.transaction((tx) =>
+      creditLedgerRepository.findCashInByStripeChargeId(stripeChargeId, tx)
+    );
+    expect(found?.id).toBe(entry.id);
+  });
+});
+
+describe('creditLedgerRepository.listTopupHistory (BAL-714)', () => {
+  it('lists only cash-in rows, newest first, with the charge and tax but no Stripe ids', async () => {
+    const { wallet } = await creditWalletFactory();
+    const member = await userFactory();
+    const manual = await creditLedgerRepository.postEntry({
+      walletId: wallet.id,
+      entryType: 'purchase',
+      reason: 'manual_purchase',
+      amountMinor: 30_000,
+      chargedAmountMinor: 30_000,
+      memberId: member.id,
+      stripeChargeId: 'ch_manual',
+      idempotencyKey: 'hist_manual',
+    });
+    await creditLedgerRepository.postEntry({
+      walletId: wallet.id,
+      entryType: 'adjustment',
+      reason: 'promo',
+      amountMinor: 5_000,
+      idempotencyKey: 'hist_promo',
+    });
+    const taxed = await taxedCashInFactory({ wallet, creditMinor: 200_000, taxMinor: 20_000 });
+    const settlement = await creditLedgerRepository.postEntry({
+      walletId: wallet.id,
+      entryType: 'purchase',
+      reason: 'overdraft_settlement',
+      amountMinor: 7_000,
+      memberId: member.id,
+      sessionId: await seedSessionId(wallet, member.id),
+      idempotencyKey: 'hist_settlement',
+    });
+    await db.transaction((tx) =>
+      creditLedgerRepository.applyTopupRefund(tx, {
+        walletId: wallet.id,
+        stripeRefundId: 're_hist',
+        creditPortionMinor: 1_000,
+      })
+    );
+
+    const history = await creditLedgerRepository.listTopupHistory(wallet.id);
+
+    expect(history.map((r) => r.id)).toEqual([
+      settlement.entry.id,
+      taxed.entry.id,
+      manual.entry.id,
+    ]);
+    expect(history[1]).toEqual({
+      id: taxed.entry.id,
+      reason: 'auto_topup',
+      amountMinor: 200_000,
+      chargedAmountMinor: 220_000,
+      taxMinor: 20_000,
+      createdAt: taxed.entry.createdAt,
+    });
+    expect(history[0]).toMatchObject({ reason: 'overdraft_settlement', taxMinor: null });
+  });
+
+  it('honours the limit and is scoped to the wallet', async () => {
+    const { wallet } = await creditWalletFactory();
+    const { wallet: other } = await creditWalletFactory();
+    const first = await taxedCashInFactory({ wallet });
+    const second = await taxedCashInFactory({ wallet });
+    await taxedCashInFactory({ wallet: other });
+
+    expect(
+      (await creditLedgerRepository.listTopupHistory(wallet.id, { limit: 1 })).map((r) => r.id)
+    ).toEqual([second.entry.id]);
+    expect((await creditLedgerRepository.listTopupHistory(wallet.id)).map((r) => r.id)).toEqual([
+      second.entry.id,
+      first.entry.id,
+    ]);
+  });
+
+  it('is empty for a wallet with no charges', async () => {
+    const { wallet } = await creditWalletFactory();
+    expect(await creditLedgerRepository.listTopupHistory(wallet.id)).toEqual([]);
   });
 });

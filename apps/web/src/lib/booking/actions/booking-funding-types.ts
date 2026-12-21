@@ -1,3 +1,4 @@
+import type { TopupTaxPreview } from '@balo/shared/tax';
 import type { SavedCard } from '@/components/billing/top-up/types';
 
 /**
@@ -78,6 +79,12 @@ export type BookingFundingView =
       reservedBookingCount: number | null;
       suggestedTopUpMinor: number | null;
       wallet: BookingTopUpWallet | null;
+      /**
+       * BAL-714 — the tax an inline top-up would carry. Read only for a billing manager of the
+       * active company (the one audience that can pay here); `unavailable` for everyone else,
+       * who never sees Pay.
+       */
+      tax: TopupTaxPreview;
     };
 
 export type SaveBookingForLaterResult =

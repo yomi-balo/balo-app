@@ -207,3 +207,106 @@ describe('getInAppTemplate — credit auto-top-up', () => {
     expect(out.body).toContain('quick confirmation');
   });
 });
+
+// ── BAL-714: GST line + tax invoice link ─────────────────────────────────────
+describe('auto-top-up emails — tax (BAL-714)', () => {
+  const executed = {
+    recipientName: 'Priya',
+    reloadedMinor: 10_000,
+    balanceAfterMinor: 11_000,
+    expiresAt: '2028-01-01T00:00:00.000Z',
+    taxMinor: 1000,
+    taxLabel: 'GST',
+    taxDocumentId: '3f1b6f0e-8a52-4a3a-9d51-0f2a4f6a1c11',
+  };
+
+  it('executed: adds the GST and total line and links the tax invoice', async () => {
+    const html = clean(
+      await render(getEmailTemplate('credit-auto-topup-executed', executed).component)
+    );
+    expect(html).toContain('GST of A$10.00 was added on top, so A$110.00 was charged in total.');
+    expect(html).toContain('Download your tax invoice');
+    expect(html).toContain('/billing/tax-documents/3f1b6f0e-8a52-4a3a-9d51-0f2a4f6a1c11/pdf');
+    expect(visibleText(html)).not.toMatch(LEAK_WORDS);
+  });
+
+  it('executed: no tax line and no link when tax is absent or the invoice id is missing', async () => {
+    const untaxed = clean(
+      await render(
+        getEmailTemplate('credit-auto-topup-executed', {
+          ...executed,
+          taxMinor: undefined,
+          taxDocumentId: undefined,
+        }).component
+      )
+    );
+    expect(untaxed).not.toContain('was added on top, so');
+    expect(untaxed).not.toContain('Download your tax invoice');
+
+    const pending = clean(
+      await render(
+        getEmailTemplate('credit-auto-topup-executed', { ...executed, taxDocumentId: undefined })
+          .component
+      )
+    );
+    expect(pending).toContain('GST of A$10.00 was added on top');
+    expect(pending).not.toContain('Download your tax invoice');
+  });
+
+  it('failed: names the GST that would have been charged on top', async () => {
+    const html = clean(
+      await render(
+        getEmailTemplate('credit-auto-topup-failed', {
+          attemptedMinor: 10_000,
+          attemptedTaxMinor: 1000,
+          taxLabel: 'GST',
+          reason: 'declined',
+        }).component
+      )
+    );
+    expect(html).toContain(
+      'tried to add A$100.00 to your balance automatically (A$10.00 GST on top, A$110.00 charged in total)'
+    );
+    expect(html).not.toContain('plus');
+  });
+
+  it('failed: the SCA copy says only the credit is added and the tax is on top', async () => {
+    const html = clean(
+      await render(
+        getEmailTemplate('credit-auto-topup-failed', {
+          attemptedMinor: 10_000,
+          attemptedTaxMinor: 1000,
+          taxLabel: 'GST',
+          reason: 'requires_action',
+        }).component
+      )
+    );
+    expect(html).toContain(
+      'tried to add A$100.00 to your balance automatically (A$10.00 GST on top, A$110.00 charged in total), but the card needs a quick confirmation'
+    );
+  });
+
+  it('failed: defaults to the plain amount when no tax is carried', async () => {
+    const html = clean(
+      await render(
+        getEmailTemplate('credit-auto-topup-failed', { attemptedMinor: 10_000, reason: 'declined' })
+          .component
+      )
+    );
+    expect(html).toContain('tried to add A$100.00 to your balance automatically, but');
+    expect(html).not.toContain('on top');
+  });
+
+  it('failed: falls back to a generic "tax" label', async () => {
+    const html = clean(
+      await render(
+        getEmailTemplate('credit-auto-topup-failed', {
+          attemptedMinor: 10_000,
+          attemptedTaxMinor: 1000,
+          reason: 'declined',
+        }).component
+      )
+    );
+    expect(html).toContain('(A$10.00 tax on top, A$110.00 charged in total)');
+  });
+});

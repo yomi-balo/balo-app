@@ -4,6 +4,7 @@ import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { TopUpComposer } from '@/components/billing/top-up/TopUpComposer';
 import { MemberWalletNudge } from '@/components/billing/top-up/MemberWalletNudge';
 import type { WalletSnapshot } from '@/components/billing/top-up/types';
+import { resolveTopupTaxPreview } from '@/lib/tax/topup-tax-preview';
 import { resolveBuyerCurrency, resolveDisplayQuote } from '@/lib/credit/display-fx';
 import {
   resolveDisplayFx,
@@ -31,10 +32,11 @@ export default async function TopUpPage() {
 
   // AUD buyer → no indicative FX (charged in their own currency); non-AUD → fetch the quote.
   const quote = resolveDisplayQuote(resolveBuyerCurrency());
-  const [canManageBilling, wallet, fx] = await Promise.all([
+  const [canManageBilling, wallet, fx, tax] = await Promise.all([
     hasCapability(user, CAPABILITIES.MANAGE_BILLING, { companyId }),
     creditWalletsRepository.findByCompanyId(companyId),
     quote ? resolveDisplayFx(quote) : Promise.resolve(null),
+    resolveTopupTaxPreview(companyId),
   ]);
 
   const shell = 'flex min-h-[80vh] items-start justify-center px-4 py-10';
@@ -59,7 +61,7 @@ export default async function TopUpPage() {
   return (
     <div className={shell}>
       <div className="mx-auto w-full max-w-[980px]">
-        <TopUpComposer wallet={snapshot} fx={fx} layoutHint="wide" />
+        <TopUpComposer wallet={snapshot} fx={fx} tax={tax} layoutHint="wide" />
       </div>
     </div>
   );

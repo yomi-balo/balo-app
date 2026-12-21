@@ -22,6 +22,8 @@ const mockStartProjectDocumentRetentionSweep = vi.fn();
 const mockRegisterProjectDocumentRetentionSweepCron = vi.fn().mockResolvedValue(undefined);
 const mockStartFxDisplayRateSweep = vi.fn();
 const mockRegisterFxDisplayRateSweepCron = vi.fn().mockResolvedValue(undefined);
+const mockStartTaxDocumentIssue = vi.fn();
+const mockRegisterTaxDocumentIssueSweepCron = vi.fn().mockResolvedValue(undefined);
 const mockStartCreditSessionMeterSweep = vi.fn();
 const mockRegisterCreditSessionMeterSweepCron = vi.fn().mockResolvedValue(undefined);
 const mockStartAutoTopupReconcileSweep = vi.fn();
@@ -95,6 +97,11 @@ vi.mock('./project-document-retention-sweep.js', () => ({
 vi.mock('./fx-display-rate-sweep.js', () => ({
   startFxDisplayRateSweepWorker: () => mockStartFxDisplayRateSweep(),
   registerFxDisplayRateSweepCron: () => mockRegisterFxDisplayRateSweepCron(),
+}));
+// BAL-714: mandatory — the real module constructs Workers on a live Redis connection and hangs CI.
+vi.mock('./tax-document-issue.js', () => ({
+  startTaxDocumentIssueWorker: () => mockStartTaxDocumentIssue(),
+  registerTaxDocumentIssueSweepCron: () => mockRegisterTaxDocumentIssueSweepCron(),
 }));
 // BAL-378: mocking these is MANDATORY — otherwise the REDIS_URL-set test loads the real
 // modules, which construct a Worker on a live Redis connection and hang (5s CI timeout).
@@ -362,6 +369,8 @@ describe('startWorkers', () => {
     expect(mockRegisterProjectDocumentRetentionSweepCron).toHaveBeenCalled();
     expect(mockStartFxDisplayRateSweep).toHaveBeenCalled();
     expect(mockRegisterFxDisplayRateSweepCron).toHaveBeenCalled();
+    expect(mockStartTaxDocumentIssue).toHaveBeenCalled();
+    expect(mockRegisterTaxDocumentIssueSweepCron).toHaveBeenCalled();
     expect(mockStartCreditSessionMeterSweep).toHaveBeenCalled();
     expect(mockRegisterCreditSessionMeterSweepCron).toHaveBeenCalled();
     expect(mockStartAutoTopupReconcileSweep).toHaveBeenCalled();

@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { bpsToPercentInput, expectedTaxMinorFor, type TopupTaxPreview } from '@balo/shared/tax';
 import { BaloCard } from '@/components/balo/card/balo-card';
 import { TopUpHero } from './TopUpHero';
 import { AmountSlider } from './AmountSlider';
@@ -16,6 +17,7 @@ import { TopUpElements, isStripeConfigured } from './TopUpElements';
 import { usePurchaseRequestId } from './use-purchase-request-id';
 import { describeSavedCard } from './SavedCardRow';
 import { useContainerLayout, type TopUpLayout } from './use-container-layout';
+import { TAX_PREVIEW_NOTICES } from './tax-preview-copy';
 import { DEFAULT_AMOUNT_MINOR, autoTopupConfigErrors } from '@/lib/credit/display-constants';
 import { track, CREDIT_EVENTS } from '@/lib/analytics';
 import type { StartPurchaseInput, LowBalanceMode } from '@/lib/credit/actions';
@@ -25,6 +27,8 @@ import type { WalletSnapshot, DisplayFxSnapshot, PurchaseCompletion } from './ty
 interface TopUpComposerProps {
   readonly wallet: WalletSnapshot;
   readonly fx: DisplayFxSnapshot | null;
+  /** The tax this company's top-ups carry (BAL-714). Required: Pay never guesses a total. */
+  readonly tax: TopupTaxPreview;
   readonly onClose?: () => void;
   /**
    * The caller's known-at-render layout. The route passes `'wide'`, the Dialog/Sheet
@@ -52,6 +56,7 @@ interface TopUpComposerProps {
 export function TopUpComposer({
   wallet,
   fx,
+  tax,
   onClose,
   layoutHint = 'wide',
 }: Readonly<TopUpComposerProps>) {
@@ -71,6 +76,15 @@ export function TopUpComposer({
   const [completion, setCompletion] = useState<PurchaseCompletion | null>(null);
 
   const promoMinor = promo?.minor ?? 0;
+  // The GST the rail shows and the api re-checks: tax applies to the credit bought, never the
+  // promo bonus. A blocked or unavailable preview quotes 0 and disables Pay instead.
+  const taxMinor = expectedTaxMinorFor(tax, amountMinor);
+  const taxPayable = tax.state === 'applies' || tax.state === 'none';
+  const billingEntity = taxPayable ? tax.billingEntityCode : null;
+  const taxNote =
+    tax.state === 'applies'
+      ? `${tax.label} (${bpsToPercentInput(tax.rateBps)}%) is added on top of each automatic top-up and end-of-call charge.`
+      : null;
   // Every path is a card now (Invoice is gone from the UI), so card-backed modes are always
   // usable — a first-time card is captured inline at Pay, a returning card is already on file.
   const cardAvailable = true;
@@ -97,7 +111,7 @@ export function TopUpComposer({
   // mode / promo / reload / threshold / PAYMENT-METHOD SOURCE change, and rotated on a decline
   // (see `usePurchaseRequestId` for why both matter).
   const { clientRequestId, rotate: handleCardDeclined } = usePurchaseRequestId(
-    `${amountMinor}:${mode}:${promo?.code ?? ''}:${reloadMinor}:${thresholdMinor}:${paymentMethodSource}`
+    `${amountMinor}:${taxMinor}:${mode}:${promo?.code ?? ''}:${reloadMinor}:${thresholdMinor}:${paymentMethodSource}`
   );
   const handleApplied = useCallback((applied: AppliedPromo) => setPromo(applied), []);
   const handleRemoved = useCallback(() => setPromo(null), []);
@@ -114,6 +128,7 @@ export function TopUpComposer({
   const buildStartInput = useCallback(
     (): StartPurchaseInput => ({
       amountMinor,
+      expectedTaxMinor: taxMinor,
       clientRequestId,
       promoCode: promo?.code,
       config: {
@@ -125,6 +140,7 @@ export function TopUpComposer({
     }),
     [
       amountMinor,
+      taxMinor,
       clientRequestId,
       promo?.code,
       mode,
@@ -178,6 +194,7 @@ export function TopUpComposer({
         settlesToCardOnFile={settlesToCardOnFile}
         errors={configErrors}
         cardLabel={usingSavedCard && wallet.savedCard ? describeSavedCard(wallet.savedCard) : null}
+        taxNote={taxNote}
       />
       {stripeConfigured ? (
         <PaymentMethodSection
@@ -197,12 +214,14 @@ export function TopUpComposer({
     stripeConfigured ? (
       <PayAction
         amountMinor={amountMinor}
+        taxMinor={taxMinor}
+        billingEntity={billingEntity}
         promoMinor={promoMinor}
         promoCode={promo?.code ?? null}
         promoCodeId={promo?.promoCodeId ?? null}
         lowBalanceMode={mode}
         paymentMethodSource={paymentMethodSource}
-        disabled={!configValid}
+        disabled={!configValid || !taxPayable}
         compact={compact}
         buildStartInput={buildStartInput}
         onComplete={handleComplete}
@@ -218,6 +237,8 @@ export function TopUpComposer({
         <div className="sticky top-5">
           <SummaryRail
             amountMinor={amountMinor}
+            taxMinor={taxMinor}
+            tax={tax}
             promoMinor={promoMinor}
             promoCode={promo?.code ?? null}
             fx={fx}
@@ -229,9 +250,17 @@ export function TopUpComposer({
     ) : (
       <BaloCard className="flex w-full flex-col overflow-hidden">
         <TopUpHero amountMinor={amountMinor} promoMinor={promoMinor} fx={fx} compact />
-        <div className="px-5 pt-[18px] pb-6">{decisions}</div>
+        <div className="px-5 pt-[18px] pb-6">
+          {decisions}
+          {(tax.state === 'blocked' || tax.state === 'unavailable') && (
+            <output className="text-muted-foreground mt-[22px] block text-[13px] font-medium">
+              {TAX_PREVIEW_NOTICES[tax.state]}
+            </output>
+          )}
+        </div>
         <MobilePayBar
           amountMinor={amountMinor}
+          taxMinor={taxMinor}
           promoMinor={promoMinor}
           payAction={payAction(true)}
         />
@@ -242,7 +271,7 @@ export function TopUpComposer({
   // replaced by the "not configured" line above and Pay is omitted entirely.
   return (
     <div ref={containerRef} className="w-full">
-      <TopUpElements initialAmountMinor={amountMinor}>{body}</TopUpElements>
+      <TopUpElements initialAmountMinor={amountMinor + taxMinor}>{body}</TopUpElements>
     </div>
   );
 }

@@ -31,6 +31,51 @@ describe('getEmailTemplate — session-settled', () => {
     expect(html.toLowerCase()).not.toContain('overdraft');
   });
 
+  it('states the GST, the total charged and the invoice link when tax was charged (BAL-714)', async () => {
+    const out = getEmailTemplate('session-settled', {
+      recipientName: 'Priya',
+      expertName: 'Jordan Ellis',
+      overdraftSettledMinor: 10_000,
+      settledOn: '16 July 2026',
+      taxMinor: 1000,
+      taxLabel: 'GST',
+      taxDocumentId: '3f1b6f0e-8a52-4a3a-9d51-0f2a4f6a1c11',
+    });
+    const html = clean(await render(out.component));
+    expect(html).toContain('we settled A$100.00 to your card');
+    expect(html).toContain('GST of A$10.00 was added on top, so A$110.00 was charged in total');
+    expect(html).toContain('Download your tax invoice');
+    expect(html).toContain('/billing/tax-documents/3f1b6f0e-8a52-4a3a-9d51-0f2a4f6a1c11/pdf');
+  });
+
+  it('states the GST but links no invoice while it is still pending (BAL-714)', async () => {
+    const out = getEmailTemplate('session-settled', {
+      recipientName: 'Priya',
+      expertName: 'Jordan Ellis',
+      overdraftSettledMinor: 10_000,
+      settledOn: '16 July 2026',
+      taxMinor: 1000,
+      taxLabel: 'GST',
+    });
+    const html = clean(await render(out.component));
+    expect(html).toContain('A$110.00 was charged in total');
+    expect(html).not.toContain('Download your tax invoice');
+  });
+
+  it('keeps the copy unchanged when no tax was charged (BAL-714)', async () => {
+    const out = getEmailTemplate('session-settled', {
+      recipientName: 'Priya',
+      expertName: 'Jordan Ellis',
+      overdraftSettledMinor: 1200,
+      settledOn: '16 July 2026',
+      taxMinor: 0,
+    });
+    const html = clean(await render(out.component));
+    expect(html).toContain('we settled A$12.00 to your card — nothing further to do.');
+    expect(html).not.toContain('charged in total');
+    expect(html).not.toContain('Download your tax invoice');
+  });
+
   it('renders the within-balance note (no charge) when there was no extra time', async () => {
     const out = getEmailTemplate('session-settled', {
       recipientName: 'Priya',
@@ -268,6 +313,28 @@ describe('getInAppTemplate — session notices', () => {
     });
     expect(out.title).toBe('Extra time settled');
     expect(out.body).toContain('A$12.00');
+  });
+
+  it('session-settled states the GST and the total charged when tax was charged (BAL-714)', () => {
+    const out = getInAppTemplate('session-settled', {
+      overdraftSettledMinor: 10_000,
+      expertName: 'Jordan',
+      taxMinor: 1000,
+      taxLabel: 'GST',
+    });
+    expect(out.body).toBe(
+      'We settled A$100.00 of extra time from your session with Jordan to your card, plus A$10.00 GST — A$110.00 charged in total.'
+    );
+  });
+
+  it('session-settled is unchanged when no tax was charged (BAL-714)', () => {
+    const out = getInAppTemplate('session-settled', {
+      overdraftSettledMinor: 1200,
+      expertName: 'Jordan',
+    });
+    expect(out.body).toBe(
+      'We settled A$12.00 of extra time from your session with Jordan to your card.'
+    );
   });
 
   it('session-settled has a within-balance note when there was none', () => {
