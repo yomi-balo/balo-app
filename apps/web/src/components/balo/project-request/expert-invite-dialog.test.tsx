@@ -138,6 +138,7 @@ describe('ExpertInviteDialog', () => {
     mockInviteExperts.mockResolvedValue({
       success: true,
       invitedCount: 2,
+      mode: 'invite',
       transitioned: true,
       from: 'requested',
       firstAdminActionMs: 500,
@@ -307,6 +308,32 @@ describe('ExpertInviteDialog', () => {
       );
     });
   });
+
+  it.each([
+    ['invite', 'invite_to_propose', 'Priya Nair asked for a proposal.'],
+    ['propose', 'invite', '1 expert invited.'],
+  ] as const)(
+    'toasts the path the server took, not the dialog mode (%s dialog, server %s)',
+    async (dialogMode, serverMode, expected) => {
+      mockSearchExperts.mockResolvedValue({
+        success: true,
+        experts: [expert('e-1', 'Priya Nair')],
+      });
+      mockInviteExperts.mockResolvedValue({
+        success: true,
+        invitedCount: 1,
+        mode: serverMode,
+        transitioned: false,
+        invited: [{ relationshipId: 'rel-1', expertProfileId: 'e-1' }],
+      });
+      renderOpen({ mode: dialogMode });
+
+      fireEvent.click(await screen.findByRole('button', { name: /Priya Nair/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^Invite 1 expert/ }));
+
+      await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(expected));
+    }
+  );
 
   it('keeps the ordinary copy by default', () => {
     mockSearchExperts.mockResolvedValue({ success: true, experts: [] });

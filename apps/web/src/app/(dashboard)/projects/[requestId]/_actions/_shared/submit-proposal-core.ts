@@ -423,7 +423,11 @@ async function runSubmit(
           createdByUserId: access.recipient.userId,
         })
       : undefined;
-  const submitterLabel = await proposalSubmitterLabel(user, access.relationship.expertProfileId);
+  const submitterLabel = await proposalSubmitterLabel(
+    user,
+    access.relationship.expertProfileId,
+    access.request.companyId
+  );
   publishNotificationEvent('project.proposal_submitted', {
     correlationId: proposalId,
     projectRequestId: requestId,

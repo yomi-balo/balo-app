@@ -28,6 +28,10 @@ vi.mock('@/lib/booking/load-booking-context', () => ({
   resolveBookingExpertDisplay: (...args: unknown[]) => mockResolveBookingExpertDisplay(...args),
 }));
 
+vi.mock('@/lib/client-setup/company-awaiting-claim', () => ({
+  companyAwaitsClaim: () => Promise.resolve(true),
+}));
+
 const mockResolveAccess = vi.fn();
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
   resolveConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),

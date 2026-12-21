@@ -339,7 +339,7 @@ async function finishResubmit(args: {
       : undefined;
   const [expertName, submitterLabel] = await Promise.all([
     resubmittingExpertName(user, access.relationship),
-    proposalSubmitterLabel(user, access.relationship.expertProfileId),
+    proposalSubmitterLabel(user, access.relationship.expertProfileId, access.request.companyId),
   ]);
   publishNotificationEvent('project.proposal_resubmitted', {
     correlationId: `${v2.id}--v${v2.version}`,

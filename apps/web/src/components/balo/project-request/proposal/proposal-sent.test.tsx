@@ -53,9 +53,21 @@ describe('ProposalSent', () => {
     renderSent(false, 1, 'Northwind', true);
 
     expect(
-      screen.getByText(/Balo reviews it before it goes to Dana @ Northwind\./)
+      screen.getByRole('heading', { name: 'Nice work. Your proposal is with Balo for review' })
     ).toBeInTheDocument();
+    expect(screen.getByText(/Balo reviews it before it goes to Northwind\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Dana/)).not.toBeInTheDocument();
     expect(screen.queryByText(/has an email and a notification/)).not.toBeInTheDocument();
+  });
+
+  it('names the version and falls back to "the client" in the awaiting-claim revise branch', () => {
+    renderSent(true, 2, null, true);
+
+    expect(
+      screen.getByRole('heading', { name: 'Version 2 is with Balo for review' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Balo reviews it before it goes to the client\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Dana/)).not.toBeInTheDocument();
   });
 
   it('uses the bare name when the request has no company', () => {

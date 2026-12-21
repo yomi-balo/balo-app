@@ -246,10 +246,16 @@ async function loadChangeRequests(
           companyId: request.companyId,
           companyName: request.company.name,
         });
+        // A staff note on a company nobody had joined is the expert's alone: it is never serialised
+        // to any other lens, so a client who joins later cannot read it from the page payload.
+        const hideNote = requester.raisedByBalo && ctx.lens !== 'expert';
         const view: ThreadChangeRequestView = {
-          requestedBy: requester.label,
-          notePreview: previewOfPlainText(latest.note.replaceAll(/\s+/g, ' ').trim()),
+          requestedBy: hideNote ? 'Balo' : requester.label,
+          notePreview: hideNote
+            ? ''
+            : previewOfPlainText(latest.note.replaceAll(/\s+/g, ' ').trim()),
           nextVersion: proposal.version + 1,
+          ...(requester.raisedByBalo ? { raisedByBalo: true } : {}),
         };
         return [proposal.relationshipId, view] as const;
       })

@@ -319,6 +319,14 @@ describe('inviteExpertsAction', () => {
       expect(mockTrackServer).toHaveBeenCalledTimes(2);
       expect(mockTrackServer).toHaveBeenCalledWith('expert_invited_to_propose', {
         batch_size: 2,
+        request_id: REQUEST_ID,
+        relationship_id: 'rel-1',
+        distinct_id: 'admin-1',
+      });
+      expect(mockTrackServer).toHaveBeenCalledWith('expert_invited_to_propose', {
+        batch_size: 2,
+        request_id: REQUEST_ID,
+        relationship_id: 'rel-2',
         distinct_id: 'admin-1',
       });
     });

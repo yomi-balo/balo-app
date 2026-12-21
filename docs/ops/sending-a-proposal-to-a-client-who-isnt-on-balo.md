@@ -71,7 +71,9 @@ goes to the client.
 3. Write a note to the expert, up to 4,000 characters. A note is required.
 4. Select **Ask for changes**.
 
-The expert gets your note by email and in the app, from "{your first name} @ Balo". The card
+The expert gets your note by email and in the app, from "{your first name} @ Balo". Only the
+expert sees the note. The client sees just that Balo asked for a revision, never your wording.
+The card
 shows **Changes requested** with a line saying who asked and when, and has no buttons while it
 waits. When the expert resubmits, the card returns to **Ready to send** with the new version,
 and the owner is told again.

@@ -4,7 +4,7 @@
 // BAL-290 payloads live in @balo/shared/notifications (shared with apps/api).
 import type {
   ProjectChangesRequestedPayload,
-  ProjectProposalResubmittedPayload,
+  ProjectProposalResubmittedPayload as SharedProjectProposalResubmittedPayload,
   BillingDetailsConfirmedPayload,
   EngagementMilestoneCompletedPayload,
   EngagementMilestoneEstimateExceededPayload,
@@ -147,6 +147,18 @@ export interface ProjectProposalRequestedPayload {
   recipientId?: string; // BAL-315 — client (request owner) user id; set on the admin path only
   invitedToPropose?: true; // BAL-720 — Balo invited the expert straight to a proposal; suppresses the client heads-up
 }
+
+/**
+ * The shared resubmit payload keeps the BAL-720 fields optional for the api's older callers; every
+ * web publisher sets them, so the web type requires them like the submit payload does.
+ */
+export type ProjectProposalResubmittedPayload = SharedProjectProposalResubmittedPayload &
+  Required<
+    Pick<
+      SharedProjectProposalResubmittedPayload,
+      'companyId' | 'baloOwnerUserId' | 'clientCompanyName' | 'submitterLabel'
+    >
+  >;
 
 export interface ProjectProposalSubmittedPayload {
   correlationId: string; // proposalId — dedup per submitted proposal

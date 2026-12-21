@@ -418,7 +418,50 @@ describe('loadConversationView', () => {
       null
     );
     expect(mockHasEverBeenMember).toHaveBeenCalledWith('company-1', 'staff-1');
-    expect(view.threads[0]?.changeRequest?.requestedBy).toBe('Luke @ Balo');
+    expect(view.threads[0]?.changeRequest).toEqual({
+      requestedBy: 'Luke @ Balo',
+      notePreview: 'Lift the price',
+      nextVersion: 2,
+      raisedByBalo: true,
+    });
+  });
+
+  it('never sends a Balo staff note to the client lens: neutral label, empty preview', async () => {
+    mockFindCurrentProposalByRelationship.mockResolvedValue({
+      id: 'p-1',
+      relationshipId: 'rel-1',
+      isCurrent: true,
+      status: 'changes_requested',
+      version: 1,
+    });
+    mockListProposalsByRequest.mockResolvedValue([
+      {
+        id: 'p-1',
+        relationshipId: 'rel-1',
+        isCurrent: true,
+        status: 'changes_requested',
+        version: 1,
+      },
+    ]);
+    mockListChangeRequestsByProposal.mockResolvedValue([
+      { note: 'Lift the price', requestedByUserId: 'staff-1' },
+    ]);
+    mockFindUserById.mockResolvedValue({ id: 'staff-1', firstName: 'Luke' });
+    mockHasEverBeenMember.mockResolvedValue(false);
+
+    const view = await loadConversationView(
+      request([relationship({ status: 'proposal_submitted' })]) as never,
+      CLIENT_CTX,
+      USER,
+      null
+    );
+    expect(view.threads[0]?.changeRequest).toEqual({
+      requestedBy: 'Balo',
+      notePreview: '',
+      nextVersion: 2,
+      raisedByBalo: true,
+    });
+    expect(JSON.stringify(view)).not.toContain('Lift the price');
   });
 
   it('expert lens reads only its own current proposal; requester falls back to the party', async () => {

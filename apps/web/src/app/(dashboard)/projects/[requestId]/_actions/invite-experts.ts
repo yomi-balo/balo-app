@@ -296,9 +296,11 @@ async function inviteBatchFor(
     request.title
   );
   // One event per invited expert, each carrying the batch size, so a funnel counts experts.
-  invited.forEach(() => {
+  invited.forEach(({ relationshipId }) => {
     trackServerAndFlush(PROPOSAL_SHARING_SERVER_EVENTS.EXPERT_INVITED_TO_PROPOSE, {
       batch_size: invited.length,
+      request_id: request.id,
+      relationship_id: relationshipId,
       distinct_id: adminUserId,
     });
   });

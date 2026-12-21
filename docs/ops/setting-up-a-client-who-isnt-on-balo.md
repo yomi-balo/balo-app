@@ -57,8 +57,9 @@ instead of the usual invite and **Request proposal** steps. On the request page,
 - Invite one expert unless there's a reason to ask more.
 - The expert gets one email, "Balo invited you to send a proposal". The request opens for them
   at the proposal step, so there's no interest step first.
-- The per-expert **Request proposal** button is hidden on these requests, because the invite
-  already asks for the proposal.
+- The per-expert **Request proposal** button is gone for an expert you've invited to send a
+  proposal, because the invite already asks for the proposal. It still shows for older rows
+  where the expert is at invited or expressed interest.
 - The client hears nothing. The expert's proposal comes to you for review first: see [Send a
   proposal to a client who isn't on Balo](sending-a-proposal-to-a-client-who-isnt-on-balo.md).
 

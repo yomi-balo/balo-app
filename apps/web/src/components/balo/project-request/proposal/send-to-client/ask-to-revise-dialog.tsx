@@ -140,8 +140,9 @@ export function AskToReviseDialog({
         <DialogHeader className="text-left">
           <DialogTitle>Ask {expert} to revise</DialogTitle>
           <DialogDescription>
-            Nothing goes to {contactFirst}. {expert} gets your note by email and in the app, and
-            Balo tells you when the new version is in.
+            Nothing goes to {contactFirst}. Only {expert} sees your note, by email and in the app;
+            the client never reads it as text, just that Balo asked for a revision. Balo tells you
+            when the new version is in.
           </DialogDescription>
         </DialogHeader>
 

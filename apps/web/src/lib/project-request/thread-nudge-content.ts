@@ -238,13 +238,7 @@ function clientNudge(
   }
 
   if (thread.relationshipStatus === 'proposal_submitted' && thread.changeRequest !== null) {
-    return {
-      variant: 'waiting',
-      icon: Clock,
-      headline: `${name} is revising the proposal`,
-      sub: `Changes requested — version ${thread.changeRequest.nextVersion} will appear here once it's in.`,
-      secondary: { label: 'Send a message', icon: MessageSquare, action: 'reply' },
-    };
+    return clientRevisingNudge(thread.changeRequest, name);
   }
 
   if (thread.relationshipStatus === 'proposal_submitted') {
@@ -260,6 +254,27 @@ function clientNudge(
   }
 
   return null;
+}
+
+/**
+ * The client's cell while the expert revises. A Balo-raised request names Balo and never the
+ * note: the client reads only that a revision was asked for.
+ */
+function clientRevisingNudge(
+  changeRequest: ThreadChangeRequestView,
+  expertName: string
+): ThreadNudgeContent {
+  const arrives = `ersion ${changeRequest.nextVersion} will appear here once it's in.`;
+  const byBalo = changeRequest.raisedByBalo === true;
+  return {
+    variant: 'waiting',
+    icon: Clock,
+    headline: byBalo
+      ? `Balo asked ${expertName} for a revision`
+      : `${expertName} is revising the proposal`,
+    sub: byBalo ? `V${arrives}` : `Changes requested — v${arrives}`,
+    secondary: { label: 'Send a message', icon: MessageSquare, action: 'reply' },
+  };
 }
 
 function reviseProposalNudge(changeRequest: ThreadChangeRequestView): ThreadNudgeContent {

@@ -194,10 +194,12 @@ export function ExpertInviteDialog({
         result.invitedCount === 1 && loadState.kind === 'loaded'
           ? loadState.experts.find((e) => e.id === result.invited[0]?.expertProfileId)?.name
           : undefined;
-      toast.success(MODE_COPY[mode].success(result.invitedCount, invitedName));
+      // The server decides the path at call time; the dialog's `mode` is only the page-load guess.
+      const servedMode = result.mode === 'invite_to_propose' ? 'propose' : 'invite';
+      toast.success(MODE_COPY[servedMode].success(result.invitedCount, invitedName));
       onOpenChange(false);
     });
-  }, [selected, requestId, onOpenChange, mode, loadState]);
+  }, [selected, requestId, onOpenChange, loadState]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

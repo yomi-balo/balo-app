@@ -69,6 +69,8 @@ describe('AskToReviseDialog', () => {
     renderDialog();
     expect(screen.getByRole('heading', { name: 'Ask Priya to revise' })).toBeInTheDocument();
     expect(screen.getByText(/Nothing goes to Dana\./)).toBeInTheDocument();
+    expect(screen.getByText(/Only Priya sees your note/)).toBeInTheDocument();
+    expect(screen.getByText(/the client never reads it as text/)).toBeInTheDocument();
     expect(screen.getByLabelText('Note to Priya')).toBeInTheDocument();
     expect(screen.getByText(/Priya sees it from “Luke @ Balo”\. 0 \/ 4,000/)).toBeInTheDocument();
   });

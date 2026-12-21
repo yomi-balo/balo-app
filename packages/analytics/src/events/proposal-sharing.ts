@@ -93,6 +93,8 @@ export interface ProposalSharingServerEventMap {
   [PROPOSAL_SHARING_SERVER_EVENTS.EXPERT_INVITED_TO_PROPOSE]: {
     /** How many experts the same invite action asked for a proposal. */
     batch_size: number;
+    request_id: string;
+    relationship_id: string;
     distinct_id: string;
   };
   [PROPOSAL_SHARING_SERVER_EVENTS.REVISION_REQUESTED_BY_STAFF]: {
