@@ -3,6 +3,10 @@
 import { Pencil, FileText, Image as ImageIcon, MessageSquare } from 'lucide-react';
 import { RichTextViewer } from '@/components/balo/rich-text-editor';
 import { formatBytes } from '@/components/balo/document-uploader/upload-file';
+import {
+  DocumentShareTag,
+  type DocumentSharing,
+} from '@/components/balo/document-uploader/document-share-controls';
 import { formatBudgetRange } from '@/lib/utils/currency';
 import { ExpertAvatarMedia, MatchMedia } from './recipient-media';
 import { allDraftDocuments, type ProjectDraft } from './use-project-draft';
@@ -31,6 +35,23 @@ interface ReviewSummaryProps {
   unmatchedProductLabels?: string[];
   /** BAL-254 — the Regenerate sub-state: swaps each block's content for a skeleton pulse. */
   skeleton?: boolean;
+  /**
+   * BAL-721 — raise mode only. Present: each document is tagged Shared or Brief only and a line
+   * explains who can't open the private ones. Absent (a client's own request): every file is
+   * shared, so nothing is tagged.
+   */
+  documentSharing?: DocumentSharing;
+}
+
+/**
+ * The note under the review's file list when at least one file is private, or `null` when every
+ * file is shared (or there are none).
+ */
+export function privateFilesLine(count: number, companyName: string): string | null {
+  if (count <= 0) return null;
+  const subject = count === 1 ? '1 file is' : `${count} files are`;
+  const object = count === 1 ? 'it' : 'them';
+  return `${subject} used for the brief only. The expert and ${companyName} won't be able to open ${object}.`;
 }
 
 /** BAL-254 — the skeleton-pulse treatment for the Regenerate sub-state (`layouts-states.md`). */
@@ -104,6 +125,7 @@ export function ReviewSummary({
   unmatchedTagLabels,
   unmatchedProductLabels,
   skeleton = false,
+  documentSharing,
 }: Readonly<ReviewSummaryProps>): React.JSX.Element {
   // Direct routing only resolves to a named expert when one is bound; every other draft reads as
   // a match.
@@ -114,6 +136,13 @@ export function ReviewSummary({
   // ⚠ Every document the request carries: the uploader's own PLUS every
   // case-file copy, which `draft.documents` alone never holds.
   const documents = allDraftDocuments(draft);
+  const privateLine =
+    documentSharing === undefined
+      ? null
+      : privateFilesLine(
+          documents.filter((doc) => !documentSharing.isShared(doc.r2Key)).length,
+          documentSharing.clientCompanyName
+        );
 
   return (
     <div className="space-y-3">
@@ -223,10 +252,16 @@ export function ReviewSummary({
                   <span className="text-muted-foreground ml-auto font-mono text-xs tabular-nums">
                     {formatBytes(doc.sizeBytes)}
                   </span>
+                  {documentSharing && (
+                    <DocumentShareTag shared={documentSharing.isShared(doc.r2Key)} />
+                  )}
                 </li>
               );
             })}
           </ul>
+        )}
+        {privateLine !== null && (
+          <p className="text-muted-foreground mt-2 text-xs leading-relaxed">{privateLine}</p>
         )}
       </SummaryBlock>
 

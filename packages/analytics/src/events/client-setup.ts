@@ -12,6 +12,10 @@ export interface ClientSetupServerEventMap {
     domain_check: 'new' | 'unclaimed_existing' | 'personal';
     has_job_title: boolean;
     project_request_id: string;
+    /** Files attached to the request (ticked "Share with the expert and client"). */
+    documents_shared: number;
+    /** Files used for the brief only; never attached and deleted after 60 days. */
+    documents_private: number;
     distinct_id: string;
   };
   [CLIENT_SETUP_SERVER_EVENTS.BLOCKED_EXISTING_COMPANY]: {

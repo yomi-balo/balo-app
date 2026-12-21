@@ -13,6 +13,7 @@ describe('AI injection signal vocabulary', () => {
       'output_phrase_alert',
       'hidden_text_tiny',
       'hidden_text_offpage',
+      'hidden_text_chars',
     ]);
     expect(AI_INJECTION_ALERT_SIGNALS).not.toContain('output_phrase_telemetry');
   });

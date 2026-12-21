@@ -23,10 +23,16 @@ import {
   partitionFiles,
   putWithProgress,
   formatBytes,
+  resolveDocumentContentType,
   DOCUMENT_ACCEPT,
   MAX_DOCUMENTS,
   type FileRejection,
 } from './document-uploader/upload-file';
+import {
+  DocumentShareTag,
+  DocumentShareToggle,
+  type DocumentSharing,
+} from './document-uploader/document-share-controls';
 
 const ALLOWED_CONTENT_TYPE_SET = new Set<string>(PROJECT_DOCUMENT_CONTENT_TYPES);
 
@@ -100,6 +106,11 @@ interface DocumentUploaderProps {
    * `MAX_DOCUMENTS - caseCopyCount`, so the shared cap is never exceeded across the two surfaces.
    */
   maxDocuments?: number;
+  /**
+   * BAL-721 — raise mode only. Present: every confirmed row gets a "Share with the expert and
+   * client" tick and a Shared / Brief only tag. Absent (every other caller): rows are unchanged.
+   */
+  documentSharing?: DocumentSharing;
 }
 
 function isImageType(type: string): boolean {
@@ -138,6 +149,7 @@ export function DocumentUploader({
   onUploadingChange,
   onRequireAuth,
   maxDocuments = MAX_DOCUMENTS,
+  documentSharing,
 }: Readonly<DocumentUploaderProps>): React.JSX.Element {
   const reduce = useReducedMotion();
   // ⚠ LAZY INITIALISER — `initialDocuments` is read exactly once, on mount (see the prop's
@@ -223,11 +235,11 @@ export function DocumentUploader({
 
   // Run the presign → PUT(progress) → confirm pipeline for a single row.
   const runUpload = useCallback(
-    async (id: string, file: File) => {
+    async (id: string, file: File, contentType: string) => {
       patchRow(id, { status: 'uploading', progress: 0, error: undefined });
       try {
         const presign = await requestProjectDocumentUploadAction({
-          contentType: file.type,
+          contentType,
           fileName: file.name,
         });
         if (!presign.success || !presign.presignedUrl || !presign.key) {
@@ -237,6 +249,7 @@ export function DocumentUploader({
         await putWithProgress({
           url: presign.presignedUrl,
           file,
+          contentType,
           onProgress: (pct) => patchRow(id, { progress: pct }),
           onStart: (xhr) => {
             xhrRefs.current[id] = xhr;
@@ -246,7 +259,7 @@ export function DocumentUploader({
         const confirm = await confirmProjectDocumentUploadAction({
           key: presign.key,
           fileName: file.name,
-          contentType: file.type,
+          contentType,
           sizeBytes: file.size,
         });
         if (!confirm.success || !confirm.document) {
@@ -306,20 +319,29 @@ export function DocumentUploader({
 
       // ⚠ `& { file: File }` — every row created HERE has a local `File` (only a SEEDED row
       // does not), which is what lets the `runUpload` loop below stay assertion-free.
-      const newRows: (UploadRow & { file: File })[] = accepted.map((file) => ({
-        id: crypto.randomUUID(),
-        file,
-        fileName: file.name,
-        sizeBytes: file.size,
-        contentType: file.type,
-        status: 'uploading',
-        progress: 0,
-        ref: null,
-      }));
+      // The content type is resolved ONCE here (an empty browser MIME falls back to the
+      // extension) and carried on the row, so presign, the PUT header, confirm and Retry agree.
+      // `partitionFiles` already dropped anything that resolves to null; the guard narrows it.
+      const newRows: (UploadRow & { file: File })[] = [];
+      for (const file of accepted) {
+        const contentType = resolveDocumentContentType(file);
+        if (contentType === null) continue;
+        newRows.push({
+          id: crypto.randomUUID(),
+          file,
+          fileName: file.name,
+          sizeBytes: file.size,
+          contentType,
+          status: 'uploading',
+          progress: 0,
+          ref: null,
+        });
+      }
+      if (newRows.length === 0) return;
       commitRows((prev) => [...prev, ...newRows]);
       // runUpload never rejects (it catches internally + patches the row);
       // .catch keeps it floating-safe.
-      for (const row of newRows) runUpload(row.id, row.file).catch(() => {});
+      for (const row of newRows) runUpload(row.id, row.file, row.contentType).catch(() => {});
     },
     [commitRows, runUpload, dismissRejection, rejectionKey, maxDocuments]
   );
@@ -371,7 +393,7 @@ export function DocumentUploader({
       const row = rowsRef.current.find((r) => r.id === id);
       // A seeded row carries no `File` — it is already confirmed and can never be `failed`, so
       // Retry is not rendered for it. The guard keeps that structural fact type-safe.
-      if (row?.file) runUpload(id, row.file).catch(() => {});
+      if (row?.file) runUpload(id, row.file, row.contentType).catch(() => {});
     },
     [runUpload]
   );
@@ -414,7 +436,7 @@ export function DocumentUploader({
           <Upload className="text-muted-foreground h-6 w-6" aria-hidden="true" />
           <span className="text-foreground text-sm font-semibold">{dropLabel}</span>
           <span className="text-muted-foreground text-xs">
-            PDF, PNG, JPEG or WEBP · up to {MAX_DOCUMENTS} files · 5 MB each
+            PDF, PNG, JPEG, WEBP, TXT or VTT · up to {MAX_DOCUMENTS} files · 5 MB each
           </span>
         </button>
       )}
@@ -468,6 +490,13 @@ export function DocumentUploader({
                 <p className="text-muted-foreground font-mono text-xs tabular-nums">
                   {formatBytes(row.sizeBytes)}
                 </p>
+                {documentSharing && row.ref && (
+                  <DocumentShareToggle
+                    r2Key={row.ref.r2Key}
+                    fileName={row.fileName}
+                    sharing={documentSharing}
+                  />
+                )}
                 {row.status === 'uploading' && (
                   <div
                     className="bg-muted mt-1.5 h-1 overflow-hidden rounded-full"
@@ -493,7 +522,10 @@ export function DocumentUploader({
                     {row.progress}%
                   </span>
                 )}
-                {row.status === 'success' && (
+                {row.status === 'success' && documentSharing && row.ref && (
+                  <DocumentShareTag shared={documentSharing.isShared(row.ref.r2Key)} />
+                )}
+                {row.status === 'success' && !documentSharing && (
                   <span className="text-success inline-flex items-center gap-1.5 text-xs font-medium">
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Attached
                   </span>

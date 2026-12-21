@@ -8,7 +8,11 @@ import {
   HeadObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { MAX_PARSE_DOCUMENT_BYTES, PROJECT_DOCUMENT_PREFIX } from '@balo/shared/project-requests';
+import {
+  MAX_PARSE_DOCUMENT_BYTES,
+  PROJECT_DOCUMENT_CONTENT_TYPES,
+  PROJECT_DOCUMENT_PREFIX,
+} from '@balo/shared/project-requests';
 import { r2Client, R2_BUCKET } from '@/lib/storage/r2';
 import { attachmentDisposition } from '@/lib/storage/content-disposition';
 import { log } from '@/lib/logging';
@@ -17,13 +21,8 @@ import { CONVERSATION_FILE_PREFIX } from '@/lib/storage/conversation-file';
 import { MEETING_FILE_PREFIX } from '@/lib/storage/meeting-file';
 
 // ── Constants ──
-/** Content types accepted for project documents. Mirrors `schemas.ts`. */
-export const ALLOWED_CONTENT_TYPES = new Set<string>([
-  'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-]);
+/** Content types accepted for project documents. ONE definition, in `@balo/shared`. */
+export const ALLOWED_CONTENT_TYPES = new Set<string>(PROJECT_DOCUMENT_CONTENT_TYPES);
 const PRESIGN_TTL_SECONDS = 60;
 const DOWNLOAD_TTL_SECONDS = 300;
 /** ⚠ ONE definition, in `@balo/shared` — the worker enforces the same cap (BAL-254 W3). */

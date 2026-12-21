@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectRouting } from './send-to-selector';
 import type { ProjectDocumentRef } from '@/lib/project-request/actions/schemas';
-import type { ProjectRequestEntryPoint } from '@balo/shared/project-requests';
+import {
+  PROJECT_DOCUMENT_CONTENT_TYPES,
+  type ProjectRequestEntryPoint,
+} from '@balo/shared/project-requests';
 import type { AiFieldSnapshot } from './use-ai-brief-flow';
 
 /**
@@ -21,6 +24,18 @@ export interface ProjectDraft {
   productIds: string[];
   /** Only CONFIRMED R2 refs are persisted — in-flight/failed uploads never are. */
   documents: ProjectDocumentRef[];
+  /**
+   * BAL-721 — raise mode only: the r2Keys of the documents ticked "Share with the expert and
+   * client". Every other file is private (used for the brief, never attached to the request).
+   * Empty for a client mount, where every file is shared and no tick renders.
+   *
+   * ⚠ Kept OUT of `documents`, for the reason given on `caseFileSelections` below:
+   * `DocumentUploader` is uncontrolled and `onDocumentsChange` REPLACES `documents` wholesale
+   * from its own row state, so a flag on a ref would be lost on the next publish. A key with no
+   * matching document is ignored at submit. Reads as `[]` (every file private) when the stored
+   * value is not an array, so a corrupt draft can only fail private.
+   */
+  sharedDocumentKeys: string[];
   /** Optional budget range in integer minor units (cents). Null = not specified. */
   budgetMinCents: number | null;
   budgetMaxCents: number | null;
@@ -83,6 +98,7 @@ const EMPTY_DRAFT_WITHOUT_ROUTING: DraftWithoutRouting = {
   tagIds: [],
   productIds: [],
   documents: [],
+  sharedDocumentKeys: [],
   budgetMinCents: null,
   budgetMaxCents: null,
   timeline: null,
@@ -106,12 +122,7 @@ export function allDraftDocuments(
 
 const DEBOUNCE_MS = 400;
 
-const DOCUMENT_CONTENT_TYPES = new Set([
-  'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-]);
+const DOCUMENT_CONTENT_TYPES = new Set<string>(PROJECT_DOCUMENT_CONTENT_TYPES);
 
 /**
  * Default routing for a fresh draft: expert-bound mounts default to Direct (the
@@ -309,6 +320,7 @@ function readDraft(
       tagIds: readStringArray(record.tagIds),
       productIds: readStringArray(record.productIds),
       documents: readDocuments(record.documents),
+      sharedDocumentKeys: readStringArray(record.sharedDocumentKeys),
       budgetMinCents: readNullableCents(record.budgetMinCents),
       budgetMaxCents: readNullableCents(record.budgetMaxCents),
       timeline: readNullableTimeline(record.timeline),

@@ -36,6 +36,7 @@ import {
 } from '../test/factories';
 import { expectCheckViolation } from '../test/helpers/expect-check-violation';
 import { referenceDataRepository } from './reference-data';
+import { projectBriefParsesRepository } from './project-brief-parses';
 import {
   projectRequestsRepository,
   OPEN_REQUEST_STATUSES,
@@ -768,6 +769,27 @@ describe('projectRequestsRepository.findStoredDocumentKeys', () => {
     ]);
 
     expect(found).toEqual(new Set([live, tombstoned]));
+  });
+
+  it('does not return a key that only a brief parse names (a private file has no document row)', async () => {
+    const request = await projectRequestFactory();
+    const shared = await seedKey(request.id);
+    const privateKey = `project-documents/${randomUUID()}/${randomUUID()}/${randomUUID()}`;
+    const [user, company] = await Promise.all([userFactory(), companyFactory()]);
+
+    await projectBriefParsesRepository.create({
+      companyId: company.id,
+      requestedByUserId: user.id,
+      source: 'documents',
+      sourceDocuments: [
+        { r2Key: shared, fileName: 'brief.pdf', contentType: 'application/pdf', sizeBytes: 1024 },
+        { r2Key: privateKey, fileName: 'call.vtt', contentType: 'text/vtt', sizeBytes: 2048 },
+      ],
+    });
+
+    const found = await projectRequestsRepository.findStoredDocumentKeys([shared, privateKey]);
+
+    expect(found).toEqual(new Set([shared]));
   });
 
   it('returns an empty set for empty input', async () => {

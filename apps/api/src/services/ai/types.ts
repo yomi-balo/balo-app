@@ -33,8 +33,16 @@ export interface AiUsage {
   outputTokens: number | null;
 }
 
-/** Media types the multimodal path accepts — the project-document allow-list, verbatim. */
-export type AiFileMediaType = 'application/pdf' | 'image/png' | 'image/jpeg' | 'image/webp';
+/**
+ * Media types the multimodal path accepts — the project-document allow-list, except
+ * `text/vtt`, which is sent as `text/plain` (@ai-sdk/anthropic throws on other text types).
+ */
+export type AiFileMediaType =
+  | 'application/pdf'
+  | 'image/png'
+  | 'image/jpeg'
+  | 'image/webp'
+  | 'text/plain';
 
 export interface AiFilePart {
   readonly data: Uint8Array;

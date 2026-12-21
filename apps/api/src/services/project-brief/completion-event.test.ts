@@ -45,6 +45,7 @@ describe('trackProjectBriefParseCompleted', () => {
       failure_reason: 'no_project_content',
       source: 'documents',
       document_count: 1,
+      text_document_count: 0,
       tag_count: 0,
       product_count: 0,
       model_id: 'model-x',

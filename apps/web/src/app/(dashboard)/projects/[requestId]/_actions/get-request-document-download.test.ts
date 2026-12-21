@@ -162,6 +162,26 @@ describe('getRequestDocumentDownloadAction', () => {
     expect(mockTrack).not.toHaveBeenCalled();
   });
 
+  // BAL-721 — a private brief file never gets a `project_request_documents` row, so no document
+  // id exists for it. Whatever id a reader tries on this request resolves to nothing.
+  it.each([
+    ['client', { ok: true, side: 'client', request: OPEN_REQUEST, companyId: 'co', tracks: [] }],
+    ['expert', { ok: true, side: 'expert', request: OPEN_REQUEST, viewer: {} }],
+  ])(
+    'answers the not-available copy to the %s lens for an id with no document row (a private brief file)',
+    async (_side, scope) => {
+      mockAuthorizeScope.mockResolvedValue(scope);
+      mockFindDocumentInRequest.mockResolvedValue(undefined);
+
+      const result = await getRequestDocumentDownloadAction(VALID_INPUT);
+
+      expect(result).toEqual(GONE);
+      expect(mockFindDocumentInRequest).toHaveBeenCalledWith(DOCUMENT_ID, REQUEST_ID);
+      expect(mockPresignDownload).not.toHaveBeenCalled();
+      expect(mockTrack).not.toHaveBeenCalled();
+    }
+  );
+
   it('logs and returns a retry message when presigning throws', async () => {
     mockAuthorizeScope.mockResolvedValue({
       ok: true,

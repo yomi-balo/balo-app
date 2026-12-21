@@ -49,3 +49,18 @@ the joining-by-domain setting belong to BAL-696 (Proposal before sign-up, part 4
 colleagues and outsiders).
 
 Experts can't be named in the brief. Name them on the request page after you submit.
+
+## Files for the brief
+
+You can add up to 4 files, 5 MB each: PDF, PNG, JPEG, WEBP, TXT or VTT. Use TXT or VTT for
+call transcripts and notes.
+
+Every file starts as **Brief only**. Tick **Share with the expert and client** on a file to
+attach it to the request. Shared files show as **Shared**, and the review step before you
+submit lists which is which.
+
+Every file is read to draft the brief, shared or not, so what a private file says can end up
+in the brief text. Read the brief before you submit.
+
+Private files are never attached to the request, nobody outside Balo can open them, and they
+are deleted after 60 days.

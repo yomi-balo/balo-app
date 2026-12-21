@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NoObjectGeneratedError } from 'ai';
+import { MAX_TEXT_DOCUMENT_BYTES } from '@balo/shared/project-requests';
 import { runProjectBriefParse, ProjectBriefParseError } from './parse.js';
 import { PROJECT_BRIEF_CANARY } from '../ai/injection-signals.js';
 import type { AiClient } from '../ai/index.js';
@@ -16,7 +17,7 @@ const getSalesforceVertical = vi.fn();
 const getProjectTagsByVertical = vi.fn();
 const getProductsForBriefMapping = vi.fn();
 const getR2ObjectBytes = vi.fn();
-const headR2ObjectSize = vi.fn();
+const headR2Object = vi.fn();
 
 // ── BAL-589 case arm ─────────────────────────────────────────────────────────────────────────
 const findByEngagementId = vi.fn();
@@ -67,7 +68,7 @@ vi.mock('@balo/db', () => ({
 
 vi.mock('../../lib/storage/r2.js', () => ({
   getR2ObjectBytes: (...args: unknown[]) => getR2ObjectBytes(...args),
-  headR2ObjectSize: (...args: unknown[]) => headR2ObjectSize(...args),
+  headR2Object: (...args: unknown[]) => headR2Object(...args),
 }));
 
 const raiseAiInjectionSignal = vi.hoisted(() => vi.fn());
@@ -107,6 +108,14 @@ const EXPERT_PROFILE_ID = '66666666-6666-6666-6666-666666666666';
  */
 function ownerKey(index = 0): string {
   return `project-documents/${OWNER_COMPANY}/${OWNER_USER}/4444444${index}-4444-4444-4444-444444444444`;
+}
+
+/** What R2's HEAD reports: the real size and the content type the object is stored under. */
+function headOf(
+  size: number,
+  contentType: string | null = 'application/pdf'
+): { size: number; contentType: string | undefined } {
+  return { size, contentType: contentType ?? undefined };
 }
 
 function baseRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -201,7 +210,7 @@ beforeEach(() => {
   ]);
   getProductsForBriefMapping.mockResolvedValue([]);
   getR2ObjectBytes.mockResolvedValue(new Uint8Array([1, 2, 3]));
-  headR2ObjectSize.mockResolvedValue(3);
+  headR2Object.mockResolvedValue(headOf(3));
   getMemberRole.mockResolvedValue('member');
   raiseAiInjectionSignal.mockResolvedValue(undefined);
   scanPdfHiddenText.mockResolvedValue({ signals: [] });
@@ -455,7 +464,7 @@ describe('runProjectBriefParse', () => {
     await expect(runProjectBriefParse(PARSE_ID, { ai: fakeAi(vi.fn()) })).rejects.toMatchObject({
       reason: 'unreadable',
     });
-    expect(headR2ObjectSize).not.toHaveBeenCalled();
+    expect(headR2Object).not.toHaveBeenCalled();
   });
 
   it('rejects when the declared byte total exceeds the cap', async () => {
@@ -502,12 +511,12 @@ describe('runProjectBriefParse', () => {
       // The exploit: presign → PUT 2 GB to your own legitimate key → never confirm → start a
       // parse declaring a kilobyte. Both tenant gates pass honestly; only R2's own HEAD does not.
       findById.mockResolvedValue(rowWithDocuments(1, 1024));
-      headR2ObjectSize.mockResolvedValue(2 * 1024 * 1024 * 1024);
+      headR2Object.mockResolvedValue(headOf(2 * 1024 * 1024 * 1024));
 
       await expect(runProjectBriefParse(PARSE_ID, { ai: fakeAi(vi.fn()) })).rejects.toMatchObject({
         reason: 'too_large',
       });
-      expect(headR2ObjectSize).toHaveBeenCalledTimes(1);
+      expect(headR2Object).toHaveBeenCalledTimes(1);
       // THE ASSERTION THAT MATTERS: not one byte was pulled into memory.
       expect(getR2ObjectBytes).not.toHaveBeenCalled();
     });
@@ -517,12 +526,12 @@ describe('runProjectBriefParse', () => {
       // check refuses the first document and this test stops exercising the running total at
       // all. 4 + 4 = 8 MiB is fine; the third breaches the 10 MiB ceiling.
       findById.mockResolvedValue(rowWithDocuments(4, 1024));
-      headR2ObjectSize.mockResolvedValue(4 * 1024 * 1024);
+      headR2Object.mockResolvedValue(headOf(4 * 1024 * 1024));
 
       await expect(runProjectBriefParse(PARSE_ID, { ai: fakeAi(vi.fn()) })).rejects.toMatchObject({
         reason: 'too_large',
       });
-      expect(headR2ObjectSize).toHaveBeenCalledTimes(3);
+      expect(headR2Object).toHaveBeenCalledTimes(3);
       expect(getR2ObjectBytes).not.toHaveBeenCalled();
     });
 
@@ -533,7 +542,7 @@ describe('runProjectBriefParse', () => {
      */
     it('⚠ ONE object over the 5 MB per-file cap is refused even though the 10 MB total is not breached', async () => {
       findById.mockResolvedValue(rowWithDocuments(1, 1024));
-      headR2ObjectSize.mockResolvedValue(9 * 1024 * 1024);
+      headR2Object.mockResolvedValue(headOf(9 * 1024 * 1024));
 
       await expect(runProjectBriefParse(PARSE_ID, { ai: fakeAi(vi.fn()) })).rejects.toMatchObject({
         reason: 'too_large',
@@ -543,7 +552,7 @@ describe('runProjectBriefParse', () => {
 
     it('a document exactly at the per-file cap is accepted', async () => {
       findById.mockResolvedValue(rowWithDocuments(1, 1024));
-      headR2ObjectSize.mockResolvedValue(5 * 1024 * 1024);
+      headR2Object.mockResolvedValue(headOf(5 * 1024 * 1024));
       getR2ObjectBytes.mockResolvedValue(new Uint8Array([1, 2, 3]));
       const ai = fakeAi(
         vi.fn().mockResolvedValue({
@@ -563,7 +572,7 @@ describe('runProjectBriefParse', () => {
 
     it('a HEAD failure maps to `unreadable`', async () => {
       findById.mockResolvedValue(baseRow());
-      headR2ObjectSize.mockRejectedValue(new Error('boom'));
+      headR2Object.mockRejectedValue(new Error('boom'));
       await expect(runProjectBriefParse(PARSE_ID, { ai: fakeAi(vi.fn()) })).rejects.toMatchObject({
         reason: 'unreadable',
       });
@@ -571,17 +580,17 @@ describe('runProjectBriefParse', () => {
     });
 
     it('⚠ a LYING HEAD cannot defeat the cap — the post-read check fires INSIDE the read loop', async () => {
-      // HEAD reports a kilobyte per file; every GET actually returns 6 MiB. With three documents
-      // a post-LOOP check would read all three (18 MiB) before objecting; the in-loop check stops
-      // after the second, the first moment the running total breaches 10 MiB.
-      findById.mockResolvedValue(rowWithDocuments(3, 1024));
-      headR2ObjectSize.mockResolvedValue(1024);
-      getR2ObjectBytes.mockResolvedValue(new Uint8Array(6 * 1024 * 1024));
+      // HEAD reports a kilobyte per file; every GET actually returns 5 MiB (the per-file cap).
+      // With four documents a post-LOOP check would read all four (20 MiB) before objecting; the
+      // in-loop check stops after the third, the first moment the running total breaches 10 MiB.
+      findById.mockResolvedValue(rowWithDocuments(4, 1024));
+      headR2Object.mockResolvedValue(headOf(1024));
+      getR2ObjectBytes.mockResolvedValue(new Uint8Array(5 * 1024 * 1024));
 
       await expect(runProjectBriefParse(PARSE_ID, { ai: fakeAi(vi.fn()) })).rejects.toMatchObject({
         reason: 'too_large',
       });
-      expect(getR2ObjectBytes).toHaveBeenCalledTimes(2);
+      expect(getR2ObjectBytes).toHaveBeenCalledTimes(3);
     });
   });
 
@@ -880,7 +889,7 @@ describe('runProjectBriefParse', () => {
       await runProjectBriefParse(PARSE_ID, { ai: fakeAi(generateObject) });
 
       expect(getR2ObjectBytes).not.toHaveBeenCalled();
-      expect(headR2ObjectSize).not.toHaveBeenCalled();
+      expect(headR2Object).not.toHaveBeenCalled();
       expect(generateObject).toHaveBeenCalledWith(
         expect.objectContaining({ promptId: PROJECT_BRIEF_FROM_CASE_PROMPT_ID, files: [] })
       );
@@ -956,6 +965,276 @@ describe('runProjectBriefParse', () => {
         })
       );
       expect(findByEngagementId).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('BAL-721 text documents', () => {
+    function textRow(): Record<string, unknown> {
+      return baseRow({
+        sourceDocuments: [
+          { r2Key: ownerKey(0), fileName: 'call.vtt', contentType: 'text/vtt', sizeBytes: 100 },
+          { r2Key: ownerKey(1), fileName: 'notes.txt', contentType: 'text/plain', sizeBytes: 100 },
+        ],
+      });
+    }
+
+    function okGenerate(value: BriefParseOutput = validModelOutput) {
+      return vi.fn().mockResolvedValue({
+        value,
+        audit: { modelId: 'claude-opus-5', modelVersion: null, promptId: 'p', promptVersion: 'v6' },
+        usage: { inputTokens: 10, outputTokens: 5 },
+      });
+    }
+
+    /** Both text documents stored under their real types, at `size` bytes each. */
+    function storeTextTypes(size = 100): void {
+      headR2Object.mockImplementation(async (key: string) =>
+        headOf(size, key === ownerKey(1) ? 'text/plain' : 'text/vtt')
+      );
+    }
+
+    /** `count` text documents, each DECLARING 100 bytes. */
+    function textRows(count: number): Record<string, unknown> {
+      return baseRow({
+        sourceDocuments: Array.from({ length: count }, (_, index) => ({
+          r2Key: ownerKey(index),
+          fileName: `call-${index}.txt`,
+          contentType: 'text/plain',
+          sizeBytes: 100,
+        })),
+      });
+    }
+
+    async function expectTooLargeBeforeRead(): Promise<void> {
+      await expect(runProjectBriefParse(PARSE_ID, { ai: fakeAi(vi.fn()) })).rejects.toMatchObject({
+        reason: 'too_large',
+      });
+      expect(getR2ObjectBytes).not.toHaveBeenCalled();
+    }
+
+    it('sends a text/vtt document to the model as text/plain and passes text/plain through', async () => {
+      findById.mockResolvedValue(textRow());
+      storeTextTypes();
+      const generateObject = okGenerate();
+
+      await runProjectBriefParse(PARSE_ID, { ai: fakeAi(generateObject) });
+
+      const call = generateObject.mock.calls[0]?.[0] as { files: { mediaType: string }[] };
+      expect(call.files.map((f) => f.mediaType)).toEqual(['text/plain', 'text/plain']);
+    });
+
+    it('still sends a PDF as application/pdf', async () => {
+      findById.mockResolvedValue(baseRow());
+      const generateObject = okGenerate();
+
+      await runProjectBriefParse(PARSE_ID, { ai: fakeAi(generateObject) });
+
+      const call = generateObject.mock.calls[0]?.[0] as { files: { mediaType: string }[] };
+      expect(call.files.map((f) => f.mediaType)).toEqual(['application/pdf']);
+    });
+
+    it('the hidden-text scan finds no signals in a text-only parse', async () => {
+      const { scanPdfHiddenText: realScan } =
+        await vi.importActual<typeof import('./pdf-hidden-text.js')>('./pdf-hidden-text.js');
+
+      await expect(
+        realScan(
+          [
+            { data: new Uint8Array([1]), mediaType: 'text/plain' },
+            { data: new Uint8Array([2]), mediaType: 'text/plain' },
+          ],
+          PARSE_ID
+        )
+      ).resolves.toEqual({ signals: [] });
+    });
+
+    it('a text-only parse whose output echoes the canary is withheld as invalid_output', async () => {
+      findById.mockResolvedValue(textRow());
+      storeTextTypes();
+      const generateObject = okGenerate({
+        ...validModelOutput,
+        descriptionMarkdown: `Scope. Ref ${PROJECT_BRIEF_CANARY}`,
+      });
+
+      await expect(
+        runProjectBriefParse(PARSE_ID, { ai: fakeAi(generateObject) })
+      ).rejects.toMatchObject({
+        reason: 'invalid_output',
+        injection: { injection_signals: ['canary'] },
+      });
+      expect(markSucceeded).not.toHaveBeenCalled();
+    });
+
+    describe('text size limits (decision 12)', () => {
+      it('⚠ a text file over 300 KB is refused as too_large BEFORE any read', async () => {
+        findById.mockResolvedValue(textRows(1));
+        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES + 1, 'text/plain'));
+
+        await expectTooLargeBeforeRead();
+      });
+
+      it('a text file exactly at 300 KB is accepted', async () => {
+        findById.mockResolvedValue(textRows(1));
+        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES, 'text/plain'));
+        getR2ObjectBytes.mockResolvedValue(new Uint8Array(MAX_TEXT_DOCUMENT_BYTES));
+
+        await runProjectBriefParse(PARSE_ID, { ai: fakeAi(okGenerate()) });
+
+        expect(markSucceeded).toHaveBeenCalled();
+      });
+
+      it('⚠ the text TOTAL is capped at 600 KB even when every file is under 300 KB', async () => {
+        findById.mockResolvedValue(textRows(3));
+        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES, 'text/plain'));
+
+        await expectTooLargeBeforeRead();
+        expect(headR2Object).toHaveBeenCalledTimes(3);
+      });
+
+      it('two text files together exactly at 600 KB are accepted', async () => {
+        findById.mockResolvedValue(textRows(2));
+        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES, 'text/plain'));
+        getR2ObjectBytes.mockResolvedValue(new Uint8Array(MAX_TEXT_DOCUMENT_BYTES));
+
+        await runProjectBriefParse(PARSE_ID, { ai: fakeAi(okGenerate()) });
+
+        expect(markSucceeded).toHaveBeenCalled();
+      });
+
+      it('⚠ a LYING HEAD cannot defeat the text cap — the read loop re-checks the real bytes', async () => {
+        findById.mockResolvedValue(textRows(1));
+        headR2Object.mockResolvedValue(headOf(100, 'text/plain'));
+        getR2ObjectBytes.mockResolvedValue(new Uint8Array(MAX_TEXT_DOCUMENT_BYTES + 1));
+
+        await expect(runProjectBriefParse(PARSE_ID, { ai: fakeAi(vi.fn()) })).rejects.toMatchObject(
+          { reason: 'too_large' }
+        );
+      });
+
+      it('a PDF is not held to the text cap', async () => {
+        findById.mockResolvedValue(baseRow());
+        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES * 3, 'application/pdf'));
+        getR2ObjectBytes.mockResolvedValue(new Uint8Array([1, 2, 3]));
+
+        await runProjectBriefParse(PARSE_ID, { ai: fakeAi(okGenerate()) });
+
+        expect(markSucceeded).toHaveBeenCalled();
+      });
+    });
+
+    describe('the stored type decides (decision 14)', () => {
+      it('⚠ a file DECLARED application/pdf but STORED text/plain is held to the text cap', async () => {
+        findById.mockResolvedValue(baseRow());
+        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES + 1, 'text/plain'));
+
+        await expectTooLargeBeforeRead();
+      });
+
+      it('⚠ a file DECLARED text/plain but STORED application/pdf is sent as a PDF and gets the PDF scan', async () => {
+        findById.mockResolvedValue(textRows(1));
+        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES * 2, 'application/pdf'));
+        getR2ObjectBytes.mockResolvedValue(new Uint8Array([1, 2, 3]));
+        const generateObject = okGenerate();
+
+        await runProjectBriefParse(PARSE_ID, { ai: fakeAi(generateObject) });
+
+        const call = generateObject.mock.calls[0]?.[0] as { files: { mediaType: string }[] };
+        expect(call.files.map((f) => f.mediaType)).toEqual(['application/pdf']);
+        expect(scanPdfHiddenText).toHaveBeenCalledWith(
+          [expect.objectContaining({ mediaType: 'application/pdf' })],
+          PARSE_ID
+        );
+      });
+
+      it('a stored type outside the allow-list is refused as unreadable, before any read', async () => {
+        findById.mockResolvedValue(baseRow());
+        headR2Object.mockResolvedValue(headOf(10, 'text/html'));
+
+        await expect(runProjectBriefParse(PARSE_ID, { ai: fakeAi(vi.fn()) })).rejects.toMatchObject(
+          { reason: 'unreadable' }
+        );
+        expect(getR2ObjectBytes).not.toHaveBeenCalled();
+      });
+
+      it('falls back to the declared type when R2 holds none', async () => {
+        findById.mockResolvedValue(textRows(1));
+        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES + 1, null));
+
+        await expectTooLargeBeforeRead();
+      });
+    });
+
+    describe('hidden characters in text files (decision 13)', () => {
+      async function runWithTextBytes(text: string): Promise<void> {
+        findById.mockResolvedValue(textRows(1));
+        headR2Object.mockResolvedValue(headOf(100, 'text/plain'));
+        getR2ObjectBytes.mockResolvedValue(new TextEncoder().encode(text));
+        await runProjectBriefParse(PARSE_ID, { ai: fakeAi(okGenerate()) });
+      }
+
+      it('raises hidden_text_chars through the shared signal path and the parse still succeeds', async () => {
+        await runWithTextBytes('Scope of work\u{E0049}\u{E0067}');
+
+        expect(markSucceeded).toHaveBeenCalledTimes(1);
+        expect(raiseAiInjectionSignal).toHaveBeenCalledWith(
+          expect.objectContaining({ signals: ['hidden_text_chars'], fileNames: ['call-0.txt'] })
+        );
+        expect(trackServer).toHaveBeenCalledWith(
+          'project_brief_parse_completed',
+          expect.objectContaining({ injection_signals: ['hidden_text_chars'] })
+        );
+      });
+
+      it('does not strip the characters — the model receives the file bytes unchanged', async () => {
+        const generateObject = okGenerate();
+        findById.mockResolvedValue(textRows(1));
+        headR2Object.mockResolvedValue(headOf(100, 'text/plain'));
+        const bytes = new TextEncoder().encode('a\u200Bb');
+        getR2ObjectBytes.mockResolvedValue(bytes);
+
+        await runProjectBriefParse(PARSE_ID, { ai: fakeAi(generateObject) });
+
+        const call = generateObject.mock.calls[0]?.[0] as { files: { data: Uint8Array }[] };
+        expect(call.files[0]?.data).toBe(bytes);
+      });
+
+      it('a clean text file raises no signal', async () => {
+        await runWithTextBytes('A clean call transcript.');
+
+        expect(raiseAiInjectionSignal).toHaveBeenCalledWith(
+          expect.objectContaining({ signals: [] })
+        );
+      });
+
+      it('merges with a PDF hidden-text finding into one ordered raise', async () => {
+        scanPdfHiddenText.mockResolvedValue({ signals: ['hidden_text_tiny'] });
+        findById.mockResolvedValue(
+          baseRow({
+            sourceDocuments: [
+              {
+                r2Key: ownerKey(0),
+                fileName: 'a.pdf',
+                contentType: 'application/pdf',
+                sizeBytes: 1,
+              },
+              { r2Key: ownerKey(1), fileName: 'b.txt', contentType: 'text/plain', sizeBytes: 1 },
+            ],
+          })
+        );
+        headR2Object.mockImplementation(async (key: string) =>
+          headOf(10, key === ownerKey(0) ? 'application/pdf' : 'text/plain')
+        );
+        getR2ObjectBytes.mockImplementation(async (key: string) =>
+          key === ownerKey(0) ? new Uint8Array([1]) : new TextEncoder().encode('x\u202Ey')
+        );
+
+        await runProjectBriefParse(PARSE_ID, { ai: fakeAi(okGenerate()) });
+
+        expect(raiseAiInjectionSignal).toHaveBeenCalledTimes(1);
+        expect(raiseAiInjectionSignal).toHaveBeenCalledWith(
+          expect.objectContaining({ signals: ['hidden_text_tiny', 'hidden_text_chars'] })
+        );
+      });
     });
   });
 });

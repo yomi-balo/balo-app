@@ -8,7 +8,7 @@ vi.mock('@/components/balo/rich-text-editor', () => ({
   RichTextViewer: ({ value }: { value: string }) => <div data-testid="rt-viewer">{value}</div>,
 }));
 
-import { ReviewSummary } from './review-summary';
+import { ReviewSummary, privateFilesLine } from './review-summary';
 
 const DRAFT: ProjectDraft = {
   routing: 'direct',
@@ -24,6 +24,7 @@ const DRAFT: ProjectDraft = {
       sizeBytes: 2048,
     },
   ],
+  sharedDocumentKeys: [],
   budgetMinCents: 4500000,
   budgetMaxCents: 7000000,
   timeline: 'Target go-live: end of Q3',
@@ -151,5 +152,82 @@ describe('ReviewSummary', () => {
     );
     expect(screen.getByText('spec.pdf')).toBeInTheDocument();
     expect(screen.getByText('case-brief.pdf')).toBeInTheDocument();
+  });
+
+  // BAL-721 — raise-mode file sharing.
+  describe('documentSharing (BAL-721)', () => {
+    const SECOND = {
+      r2Key: 'project-documents/c/u/call',
+      fileName: 'call.vtt',
+      contentType: 'text/vtt' as const,
+      sizeBytes: 84000,
+    };
+    const TWO_DOCS = { ...DRAFT, documents: [...DRAFT.documents, SECOND] };
+    const sharing = (shared: string[]) => ({
+      isShared: (key: string) => shared.includes(key),
+      setShared: vi.fn(),
+      clientCompanyName: 'Harbourline',
+    });
+
+    it('tags each file Shared or Brief only and explains the private one', () => {
+      render(
+        <ReviewSummary
+          draft={TWO_DOCS}
+          onEdit={vi.fn()}
+          documentSharing={sharing(['project-documents/c/u/k'])}
+          {...BASE}
+        />
+      );
+      expect(screen.getByText('Shared')).toBeInTheDocument();
+      expect(screen.getByText('Brief only')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "1 file is used for the brief only. The expert and Harbourline won't be able to open it."
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('pluralises when several files are private', () => {
+      render(
+        <ReviewSummary draft={TWO_DOCS} onEdit={vi.fn()} documentSharing={sharing([])} {...BASE} />
+      );
+      expect(screen.getAllByText('Brief only')).toHaveLength(2);
+      expect(
+        screen.getByText(
+          "2 files are used for the brief only. The expert and Harbourline won't be able to open them."
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('shows no private-files line when every file is shared', () => {
+      render(
+        <ReviewSummary
+          draft={TWO_DOCS}
+          onEdit={vi.fn()}
+          documentSharing={sharing(['project-documents/c/u/k', SECOND.r2Key])}
+          {...BASE}
+        />
+      );
+      expect(screen.getAllByText('Shared')).toHaveLength(2);
+      expect(screen.queryByText(/used for the brief only/)).not.toBeInTheDocument();
+    });
+
+    it('renders no tag and no line when documentSharing is absent (a client request)', () => {
+      render(<ReviewSummary draft={TWO_DOCS} onEdit={vi.fn()} {...BASE} />);
+      expect(screen.queryByText('Shared')).not.toBeInTheDocument();
+      expect(screen.queryByText('Brief only')).not.toBeInTheDocument();
+      expect(screen.queryByText(/used for the brief only/)).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe('privateFilesLine', () => {
+  it.each([
+    [0, null],
+    [-1, null],
+    [1, "1 file is used for the brief only. The expert and Acme won't be able to open it."],
+    [3, "3 files are used for the brief only. The expert and Acme won't be able to open them."],
+  ])('for %i private files', (count, expected) => {
+    expect(privateFilesLine(count, 'Acme')).toBe(expected);
   });
 });

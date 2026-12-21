@@ -28,6 +28,7 @@ import {
 import { DESCRIPTION_MAX_TEXT, plainTextLength } from '@/components/balo/rich-text/plain-text';
 import { TaxonomyMultiSelect } from '@/components/balo/taxonomy-multi-select';
 import { DocumentUploader } from '@/components/balo/document-uploader';
+import type { DocumentSharing } from '@/components/balo/document-uploader/document-share-controls';
 import { buildProductNameMap, EMPTY_TAXONOMY } from '@/lib/search/taxonomy';
 import { centsToDollars, dollarsToCents } from '@/lib/utils/currency';
 import { cn } from '@/lib/utils';
@@ -57,6 +58,7 @@ import {
   type ProjectRouting,
 } from './send-to-selector';
 import { ReviewSummary } from './review-summary';
+import { sharedKeysToSubmit, useDocumentSharing } from './use-document-sharing';
 import { useProjectRouting } from './use-project-routing';
 import { useExpertUnavailableOverride } from './use-expert-unavailable-override';
 import { GenerationErrorBanner } from './generation-error-banner';
@@ -264,11 +266,34 @@ const SUBMIT_CTA = 'Submit request';
  */
 function submitBrief(
   raiseFor: RaiseFor | undefined,
-  payload: Parameters<typeof submitProjectRequestAction>[0]
+  payload: Parameters<typeof submitProjectRequestAction>[0],
+  sharedDocumentKeys: string[]
 ): ReturnType<typeof submitProjectRequestAction> {
   if (raiseFor === undefined) return submitProjectRequestAction(payload);
-  return submitRaisedProjectRequestAction({ setup: raiseFor.setup, request: payload });
+  return submitRaisedProjectRequestAction({
+    setup: raiseFor.setup,
+    request: payload,
+    sharedDocumentKeys,
+  });
 }
+
+/**
+ * The `upload` step's intro and footer. A client's own request attaches every file; in raise
+ * mode every file feeds the brief but only the ticked ones are attached, so the copy says so.
+ */
+const UPLOAD_STEP_COPY = {
+  client: {
+    intro:
+      "RFPs, requirement docs, screenshots, or notes — we'll read them and draft a short brief for you to check over.",
+    footer:
+      "These become both the draft's source material and your request's attachments — nothing else to upload later.",
+  },
+  raise: {
+    intro:
+      "RFPs, requirement docs, call transcripts, screenshots or notes. We'll read them and draft a short brief for you to check over.",
+    footer: 'Every file helps draft the brief. Only shared files are attached to the request.',
+  },
+} as const;
 
 /** BAL-693 — the success toast: a raise mount must not claim anything was sent to the client. */
 function announceSubmitted(
@@ -695,6 +720,13 @@ export function ProjectRequestPanel({
     entryPoint,
     sourceCase?.id
   );
+  // BAL-721 — raise mode only: `undefined` on every client mount, so no tick renders there and
+  // every file stays shared.
+  const documentSharing = useDocumentSharing(
+    raiseFor?.companyName,
+    draft.sharedDocumentKeys,
+    setField
+  );
   const { routing, title, descriptionHtml, tagIds, productIds, budgetMinCents, budgetMaxCents } =
     draft;
 
@@ -1099,7 +1131,11 @@ export function ProjectRequestPanel({
     // The routing actually submitted (clamped) — drives the done screen + toast.
     const effectiveRouting: ProjectRouting = sendDirect ? 'direct' : 'match';
 
-    const result = await submitBrief(raiseFor, payload);
+    const result = await submitBrief(
+      raiseFor,
+      payload,
+      sharedKeysToSubmit(draft.sharedDocumentKeys, submittedDocuments)
+    );
     setSubmitting(false);
 
     if (!result.success && result.code === 'expert_unavailable') {
@@ -1162,6 +1198,7 @@ export function ProjectRequestPanel({
     productIds,
     draft.documents,
     draft.caseFileSelections,
+    draft.sharedDocumentKeys,
     draft.budgetMinCents,
     draft.budgetMaxCents,
     draft.timeline,
@@ -1282,6 +1319,7 @@ export function ProjectRequestPanel({
       timeline={draft.timeline}
       onTimelineChange={handleTimelineChange}
       caseBrief={caseBriefBundle}
+      documentSharing={documentSharing}
     />
   );
 
@@ -1372,6 +1410,7 @@ export function ProjectRequestPanel({
           onRetryGenerate={handleRetryGenerate}
           onWriteItMyself={handleWriteItMyself}
           draft={draft}
+          documentSharing={documentSharing}
           expert={effectiveExpert}
           tagNameMap={tagNameMap}
           productNameMap={productNameMap}
@@ -1457,6 +1496,8 @@ interface ProjectRequestDrawerBodyProps {
   onRetryGenerate: () => void;
   onWriteItMyself: () => void;
   draft: ProjectDraft;
+  /** BAL-721 — raise mode only; threaded to the upload step's uploader and the review summary. */
+  documentSharing?: DocumentSharing;
   expert?: ProjectRequestExpert;
   tagNameMap: Record<string, string>;
   productNameMap: Record<string, string>;
@@ -1503,6 +1544,7 @@ function ProjectRequestDrawerBody({
   onRetryGenerate,
   onWriteItMyself,
   draft,
+  documentSharing,
   expert,
   tagNameMap,
   productNameMap,
@@ -1563,6 +1605,7 @@ function ProjectRequestDrawerBody({
             onDocumentsChange={onDocumentsChange}
             onUploadingChange={onUploadingChange}
             onRequireAuth={onRequireAuth}
+            documentSharing={documentSharing}
             isUploadFailed={isUploadFailed}
             failureReason={failureReason}
             onRetryGenerate={onRetryGenerate}
@@ -1586,6 +1629,7 @@ function ProjectRequestDrawerBody({
             unmatchedProductLabels={unmatchedLabels.products}
             skeleton={isAiPath && isGenerating}
             sourceCaseTitle={sourceCase?.title}
+            documentSharing={documentSharing}
           />
           {reviewBlocker !== null && (
             <p role="alert" className="text-destructive text-sm">
@@ -1655,6 +1699,7 @@ function UploadStepBody({
   onDocumentsChange,
   onUploadingChange,
   onRequireAuth,
+  documentSharing,
   isUploadFailed,
   failureReason,
   onRetryGenerate,
@@ -1667,11 +1712,14 @@ function UploadStepBody({
   onUploadingChange: (uploading: boolean) => void;
   /** BAL-582 (D1) — present means signed out. */
   onRequireAuth?: () => void;
+  /** BAL-721 — raise mode only; selects the raise copy and shows the share tick on each file. */
+  documentSharing?: DocumentSharing;
   isUploadFailed: boolean;
   failureReason: ProjectBriefFailureReason | null;
   onRetryGenerate: () => void;
   onWriteItMyself: () => void;
 }>): React.JSX.Element {
+  const stepCopy = documentSharing === undefined ? UPLOAD_STEP_COPY.client : UPLOAD_STEP_COPY.raise;
   return (
     <>
       <AnimatePresence initial={false}>
@@ -1725,21 +1773,16 @@ function UploadStepBody({
           <h2 className="text-foreground text-xl font-semibold tracking-[-0.01em]">
             Upload your project docs
           </h2>
-          <p className="text-muted-foreground text-sm leading-relaxed">
-            RFPs, requirement docs, screenshots, or notes — we&apos;ll read them and draft a short
-            brief for you to check over.
-          </p>
+          <p className="text-muted-foreground text-sm leading-relaxed">{stepCopy.intro}</p>
         </div>
         <DocumentUploader
           initialDocuments={documents}
           onDocumentsChange={onDocumentsChange}
           onUploadingChange={onUploadingChange}
           onRequireAuth={onRequireAuth}
+          documentSharing={documentSharing}
         />
-        <p className="text-muted-foreground text-xs leading-relaxed">
-          These become both the draft&apos;s source material and your request&apos;s attachments —
-          nothing else to upload later.
-        </p>
+        <p className="text-muted-foreground text-xs leading-relaxed">{stepCopy.footer}</p>
         {documents.length === 0 && (
           <p className="text-muted-foreground text-xs leading-relaxed">
             Add at least one file to generate a brief.
@@ -1960,6 +2003,8 @@ interface ManualStepFieldsProps {
   onUploadingChange: (uploading: boolean) => void;
   /** BAL-582 (D1) — present means signed out; passed through to this step's uploader. */
   onRequireAuth?: () => void;
+  /** BAL-721 — raise mode only; shows the share tick on each uploaded file. */
+  documentSharing?: DocumentSharing;
   budgetMinCents: number | null;
   budgetMaxCents: number | null;
   budgetRangeInvalid: boolean;
@@ -2015,6 +2060,7 @@ function ManualStepFields({
   onDocumentsChange,
   onUploadingChange,
   onRequireAuth,
+  documentSharing,
   budgetMinCents,
   budgetMaxCents,
   budgetRangeInvalid,
@@ -2160,7 +2206,7 @@ function ManualStepFields({
       <div className="space-y-2">
         <FieldLabel optional>Attach documents</FieldLabel>
         <p className="text-muted-foreground -mt-1 text-xs leading-relaxed">
-          PDF, PNG, JPEG or WEBP · up to 4 files · 5 MB each.
+          PDF, PNG, JPEG, WEBP, TXT or VTT · up to 4 files · 5 MB each.
         </p>
         {caseBrief && (
           <CaseFilePicker
@@ -2177,6 +2223,7 @@ function ManualStepFields({
           onDocumentsChange={onDocumentsChange}
           onUploadingChange={onUploadingChange}
           onRequireAuth={onRequireAuth}
+          documentSharing={documentSharing}
           // ⚠ On a case mount, every selected case-file copy reserves one of the
           // shared MAX_DOCUMENTS slots even though it never joins this uploader's own rows.
           // A copy still in flight reserves its slot too.

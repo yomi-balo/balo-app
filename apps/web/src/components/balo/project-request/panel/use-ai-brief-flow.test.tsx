@@ -47,6 +47,7 @@ const DRAFT: ProjectDraft = {
   tagIds: [],
   productIds: [],
   documents: [],
+  sharedDocumentKeys: [],
   budgetMinCents: null,
   budgetMaxCents: null,
   timeline: null,

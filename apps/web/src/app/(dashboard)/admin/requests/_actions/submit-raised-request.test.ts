@@ -108,13 +108,43 @@ const CREATED = {
   countrySet: true,
 };
 
-const run = (setup = SETUP, request: Record<string, unknown> = REQUEST) =>
+const run = (
+  setup = SETUP,
+  request: Record<string, unknown> = REQUEST,
+  sharedDocumentKeys?: readonly string[]
+) =>
   submitRaisedProjectRequestAction({
     setup,
     request: request as unknown as Parameters<
       typeof submitRaisedProjectRequestAction
     >[0]['request'],
+    ...(sharedDocumentKeys === undefined ? {} : { sharedDocumentKeys }),
   });
+
+const DOC_FIXTURES = [
+  { r2Key: 'project-documents/u/call', fileName: 'call.vtt', contentType: 'text/vtt' as const },
+  { r2Key: 'project-documents/u/notes', fileName: 'notes.txt', contentType: 'text/plain' as const },
+  {
+    r2Key: 'project-documents/u/rfp',
+    fileName: 'rfp.pdf',
+    contentType: 'application/pdf' as const,
+  },
+];
+const DOC_KEYS = DOC_FIXTURES.map((doc) => doc.r2Key);
+const DOCS = DOC_FIXTURES.map((doc, i) => ({ ...doc, sizeBytes: 100 + i }));
+const REQUEST_WITH_DOCS = { ...REQUEST, documents: DOCS };
+
+function provisionedDocumentKeys(): string[] {
+  const [{ request }] = mockProvision.mock.calls[0] as [
+    { request: { documents: { r2Key: string }[] } },
+  ];
+  return request.documents.map((d) => d.r2Key);
+}
+
+function preparedDocumentKeys(): string[] {
+  const [, input] = mockPrepare.mock.calls[0] as [unknown, { documents: { r2Key: string }[] }];
+  return input.documents.map((d) => d.r2Key);
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -316,6 +346,8 @@ describe('submitRaisedProjectRequestAction', () => {
       domain_check: expected,
       has_job_title: false,
       project_request_id: 'req-1',
+      documents_shared: 0,
+      documents_private: 0,
       distinct_id: 'staff-1',
     });
   });
@@ -417,6 +449,70 @@ describe('submitRaisedProjectRequestAction', () => {
       inviteRole: 'owner',
       companyProvisioned: true,
       countryCode: 'AU',
+      documentsShared: 0,
+      documentsPrivate: 0,
+    });
+  });
+
+  describe('private brief files (BAL-721)', () => {
+    it('persists no documents when sharedDocumentKeys is absent: every file is private', async () => {
+      expect(await run(SETUP, REQUEST_WITH_DOCS)).toEqual({
+        success: true,
+        projectRequestId: 'req-1',
+      });
+      expect(provisionedDocumentKeys()).toEqual([]);
+      expect(preparedDocumentKeys()).toEqual([]);
+    });
+
+    it('persists no documents when every file is private (an empty key list)', async () => {
+      expect(await run(SETUP, REQUEST_WITH_DOCS, [])).toMatchObject({ success: true });
+      expect(provisionedDocumentKeys()).toEqual([]);
+    });
+
+    it('persists only the shared documents, in document order, and prepares only those', async () => {
+      await run(SETUP, REQUEST_WITH_DOCS, [DOC_KEYS[2]!, DOC_KEYS[0]!]);
+      expect(provisionedDocumentKeys()).toEqual([DOC_KEYS[0], DOC_KEYS[2]]);
+      expect(preparedDocumentKeys()).toEqual([DOC_KEYS[0], DOC_KEYS[2]]);
+      const [{ request }] = mockProvision.mock.calls[0] as [{ request: { documents: object[] } }];
+      expect(request.documents[0]).toEqual({
+        r2Key: DOC_KEYS[0],
+        fileName: 'call.vtt',
+        contentType: 'text/vtt',
+        sizeBytes: 100,
+      });
+    });
+
+    it('ignores a shared key that is not among the documents', async () => {
+      await run(SETUP, REQUEST_WITH_DOCS, ['project-documents/u/stale', DOC_KEYS[1]!]);
+      expect(provisionedDocumentKeys()).toEqual([DOC_KEYS[1]]);
+    });
+
+    it('does not touch the other prepare input when it filters the documents', async () => {
+      await run(SETUP, REQUEST_WITH_DOCS, [DOC_KEYS[0]!]);
+      expect(mockPrepare).toHaveBeenCalledWith(
+        { userId: 'staff-1', companyId: 'staff-co' },
+        expect.objectContaining({ title: 'CRM rollout', sendTo: 'match' })
+      );
+    });
+
+    it('refuses more shared keys than the document cap and an empty key', async () => {
+      expect(await run(SETUP, REQUEST_WITH_DOCS, ['a', 'b', 'c', 'd', 'e'])).toMatchObject({
+        success: false,
+      });
+      expect(await run(SETUP, REQUEST_WITH_DOCS, [''])).toMatchObject({ success: false });
+      expect(mockProvision).not.toHaveBeenCalled();
+    });
+
+    it('logs and tracks the shared and private counts', async () => {
+      await run(SETUP, REQUEST_WITH_DOCS, [DOC_KEYS[2]!]);
+      const call = vi
+        .mocked(log.info)
+        .mock.calls.find((c) => c[0] === 'Client set up and request raised');
+      expect(call?.[1]).toMatchObject({ documentsShared: 1, documentsPrivate: 2 });
+      expect(mockTrack).toHaveBeenCalledWith(
+        'client_setup_completed',
+        expect.objectContaining({ documents_shared: 1, documents_private: 2 })
+      );
     });
   });
 

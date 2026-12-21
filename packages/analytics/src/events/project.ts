@@ -739,6 +739,7 @@ export interface ProjectServerEventMap {
     failure_reason: ProjectBriefFailureReason | null;
     source: 'documents' | 'case';
     document_count: number;
+    text_document_count: number;
     tag_count: number;
     product_count: number;
     model_id: string | null;
