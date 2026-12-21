@@ -1,0 +1,1 @@
+CREATE INDEX "agency_members_user_live_idx" ON "agency_members" USING btree ("user_id") WHERE "agency_members"."deleted_at" IS NULL;
