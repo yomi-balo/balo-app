@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { projectRequestInputSchema, documentRefSchema, MAX_DOCUMENT_BYTES } from './schemas';
+import {
+  projectRequestInputSchema,
+  documentRefSchema,
+  CASE_FILE_COPY_CONTENT_TYPES,
+  PROJECT_DOCUMENT_CONTENT_TYPES,
+  MAX_DOCUMENT_BYTES,
+} from './schemas';
 
 const UUID = 'a0000000-0000-4000-8000-000000000001';
 const TAG_UUID = 'b0000000-0000-4000-8000-000000000002';
@@ -194,6 +200,11 @@ describe('projectRequestInputSchema', () => {
       expect(result.success).toBe(false);
     });
 
+    it.each(['text/plain', 'text/vtt'])('accepts a %s document', (contentType) => {
+      const result = documentRefSchema.safeParse(validDocument({ contentType }));
+      expect(result.success).toBe(true);
+    });
+
     it('rejects a document with a disallowed content type', () => {
       const result = documentRefSchema.safeParse(validDocument({ contentType: 'text/html' }));
       expect(result.success).toBe(false);
@@ -319,5 +330,21 @@ describe('projectRequestInputSchema', () => {
       const result = projectRequestInputSchema.safeParse(directInput({ source: 'imported' }));
       expect(result.success).toBe(false);
     });
+  });
+});
+
+describe('content-type lists', () => {
+  it('re-exports the shared allow-list, text types included', () => {
+    expect(PROJECT_DOCUMENT_CONTENT_TYPES).toContain('text/plain');
+    expect(PROJECT_DOCUMENT_CONTENT_TYPES).toContain('text/vtt');
+  });
+
+  it('keeps case-file copies on the four binary types', () => {
+    expect([...CASE_FILE_COPY_CONTENT_TYPES]).toEqual([
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+    ]);
   });
 });

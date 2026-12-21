@@ -14,11 +14,12 @@ import {
 import { actorHoldsPlatformCapability } from '@/lib/authz/live-platform-capability';
 import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { canRaiseRequestForCompany } from '@/lib/authz/raise-request-for-company';
+import { splitDocumentsBySharing } from '@/lib/client-setup/document-sharing';
 import { clientSetupSchema, type ClientSetupInput } from '@/lib/client-setup/schema';
 import { loadClientSetupDomainCheck } from '@/lib/client-setup/load-domain-check';
 import type { RawProjectRequestInput, SubmitRaisedRequestResult } from '@/lib/client-setup/types';
 import { log } from '@/lib/logging';
-import { projectRequestInputSchema } from '@/lib/project-request/actions/schemas';
+import { MAX_DOCUMENTS, projectRequestInputSchema } from '@/lib/project-request/actions/schemas';
 import {
   SUBMIT_GENERIC_ERROR,
   prepareProjectRequestSubmission,
@@ -40,7 +41,12 @@ interface RaisedTarget {
 
 type Step<T> = ({ ok: true } & T) | { ok: false; error: string; recheck?: boolean };
 
-const inputSchema = z.object({ setup: clientSetupSchema, request: projectRequestInputSchema });
+const inputSchema = z.object({
+  setup: clientSetupSchema,
+  request: projectRequestInputSchema,
+  // R2 keys ticked "Share with the expert and client". Absent means every file is private.
+  sharedDocumentKeys: z.array(z.string().min(1)).max(MAX_DOCUMENTS).optional(),
+});
 const INVALID_INPUT = 'Check the details and try again.';
 const COUNTRY_REQUIRED = "Choose the company's country.";
 const CHECK_AGAIN = "That email's domain is already on Balo. Go back and check it again.";
@@ -48,15 +54,16 @@ const CHECK_AGAIN = "That email's domain is already on Balo. Go back and check i
 function parseRaisedInput(input: unknown): Step<{
   setup: z.output<typeof clientSetupSchema>;
   request: z.output<typeof projectRequestInputSchema>;
+  sharedDocumentKeys: string[];
 }> {
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: INVALID_INPUT };
-  const { setup, request } = parsed.data;
+  const { setup, request, sharedDocumentKeys = [] } = parsed.data;
   // Raise mode is Match-only and never converts a case (BAL-693 D5): refuse rather than coerce.
   if (request.sendTo !== 'match' || request.sourceCaseId !== undefined) {
     return { ok: false, error: INVALID_INPUT };
   }
-  return { ok: true, setup, request };
+  return { ok: true, setup, request, sharedDocumentKeys };
 }
 
 /**
@@ -163,7 +170,7 @@ function refusalCopy(
 async function raise(user: SessionUser, rawInput: unknown): Promise<SubmitRaisedRequestResult> {
   const parsed = parseRaisedInput(rawInput);
   if (!parsed.ok) return { success: false, error: parsed.error };
-  const { setup, request } = parsed;
+  const { setup, request, sharedDocumentKeys } = parsed;
 
   const resolved = await resolveTarget(user, setup);
   if (!resolved.ok) {
@@ -176,11 +183,20 @@ async function raise(user: SessionUser, rawInput: unknown): Promise<SubmitRaised
     return { success: false, error: CLIENT_PROVISIONER_DENIED };
   }
 
+  // Every uploaded file fed the brief, but only the ones ticked "Share with the expert and client"
+  // are persisted. A private file gets no `project_request_documents` row, which is what lets the
+  // retention sweep delete it. The split happens BEFORE the scope check so that check covers
+  // exactly what is persisted, and a swept private file cannot block the submit.
+  const { shared: sharedDocuments, privateCount } = splitDocumentsBySharing(
+    request.documents,
+    sharedDocumentKeys
+  );
+
   // Documents were presigned under the STAFF member's own session prefix (D6), so the scope check
   // is against the session, exactly like the client panel's submit.
   const prepared = await prepareProjectRequestSubmission(
     { userId: user.id, companyId: user.companyId },
-    request
+    { ...request, documents: sharedDocuments }
   );
   if (!prepared.ok) return { success: false, error: prepared.error };
 
@@ -211,7 +227,7 @@ async function raise(user: SessionUser, rawInput: unknown): Promise<SubmitRaised
       },
       tagIds: request.tagIds,
       productIds: request.productIds,
-      documents: request.documents.map((d) => ({
+      documents: sharedDocuments.map((d) => ({
         r2Key: d.r2Key,
         fileName: d.fileName,
         contentType: d.contentType,
@@ -243,6 +259,8 @@ async function raise(user: SessionUser, rawInput: unknown): Promise<SubmitRaised
     inviteRole: result.inviteRole,
     companyProvisioned: resolved.target.kind === 'new',
     countryCode: resolved.target.countryCode,
+    documentsShared: sharedDocuments.length,
+    documentsPrivate: privateCount,
   });
   if (result.countrySet && resolved.target.countryCode !== null) {
     trackServerAndFlush(COMPANY_SERVER_EVENTS.COUNTRY_SET, {
@@ -256,6 +274,8 @@ async function raise(user: SessionUser, rawInput: unknown): Promise<SubmitRaised
     domain_check: resolved.domainCheck,
     has_job_title: setup.contactJobTitle !== null,
     project_request_id: result.projectRequestId,
+    documents_shared: sharedDocuments.length,
+    documents_private: privateCount,
     distinct_id: user.id,
   });
 
@@ -291,6 +311,7 @@ async function raise(user: SessionUser, rawInput: unknown): Promise<SubmitRaised
 export async function submitRaisedProjectRequestAction(input: {
   setup: ClientSetupInput;
   request: RawProjectRequestInput;
+  sharedDocumentKeys?: readonly string[];
 }): Promise<SubmitRaisedRequestResult> {
   const auth = await requireClientProvisioner();
   if (!auth.ok) return { success: false, error: auth.error };

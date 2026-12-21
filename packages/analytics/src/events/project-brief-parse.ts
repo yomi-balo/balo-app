@@ -1,4 +1,5 @@
 import {
+  isTextProjectDocumentContentType,
   narrowToProjectBriefFailureReason,
   type AiInjectionSignal,
   type ProjectBriefParseResult,
@@ -39,6 +40,12 @@ export const NO_INJECTION_ANALYTICS: Readonly<AiInjectionAnalytics> = Object.fre
   injection_signals: [],
 });
 
+/** True for a stored source document whose `contentType` is a text type; anything malformed is not. */
+function isTextSourceDocument(document: unknown): boolean {
+  if (typeof document !== 'object' || document === null) return false;
+  return isTextProjectDocumentContentType((document as { contentType?: unknown }).contentType);
+}
+
 /**
  * The ONE place `project_brief_parse_completed`'s properties are built, so the api success, the
  * api failure handler and the web enqueue-failed write never fork the mapping. Counts, ids and
@@ -53,6 +60,7 @@ export function buildProjectBriefParseCompletedProperties(
     failure_reason: narrowToProjectBriefFailureReason(row.failureReason),
     source: row.sourceEngagementId === null ? 'documents' : 'case',
     document_count: row.sourceDocuments.length,
+    text_document_count: row.sourceDocuments.filter(isTextSourceDocument).length,
     tag_count: row.result?.tagIds.length ?? 0,
     product_count: row.result?.productIds.length ?? 0,
     model_id: row.modelId,

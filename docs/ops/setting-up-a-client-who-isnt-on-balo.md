@@ -65,3 +65,20 @@ instead of the usual invite and **Request proposal** steps. On the request page,
 
 Once someone at the company has joined, the page goes back to the standard invite. The
 invitation to propose is only for companies nobody has joined.
+
+## Files for the brief
+
+You can add up to 4 files, 5 MB each: PDF, PNG, JPEG, WEBP, TXT or VTT. TXT and VTT files can
+be up to 500 KB each. Use TXT or VTT for call transcripts and notes.
+
+Files you upload for the AI to draft from start as **Brief only**. If you write the brief
+yourself, files you add on that step start shared, and so do files you add on it after an AI
+draft; you can untick any of them. Tick **Share with the expert and client** on a Brief only
+file to attach it to the request. Shared files show as **Shared**, and the review step before you
+submit lists which is which.
+
+Every file is read to draft the brief, shared or not, so what a private file says can end up
+in the brief text. Read the brief before you submit.
+
+Private files are never attached to the request, nobody can open them later (Balo staff
+included), and they are deleted after 60 days. Keep your own copy of any transcript you need.

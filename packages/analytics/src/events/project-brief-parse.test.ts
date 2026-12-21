@@ -34,6 +34,7 @@ describe('buildProjectBriefParseCompletedProperties (BAL-708)', () => {
       failure_reason: null,
       source: 'documents',
       document_count: 2,
+      text_document_count: 0,
       tag_count: 3,
       product_count: 1,
       model_id: 'model-x',
@@ -62,9 +63,35 @@ describe('buildProjectBriefParseCompletedProperties (BAL-708)', () => {
       failure_reason: 'no_project_content',
       source: 'case',
       document_count: 0,
+      text_document_count: 0,
       tag_count: 0,
       product_count: 0,
     });
+  });
+
+  it('counts text/plain and text/vtt documents, ignoring PDFs and malformed entries', () => {
+    const props = buildProjectBriefParseCompletedProperties(
+      makeRow({
+        sourceDocuments: [
+          { contentType: 'text/plain' },
+          { contentType: 'text/vtt' },
+          { contentType: 'application/pdf' },
+          { contentType: 42 },
+          { name: 'no type' },
+          null,
+          'text/plain',
+        ],
+      })
+    );
+    expect(props.document_count).toBe(7);
+    expect(props.text_document_count).toBe(2);
+  });
+
+  it('reports no text documents for the case arm', () => {
+    const props = buildProjectBriefParseCompletedProperties(
+      makeRow({ sourceEngagementId: 'eng-1', sourceDocuments: [] })
+    );
+    expect(props.text_document_count).toBe(0);
   });
 
   it('narrows an unrecognised stored reason to null', () => {

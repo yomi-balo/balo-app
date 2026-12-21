@@ -282,6 +282,8 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
       tagIds: [],
       productIds: [],
       documents: [],
+      sharedDocumentKeys: [],
+      manualDocumentKeys: [],
       budgetMinCents: null,
       budgetMaxCents: null,
       timeline: null,
@@ -414,6 +416,89 @@ describe('useProjectDraft — case draft key (BAL-589)', () => {
     seed({ caseFileSelections: 'not-an-object' }, CASE_KEY);
     const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY, CASE_ID));
     expect(result.current.draft.caseFileSelections).toEqual({});
+  });
+
+  // ── BAL-721 — raise-mode sharing keys + text document refs ──────────────────────────────
+  it('sharedDocumentKeys starts empty (every file private)', () => {
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.sharedDocumentKeys).toEqual([]);
+  });
+
+  it('round-trips sharedDocumentKeys through setField + reload', async () => {
+    const { result, unmount } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    act(() => result.current.setField('sharedDocumentKeys', ['k1', 'k2']));
+    await waitFor(() =>
+      expect(globalThis.localStorage.getItem(KEY)).toContain('"sharedDocumentKeys":["k1","k2"]')
+    );
+    unmount();
+
+    const { result: reloaded } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(reloaded.current.draft.sharedDocumentKeys).toEqual(['k1', 'k2']);
+  });
+
+  it.each([['not-an-array'], [42], [{ a: 1 }], [null]])(
+    'reads a corrupt sharedDocumentKeys (%j) as [] so every file stays private',
+    (corrupt) => {
+      seed({ sharedDocumentKeys: corrupt });
+      const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+      expect(result.current.draft.sharedDocumentKeys).toEqual([]);
+    }
+  );
+
+  it('drops non-string entries from a persisted sharedDocumentKeys', () => {
+    seed({ sharedDocumentKeys: ['k1', 7, null, 'k2'] });
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.sharedDocumentKeys).toEqual(['k1', 'k2']);
+  });
+
+  it('manualDocumentKeys starts empty and round-trips through setField + reload', async () => {
+    const { result, unmount } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.manualDocumentKeys).toEqual([]);
+
+    act(() => result.current.setField('manualDocumentKeys', ['m1']));
+    await waitFor(() =>
+      expect(globalThis.localStorage.getItem(KEY)).toContain('"manualDocumentKeys":["m1"]')
+    );
+    unmount();
+
+    const { result: reloaded } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(reloaded.current.draft.manualDocumentKeys).toEqual(['m1']);
+  });
+
+  it('reads a corrupt manualDocumentKeys as []', () => {
+    seed({ manualDocumentKeys: 'nope' });
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.manualDocumentKeys).toEqual([]);
+  });
+
+  it('clearDraft empties sharedDocumentKeys', () => {
+    seed({ sharedDocumentKeys: ['k1'] });
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    act(() => result.current.clearDraft());
+    expect(result.current.draft.sharedDocumentKeys).toEqual([]);
+  });
+
+  it.each(['text/plain', 'text/vtt'])(
+    'keeps a persisted %s document ref across a reload',
+    (type) => {
+      const doc = {
+        r2Key: 'project-documents/c/u/t',
+        fileName: 'call',
+        contentType: type,
+        sizeBytes: 9,
+      };
+      seed({ documents: [doc] });
+      const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+      expect(result.current.draft.documents).toEqual([doc]);
+    }
+  );
+
+  it('still drops a persisted document ref with an unlisted content type', () => {
+    seed({
+      documents: [{ r2Key: 'k', fileName: 'x.csv', contentType: 'text/csv', sizeBytes: 9 }],
+    });
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.documents).toEqual([]);
   });
 
   // setField also accepts an updater, applied against the LATEST draft value.

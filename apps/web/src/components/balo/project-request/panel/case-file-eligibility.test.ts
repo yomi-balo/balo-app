@@ -19,6 +19,12 @@ describe('caseFileEligibility', () => {
     expect(caseFileEligibility(DOCX, false, 0)).toBe('unsupported_type');
   });
 
+  it.each(['text/plain', 'text/vtt'])('keeps a %s case file unsupported_type', (contentType) => {
+    expect(caseFileEligibility({ contentType, sizeBytes: 1000 }, false, 0)).toBe(
+      'unsupported_type'
+    );
+  });
+
   it('checks size BEFORE type — an oversize unsupported file reads as too_large', () => {
     expect(caseFileEligibility(OVERSIZE_DOCX, false, 0)).toBe('too_large');
   });

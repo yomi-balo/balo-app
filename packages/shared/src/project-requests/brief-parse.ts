@@ -43,6 +43,47 @@ export const MAX_PARSE_INPUT_BYTES = 10 * 1024 * 1024;
 export const MAX_PARSE_DOCUMENT_BYTES = 5 * 1024 * 1024;
 
 /**
+ * Bytes in ONE text document (`text/plain`, `text/vtt`). Text reaches the model as tokens
+ * (~4 bytes each), not as a parsed attachment, so it needs a tighter cap than a PDF: 500 KB is
+ * ~125k tokens, and a long call transcript is under 100 KB. The uploader, the confirm action and
+ * the worker all enforce it.
+ */
+export const MAX_TEXT_DOCUMENT_BYTES = 500_000;
+
+/** {@link MAX_TEXT_DOCUMENT_BYTES} as users read it: decimal kilobytes ("500 KB"). */
+export const MAX_TEXT_DOCUMENT_LABEL = `${Math.round(MAX_TEXT_DOCUMENT_BYTES / 1000)} KB`;
+
+/**
+ * Bytes across ALL text documents of one parse. Bound by the model's context window, not by the
+ * per-file cap: one full-size text file leaves little room for a second, so a selection of
+ * several large text files is refused as too large even when each file is within its own cap.
+ */
+export const MAX_TEXT_DOCUMENTS_TOTAL_BYTES = 600_000;
+
+/**
+ * Content types a project-request uploader accepts. THE single definition: the web zod schema,
+ * the R2 presign/confirm allow-list and the draft's persisted-ref reader all derive from it,
+ * and `ProjectBriefParseSourceDocument.contentType` is typed by it.
+ */
+export const PROJECT_DOCUMENT_CONTENT_TYPES = [
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'text/plain',
+  'text/vtt',
+] as const;
+
+export type ProjectDocumentContentType = (typeof PROJECT_DOCUMENT_CONTENT_TYPES)[number];
+
+/** True for the two text document types, which reach the model as `text/plain`. */
+export function isTextProjectDocumentContentType(
+  value: unknown
+): value is 'text/plain' | 'text/vtt' {
+  return value === 'text/plain' || value === 'text/vtt';
+}
+
+/**
  * Per-user parses per rolling hour. Enforced web-side as a DB count
  * (`projectBriefParsesRepository.countCreatedSince`) AND api-side as a Redis rate limit —
  * two independent counters, because the web count is the one a user can see the effect of and
@@ -197,13 +238,14 @@ export function isNothingToDraftFailure(reason: ProjectBriefFailureReason | null
  * `project_brief_parses.source_documents`. Nothing else may populate that column, which is why
  * the job payload is `{ parseId }` alone and no key ever crosses the wire.
  *
- * `contentType` is the closed set the uploader accepts and the Anthropic provider can read as
- * a native document/image block.
+ * `contentType` is the closed set the uploader accepts. PDFs and images are read as native
+ * document/image blocks; the text types (`text/plain`, `text/vtt`) are accepted too, and the
+ * worker sends `text/vtt` to the model as `text/plain`.
  */
 export interface ProjectBriefParseSourceDocument {
   readonly r2Key: string;
   readonly fileName: string;
-  readonly contentType: 'application/pdf' | 'image/png' | 'image/jpeg' | 'image/webp';
+  readonly contentType: ProjectDocumentContentType;
   readonly sizeBytes: number;
 }
 

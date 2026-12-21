@@ -223,6 +223,19 @@ describe('copyCaseFileToProjectAction', () => {
     expect(mockCopyCaseFileIntoProjectDocuments).not.toHaveBeenCalled();
   });
 
+  it('refuses a text/plain case file even though uploads accept text', async () => {
+    mockListFiles.mockResolvedValue([conversationFile({ contentType: 'text/plain' })]);
+
+    const result = await copyCaseFileToProjectAction({
+      caseId: CASE_ID,
+      origin: 'conversation',
+      fileId: FILE_ID,
+    });
+
+    expect(result).toEqual({ success: false, error: 'This file type is not supported.' });
+    expect(mockCopyCaseFileIntoProjectDocuments).not.toHaveBeenCalled();
+  });
+
   it('drops a meeting file whose party is not two-sided', async () => {
     mockFindInMeeting.mockResolvedValue(meetingFile({ party: 'observer' }));
 

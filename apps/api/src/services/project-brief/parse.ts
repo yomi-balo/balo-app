@@ -1,17 +1,28 @@
-import { NoObjectGeneratedError, TypeValidationError } from 'ai';
+import { APICallError, NoObjectGeneratedError, TypeValidationError } from 'ai';
 import { projectBriefParsesRepository, referenceDataRepository } from '@balo/db';
 import {
   isSessionOwnedProjectDocumentKey,
   MAX_PARSE_DOCUMENT_BYTES,
   MAX_PARSE_INPUT_BYTES,
+  MAX_TEXT_DOCUMENT_BYTES,
+  MAX_TEXT_DOCUMENTS_TOTAL_BYTES,
   MAX_BRIEF_PRODUCT_SLUGS,
+  PROJECT_DOCUMENT_CONTENT_TYPES,
+  isTextProjectDocumentContentType,
+  type AiInjectionSignal,
+  type ProjectDocumentContentType,
 } from '@balo/shared/project-requests';
 import { createLogger } from '@balo/shared/logging';
 import { orderAiInjectionSignals } from '@balo/shared/project-requests';
 import type { AiInjectionAnalytics } from '@balo/analytics/events';
-import { getR2ObjectBytes, headR2ObjectSize } from '../../lib/storage/r2.js';
+import { getR2ObjectBytes, headR2Object } from '../../lib/storage/r2.js';
 import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
-import { AiModelNotAllowedError, LlmOutputTruncatedError, type AiClient } from '../ai/index.js';
+import {
+  AiModelNotAllowedError,
+  LlmOutputTruncatedError,
+  type AiClient,
+  type AiFileMediaType,
+} from '../ai/index.js';
 import {
   PROJECT_BRIEF_CANARY,
   scanAiOutput,
@@ -46,7 +57,8 @@ import {
 import { projectBriefNoopResult, projectBriefCaseNoopResult } from './noop-fallback.js';
 import { loadCaseSource } from './case-source.js';
 import { ProjectBriefParseError } from './errors.js';
-import { scanPdfHiddenText, type HiddenTextScan } from './pdf-hidden-text.js';
+import { scanPdfHiddenText } from './pdf-hidden-text.js';
+import { scanTextHiddenChars } from './text-hidden-chars.js';
 import { trackProjectBriefParseCompleted } from './completion-event.js';
 import { decodeHtmlEntities } from './decode-entities.js';
 
@@ -75,10 +87,15 @@ export interface ParseDeps {
 /** The persisted row this worker operates on. */
 type ParseRow = Awaited<ReturnType<typeof projectBriefParsesRepository.findById>> & object;
 
+/** `text/vtt` reaches the model as `text/plain`; every other stored type passes through. */
+function toModelMediaType(contentType: ProjectDocumentContentType): AiFileMediaType {
+  return contentType === 'text/vtt' ? 'text/plain' : contentType;
+}
+
 /** One document's bytes, ready to hand to the model. */
 interface ParseFilePart {
   data: Uint8Array;
-  mediaType: ParseRow['sourceDocuments'][number]['contentType'];
+  mediaType: AiFileMediaType;
   filename: string;
 }
 
@@ -120,7 +137,10 @@ function assertOwnerScopedKeys(row: ParseRow, parseId: string): void {
  * meetings, at concurrency 3 — buffers 2 GB per file.
  *
  * Pass 2 therefore HEADs every key and accumulates R2's OWN `ContentLength`, refusing on BOTH
- * the PER-FILE cap and the RUNNING total, BEFORE any `GetObject`. This mirrors the guard
+ * the PER-FILE cap and the RUNNING total, BEFORE any `GetObject`. The HEAD also yields the type R2
+ * STORED each object under, which — not the client's declaration — decides whether it is text
+ * (BAL-721): a text file is held to {@link MAX_TEXT_DOCUMENT_BYTES} per file and
+ * {@link MAX_TEXT_DOCUMENTS_TOTAL_BYTES} across the parse. This mirrors the guard
  * `confirm-project-document-upload.ts` already applies at upload time; it is here because
  * confirm is skippable and this is not.
  *
@@ -129,19 +149,22 @@ function assertOwnerScopedKeys(row: ParseRow, parseId: string): void {
  * kilobyte — the 5 MB per-file cap the uploader promises, and `documentRefSchema` bounds against
  * the DECLARATION, was never enforced against real bytes anywhere.
  */
-async function assertRealBytesWithinCap(row: ParseRow, parseId: string): Promise<void> {
+async function statSourceDocuments(
+  row: ParseRow,
+  parseId: string
+): Promise<ProjectDocumentContentType[]> {
   const declaredTotal = row.sourceDocuments.reduce((sum, doc) => sum + doc.sizeBytes, 0);
   if (declaredTotal > MAX_PARSE_INPUT_BYTES) {
     throw new ProjectBriefParseError('too_large', 'Declared source document bytes exceed the cap');
   }
 
-  // Order is load-bearing: the running total must stop at the first file that breaches, so this
+  // Order is load-bearing: the running totals must stop at the first file that breaches, so this
   // is strictly sequential (`mapWithConcurrency` at limit 1; a rejection stops later claims).
-  let headTotal = 0;
-  await mapWithConcurrency(row.sourceDocuments, 1, async (doc) => {
-    let size: number;
+  const charge = createByteBudget();
+  return mapWithConcurrency(row.sourceDocuments, 1, async (doc) => {
+    let head: Awaited<ReturnType<typeof headR2Object>>;
     try {
-      size = await headR2ObjectSize(doc.r2Key);
+      head = await headR2Object(doc.r2Key);
     } catch (error) {
       logR2Failure(parseId, error, 'Project brief parse — R2 HEAD failed');
       throw new ProjectBriefParseError(
@@ -150,31 +173,78 @@ async function assertRealBytesWithinCap(row: ParseRow, parseId: string): Promise
         error
       );
     }
+    const contentType = resolveStoredContentType(head.contentType, doc.contentType);
+    charge(head.size, contentType);
+    return contentType;
+  });
+}
+
+/**
+ * The type a document is treated as: the one R2 STORED it under when that is allow-listed, the
+ * row's declared one when R2 holds none, and `unreadable` for a stored type outside the list. A
+ * mismatch between declared and stored goes with the stored type — a client cannot label a PDF
+ * `text/plain` to dodge the PDF scan, or a large file `text/plain` to dodge the binary caps'
+ * accounting.
+ */
+function resolveStoredContentType(
+  stored: string | undefined,
+  declared: ProjectDocumentContentType
+): ProjectDocumentContentType {
+  if (stored === undefined) return declared;
+  const match = PROJECT_DOCUMENT_CONTENT_TYPES.find((type) => type === stored);
+  if (match === undefined) {
+    throw new ProjectBriefParseError('unreadable', 'A source document has an unsupported type');
+  }
+  return match;
+}
+
+/**
+ * The byte budgets of one parse, charged per document as its real size is learned. Returns the
+ * charge function; it throws `too_large` at the first breach of the per-file cap, the whole-parse
+ * ceiling, or — for text documents — the tighter per-file and total text caps.
+ */
+function createByteBudget(): (size: number, contentType: ProjectDocumentContentType) => void {
+  let total = 0;
+  let textTotal = 0;
+  return (size, contentType) => {
     if (size > MAX_PARSE_DOCUMENT_BYTES) {
       throw new ProjectBriefParseError(
         'too_large',
         'A source document exceeds the per-file byte cap'
       );
     }
-    headTotal += size;
-    if (headTotal > MAX_PARSE_INPUT_BYTES) {
-      throw new ProjectBriefParseError('too_large', 'Real source document bytes exceed the cap');
+    total += size;
+    if (total > MAX_PARSE_INPUT_BYTES) {
+      throw new ProjectBriefParseError('too_large', 'Source document bytes exceed the cap');
     }
-  });
+    if (!isTextProjectDocumentContentType(contentType)) return;
+    if (size > MAX_TEXT_DOCUMENT_BYTES) {
+      throw new ProjectBriefParseError('too_large', 'A text document exceeds the text byte cap');
+    }
+    textTotal += size;
+    if (textTotal > MAX_TEXT_DOCUMENTS_TOTAL_BYTES) {
+      throw new ProjectBriefParseError('too_large', 'Text document bytes exceed the text cap');
+    }
+  };
 }
 
 /**
  * Read every source document's bytes, sequentially (≤4 files; concurrency buys nothing and makes
- * the byte accounting racier).
+ * the byte accounting racier). `contentTypes` are the STORED types from {@link statSourceDocuments}.
  *
- * ⚠ THE CAP IS RE-CHECKED INSIDE THE LOOP (fix round F1). A post-loop check reads every object
+ * ⚠ THE CAPS ARE RE-CHECKED INSIDE THE LOOP (fix round F1). A post-loop check reads every object
  * first, so a HEAD that lied — or an object swapped between the HEAD and the GET — would still be
- * fully buffered before anyone objected. The running total stops at the first file that breaches.
+ * fully buffered before anyone objected. The running totals stop at the first file that breaches.
  */
-async function readSourceDocuments(row: ParseRow, parseId: string): Promise<ParseFilePart[]> {
-  let actualTotal = 0;
+async function readSourceDocuments(
+  row: ParseRow,
+  parseId: string,
+  contentTypes: readonly ProjectDocumentContentType[]
+): Promise<ParseFilePart[]> {
+  const charge = createByteBudget();
   // Strictly sequential (limit 1): the byte accounting stops at the first breach.
-  return mapWithConcurrency(row.sourceDocuments, 1, async (doc): Promise<ParseFilePart> => {
+  return mapWithConcurrency(row.sourceDocuments, 1, async (doc, index): Promise<ParseFilePart> => {
+    const contentType = contentTypes[index] ?? doc.contentType;
     let bytes: Uint8Array;
     try {
       bytes = await getR2ObjectBytes(doc.r2Key);
@@ -186,11 +256,8 @@ async function readSourceDocuments(row: ParseRow, parseId: string): Promise<Pars
         error
       );
     }
-    actualTotal += bytes.byteLength;
-    if (actualTotal > MAX_PARSE_INPUT_BYTES) {
-      throw new ProjectBriefParseError('too_large', 'Actual source document bytes exceed the cap');
-    }
-    return { data: bytes, mediaType: doc.contentType, filename: doc.fileName };
+    charge(bytes.byteLength, contentType);
+    return { data: bytes, mediaType: toModelMediaType(contentType), filename: doc.fileName };
   });
 }
 
@@ -199,8 +266,8 @@ interface ParseSource {
   readonly prompt: RenderedBriefPrompt;
   readonly files: readonly ParseFilePart[];
   readonly noopFallback: () => BriefParseOutput;
-  /** Hidden-text findings from the documents' PDFs; empty for the case arm. */
-  readonly hiddenText: HiddenTextScan;
+  /** Hidden-text findings from the documents' PDFs and text files; empty for the case arm. */
+  readonly hiddenText: { readonly signals: readonly AiInjectionSignal[] };
   /** Sanitised file names for the admin alert; empty for the case arm. */
   readonly alertFileNames: readonly string[];
 }
@@ -216,10 +283,13 @@ async function loadDocumentsSource(
   productChoices: readonly TaxonomyChoice[]
 ): Promise<ParseSource> {
   assertOwnerScopedKeys(row, parseId);
-  await assertRealBytesWithinCap(row, parseId);
-  const files = await readSourceDocuments(row, parseId);
+  const contentTypes = await statSourceDocuments(row, parseId);
+  const files = await readSourceDocuments(row, parseId, contentTypes);
   const fileNames = files.map((f) => f.filename);
-  const hiddenText = await scanPdfHiddenText(files, parseId);
+  const pdfScan = await scanPdfHiddenText(files, parseId);
+  const hiddenText = {
+    signals: [...pdfScan.signals, ...scanTextHiddenChars(files, parseId).signals],
+  };
   return {
     prompt: briefParsePrompt({ tagChoices, productChoices, fileNames }),
     files,
@@ -283,6 +353,18 @@ interface BriefGeneration {
   readonly usage: { inputTokens: number | null; outputTokens: number | null };
 }
 
+/** Provider wordings for an input that does not fit the model's context window. */
+const CONTEXT_LENGTH_PATTERN =
+  /prompt is too long|context length|context window|maximum context|too many tokens/i;
+
+/**
+ * True when the provider rejected the request because the documents plus the prompt exceed the
+ * model's context window. Deterministic, so a retry cannot help: it is classified `too_large`.
+ */
+function isContextLengthError(error: unknown): boolean {
+  return APICallError.isInstance(error) && CONTEXT_LENGTH_PATTERN.test(error.message);
+}
+
 /**
  * Resolve the model and call it, mapping each error class to its `ProjectBriefFailureReason`.
  *
@@ -330,6 +412,17 @@ async function generateBrief(input: {
   } catch (error) {
     if (error instanceof LlmOutputTruncatedError) {
       throw new ProjectBriefParseError('truncated', error.message, error);
+    }
+    if (isContextLengthError(error)) {
+      log.warn(
+        { parseId, errorName: 'APICallError' },
+        'Project brief parse — input exceeds context'
+      );
+      throw new ProjectBriefParseError(
+        'too_large',
+        'Source documents exceed the model context',
+        error
+      );
     }
     if (error instanceof NoObjectGeneratedError || error instanceof TypeValidationError) {
       // Retryable — generation is stochastic, let BullMQ's 2 attempts have a go.

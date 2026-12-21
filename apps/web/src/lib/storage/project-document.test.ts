@@ -111,9 +111,9 @@ describe('project-document storage', () => {
       expect(mockGetSignedUrl).not.toHaveBeenCalled();
     });
 
-    it('accepts every allow-listed image type', async () => {
+    it('accepts every allow-listed image and text type', async () => {
       mockGetSignedUrl.mockResolvedValue('https://signed');
-      for (const type of ['image/png', 'image/jpeg', 'image/webp']) {
+      for (const type of ['image/png', 'image/jpeg', 'image/webp', 'text/plain', 'text/vtt']) {
         await expect(
           createPresignedProjectDocumentUpload(COMPANY, USER, type)
         ).resolves.toHaveProperty('key');
@@ -142,6 +142,19 @@ describe('project-document storage', () => {
         ResponseContentDisposition: 'attachment; filename="NDC _brief__.pdf"',
       });
       expect(options).toEqual({ expiresIn: 300 });
+    });
+
+    it('serves a text file as an attachment, never inline', async () => {
+      mockGetSignedUrl.mockResolvedValue('https://r2.test/get');
+
+      await createPresignedProjectDocumentDownload('project-documents/c/u/k', 'call.vtt');
+
+      const [, command] = mockGetSignedUrl.mock.calls[0] as [
+        unknown,
+        { input: Record<string, unknown> },
+      ];
+      expect(String(command.input.ResponseContentDisposition)).toMatch(/^attachment/);
+      expect(command.input.ResponseContentDisposition).toContain('call.vtt');
     });
 
     it('refuses a key outside the project-documents space', async () => {

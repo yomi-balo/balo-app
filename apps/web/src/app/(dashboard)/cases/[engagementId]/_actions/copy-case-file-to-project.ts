@@ -18,7 +18,7 @@ import {
   generateProjectDocumentKey,
 } from '@/lib/storage/project-document';
 import {
-  PROJECT_DOCUMENT_CONTENT_TYPES,
+  CASE_FILE_COPY_CONTENT_TYPES,
   MAX_DOCUMENT_BYTES,
   type ProjectDocumentRef,
 } from '@/lib/project-request/actions/schemas';
@@ -56,10 +56,10 @@ interface ResolvedCaseFile {
   sizeBytes: number;
 }
 
-type ProjectDocumentContentType = (typeof PROJECT_DOCUMENT_CONTENT_TYPES)[number];
+type CaseFileCopyContentType = (typeof CASE_FILE_COPY_CONTENT_TYPES)[number];
 
-function isProjectDocumentContentType(value: string): value is ProjectDocumentContentType {
-  return (PROJECT_DOCUMENT_CONTENT_TYPES as readonly string[]).includes(value);
+function isCaseFileCopyContentType(value: string): value is CaseFileCopyContentType {
+  return (CASE_FILE_COPY_CONTENT_TYPES as readonly string[]).includes(value);
 }
 
 /**
@@ -195,7 +195,7 @@ export async function copyCaseFileToProjectAction(
       return { success: false, error: UNAVAILABLE };
     }
 
-    if (!isProjectDocumentContentType(file.contentType)) {
+    if (!isCaseFileCopyContentType(file.contentType)) {
       return { success: false, error: 'This file type is not supported.' };
     }
     if (file.sizeBytes > MAX_DOCUMENT_BYTES) {

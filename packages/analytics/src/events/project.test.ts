@@ -224,6 +224,7 @@ describe('PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED (BAL-708)', () => {
       failure_reason: ProjectBriefFailureReason | null;
       source: 'documents' | 'case';
       document_count: number;
+      text_document_count: number;
       tag_count: number;
       product_count: number;
       model_id: string | null;

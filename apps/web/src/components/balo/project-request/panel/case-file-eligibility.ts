@@ -11,13 +11,13 @@
 import {
   MAX_DOCUMENT_BYTES,
   MAX_DOCUMENTS,
-  PROJECT_DOCUMENT_CONTENT_TYPES,
+  CASE_FILE_COPY_CONTENT_TYPES,
 } from '@/lib/project-request/actions/schemas';
 
 export type CaseFileEligibility = 'eligible' | 'too_large' | 'unsupported_type' | 'at_cap';
 
-/** The project-document content-type allow-list, as a `Set` for O(1) membership checks. */
-const SUPPORTED_CONTENT_TYPES = new Set<string>(PROJECT_DOCUMENT_CONTENT_TYPES);
+/** The case-file copy content-type allow-list, as a `Set` for O(1) membership checks. */
+const SUPPORTED_CONTENT_TYPES = new Set<string>(CASE_FILE_COPY_CONTENT_TYPES);
 
 /**
  * Eligibility for ONE case file row. `selected` is whether THIS file is already selected (a

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MAX_TEXT_DOCUMENT_BYTES } from '@balo/shared/project-requests';
 import { log } from '@/lib/logging';
 
 // BAL-568 — the seams re-read the LIVE `users` row; this suite is not about that gate.
@@ -25,12 +26,15 @@ vi.mock('@aws-sdk/client-s3', () => ({
   },
 }));
 
-vi.mock('@/lib/storage/project-document', () => ({
-  deleteProjectDocumentFromR2: (...args: unknown[]) => mockDelete(...args),
-  ALLOWED_CONTENT_TYPES: new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']),
-  MAX_DOCUMENT_BYTES: 5 * 1024 * 1024,
-  PROJECT_DOCUMENT_PREFIX: 'project-documents/',
-}));
+vi.mock('@/lib/storage/project-document', async () => {
+  const { PROJECT_DOCUMENT_CONTENT_TYPES } = await import('@balo/shared/project-requests');
+  return {
+    deleteProjectDocumentFromR2: (...args: unknown[]) => mockDelete(...args),
+    ALLOWED_CONTENT_TYPES: new Set<string>(PROJECT_DOCUMENT_CONTENT_TYPES),
+    MAX_DOCUMENT_BYTES: 5 * 1024 * 1024,
+    PROJECT_DOCUMENT_PREFIX: 'project-documents/',
+  };
+});
 
 let mockSessionObj: Record<string, unknown>;
 vi.mock('@/lib/auth/session', () => ({
@@ -96,6 +100,68 @@ describe('confirmProjectDocumentUploadAction', () => {
     expect(mockDelete).not.toHaveBeenCalled();
     expect(loggedText()).not.toContain(VALID_KEY);
     expect(loggedText()).not.toContain(DOC_ID);
+  });
+
+  it('confirms a text/vtt object and returns it as the stored type', async () => {
+    mockSend.mockResolvedValue({ ContentLength: 512, ContentType: 'text/vtt' });
+    const result = await confirmProjectDocumentUploadAction(
+      input({ fileName: 'call.vtt', contentType: 'text/vtt' })
+    );
+    expect(result).toEqual({
+      success: true,
+      document: {
+        r2Key: VALID_KEY,
+        fileName: 'call.vtt',
+        contentType: 'text/vtt',
+        sizeBytes: 512,
+      },
+    });
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it.each(['text/plain', 'text/vtt'])(
+    'rejects + deletes a %s object over the 500 KB text cap with the text copy',
+    async (contentType) => {
+      mockSend.mockResolvedValue({
+        ContentLength: MAX_TEXT_DOCUMENT_BYTES + 1,
+        ContentType: contentType,
+      });
+      const result = await confirmProjectDocumentUploadAction(input({ contentType }));
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/Text files can be up to 500 KB/);
+      expect(mockDelete).toHaveBeenCalledWith(VALID_KEY);
+    }
+  );
+
+  it('confirms a text object exactly at the 500 KB cap', async () => {
+    mockSend.mockResolvedValue({
+      ContentLength: MAX_TEXT_DOCUMENT_BYTES,
+      ContentType: 'text/plain',
+    });
+    const result = await confirmProjectDocumentUploadAction(input({ contentType: 'text/plain' }));
+    expect(result.success).toBe(true);
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it('judges the STORED type, not the declared one — a declared PDF stored as text is capped', async () => {
+    mockSend.mockResolvedValue({
+      ContentLength: MAX_TEXT_DOCUMENT_BYTES + 1,
+      ContentType: 'text/plain',
+    });
+    const result = await confirmProjectDocumentUploadAction(
+      input({ contentType: 'application/pdf' })
+    );
+    expect(result.success).toBe(false);
+    expect(mockDelete).toHaveBeenCalledWith(VALID_KEY);
+  });
+
+  it('a PDF over 500 KB is not held to the text cap', async () => {
+    mockSend.mockResolvedValue({
+      ContentLength: MAX_TEXT_DOCUMENT_BYTES * 5,
+      ContentType: 'application/pdf',
+    });
+    const result = await confirmProjectDocumentUploadAction(input());
+    expect(result.success).toBe(true);
   });
 
   it('rejects a key that does not match the uuid-scoped pattern', async () => {
