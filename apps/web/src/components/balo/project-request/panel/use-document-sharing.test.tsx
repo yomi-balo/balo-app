@@ -5,26 +5,33 @@ import { useDocumentSharing, sharedKeysToSubmit } from './use-document-sharing';
 import type { SetProjectDraftField } from './use-project-draft';
 
 /** A stateful stand-in for the draft's `sharedDocumentKeys` field and its updater-aware setter. */
-function useHarness(company: string | undefined, initial: string[] = []) {
+function useHarness(company: string | undefined, initial: string[] = [], readByBrief = true) {
   const [keys, setKeys] = useState<string[]>(initial);
   const setField = ((key: string, value: string[] | ((prev: string[]) => string[])) => {
     if (key !== 'sharedDocumentKeys') throw new Error(`unexpected field ${key}`);
     setKeys((prev) => (typeof value === 'function' ? value(prev) : value));
   }) as unknown as SetProjectDraftField;
-  return { keys, sharing: useDocumentSharing(company, keys, setField) };
+  return { keys, sharing: useDocumentSharing(company, keys, setField, readByBrief) };
 }
 
 describe('useDocumentSharing', () => {
   it('returns undefined when there is no company name (a client mount)', () => {
-    const { result } = renderHook(() => useDocumentSharing(undefined, [], vi.fn()));
+    const { result } = renderHook(() => useDocumentSharing(undefined, [], vi.fn(), true));
     expect(result.current).toBeUndefined();
   });
 
   it('reports shared and private keys and carries the company name', () => {
-    const { result } = renderHook(() => useDocumentSharing('Harbourline', ['a'], vi.fn()));
+    const { result } = renderHook(() => useDocumentSharing('Harbourline', ['a'], vi.fn(), true));
     expect(result.current?.clientCompanyName).toBe('Harbourline');
     expect(result.current?.isShared('a')).toBe(true);
     expect(result.current?.isShared('b')).toBe(false);
+  });
+
+  it.each([true, false])('carries readByBrief=%s through to the sharing state', (readByBrief) => {
+    const { result } = renderHook(() =>
+      useDocumentSharing('Harbourline', [], vi.fn(), readByBrief)
+    );
+    expect(result.current?.readByBrief).toBe(readByBrief);
   });
 
   it('setShared adds a key once and removes it again, through the updater form', () => {
@@ -43,7 +50,7 @@ describe('useDocumentSharing', () => {
     const setField = vi.fn();
     const keys = ['a'];
     const { result, rerender } = renderHook(
-      ({ company }) => useDocumentSharing(company, keys, setField),
+      ({ company }) => useDocumentSharing(company, keys, setField, true),
       { initialProps: { company: 'Harbourline' } }
     );
     const first = result.current;

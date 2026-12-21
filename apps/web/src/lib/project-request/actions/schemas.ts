@@ -29,8 +29,10 @@ import {
 export { PROJECT_DOCUMENT_CONTENT_TYPES };
 
 /**
- * Content types a case file may be copied into a project's documents as. Case files stay on
- * the four binary types even though uploads also accept text (BAL-721 D1).
+ * Content types a case file may be copied into a project's documents as: the four binary types,
+ * not text. Copying a case file into a project runs through a path this list was never widened
+ * for, so a text case file shows as an unsupported type in the case-file picker even though the
+ * same file can be uploaded directly.
  */
 export const CASE_FILE_COPY_CONTENT_TYPES = [
   'application/pdf',

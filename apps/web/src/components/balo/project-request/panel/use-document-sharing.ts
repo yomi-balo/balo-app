@@ -9,12 +9,14 @@ import type { SetProjectDraftField } from './use-project-draft';
  * The raise-mode sharing state the uploader and the review summary read. Returns `undefined`
  * when there is no client company name, which is every client mount: no tick renders and every
  * file is shared. The state is the draft's `sharedDocumentKeys`, so a reload or an Undo restores
- * the ticks.
+ * the ticks. `readByBrief` is whether the AI brief reads the files (the upload path), as opposed
+ * to the write-it-yourself path where nothing does.
  */
 export function useDocumentSharing(
   clientCompanyName: string | undefined,
   sharedKeys: readonly string[],
-  setField: SetProjectDraftField
+  setField: SetProjectDraftField,
+  readByBrief: boolean
 ): DocumentSharing | undefined {
   return useMemo(() => {
     if (clientCompanyName === undefined) return undefined;
@@ -28,8 +30,9 @@ export function useDocumentSharing(
         });
       },
       clientCompanyName,
+      readByBrief,
     };
-  }, [clientCompanyName, sharedKeys, setField]);
+  }, [clientCompanyName, sharedKeys, setField, readByBrief]);
 }
 
 /**

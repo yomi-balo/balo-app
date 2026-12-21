@@ -212,6 +212,26 @@ describe('ReviewSummary', () => {
       expect(screen.queryByText(/used for the brief only/)).not.toBeInTheDocument();
     });
 
+    it('on the manual path tags an unshared file Private and says it is not attached', () => {
+      render(
+        <ReviewSummary
+          draft={TWO_DOCS}
+          onEdit={vi.fn()}
+          documentSharing={{ ...sharing(['project-documents/c/u/k']), readByBrief: false }}
+          {...BASE}
+        />
+      );
+      expect(screen.getByText('Shared')).toBeInTheDocument();
+      expect(screen.getByText('Private')).toBeInTheDocument();
+      expect(screen.queryByText('Brief only')).not.toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "1 file is private: it won't be attached to the request, so the expert and Harbourline won't be able to open it."
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/used for the brief/)).not.toBeInTheDocument();
+    });
+
     it('renders no tag and no line when documentSharing is absent (a client request)', () => {
       render(<ReviewSummary draft={TWO_DOCS} onEdit={vi.fn()} {...BASE} />);
       expect(screen.queryByText('Shared')).not.toBeInTheDocument();
@@ -227,7 +247,25 @@ describe('privateFilesLine', () => {
     [-1, null],
     [1, "1 file is used for the brief only. The expert and Acme won't be able to open it."],
     [3, "3 files are used for the brief only. The expert and Acme won't be able to open them."],
-  ])('for %i private files', (count, expected) => {
-    expect(privateFilesLine(count, 'Acme')).toBe(expected);
+  ])('for %i private files on the AI path', (count, expected) => {
+    expect(privateFilesLine(count, 'Acme', true)).toBe(expected);
+  });
+
+  it.each([
+    [0, null],
+    [
+      1,
+      "1 file is private: it won't be attached to the request, so the expert and Acme won't be able to open it.",
+    ],
+    [
+      3,
+      "3 files are private: they won't be attached to the request, so the expert and Acme won't be able to open them.",
+    ],
+  ])('for %i private files on the manual path', (count, expected) => {
+    expect(privateFilesLine(count, 'Acme', false)).toBe(expected);
+  });
+
+  it('never claims a private file was used for the brief on the manual path', () => {
+    expect(privateFilesLine(2, 'Acme', false)).not.toMatch(/used for the brief/);
   });
 });

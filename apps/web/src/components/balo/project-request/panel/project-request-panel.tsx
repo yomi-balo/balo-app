@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { track, PROJECT_EVENTS, type ProjectStep } from '@/lib/analytics';
 import {
   isNothingToDraftFailure,
+  MAX_TEXT_DOCUMENT_LABEL,
   type ProjectBriefFailureReason,
 } from '@balo/shared/project-requests';
 import { Drawer, DrawerHeader, DrawerBody, DrawerFooter, FlowStepper } from '@/components/flow';
@@ -725,7 +726,8 @@ export function ProjectRequestPanel({
   const documentSharing = useDocumentSharing(
     raiseFor?.companyName,
     draft.sharedDocumentKeys,
-    setField
+    setField,
+    draft.source === 'ai'
   );
   const { routing, title, descriptionHtml, tagIds, productIds, budgetMinCents, budgetMaxCents } =
     draft;
@@ -764,6 +766,12 @@ export function ProjectRequestPanel({
   useLayoutEffect(() => {
     revisionRef.current = revision;
   }, [revision]);
+  // The documents the draft held at the last commit. An upload that finishes later still holds the
+  // callback it started with, so the "which files are new" diff reads this, never a closed-over list.
+  const draftDocumentsRef = useRef(draft.documents);
+  useLayoutEffect(() => {
+    draftDocumentsRef.current = draft.documents;
+  }, [draft.documents]);
   // Snapshot of the routing at submit time — the done screen + success toast read
   // this, NOT the live draft (which `clearDraft()` resets on success).
   const expertBound = boundExpertProfileId !== undefined;
@@ -1042,11 +1050,25 @@ export function ProjectRequestPanel({
       onDocumentsChange: (docs: ProjectDraft['documents']) => {
         if (revision === revisionRef.current) setField('documents', docs);
       },
+      // The write-it-yourself step: no AI brief reads these files, so a file added here is
+      // shared by default (raise mode) and the tick lets staff drop it.
+      onManualDocumentsChange: (docs: ProjectDraft['documents']) => {
+        if (revision !== revisionRef.current) return;
+        setField('documents', docs);
+        if (raiseFor === undefined || draft.source === 'ai') return;
+        const known = new Set(draftDocumentsRef.current.map((doc) => doc.r2Key));
+        const added = docs.map((doc) => doc.r2Key).filter((key) => !known.has(key));
+        if (added.length === 0) return;
+        setField('sharedDocumentKeys', (prev) => [
+          ...prev,
+          ...added.filter((key) => !prev.includes(key)),
+        ]);
+      },
       onUploadingChange: (value: boolean) => {
         if (revision === revisionRef.current) setUploadingState({ revision, value });
       },
     }),
-    [revision, setField]
+    [revision, setField, raiseFor, draft.source]
   );
 
   // Budget inputs are WHOLE DOLLARS (numeric, coarse ranges). We take the part
@@ -1131,11 +1153,11 @@ export function ProjectRequestPanel({
     // The routing actually submitted (clamped) — drives the done screen + toast.
     const effectiveRouting: ProjectRouting = sendDirect ? 'direct' : 'match';
 
-    const result = await submitBrief(
-      raiseFor,
-      payload,
-      sharedKeysToSubmit(draft.sharedDocumentKeys, submittedDocuments)
-    );
+    const sharedKeys = sharedKeysToSubmit(draft.sharedDocumentKeys, submittedDocuments);
+    // A raised request persists only its shared files, so only those count as the request's documents.
+    const persistedDocumentCount =
+      raiseFor === undefined ? submittedDocuments.length : sharedKeys.length;
+    const result = await submitBrief(raiseFor, payload, sharedKeys);
     setSubmitting(false);
 
     if (!result.success && result.code === 'expert_unavailable') {
@@ -1158,7 +1180,7 @@ export function ProjectRequestPanel({
       send_to: effectiveRouting,
       tag_count: tagIds.length,
       product_count: productIds.length,
-      document_count: submittedDocuments.length,
+      document_count: persistedDocumentCount,
       method: effectiveSource,
       source_case_id: sourceCase?.id,
       brief_edited: resolveBriefEdited(
@@ -1308,7 +1330,7 @@ export function ProjectRequestPanel({
       productsError={productsError}
       onRetryTaxonomies={handleRetryTaxonomies}
       documents={draft.documents}
-      onDocumentsChange={uploadHandlers.onDocumentsChange}
+      onDocumentsChange={uploadHandlers.onManualDocumentsChange}
       onUploadingChange={uploadHandlers.onUploadingChange}
       onRequireAuth={onAuthRequired}
       budgetMinCents={budgetMinCents}
@@ -2206,7 +2228,8 @@ function ManualStepFields({
       <div className="space-y-2">
         <FieldLabel optional>Attach documents</FieldLabel>
         <p className="text-muted-foreground -mt-1 text-xs leading-relaxed">
-          PDF, PNG, JPEG, WEBP, TXT or VTT · up to 4 files · 5 MB each.
+          PDF, PNG, JPEG, WEBP, TXT or VTT · up to 4 files · 5 MB each; TXT and VTT files up to{' '}
+          {MAX_TEXT_DOCUMENT_LABEL}.
         </p>
         {caseBrief && (
           <CaseFilePicker

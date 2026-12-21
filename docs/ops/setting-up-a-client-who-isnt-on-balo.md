@@ -52,15 +52,16 @@ Experts can't be named in the brief. Name them on the request page after you sub
 
 ## Files for the brief
 
-You can add up to 4 files, 5 MB each: PDF, PNG, JPEG, WEBP, TXT or VTT. Use TXT or VTT for
-call transcripts and notes.
+You can add up to 4 files, 5 MB each: PDF, PNG, JPEG, WEBP, TXT or VTT. TXT and VTT files can
+be up to 500 KB each. Use TXT or VTT for call transcripts and notes.
 
-Every file starts as **Brief only**. Tick **Share with the expert and client** on a file to
+Every file you add while the AI is drafting starts as **Brief only**. If you write the brief
+yourself, files you add are shared by default and you can untick any of them. Tick **Share with the expert and client** on a file to
 attach it to the request. Shared files show as **Shared**, and the review step before you
 submit lists which is which.
 
 Every file is read to draft the brief, shared or not, so what a private file says can end up
 in the brief text. Read the brief before you submit.
 
-Private files are never attached to the request, nobody outside Balo can open them, and they
-are deleted after 60 days.
+Private files are never attached to the request, nobody can open them later (Balo staff
+included), and they are deleted after 60 days. Keep your own copy of any transcript you need.

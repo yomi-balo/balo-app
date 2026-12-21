@@ -44,13 +44,20 @@ export const MAX_PARSE_DOCUMENT_BYTES = 5 * 1024 * 1024;
 
 /**
  * Bytes in ONE text document (`text/plain`, `text/vtt`). Text reaches the model as tokens
- * (~4 bytes each), not as a parsed attachment, so it needs a tighter cap than a PDF: 300 KB is
- * ~75k tokens, and a long call transcript is under 100 KB. The uploader, the confirm action and
+ * (~4 bytes each), not as a parsed attachment, so it needs a tighter cap than a PDF: 500 KB is
+ * ~125k tokens, and a long call transcript is under 100 KB. The uploader, the confirm action and
  * the worker all enforce it.
  */
-export const MAX_TEXT_DOCUMENT_BYTES = 300_000;
+export const MAX_TEXT_DOCUMENT_BYTES = 500_000;
 
-/** Bytes across ALL text documents of one parse — twice the per-file cap. */
+/** {@link MAX_TEXT_DOCUMENT_BYTES} as users read it: decimal kilobytes ("500 KB"). */
+export const MAX_TEXT_DOCUMENT_LABEL = `${Math.round(MAX_TEXT_DOCUMENT_BYTES / 1000)} KB`;
+
+/**
+ * Bytes across ALL text documents of one parse. Bound by the model's context window, not by the
+ * per-file cap: one full-size text file leaves little room for a second, so a selection of
+ * several large text files is refused as too large even when each file is within its own cap.
+ */
 export const MAX_TEXT_DOCUMENTS_TOTAL_BYTES = 600_000;
 
 /**

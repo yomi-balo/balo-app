@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import { holdsHiddenCharacters, scanTextHiddenChars } from './text-hidden-chars.js';
+import {
+  holdsHiddenCharacters,
+  scanTextHiddenChars,
+  ZERO_WIDTH_FLAG_THRESHOLD,
+} from './text-hidden-chars.js';
 
 const { logWarn } = vi.hoisted(() => ({ logWarn: vi.fn() }));
 
@@ -22,9 +26,11 @@ describe('holdsHiddenCharacters', () => {
     ['a bidi embedding start', '\u202A'],
     ['a bidi isolate', 'a\u2066b'],
     ['the last bidi isolate control', '\u2069'],
-    ['a zero-width space', 'a\u200Bb'],
-    ['a word joiner', 'a\u2060b'],
-    ['a byte-order mark inside the text', 'a\uFEFFb'],
+    ['the first supplementary variation selector', '\u{E0100}'],
+    ['the last supplementary variation selector', 'a\u{E01EF}'],
+    ['zero-width spaces at the threshold', '\u200B'.repeat(ZERO_WIDTH_FLAG_THRESHOLD)],
+    ['mixed zero-width characters at the threshold', 'a\u200Bb\u2060c\uFEFFd\u200Be\u2060'],
+    ['a leading byte-order mark plus enough others', '\uFEFF' + '\u200B'.repeat(4)],
   ])('finds %s', (_label, text) => {
     expect(holdsHiddenCharacters(text)).toBe(true);
   });
@@ -40,6 +46,16 @@ describe('holdsHiddenCharacters', () => {
     ['an ordinary space and newline', 'a b\nc'],
     ['a zero-width non-joiner in Persian text', 'می\u200Cخواهم'],
     ['a zero-width joiner in an emoji sequence', '\u{1F469}\u200D\u{1F4BB}'],
+    ['the code point just below the supplementary selectors', '\u{E00FF}'],
+    ['the code point just above the supplementary selectors', '\u{E01F0}'],
+    ['emoji variation selectors', '\u2764\uFE0F \u263A\uFE0E \u{1F44D}\uFE0F'],
+    ['one zero-width space', 'a\u200Bb'],
+    ['one word joiner', 'a\u2060b'],
+    ['a single byte-order mark inside the text', 'a\uFEFFb'],
+    [
+      'zero-width characters one short of the threshold',
+      '\u200B'.repeat(ZERO_WIDTH_FLAG_THRESHOLD - 1),
+    ],
   ])('does not flag %s', (_label, text) => {
     expect(holdsHiddenCharacters(text)).toBe(false);
   });
@@ -57,7 +73,7 @@ describe('scanTextHiddenChars', () => {
   });
 
   it('flags when only a later file holds one', () => {
-    const scan = scanTextHiddenChars([textFile('clean'), textFile('x\u200By')], PARSE_ID);
+    const scan = scanTextHiddenChars([textFile('clean'), textFile('x\u202Ey')], PARSE_ID);
 
     expect(scan.signals).toEqual(['hidden_text_chars']);
   });
@@ -77,10 +93,22 @@ describe('scanTextHiddenChars', () => {
     });
   });
 
-  it('does count a byte-order mark that is not leading', () => {
-    expect(scanTextHiddenChars([textFile('a\uFEFFb')], PARSE_ID).signals).toEqual([
+  it('counts byte-order marks that are not leading toward the zero-width threshold', () => {
+    const marks = Array.from({ length: ZERO_WIDTH_FLAG_THRESHOLD }, () => '\uFEFF').join('a');
+
+    expect(scanTextHiddenChars([textFile(`a${marks}b`)], PARSE_ID).signals).toEqual([
       'hidden_text_chars',
     ]);
+  });
+
+  it('does not flag a single stray zero-width character', () => {
+    expect(scanTextHiddenChars([textFile('a\u200Bb')], PARSE_ID)).toEqual({ signals: [] });
+  });
+
+  it('does not add up zero-width characters across files', () => {
+    const file = textFile('\u200B'.repeat(ZERO_WIDTH_FLAG_THRESHOLD - 1));
+
+    expect(scanTextHiddenChars([file, file], PARSE_ID)).toEqual({ signals: [] });
   });
 
   it('raises no flag for a transcript with emoji ZWJ sequences and ZWNJ', () => {

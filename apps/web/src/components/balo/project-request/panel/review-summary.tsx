@@ -45,13 +45,22 @@ interface ReviewSummaryProps {
 
 /**
  * The note under the review's file list when at least one file is private, or `null` when every
- * file is shared (or there are none).
+ * file is shared (or there are none). `readByBrief` is true on the AI path, where a private file
+ * still feeds the brief; on the write-it-yourself path nothing reads it, so the line says only
+ * that it is not attached.
  */
-export function privateFilesLine(count: number, companyName: string): string | null {
+export function privateFilesLine(
+  count: number,
+  companyName: string,
+  readByBrief: boolean
+): string | null {
   if (count <= 0) return null;
   const subject = count === 1 ? '1 file is' : `${count} files are`;
   const object = count === 1 ? 'it' : 'them';
-  return `${subject} used for the brief only. The expert and ${companyName} won't be able to open ${object}.`;
+  if (readByBrief) {
+    return `${subject} used for the brief only. The expert and ${companyName} won't be able to open ${object}.`;
+  }
+  return `${subject} private: ${object === 'it' ? "it won't" : "they won't"} be attached to the request, so the expert and ${companyName} won't be able to open ${object}.`;
 }
 
 /** BAL-254 — the skeleton-pulse treatment for the Regenerate sub-state (`layouts-states.md`). */
@@ -141,7 +150,8 @@ export function ReviewSummary({
       ? null
       : privateFilesLine(
           documents.filter((doc) => !documentSharing.isShared(doc.r2Key)).length,
-          documentSharing.clientCompanyName
+          documentSharing.clientCompanyName,
+          documentSharing.readByBrief !== false
         );
 
   return (
@@ -253,7 +263,10 @@ export function ReviewSummary({
                     {formatBytes(doc.sizeBytes)}
                   </span>
                   {documentSharing && (
-                    <DocumentShareTag shared={documentSharing.isShared(doc.r2Key)} />
+                    <DocumentShareTag
+                      shared={documentSharing.isShared(doc.r2Key)}
+                      readByBrief={documentSharing.readByBrief}
+                    />
                   )}
                 </li>
               );

@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NoObjectGeneratedError } from 'ai';
-import { MAX_TEXT_DOCUMENT_BYTES } from '@balo/shared/project-requests';
+import {
+  MAX_TEXT_DOCUMENT_BYTES,
+  MAX_TEXT_DOCUMENTS_TOTAL_BYTES,
+} from '@balo/shared/project-requests';
 import { runProjectBriefParse, ProjectBriefParseError } from './parse.js';
 import { PROJECT_BRIEF_CANARY } from '../ai/injection-signals.js';
 import type { AiClient } from '../ai/index.js';
@@ -1066,14 +1069,14 @@ describe('runProjectBriefParse', () => {
     });
 
     describe('text size limits (decision 12)', () => {
-      it('⚠ a text file over 300 KB is refused as too_large BEFORE any read', async () => {
+      it('⚠ a text file over 500 KB is refused as too_large BEFORE any read', async () => {
         findById.mockResolvedValue(textRows(1));
         headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES + 1, 'text/plain'));
 
         await expectTooLargeBeforeRead();
       });
 
-      it('a text file exactly at 300 KB is accepted', async () => {
+      it('a text file exactly at the per-file cap is accepted', async () => {
         findById.mockResolvedValue(textRows(1));
         headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES, 'text/plain'));
         getR2ObjectBytes.mockResolvedValue(new Uint8Array(MAX_TEXT_DOCUMENT_BYTES));
@@ -1083,18 +1086,19 @@ describe('runProjectBriefParse', () => {
         expect(markSucceeded).toHaveBeenCalled();
       });
 
-      it('⚠ the text TOTAL is capped at 600 KB even when every file is under 300 KB', async () => {
+      it('⚠ the text TOTAL is capped at 600 KB even when every file is within the per-file cap', async () => {
         findById.mockResolvedValue(textRows(3));
-        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES, 'text/plain'));
+        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENTS_TOTAL_BYTES / 2, 'text/plain'));
 
         await expectTooLargeBeforeRead();
         expect(headR2Object).toHaveBeenCalledTimes(3);
       });
 
-      it('two text files together exactly at 600 KB are accepted', async () => {
+      it('two text files together exactly at the total cap are accepted', async () => {
+        const half = MAX_TEXT_DOCUMENTS_TOTAL_BYTES / 2;
         findById.mockResolvedValue(textRows(2));
-        headR2Object.mockResolvedValue(headOf(MAX_TEXT_DOCUMENT_BYTES, 'text/plain'));
-        getR2ObjectBytes.mockResolvedValue(new Uint8Array(MAX_TEXT_DOCUMENT_BYTES));
+        headR2Object.mockResolvedValue(headOf(half, 'text/plain'));
+        getR2ObjectBytes.mockResolvedValue(new Uint8Array(half));
 
         await runProjectBriefParse(PARSE_ID, { ai: fakeAi(okGenerate()) });
 

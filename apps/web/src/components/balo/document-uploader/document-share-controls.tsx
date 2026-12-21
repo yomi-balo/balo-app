@@ -12,6 +12,12 @@ export interface DocumentSharing {
   isShared: (r2Key: string) => boolean;
   setShared: (r2Key: string, shared: boolean) => void;
   clientCompanyName: string;
+  /**
+   * True (the default) when the AI brief reads every file, shared or not, so an unshared file is
+   * "Brief only". False on the write-it-yourself path, where nothing reads the files and an
+   * unshared file is simply "Private".
+   */
+  readByBrief?: boolean;
 }
 
 interface DocumentShareToggleProps {
@@ -38,11 +44,11 @@ export function DocumentShareToggle({
   );
 }
 
-/** "Shared" or "Brief only" pill for a file row. */
-export function DocumentShareTag({ shared }: Readonly<{ shared: boolean }>): React.JSX.Element {
-  return shared ? (
-    <Badge variant="info">Shared</Badge>
-  ) : (
-    <Badge variant="outline">Brief only</Badge>
-  );
+/** "Shared" pill, or "Brief only" / "Private" for an unshared file, for a file row. */
+export function DocumentShareTag({
+  shared,
+  readByBrief = true,
+}: Readonly<{ shared: boolean; readByBrief?: boolean }>): React.JSX.Element {
+  if (shared) return <Badge variant="info">Shared</Badge>;
+  return <Badge variant="outline">{readByBrief ? 'Brief only' : 'Private'}</Badge>;
 }

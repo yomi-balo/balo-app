@@ -14,6 +14,7 @@ import {
   isSessionOwnedProjectDocumentKey,
   isTextProjectDocumentContentType,
   MAX_TEXT_DOCUMENT_BYTES,
+  MAX_TEXT_DOCUMENT_LABEL,
 } from '@balo/shared/project-requests';
 import { log } from '@/lib/logging';
 
@@ -89,7 +90,7 @@ export const confirmProjectDocumentUploadAction = withAuth(
         deleteProjectDocumentFromR2(input.key).catch(() => {});
         return {
           success: false,
-          error: 'Text files can be up to 300 KB. Please try a smaller file.',
+          error: `Text files can be up to ${MAX_TEXT_DOCUMENT_LABEL}. Please try a smaller file.`,
         };
       }
 

@@ -120,7 +120,10 @@ vi.mock('@/components/balo/document-uploader', async () => {
                     fileName={doc.fileName}
                     sharing={documentSharing}
                   />
-                  <DocumentShareTag shared={documentSharing.isShared(doc.r2Key)} />
+                  <DocumentShareTag
+                    shared={documentSharing.isShared(doc.r2Key)}
+                    readByBrief={documentSharing.readByBrief}
+                  />
                 </>
               )}
             </div>
@@ -2993,6 +2996,101 @@ describe('ProjectRequestPanel', () => {
         await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
         expect(mockSubmitRaised).toHaveBeenCalledWith(
           expect.objectContaining({ sharedDocumentKeys: [] })
+        );
+      }, 10000);
+
+      describe('write-it-yourself path (files default to shared)', () => {
+        async function raiseToManualStep(): Promise<ReturnType<typeof userEvent.setup>> {
+          const user = userEvent.setup();
+          renderPanel(UPLOAD_ARGS);
+          await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+          await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
+          await user.type(
+            screen.getByLabelText(/project description/i),
+            'Rebuild our lead routing in Flow.'
+          );
+          return user;
+        }
+
+        it('a file added on the manual step is ticked Shared by default', async () => {
+          const user = await raiseToManualStep();
+          await attach(user, 1);
+
+          expect(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i })).toBeChecked();
+          expect(screen.getByText('Shared')).toBeInTheDocument();
+          expect(screen.queryByText('Brief only')).not.toBeInTheDocument();
+        });
+
+        it('submits every file shared, and counts them all in document_count', async () => {
+          const user = await raiseToManualStep();
+          await attach(user, 2);
+          await user.click(screen.getByRole('button', { name: /^review/i }));
+          await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+          await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+          expect(mockSubmitRaised).toHaveBeenCalledWith(
+            expect.objectContaining({
+              sharedDocumentKeys: ['project-documents/c/u/k0', 'project-documents/c/u/k1'],
+            })
+          );
+          expect(mockTrack).toHaveBeenCalledWith(
+            PROJECT_EVENTS.PROJECT_REQUEST_SUBMITTED,
+            expect.objectContaining({ document_count: 2 })
+          );
+        });
+
+        it('an unticked file stays private: review explains it was never read, and it is not counted', async () => {
+          const user = await raiseToManualStep();
+          await attach(user, 2);
+          await user.click(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i }));
+          await user.click(screen.getByRole('button', { name: /^review/i }));
+
+          expect(screen.getByText('Private')).toBeInTheDocument();
+          expect(
+            screen.getByText(
+              "1 file is private: it won't be attached to the request, so the expert and Northwind won't be able to open it."
+            )
+          ).toBeInTheDocument();
+          expect(screen.queryByText(/used for the brief/)).not.toBeInTheDocument();
+
+          await user.click(screen.getByRole('button', { name: 'Submit request' }));
+          await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+          expect(mockSubmitRaised).toHaveBeenCalledWith(
+            expect.objectContaining({ sharedDocumentKeys: ['project-documents/c/u/k1'] })
+          );
+          expect(mockTrack).toHaveBeenCalledWith(
+            PROJECT_EVENTS.PROJECT_REQUEST_SUBMITTED,
+            expect.objectContaining({ document_count: 1 })
+          );
+        });
+
+        it('a file unticked once is not re-shared when a later file is added', async () => {
+          const user = await raiseToManualStep();
+          await attach(user, 1);
+          await user.click(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i }));
+          await attach(user, 1);
+
+          expect(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i })).not.toBeChecked();
+          expect(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i })).toBeChecked();
+        });
+      });
+
+      it('files uploaded on the AI step keep their private default when the user then edits the brief', async () => {
+        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: DRAFTED });
+        const user = await raiseToUploadStep();
+        await attach(user, 1);
+        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+        await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+        await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+        expect(mockSubmitRaised).toHaveBeenCalledWith(
+          expect.objectContaining({ sharedDocumentKeys: [] })
+        );
+        expect(mockTrack).toHaveBeenCalledWith(
+          PROJECT_EVENTS.PROJECT_REQUEST_SUBMITTED,
+          expect.objectContaining({ document_count: 0 })
         );
       }, 10000);
 

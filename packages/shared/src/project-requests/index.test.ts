@@ -159,8 +159,8 @@ describe('brief-parse caps (BAL-254)', () => {
     expect(MAX_PARSE_DOCUMENT_BYTES).toBeLessThan(MAX_PARSE_INPUT_BYTES);
   });
 
-  it('the text caps are 300 KB per file and 600 KB in total, both well under the binary caps', () => {
-    expect(MAX_TEXT_DOCUMENT_BYTES).toBe(300_000);
+  it('the text caps are 500 KB per file and 600 KB in total, both well under the binary caps', () => {
+    expect(MAX_TEXT_DOCUMENT_BYTES).toBe(500_000);
     expect(MAX_TEXT_DOCUMENTS_TOTAL_BYTES).toBe(600_000);
     expect(MAX_TEXT_DOCUMENT_BYTES).toBeLessThan(MAX_PARSE_DOCUMENT_BYTES);
     expect(MAX_TEXT_DOCUMENTS_TOTAL_BYTES).toBeGreaterThan(MAX_TEXT_DOCUMENT_BYTES);

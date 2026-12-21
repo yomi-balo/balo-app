@@ -6,6 +6,7 @@
 
 import {
   MAX_TEXT_DOCUMENT_BYTES,
+  MAX_TEXT_DOCUMENT_LABEL,
   isTextProjectDocumentContentType,
   type ProjectDocumentContentType,
 } from '@balo/shared/project-requests';
@@ -70,9 +71,6 @@ export interface PartitionResult {
   rejected: FileRejection[];
 }
 
-/** The text cap as users read it: decimal kilobytes, so 300,000 bytes reads "300 KB". */
-const TEXT_LIMIT_LABEL = `${Math.round(MAX_TEXT_DOCUMENT_BYTES / 1000)} KB`;
-
 /** The rejection for a file over its type's size cap, or `null` when it fits. */
 function rejectOversize(file: File, contentType: ProjectDocumentContentType): FileRejection | null {
   if (isTextProjectDocumentContentType(contentType)) {
@@ -80,7 +78,7 @@ function rejectOversize(file: File, contentType: ProjectDocumentContentType): Fi
     return {
       fileName: file.name,
       reason: 'size',
-      message: `${file.name} is ${formatBytes(file.size)} — text files can be up to ${TEXT_LIMIT_LABEL}.`,
+      message: `${file.name} is ${formatBytes(file.size)} — text files can be up to ${MAX_TEXT_DOCUMENT_LABEL}.`,
     };
   }
   if (file.size <= MAX_DOCUMENT_BYTES) return null;
@@ -94,7 +92,7 @@ function rejectOversize(file: File, contentType: ProjectDocumentContentType): Fi
 /**
  * Validate + partition an incoming selection BEFORE any network call (the server
  * confirm action re-checks as the source of truth). Enforces: type ∈ allow-list,
- * size ≤ 5 MB (≤ 300 KB for a text file), total count ≤ 4 (overflow beyond the remaining slots is rejected,
+ * size ≤ 5 MB (≤ 500 KB for a text file), total count ≤ 4 (overflow beyond the remaining slots is rejected,
  * accepting up to what fits — design §2.6).
  */
 export function partitionFiles(files: File[], currentCount: number): PartitionResult {

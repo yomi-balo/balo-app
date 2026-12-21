@@ -19,6 +19,7 @@ import { confirmProjectDocumentUploadAction } from '@/lib/project-request/action
 import { removeProjectDocumentAction } from '@/lib/project-request/actions/remove-project-document';
 import type { ProjectDocumentRef } from '@/lib/project-request/actions/schemas';
 import { PROJECT_DOCUMENT_CONTENT_TYPES } from '@/lib/project-request/actions/schemas';
+import { MAX_TEXT_DOCUMENT_LABEL } from '@balo/shared/project-requests';
 import {
   partitionFiles,
   putWithProgress,
@@ -436,7 +437,8 @@ export function DocumentUploader({
           <Upload className="text-muted-foreground h-6 w-6" aria-hidden="true" />
           <span className="text-foreground text-sm font-semibold">{dropLabel}</span>
           <span className="text-muted-foreground text-xs">
-            PDF, PNG, JPEG, WEBP, TXT or VTT · up to {MAX_DOCUMENTS} files · 5 MB each
+            PDF, PNG, JPEG, WEBP, TXT or VTT · up to {MAX_DOCUMENTS} files · 5 MB each; TXT and VTT
+            files up to {MAX_TEXT_DOCUMENT_LABEL}
           </span>
         </button>
       )}
@@ -523,7 +525,10 @@ export function DocumentUploader({
                   </span>
                 )}
                 {row.status === 'success' && documentSharing && row.ref && (
-                  <DocumentShareTag shared={documentSharing.isShared(row.ref.r2Key)} />
+                  <DocumentShareTag
+                    shared={documentSharing.isShared(row.ref.r2Key)}
+                    readByBrief={documentSharing.readByBrief}
+                  />
                 )}
                 {row.status === 'success' && !documentSharing && (
                   <span className="text-success inline-flex items-center gap-1.5 text-xs font-medium">

@@ -120,7 +120,7 @@ describe('confirmProjectDocumentUploadAction', () => {
   });
 
   it.each(['text/plain', 'text/vtt'])(
-    'rejects + deletes a %s object over the 300 KB text cap with the text copy',
+    'rejects + deletes a %s object over the 500 KB text cap with the text copy',
     async (contentType) => {
       mockSend.mockResolvedValue({
         ContentLength: MAX_TEXT_DOCUMENT_BYTES + 1,
@@ -128,12 +128,12 @@ describe('confirmProjectDocumentUploadAction', () => {
       });
       const result = await confirmProjectDocumentUploadAction(input({ contentType }));
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/Text files can be up to 300 KB/);
+      expect(result.error).toMatch(/Text files can be up to 500 KB/);
       expect(mockDelete).toHaveBeenCalledWith(VALID_KEY);
     }
   );
 
-  it('confirms a text object exactly at the 300 KB cap', async () => {
+  it('confirms a text object exactly at the 500 KB cap', async () => {
     mockSend.mockResolvedValue({
       ContentLength: MAX_TEXT_DOCUMENT_BYTES,
       ContentType: 'text/plain',
@@ -155,7 +155,7 @@ describe('confirmProjectDocumentUploadAction', () => {
     expect(mockDelete).toHaveBeenCalledWith(VALID_KEY);
   });
 
-  it('a PDF over 300 KB is not held to the text cap', async () => {
+  it('a PDF over 500 KB is not held to the text cap', async () => {
     mockSend.mockResolvedValue({
       ContentLength: MAX_TEXT_DOCUMENT_BYTES * 5,
       ContentType: 'application/pdf',

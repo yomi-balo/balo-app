@@ -114,17 +114,17 @@ describe('partitionFiles', () => {
     ['a .txt', 'notes.txt', 'text/plain'],
     ['a .vtt', 'call.vtt', 'text/vtt'],
     ['a .vtt the browser reports without a type', 'call.vtt', ''],
-  ])('rejects %s over the 300 KB text cap with the text copy', (_label, name, type) => {
+  ])('rejects %s over the 500 KB text cap with the text copy', (_label, name, type) => {
     const { accepted, rejected } = partitionFiles(
       [makeFile(name, type, MAX_TEXT_DOCUMENT_BYTES + 1)],
       0
     );
     expect(accepted).toHaveLength(0);
     expect(rejected[0]?.reason).toBe('size');
-    expect(rejected[0]?.message).toMatch(/text files can be up to 300 KB/i);
+    expect(rejected[0]?.message).toMatch(/text files can be up to 500 KB/i);
   });
 
-  it('accepts a text file exactly at the 300 KB cap', () => {
+  it('accepts a text file exactly at the 500 KB cap', () => {
     const { accepted, rejected } = partitionFiles(
       [makeFile('call.vtt', 'text/vtt', MAX_TEXT_DOCUMENT_BYTES)],
       0
@@ -133,7 +133,7 @@ describe('partitionFiles', () => {
     expect(rejected).toHaveLength(0);
   });
 
-  it('a PDF over 300 KB but under 5 MB is still accepted', () => {
+  it('a PDF over 500 KB but under 5 MB is still accepted', () => {
     const { accepted } = partitionFiles(
       [makeFile('rfp.pdf', 'application/pdf', MAX_TEXT_DOCUMENT_BYTES * 5)],
       0

@@ -243,7 +243,9 @@ describe('DocumentUploader', () => {
     it('defaults to MAX_DOCUMENTS (4) when omitted — unchanged for every other caller', () => {
       render(<DocumentUploader onDocumentsChange={vi.fn()} />);
       expect(
-        screen.getByText('PDF, PNG, JPEG, WEBP, TXT or VTT · up to 4 files · 5 MB each')
+        screen.getByText(
+          'PDF, PNG, JPEG, WEBP, TXT or VTT · up to 4 files · 5 MB each; TXT and VTT files up to 500 KB'
+        )
       ).toBeInTheDocument();
     });
 
