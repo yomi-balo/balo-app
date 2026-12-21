@@ -48,6 +48,7 @@ const DRAFT: ProjectDraft = {
   productIds: [],
   documents: [],
   sharedDocumentKeys: [],
+  manualDocumentKeys: [],
   budgetMinCents: null,
   budgetMaxCents: null,
   timeline: null,

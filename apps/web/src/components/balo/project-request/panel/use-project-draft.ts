@@ -36,6 +36,13 @@ export interface ProjectDraft {
    * value is not an array, so a corrupt draft can only fail private.
    */
   sharedDocumentKeys: string[];
+  /**
+   * BAL-721 — raise mode only: the r2Keys of files added on the write-it-yourself step. No AI
+   * brief read them, so an unshared one is "Private" rather than "Brief only", even when the
+   * draft's `source` is `'ai'` (an earlier AI draft reached this step through an Edit link).
+   * Reads as `[]` when the stored value is not an array.
+   */
+  manualDocumentKeys: string[];
   /** Optional budget range in integer minor units (cents). Null = not specified. */
   budgetMinCents: number | null;
   budgetMaxCents: number | null;
@@ -99,6 +106,7 @@ const EMPTY_DRAFT_WITHOUT_ROUTING: DraftWithoutRouting = {
   productIds: [],
   documents: [],
   sharedDocumentKeys: [],
+  manualDocumentKeys: [],
   budgetMinCents: null,
   budgetMaxCents: null,
   timeline: null,
@@ -321,6 +329,7 @@ function readDraft(
       productIds: readStringArray(record.productIds),
       documents: readDocuments(record.documents),
       sharedDocumentKeys: readStringArray(record.sharedDocumentKeys),
+      manualDocumentKeys: readStringArray(record.manualDocumentKeys),
       budgetMinCents: readNullableCents(record.budgetMinCents),
       budgetMaxCents: readNullableCents(record.budgetMaxCents),
       timeline: readNullableTimeline(record.timeline),

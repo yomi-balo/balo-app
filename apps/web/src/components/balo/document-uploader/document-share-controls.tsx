@@ -18,6 +18,11 @@ export interface DocumentSharing {
    * unshared file is simply "Private".
    */
   readByBrief?: boolean;
+  /**
+   * Per-file override of `readByBrief`: false for a file no AI brief read (added on the
+   * write-it-yourself step after an AI draft). Absent: every file follows `readByBrief`.
+   */
+  isReadByBrief?: (r2Key: string) => boolean;
 }
 
 interface DocumentShareToggleProps {

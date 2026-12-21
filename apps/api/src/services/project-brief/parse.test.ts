@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { NoObjectGeneratedError } from 'ai';
+import { APICallError, NoObjectGeneratedError } from 'ai';
 import {
   MAX_TEXT_DOCUMENT_BYTES,
   MAX_TEXT_DOCUMENTS_TOTAL_BYTES,
@@ -609,6 +609,43 @@ describe('runProjectBriefParse', () => {
     await expect(runProjectBriefParse(PARSE_ID, { ai })).rejects.toMatchObject({
       reason: 'empty_extraction',
     });
+  });
+
+  it.each([
+    ['Anthropic', 'prompt is too long: 250000 tokens > 200000 maximum'],
+    ['OpenAI', "This model's maximum context length is 128000 tokens."],
+  ])(
+    'a %s context-length rejection is classified too_large, not retried',
+    async (_name, message) => {
+      findById.mockResolvedValue(baseRow());
+      const ai = fakeAi(
+        vi.fn().mockRejectedValue(
+          new APICallError({
+            message,
+            url: 'https://provider.test/v1/messages',
+            requestBodyValues: {},
+            statusCode: 400,
+          })
+        )
+      );
+      await expect(runProjectBriefParse(PARSE_ID, { ai })).rejects.toMatchObject({
+        name: 'ProjectBriefParseError',
+        reason: 'too_large',
+      });
+    }
+  );
+
+  it('any other provider error is left raw so BullMQ can retry it', async () => {
+    findById.mockResolvedValue(baseRow());
+    const providerError = new APICallError({
+      message: 'Overloaded',
+      url: 'https://provider.test/v1/messages',
+      requestBodyValues: {},
+      statusCode: 529,
+    });
+    const ai = fakeAi(vi.fn().mockRejectedValue(providerError));
+
+    await expect(runProjectBriefParse(PARSE_ID, { ai })).rejects.toBe(providerError);
   });
 
   it('an invalid structured output (NoObjectGeneratedError) is RETRYABLE (not a ProjectBriefParseError)', async () => {

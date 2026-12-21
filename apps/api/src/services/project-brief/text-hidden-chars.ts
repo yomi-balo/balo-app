@@ -18,18 +18,20 @@ const VARIATION_SUPPLEMENT_RANGE = { first: 0xe0100, last: 0xe01ef } as const;
 const FLAG_ON_FIRST_RANGES = [
   TAG_RANGE,
   VARIATION_SUPPLEMENT_RANGE,
-  // Bidirectional embedding, override and isolate controls: they reorder what a reader sees.
+  // Bidirectional embedding and override controls: they reorder what a reader sees.
   { first: 0x202a, last: 0x202e },
-  { first: 0x2066, last: 0x2069 },
 ] as const;
 
 /**
- * Zero-width and format characters that render as nothing. U+200C (ZWNJ) and U+200D (ZWJ) are
- * deliberately absent: they occur legitimately in emoji sequences and in Persian and Indic text.
- * These also turn up as stray artefacts of copy and paste, so they flag only at
- * {@link ZERO_WIDTH_FLAG_THRESHOLD} occurrences in one file.
+ * Zero-width and format characters that render as nothing, plus the bidirectional isolate
+ * controls (U+2066-2069), which mixed-direction text pasted from chat tools can carry. U+200C
+ * (ZWNJ) and U+200D (ZWJ) are deliberately absent: they occur legitimately in emoji sequences and
+ * in Persian and Indic text. These also turn up as stray artefacts of copy and paste, so they
+ * flag only at {@link ZERO_WIDTH_FLAG_THRESHOLD} occurrences in one file.
  */
-const ZERO_WIDTH_CODE_POINTS: ReadonlySet<number> = new Set([0x200b, 0x2060, 0xfeff]);
+const ZERO_WIDTH_CODE_POINTS: ReadonlySet<number> = new Set([
+  0x200b, 0x2060, 0xfeff, 0x2066, 0x2067, 0x2068, 0x2069,
+]);
 
 /** Zero-width/format characters in one file at which it is flagged. */
 export const ZERO_WIDTH_FLAG_THRESHOLD = 5;
@@ -65,8 +67,8 @@ export function holdsHiddenCharacters(text: string): boolean {
 
 /**
  * Flag text a reader cannot see in the plain-text documents (`.txt`, `.vtt`): Unicode Tag
- * characters, supplementary variation selectors and bidi controls on the first occurrence, and
- * zero-width/format characters (not ZWNJ or ZWJ) once a file holds
+ * characters, supplementary variation selectors and bidi embeddings/overrides on the first
+ * occurrence, and zero-width/format characters and bidi isolates (not ZWNJ or ZWJ) once a file holds
  * {@link ZERO_WIDTH_FLAG_THRESHOLD} of them. Flag only — the text still reaches the model
  * unchanged. The UTF-8 decoder drops a leading BOM, so only a BOM further in counts.
  *

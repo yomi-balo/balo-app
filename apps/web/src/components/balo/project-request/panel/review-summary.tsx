@@ -63,6 +63,26 @@ export function privateFilesLine(
   return `${subject} private: ${object === 'it' ? "it won't" : "they won't"} be attached to the request, so the expert and ${companyName} won't be able to open ${object}.`;
 }
 
+/**
+ * The private-files note for a review whose files were not all read by the brief: one line for
+ * the files the brief read and one for those it did not (added on the write-it-yourself step),
+ * each present only when it has files. `null` when no file is private.
+ */
+function joinedPrivateLines(
+  documents: readonly { r2Key: string }[],
+  sharing: DocumentSharing
+): string | null {
+  const unshared = documents.filter((doc) => !sharing.isShared(doc.r2Key));
+  const readCount = unshared.filter(
+    (doc) => sharing.isReadByBrief?.(doc.r2Key) ?? sharing.readByBrief !== false
+  ).length;
+  const lines = [
+    privateFilesLine(readCount, sharing.clientCompanyName, true),
+    privateFilesLine(unshared.length - readCount, sharing.clientCompanyName, false),
+  ].filter((line): line is string => line !== null);
+  return lines.length === 0 ? null : lines.join(' ');
+}
+
 /** BAL-254 — the skeleton-pulse treatment for the Regenerate sub-state (`layouts-states.md`). */
 function SkeletonBar({ className }: Readonly<{ className: string }>): React.JSX.Element {
   return <div className={`bg-muted animate-pulse rounded ${className}`} aria-hidden="true" />;
@@ -146,13 +166,7 @@ export function ReviewSummary({
   // case-file copy, which `draft.documents` alone never holds.
   const documents = allDraftDocuments(draft);
   const privateLine =
-    documentSharing === undefined
-      ? null
-      : privateFilesLine(
-          documents.filter((doc) => !documentSharing.isShared(doc.r2Key)).length,
-          documentSharing.clientCompanyName,
-          documentSharing.readByBrief !== false
-        );
+    documentSharing === undefined ? null : joinedPrivateLines(documents, documentSharing);
 
   return (
     <div className="space-y-3">
@@ -265,7 +279,9 @@ export function ReviewSummary({
                   {documentSharing && (
                     <DocumentShareTag
                       shared={documentSharing.isShared(doc.r2Key)}
-                      readByBrief={documentSharing.readByBrief}
+                      readByBrief={
+                        documentSharing.isReadByBrief?.(doc.r2Key) ?? documentSharing.readByBrief
+                      }
                     />
                   )}
                 </li>

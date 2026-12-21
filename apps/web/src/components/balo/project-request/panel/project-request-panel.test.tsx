@@ -122,7 +122,9 @@ vi.mock('@/components/balo/document-uploader', async () => {
                   />
                   <DocumentShareTag
                     shared={documentSharing.isShared(doc.r2Key)}
-                    readByBrief={documentSharing.readByBrief}
+                    readByBrief={
+                      documentSharing.isReadByBrief?.(doc.r2Key) ?? documentSharing.readByBrief
+                    }
                   />
                 </>
               )}
@@ -3074,6 +3076,54 @@ describe('ProjectRequestPanel', () => {
           expect(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i })).toBeChecked();
         });
       });
+
+      it('a file added on the manual step after an AI draft is ticked by default and reads as private, not brief-only', async () => {
+        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: DRAFTED });
+        const user = await raiseToUploadStep();
+        await attach(user, 1);
+        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+
+        // Review → Edit: the manual step reopens over the AI draft, still `source: 'ai'`.
+        await user.click(screen.getAllByRole('button', { name: /edit/i })[0] as HTMLElement);
+        await attach(user, 1);
+
+        // The file the AI read stays unticked; the one added here was never read, so it is shared.
+        expect(screen.getByRole('checkbox', { name: /share rfp-0\.pdf/i })).not.toBeChecked();
+        expect(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i })).toBeChecked();
+
+        await user.click(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i }));
+        expect(screen.getByText('Brief only')).toBeInTheDocument();
+        expect(screen.getByText('Private')).toBeInTheDocument();
+        await user.click(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i }));
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+        await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+        await waitFor(() => expect(mockSubmitRaised).toHaveBeenCalledTimes(1));
+        expect(mockSubmitRaised).toHaveBeenCalledWith(
+          expect.objectContaining({ sharedDocumentKeys: ['project-documents/c/u/k1'] })
+        );
+      }, 12000);
+
+      it('a private file added on the manual step after an AI draft is explained as not attached', async () => {
+        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: DRAFTED });
+        const user = await raiseToUploadStep();
+        await attach(user, 1);
+        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+        await user.click(screen.getAllByRole('button', { name: /edit/i })[0] as HTMLElement);
+        await attach(user, 1);
+        await user.click(screen.getByRole('checkbox', { name: /share rfp-1\.pdf/i }));
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+
+        expect(
+          screen.getByText(
+            "1 file is used for the brief only. The expert and Northwind won't be able to open it. 1 file is private: it won't be attached to the request, so the expert and Northwind won't be able to open it."
+          )
+        ).toBeInTheDocument();
+      }, 12000);
 
       it('files uploaded on the AI step keep their private default when the user then edits the brief', async () => {
         mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });

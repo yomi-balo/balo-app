@@ -5,22 +5,27 @@ import type { DocumentSharing } from '@/components/balo/document-uploader/docume
 import type { ProjectDocumentRef } from '@/lib/project-request/actions/schemas';
 import type { SetProjectDraftField } from './use-project-draft';
 
+const NO_KEYS: readonly string[] = [];
+
 /**
  * The raise-mode sharing state the uploader and the review summary read. Returns `undefined`
  * when there is no client company name, which is every client mount: no tick renders and every
  * file is shared. The state is the draft's `sharedDocumentKeys`, so a reload or an Undo restores
  * the ticks. `readByBrief` is whether the AI brief reads the files (the upload path), as opposed
- * to the write-it-yourself path where nothing does.
+ * to the write-it-yourself path where nothing does. `manualKeys` are the files added on that
+ * step: no brief read them, whatever the draft's source.
  */
 export function useDocumentSharing(
   clientCompanyName: string | undefined,
   sharedKeys: readonly string[],
   setField: SetProjectDraftField,
-  readByBrief: boolean
+  readByBrief: boolean,
+  manualKeys: readonly string[] = NO_KEYS
 ): DocumentSharing | undefined {
   return useMemo(() => {
     if (clientCompanyName === undefined) return undefined;
     const shared = new Set(sharedKeys);
+    const manual = new Set(manualKeys);
     return {
       isShared: (r2Key: string): boolean => shared.has(r2Key),
       setShared: (r2Key: string, isShared: boolean): void => {
@@ -31,8 +36,9 @@ export function useDocumentSharing(
       },
       clientCompanyName,
       readByBrief,
+      isReadByBrief: (r2Key: string): boolean => readByBrief && !manual.has(r2Key),
     };
-  }, [clientCompanyName, sharedKeys, setField, readByBrief]);
+  }, [clientCompanyName, sharedKeys, setField, readByBrief, manualKeys]);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { NoObjectGeneratedError, TypeValidationError } from 'ai';
+import { APICallError, NoObjectGeneratedError, TypeValidationError } from 'ai';
 import { projectBriefParsesRepository, referenceDataRepository } from '@balo/db';
 import {
   isSessionOwnedProjectDocumentKey,
@@ -353,6 +353,18 @@ interface BriefGeneration {
   readonly usage: { inputTokens: number | null; outputTokens: number | null };
 }
 
+/** Provider wordings for an input that does not fit the model's context window. */
+const CONTEXT_LENGTH_PATTERN =
+  /prompt is too long|context length|context window|maximum context|too many tokens/i;
+
+/**
+ * True when the provider rejected the request because the documents plus the prompt exceed the
+ * model's context window. Deterministic, so a retry cannot help: it is classified `too_large`.
+ */
+function isContextLengthError(error: unknown): boolean {
+  return APICallError.isInstance(error) && CONTEXT_LENGTH_PATTERN.test(error.message);
+}
+
 /**
  * Resolve the model and call it, mapping each error class to its `ProjectBriefFailureReason`.
  *
@@ -400,6 +412,17 @@ async function generateBrief(input: {
   } catch (error) {
     if (error instanceof LlmOutputTruncatedError) {
       throw new ProjectBriefParseError('truncated', error.message, error);
+    }
+    if (isContextLengthError(error)) {
+      log.warn(
+        { parseId, errorName: 'APICallError' },
+        'Project brief parse — input exceeds context'
+      );
+      throw new ProjectBriefParseError(
+        'too_large',
+        'Source documents exceed the model context',
+        error
+      );
     }
     if (error instanceof NoObjectGeneratedError || error instanceof TypeValidationError) {
       // Retryable — generation is stochastic, let BullMQ's 2 attempts have a go.

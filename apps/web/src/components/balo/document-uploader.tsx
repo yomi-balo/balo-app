@@ -527,7 +527,9 @@ export function DocumentUploader({
                 {row.status === 'success' && documentSharing && row.ref && (
                   <DocumentShareTag
                     shared={documentSharing.isShared(row.ref.r2Key)}
-                    readByBrief={documentSharing.readByBrief}
+                    readByBrief={
+                      documentSharing.isReadByBrief?.(row.ref.r2Key) ?? documentSharing.readByBrief
+                    }
                   />
                 )}
                 {row.status === 'success' && !documentSharing && (

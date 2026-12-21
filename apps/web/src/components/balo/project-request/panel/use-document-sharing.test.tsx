@@ -34,6 +34,22 @@ describe('useDocumentSharing', () => {
     expect(result.current?.readByBrief).toBe(readByBrief);
   });
 
+  it.each([
+    [
+      'a key added on the manual step is not read by the brief, even on the AI path',
+      true,
+      'm',
+      false,
+    ],
+    ['a key from the AI upload step is read by the brief', true, 'a', true],
+    ['no key is read by the brief on the write-it-yourself path', false, 'a', false],
+  ])('isReadByBrief: %s', (_label, readByBrief, key, expected) => {
+    const { result } = renderHook(() =>
+      useDocumentSharing('Harbourline', [], vi.fn(), readByBrief, ['m'])
+    );
+    expect(result.current?.isReadByBrief?.(key)).toBe(expected);
+  });
+
   it('setShared adds a key once and removes it again, through the updater form', () => {
     const { result } = renderHook(() => useHarness('Harbourline', ['a']));
 

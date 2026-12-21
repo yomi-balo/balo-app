@@ -55,9 +55,10 @@ Experts can't be named in the brief. Name them on the request page after you sub
 You can add up to 4 files, 5 MB each: PDF, PNG, JPEG, WEBP, TXT or VTT. TXT and VTT files can
 be up to 500 KB each. Use TXT or VTT for call transcripts and notes.
 
-Every file you add while the AI is drafting starts as **Brief only**. If you write the brief
-yourself, files you add are shared by default and you can untick any of them. Tick **Share with the expert and client** on a file to
-attach it to the request. Shared files show as **Shared**, and the review step before you
+Files you upload for the AI to draft from start as **Brief only**. If you write the brief
+yourself, files you add on that step start shared, and so do files you add on it after an AI
+draft; you can untick any of them. Tick **Share with the expert and client** on a Brief only
+file to attach it to the request. Shared files show as **Shared**, and the review step before you
 submit lists which is which.
 
 Every file is read to draft the brief, shared or not, so what a private file says can end up

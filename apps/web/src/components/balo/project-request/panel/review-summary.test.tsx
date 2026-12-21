@@ -25,6 +25,7 @@ const DRAFT: ProjectDraft = {
     },
   ],
   sharedDocumentKeys: [],
+  manualDocumentKeys: [],
   budgetMinCents: 4500000,
   budgetMaxCents: 7000000,
   timeline: 'Target go-live: end of Q3',

@@ -727,7 +727,8 @@ export function ProjectRequestPanel({
     raiseFor?.companyName,
     draft.sharedDocumentKeys,
     setField,
-    draft.source === 'ai'
+    draft.source === 'ai',
+    draft.manualDocumentKeys
   );
   const { routing, title, descriptionHtml, tagIds, productIds, budgetMinCents, budgetMaxCents } =
     draft;
@@ -1050,25 +1051,29 @@ export function ProjectRequestPanel({
       onDocumentsChange: (docs: ProjectDraft['documents']) => {
         if (revision === revisionRef.current) setField('documents', docs);
       },
-      // The write-it-yourself step: no AI brief reads these files, so a file added here is
-      // shared by default (raise mode) and the tick lets staff drop it.
+      // The write-it-yourself step: no AI brief reads these files, even when an earlier AI draft
+      // led back here, so a file added here is shared by default (raise mode) and the tick lets
+      // staff drop it. Only keys new since the last publish count, so an unticked file is never
+      // re-shared.
       onManualDocumentsChange: (docs: ProjectDraft['documents']) => {
         if (revision !== revisionRef.current) return;
         setField('documents', docs);
-        if (raiseFor === undefined || draft.source === 'ai') return;
+        if (raiseFor === undefined) return;
         const known = new Set(draftDocumentsRef.current.map((doc) => doc.r2Key));
         const added = docs.map((doc) => doc.r2Key).filter((key) => !known.has(key));
         if (added.length === 0) return;
-        setField('sharedDocumentKeys', (prev) => [
+        const appendAdded = (prev: string[]): string[] => [
           ...prev,
           ...added.filter((key) => !prev.includes(key)),
-        ]);
+        ];
+        setField('sharedDocumentKeys', appendAdded);
+        setField('manualDocumentKeys', appendAdded);
       },
       onUploadingChange: (value: boolean) => {
         if (revision === revisionRef.current) setUploadingState({ revision, value });
       },
     }),
-    [revision, setField, raiseFor, draft.source]
+    [revision, setField, raiseFor]
   );
 
   // Budget inputs are WHOLE DOLLARS (numeric, coarse ranges). We take the part

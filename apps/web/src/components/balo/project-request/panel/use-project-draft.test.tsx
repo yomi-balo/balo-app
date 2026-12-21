@@ -283,6 +283,7 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
       productIds: [],
       documents: [],
       sharedDocumentKeys: [],
+      manualDocumentKeys: [],
       budgetMinCents: null,
       budgetMaxCents: null,
       timeline: null,
@@ -448,6 +449,26 @@ describe('useProjectDraft — case draft key (BAL-589)', () => {
     seed({ sharedDocumentKeys: ['k1', 7, null, 'k2'] });
     const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
     expect(result.current.draft.sharedDocumentKeys).toEqual(['k1', 'k2']);
+  });
+
+  it('manualDocumentKeys starts empty and round-trips through setField + reload', async () => {
+    const { result, unmount } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.manualDocumentKeys).toEqual([]);
+
+    act(() => result.current.setField('manualDocumentKeys', ['m1']));
+    await waitFor(() =>
+      expect(globalThis.localStorage.getItem(KEY)).toContain('"manualDocumentKeys":["m1"]')
+    );
+    unmount();
+
+    const { result: reloaded } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(reloaded.current.draft.manualDocumentKeys).toEqual(['m1']);
+  });
+
+  it('reads a corrupt manualDocumentKeys as []', () => {
+    seed({ manualDocumentKeys: 'nope' });
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.manualDocumentKeys).toEqual([]);
   });
 
   it('clearDraft empties sharedDocumentKeys', () => {
