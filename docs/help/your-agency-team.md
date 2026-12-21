@@ -6,7 +6,7 @@ category:
   expert: getting-started
 order: 6
 published: false
-updated: 2026-12-13
+updated: 2026-12-21
 related: [leaving-an-agency]
 ---
 
@@ -112,8 +112,14 @@ stay with them. If they signed in with an email of their own, they keep that log
 an independent expert.
 
 Any cases and projects they were delivering stay with your agency. They appear under **Needs an
-expert** on the Team tab. Owners and admins can host and manage that work, but can't log time on
-it. To hand it to another expert on your team, see "Handing work to another expert" below.
+expert** in **Expert Settings → Team** (**Agency settings → Team** if you don't consult). Owners and
+admins can host and manage that work, but can't log time on it. To hand it to another expert on
+your team, see "Handing work to another expert" below.
+
+From then on, the updates that would have gone to them come to your agency's owners and admins
+instead: new, moved and cancelled bookings, project and change order updates, action items, session
+recaps and messages from the client. Each one says the person is no longer with your agency, and
+the email explains why it reached you.
 
 Proposals they sent that a client hasn't accepted yet aren't listed there. If they kept their own
 login, those proposals stay with them. If their login stopped working, a client can no longer

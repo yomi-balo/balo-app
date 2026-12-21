@@ -6,6 +6,7 @@ import {
 import { buildBillingEmailChangedCopy } from './billing-email-changed.js';
 import { calendarProviderLabel } from '../../../lib/apiroc/provider-labels.js';
 import { optionalText, pluralize } from './shared.js';
+import { renderReroutedInApp } from './rerouted-notice.js';
 import { passedStageClause } from './project-track-passed-stage.js';
 import { partyDomainAddedBody } from './party-domain-ownership.js';
 import { baseRoleWithArticle } from './party-member-role.js';
@@ -2335,5 +2336,6 @@ export function getInAppTemplate(templateName: string, data: Record<string, unkn
   if (!factory) {
     return { title: 'Notification', body: 'You have a new notification' };
   }
-  return factory(data);
+  const base = factory(data);
+  return renderReroutedInApp(templateName, data, base) ?? base;
 }

@@ -8,6 +8,7 @@ import {
   type EmailAttachmentSpec,
   type ProposalContactEmailSummary,
 } from '@balo/shared/notifications';
+import { renderReroutedEmail } from './rerouted-agency-notice.js';
 import { WelcomeEmail } from './welcome.js';
 import { ApplicationSubmittedEmail } from './application-submitted.js';
 import { ExpertApprovedEmail } from './expert-approved.js';
@@ -3290,6 +3291,10 @@ export function getEmailTemplate(
   const factory = templates[templateName];
   if (!factory) {
     throw new Error(`Unknown email template: ${templateName}`);
+  }
+  const rerouted = renderReroutedEmail(templateName, data, BASE_URL);
+  if (rerouted) {
+    return { ...rerouted, subject: sanitizeSubjectTitle(rerouted.subject) };
   }
   return factory(data);
 }

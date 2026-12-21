@@ -6,7 +6,7 @@ category:
   expert: projects
 order: 7
 published: true
-updated: 2026-12-12
+updated: 2026-12-21
 related: [rate-and-payouts, weekly-schedule]
 ---
 
@@ -108,6 +108,13 @@ Agency view.
   gives the date and says it was cancelled by Balo. This one also arrives by email, with the reason
   it was cancelled and a **View the project** button, so it reaches you even if you aren't in Balo
   that day.
+
+If a teammate who was delivering a project has left your agency, the notices that would have gone
+to them come to owners and admins too. These cover bookings, project acceptance, change orders,
+action items, session recaps and messages from the client. Each one says the person is no longer
+with your agency and opens the project, or the case or meeting it belongs to. For work still in
+progress, it points you to **Needs an expert** in **Expert Settings → Team** (**Agency settings →
+Team** if you don't consult), where you can hand it to another teammate.
 
 You aren't notified about your own work: if you're the one delivering the project, or the
 person who made the change, you won't get a second notice. Agency members who aren't owners or

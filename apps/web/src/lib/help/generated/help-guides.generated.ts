@@ -134,7 +134,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "projects"
     },
     "order": 7,
-    "updated": "2026-12-12",
+    "updated": "2026-12-21",
     "related": [
       "rate-and-payouts",
       "weekly-schedule"
@@ -243,7 +243,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Your agency's owners and admins get a notification when something happens on a project one of\nyour experts is delivering. Each one opens the project, with the back link returning to the\nAgency view.</p>\n<ul>\n<li><strong>Changes requested.</strong> A client asked for changes. The notification names who asked and\nthe expert delivering.</li>\n<li><strong>Milestone over estimate.</strong> A milestone has logged more hours than estimated. It shows the\nhours so far and the estimate.</li>\n<li><strong>Project cancelled.</strong> A project was cancelled. Only Balo cancels a project, so the notification\ngives the date and says it was cancelled by Balo. This one also arrives by email, with the reason\nit was cancelled and a <strong>View the project</strong> button, so it reaches you even if you aren't in Balo\nthat day.</li>\n</ul>\n<p>You aren't notified about your own work: if you're the one delivering the project, or the\nperson who made the change, you won't get a second notice. Agency members who aren't owners or\nadmins don't receive these notifications.</p>",
+            "html": "<p>Your agency's owners and admins get a notification when something happens on a project one of\nyour experts is delivering. Each one opens the project, with the back link returning to the\nAgency view.</p>\n<ul>\n<li><strong>Changes requested.</strong> A client asked for changes. The notification names who asked and\nthe expert delivering.</li>\n<li><strong>Milestone over estimate.</strong> A milestone has logged more hours than estimated. It shows the\nhours so far and the estimate.</li>\n<li><strong>Project cancelled.</strong> A project was cancelled. Only Balo cancels a project, so the notification\ngives the date and says it was cancelled by Balo. This one also arrives by email, with the reason\nit was cancelled and a <strong>View the project</strong> button, so it reaches you even if you aren't in Balo\nthat day.</li>\n</ul>\n<p>If a teammate who was delivering a project has left your agency, the notices that would have gone\nto them come to owners and admins too. These cover bookings, project acceptance, change orders,\naction items, session recaps and messages from the client. Each one says the person is no longer\nwith your agency and opens the project, or the case or meeting it belongs to. For work still in\nprogress, it points you to <strong>Needs an expert</strong> in <strong>Expert Settings → Team</strong> (<strong>Agency settings →\nTeam</strong> if you don't consult), where you can hand it to another teammate.</p>\n<p>You aren't notified about your own work: if you're the one delivering the project, or the\nperson who made the change, you won't get a second notice. Agency members who aren't owners or\nadmins don't receive these notifications.</p>",
             "id": "s6-b0"
           }
         ],
