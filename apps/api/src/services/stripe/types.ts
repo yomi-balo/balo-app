@@ -190,6 +190,8 @@ export type StripeEffect =
       amountMinor: number | null;
       /** BAL-714: the tax charged on top of `amountMinor` (the pinned credit); `null` off the auto_topup arm. */
       taxMinor: number | null;
+      /** BAL-714: that tax's label (e.g. 'GST'); `null` when the PI carries none. */
+      taxLabel: string | null;
     }
   | {
       kind: 'dispute';

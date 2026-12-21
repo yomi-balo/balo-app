@@ -359,13 +359,20 @@ export async function createOffSessionCharge(
   }
 }
 
+/** The pinned credit, tax and tax label (e.g. 'GST') off a PaymentIntent. */
+interface PinnedAmounts {
+  creditMinor: number;
+  taxMinor: number;
+  taxLabel: string | null;
+}
+
 /** The pinned credit and tax off a PaymentIntent; `null` when it has no pin or the pin is unreadable. */
-function readPinnedAmounts(
-  pi: Stripe.PaymentIntent
-): { creditMinor: number; taxMinor: number } | null {
+function readPinnedAmounts(pi: Stripe.PaymentIntent): PinnedAmounts | null {
   try {
     const pin = parseTopupTaxMetadata(pi.metadata);
-    return pin === null ? null : { creditMinor: pin.creditMinor, taxMinor: pin.taxMinor };
+    return pin === null
+      ? null
+      : { creditMinor: pin.creditMinor, taxMinor: pin.taxMinor, taxLabel: pin.taxLabel };
   } catch (error: unknown) {
     log.warn(
       {
@@ -421,7 +428,7 @@ export interface PaymentIntentStatusResult {
    * (`amountMinor` is their sum). `null` for a PI created before BAL-714 or whose pin cannot be
    * read; the caller then treats `amountMinor` as the credit.
    */
-  pinnedAmounts: { creditMinor: number; taxMinor: number } | null;
+  pinnedAmounts: PinnedAmounts | null;
 }
 
 /**

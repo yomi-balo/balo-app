@@ -651,11 +651,12 @@ describe('charges', () => {
       const base = { id: 'pi_pin', status: 'canceled', amount: 11_000, currency: 'aud' };
       mockStripe.paymentIntents.retrieve.mockResolvedValueOnce({
         ...base,
-        metadata: { creditMinor: '10000', taxMinor: '1000' },
+        metadata: { creditMinor: '10000', taxMinor: '1000', taxLabel: 'GST' },
       });
       expect((await retrievePaymentIntentStatus('pi_pin'))?.pinnedAmounts).toEqual({
         creditMinor: 10_000,
         taxMinor: 1000,
+        taxLabel: 'GST',
       });
 
       mockStripe.paymentIntents.retrieve.mockResolvedValueOnce({

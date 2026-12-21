@@ -47,6 +47,7 @@ import {
   retrievePaymentIntentStatus,
   type PaymentIntentStatusResult,
 } from '../stripe/charges.js';
+import { mapWithConcurrency } from '../../lib/map-with-concurrency.js';
 import { applyAutoTopupFromStripe } from '../stripe/dispatch.js';
 import { publishAutoTopupFailed } from './auto-topup.js';
 import { raiseAdminAlert } from '../admin-alerts/raise.js';
@@ -345,15 +346,24 @@ async function repairOrClear(
   // webhook that won the race in between. GUARDED on the crossing — see `clearPendingTopup`.
   await creditWalletsRepository.clearPendingTopup({ walletId: wallet.id, triggeringEntryId });
 
-  // Post-commit side-effects, on PROVEN money — the webhook route's ordering, mirrored. Each
-  // publish is best-effort and idempotent by `correlationId` (BullMQ jobId dedup).
-  await Promise.all(postCommit.map((run) => run()));
+  // Post-commit side-effects, on PROVEN money, run one at a time in the order `applyStripeEffect`
+  // returned them — the order the webhook route (`routes/stripe/webhook.ts`) and `dispatch.ts`
+  // run theirs in (the receipt notice goes out before anything that depends on it). Each publish
+  // is best-effort and idempotent by `correlationId` (BullMQ jobId dedup).
+  await mapWithConcurrency(postCommit, 1, (run) => run());
 
   log.warn(
     { ...walletLogFields(wallet), paymentIntentId, crossingKey, appliedByReconcile: true },
     'Reconcile: auto-top-up PI succeeded but NO auto_topup ledger credit existed — applied the credit here (the webhook never landed)'
   );
   return { outcome: 'repaired', paymentIntentId };
+}
+
+/** The crossing-time figures a failed notice quotes: credit, the tax on top, and that tax's label. */
+interface AttemptedAmounts {
+  attemptedMinor: number;
+  attemptedTaxMinor: number;
+  taxLabel: string | null;
 }
 
 /**
@@ -379,9 +389,9 @@ async function failClosed(
   triggeringEntryId: string,
   paymentIntentId: string,
   reason: 'declined' | 'requires_action',
-  attempted: { attemptedMinor: number; attemptedTaxMinor: number }
+  attempted: AttemptedAmounts
 ): Promise<AutoTopupReconcileOutcome> {
-  const { attemptedMinor, attemptedTaxMinor } = attempted;
+  const { attemptedMinor, attemptedTaxMinor, taxLabel } = attempted;
   await creditWalletsRepository.clearPendingTopup({ walletId: wallet.id, triggeringEntryId });
   // `emitAnalytics: false` — the SYNC engine owns auto-top-up analytics, exactly the posture of
   // the async belt in `dispatch.ts`. The shared `…:failed` correlationId dedups this notice
@@ -393,6 +403,7 @@ async function failClosed(
     reason,
     attemptedMinor,
     ...(attemptedTaxMinor > 0 ? { attemptedTaxMinor } : {}),
+    ...(taxLabel === null ? {} : { taxLabel }),
     triggerBalanceMinor: wallet.balanceMinor,
     emitAnalytics: false,
   });
@@ -436,11 +447,12 @@ const CANNOT_COMPLETE_OFF_SESSION: ReadonlySet<string> = new Set([
 function attemptedAmountsFor(
   wallet: CreditWallet,
   piStatus: Pick<PaymentIntentStatusResult, 'amountMinor' | 'currency' | 'pinnedAmounts'>
-): { attemptedMinor: number; attemptedTaxMinor: number } {
+): AttemptedAmounts {
   if (piStatus.currency === 'aud') {
     return {
       attemptedMinor: piStatus.pinnedAmounts?.creditMinor ?? piStatus.amountMinor,
       attemptedTaxMinor: piStatus.pinnedAmounts?.taxMinor ?? 0,
+      taxLabel: piStatus.pinnedAmounts?.taxLabel ?? null,
     };
   }
   log.warn(
@@ -451,7 +463,7 @@ function attemptedAmountsFor(
     },
     'Reconcile: auto-top-up PaymentIntent is not in AUD — falling back to the wallet reload for the failed notice'
   );
-  return { attemptedMinor: wallet.topupReloadMinor, attemptedTaxMinor: 0 };
+  return { attemptedMinor: wallet.topupReloadMinor, attemptedTaxMinor: 0, taxLabel: null };
 }
 
 /**

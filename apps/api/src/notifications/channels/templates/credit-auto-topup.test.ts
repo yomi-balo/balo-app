@@ -264,7 +264,26 @@ describe('auto-top-up emails — tax (BAL-714)', () => {
         }).component
       )
     );
-    expect(html).toContain('tried to add A$100.00 plus A$10.00 GST');
+    expect(html).toContain(
+      'tried to add A$100.00 to your balance automatically (A$10.00 GST on top, A$110.00 charged in total)'
+    );
+    expect(html).not.toContain('plus');
+  });
+
+  it('failed: the SCA copy says only the credit is added and the tax is on top', async () => {
+    const html = clean(
+      await render(
+        getEmailTemplate('credit-auto-topup-failed', {
+          attemptedMinor: 10_000,
+          attemptedTaxMinor: 1000,
+          taxLabel: 'GST',
+          reason: 'requires_action',
+        }).component
+      )
+    );
+    expect(html).toContain(
+      'tried to add A$100.00 to your balance automatically (A$10.00 GST on top, A$110.00 charged in total), but the card needs a quick confirmation'
+    );
   });
 
   it('failed: defaults to the plain amount when no tax is carried', async () => {
@@ -274,8 +293,8 @@ describe('auto-top-up emails — tax (BAL-714)', () => {
           .component
       )
     );
-    expect(html).toContain('tried to add A$100.00 to');
-    expect(html).not.toContain('plus');
+    expect(html).toContain('tried to add A$100.00 to your balance automatically, but');
+    expect(html).not.toContain('on top');
   });
 
   it('failed: falls back to a generic "tax" label', async () => {
@@ -288,6 +307,6 @@ describe('auto-top-up emails — tax (BAL-714)', () => {
         }).component
       )
     );
-    expect(html).toContain('A$100.00 plus A$10.00 tax');
+    expect(html).toContain('(A$10.00 tax on top, A$110.00 charged in total)');
   });
 });

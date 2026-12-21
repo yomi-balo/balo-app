@@ -253,7 +253,7 @@ function numberCount(value: unknown): number {
 }
 
 /**
- * BAL-714: the tax lines of a top-up email. Every field is optional on the payload (queue skew:
+ * BAL-714: the tax lines of a cash-charge email (top-up receipts and the session-settled receipt). Every field is optional on the payload (queue skew:
  * a job enqueued by the previous build carries none), so absent or zero tax renders no tax line
  * and no invoice link. The invoice link points at the web download route, which answers a
  * not-yet-issued invoice with a redirect to the billing history.
@@ -2184,6 +2184,10 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
           numberCount(data.attemptedTaxMinor) > 0
             ? formatAudMinor(numberCount(data.attemptedTaxMinor))
             : null,
+        attemptedTotal:
+          numberCount(data.attemptedTaxMinor) > 0
+            ? formatAudMinor(numberCount(data.attemptedMinor) + numberCount(data.attemptedTaxMinor))
+            : null,
       }),
       subject:
         reason === 'requires_action'
@@ -2226,6 +2230,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         hadOverdraft,
         ctaUrl: `${BASE_URL}/settings/billing`,
         baseUrl: BASE_URL,
+        ...topupTaxEmailProps(data, overdraft),
       }),
       subject: hadOverdraft
         ? `Settled: your session with ${sanitizeSubjectTitle(expertName)}`

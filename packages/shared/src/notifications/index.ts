@@ -722,6 +722,7 @@ export interface CreditAutoTopupFailedPayload {
   reason: 'declined' | 'requires_action';
   attemptedMinor: number; // AUD reload face value we tried to charge (no trigger-balance in copy)
   attemptedTaxMinor?: number; // BAL-714: tax we tried to charge on top; optional for queue skew
+  taxLabel?: string; // BAL-714: e.g. 'GST'; optional for queue skew
 }
 
 // BAL-535 (ADR-1040 Amendment 6 §F) — a cash-funded credit (`manual_purchase` / `auto_topup`)
@@ -814,9 +815,14 @@ export interface SessionSettledPayload {
   sessionId: string;
   companyId: string; // → data.billingUserIds
   walletId: string;
-  overdraftSettledMinor: number; // 0 when in-credit
+  overdraftSettledMinor: number; // ex-tax AUD overdraft credit; 0 when in-credit
   expertName: string;
   settledOn: string; // pre-formatted UTC date
+  // BAL-714 — all optional so a queued job from the previous build still validates. Same shape as
+  // the top-up receipts: tax is charged on top of `overdraftSettledMinor`, never added to the balance.
+  taxMinor?: number; // tax charged on top of the overdraft credit; absent/0 when none
+  taxLabel?: string; // e.g. 'GST'
+  taxDocumentId?: string; // the tax invoice to link; absent until one exists
 }
 
 /**

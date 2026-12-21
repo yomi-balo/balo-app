@@ -194,6 +194,16 @@ export function trackCeilingHit(session: CreditSession, balanceMinor: number): v
 }
 
 /**
+ * BAL-714 — the tax charged on top of an overdraft settlement, for the receipt. `taxMinor` is 0
+ * when none was charged; `taxDocumentId` is null while no invoice exists (or on a legacy charge).
+ */
+export interface SettlementReceiptTax {
+  taxMinor: number;
+  taxLabel: string | null;
+  taxDocumentId: string | null;
+}
+
+/**
  * Settled (in-credit at end OR the overdraft charge succeeded) — billing-admin receipt.
  *
  * ⚠ `settlementShape` is BAL-412's OPTIONAL third argument (D7) — present only when the caller
@@ -203,7 +213,8 @@ export function trackCeilingHit(session: CreditSession, balanceMinor: number): v
 export async function publishSessionSettled(
   session: SettleableSession,
   now: Date,
-  settlementShape?: CreditSettlementShape
+  settlementShape?: CreditSettlementShape,
+  tax?: SettlementReceiptTax
 ): Promise<void> {
   const overdraft = session.overdraftSettledMinor ?? 0;
   const expertName = await resolveExpertName(session.expertProfileId);
@@ -216,6 +227,15 @@ export async function publishSessionSettled(
     overdraftSettledMinor: overdraft,
     expertName,
     settledOn: formatSettledOn(now),
+    // BAL-714 — same shape as the top-up receipts: only a taxed settlement carries tax fields, and
+    // a not-yet-issued invoice carries no `taxDocumentId` (the receipt then omits the link).
+    ...(tax !== undefined && tax.taxMinor > 0
+      ? {
+          taxMinor: tax.taxMinor,
+          ...(tax.taxLabel === null ? {} : { taxLabel: tax.taxLabel }),
+          ...(tax.taxDocumentId === null ? {} : { taxDocumentId: tax.taxDocumentId }),
+        }
+      : {}),
   });
   trackServer(SESSION_SERVER_EVENTS.SESSION_SETTLED, {
     session_id: session.id,

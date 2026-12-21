@@ -531,6 +531,7 @@ describe('evaluateAutoTopup — failure routing', () => {
       reason: 'requires_action',
       attemptedMinor: 10_000,
       attemptedTaxMinor: 1000,
+      taxLabel: 'GST',
     });
     expect(mockTrackServer).toHaveBeenCalledWith('credit_auto_topup_failed', {
       amount_minor: 10_000,
@@ -564,6 +565,7 @@ describe('evaluateAutoTopup — failure routing', () => {
       reason: 'declined',
       attemptedMinor: 10_000,
       attemptedTaxMinor: 1000,
+      taxLabel: 'GST',
     });
     expect(mockTrackServer).toHaveBeenCalledWith('credit_auto_topup_failed', {
       amount_minor: 10_000,
@@ -723,6 +725,7 @@ describe('publishAutoTopupFailed', () => {
       reason: 'declined',
       attemptedMinor: 10_000,
       attemptedTaxMinor: 1000,
+      taxLabel: 'GST',
       triggerBalanceMinor: 1000,
       emitAnalytics: false,
     });
@@ -740,9 +743,10 @@ describe('publishAutoTopupFailed', () => {
     expect(mockPublish).toHaveBeenNthCalledWith(
       1,
       'credit.auto_topup.failed',
-      expect.objectContaining({ attemptedTaxMinor: 1000 })
+      expect.objectContaining({ attemptedTaxMinor: 1000, taxLabel: 'GST' })
     );
     expect(mockPublish.mock.calls[1]?.[1]).not.toHaveProperty('attemptedTaxMinor');
+    expect(mockPublish.mock.calls[1]?.[1]).not.toHaveProperty('taxLabel');
   });
 
   it('with emitAnalytics=false publishes the notice but emits NO analytics (async recovery belt)', async () => {

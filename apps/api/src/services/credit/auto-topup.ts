@@ -173,6 +173,7 @@ export interface AutoTopupFailedInput {
   reason: 'declined' | 'requires_action';
   attemptedMinor: number; // ex-tax AUD reload credit we tried to charge
   attemptedTaxMinor?: number; // BAL-714: tax we tried to charge on top of it
+  taxLabel?: string; // BAL-714: that tax's label, e.g. 'GST'
   triggerBalanceMinor: number; // resting balance at fire time (analytics only)
   failureCode?: string; // Stripe decline code when present (analytics only)
   /** SYNC engine emits analytics (true); the async webhook belt is notification-only (false). */
@@ -191,6 +192,11 @@ interface AutoTopupChargeParams {
   triggerBalanceMinor: number;
   triggeringEntryId: string;
   idempotencyKey: string;
+}
+
+/** The tax label a pin carries, as an optional spread; empty when the pin has no rule. */
+function pinTaxLabel(pin: TopupTaxPin): { taxLabel?: string } {
+  return pin.kind === 'rule' ? { taxLabel: pin.taxLabel } : {};
 }
 
 type Phase1Result =
@@ -521,6 +527,7 @@ export async function evaluateAutoTopup(walletId: string): Promise<AutoTopupOutc
       reason: 'requires_action',
       attemptedMinor: reloadMinor,
       attemptedTaxMinor: params.pin.taxMinor,
+      ...pinTaxLabel(params.pin),
       triggerBalanceMinor: params.triggerBalanceMinor,
       emitAnalytics: true,
     });
@@ -558,6 +565,7 @@ export async function evaluateAutoTopup(walletId: string): Promise<AutoTopupOutc
         reason: 'declined',
         attemptedMinor: reloadMinor,
         attemptedTaxMinor: params.pin.taxMinor,
+        ...pinTaxLabel(params.pin),
         triggerBalanceMinor: params.triggerBalanceMinor,
         failureCode,
         emitAnalytics: true,
@@ -686,7 +694,10 @@ export async function publishAutoTopupFailed(input: AutoTopupFailedInput): Promi
       reason: input.reason,
       attemptedMinor: input.attemptedMinor,
       ...(input.attemptedTaxMinor !== undefined && input.attemptedTaxMinor > 0
-        ? { attemptedTaxMinor: input.attemptedTaxMinor }
+        ? {
+            attemptedTaxMinor: input.attemptedTaxMinor,
+            ...(input.taxLabel === undefined ? {} : { taxLabel: input.taxLabel }),
+          }
         : {}),
     });
   } catch (error) {

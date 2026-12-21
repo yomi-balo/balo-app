@@ -113,8 +113,9 @@ export async function pinTopupTax(
 
 /**
  * The ONE `raiseAdminAlert` call site for `topup.no_tax_rule`: an auto-top-up or end-of-call
- * charge went through without tax because no rule covers the company. Staff follow up; the
- * charge is not undone. Best-effort (`raiseAdminAlert` swallows its own failure).
+ * charge is going out without tax because no rule covers the company. It fires when the pin is
+ * first written, BEFORE the charge is attempted, so its copy holds whether or not the charge then
+ * succeeds. Staff follow up; the charge is not undone. Best-effort (`raiseAdminAlert` swallows its own failure).
  */
 export async function raiseTopupNoTaxRuleAlert(input: {
   companyId: string;
@@ -130,16 +131,16 @@ export async function raiseTopupNoTaxRuleAlert(input: {
       chargeKind: input.chargeKind,
       reason: input.pin.reason,
     },
-    'Top-up charged without tax — no tax rule applies'
+    'Top-up is being charged without tax — no tax rule applies'
   );
   await raiseAdminAlert({
     kind: 'topup.no_tax_rule',
     entityType: 'company',
     entityId: input.companyId,
     detail: {
-      title: 'Top-up charged without tax — no tax rule applies',
+      title: 'Top-up is being charged without tax — no tax rule applies',
       entityLabel: `Company ${input.companyId}`,
-      evidence: `An ${input.chargeKind.replace('_', '-')} charge of ${formatAudMinor(input.pin.creditMinor)} went through with no tax because no tax rule covers this company (${input.pin.reason}).`,
+      evidence: `An ${input.chargeKind.replace('_', '-')} charge of ${formatAudMinor(input.pin.creditMinor)} is being charged with no tax because no tax rule covers this company (${input.pin.reason}).`,
       facts: [
         ['Wallet', input.walletId],
         ['Charge', input.chargeKind],

@@ -260,13 +260,17 @@ describe('raiseTopupNoTaxRuleAlert', () => {
         kind: string;
         entityType: string;
         entityId: string;
-        detail: { evidence: string; facts: [string, string][] };
+        detail: { title: string; evidence: string; facts: [string, string][] };
       },
     ];
     expect(alert.kind).toBe('topup.no_tax_rule');
     expect(alert.entityType).toBe('company');
     expect(alert.entityId).toBe('company_1');
-    expect(alert.detail.evidence).toContain('auto-topup charge of A$300.00');
+    expect(alert.detail.title).toBe('Top-up is being charged without tax — no tax rule applies');
+    expect(alert.detail.evidence).toContain(
+      'auto-topup charge of A$300.00 is being charged with no tax'
+    );
+    expect(alert.detail.evidence).not.toContain('went through');
     expect(alert.detail.facts).toEqual([
       ['Wallet', 'wallet_1'],
       ['Charge', 'auto_topup'],

@@ -29,6 +29,7 @@ import {
   publishSessionSettled,
   publishSettlementFailure,
   publishReceivableCleared,
+  type SettlementReceiptTax,
 } from '../credit-session/notify.js';
 import {
   publishAutoTopupExecuted,
@@ -218,12 +219,13 @@ async function resolveEarlyRefunds(
 function pinnedChargeAmounts(pi: Stripe.PaymentIntent): {
   creditMinor: number;
   taxMinor: number | null;
+  taxLabel: string | null;
 } {
   try {
     const pin = parseTopupTaxMetadata(pi.metadata);
     return pin === null
-      ? { creditMinor: pi.amount, taxMinor: null }
-      : { creditMinor: pin.creditMinor, taxMinor: pin.taxMinor };
+      ? { creditMinor: pi.amount, taxMinor: null, taxLabel: null }
+      : { creditMinor: pin.creditMinor, taxMinor: pin.taxMinor, taxLabel: pin.taxLabel };
   } catch (error: unknown) {
     log.warn(
       {
@@ -234,7 +236,7 @@ function pinnedChargeAmounts(pi: Stripe.PaymentIntent): {
       },
       'Failed PaymentIntent carries an unreadable tax pin — notice falls back to the charged amount'
     );
-    return { creditMinor: pi.amount, taxMinor: null };
+    return { creditMinor: pi.amount, taxMinor: null, taxLabel: null };
   }
 }
 
@@ -256,6 +258,7 @@ async function resolvePaymentIntentFailed(pi: Stripe.PaymentIntent): Promise<Str
     triggeringEntryId: pi.metadata.triggeringEntryId ?? null,
     amountMinor: attempted.creditMinor,
     taxMinor: attempted.taxMinor,
+    taxLabel: attempted.taxLabel,
   };
 }
 
@@ -518,7 +521,8 @@ async function markSettlementSettled(
   tx: DbTx,
   sessionId: string,
   paymentIntentId: string,
-  deduped: boolean
+  deduped: boolean,
+  tax: SettlementReceiptTax
 ): Promise<{ publishes: PostCommitEffect[]; ownCleared: CreditReceivable | undefined }> {
   const session = await creditSessionsRepository.findById(sessionId);
   if (session === undefined) {
@@ -542,7 +546,8 @@ async function markSettlementSettled(
     ownCleared,
     publishes: [
       // BAL-412 (D7) — thread `settlementShape` when the settled session was presence-derived.
-      () => publishSessionSettled(settleable, new Date(), session.settlementShape ?? undefined),
+      () =>
+        publishSessionSettled(settleable, new Date(), session.settlementShape ?? undefined, tax),
       // BAL-379: an overdraft settlement lands the wallet at ~0 (< threshold) with an active
       // mandate ⇒ a legitimate between-session reload crossing. Best-effort, post-commit — a
       // trigger fault must never make Stripe retry the (already-committed) settlement webhook.
@@ -1077,7 +1082,14 @@ async function applyCredit(
       tx,
       effect.sessionId,
       effect.settlement.stripePaymentIntentId,
-      base.deduped
+      base.deduped,
+      // BAL-714 — the GST charged on top of the overdraft, and the invoice that records it, so the
+      // settled receipt states what the card was actually billed. The invoice may still be pending.
+      {
+        taxMinor: effect.settlement.taxMinor ?? 0,
+        taxLabel: effect.settlement.taxLabel,
+        taxDocumentId,
+      }
     );
     const settlementClear = await clearReceivablesCoveredByCredit(
       tx,
@@ -1375,6 +1387,7 @@ async function applyChargeFailed(
       reason: 'declined' as const,
       attemptedMinor: effect.amountMinor ?? wallet.topupReloadMinor,
       ...(effect.taxMinor === null ? {} : { attemptedTaxMinor: effect.taxMinor }),
+      ...(effect.taxLabel === null ? {} : { taxLabel: effect.taxLabel }),
       triggerBalanceMinor: wallet.balanceMinor,
       failureCode: effect.code ?? undefined,
       emitAnalytics: false,

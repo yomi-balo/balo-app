@@ -379,6 +379,7 @@ function asyncSettlementFailure(
     triggeringEntryId: null,
     amountMinor: null,
     taxMinor: null,
+    taxLabel: null,
   };
 }
 

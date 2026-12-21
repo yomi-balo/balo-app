@@ -382,6 +382,7 @@ describe('resolveStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: 5000,
       taxMinor: null,
+      taxLabel: null,
     });
   });
 
@@ -637,6 +638,7 @@ describe('resolveStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: 10_000,
       taxMinor: null,
+      taxLabel: null,
     });
     expect(mockChargesRetrieve).not.toHaveBeenCalled();
   });
@@ -663,6 +665,7 @@ describe('resolveStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: 10_000,
       taxMinor: null,
+      taxLabel: null,
     });
   });
 
@@ -1186,6 +1189,7 @@ describe('applyStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: null,
       taxMinor: null,
+      taxLabel: null,
     });
     expect(mockApplyLedgerEntry).not.toHaveBeenCalled();
     expect(mockMarkSettlementResult).not.toHaveBeenCalled();
@@ -1205,6 +1209,7 @@ describe('applyStripeEffect', () => {
       triggeringEntryId: 'entry_7',
       amountMinor: 10_000,
       taxMinor: null,
+      taxLabel: null,
     });
     // NO receivable, NO settlement mark — an auto-top-up failure is not money owed.
     expect(mockReceivableOpen).not.toHaveBeenCalled();
@@ -1243,6 +1248,7 @@ describe('applyStripeEffect', () => {
       triggeringEntryId: 'entry_7',
       amountMinor: 10_000,
       taxMinor: null,
+      taxLabel: null,
     });
     expect(postCommit).toEqual([]);
     expect(mockPublishAutoTopupFailed).not.toHaveBeenCalled();
@@ -1378,6 +1384,7 @@ describe('applyStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: null,
       taxMinor: null,
+      taxLabel: null,
     });
     expect(mockMarkSettlementResult).toHaveBeenCalledWith(
       tx,
@@ -1432,6 +1439,7 @@ describe('applyStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: null,
       taxMinor: null,
+      taxLabel: null,
     });
     expect(postCommit).toHaveLength(0);
     expect(mockReceivableOpen).not.toHaveBeenCalled();
@@ -1464,6 +1472,7 @@ describe('applyStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: null,
       taxMinor: null,
+      taxLabel: null,
     });
     // M2 — the wallet is locked before anything is written.
     expect(mockAcquireWalletLock).toHaveBeenCalledWith(tx, 'wallet_2');
@@ -1515,6 +1524,7 @@ describe('applyStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: null,
       taxMinor: null,
+      taxLabel: null,
     });
     expect(mockReceivableClear).not.toHaveBeenCalled();
     expect(postCommit).toHaveLength(1);
@@ -1545,6 +1555,7 @@ describe('applyStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: null,
       taxMinor: null,
+      taxLabel: null,
     });
     expect(mockReceivableOpen).toHaveBeenCalled();
     expect(postCommit).toEqual([]);
@@ -1580,6 +1591,7 @@ describe('applyStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: null,
       taxMinor: null,
+      taxLabel: null,
     });
     expect(mockReceivableClear).toHaveBeenCalledWith({ receivableId: 'rcv_2' }, tx);
     expect(mockAuditRecord).toHaveBeenCalledWith(
@@ -1605,6 +1617,7 @@ describe('applyStripeEffect', () => {
       triggeringEntryId: null,
       amountMinor: null,
       taxMinor: null,
+      taxLabel: null,
     });
     expect(mockMarkSettlementResult).not.toHaveBeenCalled();
     expect(mockReceivableOpen).not.toHaveBeenCalled();
@@ -2735,6 +2748,54 @@ describe('BAL-714 — tax on a credit (applyStripeEffect)', () => {
     );
   });
 
+  it('threads the tax, label and pending invoice into the session-settled receipt', async () => {
+    mockSessionFindById.mockResolvedValue({
+      id: 'session_1',
+      companyId: 'company_1',
+      walletId: 'wallet_1',
+      expertProfileId: 'expert_1',
+      overdraftSettledMinor: 10_000,
+    });
+    const postCommit = await applyStripeEffect(
+      tx,
+      creditEffect('overdraft_settlement', TAXED_SETTLEMENT)
+    );
+    for (const run of postCommit) {
+      await run();
+    }
+
+    expect(mockPublishSessionSettled).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Date),
+      undefined,
+      { taxMinor: 1000, taxLabel: 'GST', taxDocumentId: 'doc_inv_1' }
+    );
+  });
+
+  it('carries no tax on the session-settled receipt for an untaxed settlement', async () => {
+    mockSessionFindById.mockResolvedValue({
+      id: 'session_1',
+      companyId: 'company_1',
+      walletId: 'wallet_1',
+      expertProfileId: 'expert_1',
+      overdraftSettledMinor: 7600,
+    });
+    const postCommit = await applyStripeEffect(
+      tx,
+      creditEffect('overdraft_settlement', SETTLEMENT)
+    );
+    for (const run of postCommit) {
+      await run();
+    }
+
+    expect(mockPublishSessionSettled).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Date),
+      undefined,
+      { taxMinor: 0, taxLabel: null, taxDocumentId: null }
+    );
+  });
+
   it('writes no invoice for an untaxed credit (legacy PI, no-rule pin, or an overseas client at 0%)', async () => {
     const zeroTax: SettlementFields = { ...TAXED_SETTLEMENT, taxMinor: 0 };
     for (const settlement of [SETTLEMENT, zeroTax]) {
@@ -3031,16 +3092,17 @@ describe('BAL-714 — a failed auto-top-up reports the pinned credit, not the ch
         triggeringEntryId: 'entry_1',
         creditMinor: '10000',
         taxMinor: '1000',
+        taxLabel: 'GST',
       })
     );
-    expect(effect).toMatchObject({ amountMinor: 10_000, taxMinor: 1000 });
+    expect(effect).toMatchObject({ amountMinor: 10_000, taxMinor: 1000, taxLabel: 'GST' });
   });
 
   it('falls back to pi.amount with no tax for a PaymentIntent without a pin', async () => {
     const effect = await resolveStripeEffect(
       failedEvent({ walletId: 'wallet_1', reason: 'auto_topup', triggeringEntryId: 'entry_1' })
     );
-    expect(effect).toMatchObject({ amountMinor: 11_000, taxMinor: null });
+    expect(effect).toMatchObject({ amountMinor: 11_000, taxMinor: null, taxLabel: null });
   });
 
   it('falls back to pi.amount rather than failing the event when the pin is unreadable', async () => {
@@ -3067,10 +3129,11 @@ describe('BAL-714 — a failed auto-top-up reports the pinned credit, not the ch
       triggeringEntryId: 'entry_7',
       amountMinor: 10_000,
       taxMinor: 1000,
+      taxLabel: 'GST',
     });
     await postCommit[0]?.();
     expect(mockPublishAutoTopupFailed).toHaveBeenCalledWith(
-      expect.objectContaining({ attemptedMinor: 10_000, attemptedTaxMinor: 1000 })
+      expect.objectContaining({ attemptedMinor: 10_000, attemptedTaxMinor: 1000, taxLabel: 'GST' })
     );
   });
 });

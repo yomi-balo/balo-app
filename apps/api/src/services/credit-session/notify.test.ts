@@ -238,6 +238,43 @@ describe('notify helpers', () => {
     );
   });
 
+  it('publishSessionSettled carries the tax, label and invoice id when tax was charged (BAL-714)', async () => {
+    await publishSessionSettled(SETTLEABLE, NOW, undefined, {
+      taxMinor: 120,
+      taxLabel: 'GST',
+      taxDocumentId: 'doc_1',
+    });
+    expect(mockPublish).toHaveBeenCalledWith(
+      'session.settled',
+      expect.objectContaining({ taxMinor: 120, taxLabel: 'GST', taxDocumentId: 'doc_1' })
+    );
+  });
+
+  it('publishSessionSettled omits the invoice id while the invoice is not yet issued (BAL-714)', async () => {
+    await publishSessionSettled(SETTLEABLE, NOW, undefined, {
+      taxMinor: 120,
+      taxLabel: 'GST',
+      taxDocumentId: null,
+    });
+    const payload = mockPublish.mock.calls.find((c) => c[0] === 'session.settled')?.[1];
+    expect(payload).toMatchObject({ taxMinor: 120, taxLabel: 'GST' });
+    expect(payload).not.toHaveProperty('taxDocumentId');
+  });
+
+  it('publishSessionSettled carries no tax keys when none was charged (BAL-714)', async () => {
+    await publishSessionSettled(SETTLEABLE, NOW, undefined, {
+      taxMinor: 0,
+      taxLabel: null,
+      taxDocumentId: null,
+    });
+    await publishSessionSettled(SETTLEABLE, NOW);
+    for (const call of mockPublish.mock.calls.filter((c) => c[0] === 'session.settled')) {
+      expect(call[1]).not.toHaveProperty('taxMinor');
+      expect(call[1]).not.toHaveProperty('taxLabel');
+      expect(call[1]).not.toHaveProperty('taxDocumentId');
+    }
+  });
+
   it('publishSessionSettled resolves the expert name + tracks success, with opened_by', async () => {
     await publishSessionSettled(SETTLEABLE, NOW);
     expect(mockPublish).toHaveBeenCalledWith(

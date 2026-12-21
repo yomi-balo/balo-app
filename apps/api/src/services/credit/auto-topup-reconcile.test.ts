@@ -268,6 +268,36 @@ describe('reconcileStuckAutoTopup — the repair COMMIT PROOF', () => {
   });
 });
 
+describe('reconcileStuckAutoTopup — post-commit ordering', () => {
+  it('runs the post-commit publishes one at a time, in the order they were returned', async () => {
+    const events: string[] = [];
+    let releaseFirst: () => void = () => undefined;
+    const first = vi.fn(async () => {
+      events.push('first:start');
+      await new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      events.push('first:end');
+    });
+    const second = vi.fn(async () => {
+      events.push('second:start');
+    });
+    mockApplyAutoTopupFromStripe.mockImplementation(async () => {
+      mockFindByIdempotencyKey.mockResolvedValue({ id: 'ledger_repaired' });
+      return [first, second];
+    });
+
+    const pending = reconcileStuckAutoTopup(wallet());
+    await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(1));
+    // The second step must not start while the first is still in flight.
+    expect(second).not.toHaveBeenCalled();
+    releaseFirst();
+    await pending;
+
+    expect(events).toEqual(['first:start', 'first:end', 'second:start']);
+  });
+});
+
 describe('reconcileStuckAutoTopup — a FULLY REFUNDED charge is never credited', () => {
   const refundedStatus = {
     status: 'succeeded',
@@ -554,13 +584,17 @@ describe('reconcileStuckAutoTopup — statuses an off-session intent can never l
       // Credit 10_000 + tax 1_000 charged: `pi.amount` is the gross.
       amountMinor: 11_000,
       currency: 'aud',
-      pinnedAmounts: { creditMinor: 10_000, taxMinor: 1_000 },
+      pinnedAmounts: { creditMinor: 10_000, taxMinor: 1_000, taxLabel: 'GST' },
     });
 
     await reconcileStuckAutoTopup(wallet());
 
     expect(mockPublishAutoTopupFailed).toHaveBeenCalledWith(
-      expect.objectContaining({ attemptedMinor: 10_000, attemptedTaxMinor: 1_000 })
+      expect.objectContaining({
+        attemptedMinor: 10_000,
+        attemptedTaxMinor: 1_000,
+        taxLabel: 'GST',
+      })
     );
   });
 
