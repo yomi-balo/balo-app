@@ -726,7 +726,11 @@ export const projectRequestsRepository = {
           columns: { id: true, fileName: true, sizeBytes: true, contentType: true },
         },
         relationships: {
-          where: (t, { isNull: childIsNull }) => childIsNull(t.deletedAt),
+          // Live tracks only. A handed-over track (BAL-702) is closed: its read-only history is
+          // served by `requestExpertRelationshipsRepository.listHandedOverByRequest`, never here,
+          // so nothing that derives a lens, a count or an action from this list sees it.
+          where: (t, { and: childAnd, isNull: childIsNull }) =>
+            childAnd(childIsNull(t.deletedAt), childIsNull(t.handedOverAt)),
           // `updatedAt` feeds the pipeline-health "last activity" derivation
           // alongside the latest live EOI/message timestamps below.
           //

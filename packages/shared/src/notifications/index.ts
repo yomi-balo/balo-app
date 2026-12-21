@@ -1221,7 +1221,16 @@ export interface ProposalExpertReassignedPayload {
   formerExpertName: string; // the departed expert's display name
   proposalStatus: 'draft' | 'submitted' | 'changes_requested';
   cancelledCallStartsIso: string[]; // ISO instants, at most 25
-  shareLinksRevoked: boolean;
+  shareLinksRevoked: boolean; // a link the client side shared was revoked
+  /**
+   * Staff-sent proposal links the handover revoked (at most 5). Non-empty → the Balo owner is told
+   * to send the proposal again from the new track; the client copy also says that link stopped
+   * working. Recipient addresses ride in the payload (the `proposal.shared` PII-in-queue
+   * precedent), because the owner needs to know who to re-send to.
+   */
+  revokedStaffLinks: { recipientEmail: string; recipientFirstName: string | null }[];
+  /** The request's Balo owner → 'admin_users' (falls back to every platform admin). */
+  baloOwnerUserId: string | null;
   recipientUserIds: string[]; // client side, publisher-resolved → 'meeting_party_participants'
   assignedToSelf: boolean; // the actor assigned themselves → no notice to the new expert
   actorUserId: string;

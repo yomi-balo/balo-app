@@ -48,6 +48,11 @@
  * `undefined` (missing OR soft-deleted) collapses into the single `not_found` outcome —
  * which is what lets a gate answer both with one denial literal. A caller that injected an
  * unfiltered read would silently resolve tenancy from a deleted row; do not.
+ *
+ * ⚠ A HANDED-OVER RELATIONSHIP (BAL-702) IS NOT DELETED. `@balo/db`'s binding injects the
+ * RETAINED relationship read, so a past `request_interaction` call on a track handed to a
+ * teammate still resolves to the company and the expert it was booked with. Owning a past call
+ * grants nothing on its own: every act is gated elsewhere on the LIVE relationship.
  */
 import type { DeliveringAgencySource } from '../parties/delivering-agency';
 import type { MeetingContextTypeWithHolder, PrimaryMeetingContext } from './guest-participation';
@@ -232,7 +237,9 @@ export async function resolveContextOwner(
       };
     }
 
-    // Request grain — the request itself carries the company.
+    // Request grain — the request itself carries the company. The expert is the request's
+    // current one unless the context is PINNED (BAL-702): a discovery call already on a direct
+    // request when a proposal handover repointed it stays with the expert it was booked with.
     case 'project_discovery': {
       const request = await reads.findProjectRequest(subject.contextId);
       if (request === undefined) {
@@ -242,7 +249,7 @@ export async function resolveContextOwner(
         outcome: 'resolved',
         owner: {
           companyId: request.companyId,
-          expertProfileId: request.expertProfileId,
+          expertProfileId: subject.pinnedExpertProfileId ?? request.expertProfileId,
           deliveringAgency: { from: 'expert_profile' },
         },
       };

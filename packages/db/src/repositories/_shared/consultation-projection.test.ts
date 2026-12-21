@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { engagements, requestExpertRelationships } from '../../schema';
+import { engagements, projectRequests, requestExpertRelationships } from '../../schema';
 import type { MeetingContextType } from '../../schema';
 import {
   MeetingContextNotProjectableError,
@@ -265,5 +265,63 @@ describe('resolveMeetingExpertTx — the project_call arm (BAL-616)', () => {
     await expect(
       resolveMeetingExpertTx(exec, [INTERACTION_CONTEXT, PROJECT_CALL_CONTEXT], 'meeting_1')
     ).resolves.toBe(RELATIONSHIP_EXPERT_ID);
+  });
+});
+
+describe('resolveMeetingExpertTx — a pinned project_discovery context (BAL-702)', () => {
+  const REQUEST_ID = '55555555-5555-4555-8555-555555555555';
+  const CURRENT_EXPERT_ID = '66666666-6666-4666-8666-666666666666';
+  const PINNED_EXPERT_ID = '77777777-7777-4777-8777-777777777777';
+  const requestRows = (expertProfileId: string | null): Map<unknown, readonly unknown[]> =>
+    new Map<unknown, readonly unknown[]>([
+      [projectRequests, [{ id: REQUEST_ID, expertProfileId }]],
+    ]);
+
+  it("resolves to the pinned expert rather than the request's current one", async () => {
+    const { exec } = recordingExecutor(requestRows(CURRENT_EXPERT_ID));
+
+    await expect(
+      resolveMeetingExpertTx(
+        exec,
+        [
+          {
+            contextType: 'project_discovery',
+            contextId: REQUEST_ID,
+            pinnedExpertProfileId: PINNED_EXPERT_ID,
+          },
+        ],
+        'meeting_1'
+      )
+    ).resolves.toBe(PINNED_EXPERT_ID);
+  });
+
+  it("resolves an unpinned context to the request's current expert", async () => {
+    const { exec } = recordingExecutor(requestRows(CURRENT_EXPERT_ID));
+
+    await expect(
+      resolveMeetingExpertTx(
+        exec,
+        [{ contextType: 'project_discovery', contextId: REQUEST_ID, pinnedExpertProfileId: null }],
+        'meeting_1'
+      )
+    ).resolves.toBe(CURRENT_EXPERT_ID);
+  });
+
+  it('still fails closed when the pinned context’s request is gone', async () => {
+    const { exec } = recordingExecutor(new Map());
+
+    await expect(
+      resolveMeetingExpertTx(
+        exec,
+        [
+          {
+            contextType: 'project_discovery',
+            contextId: REQUEST_ID,
+            pinnedExpertProfileId: PINNED_EXPERT_ID,
+          },
+        ],
+        'meeting_1'
+      )
+    ).rejects.toThrow(MeetingContextUnresolvableError);
   });
 });

@@ -220,6 +220,22 @@ describe('threadNudgeFor — client lens', () => {
     expect(nudge?.primary).toBeUndefined();
   });
 
+  it('handed over → a records cell naming the former expert, never a live proposal prompt (BAL-702)', () => {
+    for (const status of ['proposal_submitted', 'eoi_submitted'] as const) {
+      const nudge = threadNudgeFor(
+        'client',
+        'proposal_submitted',
+        thread({ stage: 'handed_over', relationshipStatus: status, expertFirstName: 'Sam' })
+      );
+      expect(nudge).toMatchObject({
+        variant: 'done',
+        headline: 'Sam is no longer on this request',
+      });
+      expect(nudge?.sub).toContain('This earlier conversation stays here for your records.');
+      expect(nudge?.primary).toBeUndefined();
+    }
+  });
+
   // ── BAL-283 — availability-shared and booked cells ──────────────────────────────────────
 
   it('eoi_submitted + availability shared → sharper "pick a time" cell, SAME call handler', () => {

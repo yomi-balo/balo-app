@@ -245,6 +245,8 @@ describe('publishBodySchema — proposal.expert_reassigned', () => {
     proposalStatus: 'submitted',
     cancelledCallStartsIso: ['2030-01-01T09:00:00.000Z'],
     shareLinksRevoked: true,
+    revokedStaffLinks: [{ recipientEmail: 'dana@northwind.example', recipientFirstName: 'Dana' }],
+    baloOwnerUserId: '550e8400-e29b-41d4-a716-446655440006',
     recipientUserIds: ['550e8400-e29b-41d4-a716-446655440003'],
     assignedToSelf: false,
     actorUserId: '550e8400-e29b-41d4-a716-446655440004',
@@ -264,6 +266,27 @@ describe('publishBodySchema — proposal.expert_reassigned', () => {
 
   it('rejects an unknown status', () => {
     expect(parse({ ...payload, proposalStatus: 'accepted' })).toBe(false);
+  });
+
+  it('accepts no owner and no staff links, and bounds the staff links at 5', () => {
+    const link = { recipientEmail: 'dana@northwind.example', recipientFirstName: null };
+    expect(parse({ ...payload, baloOwnerUserId: null, revokedStaffLinks: [] })).toBe(true);
+    expect(parse({ ...payload, revokedStaffLinks: Array.from({ length: 5 }, () => link) })).toBe(
+      true
+    );
+    expect(parse({ ...payload, revokedStaffLinks: Array.from({ length: 6 }, () => link) })).toBe(
+      false
+    );
+  });
+
+  it('rejects a malformed staff link or owner id', () => {
+    expect(
+      parse({
+        ...payload,
+        revokedStaffLinks: [{ recipientEmail: 'nope', recipientFirstName: null }],
+      })
+    ).toBe(false);
+    expect(parse({ ...payload, baloOwnerUserId: 'nope' })).toBe(false);
   });
 
   it('bounds the recipient list at 100 and the cancelled calls at 25', () => {

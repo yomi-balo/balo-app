@@ -109,9 +109,18 @@ const log = createLogger('engagement-authz');
  * The union mirrors the DB's biconditional CHECK `meeting_context_admin_no_id`
  * (`context_id IS NULL ⟺ context_type = 'admin'`) in the type system, so an `admin`
  * subject cannot carry an id and a non-admin subject cannot omit one.
+ *
+ * `pinnedExpertProfileId` is `meeting_contexts.pinned_expert_profile_id`, set on a
+ * `project_discovery` call booked before a proposal handover repointed its request. A caller
+ * holding a `PrimaryMeetingContext` passes it through whole: re-shaping it to the two identity
+ * fields drops the pin and resolves the request's current expert instead.
  */
 export type EngagementHostSubject =
-  | { readonly contextType: Exclude<MeetingContextType, 'admin'>; readonly contextId: string }
+  | {
+      readonly contextType: Exclude<MeetingContextType, 'admin'>;
+      readonly contextId: string;
+      readonly pinnedExpertProfileId?: string | null;
+    }
   | { readonly contextType: 'admin'; readonly contextId: null };
 
 type EngagementGrainContextType = Exclude<
@@ -258,6 +267,9 @@ async function hostContextForExpertProfile(
  * `send_to='direct'` ⇒ the request names a target expert. `send_to='match'` ⇒ NO HOLDER,
  * and we stop before any expert lookup.
  *
+ * The target is the context's pinned expert when it has one, else the request's current one
+ * (the same rule as `resolveContextOwner`). The decline gate below judges that same expert.
+ *
  * Guarded on `!== 'direct'` rather than `=== 'match'` so a future third routing value also
  * fails closed. A match request has no target expert BY CONSTRUCTION (CHECK
  * `project_requests_direct_requires_expert` makes `expert_profile_id` a biconditional on
@@ -313,7 +325,7 @@ async function hostContextForExpertProfile(
 async function hostContextForDiscoveryRequest(
   requestId: string,
   actorId: string,
-  subject: EngagementHostSubject
+  subject: Extract<EngagementHostSubject, { contextId: string }>
 ): Promise<ResolvedHostContext> {
   const request = await projectRequestsRepository.findById(requestId);
   if (request === undefined) {
@@ -323,7 +335,7 @@ async function hostContextForDiscoveryRequest(
 
   // Belt-and-braces: unreachable while the CHECK holds. It is what keeps this arm correct
   // — rather than crashing or widening — if the CHECK is ever relaxed.
-  const { expertProfileId } = request;
+  const expertProfileId = subject.pinnedExpertProfileId ?? request.expertProfileId;
   if (expertProfileId === null) return null;
 
   // The lookup grain differs from arm 6's on purpose: this arm holds the REQUEST id and

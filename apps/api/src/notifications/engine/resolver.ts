@@ -143,20 +143,26 @@ async function hydrateAgencyProvisioned(
   }
 }
 
+/** Events whose `admin_users` arm goes to the request's Balo owner, else every platform admin. */
+const OWNER_OR_ADMINS_EVENTS: ReadonlySet<string> = new Set([
+  'project.track_passed',
+  'proposal.expert_reassigned',
+]);
+
 /**
- * BAL-604: resolve the `admin_users` fan-out for `project.track_passed`. The publisher names only
+ * BAL-604 / BAL-702: resolve the `admin_users` fan-out for {@link OWNER_OR_ADMINS_EVENTS}. The publisher names only
  * the Balo owner (`baloOwnerUserId`); this is the one home of the fallback admin set, so web never
  * spells a platform-role list. The owner is used only while they are STILL a platform admin: a
  * demoted or departed owner (or none) falls back to every admin, so the alert never goes to someone
  * who can no longer act on it. The event is deliberately NOT in `ADMIN_FANOUT_EVENTS`, which would
  * overwrite the owner with all admins.
  */
-async function hydrateTrackPassedAdmins(
+async function hydrateOwnerOrAdmins(
   event: string,
   payload: Record<string, unknown>,
   data: Record<string, unknown>
 ): Promise<void> {
-  if (event !== 'project.track_passed') return;
+  if (!OWNER_OR_ADMINS_EVENTS.has(event)) return;
   const owner = payload.baloOwnerUserId;
   const admins = await usersRepository.findIdsByPlatformRoles(['admin', 'super_admin']);
   data.adminUserIds = typeof owner === 'string' && admins.includes(owner) ? [owner] : admins;
@@ -646,8 +652,8 @@ export async function resolveContext(
   // BAL-348: agency.provisioned hydration (extracted — see hydrateAgencyProvisioned).
   await hydrateAgencyProvisioned(event, payload, data);
 
-  // BAL-604: project.track_passed admin recipients (extracted — see hydrateTrackPassedAdmins).
-  await hydrateTrackPassedAdmins(event, payload, data);
+  // BAL-604 / BAL-702: owner-else-admins recipients (extracted — see hydrateOwnerOrAdmins).
+  await hydrateOwnerOrAdmins(event, payload, data);
 
   // BAL-631 / BAL-687: delivering-agency admin recipients and the departed-expert flag
   // (extracted — see hydrateDeliveringAgency).

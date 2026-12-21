@@ -13,6 +13,7 @@ import {
   type ProposalShareLink,
 } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
+import { relationshipIsLive } from './_shared/relationship-live';
 import { auditEventsRepository } from './audit-events';
 import { pendingOwnerInviteExists } from './party-invites';
 
@@ -114,19 +115,33 @@ export interface ContactUnopenedCandidateRow extends ContactLinkUnopenedRow {
   pdfAttached: boolean | null;
 }
 
+/** One link revoked by {@link revokeLiveForRelationshipTx}. */
+export interface RevokedRelationshipLink {
+  linkId: string;
+  /** Stored lowercased by the sender. */
+  recipientEmail: string;
+  /** Set on contact links only. */
+  recipientFirstName: string | null;
+  /** True ⇔ staff sent it to the company's pending owner contact (BAL-694). */
+  isContactLink: boolean;
+  /** Who minted it: the staff sender on a contact link, the client-side sharer otherwise. */
+  createdByUserId: string;
+}
+
 /**
  * Revoke every live link of ONE relationship inside the caller's transaction, contact links
- * included (BAL-694), and return how many were revoked. Used when a relationship is retired
- * (BAL-702): a link points at the retired relationship's proposal, so it must stop working and
- * the client is told to share the new one. Mirrors the single-link revoke: `revoked_at` is now,
- * `revoked_by_user_id` the actor. Writes no per-link audit row; the caller's own audit row
- * carries the count.
+ * included (BAL-694), and return the revoked links. Used when a relationship is retired
+ * (BAL-702): a link points at the retired relationship's proposal, so it must stop working. A
+ * revoked contact link has no live successor, so `findRefreshableContactLink` never refreshes
+ * it; the caller tells whoever sent it to send it again from the new track. Mirrors the
+ * single-link revoke: `revoked_at` is now, `revoked_by_user_id` the actor. Writes no per-link
+ * audit row; the caller's own audit row carries the count.
  */
 export async function revokeLiveForRelationshipTx(
   tx: DbExecutor,
   input: { relationshipId: string; revokedByUserId: string }
-): Promise<number> {
-  const revoked = await tx
+): Promise<RevokedRelationshipLink[]> {
+  return tx
     .update(proposalShareLinks)
     .set({
       revokedAt: sql`now()`,
@@ -134,8 +149,13 @@ export async function revokeLiveForRelationshipTx(
       updatedAt: sql`now()`,
     })
     .where(and(eq(proposalShareLinks.relationshipId, input.relationshipId), liveLink()))
-    .returning({ id: proposalShareLinks.id });
-  return revoked.length;
+    .returning({
+      linkId: proposalShareLinks.id,
+      recipientEmail: proposalShareLinks.recipientEmail,
+      recipientFirstName: proposalShareLinks.recipientFirstName,
+      isContactLink: proposalShareLinks.isContactLink,
+      createdByUserId: proposalShareLinks.createdByUserId,
+    });
 }
 
 export const proposalShareLinksRepository = {
@@ -296,6 +316,10 @@ export const proposalShareLinksRepository = {
    * applies the shared `isRefreshableContactLink` rule at `now`. Undefined for an unknown token,
    * a colleague link, a live unexpired link, and a link revoked by anything other than the
    * contact's own refresh — the caller cannot tell these apart, by design.
+   *
+   * Also undefined when the link's relationship is no longer live: soft-deleted, or handed over
+   * to a teammate (BAL-702). A handed-over track's proposal is retired, so a fresh link there
+   * would show nothing; staff send a new one from the teammate's track instead.
    */
   findRefreshableContactLink: async (
     tokenHash: string,
@@ -308,6 +332,13 @@ export const proposalShareLinksRepository = {
         and(eq(proposalShareLinks.tokenHash, tokenHash), isNull(proposalShareLinks.deletedAt))
       );
     if (presented?.isContactLink !== true) return undefined;
+
+    const [liveRelationship] = await db
+      .select({ id: requestExpertRelationships.id })
+      .from(requestExpertRelationships)
+      .where(and(eq(requestExpertRelationships.id, presented.relationshipId), relationshipIsLive()))
+      .limit(1);
+    if (liveRelationship === undefined) return undefined;
 
     const live = await selectLiveContactLink(db, presented.relationshipId, false);
     if (!isRefreshableContactLink(presented, live ?? null, now)) return undefined;
@@ -364,7 +395,7 @@ export const proposalShareLinksRepository = {
         requestExpertRelationships,
         and(
           eq(requestExpertRelationships.id, proposalShareLinks.relationshipId),
-          isNull(requestExpertRelationships.deletedAt)
+          relationshipIsLive()
         )
       )
       .innerJoin(

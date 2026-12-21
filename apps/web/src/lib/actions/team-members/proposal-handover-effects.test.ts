@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   getSummaryById: vi.fn(),
   findNameById: vi.fn(),
   logWarn: vi.fn(),
+  logError: vi.fn(),
 }));
 
 vi.mock('server-only', () => ({}));
@@ -50,7 +51,7 @@ vi.mock('@/lib/proposals/carry-over-proposal-documents', () => ({
 vi.mock('@/lib/authz', () => ({ CAPABILITIES: {}, hasCapability: vi.fn() }));
 vi.mock('@/lib/analytics/party-members', () => ({ emitAgencyMemberDeparted: vi.fn() }));
 vi.mock('@/lib/api/calendar-disconnect', () => ({ disconnectAllCalendars: vi.fn() }));
-vi.mock('@/lib/logging', () => ({ log: { warn: mocks.logWarn, error: vi.fn() } }));
+vi.mock('@/lib/logging', () => ({ log: { warn: mocks.logWarn, error: mocks.logError } }));
 
 import {
   runProposalHandoverEffects,
@@ -76,6 +77,7 @@ function ctx(
       companyId: 'company-1',
       title: 'Billing rebuild',
       requestCreatedByUserId: 'creator-1',
+      baloOwnerUserId: null,
       fromExpertProfileId: 'profile-from',
       toExpertProfileId: 'profile-to',
       fromProposalId: 'prop-old',
@@ -85,6 +87,8 @@ function ctx(
       departedAt: new Date('2026-12-13T06:30:00Z'),
       repointedDirectRequest: true,
       revokedShareLinkCount: 2,
+      revokedContactLinks: [],
+      pinnedDiscoveryContextCount: 0,
       copiedGrantCount: 1,
       cancelledMeetings: [
         {
@@ -162,6 +166,8 @@ describe('runProposalHandoverEffects', () => {
       proposalStatus: 'submitted',
       cancelledCallStartsIso: ['2026-12-15T12:00:00.000Z'],
       shareLinksRevoked: true,
+      revokedStaffLinks: [],
+      baloOwnerUserId: null,
       recipientUserIds: ['client-1', 'booker-1'],
       assignedToSelf: false,
       actorUserId: ACTOR,
@@ -180,6 +186,101 @@ describe('runProposalHandoverEffects', () => {
       'proposal.expert_reassigned',
       expect.objectContaining({ assignedToSelf: true, shareLinksRevoked: false })
     );
+  });
+
+  describe('staff-sent links revoked by the handover', () => {
+    const staffLink = {
+      linkId: 'link-1',
+      recipientEmail: 'dana@northwind.example',
+      recipientFirstName: 'Dana',
+      sentByUserId: 'staff-1',
+    };
+
+    it('names the revoked staff link and the Balo owner, and keeps the client line for client links only', async () => {
+      await runProposalHandoverEffects(
+        ctx({
+          baloOwnerUserId: 'owner-1',
+          revokedShareLinkCount: 1,
+          revokedContactLinks: [staffLink],
+        })
+      );
+
+      expect(mocks.publish).toHaveBeenCalledWith(
+        'proposal.expert_reassigned',
+        expect.objectContaining({
+          baloOwnerUserId: 'owner-1',
+          revokedStaffLinks: [
+            { recipientEmail: 'dana@northwind.example', recipientFirstName: 'Dana' },
+          ],
+          shareLinksRevoked: false,
+        })
+      );
+    });
+
+    it('flags both kinds when a client link and a staff link were revoked', async () => {
+      await runProposalHandoverEffects(
+        ctx({ revokedShareLinkCount: 2, revokedContactLinks: [staffLink] })
+      );
+
+      expect(mocks.publish).toHaveBeenCalledWith(
+        'proposal.expert_reassigned',
+        expect.objectContaining({ shareLinksRevoked: true })
+      );
+    });
+
+    it('still publishes for the owner when no client recipient resolves', async () => {
+      mocks.resolveClient.mockResolvedValue(undefined);
+      mocks.resolveRecipients.mockResolvedValue({ recipientUserIds: [] });
+
+      await runProposalHandoverEffects(
+        ctx({
+          baloOwnerUserId: 'owner-1',
+          revokedShareLinkCount: 1,
+          revokedContactLinks: [staffLink],
+        })
+      );
+
+      expect(mocks.publish).toHaveBeenCalledWith(
+        'proposal.expert_reassigned',
+        expect.objectContaining({ recipientUserIds: [], baloOwnerUserId: 'owner-1' })
+      );
+    });
+
+    it('still publishes, and logs an error, when the client lookup throws', async () => {
+      mocks.resolveClient.mockRejectedValue(new Error('db down'));
+
+      await runProposalHandoverEffects(
+        ctx({
+          baloOwnerUserId: 'owner-1',
+          revokedShareLinkCount: 1,
+          revokedContactLinks: [staffLink],
+        })
+      );
+
+      expect(mocks.logError).toHaveBeenCalledWith(
+        'Proposal handover client recipients failed',
+        expect.objectContaining({ projectRequestId: 'req-1', error: 'db down' })
+      );
+      expect(mocks.publish).toHaveBeenCalledWith(
+        'proposal.expert_reassigned',
+        expect.objectContaining({ recipientUserIds: [] })
+      );
+    });
+
+    it('caps the named links at the schema limit', async () => {
+      const many = Array.from({ length: 7 }, (_, i) => ({
+        ...staffLink,
+        linkId: `link-${i}`,
+        recipientEmail: `p${i}@example.com`,
+      }));
+
+      await runProposalHandoverEffects(
+        ctx({ revokedShareLinkCount: 7, revokedContactLinks: many })
+      );
+
+      const [, payload] = mocks.publish.mock.calls[0] ?? [];
+      expect((payload as { revokedStaffLinks: unknown[] }).revokedStaffLinks).toHaveLength(5);
+    });
   });
 
   it('falls back to neutral names and drops a missing client contact', async () => {
@@ -243,10 +344,15 @@ describe('runProposalHandoverEffects', () => {
     expect(messages).toEqual(
       expect.arrayContaining([
         'Proposal handover call teardown failed',
-        'Proposal handover document copy failed',
         'Proposal reassignment notification failed',
         'Proposal reassignment analytics failed',
       ])
     );
+    // A lost document reaches Sentry: the client is told about a proposal missing an attachment.
+    expect(mocks.logError).toHaveBeenCalledWith(
+      'Proposal handover document copy failed',
+      expect.objectContaining({ error: 'copy down', stack: expect.any(String) })
+    );
+    expect(messages).not.toContain('Proposal handover document copy failed');
   });
 });

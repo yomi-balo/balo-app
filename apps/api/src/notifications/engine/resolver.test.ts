@@ -1108,6 +1108,17 @@ describe('resolveContext', () => {
       expect(context.data.adminUserIds).toEqual(['admin-1', 'admin-2']);
     });
 
+    it('resolves the owner-else-admins set for proposal.expert_reassigned too', async () => {
+      mockFindIdsByPlatformRoles.mockResolvedValue(['admin-1', 'owner-1']);
+
+      const context = await resolveContext('proposal.expert_reassigned', {
+        ...passedPayload,
+        baloOwnerUserId: 'owner-1',
+      });
+
+      expect(context.data.adminUserIds).toEqual(['owner-1']);
+    });
+
     it('does not hydrate a stray user or expert from the payload', async () => {
       await resolveContext('project.track_passed', {
         ...passedPayload,

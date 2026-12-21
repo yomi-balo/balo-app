@@ -883,6 +883,15 @@ const proposalExpertReassignedPayload = z.strictObject({
   proposalStatus: z.enum(['draft', 'submitted', 'changes_requested']),
   cancelledCallStartsIso: z.array(z.iso.datetime()).max(25),
   shareLinksRevoked: z.boolean(),
+  revokedStaffLinks: z
+    .array(
+      z.strictObject({
+        recipientEmail: z.email().max(254),
+        recipientFirstName: z.string().max(200).nullable(),
+      })
+    )
+    .max(5),
+  baloOwnerUserId: z.uuid().nullable(),
   recipientUserIds: z.array(z.uuid()).max(100),
   assignedToSelf: z.boolean(),
   actorUserId: z.uuid(),

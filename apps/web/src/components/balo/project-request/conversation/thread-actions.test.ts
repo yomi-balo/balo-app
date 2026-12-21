@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { deriveThreadActions } from './thread-actions';
 import { thread } from '@/test/fixtures/conversation';
 import type { ProjectRequestStatus } from '@/lib/project-request/resolve-request-lens';
+import type { ConversationThreadView } from '@/lib/project-request/conversation-view-types';
 
 const NEXT = {
   meetingId: 'meeting-1',
@@ -399,5 +400,41 @@ describe('deriveThreadActions — declineSlot (BAL-540)', () => {
       });
       expect(actions.declineSlot).toBeNull();
     }
+  });
+});
+
+describe('deriveThreadActions — a handed-over thread is a record (BAL-702)', () => {
+  const handedOver = (
+    relationshipStatus: ConversationThreadView['relationshipStatus']
+  ): ReturnType<typeof deriveThreadActions> =>
+    deriveThreadActions({
+      lens: 'client',
+      requestStatus: 'proposal_submitted',
+      thread: thread({
+        stage: 'handed_over',
+        relationshipStatus,
+        expertUsername: 'priya',
+        upcomingCalls: [NEXT],
+      }),
+      nudgeIsProposal: false,
+      canDecline: true,
+    });
+
+  it.each(['eoi_submitted', 'proposal_requested', 'proposal_submitted'] as const)(
+    'offers no call, proposal or decline control at relationship status %s',
+    (status) => {
+      expect(handedOver(status)).toEqual({
+        callSlot: { kind: 'none' },
+        headerProposal: null,
+        railProposal: null,
+        declineSlot: null,
+      });
+    }
+  );
+
+  it('offers the expert lens nothing either', () => {
+    expect(slotFor('expert', 'proposal_submitted', { stage: 'handed_over' })).toEqual({
+      kind: 'none',
+    });
   });
 });

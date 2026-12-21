@@ -357,7 +357,7 @@ describe('NeedsAnExpertBand', () => {
 
       expect(
         screen.getByText(
-          'We’ll copy the proposal to Ana Ruiz. Fabrikam gets a new proposal link and a fresh conversation, and any call booked with Dana Cole is cancelled so Fabrikam can book Ana Ruiz. We’ll let Fabrikam know.'
+          'We’ll copy Dana Cole’s proposal to Ana Ruiz and let Fabrikam know. Fabrikam keeps the earlier conversation to read, and Ana Ruiz starts a fresh one. If Fabrikam had a call booked with Dana Cole, we’ll cancel it so they can book Ana Ruiz instead. Any link already shared to the proposal stops working.'
         )
       ).toBeInTheDocument();
       expect(

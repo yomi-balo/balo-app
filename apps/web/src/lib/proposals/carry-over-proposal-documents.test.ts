@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   addDocument: vi.fn(),
   copyObject: vi.fn(),
   generateKey: vi.fn(),
-  logWarn: vi.fn(),
+  logError: vi.fn(),
 }));
 
 vi.mock('server-only', () => ({}));
@@ -19,7 +19,7 @@ vi.mock('@/lib/storage/proposal-document', () => ({
   copyProposalDocumentObject: (...a: unknown[]) => mocks.copyObject(...a),
   generateProposalDocumentKey: (...a: unknown[]) => mocks.generateKey(...a),
 }));
-vi.mock('@/lib/logging', () => ({ log: { warn: mocks.logWarn } }));
+vi.mock('@/lib/logging', () => ({ log: { error: mocks.logError } }));
 
 import { carryOverProposalDocuments } from './carry-over-proposal-documents';
 
@@ -84,7 +84,7 @@ describe('carryOverProposalDocuments', () => {
     ).toEqual(['d-1.pdf', 'd-2.pdf']);
   });
 
-  it('warns and skips a document that fails, carrying on with the rest', async () => {
+  it('error-logs and skips a document that fails, carrying on with the rest', async () => {
     mocks.listByProposal.mockResolvedValue([doc('d-1', 'ref'), doc('d-2', 'ref')]);
     mocks.copyObject.mockRejectedValueOnce(new Error('r2 down'));
 
@@ -92,9 +92,13 @@ describe('carryOverProposalDocuments', () => {
       carryOverProposalDocuments('from-1', 'to-1', (d) => d.kind)
     ).resolves.toBeUndefined();
 
-    expect(mocks.logWarn).toHaveBeenCalledWith(
+    expect(mocks.logError).toHaveBeenCalledWith(
       'Proposal document carryover failed (skipped)',
-      expect.objectContaining({ sourceDocumentId: 'd-1', error: 'r2 down' })
+      expect.objectContaining({
+        sourceDocumentId: 'd-1',
+        error: 'r2 down',
+        stack: expect.any(String),
+      })
     );
     expect(mocks.addDocument).toHaveBeenCalledTimes(1);
   });

@@ -2379,3 +2379,50 @@ describe('ConversationStage — sharing a file from the conversation (BAL-617)',
     });
   });
 });
+
+describe('ConversationStage — the client’s earlier thread with a handed-over expert (BAL-702)', () => {
+  const handedOverView = (): ConversationView =>
+    view({
+      threads: [
+        thread({ relationshipId: 'rel-1', conversationId: 'conv-1' }),
+        thread({
+          relationshipId: 'rel-old',
+          conversationId: 'conv-old',
+          stage: 'handed_over',
+          relationshipStatus: 'proposal_submitted',
+          expertFirstName: 'Sam',
+          expertName: 'Sam Okafor',
+          expertUsername: null,
+        }),
+      ],
+      defaultThreadId: 'rel-old',
+    });
+
+  it('subscribes to the live threads’ channels only', () => {
+    renderStageAt(handedOverView(), 'proposal_submitted');
+    expect(realtimeCapture.input?.conversationIds).toEqual(['conv-1']);
+  });
+
+  it('disables the composer with the moved-on copy and never posts', async () => {
+    const user = userEvent.setup();
+    renderStageAt(handedOverView(), 'proposal_submitted');
+    const box = screen.getByPlaceholderText('This conversation has moved on — messaging is off.');
+    expect(box).toBeDisabled();
+    await user.type(box, 'hello');
+    expect(mockPostMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows the records nudge and attaches no typing signal', () => {
+    renderStageAt(handedOverView(), 'proposal_submitted');
+    expect(screen.getByText('Sam is no longer on this request')).toBeInTheDocument();
+    expect(realtimeCapture.input?.typingConversationId).toBeNull();
+  });
+
+  it('offers no Book a call control for the former expert', () => {
+    renderStageAt(handedOverView(), 'proposal_submitted');
+    expect(screen.queryAllByRole('link', { name: 'Book a call' })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: /book a call|proposal|decline/i })).toHaveLength(
+      0
+    );
+  });
+});

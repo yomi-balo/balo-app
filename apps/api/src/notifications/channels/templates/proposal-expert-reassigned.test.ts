@@ -108,12 +108,41 @@ describe('proposal-expert-reassigned-client', () => {
     expect(clientBody({ shareLinksRevoked: 'yes' })).not.toContain('stopped working');
   });
 
+  it('words a revoked staff-sent link as the Balo team’s, not the client’s to re-share', () => {
+    const body = clientBody({
+      revokedStaffLinks: [{ recipientEmail: 'dana@northwind.example', recipientFirstName: 'Dana' }],
+    });
+    expect(body).toContain(
+      'Any link the Balo team emailed about this proposal has stopped working; the Balo team can send a new one.'
+    );
+    expect(body).not.toContain('share it again from the proposal page');
+  });
+
   it('puts the cancelled-call line before the revoked-link line', () => {
     const body = clientBody({
       cancelledCallStartsIso: ['2030-03-05T09:00:00.000Z'],
       shareLinksRevoked: true,
     });
     expect(body.indexOf('was cancelled')).toBeLessThan(body.indexOf('stopped working'));
+  });
+
+  it('formats call dates in the recipient’s timezone, and in UTC without one', async () => {
+    const late = { cancelledCallStartsIso: ['2030-03-05T23:30:00.000Z'] };
+    expect(clientBody({ ...late, recipientTimezone: 'Australia/Sydney' })).toContain(
+      'Your call on 6 March 2030 with'
+    );
+    expect(clientBody({ ...late, recipientTimezone: null })).toContain(
+      'Your call on 5 March 2030 with'
+    );
+    expect(clientBody({ ...late, recipientTimezone: 'Not/AZone' })).toContain(
+      'Your call on 5 March 2030 with'
+    );
+    const { component } = getEmailTemplate('proposal-expert-reassigned-client', {
+      ...data,
+      ...late,
+      recipientTimezone: 'Australia/Sydney',
+    });
+    expect(await render(component)).toContain('Your call on 6 March 2030 with');
   });
 
   it('renders the extra lines in the email too', async () => {
@@ -155,12 +184,15 @@ describe('proposal-expert-reassigned-client', () => {
 });
 
 describe('proposal-expert-reassigned-expert', () => {
-  it('tells the new expert a proposal is waiting and for whom', async () => {
+  const expertBody = (extra: Record<string, unknown> = {}): string =>
+    getInAppTemplate('proposal-expert-reassigned-expert', { ...data, ...extra }).body;
+
+  it('tells the new expert where the proposal stands and for whom', async () => {
     const { component, subject } = getEmailTemplate('proposal-expert-reassigned-expert', data);
     expect(subject).toBe('CloudPeak has handed you a proposal for Sales Cloud rollout');
     const html = await render(component);
     expect(html).toContain(
-      'The proposal for Northwind Industrial is ready for you on the request page.'
+      'The proposal for Northwind Industrial has already been sent to them, and it&#x27;s on the request page for you.'
     );
     expect(html).toContain(`/projects/${REQUEST_ID}`);
   });
@@ -168,24 +200,89 @@ describe('proposal-expert-reassigned-expert', () => {
   it('gives the in-app notice a link to the request', () => {
     expect(getInAppTemplate('proposal-expert-reassigned-expert', data)).toEqual({
       title: 'CloudPeak has handed you a proposal for Sales Cloud rollout',
-      body: 'The proposal for Northwind Industrial is ready for you on the request page.',
+      body: "The proposal for Northwind Industrial has already been sent to them, and it's on the request page for you.",
       actionUrl: `/projects/${REQUEST_ID}`,
     });
   });
 
-  it('never mentions the former expert, a cancelled call or a link to the new expert', async () => {
-    const extra = {
-      ...data,
-      cancelledCallStartsIso: ['2030-03-05T09:00:00.000Z'],
-      shareLinksRevoked: true,
-    };
-    const { component } = getEmailTemplate('proposal-expert-reassigned-expert', extra);
+  it.each([
+    [
+      'draft',
+      'The proposal for Northwind Industrial is still a draft, ready for you to finish and send from the request page.',
+    ],
+    [
+      'changes_requested',
+      "Northwind Industrial asked for changes to the proposal, and you've inherited them: the changes to make are on the request page.",
+    ],
+    [undefined, 'The proposal for Northwind Industrial is ready for you on the request page.'],
+  ])('words the %s status', (proposalStatus, expected) => {
+    expect(expertBody({ proposalStatus })).toBe(expected);
+  });
+
+  it('says the client may soon book when calls were cancelled', () => {
+    expect(expertBody({ cancelledCallStartsIso: ['2030-03-05T09:00:00.000Z'] })).toContain(
+      'Northwind Industrial had call booked with Sam Okafor that we cancelled, so they may soon book a time with you.'
+    );
+    expect(
+      expertBody({
+        cancelledCallStartsIso: ['2030-03-05T09:00:00.000Z', '2030-03-06T09:00:00.000Z'],
+      })
+    ).toContain('had calls booked with Sam Okafor');
+    expect(expertBody()).not.toContain('cancelled');
+  });
+
+  it('never mentions a revoked link to the new expert', () => {
+    expect(
+      expertBody({
+        shareLinksRevoked: true,
+        revokedStaffLinks: [{ recipientEmail: 'a@b.test', recipientFirstName: null }],
+      })
+    ).not.toContain('stopped working');
+  });
+});
+
+describe('proposal-expert-reassigned-owner', () => {
+  const owner = {
+    ...data,
+    revokedStaffLinks: [{ recipientEmail: 'dana@northwind.example', recipientFirstName: 'Dana' }],
+  };
+
+  it('tells the Balo owner who the dead link went to and to re-send from the new track', async () => {
+    const { component, subject } = getEmailTemplate('proposal-expert-reassigned-owner', owner);
+    expect(subject).toBe('The proposal link you sent for Sales Cloud rollout needs sending again');
     const html = await render(component);
-    expect(html).not.toContain('Sam Okafor');
-    expect(html).not.toContain('cancelled');
-    expect(html).not.toContain('stopped working');
-    expect(getInAppTemplate('proposal-expert-reassigned-expert', extra).body).not.toContain(
-      'cancelled'
+    expect(html).toContain('Sam Okafor has moved on from CloudPeak');
+    expect(html).toContain('Dana (dana@northwind.example)');
+    expect(html).toContain('send the proposal again from Priya Nair');
+    expect(html).toContain(`/projects/${REQUEST_ID}`);
+  });
+
+  it('gives the in-app notice the same words and a link to the request', () => {
+    const notice = getInAppTemplate('proposal-expert-reassigned-owner', owner);
+    expect(notice.title).toBe(
+      'The proposal link you sent for Sales Cloud rollout needs sending again'
+    );
+    expect(notice.body).toContain('no longer work');
+    expect(notice.actionUrl).toBe(`/projects/${REQUEST_ID}`);
+  });
+
+  it('names the plural links and falls back to the company when no address survives', () => {
+    const two = getInAppTemplate('proposal-expert-reassigned-owner', {
+      ...data,
+      revokedStaffLinks: [
+        { recipientEmail: 'a@b.test', recipientFirstName: null },
+        { recipientEmail: 'c@d.test', recipientFirstName: null },
+      ],
+    });
+    expect(two.body).toContain('links sent to a@b.test, c@d.test no longer work');
+    expect(getInAppTemplate('proposal-expert-reassigned-owner', data).body).toContain(
+      'sent to Northwind Industrial no longer work'
+    );
+  });
+
+  it('falls back to a neutral headline without a title', () => {
+    expect(getEmailTemplate('proposal-expert-reassigned-owner', {}).subject).toBe(
+      'A proposal link you sent needs sending again'
     );
   });
 });

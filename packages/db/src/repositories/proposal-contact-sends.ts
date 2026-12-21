@@ -10,6 +10,7 @@ import {
   type ProposalShareLink,
 } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
+import { relationshipIsLive } from './_shared/relationship-live';
 import { auditEventsRepository } from './audit-events';
 import {
   issueInviteInTx,
@@ -280,7 +281,7 @@ async function findRelationshipRequest(
     .where(
       and(
         eq(requestExpertRelationships.id, relationshipId),
-        isNull(requestExpertRelationships.deletedAt),
+        relationshipIsLive(),
         isNull(projectRequests.deletedAt)
       )
     );

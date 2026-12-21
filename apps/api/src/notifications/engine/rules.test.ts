@@ -1087,12 +1087,14 @@ describe('notificationRules', () => {
     const find = (recipient: string, channel: string): NotificationRule | undefined =>
       rules.find((r) => r.recipient === recipient && r.channel === channel);
 
-    it('ships email + in-app to the client side and the new expert, and no SMS', () => {
+    it('ships email + in-app to the client side, the new expert and the owner, and no SMS', () => {
       expect(
         rules
           .map((r) => `${r.recipient}:${r.channel}:${r.template}`)
           .sort((a, b) => a.localeCompare(b))
       ).toEqual([
+        'admin_users:email:proposal-expert-reassigned-owner',
+        'admin_users:in-app:proposal-expert-reassigned-owner',
         'expert:email:proposal-expert-reassigned-expert',
         'expert:in-app:proposal-expert-reassigned-expert',
         'meeting_party_participants:email:proposal-expert-reassigned-client',
@@ -1108,6 +1110,16 @@ describe('notificationRules', () => {
         } else {
           expect(getInAppTemplate(rule.template, {}).title).not.toBe('Notification');
         }
+      }
+    });
+
+    it('tells the owner only when a staff-sent link was revoked, whoever else is told', () => {
+      for (const channel of ['email', 'in-app']) {
+        const condition = find('admin_users', channel)?.condition;
+        const links = [{ recipientEmail: 'a@example.com', recipientFirstName: null }];
+        expect(condition?.(ctx({ revokedStaffLinks: links, recipientUserIds: [] }))).toBe(true);
+        expect(condition?.(ctx({ revokedStaffLinks: [], recipientUserIds: ['u1'] }))).toBe(false);
+        expect(condition?.(ctx({}))).toBe(false);
       }
     });
 

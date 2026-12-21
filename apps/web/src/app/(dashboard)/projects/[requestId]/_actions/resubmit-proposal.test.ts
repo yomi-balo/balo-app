@@ -639,9 +639,9 @@ describe('resubmitProposalAction', () => {
     expect(mockResubmit).toHaveBeenCalledTimes(1);
     expect(mockSetMilestones).not.toHaveBeenCalled();
     expect(mockSetInstallments).not.toHaveBeenCalled();
-    // The failed copy was warn-logged and skipped (no addDocument).
+    // The failed copy was error-logged and skipped (no addDocument).
     expect(mockAddDocument).not.toHaveBeenCalled();
-    expect(log.warn).toHaveBeenCalledWith(
+    expect(log.error).toHaveBeenCalledWith(
       'Proposal document carryover failed (skipped)',
       expect.any(Object)
     );

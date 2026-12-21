@@ -17,6 +17,7 @@ import {
 } from '@balo/shared/authz';
 import type { SessionUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
+import { loadRetiredExpert } from '@/lib/project-request/handed-over-threads';
 import { authorizeRequestFileScope, type RequestFileScope } from './authorize-request-file-scope';
 import {
   toClientRequestFileView,
@@ -174,7 +175,7 @@ export async function loadTrackDisplays(
       ? relationships.filter((r) => resolveRequestTrackFileAccess(r).kind !== 'unopened')
       : relationships;
 
-  return visible.map((r) => {
+  const live = visible.map((r) => {
     const trackName = nameByRelationship.get(r.id);
     // ⚠ TWO SOURCES, ONE ITERATION. The names come from `scope.request.relationships` but the
     // rows come from `listByRequest`. Both reads filter `deleted_at IS NULL` over the same
@@ -201,6 +202,30 @@ export async function loadTrackDisplays(
       closedReason: closedReasonOf(r),
     };
   });
+  return [...live, ...(await loadHandedOverDisplays(scope))];
+}
+
+/**
+ * BAL-702 — the display facts of the handed-over tracks the client scope carries, which neither
+ * `listByRequest` nor the request's render graph returns. Named by the retired expert, never
+ * labelled declined or not selected: the track did neither.
+ */
+async function loadHandedOverDisplays(
+  scope: Extract<RequestFileScope, { ok: true; side: 'client' | 'admin' }>
+): Promise<RequestFileSerializerTrack[]> {
+  const retired = scope.tracks.filter((t) => t.handedOver === true);
+  return Promise.all(
+    retired.map(async (track) => {
+      const expert = await loadRetiredExpert(track.expertProfileId);
+      return {
+        relationshipId: track.relationshipId,
+        expertProfileId: track.expertProfileId,
+        trackName: expert?.name ?? 'Former expert',
+        access: track.access,
+        closedReason: null,
+      };
+    })
+  );
 }
 
 export async function loadRequestFiles(

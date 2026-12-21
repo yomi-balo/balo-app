@@ -1,0 +1,5 @@
+ALTER TABLE "request_expert_relationships" ADD COLUMN "handed_over_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "meeting_contexts" ADD COLUMN "pinned_expert_profile_id" uuid;--> statement-breakpoint
+ALTER TABLE "meeting_contexts" ADD CONSTRAINT "meeting_contexts_pinned_expert_profile_id_expert_profiles_id_fk" FOREIGN KEY ("pinned_expert_profile_id") REFERENCES "public"."expert_profiles"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "meeting_context_pinned_expert_idx" ON "meeting_contexts" USING btree ("pinned_expert_profile_id") WHERE "meeting_contexts"."pinned_expert_profile_id" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "meeting_contexts" ADD CONSTRAINT "meeting_context_pin_discovery_only" CHECK ("meeting_contexts"."pinned_expert_profile_id" IS NULL OR "meeting_contexts"."context_type" = 'project_discovery');

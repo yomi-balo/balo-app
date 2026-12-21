@@ -46,6 +46,11 @@ vi.mock('@balo/db', () => ({
   REQUEST_SHARED_FILE_LIST_LIMIT: 3,
 }));
 
+const mockLoadRetiredExpert = vi.fn();
+vi.mock('@/lib/project-request/handed-over-threads', () => ({
+  loadRetiredExpert: (...args: unknown[]) => mockLoadRetiredExpert(...args),
+}));
+
 const mockAuthorizeScope = vi.fn();
 vi.mock('./authorize-request-file-scope', () => ({
   authorizeRequestFileScope: (...args: unknown[]) => mockAuthorizeScope(...args),
@@ -75,6 +80,7 @@ function fileRow(
     createdAt: Date;
     deletedAt: Date | null;
     deletedByUserId: string | null;
+    uploadedByUserId: string;
   }> = {}
 ): unknown {
   return {
@@ -143,6 +149,7 @@ beforeEach(() => {
     { id: CLIENT_USER_ID, firstName: 'Sarah', lastName: 'Chen' },
   ]);
   mockListByRequest.mockResolvedValue([]);
+  mockLoadRetiredExpert.mockResolvedValue({ userId: 'user-former', name: 'Sam Okafor' });
 });
 
 // ── closedReasonOf ───────────────────────────────────────────────────────────────────
@@ -921,5 +928,99 @@ describe('loadRequestFiles — requestKind', () => {
     const view = await loadRequestFiles(USER, REQUEST_ID);
     if (view?.lens !== 'expert') throw new Error('expected the expert lens');
     expect(view.requestKind).toBe('direct');
+  });
+});
+
+describe('loadRequestFiles — a handed-over track (BAL-702)', () => {
+  const RETIRED_REL_ID = 'b0000000-0000-4000-8000-000000000077';
+  const RETIRED_PROFILE_ID = 'e0000000-0000-4000-8000-000000000077';
+  const handedOverAt = new Date('2026-08-25T00:00:00.000Z');
+
+  function scopeWithRetiredTrack(): unknown {
+    return {
+      ok: true,
+      side: 'client',
+      companyId: 'c1',
+      request: {
+        ...(requestRow([narrowRel(REL_ID, EXPERT_PROFILE_ID, 'Wei')]) as object),
+        sendTo: 'match',
+      },
+      tracks: [
+        {
+          relationshipId: REL_ID,
+          expertProfileId: EXPERT_PROFILE_ID,
+          access: { kind: 'live' },
+          standing: LIVE_STANDING,
+        },
+        {
+          relationshipId: RETIRED_REL_ID,
+          expertProfileId: RETIRED_PROFILE_ID,
+          access: { kind: 'closed', closedAt: handedOverAt },
+          handedOver: true,
+          standing: LIVE_STANDING,
+        },
+      ],
+    };
+  }
+
+  beforeEach(() => {
+    mockListByRequest.mockResolvedValue([fullRel(REL_ID, EXPERT_PROFILE_ID)]);
+    mockAuthorizeScope.mockResolvedValue(scopeWithRetiredTrack());
+  });
+
+  it('keeps a file the former expert shared visible to the client, named for them', async () => {
+    mockListForRequest.mockResolvedValue([
+      {
+        file: fileRow({
+          id: 'f-former',
+          side: 'expert',
+          audience: 'own_track',
+          expertRelationshipId: RETIRED_REL_ID,
+          uploadedByUserId: 'user-former',
+        }),
+        grants: [],
+      },
+    ]);
+    mockFindNamesByIds.mockResolvedValue([
+      { id: 'user-former', firstName: 'Sam', lastName: 'Okafor' },
+    ]);
+
+    const view = await loadRequestFiles(USER, REQUEST_ID);
+
+    if (view?.lens !== 'client') throw new Error('expected the client lens');
+    expect(view.files).toHaveLength(1);
+    expect(view.files[0]).toMatchObject({ id: 'f-former', source: 'expert' });
+    expect(mockLoadRetiredExpert).toHaveBeenCalledWith(RETIRED_PROFILE_ID);
+  });
+
+  it('never offers the handed-over track as a share target', async () => {
+    mockListForRequest.mockResolvedValue([]);
+
+    const view = await loadRequestFiles(USER, REQUEST_ID);
+
+    if (view?.lens !== 'client') throw new Error('expected the client lens');
+    expect(view.liveTracks.map((t) => t.relationshipId)).toEqual([REL_ID]);
+  });
+
+  it('falls back to a neutral name when the former expert no longer resolves', async () => {
+    mockLoadRetiredExpert.mockResolvedValue(undefined);
+    mockListForRequest.mockResolvedValue([
+      {
+        file: fileRow({
+          id: 'f-grant',
+          side: 'client',
+          audience: 'grants',
+        }),
+        grants: [{ relationshipId: RETIRED_REL_ID }],
+      },
+    ]);
+
+    const view = await loadRequestFiles(USER, REQUEST_ID);
+
+    if (view?.lens !== 'client') throw new Error('expected the client lens');
+    expect(view.files[0]?.audience).toEqual({
+      type: 'grants',
+      grants: [{ relationshipId: RETIRED_REL_ID, trackName: 'Former expert' }],
+    });
   });
 });

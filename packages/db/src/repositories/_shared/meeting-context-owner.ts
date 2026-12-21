@@ -24,6 +24,11 @@ export type { MeetingContextOwner };
  * `deleted_at IS NULL`, which is the obligation `MeetingContextOwnerReads` assigns to its
  * injector — so `undefined` (missing OR soft-deleted) is the single not-found outcome.
  *
+ * ⚠ THE RELATIONSHIP READ IS THE RETAINED ONE (BAL-702). A track handed to a teammate keeps
+ * `deleted_at` NULL but is closed to every live read; its past `request_interaction` calls must
+ * still name their company and expert, or their recaps and files 404 for the client. Every act
+ * on the track is gated on the live read elsewhere, so resolving its owner grants nothing.
+ *
  * Wrapped in arrows rather than passed as bare method references so the repository object is
  * dereferenced at CALL time, not at module-init time.
  */
@@ -32,7 +37,7 @@ const REPOSITORY_READS = {
   findProjectRequest: (projectRequestId: string) =>
     projectRequestsRepository.findById(projectRequestId),
   findRelationship: (relationshipId: string) =>
-    requestExpertRelationshipsRepository.findById(relationshipId),
+    requestExpertRelationshipsRepository.findRetainedById(relationshipId),
 } satisfies MeetingContextOwnerReads;
 
 /**
@@ -225,6 +230,7 @@ export async function resolveClientCompaniesForMeetings(
       meetingId: meetingContexts.meetingId,
       contextType: meetingContexts.contextType,
       contextId: meetingContexts.contextId,
+      pinnedExpertProfileId: meetingContexts.pinnedExpertProfileId,
     })
     .from(meetingContexts)
     .where(

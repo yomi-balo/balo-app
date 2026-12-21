@@ -16,8 +16,9 @@ import {
  * Best-effort carry-over of one proposal's documents onto another. Each source R2 object is
  * copied to a FRESH key (the `proposal_documents.r2Key` index is globally unique, so the source
  * key can't be reused) and re-registered on the destination with the kind `kindOf` picks. A
- * per-document failure is warn-logged and skipped: a missing attachment must never fail the
- * caller, whose header and children are already committed.
+ * per-document failure is error-logged (so it reaches Sentry: the destination is now missing an
+ * attachment the client saw) and skipped: it must never fail the caller, whose header and
+ * children are already committed.
  *
  * Sequential on purpose (concurrency 1): the destination's attachments are listed by `createdAt`,
  * so inserting one at a time in the source's order keeps them in the order the client saw.
@@ -53,11 +54,12 @@ async function carryOverOne(
       uploadedByUserId: doc.uploadedByUserId,
     });
   } catch (error) {
-    log.warn('Proposal document carryover failed (skipped)', {
+    log.error('Proposal document carryover failed (skipped)', {
       fromProposalId,
       toProposalId,
       sourceDocumentId: doc.id,
       error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
     });
   }
 }

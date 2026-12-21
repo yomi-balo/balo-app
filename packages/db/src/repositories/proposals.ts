@@ -15,6 +15,7 @@ import {
 import { assertExpertOwnerLiveTx } from './_shared/expert-owner-live';
 import { recordProposalAccepted } from './_shared/proposal-audit';
 import { lockDraftProposalTx } from './_shared/proposal-draft-lock';
+import { relationshipIsLive } from './_shared/relationship-live';
 import { advanceRelationshipStatus } from './request-expert-relationships';
 import {
   insertMilestonesTx,
@@ -106,6 +107,18 @@ export const OPEN_PROPOSAL_STATUSES = [
   'submitted',
   'changes_requested',
 ] as const satisfies readonly ProposalStatus[];
+
+/**
+ * The request statuses in which an open proposal is no longer in play: the request was closed,
+ * a proposal on it was accepted, or kickoff was approved. Named once so the agency's open
+ * proposal list (`agency-work.ts`) and the proposal handover (`proposal-handovers.ts`) agree on
+ * which proposals can still be handed over.
+ */
+export const REQUEST_STATUSES_OUT_OF_PLAY = [
+  'closed',
+  'accepted',
+  'kickoff_approved',
+] as const satisfies readonly (typeof projectRequests.$inferSelect)['status'][];
 
 export function isAllowedProposalTransition(from: ProposalStatus, to: ProposalStatus): boolean {
   return PROPOSAL_STATUS_TRANSITIONS[from].includes(to);
@@ -411,7 +424,7 @@ export function reviewCandidatesQuery(input: {
     .where(
       and(
         eq(requestExpertRelationships.status, 'proposal_submitted'),
-        isNull(requestExpertRelationships.deletedAt),
+        relationshipIsLive(),
         input.projectRequestId === undefined
           ? undefined
           : eq(projectRequests.id, input.projectRequestId),
@@ -582,12 +595,7 @@ export const proposalsRepository = {
       const [relationship] = await tx
         .select()
         .from(requestExpertRelationships)
-        .where(
-          and(
-            eq(requestExpertRelationships.id, input.relationshipId),
-            isNull(requestExpertRelationships.deletedAt)
-          )
-        )
+        .where(and(eq(requestExpertRelationships.id, input.relationshipId), relationshipIsLive()))
         .for('update');
 
       if (relationship === undefined) {
@@ -862,6 +870,32 @@ export const proposalsRepository = {
         isNull(proposals.deletedAt)
       ),
     });
+  },
+
+  /**
+   * BAL-702 — the proposal versions a HANDED-OVER relationship held when it was handed over,
+   * oldest version first. The handover soft-deletes them at the instant it marks the
+   * relationship (`deleted_at = handed_over_at`), so a version deleted earlier for any other
+   * reason is not returned. Empty for a live, soft-deleted or unknown relationship.
+   *
+   * ⚠ A HISTORY READ. These rows are retired: nothing may accept, resubmit, share or copy one.
+   * The live version is the teammate's copy, on the teammate's relationship.
+   */
+  async listHandedOverVersions(relationshipId: string): Promise<Proposal[]> {
+    const rows = await db
+      .select({ proposal: proposals })
+      .from(proposals)
+      .innerJoin(
+        requestExpertRelationships,
+        and(
+          eq(requestExpertRelationships.id, proposals.relationshipId),
+          isNull(requestExpertRelationships.deletedAt),
+          eq(proposals.deletedAt, requestExpertRelationships.handedOverAt)
+        )
+      )
+      .where(eq(proposals.relationshipId, relationshipId))
+      .orderBy(asc(proposals.version), asc(proposals.createdAt));
+    return rows.map((row) => row.proposal);
   },
 
   /**

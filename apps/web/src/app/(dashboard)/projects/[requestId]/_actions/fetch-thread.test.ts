@@ -31,6 +31,10 @@ vi.mock('@/lib/auth/session', () => ({
 }));
 
 const mockResolveAccess = vi.fn();
+const mockHandedOverAccess = vi.fn();
+vi.mock('@/lib/project-request/resolve-handed-over-thread-access', () => ({
+  readHandedOverThreadAccess: (...args: unknown[]) => mockHandedOverAccess(...args),
+}));
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
   // BAL-424: this action is on `READ_ONLY_ALLOWLIST`, so it must use the READ-ONLY
   // sibling (findByContext) — never `resolveConversationAccess`, which get-or-CREATES.
@@ -92,6 +96,7 @@ describe('fetchThreadAction', () => {
     vi.clearAllMocks();
     mockRequireUser.mockResolvedValue(USER);
     mockResolveAccess.mockResolvedValue(ACCESS_OK);
+    mockHandedOverAccess.mockResolvedValue({ ok: false, error: 'No access.' });
     mockListMessagesPage.mockResolvedValue({ messages: [messageRow()], hasEarlier: false });
     mockListFiles.mockResolvedValue([]);
     mockResolveClientRecipient.mockResolvedValue({ userId: 'user-client', via: 'creator' });
@@ -125,6 +130,64 @@ describe('fetchThreadAction', () => {
       includeFiles: false,
     });
     expect(result).toEqual({ success: false, error: 'Invalid request.' });
+  });
+
+  describe('a handed-over thread (BAL-702)', () => {
+    const HANDED_OVER_ACCESS = {
+      ok: true,
+      conversationId: CONVERSATION_ID,
+      request: ACCESS_OK.request,
+      expert: { userId: 'user-former', name: 'Sam Okafor' },
+    };
+    const input = { requestId: REQUEST_ID, relationshipId: REL_ID, includeFiles: true };
+
+    beforeEach(() => {
+      mockResolveAccess.mockResolvedValue({ ok: false, error: 'No access.' });
+      mockHandedOverAccess.mockResolvedValue(HANDED_OVER_ACCESS);
+    });
+
+    it('reads the client’s earlier thread when the live gate denies it', async () => {
+      mockListFiles.mockResolvedValue([
+        {
+          id: 'file-1',
+          fileName: 'scope.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 10,
+          uploadedByUserId: 'user-former',
+          createdAt: new Date('2026-06-09T10:00:00Z'),
+        },
+      ]);
+
+      const result = await fetchThreadAction(input);
+
+      expect(mockHandedOverAccess).toHaveBeenCalledWith(USER, REQUEST_ID, REL_ID);
+      expect(result).toMatchObject({ success: true, hasEarlier: false });
+      expect(mockListMessagesPage).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: CONVERSATION_ID, scope: { kind: 'full' } })
+      );
+      expect(result).toMatchObject({
+        files: [expect.objectContaining({ id: 'file-1', uploadedByName: 'Sam Okafor' })],
+      });
+    });
+
+    it('answers an unprovisioned thread as empty', async () => {
+      mockHandedOverAccess.mockResolvedValue({ ...HANDED_OVER_ACCESS, conversationId: undefined });
+
+      expect(await fetchThreadAction(input)).toEqual({
+        success: true,
+        messages: [],
+        hasEarlier: false,
+        files: [],
+      });
+      expect(mockListMessagesPage).not.toHaveBeenCalled();
+    });
+
+    it('keeps the live gate’s denial copy when neither gate admits the viewer', async () => {
+      mockHandedOverAccess.mockResolvedValue({ ok: false, error: 'Different copy.' });
+
+      expect(await fetchThreadAction(input)).toEqual({ success: false, error: 'No access.' });
+      expect(mockListMessagesPage).not.toHaveBeenCalled();
+    });
   });
 
   it('returns the access guard error on denial', async () => {

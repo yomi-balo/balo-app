@@ -172,6 +172,10 @@ const rescheduleProposalIsUrgent: NonNullable<NotificationRule['condition']> = (
 const reassignedToSomeoneElse: NonNullable<NotificationRule['condition']> = (ctx) =>
   ctx.payload.assignedToSelf !== true;
 
+/** BAL-702: the handover revoked at least one staff-sent proposal link. */
+const revokedStaffLinks: NonNullable<NotificationRule['condition']> = (ctx) =>
+  Array.isArray(ctx.payload.revokedStaffLinks) && ctx.payload.revokedStaffLinks.length > 0;
+
 /**
  * `engagement.expert_reassigned`: the SMS arm fires only when the next consultation is imminent.
  * Payload-only, for the same fan-out reason as {@link rescheduleProposalIsUrgent}: the per-recipient
@@ -1308,6 +1312,10 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       hasPartyRecipients
     ),
     ...emailAndInApp('expert', 'proposal-expert-reassigned-expert', reassignedToSomeoneElse),
+    // A staff-sent link died with the old track: the Balo owner (else every platform admin, via
+    // `data.adminUserIds`) re-sends it from the new one. Independent of the client arm, which is
+    // skipped when the request has no client recipient yet.
+    ...emailAndInApp('admin_users', 'proposal-expert-reassigned-owner', revokedStaffLinks),
   ],
   // BAL-390: the star-rating nudge at +24h / +7d off the terminal anchor
   // (server-published by the hourly review-nudge sweep). EMAIL ONLY to the reviewer

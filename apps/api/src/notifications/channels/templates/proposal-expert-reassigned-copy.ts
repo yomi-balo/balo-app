@@ -1,3 +1,5 @@
+import { usableRecipientZone } from './sms-templates.js';
+
 /**
  * Shared wording for `proposal.expert_reassigned`, used by the email and in-app templates so the
  * two never drift. Prospective copy names the party (the agency); retrospective copy names the
@@ -15,19 +17,29 @@ export interface ProposalReassignedFields {
   readonly title: string | null;
   /** `null` when the payload carried no recognisable status. */
   readonly proposalStatus: ReassignedProposalStatus | null;
-  /** Distinct long UTC dates of the cancelled calls, soonest first; empty when none. */
+  /**
+   * Distinct long dates of the cancelled calls, soonest first; empty when none. In the
+   * recipient's own zone when the email adapter supplied one, else UTC.
+   */
   readonly cancelledCallDates: readonly string[];
+  /** A link the client side shared was revoked. */
   readonly shareLinksRevoked: boolean;
+  /** A link the Balo team sent was revoked. */
+  readonly staffLinksRevoked: boolean;
+  /** Who the revoked staff-sent links went to, for the owner's notice. */
+  readonly staffLinkRecipients: readonly string[];
 }
 
 const MAX_LISTED_DATES = 3;
 
-const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
+function dateFormat(timeZone: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone,
+  });
+}
 
 const STATUSES: readonly ReassignedProposalStatus[] = ['draft', 'submitted', 'changes_requested'];
 
@@ -44,19 +56,36 @@ function statusOf(value: unknown): ReassignedProposalStatus | null {
   return STATUSES.find((status) => status === value) ?? null;
 }
 
-/** ISO instants → distinct long UTC dates in time order; an unparseable entry is dropped. */
-function callDates(value: unknown): string[] {
+/**
+ * ISO instants → distinct long dates in time order, in `recipientTimezone` when it names a real
+ * non-UTC zone and in UTC otherwise; an unparseable entry is dropped.
+ */
+function callDates(value: unknown, recipientTimezone: unknown): string[] {
   if (!Array.isArray(value)) return [];
+  const format = dateFormat(usableRecipientZone(recipientTimezone) ?? 'UTC');
   const instants = value
     .filter((entry): entry is string => typeof entry === 'string')
     .map((entry) => new Date(entry))
     .filter((date) => !Number.isNaN(date.getTime()))
     .sort((a, b) => a.getTime() - b.getTime());
-  return [...new Set(instants.map((date) => DATE_FORMAT.format(date)))];
+  return [...new Set(instants.map((date) => format.format(date)))];
+}
+
+/** The recipients of the revoked staff-sent links: the address, led by the first name when known. */
+function staffLinkRecipients(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const email = textOrNull((entry as Record<string, unknown>).recipientEmail);
+    if (email === null) return [];
+    const firstName = textOrNull((entry as Record<string, unknown>).recipientFirstName);
+    return [firstName === null ? email : `${firstName} (${email})`];
+  });
 }
 
 /** The payload's snapshotted names and facts, with neutral fallbacks for a missing field. */
 export function proposalReassignedFields(data: Record<string, unknown>): ProposalReassignedFields {
+  const recipients = staffLinkRecipients(data.revokedStaffLinks);
   return {
     agencyName: textOr(data.agencyName, "Your expert's agency"),
     expertName: textOr(data.expertName, 'another expert'),
@@ -64,8 +93,10 @@ export function proposalReassignedFields(data: Record<string, unknown>): Proposa
     clientCompanyName: textOr(data.clientCompanyName, 'your client'),
     title: textOrNull(data.title),
     proposalStatus: statusOf(data.proposalStatus),
-    cancelledCallDates: callDates(data.cancelledCallStartsIso),
+    cancelledCallDates: callDates(data.cancelledCallStartsIso, data.recipientTimezone),
     shareLinksRevoked: data.shareLinksRevoked === true,
+    staffLinkRecipients: recipients,
+    staffLinksRevoked: recipients.length > 0,
   };
 }
 
@@ -139,12 +170,16 @@ function cancelledCallLine({
 const SHARE_LINKS_LINE =
   'Links you shared to this proposal have stopped working; share it again from the proposal page.';
 
+const STAFF_LINK_LINE =
+  'Any link the Balo team emailed about this proposal has stopped working; the Balo team can send a new one.';
+
 /** The client-side body: one status line, then the cancelled-call and revoked-link lines if any. */
 export function proposalReassignedClientBody(fields: ProposalReassignedFields): string {
   return [
     statusLine(fields),
     cancelledCallLine(fields),
     fields.shareLinksRevoked ? SHARE_LINKS_LINE : null,
+    fields.staffLinksRevoked ? STAFF_LINK_LINE : null,
   ]
     .filter((line): line is string => line !== null)
     .join(' ');
@@ -158,8 +193,59 @@ export function proposalReassignedExpertHeadline({
   return `${agencyName} has handed you ${proposal}`;
 }
 
-export function proposalReassignedExpertBody({
+function expertStatusLine({
   clientCompanyName,
-}: Pick<ProposalReassignedFields, 'clientCompanyName'>): string {
-  return `The proposal for ${clientCompanyName} is ready for you on the request page.`;
+  proposalStatus,
+}: Pick<ProposalReassignedFields, 'clientCompanyName' | 'proposalStatus'>): string {
+  switch (proposalStatus) {
+    case 'submitted':
+      return `The proposal for ${clientCompanyName} has already been sent to them, and it's on the request page for you.`;
+    case 'draft':
+      return `The proposal for ${clientCompanyName} is still a draft, ready for you to finish and send from the request page.`;
+    case 'changes_requested':
+      return `${clientCompanyName} asked for changes to the proposal, and you've inherited them: the changes to make are on the request page.`;
+    default:
+      return `The proposal for ${clientCompanyName} is ready for you on the request page.`;
+  }
+}
+
+function expertCancelledCallLine({
+  cancelledCallDates,
+  clientCompanyName,
+  formerExpertName,
+}: Pick<
+  ProposalReassignedFields,
+  'cancelledCallDates' | 'clientCompanyName' | 'formerExpertName'
+>): string | null {
+  if (cancelledCallDates.length === 0) return null;
+  const calls = cancelledCallDates.length > 1 ? 'calls' : 'call';
+  return `${clientCompanyName} had ${calls} booked with ${formerExpertName} that we cancelled, so they may soon book a time with you.`;
+}
+
+/** The new expert's body: the proposal's status, then the cancelled-call heads-up if any. */
+export function proposalReassignedExpertBody(fields: ProposalReassignedFields): string {
+  return [expertStatusLine(fields), expertCancelledCallLine(fields)]
+    .filter((line): line is string => line !== null)
+    .join(' ');
+}
+
+export function proposalReassignedOwnerHeadline({
+  title,
+}: Pick<ProposalReassignedFields, 'title'>): string {
+  return title === null
+    ? 'A proposal link you sent needs sending again'
+    : `The proposal link you sent for ${title} needs sending again`;
+}
+
+/** The Balo owner's body: which link died, and where the proposal lives now. */
+export function proposalReassignedOwnerBody({
+  agencyName,
+  expertName,
+  formerExpertName,
+  clientCompanyName,
+  staffLinkRecipients: recipients,
+}: ProposalReassignedFields): string {
+  const links = recipients.length > 1 ? 'links' : 'link';
+  const who = recipients.length === 0 ? clientCompanyName : recipients.join(', ');
+  return `${formerExpertName} has moved on from ${agencyName}, so the proposal now sits with ${expertName} and the ${links} sent to ${who} no longer work. Open the request and send the proposal again from ${expertName}'s track.`;
 }

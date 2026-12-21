@@ -25,6 +25,7 @@ import type {
   RequestSharedFile,
 } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
+import { relationshipIsLive } from './_shared/relationship-live';
 import { conversationsRepository } from './conversations';
 import {
   recordRequestFileAudit,
@@ -230,9 +231,10 @@ interface RequestTrackRefWithStatus extends RequestTrackRef {
  * Every LIVE track of a request, with its file-plane standing resolved through the ONE shared
  * predicate (`@balo/shared/authz`).
  *
- * ⚠ WITHDRAWN TRACKS NEVER APPEAR. Withdrawal is a soft delete, not a status, and this read
- * filters `deleted_at IS NULL` — so a withdrawn track is absent from the resolved audience
- * entirely rather than present-and-closed. `deleted_at` is still SELECTED so the row honestly
+ * ⚠ WITHDRAWN AND HANDED-OVER TRACKS NEVER APPEAR. Withdrawal is a soft delete, not a status,
+ * and a handover (BAL-702) retires a track with `handed_over_at`; this read takes live tracks
+ * only (`relationshipIsLive`) — so either is absent from the resolved audience entirely rather
+ * than present-and-closed. `deleted_at` is still SELECTED so the row honestly
  * satisfies `RequestTrackFileStanding`; the predicate stays correct if the filter is ever
  * relaxed for an admin lens.
  */
@@ -253,10 +255,7 @@ async function loadTrackRefs(
     })
     .from(requestExpertRelationships)
     .where(
-      and(
-        eq(requestExpertRelationships.projectRequestId, projectRequestId),
-        isNull(requestExpertRelationships.deletedAt)
-      )
+      and(eq(requestExpertRelationships.projectRequestId, projectRequestId), relationshipIsLive())
     )
     // ⚠ DETERMINISTIC ORDER, and it is not cosmetic: this list's order IS the order of the
     // `resolvedLiveTracks` / `resolvedAudienceAtDelete` array written into `audit_events`,

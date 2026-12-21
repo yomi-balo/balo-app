@@ -176,13 +176,23 @@ export class MeetingReanchorOwnerMismatchError extends Error {
   }
 }
 
-/** Every live context row of ONE meeting, read on `exec`. */
+/** Every live context row of ONE meeting, read on `exec`, with its BAL-702 discovery pin. */
 async function liveContextRowsTx(
   exec: DbExecutor,
   meetingId: string
-): Promise<Array<{ contextType: MeetingContextType; contextId: string | null }>> {
+): Promise<
+  Array<{
+    contextType: MeetingContextType;
+    contextId: string | null;
+    pinnedExpertProfileId: string | null;
+  }>
+> {
   return exec
-    .select({ contextType: meetingContexts.contextType, contextId: meetingContexts.contextId })
+    .select({
+      contextType: meetingContexts.contextType,
+      contextId: meetingContexts.contextId,
+      pinnedExpertProfileId: meetingContexts.pinnedExpertProfileId,
+    })
     .from(meetingContexts)
     .where(and(eq(meetingContexts.meetingId, meetingId), isNull(meetingContexts.deletedAt)));
 }
@@ -191,7 +201,9 @@ async function liveContextRowsTx(
  * The owner rule's three reads, bound to `exec`. Mirrors `REPOSITORY_READS`
  * (`_shared/meeting-context-owner.ts`) — each filters `deleted_at IS NULL`, the injector's
  * obligation — but reads through the transaction, because the engagement the re-anchor points at
- * was inserted in that same uncommitted transaction and the base `db` cannot see it.
+ * was inserted in that same uncommitted transaction and the base `db` cannot see it. Like that
+ * binding, the relationship read is the RETAINED one: a handed-over track (BAL-702) still names
+ * its owner.
  */
 function ownerReadsTx(exec: DbExecutor): MeetingContextOwnerReads {
   return {

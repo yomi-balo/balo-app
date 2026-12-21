@@ -331,9 +331,12 @@ export const reminderWaitsRepository = {
   },
 
   /**
-   * Every live relationship on a request, in any status, oldest invite first then by id. These
-   * are the entities the request's `invitation` waits are keyed on. Capped at
-   * {@link REQUEST_RELATIONSHIP_IDS_LIMIT}; a caller seeing that many ids may have a truncated set.
+   * Every live relationship on a request (neither soft-deleted nor handed over, BAL-702), in any
+   * status, oldest invite first then by id. These are the entities the request's `invitation`
+   * waits are keyed on. Capped at {@link REQUEST_RELATIONSHIP_IDS_LIMIT}; a caller seeing that many
+   * ids may have a truncated set. The live predicate is spelled out rather than imported from
+   * `_shared/relationship-live.ts`, because this module's imports are pinned by
+   * `invariants/reminder-waits-repository-reads-only.test.ts`.
    */
   async listRequestRelationshipIds(projectRequestId: string): Promise<string[]> {
     const rows = await db
@@ -342,7 +345,8 @@ export const reminderWaitsRepository = {
       .where(
         and(
           eq(requestExpertRelationships.projectRequestId, projectRequestId),
-          isNull(requestExpertRelationships.deletedAt)
+          isNull(requestExpertRelationships.deletedAt),
+          isNull(requestExpertRelationships.handedOverAt)
         )
       )
       .orderBy(asc(requestExpertRelationships.invitedAt), asc(requestExpertRelationships.id))

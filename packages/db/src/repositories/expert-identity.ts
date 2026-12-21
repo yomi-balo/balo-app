@@ -38,6 +38,7 @@ import {
 } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
 import { selectLatestDeparture, type ProfileDeparture } from './_shared/expert-departure';
+import { relationshipIsLive } from './_shared/relationship-live';
 import { agenciesRepository } from './agencies';
 import { auditEventsRepository } from './audit-events';
 import {
@@ -375,7 +376,7 @@ async function hasOpenProposalOn(exec: DbExecutor, expertProfileId: string): Pro
     .where(
       and(
         eq(requestExpertRelationships.expertProfileId, expertProfileId),
-        isNull(requestExpertRelationships.deletedAt),
+        relationshipIsLive(),
         notInArray(projectRequests.status, SETTLED_REQUEST_STATUSES),
         notExists(
           exec

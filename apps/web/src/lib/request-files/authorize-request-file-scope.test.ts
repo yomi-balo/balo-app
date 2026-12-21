@@ -30,12 +30,14 @@ const OPENED_AT = new Date('2026-07-01T00:00:00.000Z');
 
 const mockFindByIdWithRelations = vi.fn();
 const mockListByRequest = vi.fn();
+const mockListHandedOver = vi.fn();
 vi.mock('@balo/db', () => ({
   projectRequestsRepository: {
     findByIdWithRelations: (...args: unknown[]) => mockFindByIdWithRelations(...args),
   },
   requestExpertRelationshipsRepository: {
     listByRequest: (...args: unknown[]) => mockListByRequest(...args),
+    listHandedOverByRequest: (...args: unknown[]) => mockListHandedOver(...args),
   },
 }));
 
@@ -108,6 +110,7 @@ function fullRelationship(
     deletedAt: Date | null;
     notSelectedAt: Date | null;
     openedAt: Date | null;
+    handedOverAt: Date | null;
   }> = {}
 ): unknown {
   return {
@@ -126,6 +129,7 @@ describe('authorizeRequestFileScope', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockListByRequest.mockResolvedValue([]);
+    mockListHandedOver.mockResolvedValue([]);
     mockHasCapability.mockResolvedValue(true);
     mockHasPlatformCapability.mockReturnValue(true);
   });
@@ -427,9 +431,78 @@ describe('authorizeRequestFileScope', () => {
     expect(scope.tracks.map((t) => t.access.kind)).toEqual(['live', 'closed']);
   });
 
+  // ── Handed-over tracks (BAL-702) ───────────────────────────────────────────────────
+
+  describe('a track an agency handed to a teammate', () => {
+    const handedOverAt = new Date('2026-08-25T10:00:00.000Z');
+    const handedOver = (overrides: Record<string, unknown> = {}): unknown =>
+      fullRelationship({
+        id: OTHER_REL_ID,
+        expertProfileId: OTHER_EXPERT_PROFILE_ID,
+        ...overrides,
+        handedOverAt,
+      });
+
+    beforeEach(() => {
+      mockFindByIdWithRelations.mockResolvedValue(narrowRequest([]));
+      mockListByRequest.mockResolvedValue([fullRelationship()]);
+    });
+
+    it('is on the client arm as a CLOSED track closing at the handover, flagged handed over', async () => {
+      mockListHandedOver.mockResolvedValue([handedOver()]);
+
+      const scope = await authorizeRequestFileScope(sessionUser(), REQUEST_ID);
+
+      if (!scope.ok || scope.side !== 'client') throw new Error('expected the client arm');
+      expect(scope.tracks.map((t) => [t.relationshipId, t.access])).toEqual([
+        [REL_ID, { kind: 'live' }],
+        [OTHER_REL_ID, { kind: 'closed', closedAt: handedOverAt }],
+      ]);
+      expect(scope.tracks.map((t) => t.handedOver)).toEqual([undefined, true]);
+    });
+
+    it('is never a share target: no track on the client arm is live except the teammate’s', async () => {
+      mockListHandedOver.mockResolvedValue([handedOver()]);
+
+      const scope = await authorizeRequestFileScope(sessionUser(), REQUEST_ID);
+
+      if (!scope.ok || scope.side !== 'client') throw new Error('expected the client arm');
+      expect(
+        scope.tracks.filter((t) => t.access.kind === 'live').map((t) => t.relationshipId)
+      ).toEqual([REL_ID]);
+    });
+
+    it('leaves out a track that never opened, as for any track the client never saw', async () => {
+      mockListHandedOver.mockResolvedValue([handedOver({ openedAt: null })]);
+
+      const scope = await authorizeRequestFileScope(sessionUser(), REQUEST_ID);
+
+      if (!scope.ok || scope.side !== 'client') throw new Error('expected the client arm');
+      expect(scope.tracks.map((t) => t.relationshipId)).toEqual([REL_ID]);
+    });
+
+    it('never reaches the expert arm: the teammate’s scope is their own track alone', async () => {
+      mockListHandedOver.mockResolvedValue([handedOver()]);
+      mockFindByIdWithRelations.mockResolvedValue(
+        narrowRequest([
+          { id: REL_ID, expertProfileId: EXPERT_PROFILE_ID, status: 'proposal_submitted' },
+        ])
+      );
+
+      const scope = await authorizeRequestFileScope(
+        sessionUser({ companyId: OTHER_COMPANY_ID, expertProfileId: EXPERT_PROFILE_ID }),
+        REQUEST_ID
+      );
+
+      if (!scope.ok || scope.side !== 'expert') throw new Error('expected the expert arm');
+      expect(scope.viewer.relationshipId).toBe(REL_ID);
+      expect(mockListHandedOver).not.toHaveBeenCalled();
+    });
+  });
+
   // ── No writes on any path (what lets the download action sit on READ_ONLY_ALLOWLIST) ──
 
-  it('performs NO write on any path — only the two documented reads', async () => {
+  it('performs NO write on any path — only the three documented reads', async () => {
     mockFindByIdWithRelations.mockResolvedValue(narrowRequest([]));
     mockListByRequest.mockResolvedValue([fullRelationship()]);
 
@@ -437,5 +510,6 @@ describe('authorizeRequestFileScope', () => {
 
     expect(mockFindByIdWithRelations).toHaveBeenCalledTimes(1);
     expect(mockListByRequest).toHaveBeenCalledTimes(1);
+    expect(mockListHandedOver).toHaveBeenCalledTimes(1);
   });
 });

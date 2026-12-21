@@ -5,6 +5,7 @@ import { conversationsRepository } from '@balo/db';
 import type { SessionUser } from '@/lib/auth/session';
 import { log } from '@/lib/logging';
 import { resolveConversationAccess } from '@/lib/project-request/resolve-conversation-access';
+import { readHandedOverThreadAccess } from '@/lib/project-request/resolve-handed-over-thread-access';
 
 const inputSchema = z.object({
   requestId: z.uuid(),
@@ -30,6 +31,10 @@ export async function runMarkThreadRead(
   try {
     const access = await resolveConversationAccess(user, requestId, relationshipId, 'records');
     if (!access.ok) {
+      // A handed-over thread is a record with nothing waiting on the client (BAL-702), so its
+      // watermark never moves; the gate only keeps this from reading as a denial.
+      const handedOver = await readHandedOverThreadAccess(user, requestId, relationshipId);
+      if (handedOver.ok) return { success: true, lastReadAtIso: new Date().toISOString() };
       return { success: false, error: access.error };
     }
 

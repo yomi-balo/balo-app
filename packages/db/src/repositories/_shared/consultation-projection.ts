@@ -181,10 +181,17 @@ export class MeetingContextUnresolvableError extends Error {
 
 // ── Resolution ─────────────────────────────────────────────────────────
 
-/** The two fields of a context row this module needs — structurally a `MeetingContext`. */
+/** The fields of a context row this module needs — structurally a `MeetingContext`. */
 export interface ProjectionContext {
   contextType: MeetingContextType;
   contextId: string | null;
+  /**
+   * `meeting_contexts.pinned_expert_profile_id` — set only on a `project_discovery` row whose
+   * direct request was repointed by a proposal handover (BAL-702). When present it names the
+   * expert the call was booked with, instead of the request's current `expert_profile_id`.
+   * Optional because a context being written (create/attach) never carries one.
+   */
+  pinnedExpertProfileId?: string | null;
 }
 
 /** Every outcome of walking a meeting's contexts. Only `resolved` is projectable. */
@@ -291,6 +298,11 @@ async function loadRequestExperts(
  * relationships are excluded (the `drizzle-schema` soft-delete query rule), which is what makes
  * a withdrawn expert's stale context resolve `unresolvable` rather than book time on a calendar
  * the marketplace no longer offers.
+ *
+ * A HANDED-OVER relationship (`handed_over_at` set, BAL-702) is deliberately still loaded: its
+ * past calls were booked with that expert, and the projection rows recording them must keep
+ * resolving to that expert rather than surface as drift. The handover cancels the track's
+ * upcoming calls, so this never books new time against the retired track.
  */
 async function loadRelationshipExperts(
   exec: DbExecutor,
@@ -399,6 +411,12 @@ function resolveOneContext(context: ProjectionContext, maps: ContextExpertMaps):
       // `get` alone would flatten into one.
       if (!maps.requestExperts.has(contextId)) {
         return unresolvable;
+      }
+      // A pinned call keeps the expert it was booked with after a handover repointed the
+      // request; it never resolves to the request's new expert.
+      const pinned = context.pinnedExpertProfileId;
+      if (pinned !== undefined && pinned !== null) {
+        return { kind: 'expert', expertProfileId: pinned };
       }
       const expertProfileId = maps.requestExperts.get(contextId) ?? null;
       return expertProfileId === null
@@ -680,6 +698,7 @@ export async function assertProjectionExpertUnchangedTx(
     .select({
       contextType: meetingContexts.contextType,
       contextId: meetingContexts.contextId,
+      pinnedExpertProfileId: meetingContexts.pinnedExpertProfileId,
     })
     .from(meetingContexts)
     .where(and(eq(meetingContexts.meetingId, meetingId), isNull(meetingContexts.deletedAt)));
@@ -854,7 +873,11 @@ function groupContextsByMeeting(
 ): Map<string, ProjectionContext[]> {
   const byMeeting = new Map<string, ProjectionContext[]>();
   for (const row of contextRows) {
-    const context = { contextType: row.contextType, contextId: row.contextId };
+    const context = {
+      contextType: row.contextType,
+      contextId: row.contextId,
+      pinnedExpertProfileId: row.pinnedExpertProfileId,
+    };
     const list = byMeeting.get(row.meetingId);
     if (list === undefined) {
       byMeeting.set(row.meetingId, [context]);
@@ -888,6 +911,7 @@ async function scanLiveMeetings(
       meetingId: meetingContexts.meetingId,
       contextType: meetingContexts.contextType,
       contextId: meetingContexts.contextId,
+      pinnedExpertProfileId: meetingContexts.pinnedExpertProfileId,
     })
     .from(meetingContexts)
     .where(

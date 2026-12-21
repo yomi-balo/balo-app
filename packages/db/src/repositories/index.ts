@@ -668,6 +668,7 @@ export type {
   HandOverOpenProposalInput,
   HandOverOpenProposalResult,
   ProposalHandoverRefusal,
+  RevokedHandoverContactLink,
 } from './proposal-handovers';
 export { engagementHandoversRepository } from './engagement-handovers';
 export type {

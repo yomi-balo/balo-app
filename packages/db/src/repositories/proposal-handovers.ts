@@ -6,6 +6,7 @@ import {
   agencyMembers,
   expertProfiles,
   expressionsOfInterest,
+  meetingContexts,
   projectRequests,
   proposalChangeRequests,
   proposals,
@@ -16,6 +17,7 @@ import { cancelMeetingTx } from './_shared/cancel-meeting-tx';
 import type { DbTx } from './_shared/engagement-supertype';
 import { expertOwnerIsLive } from './_shared/expert-owner-live';
 import { actorMayHandOver, lockEligibleProfile } from './_shared/handover-eligibility';
+import { relationshipIsLive } from './_shared/relationship-live';
 import { acquireRequestLockViaProposalTx } from './_shared/request-lock';
 import { auditEventsRepository } from './audit-events';
 import { conversationsRepository } from './conversations';
@@ -27,7 +29,7 @@ import {
   listByProposalTx as listInstallmentsTx,
 } from './proposal-payment-installments';
 import { revokeLiveForRelationshipTx } from './proposal-share-links';
-import { OPEN_PROPOSAL_STATUSES } from './proposals';
+import { OPEN_PROPOSAL_STATUSES, REQUEST_STATUSES_OUT_OF_PLAY } from './proposals';
 import { advanceRelationshipStatus } from './request-expert-relationships';
 import { copyClientGrantsToRelationshipTx } from './request-shared-files';
 
@@ -40,27 +42,36 @@ import { copyClientGrantsToRelationshipTx } from './request-shared-files';
  *
  * NEW ROWS, OLD ONES RETIRED. The composite FKs (`proposals_rel_expert_match_fk`,
  * `eoi_rel_expert_match_fk`) tie a proposal to its relationship's expert and cannot be updated
- * in place, so the teammate gets a NEW relationship and a copy of the proposal, and the departed
- * expert's relationship, EOI and every proposal version are soft-deleted.
+ * in place, so the teammate gets a NEW relationship and a copy of the proposal. The departed
+ * expert's EOI and every proposal version are soft-deleted; their relationship is MARKED
+ * (`handed_over_at`), not deleted, at the same instant. A marked relationship is closed to every
+ * live read (`_shared/relationship-live.ts`) but stays readable as history through the retained
+ * reads: the client's thread with the former expert and the owner lookup behind past calls'
+ * recaps and files. It keeps its slot in the live-unique index, which the composite FKs of its
+ * soft-deleted proposals and EOI still point at.
  *
  * WHAT IS COPIED. The proposal header (status, pricing, `version`, `balo_fee_bps` and
  * `submitted_at` are kept: the fee is immutable within a version), the current version's
  * milestones, clauses and installments, its change requests, and the client's file grants on the
- * old relationship. Earlier versions stay on the retired relationship as history. Proposal
+ * old relationship. Every version stays on the retired relationship, soft-deleted and readable
+ * as history through `proposalsRepository.listHandedOverVersions`. Proposal
  * documents are NOT copied here: they are R2 objects, so the caller copies them after commit.
  *
  * WHAT IS NOT. The new relationship has its own empty conversation (the old thread is untouched),
- * no EOI, and no `availability_shared_at`. The departed expert's own uploads stay with them.
- * Live share links of the old relationship are revoked, so the client is sent a new one.
+ * no EOI, and no `availability_shared_at`. Every live share link of the old relationship is
+ * revoked, staff-sent contact links included; the result lists them so the caller can tell
+ * whoever sent them to send a new one from the teammate's track. Nothing re-mints a link.
  *
  * ALSO IN THE SAME TRANSACTION. A direct request's `expert_profile_id` is repointed to the
- * teammate (the retired relationship is soft-deleted, not declined, so `relationshipDeniesHosting`
+ * teammate (the retired relationship is marked, not declined, so `relationshipDeniesHosting`
  * is not triggered for anyone). Calls booked on the retired relationship (`request_interaction`)
  * and, on a direct request that names the departed expert, `project_discovery` calls that are
  * still `scheduled` are cancelled;
  * the result lists them so the caller tears down what lives outside the database and tells the
  * client. A call already running refuses the handover (`call_in_progress`). Ended calls keep
- * the former expert.
+ * the former expert: a `request_interaction` call through the marked relationship, and every
+ * live `project_discovery` context of a repointed request through
+ * `meeting_contexts.pinned_expert_profile_id`, written here with the departed expert's profile.
  *
  * STATUS REPLAY. `advanceRelationshipStatus` is the only writer of `opened_at` and
  * `proposal_requested_at`, so the new relationship reaches the old one's status through the legal
@@ -114,6 +125,20 @@ export interface CancelledHandoverMeeting {
   scheduledStart: Date;
 }
 
+/**
+ * A staff-sent contact link (BAL-694) the handover revoked. Nothing replaces it: the caller tells
+ * the request's Balo owner (or, with none, the sender) to send the proposal again from the
+ * teammate's track.
+ */
+export interface RevokedHandoverContactLink {
+  linkId: string;
+  /** Lowercased at send. */
+  recipientEmail: string;
+  recipientFirstName: string | null;
+  /** The staff member who sent it. */
+  sentByUserId: string;
+}
+
 export type HandOverOpenProposalResult =
   | {
       outcome: 'handed_over';
@@ -123,6 +148,8 @@ export type HandOverOpenProposalResult =
       companyId: string;
       title: string | null;
       requestCreatedByUserId: string;
+      /** The request's Balo owner (`project_requests.balo_owner_user_id`); null when unassigned. */
+      baloOwnerUserId: string | null;
       fromExpertProfileId: string;
       toExpertProfileId: string;
       fromProposalId: string;
@@ -132,7 +159,15 @@ export type HandOverOpenProposalResult =
       /** When the departed expert's membership ended. */
       departedAt: Date;
       repointedDirectRequest: boolean;
+      /** Every live link of the old relationship revoked, colleague and contact links alike. */
       revokedShareLinkCount: number;
+      /**
+       * The staff-sent contact links among them. At most one today: a relationship has at most
+       * one live contact link (`proposal_share_link_contact_live_idx`).
+       */
+      revokedContactLinks: RevokedHandoverContactLink[];
+      /** Live `project_discovery` contexts pinned to the departed expert (repointed requests only). */
+      pinnedDiscoveryContextCount: number;
       copiedGrantCount: number;
       /** The calls cancelled, earliest first. */
       cancelledMeetings: CancelledHandoverMeeting[];
@@ -155,9 +190,6 @@ type ReplayableStatus = keyof typeof REPLAY_PATH;
 
 const isReplayableStatus = (status: string): status is ReplayableStatus =>
   Object.hasOwn(REPLAY_PATH, status);
-
-/** Request statuses from which an open proposal can no longer be handed over. */
-const CLOSED_REQUEST_STATUSES = ['closed', 'accepted', 'kickoff_approved'] as const;
 
 /** Meeting states from which a call has begun and not yet ended. */
 const RUNNING_MEETING_STATUSES: ReadonlySet<Meeting['status']> = new Set([
@@ -186,6 +218,7 @@ interface RequestFacts {
   companyId: string;
   title: string;
   createdByUserId: string;
+  baloOwnerUserId: string | null;
   sendTo: 'direct' | 'match';
   /** The expert a direct request names; null on a match request. */
   expertProfileId: string | null;
@@ -240,7 +273,7 @@ async function classifyRetired(
     .where(
       and(
         eq(requestExpertRelationships.projectRequestId, proposal.projectRequestId),
-        isNull(requestExpertRelationships.deletedAt),
+        relationshipIsLive(),
         eq(expertProfiles.userId, input.toUserId),
         eq(expertProfiles.agencyId, input.agencyId)
       )
@@ -276,7 +309,10 @@ async function findDepartedAt(
   return row?.deletedAt ?? null;
 }
 
-/** The old relationship, locked `FOR UPDATE`; undefined unless it is live and still open. */
+/**
+ * The old relationship, locked `FOR UPDATE`; undefined unless it is live (neither deleted nor
+ * handed over) and still open.
+ */
 async function lockOpenRelationship(
   tx: DbTx,
   relationshipId: string
@@ -288,12 +324,7 @@ async function lockOpenRelationship(
       notSelectedAt: requestExpertRelationships.notSelectedAt,
     })
     .from(requestExpertRelationships)
-    .where(
-      and(
-        eq(requestExpertRelationships.id, relationshipId),
-        isNull(requestExpertRelationships.deletedAt)
-      )
-    )
+    .where(and(eq(requestExpertRelationships.id, relationshipId), relationshipIsLive()))
     .for('update');
   if (row?.declinedAt !== null || row.notSelectedAt !== null) return undefined;
   return isReplayableStatus(row.status) ? { status: row.status } : undefined;
@@ -309,6 +340,7 @@ async function findRequestFacts(
       companyId: projectRequests.companyId,
       title: projectRequests.title,
       createdByUserId: projectRequests.createdByUserId,
+      baloOwnerUserId: projectRequests.baloOwnerUserId,
       sendTo: projectRequests.sendTo,
       expertProfileId: projectRequests.expertProfileId,
     })
@@ -348,6 +380,11 @@ async function expertStillOnTeam(
   return member !== undefined;
 }
 
+/**
+ * Whether the teammate already holds a relationship on the request that occupies the live-unique
+ * slot (`request_expert_relationship_unique_idx`, partial on `deleted_at IS NULL`). A handed-over
+ * track of theirs counts too: it keeps that slot, so a new relationship could not be inserted.
+ */
 async function teammateOnRequest(
   tx: DbTx,
   projectRequestId: string,
@@ -411,7 +448,7 @@ async function gateHandover(
   const relationship = await lockOpenRelationship(tx, proposal.relationshipId);
   const request = await findRequestFacts(tx, proposal.projectRequestId);
   if (relationship === undefined || request === undefined) return refuse('not_live');
-  if ((CLOSED_REQUEST_STATUSES as readonly string[]).includes(request.status)) {
+  if ((REQUEST_STATUSES_OUT_OF_PLAY as readonly string[]).includes(request.status)) {
     return refuse('not_live');
   }
 
@@ -593,7 +630,37 @@ async function cancelCalls(
   );
 }
 
-/** Soft-delete every live proposal version, then the EOI, then the relationship. */
+/**
+ * Pin every live, still unpinned `project_discovery` context of the request to the departed
+ * expert, so calls booked while the request named them keep resolving to them after the repoint
+ * (owner lookup, recap and file access, the consultation projection). A context pinned by an
+ * earlier handover already names the expert it was booked with and is left alone. Returns how
+ * many were pinned.
+ */
+async function pinDiscoveryContexts(
+  tx: DbTx,
+  projectRequestId: string,
+  departedExpertProfileId: string
+): Promise<number> {
+  const pinned = await tx
+    .update(meetingContexts)
+    .set({ pinnedExpertProfileId: departedExpertProfileId, updatedAt: new Date() })
+    .where(
+      and(
+        eq(meetingContexts.contextType, 'project_discovery'),
+        eq(meetingContexts.contextId, projectRequestId),
+        isNull(meetingContexts.pinnedExpertProfileId),
+        isNull(meetingContexts.deletedAt)
+      )
+    )
+    .returning({ id: meetingContexts.id });
+  return pinned.length;
+}
+
+/**
+ * Soft-delete every live proposal version and the EOI, and mark the relationship handed over,
+ * all at one instant. The relationship is not soft-deleted: it stays readable as history.
+ */
 async function retireOldTrack(tx: DbTx, relationshipId: string): Promise<void> {
   const now = new Date();
   await tx
@@ -611,13 +678,8 @@ async function retireOldTrack(tx: DbTx, relationshipId: string): Promise<void> {
     );
   await tx
     .update(requestExpertRelationships)
-    .set({ deletedAt: now, updatedAt: now })
-    .where(
-      and(
-        eq(requestExpertRelationships.id, relationshipId),
-        isNull(requestExpertRelationships.deletedAt)
-      )
-    );
+    .set({ handedOverAt: now, updatedAt: now })
+    .where(and(eq(requestExpertRelationships.id, relationshipId), relationshipIsLive()));
 }
 
 async function handOver(
@@ -652,16 +714,32 @@ async function handOver(
     fromRelationshipId: proposal.relationshipId,
     toRelationshipId,
   });
-  const revokedShareLinkCount = await revokeLiveForRelationshipTx(tx, {
+  const revokedLinks = await revokeLiveForRelationshipTx(tx, {
     relationshipId: proposal.relationshipId,
     revokedByUserId: input.actorUserId,
   });
+  const revokedShareLinkCount = revokedLinks.length;
+  const revokedContactLinks = revokedLinks.flatMap((link) =>
+    link.isContactLink
+      ? [
+          {
+            linkId: link.linkId,
+            recipientEmail: link.recipientEmail,
+            recipientFirstName: link.recipientFirstName,
+            sentByUserId: link.createdByUserId,
+          },
+        ]
+      : []
+  );
   const repointedDirectRequest = await repointDirectRequest(
     tx,
     proposal.projectRequestId,
     proposal.expertProfileId,
     gate.toExpertProfileId
   );
+  const pinnedDiscoveryContextCount = repointedDirectRequest
+    ? await pinDiscoveryContexts(tx, proposal.projectRequestId, proposal.expertProfileId)
+    : 0;
   const cancelledMeetings = await cancelCalls(tx, gate.meetingsToCancel, input.actorUserId);
   await retireOldTrack(tx, proposal.relationshipId);
 
@@ -681,9 +759,11 @@ async function handOver(
         projectRequestId: proposal.projectRequestId,
         cancelledMeetingCount: cancelledMeetings.length,
         revokedShareLinkCount,
+        revokedContactLinkIds: revokedContactLinks.map((link) => link.linkId),
         copiedGrantCount,
         copiedChangeRequestCount: copy.changeRequestCount,
         repointedDirectRequest,
+        pinnedDiscoveryContextCount,
       },
     },
     tx
@@ -696,6 +776,7 @@ async function handOver(
     companyId: gate.request.companyId,
     title: gate.request.title,
     requestCreatedByUserId: gate.request.createdByUserId,
+    baloOwnerUserId: gate.request.baloOwnerUserId,
     fromExpertProfileId: proposal.expertProfileId,
     toExpertProfileId: gate.toExpertProfileId,
     fromProposalId: proposal.id,
@@ -705,6 +786,8 @@ async function handOver(
     departedAt: gate.departedAt,
     repointedDirectRequest,
     revokedShareLinkCount,
+    revokedContactLinks,
+    pinnedDiscoveryContextCount,
     copiedGrantCount,
     cancelledMeetings: [...cancelledMeetings].sort(
       (a, b) => a.scheduledStart.getTime() - b.scheduledStart.getTime()

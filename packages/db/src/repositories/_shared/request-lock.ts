@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { db } from '../../client';
 import { proposals, requestExpertRelationships } from '../../schema';
+import { relationshipIsLive } from './relationship-live';
 
 /**
  * ⚠ THE TRANSACTION HANDLE, NOT `DbExecutor` — AND THAT IS A DELIBERATE NARROWING (BAL-546,
@@ -257,8 +258,9 @@ async function lockIfFound(
 
 /**
  * Resolve the request id from a `relationshipId` with a PLAIN, UNLOCKED read, then take the
- * per-request advisory lock. Returns `undefined` when the relationship is missing or
- * soft-deleted — the caller's own not-found guard fires unchanged, and no lock is taken.
+ * per-request advisory lock. Returns `undefined` when the relationship is missing, soft-deleted
+ * or handed over (`relationshipIsLive`) — the caller's own not-found guard fires unchanged, and
+ * no lock is taken.
  *
  * ⚠ D8 — THE WRITE-ONCE PREMISE. This pre-lock read is racy in principle (it runs before any
  * lock is held), and that is acceptable ONLY because `request_expert_relationships
@@ -273,12 +275,7 @@ export async function acquireRequestLockViaRelationshipTx(
   const [row] = await tx
     .select({ projectRequestId: requestExpertRelationships.projectRequestId })
     .from(requestExpertRelationships)
-    .where(
-      and(
-        eq(requestExpertRelationships.id, relationshipId),
-        isNull(requestExpertRelationships.deletedAt)
-      )
-    );
+    .where(and(eq(requestExpertRelationships.id, relationshipId), relationshipIsLive()));
   return lockIfFound(tx, row);
 }
 

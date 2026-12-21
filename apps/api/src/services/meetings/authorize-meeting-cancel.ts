@@ -235,18 +235,20 @@ export async function authorizeMeetingCancel(
   }
 
   // ARM 2 — EXPERT, engagement axis. `subject` is structurally a holder-bearing context (never
-  // `admin`), so it is passed straight to `hasEngagementCapability` with no re-shape and no
-  // `admin` guard — see the docblock on why such a guard would be dead code.
+  // `admin`), so it is passed whole to `hasEngagementCapability` with no `admin` guard — see the
+  // docblock on why such a guard would be dead code. Re-shaping it to its two identity fields
+  // would drop `pinnedExpertProfileId` and judge the request's current expert instead.
   //
   // ⚠ THIS ARM IS NOT NARROWED TO THE ENGAGEMENT-GRAIN LABELS. `authorize-engagement-host.ts`
   // implements all eight arms, including the two REQUEST-grain ones and their shared
   // `relationshipDeniesHosting` predicate — so a `request_interaction` consultation (live since
   // BAL-283) is correctly gated here today. Only the WEB affordance is case-scoped.
   if (
-    await hasEngagementCapability({ id: userId }, ENGAGEMENT_CAPABILITIES.MANAGE_ENGAGEMENT, {
-      contextType: subject.contextType,
-      contextId: subject.contextId,
-    })
+    await hasEngagementCapability(
+      { id: userId },
+      ENGAGEMENT_CAPABILITIES.MANAGE_ENGAGEMENT,
+      subject
+    )
   ) {
     return { ok: true, meeting, subject, actorRole: 'expert', companyId, expertProfileId };
   }

@@ -6,6 +6,7 @@ import {
   type ProjectRequestWithRelations,
 } from '@balo/db';
 import { resolveRequestTrackFileAccess, type RequestTrackRef } from '@balo/shared/authz';
+import { relationshipIsOpened } from '@balo/shared/project-requests';
 import type { SessionUser } from '@/lib/auth/session';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { hasPlatformCapability, PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
@@ -46,6 +47,11 @@ export interface RequestTrackStanding {
 /** A resolved track ref plus its raw standing columns. Assignable to `RequestTrackRef`. */
 export interface RequestFileTrack extends RequestTrackRef {
   readonly standing: RequestTrackStanding;
+  /**
+   * BAL-702 — set on a track an agency handed to a teammate. It is closed for sharing and is on
+   * the CLIENT arm only, which is what keeps the former expert's files visible to the client.
+   */
+  readonly handedOver?: true;
 }
 
 export type RequestFileScope =
@@ -127,6 +133,35 @@ async function loadTracks(projectRequestId: string): Promise<RequestFileTrack[]>
   }));
 }
 
+/**
+ * BAL-702 — the tracks an agency handed over to a teammate, as CLOSED tracks closing at the
+ * handover. `handed_over_at` leaves `deleted_at` NULL, so `listByRequest` no longer returns them,
+ * and without this the client would lose the files the former expert shared (an expert upload is
+ * visible to the client only through its track). Closed, so none is ever a share target; an
+ * unopened one is left out, as for any track the client never saw.
+ *
+ * Client arm only. The teammate's scope never lists these, and an expert upload is hard-fixed to
+ * its own track, so the new expert reads none of them.
+ */
+async function loadHandedOverTracks(projectRequestId: string): Promise<RequestFileTrack[]> {
+  const relationships =
+    await requestExpertRelationshipsRepository.listHandedOverByRequest(projectRequestId);
+  return relationships
+    .filter((relationship) => relationshipIsOpened(relationship))
+    .map((relationship) => ({
+      relationshipId: relationship.id,
+      expertProfileId: relationship.expertProfileId,
+      access: { kind: 'closed', closedAt: relationship.handedOverAt },
+      handedOver: true,
+      standing: {
+        status: relationship.status,
+        declinedAt: relationship.declinedAt,
+        notSelectedAt: relationship.notSelectedAt,
+        openedAt: relationship.openedAt,
+      },
+    }));
+}
+
 export async function authorizeRequestFileScope(
   user: SessionUser,
   requestId: string
@@ -167,7 +202,11 @@ export async function authorizeRequestFileScope(
       return denied(user, requestId, 'client_capability_denied');
     }
     // The client is blind to an expert whose track has not opened — they never enter the scope.
-    const tracks = (await loadTracks(requestId)).filter(
+    const [liveTracks, handedOverTracks] = await Promise.all([
+      loadTracks(requestId),
+      loadHandedOverTracks(requestId),
+    ]);
+    const tracks = [...liveTracks, ...handedOverTracks].filter(
       (track) => track.access.kind !== 'unopened'
     );
     return { ok: true, side: 'client', request, companyId: request.companyId, tracks };

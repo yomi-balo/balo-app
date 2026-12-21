@@ -357,5 +357,5 @@ export function handoverRateLine(
  * a booked call and that the client is told. Names, never pronouns, as the confirm's other lines do.
  */
 export function handoverProposalLine(fromName: string, clientName: string, name: string): string {
-  return `We’ll copy the proposal to ${name}. ${clientName} gets a new proposal link and a fresh conversation, and any call booked with ${fromName} is cancelled so ${clientName} can book ${name}. We’ll let ${clientName} know.`;
+  return `We’ll copy ${fromName}’s proposal to ${name} and let ${clientName} know. ${clientName} keeps the earlier conversation to read, and ${name} starts a fresh one. If ${clientName} had a call booked with ${fromName}, we’ll cancel it so they can book ${name} instead. Any link already shared to the proposal stops working.`;
 }

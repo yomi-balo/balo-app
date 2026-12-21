@@ -127,6 +127,23 @@ describe('resolveExpertCalendarFacts — one arm per bookable context', () => {
     expect(mockFindCaseByEngagementId).not.toHaveBeenCalled();
   });
 
+  it('project_discovery → the same facts whichever expert the request names or a context pins', async () => {
+    // A proposal handover repoints a direct request to the teammate and pins the existing
+    // discovery calls to the former expert (BAL-702). The facts name the company and the title
+    // only, so neither expert can change them: the expert comes from the booking, never from here.
+    const resolveFor = async (requestExpertProfileId: string): Promise<unknown> => {
+      mockFindProjectRequestById.mockResolvedValue({
+        id: REQUEST_ID,
+        companyId: COMPANY.id,
+        expertProfileId: requestExpertProfileId,
+        title: 'Salesforce CPQ rollout',
+      });
+      return resolveExpertCalendarFacts(subject('project_discovery', REQUEST_ID), fakeLog());
+    };
+
+    expect(await resolveFor('expert-after-repoint')).toEqual(await resolveFor('expert-1'));
+  });
+
   it('request_interaction → the two-hop, company off the REQUEST and title off the same row', async () => {
     mockFindRelationshipById.mockResolvedValue({
       id: RELATIONSHIP_ID,

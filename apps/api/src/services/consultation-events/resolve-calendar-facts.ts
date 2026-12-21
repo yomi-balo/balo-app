@@ -23,6 +23,11 @@ import {
  * check. All of them ran BEFORE the booking committed, and re-deciding here could only
  * withhold a calendar entry from a meeting that legitimately exists.
  *
+ * ⚠ THE EXPERT IS NOT AMONG THE FACTS. Only the company and the title are read, so a `project_discovery`
+ * context pinned to a former expert (BAL-702) resolves exactly as an unpinned one: the pin changes
+ * `resolveContextOwner`'s expert, which this module never consumes. The expert of a calendar entry
+ * comes from the booking (`created.expertProfileId`).
+ *
  * ⚠ NEVER THROWS. The booking has already committed by the time anything here runs
  * (`jobs/booking-calendar-projection-job.ts`'s projection), so every failure degrades to `undefined`
  * plus a log line. A best-effort projection must never be able to reject the promise a

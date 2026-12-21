@@ -304,6 +304,32 @@ describe('proposalShareLinksRepository.findRefreshableContactLink', () => {
     });
   });
 
+  it.each([
+    ['handed over to a teammate', { handedOverAt: PAST }],
+    ['soft-deleted', { deletedAt: PAST }],
+  ] as const)(
+    'is undefined for an otherwise refreshable link once its relationship is %s',
+    async (_label, retired) => {
+      const { link, relationshipId } = await proposalShareLinkFactory({
+        contact: {},
+        values: { expiresAt: PAST },
+      });
+      expect(
+        (await proposalShareLinksRepository.findRefreshableContactLink(link.tokenHash, NOW))
+          ?.presentedLinkId
+      ).toBe(link.id);
+
+      await db
+        .update(requestExpertRelationships)
+        .set(retired)
+        .where(eq(requestExpertRelationships.id, relationshipId));
+
+      expect(
+        await proposalShareLinksRepository.findRefreshableContactLink(link.tokenHash, NOW)
+      ).toBeUndefined();
+    }
+  );
+
   it('judges expiry at the injected now, not the database clock', async () => {
     const { link } = await proposalShareLinkFactory({ contact: {}, values: { expiresAt: FUTURE } });
     const later = new Date(FUTURE.getTime() + 1000);
@@ -895,7 +921,24 @@ describe('revokeLiveForRelationshipTx (BAL-702)', () => {
       })
     );
 
-    expect(revoked).toBe(2);
+    expect([...revoked].sort((a, b) => a.linkId.localeCompare(b.linkId))).toEqual(
+      [
+        {
+          linkId: plain.link.id,
+          recipientEmail: plain.link.recipientEmail,
+          recipientFirstName: null,
+          isContactLink: false,
+          createdByUserId: plain.createdByUserId,
+        },
+        {
+          linkId: contact.link.id,
+          recipientEmail: 'dana@example.com',
+          recipientFirstName: 'Dana',
+          isContactLink: true,
+          createdByUserId: contact.createdByUserId,
+        },
+      ].sort((a, b) => a.linkId.localeCompare(b.linkId))
+    );
     const rows = await db
       .select()
       .from(proposalShareLinks)
@@ -933,7 +976,7 @@ describe('revokeLiveForRelationshipTx (BAL-702)', () => {
       })
     );
 
-    expect(revoked).toBe(0);
+    expect(revoked).toEqual([]);
     const [kept] = await db
       .select()
       .from(proposalShareLinks)

@@ -14,7 +14,8 @@ import {
   users,
 } from '../schema';
 import { expertOwnerIsLive } from './_shared/expert-owner-live';
-import { OPEN_PROPOSAL_STATUSES } from './proposals';
+import { relationshipIsLive } from './_shared/relationship-live';
+import { OPEN_PROPOSAL_STATUSES, REQUEST_STATUSES_OUT_OF_PLAY } from './proposals';
 
 /**
  * agency-work (ADR-1062) — an agency's live work, split by whether the expert delivering it is
@@ -156,9 +157,6 @@ async function selectEngagementWork(agencyId: string, scope: WorkScope): Promise
   );
 }
 
-/** A proposal's request is still in play: not closed, accepted or kicked off. */
-const REQUEST_STATUSES_OUT_OF_PLAY = ['closed', 'accepted', 'kickoff_approved'] as const;
-
 /**
  * Open proposals left by a departed expert. Only the `departed` standing reads proposals.
  *
@@ -196,7 +194,7 @@ async function selectProposalWork(agencyId: string, scope: WorkScope): Promise<A
       requestExpertRelationships,
       and(
         eq(requestExpertRelationships.id, proposals.relationshipId),
-        isNull(requestExpertRelationships.deletedAt),
+        relationshipIsLive(),
         inArray(requestExpertRelationships.status, ['proposal_requested', 'proposal_submitted']),
         isNull(requestExpertRelationships.declinedAt),
         isNull(requestExpertRelationships.notSelectedAt)

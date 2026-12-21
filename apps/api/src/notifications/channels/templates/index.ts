@@ -122,11 +122,13 @@ import {
 import {
   ProposalExpertReassignedClientEmail,
   ProposalExpertReassignedExpertEmail,
+  ProposalExpertReassignedOwnerEmail,
 } from './proposal-expert-reassigned.js';
 import {
   proposalReassignedClientHeadline,
   proposalReassignedExpertHeadline,
   proposalReassignedFields,
+  proposalReassignedOwnerHeadline,
   proposalReassignedPath,
 } from './proposal-expert-reassigned-copy.js';
 import { teamSettingsPath } from './team-settings-path.js';
@@ -2051,6 +2053,20 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: sanitizeSubjectTitle(proposalReassignedExpertHeadline(fields)),
+    };
+  },
+
+  // The handover revoked a link the Balo team sent: the request's Balo owner sends it again.
+  'proposal-expert-reassigned-owner': (data) => {
+    const fields = proposalReassignedFields(data);
+    return {
+      component: React.createElement(ProposalExpertReassignedOwnerEmail, {
+        ...fields,
+        firstName: (data.recipientName as string) ?? 'there',
+        requestUrl: `${BASE_URL}${proposalReassignedPath(data)}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: sanitizeSubjectTitle(proposalReassignedOwnerHeadline(fields)),
     };
   },
 

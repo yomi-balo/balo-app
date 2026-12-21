@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { selectPrimaryMeetingContext } from '@balo/shared/meetings';
 import { db } from '../client';
 import {
   agencyMembers,
   auditEvents,
+  consultations,
   conversationContexts,
   expertProfiles,
   expressionsOfInterest,
+  meetingContexts,
   meetings,
   projectRequests,
   proposalChangeRequests,
@@ -32,12 +35,19 @@ import {
   requestExpertRelationshipFactory,
   userFactory,
 } from '../test/factories';
+import { findProjectionDrift } from './_shared/consultation-projection';
+import { resolveMeetingContextOwner } from './_shared/meeting-context-owner';
 import { expertsRepository } from './experts';
+import { meetingContextsRepository } from './meeting-contexts';
+import { projectRequestsRepository } from './project-requests';
+import { proposalShareLinksRepository } from './proposal-share-links';
+import { proposalsRepository } from './proposals';
 import {
   proposalHandoversRepository,
   type HandOverOpenProposalResult,
   type ProposalHandoverRefusal,
 } from './proposal-handovers';
+import { requestExpertRelationshipsRepository } from './request-expert-relationships';
 
 /**
  * `proposalHandoversRepository.handOverOpenProposal` against real Postgres: the new rows, the
@@ -180,6 +190,7 @@ async function auditRows(proposalId: string): Promise<(typeof auditEvents.$infer
     .where(and(eq(auditEvents.entityId, proposalId), eq(auditEvents.action, HANDOVER_ACTION)));
 }
 
+/** The request's live relationships: neither soft-deleted nor handed over. */
 async function liveRelationships(
   requestId: string
 ): Promise<(typeof requestExpertRelationships.$inferSelect)[]> {
@@ -189,7 +200,8 @@ async function liveRelationships(
     .where(
       and(
         eq(requestExpertRelationships.projectRequestId, requestId),
-        isNull(requestExpertRelationships.deletedAt)
+        isNull(requestExpertRelationships.deletedAt),
+        isNull(requestExpertRelationships.handedOverAt)
       )
     );
 }
@@ -265,6 +277,9 @@ describe('proposalHandoversRepository.handOverOpenProposal', () => {
         proposalStatus: 'submitted',
         repointedDirectRequest: true,
         revokedShareLinkCount: 0,
+        revokedContactLinks: [],
+        pinnedDiscoveryContextCount: 0,
+        baloOwnerUserId: null,
         copiedGrantCount: 0,
         cancelledMeetings: [],
       });
@@ -356,8 +371,15 @@ describe('proposalHandoversRepository.handOverOpenProposal', () => {
         .select()
         .from(requestExpertRelationships)
         .where(eq(requestExpertRelationships.id, seed.relationshipId));
-      expect(oldRel?.deletedAt).not.toBeNull();
+      // Marked, not deleted, and not declined: the status and decline columns are untouched.
+      expect(oldRel?.deletedAt).toBeNull();
+      expect(oldRel?.handedOverAt).not.toBeNull();
+      expect(oldRel?.status).toBe('proposal_submitted');
       expect(oldRel?.declinedAt).toBeNull();
+      // One instant for the whole retirement.
+      const retiredAt = oldRel?.handedOverAt?.getTime();
+      expect(oldProposals.map((row) => row.deletedAt?.getTime())).toEqual([retiredAt, retiredAt]);
+      expect(oldEoi?.deletedAt?.getTime()).toBe(retiredAt);
 
       const audit = await auditRows(seed.proposalId);
       expect(audit).toHaveLength(1);
@@ -375,9 +397,11 @@ describe('proposalHandoversRepository.handOverOpenProposal', () => {
           projectRequestId: seed.requestId,
           cancelledMeetingCount: 0,
           revokedShareLinkCount: 0,
+          revokedContactLinkIds: [],
           copiedGrantCount: 0,
           copiedChangeRequestCount: 1,
           repointedDirectRequest: true,
+          pinnedDiscoveryContextCount: 0,
         },
       });
     });
@@ -464,6 +488,11 @@ describe('proposalHandoversRepository.handOverOpenProposal', () => {
   describe('what the client carries over', () => {
     it("copies live grants, skips a deleted file's, and revokes live share links", async () => {
       const seed = await seedHandover();
+      const staff = await userFactory({ platformRole: 'admin' });
+      await db
+        .update(projectRequests)
+        .set({ baloOwnerUserId: staff.id })
+        .where(eq(projectRequests.id, seed.requestId));
       const insertFile = async (deleted: boolean): Promise<string> => {
         const [file] = await db
           .insert(requestSharedFiles)
@@ -511,9 +540,9 @@ describe('proposalHandoversRepository.handOverOpenProposal', () => {
             invitedByUserId: seed.adminUserId,
             conversationId: randomUUID(),
           },
-          createdByUserId: seed.fromUserId,
+          createdByUserId: staff.id,
           contact: {},
-          values: { recipientEmail: 'dana@example.com' },
+          values: { recipientEmail: 'dana@example.com', recipientFirstName: 'Dana' },
         }),
       ]);
 
@@ -521,6 +550,18 @@ describe('proposalHandoversRepository.handOverOpenProposal', () => {
 
       expect(result.copiedGrantCount).toBe(1);
       expect(result.revokedShareLinkCount).toBe(2);
+      // Only the staff-sent contact link is reported, with what the owner notice needs.
+      expect(result.revokedContactLinks).toEqual([
+        {
+          linkId: contact.id,
+          recipientEmail: 'dana@example.com',
+          recipientFirstName: 'Dana',
+          sentByUserId: staff.id,
+        },
+      ]);
+      expect(result.baloOwnerUserId).toBe(staff.id);
+      const [audit] = await auditRows(seed.proposalId);
+      expect(audit?.metadata).toMatchObject({ revokedContactLinkIds: [contact.id] });
       const grants = await db
         .select()
         .from(requestFileGrants)
@@ -648,6 +689,217 @@ describe('proposalHandoversRepository.handOverOpenProposal', () => {
       });
 
       await expectRefused(seed, await handOver(seed), 'call_in_progress');
+    });
+  });
+
+  describe('history after the handover', () => {
+    async function ownerOf(meetingId: string): Promise<{
+      companyId: string;
+      expertProfileId: string | null;
+    }> {
+      const primary = selectPrimaryMeetingContext(
+        await meetingContextsRepository.listByMeeting(meetingId)
+      );
+      if (!primary.ok) throw new Error(`no primary context: ${primary.reason}`);
+      const owner = await resolveMeetingContextOwner(primary.context);
+      if (owner === undefined) throw new Error('owner not resolved');
+      return { companyId: owner.companyId, expertProfileId: owner.expertProfileId };
+    }
+
+    async function companyOf(requestId: string): Promise<string | undefined> {
+      const [row] = await db
+        .select({ companyId: projectRequests.companyId })
+        .from(projectRequests)
+        .where(eq(projectRequests.id, requestId));
+      return row?.companyId;
+    }
+
+    /** An ended call with the projection row its booking wrote. */
+    async function seedEndedCall(
+      context: { contextType: 'request_interaction' | 'project_discovery'; contextId: string },
+      expertProfileId: string
+    ): Promise<string> {
+      const start = new Date(Date.now() - 48 * HOUR_MS);
+      const end = new Date(start.getTime() + HOUR_MS);
+      const { meeting } = await meetingFactory({
+        contexts: [context],
+        values: { status: 'ended', scheduledStart: start, scheduledEnd: end },
+      });
+      await db
+        .insert(consultations)
+        .values({ meetingId: meeting.id, expertProfileId, startAt: start, endAt: end });
+      return meeting.id;
+    }
+
+    it('keeps the old track readable through the retained reads and out of every live one', async () => {
+      const seed = await seedHandover();
+
+      const result = expectHandedOver(await handOver(seed));
+
+      expect(
+        await requestExpertRelationshipsRepository.findById(seed.relationshipId)
+      ).toBeUndefined();
+      const retained = await requestExpertRelationshipsRepository.findRetainedById(
+        seed.relationshipId
+      );
+      expect(retained).toMatchObject({
+        id: seed.relationshipId,
+        expertProfileId: seed.fromProfileId,
+        deletedAt: null,
+      });
+      expect(retained?.handedOverAt).not.toBeNull();
+      const handedOver = await requestExpertRelationshipsRepository.listHandedOverByRequest(
+        seed.requestId
+      );
+      expect(handedOver.map((row) => row.id)).toEqual([seed.relationshipId]);
+      const listed = await requestExpertRelationshipsRepository.listByRequest(seed.requestId);
+      expect(listed.map((row) => row.id)).toEqual([result.toRelationshipId]);
+      const request = await projectRequestsRepository.findByIdWithRelations(seed.requestId);
+      expect(request?.relationships.map((row) => row.id)).toEqual([result.toRelationshipId]);
+      const [oldThread] = await db
+        .select()
+        .from(conversationContexts)
+        .where(
+          and(
+            eq(conversationContexts.contextType, 'relationship'),
+            eq(conversationContexts.contextId, seed.relationshipId)
+          )
+        );
+      expect(oldThread?.deletedAt).toBeNull();
+    });
+
+    it('lists the versions the old track held at handover, oldest first, and nothing else', async () => {
+      const seed = await seedHandover({ version: 2 });
+      const earlierVersion = {
+        relationshipId: seed.relationshipId,
+        projectRequestId: seed.requestId,
+        expertProfileId: seed.fromProfileId,
+        status: 'resubmitted' as const,
+        version: 1,
+        isCurrent: false,
+        overview: 'An earlier version',
+        priceCents: 400_000,
+      };
+      const [earlier] = await db
+        .insert(proposals)
+        .values(earlierVersion)
+        .returning({ id: proposals.id });
+      await db
+        .insert(proposals)
+        .values({ ...earlierVersion, deletedAt: new Date(Date.now() - HOUR_MS) });
+      expect(await proposalsRepository.listHandedOverVersions(seed.relationshipId)).toEqual([]);
+
+      const result = expectHandedOver(await handOver(seed));
+
+      const versions = await proposalsRepository.listHandedOverVersions(seed.relationshipId);
+      expect(versions.map((row) => row.id)).toEqual([earlier?.id, seed.proposalId]);
+      expect(await proposalsRepository.listHandedOverVersions(result.toRelationshipId)).toEqual([]);
+    });
+
+    it("resolves a past request_interaction call's owner to the client and the former expert", async () => {
+      const seed = await seedHandover();
+      const meetingId = await seedEndedCall(
+        { contextType: 'request_interaction', contextId: seed.relationshipId },
+        seed.fromProfileId
+      );
+
+      expectHandedOver(await handOver(seed));
+
+      expect(await ownerOf(meetingId)).toEqual({
+        companyId: await companyOf(seed.requestId),
+        expertProfileId: seed.fromProfileId,
+      });
+      expect(await findProjectionDrift({ meetingIds: [meetingId] })).toEqual([]);
+    });
+
+    it('pins a past discovery call to the former expert, while a later one resolves to the teammate', async () => {
+      const seed = await seedHandover();
+      const pastId = await seedEndedCall(
+        { contextType: 'project_discovery', contextId: seed.requestId },
+        seed.fromProfileId
+      );
+
+      const result = expectHandedOver(await handOver(seed));
+
+      expect(result.repointedDirectRequest).toBe(true);
+      expect(result.pinnedDiscoveryContextCount).toBe(1);
+      const [pastContext] = await db
+        .select()
+        .from(meetingContexts)
+        .where(eq(meetingContexts.meetingId, pastId));
+      expect(pastContext?.pinnedExpertProfileId).toBe(seed.fromProfileId);
+      expect(await ownerOf(pastId)).toEqual({
+        companyId: await companyOf(seed.requestId),
+        expertProfileId: seed.fromProfileId,
+      });
+      expect(await findProjectionDrift({ meetingIds: [pastId] })).toEqual([]);
+
+      const later = await meetingFactory({
+        contexts: [{ contextType: 'project_discovery', contextId: seed.requestId }],
+      });
+      expect(await ownerOf(later.meeting.id)).toMatchObject({
+        expertProfileId: seed.toProfileId,
+      });
+      const [audit] = await auditRows(seed.proposalId);
+      expect(audit?.metadata).toMatchObject({ pinnedDiscoveryContextCount: 1 });
+    });
+
+    it('leaves a context pinned by an earlier handover on the expert it names', async () => {
+      const seed = await seedHandover();
+      const earlier = await expertFactory();
+      const pastId = await seedEndedCall(
+        { contextType: 'project_discovery', contextId: seed.requestId },
+        earlier.id
+      );
+      await db
+        .update(meetingContexts)
+        .set({ pinnedExpertProfileId: earlier.id })
+        .where(eq(meetingContexts.meetingId, pastId));
+
+      const result = expectHandedOver(await handOver(seed));
+
+      expect(result.pinnedDiscoveryContextCount).toBe(0);
+      expect(await ownerOf(pastId)).toMatchObject({ expertProfileId: earlier.id });
+    });
+
+    it('pins nothing on a match request, whose discovery calls name no expert', async () => {
+      const seed = await seedHandover({ sendTo: 'match' });
+      const { meeting } = await meetingFactory({
+        contexts: [{ contextType: 'project_discovery', contextId: seed.requestId }],
+        values: { status: 'ended' },
+      });
+
+      const result = expectHandedOver(await handOver(seed));
+
+      expect(result.pinnedDiscoveryContextCount).toBe(0);
+      const [context] = await db
+        .select()
+        .from(meetingContexts)
+        .where(eq(meetingContexts.meetingId, meeting.id));
+      expect(context?.pinnedExpertProfileId).toBeNull();
+    });
+
+    it('never offers a refresh of a contact link the handover revoked', async () => {
+      const seed = await seedHandover();
+      const staff = await userFactory({ platformRole: 'admin' });
+      const { link } = await proposalShareLinkFactory({
+        relationship: {
+          relationship: await relationshipRow(seed.relationshipId),
+          projectRequestId: seed.requestId,
+          expertProfileId: seed.fromProfileId,
+          invitedByUserId: seed.adminUserId,
+          conversationId: randomUUID(),
+        },
+        createdByUserId: staff.id,
+        contact: {},
+        values: { recipientEmail: 'dana@example.com', expiresAt: new Date(Date.now() - 1000) },
+      });
+
+      expectHandedOver(await handOver(seed));
+
+      expect(
+        await proposalShareLinksRepository.findRefreshableContactLink(link.tokenHash)
+      ).toBeUndefined();
     });
   });
 

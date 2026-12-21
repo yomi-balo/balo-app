@@ -181,6 +181,17 @@ function clientNudge(
   // viewer's or a teammate's last word would read as if the expert had written it.
   const expertPreview = thread.latestMessageFromExpert ? preview : undefined;
 
+  // BAL-702 — an expert the agency handed this proposal over from. Checked FIRST: its relationship
+  // status is frozen at whatever the track reached, which would otherwise read as a live prompt.
+  if (thread.stage === 'handed_over') {
+    return {
+      variant: 'done',
+      icon: MessageSquare,
+      headline: `${name} is no longer on this request`,
+      sub: 'A teammate at the agency has taken it over. This earlier conversation stays here for your records.',
+    };
+  }
+
   // BAL-540 — the request closed. Checked BEFORE the decided-rank branch below: `closed`
   // outranks `accepted` (requestStatusRank), so without this arm a closed request whose
   // thread was `won` before the close would fall into the won cells below — the `accepted`

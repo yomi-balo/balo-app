@@ -198,6 +198,48 @@ describe('resolveContextOwner — request grain (`project_discovery`)', () => {
       resolveContextOwner({ contextType: 'project_discovery', contextId: REQUEST_ID }, reads)
     ).resolves.toEqual({ outcome: 'not_found' });
   });
+
+  /**
+   * BAL-702 — a discovery call booked before a proposal handover repointed the request keeps
+   * the expert it was booked with. The company still comes from the request.
+   */
+  it('names the pinned expert, not the request’s current one, when the context is pinned', async () => {
+    const reads = makeReads();
+
+    await expect(
+      resolveContextOwner(
+        {
+          contextType: 'project_discovery',
+          contextId: REQUEST_ID,
+          pinnedExpertProfileId: OTHER_EXPERT_PROFILE_ID,
+        },
+        reads
+      )
+    ).resolves.toEqual({
+      outcome: 'resolved',
+      owner: {
+        companyId: COMPANY_ID,
+        expertProfileId: OTHER_EXPERT_PROFILE_ID,
+        deliveringAgency: { from: 'expert_profile' },
+      },
+    });
+    expect(reads.findProjectRequest).toHaveBeenCalledExactlyOnceWith(REQUEST_ID);
+  });
+
+  it('still answers not_found for a pinned context whose request is gone', async () => {
+    const reads = makeReads({ findProjectRequest: vi.fn().mockResolvedValue(undefined) });
+
+    await expect(
+      resolveContextOwner(
+        {
+          contextType: 'project_discovery',
+          contextId: REQUEST_ID,
+          pinnedExpertProfileId: OTHER_EXPERT_PROFILE_ID,
+        },
+        reads
+      )
+    ).resolves.toEqual({ outcome: 'not_found' });
+  });
 });
 
 describe('resolveContextOwner — relationship grain (`request_interaction`)', () => {

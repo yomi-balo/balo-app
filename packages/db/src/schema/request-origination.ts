@@ -182,6 +182,27 @@ export const requestExpertRelationships = pgTable(
      * predicate on its own (same reasoning as `notSelectedAt`).
      */
     openedAt: timestamp('opened_at', { withTimezone: true }),
+    /**
+     * BAL-702 — when this track was HANDED OVER to a teammate after its expert left the agency
+     * (`proposalHandoversRepository.handOverOpenProposal`). NULL ⇒ never handed over.
+     *
+     * ⚠ RETIRED, NOT DELETED. The row stays readable as history: the client's thread with the
+     * former expert, the files that expert shared and the owner lookup behind past
+     * `request_interaction` recaps all resolve through it. `deleted_at` stays NULL.
+     *
+     * ⚠ CLOSED FOR EVERYTHING ELSE. Every "live relationship" read in `@balo/db` filters
+     * `handed_over_at IS NULL` beside `deleted_at IS NULL` (`_shared/relationship-live.ts`), so a
+     * handed-over track takes no new call, hosts nothing, lists nowhere and feeds no rollup. Only
+     * the reads named "retained" see it.
+     *
+     * ⚠ IT IS NOT A DECLINE. `status`, `declined_at` and `decline_reason` are untouched, so
+     * `relationshipDeniesHosting` reads no decline evidence from a handed-over track.
+     *
+     * Written ONLY by the handover, in the same transaction that soft-deletes the track's
+     * proposals and EOI at the same instant. NO INDEX: never a predicate on its own, only an
+     * `IS NULL` recheck on reads already served by the request/status indexes.
+     */
+    handedOverAt: timestamp('handed_over_at', { withTimezone: true }),
     ...timestamps,
     ...softDelete,
   },

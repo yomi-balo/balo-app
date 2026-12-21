@@ -6,6 +6,8 @@ import {
   proposalReassignedClientHeadline,
   proposalReassignedExpertBody,
   proposalReassignedExpertHeadline,
+  proposalReassignedOwnerBody,
+  proposalReassignedOwnerHeadline,
   type ProposalReassignedFields,
 } from './proposal-expert-reassigned-copy.js';
 
@@ -50,6 +52,24 @@ export function ProposalExpertReassignedExpertEmail({
       <Title>{headline}</Title>
       <Greeting firstName={firstName} />
       <Paragraph>{proposalReassignedExpertBody(fields)}</Paragraph>
+      <PrimaryButton href={requestUrl}>{proposalReassignedButtonLabel(fields)}</PrimaryButton>
+    </EmailShell>
+  );
+}
+
+/** Goes to the request's Balo owner when the handover revoked a link the Balo team sent. */
+export function ProposalExpertReassignedOwnerEmail({
+  firstName = 'there',
+  requestUrl,
+  baseUrl,
+  ...fields
+}: Readonly<ProposalExpertReassignedEmailProps>): ReactElement {
+  const headline = proposalReassignedOwnerHeadline(fields);
+  return (
+    <EmailShell previewText={headline} baseUrl={baseUrl}>
+      <Title>{headline}</Title>
+      <Greeting firstName={firstName} />
+      <Paragraph>{proposalReassignedOwnerBody(fields)}</Paragraph>
       <PrimaryButton href={requestUrl}>{proposalReassignedButtonLabel(fields)}</PrimaryButton>
     </EmailShell>
   );

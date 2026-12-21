@@ -30,6 +30,8 @@ import {
   proposalReassignedExpertBody,
   proposalReassignedExpertHeadline,
   proposalReassignedFields,
+  proposalReassignedOwnerBody,
+  proposalReassignedOwnerHeadline,
   proposalReassignedPath,
 } from './proposal-expert-reassigned-copy.js';
 import {
@@ -1132,6 +1134,14 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: proposalReassignedExpertHeadline(fields),
       body: proposalReassignedExpertBody(fields),
+      actionUrl: proposalReassignedPath(data),
+    };
+  },
+  'proposal-expert-reassigned-owner': (data) => {
+    const fields = proposalReassignedFields(data);
+    return {
+      title: proposalReassignedOwnerHeadline(fields),
+      body: proposalReassignedOwnerBody(fields),
       actionUrl: proposalReassignedPath(data),
     };
   },

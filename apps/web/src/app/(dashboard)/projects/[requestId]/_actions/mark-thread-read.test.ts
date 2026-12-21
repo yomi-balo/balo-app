@@ -20,6 +20,10 @@ vi.mock('@/lib/auth/session', () => ({
 }));
 
 const mockResolveAccess = vi.fn();
+const mockHandedOverAccess = vi.fn();
+vi.mock('@/lib/project-request/resolve-handed-over-thread-access', () => ({
+  readHandedOverThreadAccess: (...args: unknown[]) => mockHandedOverAccess(...args),
+}));
 vi.mock('@/lib/project-request/resolve-conversation-access', () => ({
   resolveConversationAccess: (...args: unknown[]) => mockResolveAccess(...args),
 }));
@@ -36,6 +40,7 @@ describe('markThreadReadAction', () => {
     mockRequireUser.mockResolvedValue(USER);
     mockResolveAccess.mockResolvedValue({ ok: true, conversationId: CONVERSATION_ID });
     mockMarkThreadRead.mockResolvedValue({ lastReadAt: READ_AT });
+    mockHandedOverAccess.mockResolvedValue({ ok: false, error: 'No access.' });
   });
 
   it('rejects when not signed in', async () => {
@@ -53,6 +58,17 @@ describe('markThreadReadAction', () => {
     mockResolveAccess.mockResolvedValue({ ok: false, error: 'No access.' });
     const result = await markThreadReadAction(VALID_INPUT);
     expect(result).toEqual({ success: false, error: 'No access.' });
+    expect(mockMarkThreadRead).not.toHaveBeenCalled();
+  });
+
+  it('treats a handed-over thread as nothing to mark, without moving a watermark', async () => {
+    mockResolveAccess.mockResolvedValue({ ok: false, error: 'No access.' });
+    mockHandedOverAccess.mockResolvedValue({ ok: true, conversationId: CONVERSATION_ID });
+
+    const result = await markThreadReadAction(VALID_INPUT);
+
+    expect(result).toEqual({ success: true, lastReadAtIso: expect.any(String) });
+    expect(mockHandedOverAccess).toHaveBeenCalledWith(USER, REQUEST_ID, REL_ID);
     expect(mockMarkThreadRead).not.toHaveBeenCalled();
   });
 

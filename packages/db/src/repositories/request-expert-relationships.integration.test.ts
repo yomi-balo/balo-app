@@ -215,6 +215,111 @@ describe('requestExpertRelationshipsRepository.findById', () => {
     const found = await requestExpertRelationshipsRepository.findById(randomUUID());
     expect(found).toBeUndefined();
   });
+
+  it('returns undefined for a handed-over relationship (BAL-702)', async () => {
+    const { relationship } = await requestExpertRelationshipFactory({
+      values: { handedOverAt: new Date() },
+    });
+    const found = await requestExpertRelationshipsRepository.findById(relationship.id);
+    expect(found).toBeUndefined();
+  });
+});
+
+describe('requestExpertRelationshipsRepository.findRetainedById (BAL-702)', () => {
+  it('returns a live relationship and a handed-over one, telling them apart by handedOverAt', async () => {
+    const live = await requestExpertRelationshipFactory();
+    const handedOverAt = new Date();
+    const handedOver = await requestExpertRelationshipFactory({ values: { handedOverAt } });
+
+    const foundLive = await requestExpertRelationshipsRepository.findRetainedById(
+      live.relationship.id
+    );
+    const foundHandedOver = await requestExpertRelationshipsRepository.findRetainedById(
+      handedOver.relationship.id
+    );
+
+    expect(foundLive?.handedOverAt).toBeNull();
+    expect(foundHandedOver?.id).toBe(handedOver.relationship.id);
+    expect(foundHandedOver?.handedOverAt?.getTime()).toBe(handedOverAt.getTime());
+  });
+
+  it('returns undefined for a soft-deleted relationship and an unknown id', async () => {
+    const { relationship } = await requestExpertRelationshipFactory({
+      values: { deletedAt: new Date(), handedOverAt: new Date() },
+    });
+
+    expect(
+      await requestExpertRelationshipsRepository.findRetainedById(relationship.id)
+    ).toBeUndefined();
+    expect(await requestExpertRelationshipsRepository.findRetainedById(randomUUID())).toBe(
+      undefined
+    );
+  });
+});
+
+describe('requestExpertRelationshipsRepository.listHandedOverByRequest (BAL-702)', () => {
+  it('lists only the request’s handed-over tracks, earliest handover first', async () => {
+    const request = await projectRequestFactory({ status: 'experts_invited' });
+    const now = Date.now();
+    const later = await requestExpertRelationshipFactory({
+      projectRequestId: request.id,
+      values: { handedOverAt: new Date(now - 1000) },
+    });
+    const earlier = await requestExpertRelationshipFactory({
+      projectRequestId: request.id,
+      values: { handedOverAt: new Date(now - 5000) },
+    });
+    await requestExpertRelationshipFactory({ projectRequestId: request.id });
+    await requestExpertRelationshipFactory({
+      projectRequestId: request.id,
+      values: { handedOverAt: new Date(now - 3000), deletedAt: new Date() },
+    });
+    await requestExpertRelationshipFactory({ values: { handedOverAt: new Date(now - 4000) } });
+
+    const rows = await requestExpertRelationshipsRepository.listHandedOverByRequest(request.id);
+
+    expect(rows.map((row) => row.id)).toEqual([earlier.relationship.id, later.relationship.id]);
+  });
+
+  it('keeps a handed-over track out of listByRequest and findByIdWithRelations', async () => {
+    const request = await projectRequestFactory({ status: 'experts_invited' });
+    const live = await requestExpertRelationshipFactory({ projectRequestId: request.id });
+    const handedOver = await requestExpertRelationshipFactory({
+      projectRequestId: request.id,
+      values: { handedOverAt: new Date() },
+    });
+
+    const listed = await requestExpertRelationshipsRepository.listByRequest(request.id);
+    const withRelations = await projectRequestsRepository.findByIdWithRelations(request.id);
+
+    expect(listed.map((row) => row.id)).toEqual([live.relationship.id]);
+    expect(withRelations?.relationships.map((row) => row.id)).toEqual([live.relationship.id]);
+    expect(
+      await requestExpertRelationshipsRepository.findRetainedById(handedOver.relationship.id)
+    ).toBeDefined();
+  });
+
+  it('a handed-over track keeps its slot: re-inviting that expert to the request is a no-op', async () => {
+    const request = await projectRequestFactory({ status: 'experts_invited' });
+    const admin = await userFactory({ platformRole: 'admin' });
+    const handedOver = await requestExpertRelationshipFactory({
+      projectRequestId: request.id,
+      values: { handedOverAt: new Date() },
+    });
+
+    const row = await requestExpertRelationshipsRepository.invite({
+      projectRequestId: request.id,
+      expertProfileId: handedOver.relationship.expertProfileId,
+      invitedByUserId: admin.id,
+    });
+
+    expect(row).toBeUndefined();
+    const all = await db
+      .select({ id: requestExpertRelationships.id })
+      .from(requestExpertRelationships)
+      .where(eq(requestExpertRelationships.projectRequestId, request.id));
+    expect(all.map((r) => r.id)).toEqual([handedOver.relationship.id]);
+  });
 });
 
 describe('requestExpertRelationshipsRepository.softDelete', () => {

@@ -71,7 +71,7 @@ async function copyDocuments(ctx: ProposalHandoverEffectsContext): Promise<void>
   try {
     await carryOverProposalDocuments(fromProposalId, toProposalId, (doc) => doc.kind);
   } catch (error) {
-    log.warn('Proposal handover document copy failed', {
+    log.error('Proposal handover document copy failed', {
       projectRequestId,
       fromProposalId,
       toProposalId,
@@ -80,7 +80,13 @@ async function copyDocuments(ctx: ProposalHandoverEffectsContext): Promise<void>
   }
 }
 
-/** The request's client contact plus each cancelled call's live booker, deduplicated and capped. */
+/** The most staff-sent links one notice names (the API schema's cap). */
+const MAX_STAFF_LINKS = 5;
+
+/**
+ * The request's client contact plus each cancelled call's live booker, deduplicated and capped.
+ * A request nobody on the client side has claimed yet resolves to no recipient.
+ */
 async function resolveClientRecipients(handedOver: HandedOverProposal): Promise<string[]> {
   const { projectRequestId, companyId, requestCreatedByUserId, cancelledMeetings } = handedOver;
   const [requestRecipient, perMeeting] = await Promise.all([
@@ -113,6 +119,23 @@ async function formerExpertNameOf(fromExpertProfileId: string): Promise<string> 
   return full.length > 0 ? full : FORMER_EXPERT_FALLBACK;
 }
 
+/**
+ * The client-side recipients, or none when the lookup fails: the new expert and the Balo owner are
+ * told in the same notice, so a failed client lookup must not swallow theirs.
+ */
+async function resolveClientRecipientsOrNone(handedOver: HandedOverProposal): Promise<string[]> {
+  try {
+    return await resolveClientRecipients(handedOver);
+  } catch (error) {
+    log.error('Proposal handover client recipients failed', {
+      projectRequestId: handedOver.projectRequestId,
+      handoverAuditId: handedOver.auditEventId,
+      ...describeError(error),
+    });
+    return [];
+  }
+}
+
 async function publishReassigned(ctx: ProposalHandoverEffectsContext): Promise<void> {
   const { handedOver, toUserId, actorUserId, agencyId } = ctx;
   try {
@@ -122,7 +145,7 @@ async function publishReassigned(ctx: ProposalHandoverEffectsContext): Promise<v
         partyNameOf('company', handedOver.companyId),
         usersRepository.findNamesByIds([toUserId]),
         formerExpertNameOf(handedOver.fromExpertProfileId),
-        resolveClientRecipients(handedOver),
+        resolveClientRecipientsOrNone(handedOver),
       ]);
     const expertName = await displayNameOf(toUserId, names, { emailFallback: false });
 
@@ -140,7 +163,12 @@ async function publishReassigned(ctx: ProposalHandoverEffectsContext): Promise<v
       cancelledCallStartsIso: handedOver.cancelledMeetings
         .slice(0, MAX_CALL_STARTS)
         .map((meeting) => meeting.scheduledStart.toISOString()),
-      shareLinksRevoked: handedOver.revokedShareLinkCount > 0,
+      shareLinksRevoked: handedOver.revokedShareLinkCount > handedOver.revokedContactLinks.length,
+      revokedStaffLinks: handedOver.revokedContactLinks.slice(0, MAX_STAFF_LINKS).map((link) => ({
+        recipientEmail: link.recipientEmail,
+        recipientFirstName: link.recipientFirstName,
+      })),
+      baloOwnerUserId: handedOver.baloOwnerUserId,
       recipientUserIds,
       assignedToSelf: toUserId === actorUserId,
       actorUserId,
