@@ -93,6 +93,11 @@ export const agencyMembers = pgTable(
     uniqueIndex('agency_owner_unique_idx')
       .on(table.agencyId)
       .where(sql`${table.role} = 'owner' AND ${table.deletedAt} IS NULL`),
+    // BAL-701: per-user live-membership reads (`listLiveAgencyIds` runs on every dashboard
+    // render). `agency_user_idx` leads with `agency_id`, so it cannot serve a `user_id` lookup.
+    index('agency_members_user_live_idx')
+      .on(table.userId)
+      .where(sql`${table.deletedAt} IS NULL`),
     // Serves the band's departed-proposal lookup and the ON DELETE SET NULL scan.
     index('agency_members_departed_expert_profile_idx')
       .on(table.departedExpertProfileId)

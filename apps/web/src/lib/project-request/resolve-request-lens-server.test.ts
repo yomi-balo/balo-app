@@ -397,6 +397,19 @@ describe('resolveRequestLens (server) — agency arm after kickoff', () => {
     );
   });
 
+  it("admits the pinned agency's administrator while the delivering expert's membership has ended (BAL-700)", async () => {
+    mockStanding.mockResolvedValue('membership_ended');
+    mockHolds.mockResolvedValue(true);
+    const ctx = await resolveRequestLens(ADMIN_USER, request());
+    expect(ctx).toMatchObject({ lens: 'expert', isInvitedExpert: false, relationshipId: 'rel-1' });
+    expect(mockHolds).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'user-agency-admin' }),
+      expect.objectContaining({ id: 'rel-1' }),
+      { from: 'engagement', engagementId: 'eng-1', deliveringAgencyId: 'agency-a' }
+    );
+    expect(mockStanding).not.toHaveBeenCalled();
+  });
+
   it('passes a null pin through, so an engagement pinned to no agency admits no administrator', async () => {
     mockLoadDelivery.mockResolvedValue({ ...DELIVERY, deliveringAgencyId: null });
     mockHolds.mockResolvedValue(false);

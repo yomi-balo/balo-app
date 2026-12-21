@@ -17,7 +17,8 @@ const REQUEST_ID = '11111111-1111-1111-1111-111111111111';
 function renderSent(
   reviseMode: boolean,
   version: number,
-  clientCompanyName: string | null = 'Northwind'
+  clientCompanyName: string | null = 'Northwind',
+  awaitingClientClaim?: boolean
 ): void {
   render(
     <ProposalSent
@@ -27,6 +28,7 @@ function renderSent(
       clientName="Dana"
       reviseMode={reviseMode}
       version={version}
+      awaitingClientClaim={awaitingClientClaim}
     />
   );
 }
@@ -45,6 +47,27 @@ describe('ProposalSent', () => {
     expect(
       screen.getByText(/Dana @ Northwind has an email and a notification/)
     ).toBeInTheDocument();
+  });
+
+  it('says Balo reviews it first when the client company is awaiting a claim', () => {
+    renderSent(false, 1, 'Northwind', true);
+
+    expect(
+      screen.getByRole('heading', { name: 'Nice work. Your proposal is with Balo for review' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Balo reviews it before it goes to Northwind\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Dana/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/has an email and a notification/)).not.toBeInTheDocument();
+  });
+
+  it('names the version and falls back to "the client" in the awaiting-claim revise branch', () => {
+    renderSent(true, 2, null, true);
+
+    expect(
+      screen.getByRole('heading', { name: 'Version 2 is with Balo for review' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Balo reviews it before it goes to the client\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Dana/)).not.toBeInTheDocument();
   });
 
   it('uses the bare name when the request has no company', () => {

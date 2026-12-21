@@ -1,5 +1,10 @@
 import { ProjectStatusEmail, type ProjectEmailRecipientProps } from './project-status-email.js';
 
+/** BAL-720: `invitedByBalo` swaps the client-asked copy for Balo's invite-to-propose copy. */
+export interface ProjectProposalRequestedEmailProps extends ProjectEmailRecipientProps {
+  readonly invitedByBalo?: boolean;
+}
+
 /**
  * Expert email — the client requested this expert's formal proposal (BAL-272 /
  * A5). A commit moment in the conversation, so it is email-worthy. CTA links to
@@ -12,7 +17,27 @@ export function ProjectProposalRequestedEmail({
   projectTitle = 'a project',
   projectRequestId,
   baseUrl,
-}: Readonly<ProjectEmailRecipientProps>) {
+  invitedByBalo = false,
+}: Readonly<ProjectProposalRequestedEmailProps>) {
+  if (invitedByBalo) {
+    // pending-MJ
+    return (
+      <ProjectStatusEmail
+        previewText={`${firstName}, Balo invited you to send a proposal: ${projectTitle}`}
+        baseUrl={baseUrl}
+        projectRequestId={projectRequestId}
+        firstName={firstName}
+        heroHeading="Balo invited you to send a proposal."
+        heroSubtext="This one is open to you now."
+        bodyText="Balo thinks you're a strong fit for this request and asked you to put together a formal proposal: scope, deliverables, and price. Open the request to build it."
+        summaryLabel="Project request"
+        projectTitle={projectTitle}
+        calloutText="A sharp, specific proposal makes the next step easy. Lay out deliverables, assumptions, exclusions, terms and your payment schedule. Balo reviews it before it goes to the client."
+        ctaLabel="Build your proposal"
+        supportPrefix="Questions about proposals?"
+      />
+    );
+  }
   return (
     <ProjectStatusEmail
       previewText={`${firstName}, the client wants your proposal: ${projectTitle}`}

@@ -36,6 +36,11 @@ interface AdminHealthPanelProps {
   status: string;
   companyName: string;
   relationships: RequestRelationshipView[];
+  /**
+   * BAL-720 — nobody at the client company has joined (ADR-1063): inviting another expert asks
+   * them for a proposal straight away.
+   */
+  awaitingClientClaim?: boolean;
 }
 
 /** Per-relationship state label + accent for the pipeline list. */
@@ -291,6 +296,7 @@ export function AdminHealthPanel({
   status,
   companyName,
   relationships,
+  awaitingClientClaim = false,
 }: Readonly<AdminHealthPanelProps>): React.JSX.Element {
   const [inviteOpen, setInviteOpen] = useState(false);
   const windowOpen = PANEL_CONTROL_WINDOW_STATUSES.has(status);
@@ -357,7 +363,9 @@ export function AdminHealthPanel({
           className="border-border text-muted-foreground hover:border-primary/40 hover:text-primary mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed px-3 py-2.5 text-sm font-medium transition-colors"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          Invite another expert
+          {awaitingClientClaim
+            ? 'Invite another expert to send a proposal'
+            : 'Invite another expert'}
         </button>
       )}
 
@@ -366,6 +374,7 @@ export function AdminHealthPanel({
         onOpenChange={setInviteOpen}
         requestId={requestId}
         alreadyInvitedIds={invitedExpertProfileIds}
+        mode={awaitingClientClaim ? 'propose' : 'invite'}
       />
     </RequestCard>
   );

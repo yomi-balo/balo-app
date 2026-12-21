@@ -19,6 +19,7 @@ export async function processInAppJob(job: Job<DeliveryPayload>): Promise<void> 
   const { title, body, actionUrl, metadata } = getInAppTemplate(payload.template, {
     ...payload.data,
     ...payload.payload,
+    deliveryRecipientId: payload.recipientId,
   });
 
   // 2. Write to user_notifications table

@@ -820,3 +820,59 @@ describe('processEmailJob — BAL-475 calendar-class branch selection', () => {
     expect(mockCaptureException).not.toHaveBeenCalled();
   });
 });
+
+describe('processEmailJob — rerouted agency copy seam (BAL-700)', () => {
+  const reroutedPayload = (data: Record<string, unknown>): DeliveryPayload => ({
+    recipientId: 'user-1',
+    template: 'booking-confirmed-expert',
+    event: 'booking.confirmed',
+    data: { deliveringExpertDeparted: true, deliveringAgencyName: 'Cloudline Partners', ...data },
+    payload: { correlationId: 'corr-1' },
+  });
+
+  function renderedCopyTitle(): unknown {
+    const [element] = vi.mocked(render).mock.calls[0] ?? [];
+    const props = (element as { props?: { copy?: { title?: string } } } | undefined)?.props;
+    return props?.copy?.title;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.BREVO_API_KEY = 'test-key';
+    process.env.DEV_ALLOW_REAL_EMAIL = 'true';
+    mockFindById.mockResolvedValue({
+      id: 'user-1',
+      email: 'alice@example.com',
+      firstName: 'Alice',
+    });
+  });
+
+  afterEach(() => {
+    delete process.env.DEV_ALLOW_REAL_EMAIL;
+    process.env.NODE_ENV = ORIGINAL_NODE_ENV;
+  });
+
+  it('renders the agency copy for a recipient on the reroute list', async () => {
+    await processEmailJob(makeJob(reroutedPayload({ deliveringAgencyAdminUserIds: ['user-1'] })));
+
+    expect(renderedCopyTitle()).toBe('New booking');
+  });
+
+  it('keeps the expert copy for a recipient who is not on the list', async () => {
+    await processEmailJob(makeJob(reroutedPayload({ deliveringAgencyAdminUserIds: ['user-2'] })));
+
+    expect(renderedCopyTitle()).toBeUndefined();
+  });
+
+  it('never lets a data or payload key stand in for the delivery recipient', async () => {
+    const job = reroutedPayload({
+      deliveringAgencyAdminUserIds: ['user-2'],
+      deliveryRecipientId: 'user-2',
+    });
+    job.payload = { ...job.payload, deliveryRecipientId: 'user-2' };
+
+    await processEmailJob(makeJob(job));
+
+    expect(renderedCopyTitle()).toBeUndefined();
+  });
+});

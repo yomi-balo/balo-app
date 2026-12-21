@@ -1603,3 +1603,64 @@ describe('partyMembershipsRepository.endCompanyMembership (BAL-690)', () => {
     expect(await liveMembershipCount(first.targetId)).toBe(1);
   });
 });
+
+describe('partyMembershipsRepository.hasEverBeenCompanyMember (BAL-720)', () => {
+  it('is true for a live member', async () => {
+    const user = await userFactory();
+    const company = await companyFactory();
+    await companyMemberFactory({
+      companyId: company.id,
+      userId: user.id,
+      role: 'member',
+      joinMethod: 'invite',
+    });
+
+    await expect(
+      partyMembershipsRepository.hasEverBeenCompanyMember(company.id, user.id)
+    ).resolves.toBe(true);
+  });
+
+  it('is still true once the membership is soft-deleted', async () => {
+    const user = await userFactory();
+    const company = await companyFactory();
+    const member = await companyMemberFactory({
+      companyId: company.id,
+      userId: user.id,
+      role: 'member',
+      joinMethod: 'invite',
+    });
+    await db
+      .update(companyMembers)
+      .set({ deletedAt: new Date(), deletedByUserId: user.id })
+      .where(eq(companyMembers.id, member.id));
+
+    await expect(
+      partyMembershipsRepository.hasEverBeenCompanyMember(company.id, user.id)
+    ).resolves.toBe(true);
+  });
+
+  it('is false for a user who never joined the company', async () => {
+    const user = await userFactory();
+    const company = await companyFactory();
+
+    await expect(
+      partyMembershipsRepository.hasEverBeenCompanyMember(company.id, user.id)
+    ).resolves.toBe(false);
+  });
+
+  it('is false when the membership belongs to another company', async () => {
+    const user = await userFactory();
+    const company = await companyFactory();
+    const otherCompany = await companyFactory();
+    await companyMemberFactory({
+      companyId: otherCompany.id,
+      userId: user.id,
+      role: 'member',
+      joinMethod: 'invite',
+    });
+
+    await expect(
+      partyMembershipsRepository.hasEverBeenCompanyMember(company.id, user.id)
+    ).resolves.toBe(false);
+  });
+});

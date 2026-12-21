@@ -19,6 +19,7 @@ const {
   mockFindTimezoneContext,
   mockFindCaseByEngagementId,
   mockGetMemberRole,
+  mockGetPartyForStaff,
   mockLogWarn,
 } = vi.hoisted(() => ({
   mockFindById: vi.fn(),
@@ -39,6 +40,7 @@ const {
   mockFindTimezoneContext: vi.fn(),
   mockFindCaseByEngagementId: vi.fn(),
   mockGetMemberRole: vi.fn(),
+  mockGetPartyForStaff: vi.fn(),
   mockLogWarn: vi.fn(),
 }));
 
@@ -77,6 +79,7 @@ vi.mock('@balo/db', () => ({
     getExpertStanding: mockGetExpertStanding,
   },
   engagementsRepository: { findById: mockFindEngagementById },
+  partyDomainsStaffRepository: { getPartyForStaff: mockGetPartyForStaff },
 }));
 
 import { resolveContext } from './resolver.js';
@@ -678,6 +681,7 @@ describe('resolveContext', () => {
       mockGetAgencySummaryById.mockResolvedValue({ id: AGENCY_ID, name: 'Cloudline Partners' });
       mockListAdminUserIds.mockResolvedValue(['owner-1', 'admin-2']);
       mockGetMemberRole.mockResolvedValue('expert');
+      mockFindNamesByIds.mockResolvedValue([]);
     });
 
     it('flags a departed expert and hydrates the owners and admins, minus the actor', async () => {
@@ -692,6 +696,44 @@ describe('resolveContext', () => {
       expect(context.data.deliveringExpertDeparted).toBe(true);
       expect(context.data.deliveringAgencyAdminUserIds).toEqual(['owner-1']);
       expect(context.data.deliveringAgencyName).toBe('Cloudline Partners');
+    });
+
+    it('hydrates the departed expert’s name, and only when departed', async () => {
+      mockFindNamesByIds.mockResolvedValue([
+        { id: EXPERT_USER_ID, firstName: 'Sam', lastName: 'Lee' },
+      ]);
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      const departed = await resolveContext('booking.confirmed', payload);
+      expect(mockFindNamesByIds).toHaveBeenCalledWith([EXPERT_USER_ID]);
+      expect(departed.data.deliveringExpertName).toBe('Sam Lee');
+
+      mockFindNamesByIds.mockClear();
+      mockGetMemberRole.mockResolvedValue('expert');
+      const standing = await resolveContext('booking.confirmed', payload);
+      expect(standing.data).not.toHaveProperty('deliveringExpertName');
+      expect(mockFindNamesByIds).not.toHaveBeenCalled();
+    });
+
+    it('leaves the name unset when the departed user has no readable name', async () => {
+      mockFindNamesByIds.mockResolvedValue([]);
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      const context = await resolveContext('booking.confirmed', payload);
+
+      expect(context.data.deliveringExpertDeparted).toBe(true);
+      expect(context.data).not.toHaveProperty('deliveringExpertName');
+    });
+
+    it('never logs the departed expert’s name', async () => {
+      mockFindNamesByIds.mockResolvedValue([
+        { id: EXPERT_USER_ID, firstName: 'Sam', lastName: 'Lee' },
+      ]);
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      await resolveContext('booking.confirmed', payload);
+
+      expect(JSON.stringify(mockLogWarn.mock.calls)).not.toContain('Sam');
     });
 
     it('hydrates the owner and the admin when nobody is the actor', async () => {
@@ -1008,6 +1050,48 @@ describe('resolveContext', () => {
       expect(mockGetAgencySummaryById).not.toHaveBeenCalled();
     });
   });
+
+  // ── BAL-720 proposal submit / resubmit: Balo owner alert, owner-first ──
+  describe.each(['project.proposal_submitted', 'project.proposal_resubmitted'])(
+    '%s Balo owner hydration',
+    (event) => {
+      const proposalPayload = {
+        correlationId: 'prop-1',
+        projectRequestId: 'req-1',
+        relationshipId: 'rel-1',
+        companyId: 'company-1',
+        baloOwnerUserId: 'owner-1',
+      };
+
+      it('targets only the owner while nobody has joined, and flags the claim state', async () => {
+        mockGetPartyForStaff.mockResolvedValue({
+          name: 'Northwind',
+          isPersonal: false,
+          memberCount: 0,
+        });
+        mockFindIdsByPlatformRoles.mockResolvedValue(['admin-1', 'owner-1']);
+
+        const context = await resolveContext(event, proposalPayload);
+
+        expect(context.data.awaitingClientClaim).toBe(true);
+        expect(context.data.adminUserIds).toEqual(['owner-1']);
+      });
+
+      it('names nobody once the company has members', async () => {
+        mockGetPartyForStaff.mockResolvedValue({
+          name: 'Northwind',
+          isPersonal: false,
+          memberCount: 3,
+        });
+
+        const context = await resolveContext(event, proposalPayload);
+
+        expect(context.data.awaitingClientClaim).toBe(false);
+        expect(context.data.adminUserIds).toBeUndefined();
+        expect(mockFindIdsByPlatformRoles).not.toHaveBeenCalled();
+      });
+    }
+  );
 
   // ── BAL-604 project.track_passed admin recipients ──
   describe('project.track_passed admin hydration', () => {

@@ -1036,6 +1036,7 @@ describe('sanitizeSubjectTitle', () => {
       'project-eoi-submitted',
       'project-proposal-requested',
       'project-proposal-submitted',
+      'project-proposal-submitted-admin',
       'project-proposal-accepted',
       'project-kickoff-approved-expert',
       'project-kickoff-approved-client',

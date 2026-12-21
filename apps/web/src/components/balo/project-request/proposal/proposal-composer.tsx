@@ -66,6 +66,27 @@ interface ComposerChangeRequest {
   note: string;
   /** The DB `proposalChangeSectionEnum` value (`general` → the whole proposal). */
   section: string;
+  /**
+   * Set when Balo staff raised the request (BAL-720): the person's first name ("Balo" when the
+   * profile has none), so every mention reads "{first} @ Balo" and never names the client.
+   */
+  raisedByBalo?: { firstName: string };
+}
+
+/**
+ * Who the "asked for one change" banner names: Balo staff as "{first} @ Balo"; a client with their
+ * company, except on the timeline, where the note above the banner already named it.
+ */
+function bannerRequesterOf(input: {
+  raisedByBalo: { firstName: string } | undefined;
+  clientName: string;
+  clientCompanyName: string | null;
+  onTimeline: boolean;
+}): string {
+  if (input.raisedByBalo !== undefined)
+    return personAtCompany(input.raisedByBalo.firstName, 'Balo');
+  if (input.onTimeline) return input.clientName;
+  return personAtCompany(input.clientName, input.clientCompanyName);
 }
 
 export interface ProposalComposerProps {
@@ -100,6 +121,8 @@ export interface ProposalComposerProps {
    * when the composer must not draft: revise mode, or a proposal already exists.
    */
   draftGeneration?: ProposalDraftGenerationView | null;
+  /** Nobody has joined the client company yet, so Balo reviews the proposal before it goes out. */
+  awaitingClientClaim?: boolean;
 }
 
 const AUTOSAVE_DEBOUNCE_MS = 800;
@@ -277,6 +300,7 @@ export function ProposalComposer({
   fromProposalId,
   currentVersion,
   draftGeneration = null,
+  awaitingClientClaim = false,
 }: Readonly<ProposalComposerProps>): React.JSX.Element {
   const [state, setState] = useState<ProposalDraftState>(() =>
     draftGeneration?.status === 'succeeded'
@@ -732,13 +756,15 @@ export function ProposalComposer({
   });
 
   // ── Jump + preview ──
+  const raisedByBalo = changeRequest?.raisedByBalo;
+  const requesterFirstName = raisedByBalo?.firstName ?? clientFirstName;
   const softIssues = useMemo<ReadinessIssue[]>(() => {
     const issues: ReadinessIssue[] = [];
     if (changeRequest !== undefined && !addressed) {
       const noun = CHANGE_SECTION_NOUN[asChangeSection(changeRequest.section)];
       issues.push({
         id: 'change_request',
-        label: `${clientFirstName}'s note on ${noun} isn't marked as addressed`,
+        label: `${requesterFirstName}'s note on ${noun} isn't marked as addressed`,
         targetId: COMPOSER_TARGET.changeNote,
       });
     }
@@ -750,7 +776,7 @@ export function ProposalComposer({
       });
     }
     return issues;
-  }, [changeRequest, addressed, clientFirstName, counts.assumption, counts.exclusion]);
+  }, [changeRequest, addressed, requesterFirstName, counts.assumption, counts.exclusion]);
 
   const handleJump = useCallback((issue: ReadinessIssue, source: JumpSource): void => {
     jumpToField(issue.targetId);
@@ -915,11 +941,22 @@ export function ProposalComposer({
   );
 
   const noteSection = changeRequest ? asChangeSection(changeRequest.section) : null;
+  // Balo staff are named with Balo on every mention. A client's company rides the timeline note
+  // only: its banner sits below the note there, so the note is the first mention.
+  const noteRequesterName = raisedByBalo?.firstName ?? clientName;
+  const clientNoteCompany = noteSection === 'timeline' ? clientCompanyName : undefined;
+  const noteCompany = raisedByBalo ? 'Balo' : clientNoteCompany;
+  const bannerRequester = bannerRequesterOf({
+    raisedByBalo,
+    clientName,
+    clientCompanyName,
+    onTimeline: noteSection === 'timeline',
+  });
   const changeNote = changeRequest ? (
     <ChangeRequestNote
       section={changeRequest.section}
-      clientName={clientName}
-      company={noteSection === 'timeline' ? clientCompanyName : undefined}
+      clientName={noteRequesterName}
+      company={noteCompany}
       note={changeRequest.note}
       addressed={addressed}
       onToggle={toggleAddressed}
@@ -949,10 +986,7 @@ export function ProposalComposer({
                 <div className="bg-info/10 mb-5 flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm">
                   <span className="text-foreground/80 flex items-center gap-2">
                     <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
-                    {noteSection === 'timeline'
-                      ? clientName
-                      : personAtCompany(clientName, clientCompanyName)}{' '}
-                    asked for one change.
+                    {bannerRequester} asked for one change.
                   </span>
                   <button
                     type="button"
@@ -1130,6 +1164,7 @@ export function ProposalComposer({
             clientName={clientName}
             reviseMode={reviseMode}
             version={sentVersion}
+            awaitingClientClaim={awaitingClientClaim}
           />
         </div>
       )}

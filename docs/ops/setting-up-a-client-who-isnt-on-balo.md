@@ -42,13 +42,29 @@ proposal](sending-a-proposal-to-a-client-who-isnt-on-balo.md). Until then the co
 join from onboarding, because a stored invite that hasn't gone out isn't offered. It lapses
 after 30 days.
 
-A company set up this way starts with joining by domain set to **request**. Colleagues of the
-contact who sign up with the company's email domain land in the join queue and see nothing of
-the company until its owner accepts their invite and approves them. Colleagues joining and
-the joining-by-domain setting belong to BAL-696 (Proposal before sign-up, part 4 of 4:
-colleagues and outsiders).
+A company set up this way starts with joining by domain set to **auto**. A colleague of the
+contact who signs up with the company's email domain joins straight away, and once anyone has
+joined the company counts as on Balo: the client reviews proposals themselves from then on.
 
 Experts can't be named in the brief. Name them on the request page after you submit.
+
+## Invite an expert to send a proposal
+
+While nobody has joined the company, the request page offers **Invite to send a proposal**
+instead of the usual invite and **Request proposal** steps. On the request page, select
+**Invite to send a proposal**, pick the expert and confirm.
+
+- Invite one expert unless there's a reason to ask more.
+- The expert gets one email, "Balo invited you to send a proposal". The request opens for them
+  at the proposal step, so there's no interest step first.
+- The per-expert **Request proposal** button is gone for an expert you've invited to send a
+  proposal, because the invite already asks for the proposal. It still shows for older rows
+  where the expert is at invited or expressed interest.
+- The client hears nothing. The expert's proposal comes to you for review first: see [Send a
+  proposal to a client who isn't on Balo](sending-a-proposal-to-a-client-who-isnt-on-balo.md).
+
+Once someone at the company has joined, the page goes back to the standard invite. The
+invitation to propose is only for companies nobody has joined.
 
 ## Files for the brief
 

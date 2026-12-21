@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  changesRequestedLineOf,
   contactNameOf,
   firstWordOf,
   formatClockTime,
@@ -208,5 +209,39 @@ describe('readyLineOf / firstWordOf', () => {
   it('takes the first word of a display name', () => {
     expect(firstWordOf('Priya Nair')).toBe('Priya');
     expect(firstWordOf('  Priya ')).toBe('Priya');
+  });
+});
+
+describe('changesRequestedLineOf', () => {
+  const CHANGES = {
+    requesterName: 'Luke',
+    requestedByViewer: false,
+    section: 'pricing' as const,
+    askedAtIso: new Date(2026, 11, 12, 11, 5).toISOString(),
+    nextVersion: 3,
+  };
+
+  it('names the requester and says today with a clock time', () => {
+    expect(changesRequestedLineOf(CHANGES, 'Priya', new Date(2026, 11, 12, 15, 0))).toBe(
+      'Luke asked Priya to revise the pricing today at 11:05 am. Balo tells you when version 3 is in.'
+    );
+  });
+
+  it('says You when the viewer asked, and dates an earlier day', () => {
+    expect(
+      changesRequestedLineOf(
+        { ...CHANGES, requestedByViewer: true, section: 'payment_terms' },
+        'Priya',
+        new Date(2026, 11, 14, 9, 0)
+      )
+    ).toBe(
+      'You asked Priya to revise the payment schedule on 12 December at 11:05 am. Balo tells you when version 3 is in.'
+    );
+  });
+
+  it('gives the untimed form before the browser clock is known', () => {
+    expect(changesRequestedLineOf(CHANGES, 'Priya', null)).toBe(
+      'Luke asked Priya to revise the pricing. Balo tells you when version 3 is in.'
+    );
   });
 });

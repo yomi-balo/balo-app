@@ -6,6 +6,7 @@ import {
 import { buildBillingEmailChangedCopy } from './billing-email-changed.js';
 import { calendarProviderLabel } from '../../../lib/apiroc/provider-labels.js';
 import { optionalText, pluralize } from './shared.js';
+import { renderReroutedInApp } from './rerouted-notice.js';
 import { passedStageClause } from './project-track-passed-stage.js';
 import { partyDomainAddedBody } from './party-domain-ownership.js';
 import { baseRoleWithArticle } from './party-member-role.js';
@@ -48,6 +49,17 @@ interface InAppOutput {
   actionUrl?: string;
   /** Extra row metadata; the adapter's fixed `correlationId` and `template` keys win over it. */
   metadata?: Readonly<Record<string, string>>;
+}
+
+/** BAL-720: the staff Send-to-client card for one proposal, or the request page when an id is absent. */
+function proposalReviewPath(
+  projectRequestId: string | undefined,
+  relationshipId: string | undefined
+): string | undefined {
+  if (!projectRequestId) return undefined;
+  return relationshipId
+    ? `/projects/${projectRequestId}/proposal/${relationshipId}`
+    : `/projects/${projectRequestId}`;
 }
 
 /** Coerce a merged-payload numeric field to a number; 0 when absent/non-numeric. */
@@ -825,9 +837,14 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
   'project-proposal-requested': (data) => {
     const title = (data.title as string) ?? 'a project';
     const projectRequestId = data.projectRequestId as string | undefined;
+    // BAL-720 (pending-MJ): Balo invited the expert straight to a proposal, so no client asked.
+    const body =
+      data.invitedToPropose === true
+        ? `Balo invited you to send a proposal for "${title}"`
+        : `The client requested your proposal for "${title}"`;
     return {
       title: 'Proposal requested',
-      body: `The client requested your proposal for "${title}"`,
+      body,
       actionUrl: projectRequestId ? `/projects/${projectRequestId}` : undefined,
     };
   },
@@ -900,9 +917,11 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     const clientName = (data.clientName as string) ?? 'The client';
     const section = typeof data.section === 'string' ? data.section : 'general';
     const projectRequestId = data.projectRequestId as string | undefined;
+    // BAL-720 (pending-MJ): staff raised it, so the expert is told Balo reviews the revision first.
+    const baloSuffix = data.requestedBy === 'balo' ? ' before Balo sends it to the client' : '';
     return {
       title: 'Changes requested',
-      body: `${clientName} asked for a change to ${proposalChangeSectionPhrase(section)} in your proposal for "${title}"`,
+      body: `${clientName} asked for a change to ${proposalChangeSectionPhrase(section)} in your proposal for "${title}"${baloSuffix}`,
       actionUrl: projectRequestId ? `/projects/${projectRequestId}` : undefined,
     };
   },
@@ -917,6 +936,35 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
       title: 'Updated proposal',
       body: `${expertName} sent an updated proposal${versionLabel} for "${title}"`,
       actionUrl: projectRequestId ? `/projects/${projectRequestId}` : undefined,
+    };
+  },
+
+  // BAL-720 — Balo's alert that a proposal landed on a company nobody has joined (pending-MJ).
+  'project-proposal-submitted-admin': (data) => {
+    const title = (data.title as string) ?? 'a project';
+    const submitter = (data.submitterLabel as string) ?? 'An expert';
+    const companyName = (data.clientCompanyName as string) ?? 'the client';
+    const projectRequestId = data.projectRequestId as string | undefined;
+    const relationshipId = data.relationshipId as string | undefined;
+    return {
+      title: 'Proposal ready to review',
+      body: `${submitter} sent a proposal for "${title}". Review it and send it to ${companyName}.`,
+      actionUrl: proposalReviewPath(projectRequestId, relationshipId),
+    };
+  },
+
+  'project-proposal-resubmitted-admin': (data) => {
+    const title = (data.projectTitle as string) ?? 'a project';
+    const submitter = (data.submitterLabel as string) ?? 'An expert';
+    const companyName = (data.clientCompanyName as string) ?? 'the client';
+    const version = typeof data.version === 'number' ? data.version : undefined;
+    const versionLabel = version ? ` (v${version})` : '';
+    const projectRequestId = data.projectRequestId as string | undefined;
+    const relationshipId = data.relationshipId as string | undefined;
+    return {
+      title: 'Updated proposal ready to review',
+      body: `${submitter} sent an updated proposal${versionLabel} for "${title}". Review it and send it to ${companyName}.`,
+      actionUrl: proposalReviewPath(projectRequestId, relationshipId),
     };
   },
 
@@ -2335,5 +2383,6 @@ export function getInAppTemplate(templateName: string, data: Record<string, unkn
   if (!factory) {
     return { title: 'Notification', body: 'You have a new notification' };
   }
-  return factory(data);
+  const base = factory(data);
+  return renderReroutedInApp(templateName, data, base) ?? base;
 }

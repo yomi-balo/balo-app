@@ -226,6 +226,7 @@ const EXPECTED_LOCK_TAKERS: readonly string[] = [
   'proposals.ts:resubmit',
   'project-requests.ts:close',
   'request-expert-relationships.ts:invite',
+  'request-expert-relationships.ts:inviteToPropose',
   'request-expert-relationships.ts:declineTrack',
   'request-expert-relationships.ts:passTrack',
   'request-expert-relationships.ts:transitionStatus',

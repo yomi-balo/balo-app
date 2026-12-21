@@ -674,6 +674,22 @@ describe('publishBodySchema', () => {
       expect(result.success).toBe(true);
     });
 
+    it('accepts and keeps invitedToPropose:true (BAL-720)', () => {
+      const result = publishBodySchema.safeParse({
+        event: 'project.proposal_requested',
+        payload: { ...validPayload, initiatedBy: 'admin', invitedToPropose: true },
+      });
+      expect(result.success && result.data.payload).toMatchObject({ invitedToPropose: true });
+    });
+
+    it('rejects invitedToPropose:false (the flag is true-or-absent)', () => {
+      const result = publishBodySchema.safeParse({
+        event: 'project.proposal_requested',
+        payload: { ...validPayload, initiatedBy: 'admin', invitedToPropose: false },
+      });
+      expect(result.success).toBe(false);
+    });
+
     it('rejects a missing initiatedBy (BAL-315 required discriminant)', () => {
       const { initiatedBy: _initiatedBy, ...rest } = validPayload;
       const result = publishBodySchema.safeParse({
@@ -732,6 +748,10 @@ describe('publishBodySchema', () => {
       recipientId: '550e8400-e29b-41d4-a716-446655440013',
       expertName: 'Ada Lovelace',
       title: 'CPQ implementation',
+      companyId: '550e8400-e29b-41d4-a716-446655440014',
+      baloOwnerUserId: '550e8400-e29b-41d4-a716-446655440015' as string | null,
+      clientCompanyName: 'Northwind',
+      submitterLabel: 'Ada @ CloudPeak',
     };
 
     it('accepts a valid payload', () => {
@@ -742,13 +762,69 @@ describe('publishBodySchema', () => {
       expect(result.success).toBe(true);
     });
 
-    it('rejects a missing recipientId', () => {
+    it('accepts a missing recipientId (nobody has joined the company)', () => {
       const { recipientId: _recipientId, ...rest } = validPayload;
       const result = publishBodySchema.safeParse({
         event: 'project.proposal_submitted',
         payload: rest,
       });
+      expect(result.success).toBe(true);
+    });
+
+    it('accepts a null baloOwnerUserId', () => {
+      const result = publishBodySchema.safeParse({
+        event: 'project.proposal_submitted',
+        payload: { ...validPayload, baloOwnerUserId: null },
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it.each(['companyId', 'baloOwnerUserId', 'clientCompanyName', 'submitterLabel'] as const)(
+      'accepts a missing %s (payload from a web build that predates BAL-720)',
+      (key) => {
+        const { [key]: _omitted, ...rest } = validPayload;
+        const result = publishBodySchema.safeParse({
+          event: 'project.proposal_submitted',
+          payload: rest,
+        });
+        expect(result.success).toBe(true);
+      }
+    );
+
+    it('accepts the pre-BAL-720 payload shape with none of the four fields', () => {
+      const {
+        companyId: _companyId,
+        baloOwnerUserId: _baloOwnerUserId,
+        clientCompanyName: _clientCompanyName,
+        submitterLabel: _submitterLabel,
+        ...legacy
+      } = validPayload;
+      const result = publishBodySchema.safeParse({
+        event: 'project.proposal_submitted',
+        payload: legacy,
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects a malformed companyId when present', () => {
+      const result = publishBodySchema.safeParse({
+        event: 'project.proposal_submitted',
+        payload: { ...validPayload, companyId: 'not-a-uuid' },
+      });
       expect(result.success).toBe(false);
+    });
+
+    it('keeps the BAL-720 fields instead of stripping them', () => {
+      const result = publishBodySchema.safeParse({
+        event: 'project.proposal_submitted',
+        payload: validPayload,
+      });
+      expect(result.success && result.data.payload).toMatchObject({
+        companyId: validPayload.companyId,
+        baloOwnerUserId: validPayload.baloOwnerUserId,
+        clientCompanyName: 'Northwind',
+        submitterLabel: 'Ada @ CloudPeak',
+      });
     });
 
     it('rejects an empty expertName and a title over 200 chars', () => {
@@ -859,6 +935,22 @@ describe('publishBodySchema', () => {
       expect(result.success).toBe(true);
     });
 
+    it.each(['client', 'balo'] as const)('accepts requestedBy %s and keeps it', (requestedBy) => {
+      const result = publishBodySchema.safeParse({
+        event: 'project.changes_requested',
+        payload: { ...validPayload, requestedBy },
+      });
+      expect(result.success && result.data.payload).toMatchObject({ requestedBy });
+    });
+
+    it('rejects an unknown requestedBy', () => {
+      const result = publishBodySchema.safeParse({
+        event: 'project.changes_requested',
+        payload: { ...validPayload, requestedBy: 'expert' },
+      });
+      expect(result.success).toBe(false);
+    });
+
     it('rejects an invalid section', () => {
       const result = publishBodySchema.safeParse({
         event: 'project.changes_requested',
@@ -895,6 +987,10 @@ describe('publishBodySchema', () => {
       version: 2,
       priceCents: 120000,
       currency: 'aud',
+      companyId: '550e8400-e29b-41d4-a716-446655440034',
+      baloOwnerUserId: '550e8400-e29b-41d4-a716-446655440035' as string | null,
+      clientCompanyName: 'Northwind',
+      submitterLabel: 'Ada @ CloudPeak',
     };
 
     it('accepts a valid payload', () => {
@@ -924,11 +1020,59 @@ describe('publishBodySchema', () => {
       expect(result.success).toBe(false);
     });
 
-    it('rejects a missing recipientId', () => {
+    it('accepts a missing recipientId (nobody has joined the company)', () => {
       const { recipientId: _recipientId, ...rest } = validPayload;
       const result = publishBodySchema.safeParse({
         event: 'project.proposal_resubmitted',
         payload: rest,
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('accepts a null baloOwnerUserId and keeps the BAL-720 fields', () => {
+      const result = publishBodySchema.safeParse({
+        event: 'project.proposal_resubmitted',
+        payload: { ...validPayload, baloOwnerUserId: null },
+      });
+      expect(result.success && result.data.payload).toMatchObject({
+        companyId: validPayload.companyId,
+        baloOwnerUserId: null,
+        clientCompanyName: 'Northwind',
+        submitterLabel: 'Ada @ CloudPeak',
+      });
+    });
+
+    it.each(['companyId', 'baloOwnerUserId', 'clientCompanyName', 'submitterLabel'] as const)(
+      'accepts a missing %s (payload from a web build that predates BAL-720)',
+      (key) => {
+        const { [key]: _omitted, ...rest } = validPayload;
+        const result = publishBodySchema.safeParse({
+          event: 'project.proposal_resubmitted',
+          payload: rest,
+        });
+        expect(result.success).toBe(true);
+      }
+    );
+
+    it('accepts the pre-BAL-720 payload shape with none of the four fields', () => {
+      const {
+        companyId: _companyId,
+        baloOwnerUserId: _baloOwnerUserId,
+        clientCompanyName: _clientCompanyName,
+        submitterLabel: _submitterLabel,
+        ...legacy
+      } = validPayload;
+      const result = publishBodySchema.safeParse({
+        event: 'project.proposal_resubmitted',
+        payload: legacy,
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects a malformed companyId when present', () => {
+      const result = publishBodySchema.safeParse({
+        event: 'project.proposal_resubmitted',
+        payload: { ...validPayload, companyId: 'not-a-uuid' },
       });
       expect(result.success).toBe(false);
     });

@@ -105,6 +105,26 @@ const EMOJI_ALLOWLIST: readonly {
     reason: 'project-accepted email subject line',
   },
   {
+    file: 'rerouted-notice.ts',
+    literal: 'Project accepted 🎉',
+    reason: 'celebratory title copy for the agency-voiced accepted notice',
+  },
+  {
+    file: 'rerouted-notice.ts',
+    literal: '${t} 🎉',
+    reason: 'project-accepted email subject line, agency voice',
+  },
+  {
+    file: 'rerouted-notice.ts',
+    literal: 'Project complete 🎉',
+    reason: 'celebratory title copy for the agency-voiced auto-accepted notice',
+  },
+  {
+    file: 'rerouted-notice.ts',
+    literal: ' is complete 🎉',
+    reason: 'project-complete email subject line, agency voice',
+  },
+  {
     file: 'promo-redeemed.tsx',
     literal: 'all set 🎉',
     reason: 'celebratory title copy',

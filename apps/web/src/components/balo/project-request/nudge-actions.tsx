@@ -48,6 +48,8 @@ interface NudgeActionsProps {
   viewerRelationshipId?: string | null;
   /** Enables the `pass` CTA (its confirm dialog's inputs); `null` renders no pass button. */
   passOn?: NudgePassContext | null;
+  /** BAL-720 — the invite dialog asks each expert for a proposal straight away. */
+  inviteToPropose?: boolean;
   primary?: NudgeButtonDescriptor;
   secondary?: NudgeButtonDescriptor;
 }
@@ -96,6 +98,7 @@ export function NudgeActions({
   requestId,
   viewerRelationshipId = null,
   passOn = null,
+  inviteToPropose = false,
   primary,
   secondary,
 }: Readonly<NudgeActionsProps>): React.JSX.Element {
@@ -207,6 +210,7 @@ export function NudgeActions({
           onOpenChange={setInviteOpen}
           requestId={requestId}
           alreadyInvitedIds={[]}
+          mode={inviteToPropose ? 'propose' : 'invite'}
         />
       )}
       {passOn !== null && (primaryAction === 'pass' || secondaryAction === 'pass') && (

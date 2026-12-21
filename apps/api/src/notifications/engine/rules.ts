@@ -230,6 +230,14 @@ const hasRecipientId: NonNullable<NotificationRule['condition']> = (ctx) =>
   typeof ctx.payload.recipientId === 'string';
 
 /**
+ * BAL-720 — the Balo-side alert on a submitted or resubmitted proposal. The resolver's
+ * owner-else-admins hydrator sets `data.awaitingClientClaim` from the company's live membership
+ * (the one shared predicate), so the alert exists only while nobody has joined the company.
+ */
+const awaitingClientClaim: NonNullable<NotificationRule['condition']> = (ctx) =>
+  ctx.data.awaitingClientClaim === true;
+
+/**
  * BAL-604 — `project.track_passed`'s CLIENT gate: tell the client only when the track had been
  * opened to them. The publisher computes `clientSawTrack` with `relationshipIsOpened`, the one
  * client-visibility rule, so an expert who passed while unopened (e.g. from `invited`) is never
@@ -451,7 +459,8 @@ export const notificationRules: Record<string, NotificationRule[]> = {
   // `admin_users` fans out to real `admin`/`super_admin` accounts, resolved at DISPATCH time,
   // so it also reaches staff promoted after the rule was written.
   // ⚠⚠ Adding an `admin_users` rule is NOT enough on its own — the event must also be listed
-  // in `ADMIN_FANOUT_EVENTS` (resolver.ts) or `data.adminUserIds` is never hydrated and the
+  // in `ADMIN_FANOUT_EVENTS` (resolver.ts) or hydrated by `hydrateOwnerElseAdmins`
+  // (owner-else-admins.ts, for owner-first alerts), or `data.adminUserIds` is never hydrated and the
   // fan-out resolves to nobody, silently. See BAL-468's note there.
   'project.request_submitted': [
     {
@@ -560,26 +569,19 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       recipient: 'client',
       template: 'project-proposal-requested-client',
       timing: 'immediate',
-      condition: (ctx) => ctx.payload.initiatedBy === 'admin',
+      // BAL-720: an invite-to-propose on a company nobody has joined has no client to tell.
+      condition: (ctx) =>
+        ctx.payload.initiatedBy === 'admin' && ctx.payload.invitedToPropose !== true,
     },
   ],
   // BAL-288: the expert submitted a formal proposal — a commit moment the client
   // is waiting on, so email-worthy (plus in-app). recipient:'client' resolves via
   // payload.recipientId (the request owner's user id).
+  // BAL-720: the client arm needs a recipient (none while nobody has joined); the Balo owner,
+  // else every admin, is alerted while the company is awaiting claim.
   'project.proposal_submitted': [
-    {
-      channel: 'email',
-      recipient: 'client',
-      template: 'project-proposal-submitted',
-      timing: 'immediate',
-      priority: 'normal',
-    },
-    {
-      channel: 'in-app',
-      recipient: 'client',
-      template: 'project-proposal-submitted',
-      timing: 'immediate',
-    },
+    ...emailAndInApp('client', 'project-proposal-submitted', hasRecipientId),
+    ...emailAndInApp('admin_users', 'project-proposal-submitted-admin', awaitingClientClaim),
   ],
   // BAL-663: the follow-up while proposals still await review — email only. The recipient is
   // already resolved to a user id at schedule time (`payload.recipientUserId`), so `self`.
@@ -662,7 +664,12 @@ export const notificationRules: Record<string, NotificationRule[]> = {
   // BAL-290 (A6.4): the expert resubmitted an updated proposal (v(n+1)) — the client
   // is waiting on it, so email-worthy (plus in-app). recipient:'client' resolves via
   // payload.recipientId (the request owner's user id), like project.proposal_submitted.
-  'project.proposal_resubmitted': emailAndInApp('client', 'project-proposal-resubmitted'),
+  // BAL-720: as `project.proposal_submitted` — the client arm needs a recipient, the Balo arm needs
+  // the company to be awaiting claim.
+  'project.proposal_resubmitted': [
+    ...emailAndInApp('client', 'project-proposal-resubmitted', hasRecipientId),
+    ...emailAndInApp('admin_users', 'project-proposal-resubmitted-admin', awaitingClientClaim),
+  ],
   // BAL-400 (D4) — a consultation was booked into a case. Two-party fan-out (mirrors
   // `recap.ready`): the CLIENT (recipient:'client' via payload.recipientId — conditioned on
   // its presence so the rule skips gracefully when absent) + the delivering EXPERT
