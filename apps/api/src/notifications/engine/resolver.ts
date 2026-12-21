@@ -387,6 +387,21 @@ async function hydrateAgencyAdminList(
 }
 
 /**
+ * BAL-700: `data.deliveringExpertName` for a departed expert, so a rerouted notice can name them
+ * whatever the event's own payload carries. Written only when departed; never logged. A missing
+ * or soft-deleted user leaves it unset and the copy falls back to a neutral label.
+ */
+async function hydrateDepartedExpertName(
+  data: Record<string, unknown>,
+  expertUserId: string | null | undefined
+): Promise<void> {
+  if (expertUserId == null) return;
+  const [user] = await usersRepository.findNamesByIds([expertUserId]);
+  const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim();
+  if (name.length > 0) data.deliveringExpertName = name;
+}
+
+/**
  * BAL-687: for an event on an engagement whose recipient expert is hydrated, decide whether that
  * expert still stands as the delivering expert of the pinned agency. When they do not
  * (`membership_ended`), `data.deliveringExpertDeparted` is set (written ONLY when true) and the
@@ -412,7 +427,10 @@ async function hydrateDeliveringAgency(
     noteDepartedExpert(event, engagementId, expertUserId);
   }
   if (fanOut || departed) {
-    await hydrateAgencyAdminList(payload, data, facts);
+    await Promise.all([
+      hydrateAgencyAdminList(payload, data, facts),
+      departed ? hydrateDepartedExpertName(data, facts?.deliveringExpertUserId) : undefined,
+    ]);
   }
 }
 

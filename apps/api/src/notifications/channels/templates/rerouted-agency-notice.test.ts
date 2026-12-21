@@ -70,6 +70,30 @@ describe('rerouted agency email', () => {
     expect(markup).toContain('View case');
   });
 
+  it('links a project notice to the agency view in the button', async () => {
+    const markup = await html('engagement-accepted-expert', REROUTED_DATA);
+    expect(markup).toContain('/engagements/eng-1?from=agency');
+  });
+
+  it.each([
+    'booking-confirmed-expert',
+    'engagement-accepted-expert',
+    'change-order-requested-expert',
+    'engagement-case-closed-expert',
+    'action-item-assigned',
+    'recap-ready',
+  ])(
+    '%s names the hydrated expert in the email when the payload has no expertName',
+    async (key) => {
+      const data = { ...REROUTED_DATA, expertName: undefined, deliveringExpertName: 'Jo Park' };
+      const markup = await html(key, data);
+      expect(markup).toContain('Jo Park is no longer with Cloudline Partners');
+      expect(markup).toContain(
+        'updates on this work now come to you and any other owners and admins'
+      );
+    }
+  );
+
   it('falls back to a neutral greeting and drops empty extras', async () => {
     const data = {
       ...REROUTED_DATA,

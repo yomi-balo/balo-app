@@ -678,6 +678,7 @@ describe('resolveContext', () => {
       mockGetAgencySummaryById.mockResolvedValue({ id: AGENCY_ID, name: 'Cloudline Partners' });
       mockListAdminUserIds.mockResolvedValue(['owner-1', 'admin-2']);
       mockGetMemberRole.mockResolvedValue('expert');
+      mockFindNamesByIds.mockResolvedValue([]);
     });
 
     it('flags a departed expert and hydrates the owners and admins, minus the actor', async () => {
@@ -692,6 +693,44 @@ describe('resolveContext', () => {
       expect(context.data.deliveringExpertDeparted).toBe(true);
       expect(context.data.deliveringAgencyAdminUserIds).toEqual(['owner-1']);
       expect(context.data.deliveringAgencyName).toBe('Cloudline Partners');
+    });
+
+    it('hydrates the departed expert’s name, and only when departed', async () => {
+      mockFindNamesByIds.mockResolvedValue([
+        { id: EXPERT_USER_ID, firstName: 'Sam', lastName: 'Lee' },
+      ]);
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      const departed = await resolveContext('booking.confirmed', payload);
+      expect(mockFindNamesByIds).toHaveBeenCalledWith([EXPERT_USER_ID]);
+      expect(departed.data.deliveringExpertName).toBe('Sam Lee');
+
+      mockFindNamesByIds.mockClear();
+      mockGetMemberRole.mockResolvedValue('expert');
+      const standing = await resolveContext('booking.confirmed', payload);
+      expect(standing.data).not.toHaveProperty('deliveringExpertName');
+      expect(mockFindNamesByIds).not.toHaveBeenCalled();
+    });
+
+    it('leaves the name unset when the departed user has no readable name', async () => {
+      mockFindNamesByIds.mockResolvedValue([]);
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      const context = await resolveContext('booking.confirmed', payload);
+
+      expect(context.data.deliveringExpertDeparted).toBe(true);
+      expect(context.data).not.toHaveProperty('deliveringExpertName');
+    });
+
+    it('never logs the departed expert’s name', async () => {
+      mockFindNamesByIds.mockResolvedValue([
+        { id: EXPERT_USER_ID, firstName: 'Sam', lastName: 'Lee' },
+      ]);
+      mockGetMemberRole.mockResolvedValue(undefined);
+
+      await resolveContext('booking.confirmed', payload);
+
+      expect(JSON.stringify(mockLogWarn.mock.calls)).not.toContain('Sam');
     });
 
     it('hydrates the owner and the admin when nobody is the actor', async () => {

@@ -3,6 +3,7 @@ import { notificationRules } from '../../engine/rules.js';
 import { getEmailTemplate } from './index.js';
 import { getInAppTemplate } from './in-app-templates.js';
 import {
+  NEEDS_AN_EXPERT_PLACE,
   REROUTED_NOTICE_COPY,
   isReroutedToAgency,
   renderReroutedInApp,
@@ -101,21 +102,21 @@ describe('reroutedLabels', () => {
 describe('reroutedExplanation', () => {
   const labels = reroutedLabels(REROUTED_DATA);
 
-  it('tells the admins what happened and what the agency can do while the work is live', () => {
+  it('tells the admins what happened and what they can do while the work is live', () => {
     expect(reroutedExplanation('live', labels)).toBe(
-      "Sam Lee is no longer with Cloudline Partners, so updates on this work now come to Cloudline Partners' owners and admins. Cloudline Partners can hand it to a teammate from Needs an expert on the Team tab of Settings."
+      "Sam Lee is no longer with Cloudline Partners, so updates on this work now come to you and any other owners and admins. You can hand it to a teammate from Needs an expert in Expert Settings → Team (Agency settings → Team if you don't consult)."
     );
   });
 
   it('says nothing more is needed once the work is closed', () => {
     expect(reroutedExplanation('closed', labels)).toBe(
-      "Sam Lee is no longer with Cloudline Partners, so updates on this work now come to Cloudline Partners' owners and admins. Nothing more is needed from Cloudline Partners."
+      'Sam Lee is no longer with Cloudline Partners, so updates on this work now come to you and any other owners and admins. Nothing more is needed.'
     );
   });
 });
 
 describe('REROUTED_NOTICE_COPY', () => {
-  it.each(TABLE_KEYS)('%s is gender-neutral and never addresses the recipient', (key) => {
+  it.each(TABLE_KEYS)('%s is gender-neutral and addresses "you" only in the explanation', (key) => {
     const { copy, labels } = reroutedCopyFor(key, REROUTED_DATA) ?? {};
     expect(copy).toBeDefined();
     if (copy === undefined || labels === undefined) return;
@@ -139,6 +140,69 @@ describe('REROUTED_NOTICE_COPY', () => {
     const { copy } = reroutedCopyFor(key, REROUTED_DATA) ?? {};
     const prose = [copy?.title, copy?.subject, copy?.body, ...(copy?.details ?? [])].join('\n');
     expect(prose).not.toMatch(/\$\s?\d|AUD|USD/);
+  });
+
+  it.each(TABLE_KEYS)(
+    '%s names the hydrated expert when the payload carries no expertName',
+    (key) => {
+      const data = { ...REROUTED_DATA, expertName: undefined, deliveringExpertName: 'Jo Park' };
+      const out = getInAppTemplate(key, data);
+      expect(out.body).toContain('Jo Park is no longer with Cloudline Partners');
+      expect(out.body).not.toContain('the delivering expert');
+    }
+  );
+
+  it.each([
+    'booking-confirmed-expert',
+    'engagement-accepted-expert',
+    'change-order-requested-expert',
+    'engagement-case-closed-expert',
+    'action-item-assigned',
+    'recap-ready',
+  ])('%s email names the hydrated expert in the explanation without expertName', (key) => {
+    const data = { ...REROUTED_DATA, expertName: undefined, deliveringExpertName: 'Jo Park' };
+    const rerouted = reroutedCopyFor(key, data);
+    expect(rerouted).toBeDefined();
+    if (rerouted === undefined) return;
+    expect(reroutedExplanation(rerouted.copy.state, rerouted.labels)).toContain(
+      'Jo Park is no longer with Cloudline Partners'
+    );
+  });
+
+  it('action-item-assigned says the item was added for the agency, not given to the one who left', () => {
+    const copy = reroutedCopyFor('action-item-assigned', REROUTED_DATA)?.copy;
+    expect(copy?.body).toBe(
+      "Dana @ Northwind added an action item for Cloudline Partners on 'Org migration': 'Send the data dictionary', noted for 5 Sep 2026."
+    );
+    expect(copy?.body).not.toContain('Sam Lee');
+  });
+
+  it.each([
+    'engagement-accepted-expert',
+    'engagement-auto-accepted-expert',
+    'engagement-changes-requested-expert',
+    'change-order-requested-expert',
+    'change-order-approved-expert',
+    'change-order-declined-expert',
+    'action-item-assigned',
+  ])('%s links to the project with ?from=agency in email and in-app', (key) => {
+    const url = '/engagements/eng-1?from=agency';
+    expect(reroutedCopyFor(key, REROUTED_DATA)?.copy.ctaPath).toBe(url);
+    expect(getInAppTemplate(key, REROUTED_DATA).actionUrl).toBe(url);
+  });
+
+  it('keeps the dashboard fallback free of the agency suffix when no engagement id is stamped', () => {
+    const data = { ...REROUTED_DATA, engagementId: undefined };
+    expect(reroutedCopyFor('engagement-accepted-expert', data)?.copy.ctaPath).toBe('/dashboard');
+  });
+
+  it('uses one Needs an expert phrase in the explanation and the in-app note', () => {
+    expect(reroutedExplanation('live', reroutedLabels(REROUTED_DATA))).toContain(
+      NEEDS_AN_EXPERT_PLACE
+    );
+    expect(getInAppTemplate('booking-confirmed-expert', REROUTED_DATA).body).toContain(
+      NEEDS_AN_EXPERT_PLACE
+    );
   });
 
   it.each([
@@ -186,7 +250,7 @@ describe('in-app rendering', () => {
   it('appends the live suffix with the reassign pointer', () => {
     expect(getInAppTemplate('booking-confirmed-expert', REROUTED_DATA)).toMatchObject({
       title: 'New booking',
-      body: "Northwind booked a consultation on 'Billing sync' with Sam Lee. Sam Lee is no longer with Cloudline Partners — Cloudline Partners can reassign it under Needs an expert.",
+      body: "Northwind booked a consultation on 'Billing sync' with Sam Lee. Sam Lee is no longer with Cloudline Partners. To hand it to a teammate, see Needs an expert in Expert Settings → Team (Agency settings → Team if you don't consult).",
       actionUrl: '/cases/eng-1',
     });
   });
@@ -201,8 +265,8 @@ describe('in-app rendering', () => {
     expect(getInAppTemplate('recap-ready', REROUTED_DATA).actionUrl).toBe(
       '/meetings/meet-1?from=notification'
     );
-    expect(getInAppTemplate('engagement-accepted-expert', REROUTED_DATA).actionUrl).toBe(
-      getInAppTemplate('engagement-accepted-expert', PAYLOAD).actionUrl
+    expect(getInAppTemplate('booking-confirmed-expert', REROUTED_DATA).actionUrl).toBe(
+      getInAppTemplate('booking-confirmed-expert', PAYLOAD).actionUrl
     );
   });
 

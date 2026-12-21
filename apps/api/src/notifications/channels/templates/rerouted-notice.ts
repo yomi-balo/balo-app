@@ -81,13 +81,17 @@ export function reroutedLabels(data: Record<string, unknown>): ReroutedLabels {
   };
 }
 
-/** The email's "Why this came to you" paragraph. */
+/** Where an owner or admin hands work to a teammate; one phrase for the email, the in-app note and the help guides. */
+export const NEEDS_AN_EXPERT_PLACE =
+  "Needs an expert in Expert Settings → Team (Agency settings → Team if you don't consult)";
+
+/** The email's "Why this came to you" paragraph; the one place copy addresses the recipient. */
 export function reroutedExplanation(state: ReroutedState, l: ReroutedLabels): string {
-  const departed = `${l.Expert} is no longer with ${l.agency}, so updates on this work now come to ${possessive(l.agency)} owners and admins.`;
+  const departed = `${l.Expert} is no longer with ${l.agency}, so updates on this work now come to you and any other owners and admins.`;
   if (state === 'closed') {
-    return `${departed} Nothing more is needed from ${l.agency}.`;
+    return `${departed} Nothing more is needed.`;
   }
-  return `${departed} ${l.Agency} can hand it to a teammate from Needs an expert on the Team tab of Settings.`;
+  return `${departed} You can hand it to a teammate from ${NEEDS_AN_EXPERT_PLACE}.`;
 }
 
 /** The sentence appended to the in-app body. */
@@ -95,7 +99,7 @@ function inAppSuffix(state: ReroutedState, l: ReroutedLabels): string {
   if (state === 'closed') {
     return `${l.Expert} is no longer with ${l.agency}.`;
   }
-  return `${l.Expert} is no longer with ${l.agency} — ${l.Agency} can reassign it under Needs an expert.`;
+  return `${l.Expert} is no longer with ${l.agency}. To hand it to a teammate, see ${NEEDS_AN_EXPERT_PLACE}.`;
 }
 
 function text(data: Record<string, unknown>, key: string): string | undefined {
@@ -111,9 +115,16 @@ function casePath(data: Record<string, unknown>): string {
   return id === undefined ? '/dashboard' : `/cases/${id}`;
 }
 
+/** The agency's own project link: `?from=agency` returns the back link to the Agency view. */
 function projectPath(data: Record<string, unknown>): string {
   const id = text(data, 'engagementId');
-  return id === undefined ? '/dashboard' : `/engagements/${id}`;
+  return id === undefined ? '/dashboard' : `/engagements/${id}?from=agency`;
+}
+
+/** CTA and in-app link for a row that opens the project, so both channels carry the suffix. */
+function projectLink(data: Record<string, unknown>): { ctaPath: string; inAppActionUrl: string } {
+  const path = projectPath(data);
+  return { ctaPath: path, inAppActionUrl: path };
 }
 
 /** `${prefix} ${window}.` for a booking time, or nothing when the payload carries no start. */
@@ -229,7 +240,7 @@ const engagementAccepted: ReroutedRow = (data, l) => {
     subject: `${l.actor} accepted ${t} 🎉`,
     body: `${l.actor} accepted '${t}' — congratulations to ${l.agency} on the delivery. Balo takes care of the final invoice.`,
     ctaLabel: 'View the project',
-    ctaPath: projectPath(data),
+    ...projectLink(data),
     state: 'closed',
   };
 };
@@ -242,7 +253,7 @@ const engagementAutoAccepted: ReroutedRow = (data, l) => {
     subject: `${t} is complete 🎉`,
     body: `'${t}' closed out as delivered on ${autoDate} after ${possessive(l.client)} review window — congratulations to ${l.agency}. Balo takes care of the final invoice.`,
     ctaLabel: 'View the project',
-    ctaPath: projectPath(data),
+    ...projectLink(data),
     state: 'closed',
   };
 };
@@ -259,7 +270,7 @@ const changesRequested: ReroutedRow = (data, l) => {
       subject: `${l.actor} requested changes on ${t}`,
       body: `${l.actor} requested changes on '${t}' before accepting, so the project is active again.`,
       ctaLabel: 'Open the project',
-      ctaPath: projectPath(data),
+      ...projectLink(data),
       state: 'live',
     },
     { details, callout: note('What needs to change', data.note) }
@@ -273,7 +284,7 @@ const changeOrderRequested: ReroutedRow = (data, l) => {
       title: `${l.actor} asked for a change to ${t}`,
       body: `${l.actor} asked for a change to '${t}'. ${l.Agency} can propose a change or answer it from the project page.`,
       ctaLabel: 'Open the project',
-      ctaPath: projectPath(data),
+      ...projectLink(data),
       state: 'live',
     },
     { callout: note('What they asked for', data.note) }
@@ -288,7 +299,7 @@ const changeOrderApproved: ReroutedRow = (data, l) => {
     title: `${l.actor} approved the change to ${t}`,
     body: `${l.actor} approved the change to '${t}'${onClause}. The project plan is updated.`,
     ctaLabel: 'Open the project',
-    ctaPath: projectPath(data),
+    ...projectLink(data),
     state: 'live',
   };
 };
@@ -300,7 +311,7 @@ const changeOrderDeclined: ReroutedRow = (data, l) => {
       title: `${l.actor} declined the change to ${t}`,
       body: `${l.actor} declined the change to '${t}'. ${l.Agency} can propose a different change from the project page.`,
       ctaLabel: 'Open the project',
-      ctaPath: projectPath(data),
+      ...projectLink(data),
       state: 'live',
     },
     { callout: note('Their reason', data.reason) }
@@ -373,10 +384,10 @@ const actionItemAssigned: ReroutedRow = (data, l) => {
   const dueClause = dueOn === undefined ? '' : `, noted for ${dueOn}`;
   return {
     title: 'New action item',
-    subject: `${actor} assigned an action item on ${t}`,
-    body: `${actor} assigned '${item}' to ${l.expert}${dueClause}.`,
+    subject: `${actor} added an action item on ${t}`,
+    body: `${actor} added an action item for ${l.agency} on '${t}': '${item}'${dueClause}.`,
     ctaLabel: 'Open the project',
-    ctaPath: projectPath(data),
+    ...projectLink(data),
     state: 'live',
   };
 };
