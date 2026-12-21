@@ -13,6 +13,14 @@ vi.mock('./send-to-client-dialog', () => ({
   },
 }));
 
+const reviseProps = vi.hoisted(() => vi.fn());
+vi.mock('./ask-to-revise-dialog', () => ({
+  AskToReviseDialog: (props: { open: boolean }) => {
+    reviseProps(props);
+    return props.open ? <div data-testid="revise-stub" /> : null;
+  },
+}));
+
 import { SendToClientCard, SendToClientCardUnavailable } from './send-to-client-card';
 
 function view(overrides: Partial<SendToClientCardView> = {}): SendToClientCardView {
@@ -21,7 +29,9 @@ function view(overrides: Partial<SendToClientCardView> = {}): SendToClientCardVi
     relationshipId: 'rel-1',
     proposalTitle: 'CPQ implementation',
     proposalVersion: 2,
+    proposalId: 'prop-1',
     expertName: 'Priya Nair',
+    expertFirstName: 'Priya',
     expertOrgName: 'CloudPeak',
     totalLine: 'A$78,000 · Fixed price',
     contact: { firstName: 'Dana', lastName: 'Cole', email: 'dana@northwind.example' },
@@ -30,7 +40,10 @@ function view(overrides: Partial<SendToClientCardView> = {}): SendToClientCardVi
     companyName: 'Northwind Industrial',
     companyDomains: ['northwind.example'],
     repliesFiled: false,
+    viewerFirstName: 'Luke',
     canSend: true,
+    canRevise: false,
+    changesRequested: null,
     sent: null,
     previewSummary: { total: 'A$78,000, fixed price', timeline: '12 weeks', payment: '30/70' },
     ...overrides,
@@ -199,5 +212,66 @@ describe('SendToClientCardUnavailable', () => {
   it('announces the failure and says how to recover', () => {
     render(<SendToClientCardUnavailable />);
     expect(screen.getByRole('alert')).toHaveTextContent(/Refresh the page to try again/);
+  });
+});
+
+const CHANGES = {
+  requesterName: 'Luke',
+  requestedByViewer: false,
+  section: 'pricing' as const,
+  askedAtIso: new Date().toISOString(),
+  nextVersion: 3,
+};
+
+describe('SendToClientCard — Ask to revise (BAL-720)', () => {
+  it('shows an outline revise button to the left of Send when the viewer may revise', () => {
+    render(<SendToClientCard view={view({ canRevise: true })} />);
+    const revise = screen.getByRole('button', { name: 'Ask Priya to revise' });
+    const send = screen.getByRole('button', { name: 'Send to client' });
+    expect(revise.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(send).toBeEnabled();
+  });
+
+  it('hides the revise button when canRevise is false', () => {
+    render(<SendToClientCard view={view({ canRevise: false })} />);
+    expect(screen.queryByRole('button', { name: /to revise/ })).not.toBeInTheDocument();
+  });
+
+  it('hides the revise button once a send has gone out', () => {
+    render(<SendToClientCard view={view({ canRevise: true, sent: SENT })} />);
+    expect(screen.queryByRole('button', { name: /to revise/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resend' })).toBeInTheDocument();
+  });
+
+  it('opens the revise dialog from the button', async () => {
+    const user = userEvent.setup();
+    render(<SendToClientCard view={view({ canRevise: true })} />);
+    expect(screen.queryByTestId('revise-stub')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ask Priya to revise' }));
+    expect(screen.getByTestId('revise-stub')).toBeInTheDocument();
+  });
+
+  it('shows the Changes requested pill and clock line, with no buttons', async () => {
+    render(<SendToClientCard view={view({ canRevise: true, changesRequested: CHANGES })} />);
+    expect(screen.getByText('Changes requested')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          /Luke asked Priya to revise the pricing today at .*\. Balo tells you when version 3 is in\./
+        )
+      ).toBeInTheDocument()
+    );
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ready to send/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dialog-stub')).not.toBeInTheDocument();
+  });
+
+  it('reads "You" when the viewer asked', async () => {
+    render(
+      <SendToClientCard
+        view={view({ changesRequested: { ...CHANGES, requestedByViewer: true } })}
+      />
+    );
+    await waitFor(() => expect(screen.getByText(/^You asked Priya to revise/)).toBeInTheDocument());
   });
 });

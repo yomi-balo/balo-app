@@ -36,6 +36,8 @@ const {
   mockLoadSendToClientCard,
   mockResolveTaxBasis,
   mockHasCapability,
+  mockResolveRequester,
+  mockCompanyAwaitsClaim,
 } = vi.hoisted(() => ({
   mockFindByIdWithRelations: vi.fn(),
   mockFindCurrentByRelationship: vi.fn(),
@@ -44,6 +46,8 @@ const {
   mockListDocuments: vi.fn(),
   mockListClauses: vi.fn(),
   mockListChangeRequests: vi.fn(),
+  mockResolveRequester: vi.fn(),
+  mockCompanyAwaitsClaim: vi.fn(),
   mockGetCurrentUser: vi.fn(),
   // notFound()/redirect() must THROW so control flow stops, exactly like Next.
   mockNotFound: vi.fn(() => {
@@ -100,6 +104,12 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock('@/lib/logging', () => ({ log: { warn: mockLogWarn, error: mockLogError } }));
+vi.mock('@/lib/client-setup/company-awaiting-claim', () => ({
+  companyAwaitsClaim: (...args: unknown[]) => mockCompanyAwaitsClaim(...args),
+}));
+vi.mock('@/lib/project-request/change-request-requester', () => ({
+  resolveChangeRequester: (...args: unknown[]) => mockResolveRequester(...args),
+}));
 vi.mock('@/lib/project-request/resolve-request-lens-server', () => ({
   resolveRequestLens: (...args: unknown[]) => mockResolveRequestLens(...args),
 }));
@@ -357,6 +367,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockListClauses.mockResolvedValue([]);
   mockListChangeRequests.mockResolvedValue([]);
+  mockCompanyAwaitsClaim.mockResolvedValue(false);
+  mockResolveRequester.mockResolvedValue({
+    firstName: 'Dana',
+    raisedByBalo: false,
+    label: 'Dana @ Northwind Industrial',
+  });
   mockFindPublicUsernames.mockResolvedValue(new Map());
   mockListActiveShareLinks.mockResolvedValue([]);
   mockLoadSendToClientCard.mockResolvedValue(null);
@@ -440,6 +456,22 @@ describe('ProposalSurfacePage (RSC) — expert composer branch', () => {
     expect(mockLoadDraftGeneration).toHaveBeenCalledWith(RELATIONSHIP_ID);
     const props = mockComposer.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(props.draftGeneration).toEqual(generation);
+  });
+
+  it.each([true, false])('passes awaitingClientClaim=%s to the composer', async (awaiting) => {
+    mockGetCurrentUser.mockResolvedValue(user());
+    mockFindByIdWithRelations.mockResolvedValue(request());
+    mockResolveRequestLens.mockReturnValue(expertCtx(RELATIONSHIP_ID));
+    mockFindCurrentByRelationship.mockResolvedValue(undefined);
+    mockListMilestones.mockResolvedValue([]);
+    mockListInstallments.mockResolvedValue([]);
+    mockListDocuments.mockResolvedValue([]);
+    mockCompanyAwaitsClaim.mockResolvedValue(awaiting);
+
+    await renderPage();
+
+    const props = mockComposer.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(props.awaitingClientClaim).toBe(awaiting);
   });
 
   it('offers no AI draft to an agency owner/admin covering for the expert', async () => {
@@ -861,7 +893,18 @@ describe('ProposalSurfacePage (RSC) — in-place sent screen (?sent)', () => {
       clientName: 'Dana Whitfield',
       reviseMode: false,
       version: 1,
+      awaitingClientClaim: false,
     });
+    expect(mockCompanyAwaitsClaim).toHaveBeenCalledWith(COMPANY_ID);
+  });
+
+  it('tells the sent screen the client company is awaiting a claim', async () => {
+    seedSubmitted(1);
+    mockCompanyAwaitsClaim.mockResolvedValue(true);
+
+    await renderPage({ sent: '1' });
+
+    expect(mockSent.mock.calls[0]?.[0]).toMatchObject({ awaitingClientClaim: true });
   });
 
   it('passes no company to the person attribution when the request has none', async () => {
@@ -975,13 +1018,19 @@ describe('ProposalSurfacePage (RSC) — expert revise composer branch (A6.4)', (
     mockListInstallments.mockResolvedValue([installment()]);
     mockListDocuments.mockResolvedValue([]);
     mockListChangeRequests.mockResolvedValue([
-      { id: 'cr-1', note: 'Lower the price, please.', section: 'pricing' },
+      {
+        id: 'cr-1',
+        note: 'Lower the price, please.',
+        section: 'pricing',
+        requestedByUserId: 'client-1',
+      },
     ]);
 
     await renderPage();
 
     // Loads the latest change-request note against the CURRENT proposal.
     expect(mockListChangeRequests).toHaveBeenCalledWith(PROPOSAL_ID);
+    expect(mockCompanyAwaitsClaim).toHaveBeenCalledWith(COMPANY_ID);
     expect(mockLoadDraftGeneration).not.toHaveBeenCalled();
     expect(screen.getByTestId('composer-stub')).toBeInTheDocument();
     // The revise shell: company line, version chip and request title. The save note
@@ -1007,6 +1056,61 @@ describe('ProposalSurfacePage (RSC) — expert revise composer branch (A6.4)', (
     const initialState = props.initialState as Record<string, unknown>;
     expect(initialState).toMatchObject({ proposalId: PROPOSAL_ID, pricingMethod: 'fixed' });
     expect(initialState.milestones as unknown[]).toHaveLength(1);
+  });
+
+  it('marks a change request raised by Balo staff so the composer never names the client', async () => {
+    mockGetCurrentUser.mockResolvedValue(user());
+    mockFindByIdWithRelations.mockResolvedValue(
+      request({ relationships: [relationship({ status: 'proposal_submitted' })] })
+    );
+    mockResolveRequestLens.mockReturnValue(expertCtx(RELATIONSHIP_ID));
+    mockFindCurrentByRelationship.mockResolvedValue(
+      draft({ status: 'changes_requested', version: 1 })
+    );
+    mockListMilestones.mockResolvedValue([]);
+    mockListInstallments.mockResolvedValue([]);
+    mockListDocuments.mockResolvedValue([]);
+    mockListChangeRequests.mockResolvedValue([
+      { id: 'cr-1', note: 'Lift the price.', section: 'pricing', requestedByUserId: 'staff-1' },
+    ]);
+    mockResolveRequester.mockResolvedValue({
+      firstName: 'Luke',
+      raisedByBalo: true,
+      label: 'Luke @ Balo',
+    });
+
+    await renderPage();
+
+    expect(mockResolveRequester).toHaveBeenCalledWith(
+      expect.objectContaining({ requestedByUserId: 'staff-1' })
+    );
+    const props = mockComposer.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(props.changeRequest).toEqual({
+      note: 'Lift the price.',
+      section: 'pricing',
+      raisedByBalo: { firstName: 'Luke' },
+    });
+  });
+
+  it('falls back to "Balo" for a staff requester with no first name', async () => {
+    mockGetCurrentUser.mockResolvedValue(user());
+    mockFindByIdWithRelations.mockResolvedValue(
+      request({ relationships: [relationship({ status: 'proposal_submitted' })] })
+    );
+    mockResolveRequestLens.mockReturnValue(expertCtx(RELATIONSHIP_ID));
+    mockFindCurrentByRelationship.mockResolvedValue(draft({ status: 'changes_requested' }));
+    mockListMilestones.mockResolvedValue([]);
+    mockListInstallments.mockResolvedValue([]);
+    mockListDocuments.mockResolvedValue([]);
+    mockListChangeRequests.mockResolvedValue([
+      { id: 'cr-1', note: 'Lift the price.', section: 'pricing', requestedByUserId: 'staff-1' },
+    ]);
+    mockResolveRequester.mockResolvedValue({ firstName: '', raisedByBalo: true, label: 'Balo' });
+
+    await renderPage();
+
+    const props = mockComposer.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(props.changeRequest).toMatchObject({ raisedByBalo: { firstName: 'Balo' } });
   });
 
   it('passes no changeRequest (undefined) when the proposal has no change-request rows', async () => {

@@ -1827,14 +1827,14 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "projects"
     },
     "order": 1,
-    "updated": "2026-12-14",
+    "updated": "2026-12-21",
     "related": [
       "pausing-new-work"
     ],
     "intro": [
       {
         "kind": "html",
-        "html": "<p>When a request started life as a case, the new-request notification names the case it came\nfrom, so you know there's message history and consultation records behind it before you reply.</p>\n<p>If you haven't answered an invitation or a direct request yet, we'll send you up to two short\nreminder emails: the first a day or two after it arrived and the second a day or more after\nthat, each on a weekday morning your time. They stop once you've expressed interest or passed (on a\ndirect request, once you've replied or shared your availability), or the request closes.</p>",
+        "html": "<p>When a request started life as a case, the new-request notification names the case it came\nfrom, so you know there's message history and consultation records behind it before you reply.\nSometimes Balo invites you to send a proposal straight away. You'll get one email, and the request\nopens at the proposal step.</p>\n<p>If you haven't answered an invitation or a direct request yet, we'll send you up to two short\nreminder emails: the first a day or two after it arrived and the second a day or more after\nthat, each on a weekday morning your time. They stop once you've expressed interest or passed (on a\ndirect request, once you've replied or shared your availability), or the request closes.</p>",
         "id": "intro-b0"
       }
     ],
@@ -3088,7 +3088,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "projects"
     },
     "order": 2,
-    "updated": "2026-12-20",
+    "updated": "2026-12-21",
     "related": [
       "project-requests-for-experts"
     ],
@@ -3219,7 +3219,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>In the preview, the amounts are the figures you typed, and the preview says so: \"Amounts are what\nyou receive.\" The client sees the price with Balo's service added, so the numbers on their screen\nare higher than the ones on your page. You never need to work that out yourself.</p>\n<p>If a milestone has no amount, none is shown for it.</p>\n<p>The client reads your assumptions, exclusions and additional terms as numbered lists on the\nproposal, in the PDF and on a shared link. They agree to your additional terms when they accept.\nYour attachments open as files from the proposal page.</p>\n<p>Once you send, you'll see a confirmation. The client gets an email and a notification, and from\nthere it's their call. If the client isn't on Balo yet, Balo staff send the proposal to the client's\ncontact by email instead.</p>",
+            "html": "<p>In the preview, the amounts are the figures you typed, and the preview says so: \"Amounts are what\nyou receive.\" The client sees the price with Balo's service added, so the numbers on their screen\nare higher than the ones on your page. You never need to work that out yourself.</p>\n<p>If a milestone has no amount, none is shown for it.</p>\n<p>The client reads your assumptions, exclusions and additional terms as numbered lists on the\nproposal, in the PDF and on a shared link. They agree to your additional terms when they accept.\nYour attachments open as files from the proposal page.</p>\n<p>Once you send, you'll see a confirmation. The client gets an email and a notification, and from\nthere it's their call. If the client isn't on Balo yet, Balo reviews your proposal first. Balo then\nsends it to the client's contact by email, so nothing reaches the client until Balo has looked it\nover.</p>",
             "id": "s7-b0"
           }
         ],
@@ -3231,7 +3231,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>If the client asks for changes, you'll see their note beside the section it's about, or above the\n<strong>Overview</strong> if it's about the proposal as a whole, with a summary at the top of the page and a\n<strong>Go to note</strong> link. Update the proposal as needed, then choose <strong>Mark as addressed</strong> on the note.\nYou can bring the note back any time with <strong>Show note</strong>. A note about the assumptions or the\nexclusions sits above <strong>Assumptions</strong>, and a note about the terms sits above <strong>Additional terms</strong>.\nThe client names an item by its number, for example \"Assumption 2\", so you can find it in the list.</p>\n<p>A revision isn't saved as you go: the page says \"Not saved until you resend\". Your changes go to\nthe client when you choose <strong>Preview and resend</strong>, then <strong>Resend</strong>. If you leave before that, the\nversion the client last saw stays as it was. You can't add or remove documents while revising: the\nones already attached carry over to the version you resend.</p>\n<p>If you're part of an agency, its owners and admins can work on your proposal too: they can update\nit, resend it or withdraw your interest, for example while you're away. Balo's first draft of the\n<strong>Overview</strong> and <strong>Milestones</strong> is only made for you.</p>",
+            "html": "<p>If the client asks for changes, you'll see their note beside the section it's about, or above the\n<strong>Overview</strong> if it's about the proposal as a whole, with a summary at the top of the page and a\n<strong>Go to note</strong> link. Update the proposal as needed, then choose <strong>Mark as addressed</strong> on the note.\nYou can bring the note back any time with <strong>Show note</strong>. A note about the assumptions or the\nexclusions sits above <strong>Assumptions</strong>, and a note about the terms sits above <strong>Additional terms</strong>.\nThe client names an item by its number, for example \"Assumption 2\", so you can find it in the list.</p>\n<p>A revision isn't saved as you go: the page says \"Not saved until you resend\". Your changes go to\nthe client when you choose <strong>Preview and resend</strong>, then <strong>Resend</strong>. If you leave before that, the\nversion the client last saw stays as it was. You can't add or remove documents while revising: the\nones already attached carry over to the version you resend.</p>\n<p>If the client hasn't joined Balo yet, the first read of your proposal is Balo's. Balo may ask you\nfor changes before anything goes to the client. That note comes from \"{name} @ Balo\" and shows\nbeside the section it's about, just like a client's note. The wording of the note is for you\nalone: the client never sees it. Your resend goes back to Balo, who look it over again and send it\nto the client when it's ready. The steps are the same: update the proposal, then <strong>Preview and\nresend</strong>, then <strong>Resend</strong>.</p>\n<p>If you're part of an agency, its owners and admins can work on your proposal too: they can update\nit, resend it or withdraw your interest, for example while you're away. Balo's first draft of the\n<strong>Overview</strong> and <strong>Milestones</strong> is only made for you.</p>",
             "id": "s8-b0"
           }
         ],

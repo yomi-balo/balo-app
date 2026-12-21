@@ -12,6 +12,9 @@ const {
   mockMay,
   mockAlerts,
   mockEligibility,
+  mockAwaits,
+  mockListChanges,
+  mockRequester,
 } = vi.hoisted(() => ({
   mockPending: vi.fn(),
   mockProposal: vi.fn(),
@@ -22,6 +25,9 @@ const {
   mockMay: vi.fn(),
   mockAlerts: vi.fn(),
   mockEligibility: vi.fn(),
+  mockAwaits: vi.fn(),
+  mockListChanges: vi.fn(),
+  mockRequester: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
@@ -32,6 +38,13 @@ vi.mock('@balo/db', () => ({
   },
   proposalShareLinksRepository: { findLiveContactLink: (...a: unknown[]) => mockContactLink(...a) },
   usersRepository: { findById: (...a: unknown[]) => mockOwner(...a) },
+  proposalChangeRequestsRepository: { listByProposal: (...a: unknown[]) => mockListChanges(...a) },
+}));
+vi.mock('@/lib/client-setup/company-awaiting-claim', () => ({
+  companyAwaitsClaim: (...a: unknown[]) => mockAwaits(...a),
+}));
+vi.mock('@/lib/project-request/change-request-requester', () => ({
+  resolveChangeRequester: (...a: unknown[]) => mockRequester(...a),
 }));
 vi.mock('./load-client-doc', () => ({
   loadClientReviewDoc: (...a: unknown[]) => mockClientDoc(...a),
@@ -49,9 +62,10 @@ import type { ProposalReviewDoc } from '@/components/balo/project-request/propos
 import type { SessionUser } from '@/lib/auth/session';
 import { loadSendToClientCard } from './load-send-to-client-card';
 
-const ACTOR = { id: 'staff-1' } as unknown as SessionUser;
+const ACTOR = { id: 'staff-1', firstName: ' Luke ' } as unknown as SessionUser;
 const RELATIONSHIP = {
   id: 'rel-1',
+  expertProfile: { user: { firstName: ' Priya ' } },
 } as unknown as ProjectRequestWithRelations['relationships'][number];
 
 function makeRequest(overrides: Record<string, unknown> = {}): ProjectRequestWithRelations {
@@ -121,6 +135,7 @@ beforeEach(() => {
   mockOrg.mockResolvedValue('CloudPeak');
   mockClientDoc.mockResolvedValue(CLIENT_DOC);
   mockMay.mockReturnValue(true);
+  mockAwaits.mockResolvedValue(true);
   mockAlerts.mockResolvedValue(true);
   mockEligibility.mockResolvedValue({
     eligible: true,
@@ -156,7 +171,9 @@ describe('loadSendToClientCard', () => {
       relationshipId: 'rel-1',
       proposalTitle: 'CRM rebuild',
       proposalVersion: 2,
+      proposalId: 'p-1',
       expertName: 'Priya Shah',
+      expertFirstName: 'Priya',
       expertOrgName: 'CloudPeak',
       totalLine: 'A$78,000 · Fixed price',
       contact: { firstName: 'Dana', lastName: 'Reyes', email: 'dana@northwind.test' },
@@ -165,7 +182,10 @@ describe('loadSendToClientCard', () => {
       companyName: 'Northwind',
       companyDomains: ['northwind.test'],
       repliesFiled: false,
+      viewerFirstName: 'Luke',
       canSend: true,
+      canRevise: true,
+      changesRequested: null,
       sent: null,
       previewSummary: {
         total: 'A$78,000, fixed price',
@@ -277,5 +297,98 @@ describe('loadSendToClientCard', () => {
       lastName: null,
     });
     expect((await load())?.contact).toEqual({ firstName: '', lastName: '', email: 'x@y.test' });
+  });
+
+  describe('Ask to revise (BAL-720)', () => {
+    it('allows revising only when the session may send AND nobody has joined', async () => {
+      expect((await load())?.canRevise).toBe(true);
+      expect(mockAwaits).toHaveBeenCalledWith('co-1');
+
+      mockAwaits.mockResolvedValue(false);
+      expect((await load())?.canRevise).toBe(false);
+
+      mockAwaits.mockResolvedValue(true);
+      mockMay.mockReturnValue(false);
+      expect((await load())?.canRevise).toBe(false);
+    });
+
+    it("falls back to the first word of the expert's display name", async () => {
+      const bare = { id: 'rel-1', expertProfile: { user: { firstName: null } } };
+      const view = await loadSendToClientCard({
+        request: makeRequest(),
+        relationship: bare as never,
+        adminDoc: makeAdminDoc(),
+        actor: ACTOR,
+      });
+      expect(view?.expertFirstName).toBe('Priya');
+    });
+
+    describe('while the expert revises', () => {
+      beforeEach(() => {
+        mockProposal.mockResolvedValue({ id: 'p-1', status: 'changes_requested', version: 2 });
+        mockListChanges.mockResolvedValue([
+          {
+            requestedByUserId: 'staff-1',
+            section: 'pricing',
+            createdAt: new Date('2026-12-11T00:05:00.000Z'),
+          },
+          {
+            requestedByUserId: 'staff-9',
+            section: 'terms',
+            createdAt: new Date('2026-12-01T00:00:00.000Z'),
+          },
+        ]);
+        mockRequester.mockResolvedValue({
+          firstName: 'Luke',
+          raisedByBalo: true,
+          label: 'Luke @ Balo',
+        });
+      });
+
+      it('fills changesRequested from the newest change request', async () => {
+        const view = await load({ adminDoc: makeAdminDoc({ status: 'changes_requested' }) });
+        expect(view?.changesRequested).toEqual({
+          requesterName: 'Luke',
+          requestedByViewer: true,
+          section: 'pricing',
+          askedAtIso: '2026-12-11T00:05:00.000Z',
+          nextVersion: 3,
+        });
+        expect(mockListChanges).toHaveBeenCalledWith('p-1');
+        expect(mockRequester).toHaveBeenCalledWith({
+          requestedByUserId: 'staff-1',
+          companyId: 'co-1',
+          companyName: 'Northwind',
+        });
+      });
+
+      it('names Balo when the requester has no first name and an unknown section reads general', async () => {
+        mockRequester.mockResolvedValue({ firstName: '', raisedByBalo: true, label: 'Balo' });
+        mockListChanges.mockResolvedValue([
+          {
+            requestedByUserId: 'staff-9',
+            section: 'mystery',
+            createdAt: new Date('2026-12-11T00:05:00.000Z'),
+          },
+        ]);
+        const view = await load({ adminDoc: makeAdminDoc({ status: 'changes_requested' }) });
+        expect(view?.changesRequested).toMatchObject({
+          requesterName: 'Balo',
+          requestedByViewer: false,
+          section: 'general',
+        });
+      });
+
+      it('returns null when no change request survives to explain the state', async () => {
+        mockListChanges.mockResolvedValue([]);
+        expect(await load({ adminDoc: makeAdminDoc({ status: 'changes_requested' }) })).toBeNull();
+      });
+
+      it('does not read change requests for a submitted proposal', async () => {
+        mockProposal.mockResolvedValue({ id: 'p-1', status: 'submitted' });
+        await load();
+        expect(mockListChanges).not.toHaveBeenCalled();
+      });
+    });
   });
 });

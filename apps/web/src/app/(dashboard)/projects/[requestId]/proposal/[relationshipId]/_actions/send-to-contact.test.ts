@@ -101,7 +101,12 @@ const REQUEST = {
   baloOwnerUserId: OWNER_ID,
   relationships: [RELATIONSHIP],
 };
-const PROPOSAL = { id: 'p-1', status: 'submitted', version: 2 };
+const PROPOSAL = {
+  id: 'p-1',
+  status: 'submitted',
+  version: 2,
+  submittedAt: new Date('2026-12-01T00:00:00.000Z'),
+};
 const OWNER = { id: OWNER_ID, firstName: 'Sam', lastName: 'Lee', email: 'sam@balo.expert' };
 const CLIENT_DOC = {
   pricingMethod: 'fixed',
@@ -122,6 +127,7 @@ const INPUT = {
 };
 
 beforeEach(() => {
+  vi.useRealTimers();
   vi.clearAllMocks();
   mockRequireOnboardedUser.mockResolvedValue(STAFF);
   mockCanSend.mockResolvedValue(true);
@@ -462,6 +468,8 @@ describe('sendProposalToContact — send', () => {
   });
 
   it('tracks the send without any address and logs ids only', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T01:00:00.000Z'));
     mockSendToContact.mockResolvedValue({
       outcome: 'sent',
       link: { id: LINK_ID },
@@ -473,6 +481,7 @@ describe('sendProposalToContact — send', () => {
       has_note: true,
       pdf_attached: true,
       is_resend: true,
+      review_ms: 3_600_000,
       distinct_id: STAFF_ID,
     });
     expect(mockLogInfo).toHaveBeenCalledWith('Proposal sent to contact', {

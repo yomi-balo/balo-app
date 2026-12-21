@@ -27,21 +27,11 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PROPOSAL_CTA_FILL_CLASS } from '@/lib/project-request/proposal-cta';
 import { track, PROJECT_EVENTS } from '@/lib/analytics';
+import { PROPOSAL_CHANGE_SECTION_OPTIONS } from './change-section-options';
 import { requestProposalChangesAction } from '@/app/(dashboard)/projects/[requestId]/_actions/request-proposal-changes';
 
 /** The DB `proposalChangeSectionEnum` value space — single-sourced (BAL-427). */
 type ChangeSection = ProposalChangeSection;
-
-/** Data-driven section options — friendly labels for the enum values (default `general`). */
-const SECTION_OPTIONS: ReadonlyArray<{ value: ChangeSection; label: string }> = [
-  { value: 'general', label: 'General' },
-  { value: 'milestones', label: 'Milestones / deliverables' },
-  { value: 'assumptions_exclusions', label: 'Assumptions and exclusions' },
-  { value: 'pricing', label: 'Pricing' },
-  { value: 'payment_terms', label: 'Payment terms' },
-  { value: 'timeline', label: 'Timeline' },
-  { value: 'terms', label: 'Terms' },
-];
 
 const DEFAULT_SECTION: ChangeSection = 'general';
 
@@ -98,7 +88,7 @@ export function ChangesModal({
   const numberedExample = NUMBERED_SECTION_EXAMPLE[section];
 
   const handleSectionChange = useCallback((value: string): void => {
-    const match = SECTION_OPTIONS.find((option) => option.value === value);
+    const match = PROPOSAL_CHANGE_SECTION_OPTIONS.find((option) => option.value === value);
     if (match) setSection(match.value);
   }, []);
 
@@ -189,7 +179,7 @@ export function ChangesModal({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {SECTION_OPTIONS.map((option) => (
+                {PROPOSAL_CHANGE_SECTION_OPTIONS.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
                   </SelectItem>

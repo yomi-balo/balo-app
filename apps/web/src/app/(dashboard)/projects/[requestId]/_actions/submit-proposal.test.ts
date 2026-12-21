@@ -6,6 +6,7 @@ const PROPOSAL_ID = 'c0000000-0000-4000-8000-000000000003';
 const EXPERT_PROFILE_ID = 'd0000000-0000-4000-8000-000000000004';
 const CLIENT_USER_ID = 'e0000000-0000-4000-8000-000000000005';
 const COMPANY_ID = 'f0000000-0000-4000-8000-000000000006';
+const BALO_OWNER_ID = 'a2000000-0000-4000-8000-000000000008';
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -132,6 +133,10 @@ vi.mock('@/lib/project-request/request-client-recipient', () => ({
   resolveRequestClientRecipientId: (...a: unknown[]) => mockResolveClientRecipient(...a),
 }));
 
+vi.mock('./_shared/proposal-submitter-label', () => ({
+  proposalSubmitterLabel: async () => 'Ada @ CloudPeak',
+}));
+
 import { submitProposalAction } from './submit-proposal';
 import { log } from '@/lib/logging';
 
@@ -171,7 +176,13 @@ function accessOk(overrides: Record<string, unknown> = {}) {
     ok: true,
     ctx: { lens: 'expert' },
     relationship: { expertProfileId: EXPERT_PROFILE_ID, status: 'proposal_requested' },
-    request: { status: 'proposal_requested', title: 'CPQ implementation', companyId: COMPANY_ID },
+    request: {
+      status: 'proposal_requested',
+      title: 'CPQ implementation',
+      companyId: COMPANY_ID,
+      baloOwnerUserId: BALO_OWNER_ID,
+      company: { id: COMPANY_ID, name: 'Northwind' },
+    },
     recipient: { role: 'client', userId: CLIENT_USER_ID },
     ...overrides,
   };
@@ -563,7 +574,15 @@ describe('submitProposalAction', () => {
     // The request was already past proposal_requested (pre-op floor proposal_submitted)
     // → the re-read shows no advance.
     mockResolveAccess.mockResolvedValue(
-      accessOk({ request: { status: 'proposal_submitted', title: 'CPQ implementation' } })
+      accessOk({
+        request: {
+          status: 'proposal_submitted',
+          title: 'CPQ implementation',
+          companyId: COMPANY_ID,
+          baloOwnerUserId: null,
+          company: { id: COMPANY_ID, name: 'Northwind' },
+        },
+      })
     );
     mockFindRequestById.mockResolvedValue({ id: REQUEST_ID, status: 'proposal_submitted' });
     const result = await submitProposalAction(VALID_INPUT);
@@ -580,6 +599,10 @@ describe('submitProposalAction', () => {
       recipientId: CLIENT_USER_ID,
       expertName: 'Ada Lovelace',
       title: 'CPQ implementation',
+      companyId: COMPANY_ID,
+      baloOwnerUserId: BALO_OWNER_ID,
+      clientCompanyName: 'Northwind',
+      submitterLabel: 'Ada @ CloudPeak',
     });
   });
 
@@ -602,11 +625,34 @@ describe('submitProposalAction', () => {
     );
   });
 
-  it('skips the client notification when no client recipient resolves', async () => {
+  it('still publishes, without recipientId, when no client recipient resolves (BAL-720)', async () => {
     mockResolveClientRecipient.mockResolvedValue(undefined);
     const result = await submitProposalAction(VALID_INPUT);
     expect(result.success).toBe(true);
-    expect(mockPublish).not.toHaveBeenCalled();
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    const [event, payload] = mockPublish.mock.calls[0] ?? [];
+    expect(event).toBe('project.proposal_submitted');
+    expect(payload).not.toHaveProperty('recipientId');
+    expect(payload).toMatchObject({ companyId: COMPANY_ID, baloOwnerUserId: BALO_OWNER_ID });
+  });
+
+  it('publishes a null Balo owner and the neutral company name fallback (BAL-720)', async () => {
+    mockResolveAccess.mockResolvedValue(
+      accessOk({
+        request: {
+          status: 'proposal_requested',
+          title: 'CPQ implementation',
+          companyId: COMPANY_ID,
+          baloOwnerUserId: null,
+          company: { id: COMPANY_ID, name: '' },
+        },
+      })
+    );
+    await submitProposalAction(VALID_INPUT);
+    expect(mockPublish).toHaveBeenCalledWith(
+      'project.proposal_submitted',
+      expect.objectContaining({ baloOwnerUserId: null, clientCompanyName: 'the client' })
+    );
   });
 
   it('rejects when the overview is emptied by the sanitiser', async () => {

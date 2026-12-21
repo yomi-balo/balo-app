@@ -4,13 +4,14 @@ import 'server-only';
 
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
-import { proposalsRepository, InvalidProposalTransitionError, type Proposal } from '@balo/db';
+import { proposalsRepository, InvalidProposalTransitionError } from '@balo/db';
 import { PROPOSAL_CHANGE_SECTIONS } from '@balo/shared/project-requests';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { hasCapability, CAPABILITIES } from '@/lib/authz';
 import { readConversationAccess } from '@/lib/project-request/resolve-conversation-access';
 import { log } from '@/lib/logging';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
+import { loadCurrentSubmittedProposal } from './_shared/load-current-submitted-proposal';
 
 const inputSchema = z.object({
   requestId: z.uuid(),
@@ -50,26 +51,6 @@ const GENERIC_FAILURE = 'Could not request changes. Please try again.';
 /** Display name for the requesting client (notification body). */
 function displayName(user: { firstName: string | null; lastName: string | null }): string {
   return [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || 'The client';
-}
-
-/**
- * Re-load + verify the claimed proposal — never trust the client's claim. Returns
- * the proposal ONLY when it is live, `submitted`, current, and belongs to the
- * claimed relationship; otherwise `undefined` (the action maps that to stale copy).
- */
-async function loadCurrentSubmittedProposal(
-  proposalId: string,
-  relationshipId: string
-): Promise<Proposal | undefined> {
-  const proposal = await proposalsRepository.findById(proposalId);
-  if (
-    proposal?.status !== 'submitted' ||
-    proposal.relationshipId !== relationshipId ||
-    !proposal.isCurrent
-  ) {
-    return undefined;
-  }
-  return proposal;
 }
 
 /**

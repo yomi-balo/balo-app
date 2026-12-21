@@ -130,6 +130,12 @@ interface RequestDetailShellProps {
    * on a CLOSED request too, so closing must not hide it.
    */
   baloPanel?: BaloPanelView | null;
+  /**
+   * BAL-720 — nobody at the client company has joined (ADR-1063). Resolved by `page.tsx` for the
+   * observer archetype only (`false` for everyone else), so the shell never re-derives it: the
+   * admin's invite asks each expert for a proposal straight away.
+   */
+  awaitingClientClaim?: boolean;
   /** A deep-link action for the conversation stage to run once on arrival. */
   initialAction?: InitialStageAction;
   /**
@@ -212,7 +218,8 @@ function shellNudge(
   view: RequestDetailView,
   ctx: RequestViewerContext,
   isExpertGated: boolean,
-  viewerThread: ConversationThreadView | null
+  viewerThread: ConversationThreadView | null,
+  awaitingClientClaim: boolean
 ): ShellNudge {
   if (isExpertGated) return EXPERT_GATED_NUDGE;
   const directLeg = view.onDirectLeg
@@ -223,7 +230,8 @@ function shellNudge(
     view.status,
     view.viewerRelationshipStatus,
     viewerThread?.changeRequest ?? null,
-    directLeg
+    directLeg,
+    awaitingClientClaim
   );
 }
 
@@ -351,6 +359,7 @@ export function RequestDetailShell({
   canCloseAsAdmin = false,
   canDecline = false,
   baloPanel = null,
+  awaitingClientClaim = false,
   initialAction,
   calendarReturn = false,
   acceptedWelcome = null,
@@ -381,7 +390,7 @@ export function RequestDetailShell({
     isClosed && conversation !== null && conversation.threads.length > 0 ? conversation : null;
   const viewerThread =
     conversation?.threads.find((t) => t.relationshipId === ctx.relationshipId) ?? null;
-  const nudge = shellNudge(view, ctx, isExpertGated, viewerThread);
+  const nudge = shellNudge(view, ctx, isExpertGated, viewerThread, awaitingClientClaim);
   // BAL-604 — the pass confirm's inputs, shared by the quiet control and a nudge `pass` CTA.
   const passableStatus = expertPassableStatus(view, ctx);
   // The nudge's own "Pass on this project" is the single Pass entry point while it is showing, so
@@ -504,6 +513,7 @@ export function RequestDetailShell({
                         ? null
                         : { requestTitle: view.title, relationshipStatus: passableStatus }
                     }
+                    inviteToPropose={awaitingClientClaim}
                   />
                 </div>
               )}
@@ -624,6 +634,7 @@ export function RequestDetailShell({
                       status={view.status}
                       companyName={view.companyName}
                       relationships={view.relationships}
+                      awaitingClientClaim={awaitingClientClaim}
                     />
                   )}
                 </div>

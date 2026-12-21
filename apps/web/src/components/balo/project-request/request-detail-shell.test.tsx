@@ -677,6 +677,32 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
     expect(screen.queryByText('Pipeline health')).not.toBeInTheDocument();
   });
 
+  it('BAL-720: threads awaitingClientClaim to the admin nudge and the health panel', () => {
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'eoi_submitted', relationships: [relationship()] })}
+        ctx={ctx({ lens: 'admin', archetype: 'observer', isOwner: false, canSeeContact: true })}
+        awaitingClientClaim
+      />
+    );
+    expect(
+      screen.getByRole('button', { name: 'Invite another expert to send a proposal' })
+    ).toBeInTheDocument();
+  });
+
+  it('BAL-720: the admin triage nudge asks for a proposal when nobody at the client has joined', () => {
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'requested', relationships: [] })}
+        ctx={ctx({ lens: 'admin', archetype: 'observer', isOwner: false, canSeeContact: true })}
+        awaitingClientClaim
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Invite to send a proposal' })).toBeInTheDocument();
+  });
+
   it('renders the "Viewing as" lens line', () => {
     render(<RequestDetailShell viewerUserId={VIEWER_USER_ID} view={view()} ctx={ctx()} />);
     expect(screen.getByText('Viewing as')).toBeInTheDocument();

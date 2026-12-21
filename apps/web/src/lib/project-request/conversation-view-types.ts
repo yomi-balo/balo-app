@@ -330,6 +330,11 @@ export interface ThreadChangeRequestView {
   notePreview: string;
   /** The version number a resubmit will create. */
   nextVersion: number;
+  /**
+   * True when Balo staff raised the request before the client joined. Only the expert's lens
+   * carries the note text; every other lens gets an empty `notePreview` and a neutral label.
+   */
+  raisedByBalo?: boolean;
 }
 
 /**

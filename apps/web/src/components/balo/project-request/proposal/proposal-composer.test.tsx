@@ -1480,6 +1480,47 @@ describe('ProposalComposer — timeline note attribution', () => {
   });
 });
 
+describe('ProposalComposer — change request raised by Balo staff (BAL-720)', () => {
+  function renderBaloRevise(section: string): void {
+    renderComposer(readyDraft(), {
+      changeRequest: {
+        section,
+        note: 'Lift the workshop into scope.',
+        raisedByBalo: { firstName: 'Luke' },
+      },
+      fromProposalId: FROM_PROPOSAL_ID,
+      currentVersion: 1,
+    });
+  }
+
+  it('names the person with Balo, never the client or their company', () => {
+    renderBaloRevise('pricing');
+
+    expect(screen.getByText('Luke @ Balo asked for one change.')).toBeInTheDocument();
+    expect(screen.getByText('Luke @ Balo')).toBeInTheDocument();
+    expect(screen.getByText(/asked for a change to the pricing/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Priya Shah/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Luke @ Northwind/)).not.toBeInTheDocument();
+  });
+
+  it('labels the readiness item with the staff first name', () => {
+    renderBaloRevise('pricing');
+
+    expect(
+      screen.getAllByRole('button', {
+        name: "Luke's note on pricing isn't marked as addressed",
+      }).length
+    ).toBeGreaterThan(0);
+  });
+
+  it('keeps Balo on the timeline note too', () => {
+    renderBaloRevise('timeline');
+
+    expect(screen.getByText('Luke @ Balo')).toBeInTheDocument();
+    expect(screen.getByText('Luke @ Balo asked for one change.')).toBeInTheDocument();
+  });
+});
+
 describe('ProposalComposer — AI draft (BAL-611)', () => {
   const PATCH: Extract<ProposalDraftGenerationView, { status: 'succeeded' }>['patch'] = {
     overviewHtml: '<p>Drafted overview</p>',

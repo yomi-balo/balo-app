@@ -26,6 +26,11 @@ interface ExpertInviteDialogProps {
   requestId: string;
   /** expert_profiles.ids already on this request — shown disabled / pre-filtered. */
   alreadyInvitedIds: readonly string[];
+  /**
+   * BAL-720 — `propose` when nobody at the client company has joined: each expert picked is asked
+   * for a proposal straight away. Defaults to the ordinary invite.
+   */
+  mode?: 'invite' | 'propose';
 }
 
 type LoadState =
@@ -45,11 +50,35 @@ function deriveInitials(name: string): string {
   );
 }
 
+/** The copy that differs between the ordinary invite and the invite-to-propose dialog. */
+const MODE_COPY = {
+  invite: {
+    title: 'Invite experts',
+    description: 'Search and select the specialists you want to invite to this request.',
+    confirmIdle: 'Invite experts',
+    confirmFor: (count: number): string => `Invite ${count} expert${count === 1 ? '' : 's'}`,
+    success: (count: number): string =>
+      count === 1 ? '1 expert invited.' : `${count} experts invited.`,
+  },
+  propose: {
+    title: 'Invite to send a proposal',
+    description:
+      "Each expert you pick is asked for a proposal straight away and gets one email. Invite one expert unless there's a reason to ask more.",
+    confirmIdle: 'Invite to send a proposal',
+    confirmFor: (count: number): string =>
+      `Invite ${count} expert${count === 1 ? '' : 's'} to send a proposal`,
+    success: (count: number, expertName?: string): string => {
+      if (count !== 1) return `${count} experts asked for a proposal.`;
+      return expertName ? `${expertName} asked for a proposal.` : '1 expert asked for a proposal.';
+    },
+  },
+} as const;
+
 /** Confirm-button label for the current pending/selection state (no nested ternary). */
-function inviteButtonLabel(isInviting: boolean, count: number): string {
+function inviteButtonLabel(mode: 'invite' | 'propose', isInviting: boolean, count: number): string {
   if (isInviting) return 'Inviting…';
-  if (count === 0) return 'Invite experts';
-  return `Invite ${count} expert${count === 1 ? '' : 's'}`;
+  if (count === 0) return MODE_COPY[mode].confirmIdle;
+  return MODE_COPY[mode].confirmFor(count);
 }
 
 /**
@@ -65,6 +94,7 @@ export function ExpertInviteDialog({
   onOpenChange,
   requestId,
   alreadyInvitedIds,
+  mode = 'invite',
 }: Readonly<ExpertInviteDialogProps>): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'idle' });
@@ -152,7 +182,7 @@ export function ExpertInviteDialog({
         track(PROJECT_EVENTS.PROJECT_REQUEST_STATUS_TRANSITIONED, {
           request_id: requestId,
           from: result.from,
-          to: 'experts_invited',
+          to: result.to ?? 'experts_invited',
           actor: 'admin',
           ...(result.firstAdminActionMs === undefined
             ? {}
@@ -160,21 +190,23 @@ export function ExpertInviteDialog({
         });
       }
 
-      toast.success(
-        result.invitedCount === 1 ? '1 expert invited.' : `${result.invitedCount} experts invited.`
-      );
+      const invitedName =
+        result.invitedCount === 1 && loadState.kind === 'loaded'
+          ? loadState.experts.find((e) => e.id === result.invited[0]?.expertProfileId)?.name
+          : undefined;
+      // The server decides the path at call time; the dialog's `mode` is only the page-load guess.
+      const servedMode = result.mode === 'invite_to_propose' ? 'propose' : 'invite';
+      toast.success(MODE_COPY[servedMode].success(result.invitedCount, invitedName));
       onOpenChange(false);
     });
-  }, [selected, requestId, onOpenChange]);
+  }, [selected, requestId, onOpenChange, loadState]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Invite experts</DialogTitle>
-          <DialogDescription>
-            Search and select the specialists you want to invite to this request.
-          </DialogDescription>
+          <DialogTitle>{MODE_COPY[mode].title}</DialogTitle>
+          <DialogDescription>{MODE_COPY[mode].description}</DialogDescription>
         </DialogHeader>
 
         {/* Search input */}
@@ -292,7 +324,7 @@ export function ExpertInviteDialog({
           </Button>
           <Button onClick={handleInvite} disabled={isInviting || selected.size === 0}>
             <UserPlus className="h-4 w-4" aria-hidden="true" />
-            {inviteButtonLabel(isInviting, selected.size)}
+            {inviteButtonLabel(mode, isInviting, selected.size)}
           </Button>
         </DialogFooter>
       </DialogContent>
