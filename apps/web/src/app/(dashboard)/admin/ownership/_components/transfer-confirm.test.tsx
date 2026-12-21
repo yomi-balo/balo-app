@@ -2,16 +2,19 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@/test/utils';
 import { axe } from '@/test/axe';
 
-const { mockTransfer, mockRefresh, mockToastSuccess, mockToastError, mockCapture } = vi.hoisted(
-  () => ({
+const { mockTransfer, mockAssign, mockRefresh, mockToastSuccess, mockToastError, mockCapture } =
+  vi.hoisted(() => ({
     mockTransfer: vi.fn(),
+    mockAssign: vi.fn(),
     mockRefresh: vi.fn(),
     mockToastSuccess: vi.fn(),
     mockToastError: vi.fn(),
     mockCapture: vi.fn(),
-  })
-);
+  }));
 
+vi.mock('../_actions/assign-party-owner', () => ({
+  assignPartyOwnerAction: (...a: unknown[]) => mockAssign(...a),
+}));
 vi.mock('../_actions/transfer-party-ownership', () => ({
   transferPartyOwnershipAction: (...a: unknown[]) => mockTransfer(...a),
 }));
@@ -41,14 +44,17 @@ const TARGET: OwnershipMemberDto = {
 const OTHER_ADMIN: OwnershipMemberDto = { ...TARGET, userId: 'u3', name: 'Sam Roe', role: 'admin' };
 const PARTY = { partyType: 'company' as const, partyId: 'p-1', name: 'Acme' };
 
-const renderConfirm = (members: OwnershipMemberDto[] = [OWNER, TARGET]) => {
+const renderConfirm = (
+  members: OwnershipMemberDto[] = [OWNER, TARGET],
+  owner: OwnershipMemberDto | null = OWNER
+) => {
   const onKeep = vi.fn();
   const onDone = vi.fn();
   const onStale = vi.fn();
   const utils = render(
     <TransferConfirm
       party={PARTY}
-      owner={OWNER}
+      owner={owner}
       target={TARGET}
       members={members}
       onKeep={onKeep}
@@ -225,6 +231,89 @@ describe('TransferConfirm', () => {
     expect(screen.getByRole('button', { name: 'Keep Dana as owner' })).toHaveClass(
       'max-[479px]:h-11'
     );
+  });
+
+  describe('with no owner on record', () => {
+    const ADMIN_TARGET: OwnershipMemberDto = {
+      ...TARGET,
+      userId: 'u4',
+      name: 'Alex Kim',
+      role: 'admin',
+    };
+
+    it('titles the assign panel and renders a single gains row', () => {
+      const { container } = renderConfirm([TARGET], null);
+
+      expect(screen.getByRole('group', { name: 'Make Priya Nair the owner' })).toBeVisible();
+      expect(screen.getByText('Make Priya Nair the owner of Acme?')).toBeInTheDocument();
+      expect(container.querySelectorAll('dt')).toHaveLength(1);
+      expect(container.querySelectorAll('dd')).toHaveLength(1);
+      expect(screen.getByText('Priya gains')).toBeInTheDocument();
+      expect(screen.queryByText(/keeps|loses/)).not.toBeInTheDocument();
+      expect(screen.getByText('Priya Nair will be notified.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Make owner' })).toBeInTheDocument();
+    });
+
+    it('names the admins in the notified line when another admin exists', () => {
+      renderConfirm([TARGET, ADMIN_TARGET], null);
+      expect(
+        screen.getByText('Priya Nair and Acme’s admins will be notified.')
+      ).toBeInTheDocument();
+    });
+
+    it('submits through the assign action, never the transfer action', async () => {
+      mockAssign.mockResolvedValue({
+        success: true,
+        message: 'Priya Nair is now the owner of Acme',
+        statusMessage: 'Owner assigned. Priya Nair now owns Acme.',
+      });
+      const { onDone } = renderConfirm([TARGET], null);
+      fillReason();
+      fireEvent.click(screen.getByRole('button', { name: 'Make owner' }));
+
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+      expect(mockAssign).toHaveBeenCalledWith({
+        partyId: 'p-1',
+        toUserId: 'u2',
+        reason: 'Asked by the CFO',
+      });
+      expect(mockTransfer).not.toHaveBeenCalled();
+      expect(mockToastSuccess).toHaveBeenCalledWith('Priya Nair is now the owner of Acme');
+      expect(onDone).toHaveBeenCalledWith('Owner assigned. Priya Nair now owns Acme.');
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('Cancel closes the panel without writing', () => {
+      const { onKeep } = renderConfirm([TARGET], null);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onKeep).toHaveBeenCalledTimes(1);
+      expect(mockAssign).not.toHaveBeenCalled();
+    });
+
+    it('hands a stale result to the workspace and refreshes', async () => {
+      mockAssign.mockResolvedValue({ success: false, error: 'Team changed.', code: 'stale' });
+      const { onStale } = renderConfirm([TARGET], null);
+      fillReason();
+      fireEvent.click(screen.getByRole('button', { name: 'Make owner' }));
+
+      await waitFor(() => expect(onStale).toHaveBeenCalledWith('Team changed.'));
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('focuses the reason field on a field error', async () => {
+      mockAssign.mockResolvedValue({ success: false, error: 'Add a reason.', field: 'reason' });
+      renderConfirm([TARGET], null);
+      fireEvent.click(screen.getByRole('button', { name: 'Make owner' }));
+
+      expect(await screen.findByText('Add a reason.')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByLabelText('Reason')).toHaveFocus());
+    });
+
+    it('has no accessibility violations', async () => {
+      const { container } = renderConfirm([TARGET], null);
+      expect(await axe(container)).toHaveNoViolations();
+    });
   });
 
   it('has no accessibility violations', async () => {

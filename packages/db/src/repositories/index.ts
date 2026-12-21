@@ -648,6 +648,12 @@ export type {
   TransferPartyOwnershipInput,
   TransferOwnershipRefusal,
   TransferOwnershipResult,
+  // BAL-703 — the staff owner assignment's input and discriminated result. Its transaction body
+  // (`assignCompanyOwnerInTx`) is reached through `companiesRepository.assignOwner`, not
+  // re-exported.
+  AssignCompanyOwnerInput,
+  AssignOwnerRefusal,
+  AssignOwnerResult,
 } from './party-memberships';
 export { agencyDeparturesRepository, PARTY_MEMBERSHIP_RESTORED_ACTION } from './agency-departures';
 export type {

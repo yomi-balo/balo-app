@@ -1034,6 +1034,29 @@ describe('notificationRules', () => {
     });
   });
 
+  describe('BAL-703 owner assigned', () => {
+    const rules = notificationRules['party.owner_assigned'] ?? [];
+
+    it('tells the new owner by email + in-app and the admins in-app, nobody else', () => {
+      expect(
+        rules
+          .map((r) => `${r.recipient}:${r.channel}:${r.template}`)
+          .sort((a, b) => a.localeCompare(b))
+      ).toEqual([
+        'party_admins:in-app:party-owner-assigned-admins',
+        'self:email:party-owner-assigned-new-owner',
+        'self:in-app:party-owner-assigned-new-owner',
+      ]);
+    });
+
+    it('has no SMS rule, no previous_owner rule and no conditional rule', () => {
+      expect(rules).toHaveLength(3);
+      expect(rules.some((r) => r.channel === 'sms')).toBe(false);
+      expect(rules.some((r) => r.recipient === 'previous_owner')).toBe(false);
+      expect(rules.every((r) => r.condition === undefined)).toBe(true);
+    });
+  });
+
   describe('BAL-692 expert profile reattached', () => {
     const rules = notificationRules['expert.profile_reattached'] ?? [];
 

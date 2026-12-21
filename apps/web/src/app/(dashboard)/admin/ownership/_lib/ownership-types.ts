@@ -29,3 +29,5 @@ export type TransferOwnershipActionResult =
       field?: 'reason';
       code?: 'denied' | 'stale' | 'refused';
     };
+
+export type AssignOwnerActionResult = TransferOwnershipActionResult;

@@ -2259,6 +2259,29 @@ export interface PartyOwnershipTransferredPayload {
 }
 
 /**
+ * BAL-703 — Balo staff made a live member the owner of a company that had no live owner.
+ * Recipients: the new owner (`self`, driven by `userId`) and the company's other owner/admins
+ * excluding the new owner (`party_admins`). There is no previous owner, so no `previous_owner`
+ * recipient and no previous-owner fields. Companies only.
+ *
+ * `correlationId` is the `company.owner_assigned` `audit_events` row id written by the assign
+ * transaction (a uuid, COLON-FREE, unique per assignment). Names are snapshotted so the copy is
+ * stable if anyone is renamed. `newOwnerWasAdmin` is true when the new owner already held
+ * `manage_members` before the promotion, so the copy says they already manage the scope instead
+ * of promising it.
+ */
+export interface PartyOwnerAssignedPayload {
+  correlationId: string;
+  partyType: 'company';
+  partyId: string;
+  partyName: string;
+  /** The new owner → `self`. */
+  userId: string;
+  newOwnerName: string;
+  newOwnerWasAdmin: boolean;
+}
+
+/**
  * BAL-692 — Balo staff carried a dormant expert profile (its approval, expertise, ratings,
  * reviews and public page) to the person's own live account. Recipient: the expert on the new
  * account (`self`, driven by `userId`). The old agency is not notified.

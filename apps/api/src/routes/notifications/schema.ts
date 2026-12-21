@@ -844,6 +844,19 @@ const partyOwnershipTransferredPayload = z.strictObject({
   newOwnerWasAdmin: z.boolean(),
 });
 
+// BAL-703 staff made a live member the owner of a company with no owner. `correlationId` = the
+// `company.owner_assigned` audit_events row id; `userId` is the new owner; the name is a
+// publisher snapshot. No previous-owner fields — the company had none.
+const partyOwnerAssignedPayload = z.strictObject({
+  correlationId: z.uuid(),
+  partyType: z.literal('company'),
+  partyId: z.uuid(),
+  partyName: z.string().min(1).max(200),
+  userId: z.uuid(),
+  newOwnerName: z.string().min(1).max(200),
+  newOwnerWasAdmin: z.boolean(),
+});
+
 // BAL-692 staff put a removed expert back on the agency team. `correlationId` = the
 // `party_membership.restored` audit_events row id; `userId` is the restored person; names are
 // publisher snapshots; `approved` = their expert profile is approved (picks the copy).
@@ -1513,6 +1526,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('party.ownership_transferred'),
     payload: partyOwnershipTransferredPayload,
+  }),
+  z.object({
+    event: z.literal('party.owner_assigned'),
+    payload: partyOwnerAssignedPayload,
   }),
   z.object({
     event: z.literal('party.member_restored'),

@@ -97,3 +97,17 @@ export function emitPartyOwnershipTransferred(
     distinct_id: actorUserId,
   });
 }
+
+/**
+ * BAL-703 — Balo staff made a member the owner of a company that had none. A SERVER event, fired
+ * from the `assignPartyOwnerAction` Server Action AFTER the assignment transaction commits and
+ * only for an `ok` outcome. `distinct_id` is the acting STAFF user; no party id, name or user id
+ * is sent.
+ */
+export function emitPartyOwnerAssigned(memberCount: number, actorUserId: string): void {
+  trackServerAndFlush(ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS.OWNER_ASSIGNED, {
+    party_type: 'company',
+    member_count: memberCount,
+    distinct_id: actorUserId,
+  });
+}

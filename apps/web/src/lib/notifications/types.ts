@@ -29,6 +29,7 @@ import type {
   PartyDomainAddedPayload,
   PartyDomainRemovedPayload,
   PartyOwnershipTransferredPayload,
+  PartyOwnerAssignedPayload,
   PartyMemberRestoredPayload,
   ExpertProfileReattachedPayload,
   PartyMemberRoleChangedPayload,
@@ -332,6 +333,7 @@ export type NotificationEvent =
   | 'party.member_role_changed'
   | 'party.member_removed'
   | 'party.ownership_transferred'
+  | 'party.owner_assigned'
   | 'party.member_restored'
   | 'expert.profile_reattached'
   | 'party.member_left'
@@ -454,6 +456,7 @@ export interface EventPayloadMap {
   'party.member_role_changed': PartyMemberRoleChangedPayload;
   'party.member_removed': PartyMemberRemovedPayload;
   'party.ownership_transferred': PartyOwnershipTransferredPayload;
+  'party.owner_assigned': PartyOwnerAssignedPayload;
   'party.member_restored': PartyMemberRestoredPayload;
   'expert.profile_reattached': ExpertProfileReattachedPayload;
   'party.member_left': PartyMemberLeftPayload;

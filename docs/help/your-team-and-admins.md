@@ -6,7 +6,7 @@ category:
   client: your-company
 order: 1
 published: false
-updated: 2026-12-12
+updated: 2026-12-21
 related: []
 ---
 
@@ -60,6 +60,8 @@ we'll help.
 
 When Balo moves ownership, the previous owner becomes an admin and keeps managing billing; the new
 owner decides whether the previous owner stays an admin.
+
+If your company has no owner on record, Balo can make one of your teammates the owner.
 
 ## Inviting someone
 

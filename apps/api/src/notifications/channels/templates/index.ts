@@ -101,6 +101,7 @@ import { PartyDomainAddedEmail, PartyDomainRemovedEmail } from './party-domain-o
 import { PartyMemberMadeAdminEmail } from './party-member-role.js';
 import { PartyMemberRemovedEmail } from './party-member-removed.js';
 import {
+  PartyOwnerAssignedEmail,
   PartyOwnershipNewOwnerEmail,
   PartyOwnershipPreviousOwnerEmail,
 } from './party-ownership-transferred.js';
@@ -1955,6 +1956,22 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `${newOwnerName} is now the owner of ${partyName}`,
+    };
+  },
+
+  // BAL-703 — staff made the recipient the owner of a company that had none.
+  'party-owner-assigned-new-owner': (data) => {
+    const partyName = ownershipPartyName(data);
+    return {
+      component: React.createElement(PartyOwnerAssignedEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        partyName,
+        partyType: data.partyType,
+        newOwnerWasAdmin: data.newOwnerWasAdmin === true,
+        teamUrl: `${BASE_URL}${teamSettingsPath(data.partyType)}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: `You’re now the owner of ${partyName}`,
     };
   },
 

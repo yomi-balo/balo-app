@@ -370,6 +370,12 @@ describe('describeAuditEvent — mapped actions', () => {
       metadata: { reason: 'Owner left the business' },
       expected: 'Ownership transferred — "Owner left the business"',
     },
+    { action: 'company.owner_assigned', metadata: {}, expected: 'Owner assigned' },
+    {
+      action: 'company.owner_assigned',
+      metadata: { reason: 'Founder left, no owner on record' },
+      expected: 'Owner assigned — "Founder left, no owner on record"',
+    },
     {
       action: 'project_request.balo_fee_overridden',
       metadata: { previous_bps: 2500, new_bps: 2000 },
