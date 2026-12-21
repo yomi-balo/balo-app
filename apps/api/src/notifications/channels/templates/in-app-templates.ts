@@ -1101,6 +1101,19 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     actionUrl: teamSettingsPath(data.partyType),
   }),
 
+  // BAL-703 — staff made a live member the owner of a company that had none.
+  'party-owner-assigned-new-owner': (data) => ({
+    title: 'You’re now the owner',
+    body: `Balo made you the owner of ${roleChangePartyName(data)}.`,
+    actionUrl: teamSettingsPath(data.partyType),
+  }),
+
+  'party-owner-assigned-admins': (data) => ({
+    title: 'New owner',
+    body: `${ownershipPersonLabel(data.newOwnerName)} now owns ${roleChangePartyName(data)}.`,
+    actionUrl: teamSettingsPath(data.partyType),
+  }),
+
   // BAL-692 — staff carried a dormant expert profile to the recipient's own account.
   'expert-profile-reattached': () => ({
     title: 'Your expert profile is now on this account',

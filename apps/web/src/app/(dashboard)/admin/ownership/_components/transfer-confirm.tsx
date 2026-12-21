@@ -1,25 +1,31 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeftRight, Loader2 } from 'lucide-react';
+import { ArrowLeftRight, KeyRound, Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import * as Sentry from '@sentry/nextjs';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ReasonField } from '../../_components/staff-reason-field';
+import { assignPartyOwnerAction } from '../_actions/assign-party-owner';
 import { transferPartyOwnershipAction } from '../_actions/transfer-party-ownership';
-import type { OwnershipMemberDto, OwnershipPartyDto } from '../_lib/ownership-types';
-import { firstName, transferChangeLines, whoIsToldLine } from '../_lib/ownership-view';
+import type {
+  OwnershipMemberDto,
+  OwnershipPartyDto,
+  TransferOwnershipActionResult,
+} from '../_lib/ownership-types';
+import { confirmPanelCopy } from '../_lib/ownership-view';
 
 const UNEXPECTED_ERROR = 'Something went wrong. Check who the owner is before trying again.';
 const REASON_PLACEHOLDER = 'Who asked, and how you confirmed they speak for the team';
 
 interface TransferConfirmProps {
   party: Pick<OwnershipPartyDto, 'partyType' | 'partyId' | 'name'>;
-  owner: OwnershipMemberDto;
+  /** `null` when the party has no owner on record: the panel assigns one instead of transferring. */
+  owner: OwnershipMemberDto | null;
   target: OwnershipMemberDto;
   members: readonly OwnershipMemberDto[];
-  /** "Keep {owner} as owner": closes the panel without writing. */
+  /** "Keep {owner} as owner" / "Cancel": closes the panel without writing. */
   onKeep: () => void;
   /** The team changed under the page: the panel closes and the workspace announces the error. */
   onStale: (errorMessage: string) => void;
@@ -48,6 +54,9 @@ export function TransferConfirm({
   const [busy, setBusy] = useState(false);
 
   const reasonId = `transfer-reason-${target.userId}`;
+  const copy = confirmPanelCopy(party, owner, target, members);
+  const ownerUserId = owner?.userId ?? null;
+  const SubmitIcon = owner === null ? KeyRound : ArrowLeftRight;
 
   // The error sits beside the textarea; send focus there so it is announced and fixable.
   useEffect(() => {
@@ -63,13 +72,20 @@ export function TransferConfirm({
     setBusy(true);
     setFormError(null);
     try {
-      const result = await transferPartyOwnershipAction({
-        partyType: party.partyType,
-        partyId: party.partyId,
-        fromUserId: owner.userId,
-        toUserId: target.userId,
-        reason,
-      });
+      const result: TransferOwnershipActionResult =
+        ownerUserId === null
+          ? await assignPartyOwnerAction({
+              partyId: party.partyId,
+              toUserId: target.userId,
+              reason,
+            })
+          : await transferPartyOwnershipAction({
+              partyType: party.partyType,
+              partyId: party.partyId,
+              fromUserId: ownerUserId,
+              toUserId: target.userId,
+              reason,
+            });
       if (result.success) {
         toast.success(result.message);
         onDone(result.statusMessage);
@@ -87,16 +103,7 @@ export function TransferConfirm({
     } finally {
       setBusy(false);
     }
-  }, [
-    party.partyType,
-    party.partyId,
-    owner.userId,
-    target.userId,
-    reason,
-    onDone,
-    onStale,
-    router,
-  ]);
+  }, [party.partyType, party.partyId, ownerUserId, target.userId, reason, onDone, onStale, router]);
 
   const handleSubmit = useCallback((): void => {
     if (busy) return;
@@ -109,14 +116,12 @@ export function TransferConfirm({
 
   return (
     <fieldset
-      aria-label={`Transfer ownership to ${target.name}`}
+      aria-label={copy.ariaLabel}
       className="border-primary/25 bg-primary/5 mt-3 flex min-w-0 flex-col gap-3.5 rounded-xl border px-4 py-3.5 sm:ml-12"
     >
-      <p className="text-foreground text-sm font-semibold">
-        {`Transfer ownership of ${party.name} to ${target.name}?`}
-      </p>
+      <p className="text-foreground text-sm font-semibold">{copy.heading}</p>
       <dl className="grid gap-2.5">
-        {transferChangeLines(party.partyType, owner, target).map(([term, detail]) => (
+        {copy.lines.map(([term, detail]) => (
           <div key={term} className="grid gap-0.5 sm:grid-cols-[148px_1fr] sm:gap-4">
             <dt className="text-muted-foreground text-[13px]">{term}</dt>
             <dd className="text-foreground text-[13px] leading-relaxed [overflow-wrap:anywhere]">
@@ -125,9 +130,7 @@ export function TransferConfirm({
           </div>
         ))}
       </dl>
-      <p className="text-muted-foreground text-xs leading-normal">
-        An owner can’t leave or be removed. Moving ownership again takes another transfer here.
-      </p>
+      <p className="text-muted-foreground text-xs leading-normal">{copy.note}</p>
       <ReasonField
         id={reasonId}
         value={reason}
@@ -143,9 +146,7 @@ export function TransferConfirm({
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-muted-foreground min-w-[220px] flex-1 text-xs">
-          {whoIsToldLine(party.name, owner, target, members)}
-        </span>
+        <span className="text-muted-foreground min-w-[220px] flex-1 text-xs">{copy.toldLine}</span>
         <div className="ml-auto flex gap-1.5 max-[479px]:w-full max-[479px]:flex-col-reverse">
           <Button
             type="button"
@@ -154,7 +155,7 @@ export function TransferConfirm({
             disabled={busy}
             className="max-[479px]:h-11"
           >
-            {`Keep ${firstName(owner.name)} as owner`}
+            {copy.keepLabel}
           </Button>
           <Button
             type="button"
@@ -165,9 +166,9 @@ export function TransferConfirm({
             {busy ? (
               <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <ArrowLeftRight className="size-3.5" aria-hidden="true" />
+              <SubmitIcon className="size-3.5" aria-hidden="true" />
             )}
-            Transfer ownership
+            {copy.submitLabel}
           </Button>
         </div>
       </div>

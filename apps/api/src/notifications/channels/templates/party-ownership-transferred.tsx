@@ -7,6 +7,9 @@ import { EmailShell, Greeting, Paragraph, PrimaryButton, Title } from './email-k
  * owner became an admin and the chosen member became owner. Two emails: one for the new owner and
  * one for the previous owner. Copy names the party and the person; the scope phrase comes from
  * `PARTY_ADMIN_SCOPE` so the email and the staff confirmation screen say the same thing.
+ *
+ * Owner assignments (BAL-703): Balo staff made a live member the owner of a company that had no
+ * owner. One email, for the new owner; there is no previous owner to tell or to name.
  */
 
 /** What an admin of this party manages, as a phrase that follows "manage" / "manages". */
@@ -91,6 +94,39 @@ export function PartyOwnershipPreviousOwnerEmail({
       <Greeting firstName={firstName} />
       <Paragraph>{`Balo moved ownership of ${partyName} to ${newOwnerName}.`}</Paragraph>
       <Paragraph>{previousOwnerKeepsLine(partyType)}</Paragraph>
+    </EmailShell>
+  );
+}
+
+export interface PartyOwnerAssignedEmailProps {
+  readonly firstName: string;
+  readonly partyName: string;
+  readonly partyType?: unknown;
+  readonly newOwnerWasAdmin: boolean;
+  /** Absolute URL of the party's team page. */
+  readonly teamUrl: string;
+  readonly baseUrl: string;
+}
+
+export function PartyOwnerAssignedEmail({
+  firstName = 'there',
+  partyName,
+  partyType,
+  newOwnerWasAdmin,
+  teamUrl,
+  baseUrl,
+}: Readonly<PartyOwnerAssignedEmailProps>): ReactElement {
+  return (
+    <EmailShell
+      previewText={`You’re now the owner of ${partyName}`}
+      baseUrl={baseUrl}
+      supportPrefix="Questions about your access?"
+    >
+      <Title>{`You’re now the owner of ${partyName}`}</Title>
+      <Greeting firstName={firstName} />
+      <Paragraph>{`Balo has made you the owner of ${partyName}.`}</Paragraph>
+      <Paragraph>{newOwnerGainsLine(partyType, newOwnerWasAdmin)}</Paragraph>
+      <PrimaryButton href={teamUrl}>Open your team</PrimaryButton>
     </EmailShell>
   );
 }

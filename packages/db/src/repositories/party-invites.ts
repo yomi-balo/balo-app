@@ -315,6 +315,20 @@ export function issuedInvite(): SQL {
 }
 
 /**
+ * A live, unaccepted invite to company `companyId` that grants `owner` — the one SQL definition
+ * of a pending owner invite. Expiry is ignored: an expired first contact still counts.
+ */
+function pendingOwnerInviteOf(companyId: SQLWrapper | string): SQL | undefined {
+  return and(
+    eq(partyInvites.partyType, 'company'),
+    eq(partyInvites.partyId, companyId),
+    eq(partyInvites.grantsRole, 'owner'),
+    isNull(partyInvites.deletedAt),
+    isNull(partyInvites.acceptedAt)
+  );
+}
+
+/**
  * EXISTS a live, unaccepted invite to company `companyId` for `email` that grants `owner` — the
  * one SQL definition of "the owner invite is still pending for this address" (BAL-694's
  * unopened-contact reminder). Takes column references, so it correlates with an outer query.
@@ -328,16 +342,7 @@ export function pendingOwnerInviteExists(
     db
       .select({ one: sql`1` })
       .from(partyInvites)
-      .where(
-        and(
-          eq(partyInvites.partyType, 'company'),
-          eq(partyInvites.partyId, companyId),
-          eq(partyInvites.grantsRole, 'owner'),
-          eq(partyInvites.email, email),
-          isNull(partyInvites.deletedAt),
-          isNull(partyInvites.acceptedAt)
-        )
-      )
+      .where(and(pendingOwnerInviteOf(companyId), eq(partyInvites.email, email)))
   );
 }
 
@@ -783,6 +788,26 @@ export async function lockPendingOwnerInviteInTx(
 }
 
 /**
+ * Turn every pending owner invite to company `companyId` ({@link pendingOwnerInviteOf}: staged or
+ * sent, expired or not) into a member invite, inside the caller's transaction (BAL-703: staff
+ * made a live member the owner). The invitee can still join, as a member. Left as an owner
+ * invite, its accept would insert a second live owner and fail `company_owner_unique_idx`.
+ * Writes no audit row: the caller records the returned ids on its own.
+ */
+export async function downgradePendingOwnerInvitesInTx(
+  tx: DbExecutor,
+  companyId: string,
+  now: Date
+): Promise<string[]> {
+  const rows = await tx
+    .update(partyInvites)
+    .set({ grantsRole: null, updatedAt: now })
+    .where(pendingOwnerInviteOf(companyId))
+    .returning({ id: partyInvites.id });
+  return rows.map((row) => row.id);
+}
+
+/**
  * Point a locked pending owner invite (from {@link lockPendingOwnerInviteInTx}) at the contact
  * staff confirmed, and return the id to issue (BAL-694). The same address keeps the invite and
  * refreshes its names when they changed. A new address cancels it (`contact_changed`) and stages
@@ -1152,15 +1177,7 @@ export const partyInvitesRepository = {
         createdAt: partyInvites.createdAt,
       })
       .from(partyInvites)
-      .where(
-        and(
-          eq(partyInvites.partyType, 'company'),
-          eq(partyInvites.partyId, companyId),
-          eq(partyInvites.grantsRole, 'owner'),
-          isNull(partyInvites.deletedAt),
-          isNull(partyInvites.acceptedAt)
-        )
-      )
+      .where(pendingOwnerInviteOf(companyId))
       .orderBy(asc(partyInvites.createdAt))
       .limit(1);
     return row;

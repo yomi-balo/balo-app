@@ -1397,6 +1397,18 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       timing: 'immediate',
     },
   ],
+  // BAL-703: Balo staff made a live member the owner of a company with no owner. The new owner
+  // (`self`) hears by email + in-app; the company's other owners/admins (`party_admins`, the new
+  // owner excluded by the resolver) get an in-app FYI. No previous owner, no SMS.
+  'party.owner_assigned': [
+    ...emailAndInApp('self', 'party-owner-assigned-new-owner'),
+    {
+      channel: 'in-app',
+      recipient: 'party_admins',
+      template: 'party-owner-assigned-admins',
+      timing: 'immediate',
+    },
+  ],
   // BAL-692: Balo staff carried a dormant expert profile to the person's own account. The expert
   // on the new account (`self`) hears by email + in-app. The old agency is not told. No SMS.
   'expert.profile_reattached': emailAndInApp('self', 'expert-profile-reattached'),

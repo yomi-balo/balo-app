@@ -14,8 +14,11 @@ import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
 import { partyDomainsRepository } from './party-domains';
 import {
+  assignCompanyOwnerInTx,
   partyMembershipsRepository,
   transferPartyOwnershipInTx,
+  type AssignCompanyOwnerInput,
+  type AssignOwnerResult,
   type TransferOwnershipResult,
 } from './party-memberships';
 
@@ -1127,6 +1130,24 @@ export const companiesRepository = {
     const { companyId, ...rest } = input;
     const run = (tx: DbExecutor): Promise<TransferOwnershipResult> =>
       transferPartyOwnershipInTx('company', { partyId: companyId, ...rest }, tx);
+    return exec ? run(exec) : db.transaction(run);
+  },
+
+  /**
+   * BAL-703 — staff make a live member the owner of a company that has no live owner (the
+   * `/admin/ownership` Server Action is the caller). In one transaction: the target becomes
+   * `owner`, the company's pending owner invites become member invites, and one
+   * `company.owner_assigned` audit row records the reason (`assignCompanyOwnerInTx`). Returns a
+   * typed refusal, never a throw, for a personal workspace (`personal_workspace`), a company
+   * that already has a live owner (`has_owner`, which a repeat of the same assignment also
+   * gets) and a target who is not a live member (`target_not_member`). Runs on `exec` when
+   * given, else opens a transaction.
+   */
+  assignOwner: async (
+    input: AssignCompanyOwnerInput,
+    exec?: DbExecutor
+  ): Promise<AssignOwnerResult> => {
+    const run = (tx: DbExecutor): Promise<AssignOwnerResult> => assignCompanyOwnerInTx(input, tx);
     return exec ? run(exec) : db.transaction(run);
   },
 };

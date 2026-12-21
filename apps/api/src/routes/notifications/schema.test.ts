@@ -106,6 +106,33 @@ describe('publishBodySchema — BAL-691 party ownership transferred', () => {
   });
 });
 
+describe('publishBodySchema — BAL-703 party owner assigned', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440000',
+    partyType: 'company',
+    partyId: '550e8400-e29b-41d4-a716-446655440001',
+    partyName: 'Northwind Industrial',
+    userId: '550e8400-e29b-41d4-a716-446655440002',
+    newOwnerName: 'Sam Lee',
+    newOwnerWasAdmin: true,
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'party.owner_assigned', payload: p }).success;
+
+  it('accepts a valid company payload', () => {
+    expect(parse(payload)).toBe(true);
+    expect(parse({ ...payload, newOwnerWasAdmin: false })).toBe(true);
+  });
+
+  it('rejects a previous-owner key, an agency party type, a bad id, an empty name and a missing flag', () => {
+    expect(parse({ ...payload, previousOwnerUserId: payload.userId })).toBe(false);
+    expect(parse({ ...payload, partyType: 'agency' })).toBe(false);
+    expect(parse({ ...payload, userId: 'sam' })).toBe(false);
+    expect(parse({ ...payload, newOwnerName: '' })).toBe(false);
+    expect(parse({ ...payload, newOwnerWasAdmin: undefined })).toBe(false);
+  });
+});
+
 describe('publishBodySchema — BAL-692 party member restored', () => {
   const payload = {
     correlationId: '550e8400-e29b-41d4-a716-446655440000',

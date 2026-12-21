@@ -21,7 +21,13 @@ import {
 } from '../../domains/_actions/_shared/staff-domain-action';
 import { personName } from '../../domains/_lib/staff-domain-view';
 import type { TransferOwnershipActionResult } from '../_lib/ownership-types';
-import { FOOTER_COPY, staleTeamError, successStatus, successToast } from '../_lib/ownership-view';
+import {
+  FOOTER_COPY,
+  SELF_APPOINTMENT_ERROR,
+  staleTeamError,
+  successStatus,
+  successToast,
+} from '../_lib/ownership-view';
 import { requirePartyOwnershipTransferrer } from './_shared/require-party-ownership-transferrer';
 import {
   UNNAMED_PERSON,
@@ -68,8 +74,6 @@ const TRANSFER: Record<PartyType, (input: TransferRequest) => Promise<TransferOw
   agency: ({ partyId, ...rest }) =>
     agenciesRepository.transferOwnership({ agencyId: partyId, ...rest }),
 };
-
-const SELF_APPOINTMENT_ERROR = "Balo staff can't make themselves the owner of a customer team.";
 
 // Personal-workspace and agency-of-one copy reads only partyName, so the blank names are safe.
 const REFUSAL_COPY: Record<TransferOwnershipRefusal, (partyName: string) => string> = {

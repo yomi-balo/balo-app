@@ -26,7 +26,7 @@ import type { DbExecutor } from './_shared/db-executor';
 import { auditEventsRepository } from './audit-events';
 // Import cycle with party-invites.ts (it imports this module back). Value-safe: neither module
 // touches the other at module init, only inside functions.
-import { cancelLiveInvitesForEmailInTx } from './party-invites';
+import { cancelLiveInvitesForEmailInTx, downgradePendingOwnerInvitesInTx } from './party-invites';
 import { insertPersonalWorkspaceInTx, usersRepository } from './users';
 
 /**
@@ -204,6 +204,37 @@ export type TransferOwnershipResult =
       to: PersonName;
     }
   | { ok: false; reason: TransferOwnershipRefusal };
+
+/** BAL-703 — staff make a live member the owner of a company that has none. See {@link assignCompanyOwnerInTx}. */
+export interface AssignCompanyOwnerInput {
+  companyId: string;
+  toUserId: string;
+  /** The staff member recorded on the audit row. */
+  actorUserId: string;
+  /** Why staff made the change; stored on the audit row. */
+  reason: string;
+}
+
+/**
+ * Why an assignment wrote nothing. `personal_workspace` is structural; `has_owner` and
+ * `target_not_member` mean the team changed since the caller read it.
+ */
+export type AssignOwnerRefusal = 'personal_workspace' | 'has_owner' | 'target_not_member';
+
+export type AssignOwnerResult =
+  | {
+      ok: true;
+      /** The `company.owner_assigned` audit row — the notification correlation id. */
+      auditEventId: string;
+      /** Live members (with a live `users` row) at the time of the assignment, the new owner included. */
+      memberCount: number;
+      /** The new owner's role before the assignment. */
+      targetPreviousRole: string;
+      to: PersonName;
+      /** Pending owner invites to the company that now grant member instead. */
+      downgradedOwnerInviteIds: string[];
+    }
+  | { ok: false; reason: AssignOwnerRefusal };
 
 type MemberBaseRow = Omit<
   PartyMemberForSettings,
@@ -863,16 +894,46 @@ function checkOwnershipTransfer(
 }
 
 /**
- * Compare-and-set one live role during a transfer. A zero-row UPDATE throws: it runs after the
- * first write, where returning a refusal would commit a half swap.
+ * Compare-and-set one live role during an ownership change. A zero-row UPDATE throws: a refusal
+ * returned here could commit a half-made change, so the whole transaction rolls back instead.
  */
 async function swapLiveRole(exec: DbExecutor, input: ChangeRoleInput): Promise<void> {
   const membershipId = await updateLiveRoleRow(exec, input);
   if (membershipId === undefined) {
     throw new Error(
-      `transferPartyOwnership: ${input.partyType} ${input.partyId} member ${input.userId} no longer holds "${input.fromRole}"`
+      `partyOwnership: ${input.partyType} ${input.partyId} member ${input.userId} no longer holds "${input.fromRole}"`
     );
   }
+}
+
+/** Whether company `companyId` is a personal workspace (false for an unknown id). */
+async function isPersonalCompany(exec: DbExecutor, companyId: string): Promise<boolean> {
+  const [company] = await exec
+    .select({ isPersonal: companies.isPersonal })
+    .from(companies)
+    .where(eq(companies.id, companyId))
+    .limit(1);
+  return company?.isPersonal === true;
+}
+
+/**
+ * Whether company `companyId` has a live owner membership. Reads `company_members` alone, with no
+ * `users` join, so an owner whose `users` row is soft-deleted still counts: that row still holds
+ * `company_owner_unique_idx`, and a second owner would fail it.
+ */
+async function liveCompanyOwnerExists(exec: DbExecutor, companyId: string): Promise<boolean> {
+  const [row] = await exec
+    .select({ id: companyMembers.id })
+    .from(companyMembers)
+    .where(
+      and(
+        eq(companyMembers.companyId, companyId),
+        eq(companyMembers.role, OWNER_ROLE),
+        isNull(companyMembers.deletedAt)
+      )
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 /**
@@ -898,13 +959,8 @@ export async function transferPartyOwnershipInTx(
   input: TransferPartyOwnershipInput,
   tx: DbExecutor
 ): Promise<TransferOwnershipResult> {
-  if (partyType === 'company') {
-    const [company] = await tx
-      .select({ isPersonal: companies.isPersonal })
-      .from(companies)
-      .where(eq(companies.id, input.partyId))
-      .limit(1);
-    if (company?.isPersonal === true) return { ok: false, reason: 'personal_workspace' };
+  if (partyType === 'company' && (await isPersonalCompany(tx, input.partyId))) {
+    return { ok: false, reason: 'personal_workspace' };
   }
 
   const locked = await lockLiveMemberRows(tx, partyType, input.partyId);
@@ -943,6 +999,75 @@ export async function transferPartyOwnershipInTx(
     targetPreviousRole: to.role,
     from: { firstName: from.firstName, lastName: from.lastName },
     to: { firstName: to.firstName, lastName: to.lastName },
+  };
+}
+
+/** The audit action of a committed staff owner assignment (company only). */
+const OWNER_ASSIGNED_ACTION = 'company.owner_assigned';
+
+/**
+ * BAL-703 — make a live member the owner of a company that has no live owner, on the caller's
+ * transaction. Staff only (the caller holds `TRANSFER_PARTY_OWNERSHIP`); `@balo/db` emits no
+ * notification or event.
+ *
+ *   1. a personal workspace → `personal_workspace`
+ *   2. lock every live membership row (live `users` row too), which queues a concurrent
+ *      assignment or transfer of the same company behind this one
+ *   3. a live owner exists → `has_owner`, read after the lock so an assignment that committed
+ *      first is seen (a repeat of the same assignment lands here, so it writes no second audit
+ *      row). An owner whose `users` row is soft-deleted counts too.
+ *   4. the target is not a live member → `target_not_member`
+ *   5. promote the target to `owner`
+ *   6. turn the company's pending owner invites into member invites, so a later accept does not
+ *      insert a second owner
+ *   7. audit `company.owner_assigned` with the reason and the downgraded invite ids
+ *
+ * Every refusal returns before the first write. After it, a failed write throws so the whole
+ * transaction rolls back.
+ */
+export async function assignCompanyOwnerInTx(
+  input: AssignCompanyOwnerInput,
+  tx: DbExecutor
+): Promise<AssignOwnerResult> {
+  const { companyId, toUserId, actorUserId, reason } = input;
+  if (await isPersonalCompany(tx, companyId)) return { ok: false, reason: 'personal_workspace' };
+
+  const locked = await lockLiveMemberRows(tx, 'company', companyId);
+  if (await liveCompanyOwnerExists(tx, companyId)) return { ok: false, reason: 'has_owner' };
+  const to = locked.find((row) => row.userId === toUserId);
+  if (to === undefined) return { ok: false, reason: 'target_not_member' };
+
+  await swapLiveRole(tx, {
+    partyType: 'company',
+    partyId: companyId,
+    actorUserId,
+    userId: to.userId,
+    fromRole: to.role,
+    toRole: OWNER_ROLE,
+  });
+  const downgradedOwnerInviteIds = await downgradePendingOwnerInvitesInTx(
+    tx,
+    companyId,
+    new Date()
+  );
+
+  const audit = await auditEventsRepository.record(
+    {
+      actorUserId,
+      action: OWNER_ASSIGNED_ACTION,
+      entityType: 'company',
+      entityId: companyId,
+      metadata: { toUserId, targetPreviousRole: to.role, reason, downgradedOwnerInviteIds },
+    },
+    tx
+  );
+  return {
+    ok: true,
+    auditEventId: audit.id,
+    memberCount: locked.length,
+    targetPreviousRole: to.role,
+    to: { firstName: to.firstName, lastName: to.lastName },
+    downgradedOwnerInviteIds,
   };
 }
 

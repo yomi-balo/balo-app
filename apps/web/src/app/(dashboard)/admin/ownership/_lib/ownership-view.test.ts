@@ -3,12 +3,19 @@ import type { TeamMemberView } from '@/lib/team-members/types';
 import type { OwnershipMemberDto } from './ownership-types';
 import {
   FOOTER_COPY,
+  SELF_APPOINTMENT_ERROR,
+  assignChangeLines,
+  assignSuccessStatus,
+  assignSuccessToast,
+  assignWhoIsToldLine,
+  confirmPanelCopy,
   firstName,
   ownershipFooterKind,
   splitOwnership,
   staleTeamError,
   successStatus,
   successToast,
+  teammatesCardCopy,
   toOwnershipMemberDto,
   transferChangeLines,
   whoIsToldLine,
@@ -158,8 +165,22 @@ describe('ownershipFooterKind', () => {
     ).toBe('personal');
   });
 
-  it('no_owner comes before the teammate and permission arms', () => {
-    expect(ownershipFooterKind({ ...base, owner: null, canTransfer: false })).toBe('no_owner');
+  it('a company with no owner and teammates is actionable with the capability, view-only without', () => {
+    expect(ownershipFooterKind({ ...base, owner: null })).toBeNull();
+    expect(ownershipFooterKind({ ...base, owner: null, canTransfer: false })).toBe(
+      'no_owner_view_only'
+    );
+  });
+
+  it('an agency with no owner is agency_no_owner, a company with no members is no_owner', () => {
+    expect(ownershipFooterKind({ ...base, party: agency, owner: null })).toBe('agency_no_owner');
+    expect(ownershipFooterKind({ ...base, party: agency, owner: null, canTransfer: false })).toBe(
+      'agency_no_owner'
+    );
+    expect(ownershipFooterKind({ ...base, owner: null, teammates: [] })).toBe('no_owner');
+    expect(ownershipFooterKind({ ...base, owner: null, teammates: [], canTransfer: false })).toBe(
+      'no_owner'
+    );
   });
 
   it('a lone company owner is a team of one, a lone agency owner an agency of one', () => {
@@ -184,7 +205,13 @@ describe('FOOTER_COPY', () => {
       'Northwind is a personal workspace, so it has one person and no team to hand it to.'
     );
     expect(FOOTER_COPY.no_owner(ctx)).toBe(
-      'Northwind has no owner on record, so there is no one to transfer from.'
+      'Northwind has no owner on record. Add someone to the team first, then make them the owner here.'
+    );
+    expect(FOOTER_COPY.agency_no_owner(ctx)).toBe(
+      'Northwind has no owner on record. Assigning an owner is only available for companies.'
+    );
+    expect(FOOTER_COPY.no_owner_view_only(ctx)).toBe(
+      'Northwind has no owner on record. Making a teammate the owner needs the Transfer party ownership permission.'
     );
     expect(FOOTER_COPY.agency_of_one(ctx)).toBe(
       'Northwind is an agency of one, so there is no teammate to hand ownership to.'
@@ -206,6 +233,87 @@ describe('result copy', () => {
     expect(successToast(MEMBER)).toBe('Ownership transferred to Sam Roe');
     expect(successStatus('Northwind', OWNER, MEMBER)).toBe(
       'Ownership transferred. Sam Roe owns Northwind, and Dana Lee is now an admin.'
+    );
+  });
+});
+
+describe('assign copy', () => {
+  const party = { partyType: 'company', name: 'Northwind' } as const;
+
+  it('assignChangeLines has the single gains row, with the already-manages arm for an admin', () => {
+    expect(assignChangeLines('company', MEMBER)).toEqual([
+      [
+        'Sam gains',
+        'Everything an owner can do: managing the team, billing and how people join, and changing or removing admins.',
+      ],
+    ]);
+    expect(assignChangeLines('company', ADMIN)[0]?.[1]).toContain('Alex already manages');
+  });
+
+  it('assignWhoIsToldLine adds the admins only when another manage_members holder exists', () => {
+    expect(assignWhoIsToldLine('Northwind', MEMBER, [MEMBER, ADMIN])).toBe(
+      'Sam Roe and Northwind’s admins will be notified.'
+    );
+    expect(assignWhoIsToldLine('Northwind', ADMIN, [ADMIN, MEMBER])).toBe(
+      'Alex Kim will be notified.'
+    );
+  });
+
+  it('confirmPanelCopy assign arm: one row, no keeps/loses, Cancel / Make owner', () => {
+    const copy = confirmPanelCopy(party, null, MEMBER, [ADMIN, MEMBER]);
+    expect(copy).toEqual({
+      heading: 'Make Sam Roe the owner of Northwind?',
+      ariaLabel: 'Make Sam Roe the owner',
+      lines: assignChangeLines('company', MEMBER),
+      note: 'An owner can’t leave or be removed. Moving ownership later takes a transfer here. If an owner invite is still pending, it becomes a member invite.',
+      toldLine: 'Sam Roe and Northwind’s admins will be notified.',
+      keepLabel: 'Cancel',
+      submitLabel: 'Make owner',
+    });
+    expect(copy.lines).toHaveLength(1);
+    expect(copy.lines.map(([term]) => term).join(' ')).not.toMatch(/keeps|loses/);
+  });
+
+  it('confirmPanelCopy transfer arm keeps the transfer strings', () => {
+    expect(confirmPanelCopy(party, OWNER, MEMBER, [OWNER, MEMBER])).toEqual({
+      heading: 'Transfer ownership of Northwind to Sam Roe?',
+      ariaLabel: 'Transfer ownership to Sam Roe',
+      lines: transferChangeLines('company', OWNER, MEMBER),
+      note: 'An owner can’t leave or be removed. Moving ownership again takes another transfer here.',
+      toldLine: 'Dana Lee and Sam Roe will be notified.',
+      keepLabel: 'Keep Dana as owner',
+      submitLabel: 'Transfer ownership',
+    });
+  });
+
+  it('teammatesCardCopy words each arm', () => {
+    expect(teammatesCardCopy({ canAct: true, owner: OWNER, partyName: 'Northwind' })).toEqual({
+      title: 'Transfer ownership to a teammate',
+      description:
+        'Ownership can only move to someone already on the Northwind team. Dana becomes an admin.',
+    });
+    expect(teammatesCardCopy({ canAct: false, owner: OWNER, partyName: 'Northwind' })).toEqual({
+      title: 'Teammates',
+      description: 'The people on the Northwind team that ownership could move to.',
+    });
+    expect(teammatesCardCopy({ canAct: false, owner: null, partyName: 'Northwind' })).toEqual({
+      title: 'Teammates',
+      description: 'The people on the Northwind team who could be made owner.',
+    });
+    expect(teammatesCardCopy({ canAct: true, owner: null, partyName: 'Northwind' })).toEqual({
+      title: 'Make a teammate the owner',
+      description:
+        'Northwind has no owner on record. Ownership can only go to someone already on the team.',
+    });
+  });
+
+  it('words the assign toast, status line and self-appointment refusal', () => {
+    expect(assignSuccessToast('Northwind', MEMBER)).toBe('Sam Roe is now the owner of Northwind');
+    expect(assignSuccessStatus('Northwind', MEMBER)).toBe(
+      'Owner assigned. Sam Roe now owns Northwind.'
+    );
+    expect(SELF_APPOINTMENT_ERROR).toBe(
+      "Balo staff can't make themselves the owner of a customer team."
     );
   });
 });

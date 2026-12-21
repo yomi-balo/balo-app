@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@react-email/render';
 import {
+  PartyOwnerAssignedEmail,
   PartyOwnershipNewOwnerEmail,
   PartyOwnershipPreviousOwnerEmail,
   newOwnerGainsLine,
@@ -178,6 +179,80 @@ describe('getInAppTemplate — ownership transferred', () => {
   it('degrades to neutral wording with no payload data', () => {
     expect(getInAppTemplate('party-ownership-transferred-admins', {}).body).toBe(
       'A teammate now owns your organization. A teammate is an admin.'
+    );
+  });
+});
+
+describe('PartyOwnerAssignedEmail (BAL-703)', () => {
+  const props = {
+    firstName: 'Sam',
+    partyName: 'Northwind Industrial',
+    partyType: 'company',
+    newOwnerWasAdmin: false,
+    teamUrl: `${BASE}/settings/team`,
+    baseUrl: BASE,
+  };
+
+  it('promises the scope to a non-admin, never mentions a previous owner and carries the CTA', async () => {
+    const html = await render(PartyOwnerAssignedEmail(props));
+    expect(html).toContain('You’re now the owner of Northwind Industrial');
+    expect(html).toContain('Balo has made you the owner of Northwind Industrial.');
+    expect(html).toContain(`You can now manage ${COMPANY_SCOPE}, and change or remove admins.`);
+    expect(html).not.toContain('stays on as an admin');
+    expect(html).toContain('Open your team');
+    expect(html).toContain('/settings/team');
+    expect(html).toContain('Questions about your access?');
+  });
+
+  it('says an admin already manages the scope', async () => {
+    const html = await render(PartyOwnerAssignedEmail({ ...props, newOwnerWasAdmin: true }));
+    expect(html).toContain(
+      `You can now change and remove admins. You already manage ${COMPANY_SCOPE}.`
+    );
+    expect(html).not.toContain('You can now manage');
+    expect(html).not.toContain('stays on as an admin');
+  });
+});
+
+describe('getEmailTemplate — owner assigned (BAL-703)', () => {
+  it('builds the subject and a company team link, reading the admin flag', async () => {
+    const { component, subject } = getEmailTemplate('party-owner-assigned-new-owner', {
+      ...data,
+      newOwnerWasAdmin: true,
+    });
+    expect(subject).toBe('You’re now the owner of Northwind Industrial');
+    const html = await render(component);
+    expect(html).toContain('/settings/team');
+    expect(html).toContain('You already manage');
+  });
+
+  it('degrades with no payload data', () => {
+    expect(getEmailTemplate('party-owner-assigned-new-owner', {}).subject).toBe(
+      'You’re now the owner of your organization'
+    );
+  });
+});
+
+describe('getInAppTemplate — owner assigned (BAL-703)', () => {
+  it('tells the new owner', () => {
+    expect(getInAppTemplate('party-owner-assigned-new-owner', data)).toEqual({
+      title: 'You’re now the owner',
+      body: 'Balo made you the owner of Northwind Industrial.',
+      actionUrl: '/settings/team',
+    });
+  });
+
+  it('tells the other admins who owns it now', () => {
+    expect(getInAppTemplate('party-owner-assigned-admins', data)).toEqual({
+      title: 'New owner',
+      body: 'Sam Lee now owns Northwind Industrial.',
+      actionUrl: '/settings/team',
+    });
+  });
+
+  it('degrades to neutral wording with no payload data', () => {
+    expect(getInAppTemplate('party-owner-assigned-admins', {}).body).toBe(
+      'A teammate now owns your organization.'
     );
   });
 });

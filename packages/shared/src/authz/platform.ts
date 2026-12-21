@@ -454,6 +454,10 @@ export const PLATFORM_CAPABILITIES = {
    * BAL-691 — move ownership of a company or agency to another live member: the previous owner
    * becomes an admin, the chosen member becomes owner (`transferPartyOwnershipInTx`).
    *
+   * The token covers BOTH moving ownership AND making a live member the owner of a company that
+   * has no live owner (`assignCompanyOwnerInTx`, BAL-703). Same holder set and same blast radius
+   * (who controls a customer company), so no second token (ADR-1035 §A1.3, amended for BAL-703).
+   *
    * ⚠ A NEW TOKEN RATHER THAN A REUSED ONE, DELIBERATELY — the MANAGE_PARTY_DOMAINS argument.
    * It is NOT `VIEW_PLATFORM_ADMIN` (reachability, not a per-surface grant) and NOT
    * `MANAGE_PARTY_DOMAINS` (that token decides who joins a tenant; this one decides who controls

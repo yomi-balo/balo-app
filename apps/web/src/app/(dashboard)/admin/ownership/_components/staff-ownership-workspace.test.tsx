@@ -2,12 +2,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@/test/utils';
 import { axe } from '@/test/axe';
 
-const { mockRefresh, mockTransfer } = vi.hoisted(() => ({
+const { mockRefresh, mockTransfer, mockAssign } = vi.hoisted(() => ({
   mockRefresh: vi.fn(),
   mockTransfer: vi.fn(),
+  mockAssign: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+vi.mock('../_actions/assign-party-owner', () => ({
+  assignPartyOwnerAction: (...a: unknown[]) => mockAssign(...a),
+}));
 vi.mock('../_actions/transfer-party-ownership', () => ({
   transferPartyOwnershipAction: (...a: unknown[]) => mockTransfer(...a),
 }));
@@ -221,14 +225,94 @@ describe('StaffOwnershipWorkspace', () => {
     expect(screen.getByText(/CloudPeak is an agency of one/)).toBeInTheDocument();
   });
 
-  it('shows a no-owner party read-only, with no transfer buttons', () => {
-    renderWorkspace({ members: [ADMIN, MEMBER] });
+  describe('a company with no owner on record', () => {
+    const ownerless = [ADMIN, MEMBER];
 
-    expect(screen.getByText('No owner on record.')).toBeInTheDocument();
+    it('offers Make owner on every member and opens the assign panel', () => {
+      renderWorkspace({ members: ownerless });
+
+      expect(
+        screen.getByText('No owner on record. Choose a teammate below to make owner.')
+      ).toBeInTheDocument();
+      expect(screen.getByText('This team has no owner on record.')).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Make a teammate the owner' })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Acme has no owner on record. Ownership can only go to someone already on the team.'
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByRole('button', { name: /^Make owner/ }).map((b) => b.textContent)
+      ).toEqual(['Make owner — Sam Roe', 'Make owner — Priya Nair']);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Make owner — Priya Nair' }));
+      expect(screen.getByRole('group', { name: 'Make Priya Nair the owner' })).toBeVisible();
+      expect(screen.getByText('Make Priya Nair the owner of Acme?')).toBeInTheDocument();
+    });
+
+    it('is view-only without the permission and says what is needed', () => {
+      renderWorkspace({ members: ownerless, canTransfer: false });
+
+      expect(screen.queryByRole('button', { name: /^make owner/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Teammates' })).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Acme has no owner on record. Making a teammate the owner needs the Transfer party ownership permission.'
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('announces a committed assign and disables Make owner until the team refreshes', async () => {
+      mockAssign.mockResolvedValue({
+        success: true,
+        message: 'Priya Nair is now the owner of Acme',
+        statusMessage: 'Owner assigned. Priya Nair now owns Acme.',
+      });
+      const { rerender } = renderWorkspace({ members: ownerless });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Make owner — Priya Nair' }));
+      fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Asked by the CFO' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Make owner' }));
+
+      const status = await screen.findByText('Owner assigned. Priya Nair now owns Acme.');
+      await waitFor(() => expect(status).toHaveFocus());
+      expect(mockAssign).toHaveBeenCalledWith({
+        partyId: 'p-1',
+        toUserId: 'u3',
+        reason: 'Asked by the CFO',
+      });
+      expect(mockTransfer).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Make owner — Priya Nair' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Make owner — Sam Roe' })).toBeDisabled();
+
+      rerender(
+        <StaffOwnershipWorkspace
+          party={COMPANY}
+          members={[ADMIN, { ...MEMBER, role: 'owner' }]}
+          canTransfer
+          permissionName={PERMISSION}
+        />
+      );
+      expect(screen.getByRole('button', { name: 'Make owner — Sam Roe' })).toBeEnabled();
+    });
+
+    it('has no accessibility violations with the assign panel open', async () => {
+      const { container } = renderWorkspace({ members: ownerless });
+      fireEvent.click(screen.getByRole('button', { name: 'Make owner — Priya Nair' }));
+      expect(await axe(container)).toHaveNoViolations();
+    });
+  });
+
+  it('shows an agency with no owner as a note with no buttons', () => {
+    renderWorkspace({ party: AGENCY, members: [ADMIN, MEMBER] });
+
     expect(
-      screen.getByText('Acme has no owner on record, so there is no one to transfer from.')
+      screen.getByText(
+        'CloudPeak has no owner on record. Assigning an owner is only available for companies.'
+      )
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Teammates' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^make owner/i })).not.toBeInTheDocument();
   });
 

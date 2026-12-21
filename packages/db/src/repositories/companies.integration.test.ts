@@ -11,6 +11,7 @@ import {
   auditEvents,
   industries,
   partyDomains,
+  partyInvites,
 } from '../schema';
 import {
   userFactory,
@@ -22,7 +23,12 @@ import { expectConstraintViolation } from '../test/helpers/expect-check-violatio
 import { companiesRepository } from './companies';
 import { auditEventsRepository } from './audit-events';
 import { partyDomainsRepository } from './party-domains';
-import { partyMembershipsRepository } from './party-memberships';
+import {
+  insertUnsentCompanyInviteInTx,
+  issueInviteInTx,
+  partyInvitesRepository,
+} from './party-invites';
+import { partyMembershipsRepository, type AssignCompanyOwnerInput } from './party-memberships';
 
 /** company.join_mode_changed audit rows for a company id (test-local helper). */
 async function joinModeAuditsFor(companyId: string): Promise<(typeof auditEvents.$inferSelect)[]> {
@@ -2154,6 +2160,285 @@ describe('companiesRepository.transferOwnership (BAL-691)', () => {
 
     expect((await companyRolesByUser(team.companyId)).get(team.ownerId)).toBe('owner');
     expect(await companyAuditRows(team.companyId, OWNERSHIP_TRANSFERRED)).toHaveLength(0);
+  });
+});
+
+// ── companiesRepository.assignOwner (BAL-703) ────────────────────────
+
+const OWNER_ASSIGNED = 'company.owner_assigned';
+
+interface OwnerlessTeam {
+  companyId: string;
+  adminId: string;
+  memberId: string;
+  staffId: string;
+}
+
+/** A shared company with no owner: one admin and one member; staff is separate. */
+async function seedOwnerlessTeam(overrides: { isPersonal?: boolean } = {}): Promise<OwnerlessTeam> {
+  const company = await companyFactory(overrides);
+  const admin = await userFactory({ firstName: 'Ana', lastName: 'Ruiz' });
+  const member = await userFactory({ firstName: 'Sam', lastName: null });
+  const staff = await userFactory();
+  await companyMemberFactory({ companyId: company.id, userId: admin.id, role: 'admin' });
+  await companyMemberFactory({
+    companyId: company.id,
+    userId: member.id,
+    role: 'member',
+    joinMethod: 'invite',
+  });
+  return { companyId: company.id, adminId: admin.id, memberId: member.id, staffId: staff.id };
+}
+
+function assignTo(team: OwnerlessTeam, toUserId: string): AssignCompanyOwnerInput {
+  return {
+    companyId: team.companyId,
+    toUserId,
+    actorUserId: team.staffId,
+    reason: 'Ana asked support from her company email',
+  };
+}
+
+/** Stage an owner invite to `companyId` for a fresh address and send it; returns id + address. */
+async function sentOwnerInvite(
+  companyId: string,
+  staffId: string
+): Promise<{ inviteId: string; email: string }> {
+  const email = `contact-${randomUUID().slice(0, 8)}@northwind.example`;
+  const now = new Date();
+  const staged = await insertUnsentCompanyInviteInTx(
+    db,
+    {
+      companyId,
+      email,
+      firstName: 'Dana',
+      lastName: 'Lee',
+      jobTitle: null,
+      grantsRole: 'owner',
+      invitedByUserId: staffId,
+    },
+    now
+  );
+  await issueInviteInTx(db, { inviteId: staged.inviteId, actorUserId: staffId }, now);
+  return { inviteId: staged.inviteId, email };
+}
+
+async function grantOf(inviteId: string): Promise<string | null | undefined> {
+  const [row] = await db
+    .select({ grantsRole: partyInvites.grantsRole })
+    .from(partyInvites)
+    .where(eq(partyInvites.id, inviteId));
+  return row?.grantsRole;
+}
+
+describe('companiesRepository.assignOwner (BAL-703)', () => {
+  it('makes the member the owner, keeps the admin and writes one audit row', async () => {
+    const team = await seedOwnerlessTeam();
+    // Neither counts toward memberCount: a soft-removed member and a member whose user is gone.
+    const removed = await userFactory();
+    const gone = await userFactory({ deletedAt: new Date() });
+    await companyMemberFactory({
+      companyId: team.companyId,
+      userId: removed.id,
+      deletedAt: new Date(),
+      deletedByUserId: removed.id,
+    });
+    await companyMemberFactory({ companyId: team.companyId, userId: gone.id });
+
+    const result = await companiesRepository.assignOwner(assignTo(team, team.memberId));
+
+    const audits = await companyAuditRows(team.companyId, OWNER_ASSIGNED);
+    expect(audits).toHaveLength(1);
+    const [audit] = audits;
+    expect(result).toEqual({
+      ok: true,
+      auditEventId: audit?.id,
+      memberCount: 2,
+      targetPreviousRole: 'member',
+      to: { firstName: 'Sam', lastName: null },
+      downgradedOwnerInviteIds: [],
+    });
+    expect(audit?.actorUserId).toBe(team.staffId);
+    expect(audit?.metadata).toEqual({
+      toUserId: team.memberId,
+      targetPreviousRole: 'member',
+      reason: 'Ana asked support from her company email',
+      downgradedOwnerInviteIds: [],
+    });
+
+    const roles = await companyRolesByUser(team.companyId);
+    expect(roles.get(team.memberId)).toBe('owner');
+    expect(roles.get(team.adminId)).toBe('admin');
+    expect(roles.get(gone.id)).toBe('member');
+    await expect(companiesRepository.findOwnerUserIdByCompanyId(team.companyId)).resolves.toBe(
+      team.memberId
+    );
+  });
+
+  it('reports an admin target’s previous role as admin', async () => {
+    const team = await seedOwnerlessTeam();
+
+    const result = await companiesRepository.assignOwner(assignTo(team, team.adminId));
+
+    expect(result).toMatchObject({
+      ok: true,
+      targetPreviousRole: 'admin',
+      to: { firstName: 'Ana', lastName: 'Ruiz' },
+    });
+    const audits = await companyAuditRows(team.companyId, OWNER_ASSIGNED);
+    expect(audits[0]?.metadata).toMatchObject({ targetPreviousRole: 'admin' });
+    expect((await companyRolesByUser(team.companyId)).get(team.adminId)).toBe('owner');
+  });
+
+  it('returns has_owner when a live owner exists, and writes nothing', async () => {
+    const team = await seedOwnerlessTeam();
+    const owner = await userFactory();
+    await companyMemberFactory({ companyId: team.companyId, userId: owner.id, role: 'owner' });
+
+    const result = await companiesRepository.assignOwner(assignTo(team, team.memberId));
+
+    expect(result).toEqual({ ok: false, reason: 'has_owner' });
+    const roles = await companyRolesByUser(team.companyId);
+    expect(roles.get(owner.id)).toBe('owner');
+    expect(roles.get(team.memberId)).toBe('member');
+    expect(await companyAuditRows(team.companyId, OWNER_ASSIGNED)).toHaveLength(0);
+  });
+
+  it('returns has_owner, not a unique violation, when the live owner’s user is soft-deleted', async () => {
+    const team = await seedOwnerlessTeam();
+    const goneOwner = await userFactory({ deletedAt: new Date() });
+    await companyMemberFactory({ companyId: team.companyId, userId: goneOwner.id, role: 'owner' });
+
+    const result = await companiesRepository.assignOwner(assignTo(team, team.memberId));
+
+    expect(result).toEqual({ ok: false, reason: 'has_owner' });
+    expect((await companyRolesByUser(team.companyId)).get(team.memberId)).toBe('member');
+    expect(await companyAuditRows(team.companyId, OWNER_ASSIGNED)).toHaveLength(0);
+  });
+
+  it('returns target_not_member for a removed member, a deleted user, another company’s member and an unknown id', async () => {
+    const team = await seedOwnerlessTeam();
+    const otherTeam = await seedOwnerlessTeam();
+    const removed = await userFactory();
+    const gone = await userFactory({ deletedAt: new Date() });
+    await companyMemberFactory({
+      companyId: team.companyId,
+      userId: removed.id,
+      deletedAt: new Date(),
+      deletedByUserId: removed.id,
+    });
+    await companyMemberFactory({ companyId: team.companyId, userId: gone.id });
+    const { inviteId } = await sentOwnerInvite(team.companyId, team.staffId);
+
+    for (const toUserId of [removed.id, gone.id, otherTeam.memberId, randomUUID()]) {
+      const result = await companiesRepository.assignOwner(assignTo(team, toUserId));
+      expect(result).toEqual({ ok: false, reason: 'target_not_member' });
+    }
+
+    const roles = await companyRolesByUser(team.companyId);
+    expect(roles.get(team.adminId)).toBe('admin');
+    expect(roles.get(team.memberId)).toBe('member');
+    expect((await companyRolesByUser(otherTeam.companyId)).get(otherTeam.memberId)).toBe('member');
+    expect(await grantOf(inviteId)).toBe('owner');
+    expect(await companyAuditRows(team.companyId, OWNER_ASSIGNED)).toHaveLength(0);
+    expect(await companyAuditRows(otherTeam.companyId, OWNER_ASSIGNED)).toHaveLength(0);
+  });
+
+  it('refuses a personal workspace, and writes nothing', async () => {
+    const team = await seedOwnerlessTeam({ isPersonal: true });
+
+    const result = await companiesRepository.assignOwner(assignTo(team, team.memberId));
+
+    expect(result).toEqual({ ok: false, reason: 'personal_workspace' });
+    expect((await companyRolesByUser(team.companyId)).get(team.memberId)).toBe('member');
+    expect(await companyAuditRows(team.companyId, OWNER_ASSIGNED)).toHaveLength(0);
+  });
+
+  it('returns has_owner on a repeat, leaving one audit row', async () => {
+    const team = await seedOwnerlessTeam();
+    const input = assignTo(team, team.memberId);
+
+    expect(await companiesRepository.assignOwner(input)).toMatchObject({ ok: true });
+    expect(await companiesRepository.assignOwner(input)).toEqual({
+      ok: false,
+      reason: 'has_owner',
+    });
+    expect(await companyAuditRows(team.companyId, OWNER_ASSIGNED)).toHaveLength(1);
+  });
+
+  it('turns the pending owner invite into a member invite, so its accept joins as member', async () => {
+    const team = await seedOwnerlessTeam();
+    const pending = await sentOwnerInvite(team.companyId, team.staffId);
+    const accepted = await sentOwnerInvite(team.companyId, team.staffId);
+    await db
+      .update(partyInvites)
+      .set({ acceptedAt: new Date(), acceptedByUserId: team.staffId })
+      .where(eq(partyInvites.id, accepted.inviteId));
+    const cancelled = await sentOwnerInvite(team.companyId, team.staffId);
+    await partyInvitesRepository.cancel({
+      inviteId: cancelled.inviteId,
+      actorUserId: team.staffId,
+    });
+    const otherTeam = await seedOwnerlessTeam();
+    const elsewhere = await sentOwnerInvite(otherTeam.companyId, otherTeam.staffId);
+
+    const result = await companiesRepository.assignOwner(assignTo(team, team.memberId));
+
+    expect(result).toMatchObject({ ok: true, downgradedOwnerInviteIds: [pending.inviteId] });
+    const [audit] = await companyAuditRows(team.companyId, OWNER_ASSIGNED);
+    expect(audit?.metadata).toMatchObject({ downgradedOwnerInviteIds: [pending.inviteId] });
+    expect(await grantOf(pending.inviteId)).toBeNull();
+    expect(await grantOf(accepted.inviteId)).toBe('owner');
+    expect(await grantOf(cancelled.inviteId)).toBe('owner');
+    expect(await grantOf(elsewhere.inviteId)).toBe('owner');
+    await expect(
+      partyInvitesRepository.findPendingOwnerInvite(team.companyId)
+    ).resolves.toBeUndefined();
+
+    const invitee = await userFactory({ email: pending.email });
+    const joined = await partyInvitesRepository.acceptForCompany({
+      inviteId: pending.inviteId,
+      userId: invitee.id,
+      email: invitee.email,
+    });
+
+    expect(joined).toMatchObject({ outcome: 'joined' });
+    const roles = await companyRolesByUser(team.companyId);
+    expect(roles.get(invitee.id)).toBe('member');
+    expect(roles.get(team.memberId)).toBe('owner');
+  });
+
+  it('rolls the promotion and the invite change back when the audit insert throws (atomicity)', async () => {
+    const team = await seedOwnerlessTeam();
+    const { inviteId } = await sentOwnerInvite(team.companyId, team.staffId);
+    const spy = vi
+      .spyOn(auditEventsRepository, 'record')
+      .mockRejectedValueOnce(new Error('audit boom'));
+
+    await expect(companiesRepository.assignOwner(assignTo(team, team.memberId))).rejects.toThrow(
+      'audit boom'
+    );
+    spy.mockRestore();
+
+    expect((await companyRolesByUser(team.companyId)).get(team.memberId)).toBe('member');
+    expect(await grantOf(inviteId)).toBe('owner');
+  });
+
+  it('runs on the caller’s transaction and rolls back with it', async () => {
+    const team = await seedOwnerlessTeam();
+    const { inviteId } = await sentOwnerInvite(team.companyId, team.staffId);
+
+    await expect(
+      db.transaction(async (tx) => {
+        const result = await companiesRepository.assignOwner(assignTo(team, team.memberId), tx);
+        expect(result).toMatchObject({ ok: true, downgradedOwnerInviteIds: [inviteId] });
+        throw new Error('force rollback');
+      })
+    ).rejects.toThrow('force rollback');
+
+    expect((await companyRolesByUser(team.companyId)).get(team.memberId)).toBe('member');
+    expect(await grantOf(inviteId)).toBe('owner');
+    expect(await companyAuditRows(team.companyId, OWNER_ASSIGNED)).toHaveLength(0);
   });
 });
 

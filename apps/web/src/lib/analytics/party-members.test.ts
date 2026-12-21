@@ -4,7 +4,10 @@ const mockTrack = vi.fn();
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/analytics/server', () => ({
   trackServerAndFlush: (...a: unknown[]) => mockTrack(...a),
-  ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS: { TRANSFERRED: 'admin_party_ownership_transferred' },
+  ADMIN_PARTY_OWNERSHIP_SERVER_EVENTS: {
+    TRANSFERRED: 'admin_party_ownership_transferred',
+    OWNER_ASSIGNED: 'admin_party_owner_assigned',
+  },
   PARTY_MEMBERS_SERVER_EVENTS: {
     ROLE_CHANGED: 'party_member_role_changed',
     MEMBER_REMOVED: 'party_member_removed',
@@ -16,6 +19,7 @@ import {
   emitAgencyMemberDeparted,
   emitMemberRemoved,
   emitMemberRoleChanged,
+  emitPartyOwnerAssigned,
   emitPartyOwnershipTransferred,
 } from './party-members';
 
@@ -103,6 +107,18 @@ describe('emitPartyOwnershipTransferred', () => {
     expect(mockTrack).toHaveBeenCalledWith('admin_party_ownership_transferred', {
       party_type: 'company',
       member_count: 5,
+      distinct_id: 'staff-1',
+    });
+  });
+});
+
+describe('emitPartyOwnerAssigned', () => {
+  it('fires the owner-assigned event with the staff actor as distinct_id and no party identifiers', () => {
+    emitPartyOwnerAssigned(3, 'staff-1');
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    expect(mockTrack).toHaveBeenCalledWith('admin_party_owner_assigned', {
+      party_type: 'company',
+      member_count: 3,
       distinct_id: 'staff-1',
     });
   });

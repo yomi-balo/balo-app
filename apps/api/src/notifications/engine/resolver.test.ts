@@ -1521,6 +1521,38 @@ describe('resolveContext', () => {
     });
   });
 
+  describe('party.owner_assigned hydration (BAL-703)', () => {
+    const payload = {
+      correlationId: 'audit-1',
+      partyType: 'company',
+      partyId: 'party-1',
+      partyName: 'Northwind Industrial',
+      userId: 'new-owner-1',
+      newOwnerName: 'Sam Lee',
+      newOwnerWasAdmin: false,
+    };
+
+    it('fans out to the party admins excluding the new owner', async () => {
+      mockListAdminUserIds.mockResolvedValue(['owner-2', 'new-owner-1', 'admin-3']);
+      mockFindById.mockResolvedValue({ id: 'new-owner-1', firstName: 'Sam' });
+
+      const context = await resolveContext('party.owner_assigned', payload);
+
+      expect(mockListAdminUserIds).toHaveBeenCalledWith('company', 'party-1');
+      expect(context.data.partyAdminUserIds).toEqual(['owner-2', 'admin-3']);
+      expect(context.data.user).toEqual({ id: 'new-owner-1', firstName: 'Sam' });
+    });
+
+    it('returns an empty admin list when the new owner is the only admin', async () => {
+      mockListAdminUserIds.mockResolvedValue(['new-owner-1']);
+      mockFindById.mockResolvedValue({ id: 'new-owner-1' });
+
+      const context = await resolveContext('party.owner_assigned', payload);
+
+      expect(context.data.partyAdminUserIds).toEqual([]);
+    });
+  });
+
   describe('party.member_restored hydration (BAL-692)', () => {
     const payload = {
       correlationId: 'audit-1',

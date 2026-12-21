@@ -14,6 +14,7 @@ import {
   firstName,
   ownershipFooterKind,
   splitOwnership,
+  teammatesCardCopy,
 } from '../_lib/ownership-view';
 import { OwnershipMemberRow, makeOwnerButtonId } from './ownership-member-row';
 import { TransferConfirm } from './transfer-confirm';
@@ -59,17 +60,23 @@ function OwnerCardBody({
   partyName,
   members,
   owner,
+  canAct,
   onRetry,
 }: Readonly<{
   partyName: string;
   members: readonly OwnershipMemberDto[] | null;
   owner: OwnershipMemberDto | null;
+  canAct: boolean;
   onRetry: () => void;
 }>): React.JSX.Element {
   if (members === null) return <SectionError label={`${partyName}’s team`} onRetry={onRetry} />;
   if (owner === null) {
     return (
-      <p className="text-muted-foreground text-[13.5px] leading-relaxed">No owner on record.</p>
+      <p className="text-muted-foreground text-[13.5px] leading-relaxed">
+        {canAct
+          ? 'No owner on record. Choose a teammate below to make owner.'
+          : 'No owner on record.'}
+      </p>
     );
   }
   return <OwnershipMemberRow member={owner} isOwner />;
@@ -82,8 +89,9 @@ function typeLabel(party: OwnershipPartyDto): string {
 
 /**
  * The staff ownership page body: the owner, the teammates ownership could move to, and the
- * inline confirmation for the one write. The write lives in `transferPartyOwnershipAction`; this
- * component renders its result and refreshes the page data.
+ * inline confirmation for the write. The writes live in `transferPartyOwnershipAction` (when an
+ * owner exists) and `assignPartyOwnerAction` (when none is on record); this component renders
+ * the result and refreshes the page data.
  */
 export function StaffOwnershipWorkspace({
   party,
@@ -96,7 +104,8 @@ export function StaffOwnershipWorkspace({
   const [status, setStatus] = useState<StatusLine | null>(null);
   const [announcements, setAnnouncements] = useState(0);
   const [restoreFocusId, setRestoreFocusId] = useState<string | null>(null);
-  const [transferredFromId, setTransferredFromId] = useState<string | null>(null);
+  // The owner id (null for an ownerless party) the last write was made against; undefined before any write.
+  const [doneForOwnerId, setDoneForOwnerId] = useState<string | null | undefined>(undefined);
   const statusRef = useRef<HTMLParagraphElement>(null);
 
   // The chosen row's button unmounts with focus on it; land on the status line instead of <body>.
@@ -134,7 +143,7 @@ export function StaffOwnershipWorkspace({
     (statusMessage: string): void => {
       setOpenId(null);
       setStatus({ kind: 'success', text: statusMessage });
-      setTransferredFromId(ownerId);
+      setDoneForOwnerId(ownerId);
       setAnnouncements((count) => count + 1);
     },
     [ownerId]
@@ -142,7 +151,7 @@ export function StaffOwnershipWorkspace({
 
   const footerKind = ownershipFooterKind({ party, owner, teammates, canTransfer });
   const canAct = canTransfer && footerKind === null;
-  const awaitingRefresh = ownerId !== null && ownerId === transferredFromId;
+  const awaitingRefresh = doneForOwnerId !== undefined && doneForOwnerId === ownerId;
   const PartyIcon = party.partyType === 'company' ? Building2 : Users;
 
   let footer: React.ReactNode = null;
@@ -159,7 +168,7 @@ export function StaffOwnershipWorkspace({
   }
 
   const showTeammates = members !== null && teammates.length > 0;
-  const ownerFirst = owner === null ? '' : firstName(owner.name);
+  const cardCopy = teammatesCardCopy({ canAct, owner, partyName: party.name });
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
@@ -191,9 +200,19 @@ export function StaffOwnershipWorkspace({
 
       <SectionCard
         title="Owner"
-        description="Every team keeps one owner. Only the owner can change or remove an admin."
+        description={
+          owner === null && members !== null
+            ? 'This team has no owner on record.'
+            : 'Every team keeps one owner. Only the owner can change or remove an admin.'
+        }
       >
-        <OwnerCardBody partyName={party.name} members={members} owner={owner} onRetry={retry} />
+        <OwnerCardBody
+          partyName={party.name}
+          members={members}
+          owner={owner}
+          canAct={canAct}
+          onRetry={retry}
+        />
       </SectionCard>
 
       <div aria-live="polite">
@@ -201,14 +220,7 @@ export function StaffOwnershipWorkspace({
       </div>
 
       {showTeammates && (
-        <SectionCard
-          title={canAct ? 'Transfer ownership to a teammate' : 'Teammates'}
-          description={
-            canAct
-              ? `Ownership can only move to someone already on the ${party.name} team. ${ownerFirst} becomes an admin.`
-              : `The people on the ${party.name} team that ownership could move to.`
-          }
-        >
+        <SectionCard title={cardCopy.title} description={cardCopy.description}>
           <ul className="divide-border divide-y">
             {teammates.map((member) => (
               <li key={member.userId} className="py-3 first:pt-0 last:pb-0">
@@ -218,7 +230,7 @@ export function StaffOwnershipWorkspace({
                   makeOwnerDisabled={awaitingRefresh}
                   onMakeOwner={handleMakeOwner}
                 />
-                {canAct && owner !== null && openId === member.userId && (
+                {canAct && openId === member.userId && (
                   <TransferConfirm
                     party={party}
                     owner={owner}

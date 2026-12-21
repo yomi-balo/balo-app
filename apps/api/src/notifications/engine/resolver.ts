@@ -29,6 +29,7 @@ const PARTY_ADMIN_FANOUT_EVENTS: ReadonlySet<string> = new Set([
   'party.member_removed',
   'party.member_left',
   'party.ownership_transferred',
+  'party.owner_assigned',
   // BAL-692: the restored person holds role `expert`, so the owner/admin set never includes them.
   'party.member_restored',
 ]);
@@ -37,11 +38,13 @@ const PARTY_ADMIN_FANOUT_EVENTS: ReadonlySet<string> = new Set([
  * Party-admin fan-out events that must not tell certain people, keyed by the payload fields
  * naming them. `party.member_removed` drops the acting admin (BAL-690; the removed person is
  * already absent because the publish happens after the commit). `party.ownership_transferred`
- * drops both owners (BAL-691), who have their own dedicated rules.
+ * drops both owners (BAL-691), who have their own dedicated rules. `party.owner_assigned` drops the
+ * new owner (BAL-703), who has their own rule; there is no previous owner.
  */
 const PARTY_ADMIN_FANOUT_EXCLUDED_PAYLOAD_KEYS: Readonly<Record<string, readonly string[]>> = {
   'party.member_removed': ['actorUserId'],
   'party.ownership_transferred': ['userId', 'previousOwnerUserId'],
+  'party.owner_assigned': ['userId'],
 };
 
 /**
