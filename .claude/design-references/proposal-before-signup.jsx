@@ -4,12 +4,15 @@
  * Design reference. Destination: .claude/design-references/proposal-before-signup.jsx
  * Decisions: ADR-1063 (proposals before sign-up) and ADR-1064 (replies are filed on the request).
  * Tickets: the four "proposal before sign-up" tickets in Projects and the replies ticket in
- * Platform. Built from the "Proposal before sign-up" canvas: staff screens from V1, client
- * screens from V3.
+ * Platform, then BAL-720 (invite straight to a proposal, staff review) and BAL-721 (private files,
+ * transcript uploads). Built from the "Proposal before sign-up" canvas: staff screens from V1,
+ * client screens from V3.
  *
  * WHAT THIS COVERS
  *   1. Staff set up the client: company, contact and Balo owner, with the domain check.
- *   2. Staff send the proposal: the send dialog, then the request's sent and opened status.
+ *   1b. The brief's files in raise mode: private by default, shared per file (BAL-721).
+ *   2. Staff review and send the proposal: Ask the expert to revise (BAL-720), the send dialog,
+ *      then the request's sent and opened status.
  *   3. The client's email: note, proposal summary, the PDF attached, one button.
  *   4. The proposal, read without an account, and the page for a link that has lapsed.
  *   4b. Sign in to ask for changes, message or book a call. No terms.
@@ -22,7 +25,9 @@
  *   Staff:   set up the client -> "Continue to the brief" -> the existing request panel
  *            (ProjectRequestPanel) in "raise for a company" mode -> one submit creates the
  *            company, its domain, the contact's owner invite and the request -> the request page
- *            -> experts as usual -> "Send to client" on the proposal -> sent, then opened.
+ *            -> "Invite to send a proposal" (no expression of interest, no separate proposal
+ *            request) -> the expert submits -> the Balo owner is told -> "Ask to revise" or
+ *            "Send to client" on the proposal -> sent, then opened.
  *   Contact: email -> "Review proposal on Balo" -> the proposal, no account -> Accept (terms +
  *            sign-in) -> accepted, as the company's owner. Or: any other action -> sign-in only
  *            -> back on the proposal in the app with that action open.
@@ -50,6 +55,18 @@
  *     member; the contact and the Balo owner are told.
  *   - Replies go to the Balo owner and, once the replies ticket ships, are filed on the request,
  *     staff only. Use the Replies control to see both footers.
+ *
+ * DECIDED (Yomi, 2026-12-21; ADR-1063 "Getting the proposal" and "Private files")
+ *   - While nobody at the client has joined, inviting an expert asks for their proposal straight
+ *     away. The expert gets one email. Each submit and resubmit tells the Balo owner by email and
+ *     in the app. Staff send it or ask the expert to revise it; sending is the approval, with no
+ *     separate approved status.
+ *   - No expert questions before the contact joins, for now: staff usually speak to the expert
+ *     first.
+ *   - In raise mode each uploaded file starts private: it feeds the AI brief, and what it says can
+ *     shape the request, but the expert and the client can't open it. Staff tick "Share with the
+ *     expert and client" to attach a file. Clients raising their own request see no toggle.
+ *   - .txt and .vtt join PDF and images in every project-request uploader.
  *
  * PROPOSED HERE (confirm before building)
  *   - The sent and opened status on the staff proposal card, with Resend.
@@ -82,6 +99,10 @@
  *   - Join card layout (5b, 5c and the lapsed link) is the shipped join branch in
  *     (onboarding)/onboarding/_components/company-step.tsx: 56px tile, h1, muted paragraph,
  *     h-11 buttons. Reuse it; do not restyle.
+ *   - 1b draws only the parts of ProjectRequestPanel that change in raise mode: the file rows with
+ *     their toggle, and the review summary's labels. Everything else is the panel as shipped.
+ *   - Ask to revise reuses the client's change-request fields (section from
+ *     PROPOSAL_CHANGE_SECTIONS, required note up to 4,000 characters) through a staff action.
  *
  * COPY RULES APPLIED
  *   - Gender-neutral. Errors say what happened and what to do.
@@ -93,7 +114,8 @@
  * stack in the email.
  *
  * Everything in the dark bar, every grey "Note" line and any toast that starts "Prototype:" is
- * scaffolding. The only real toast is "Proposal sent to {first name}".
+ * scaffolding. The real toasts are "Proposal sent to {first name}" and "Asked {first name} to
+ * revise".
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -126,6 +148,7 @@ const CSS = `
   --warning-strong: oklch(0.48 0.165 70.6);
   --info: oklch(0.61 0.155 241.4);
   --info-strong: oklch(0.48 0.155 241.4);
+  --destructive-strong: oklch(0.5 0.208 25.4);
   --overlay: rgb(15 23 41 / 0.45);
 
   font-family: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -151,11 +174,12 @@ const CSS = `
     --warning-strong: var(--warning);
     --info: oklch(0.68 0.155 241.4);
     --info-strong: var(--info);
+    --destructive-strong: oklch(0.72 0.17 22);
     --overlay: rgb(0 0 0 / 0.6);
   }
 }
 .pb-root *, .pb-root *::before, .pb-root *::after { box-sizing: border-box; }
-.pb-root :where(button, input, select) { font: inherit; color: inherit; }
+.pb-root :where(button, input, select, textarea) { font: inherit; color: inherit; }
 .pb-root :where(button) { cursor: pointer; }
 .pb-root :where(button:disabled) { cursor: not-allowed; }
 .pb-root :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -491,6 +515,33 @@ const CSS = `
   flex: none; width: 26px; height: 26px; border-radius: 999px; display: grid; place-items: center; font-weight: 600; font-size: 13px;
   background: color-mix(in srgb, var(--primary) 12%, var(--card)); color: var(--primary);
 }
+
+/* ---------- 1b: the brief's files in raise mode (BAL-721) ---------- */
+.pill[data-tone='warning'] {
+  color: var(--warning-strong); border-color: color-mix(in oklch, var(--warning) 40%, transparent);
+  background: color-mix(in srgb, var(--warning) 12%, var(--card));
+}
+.rf-banner {
+  display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 10px; font-size: 13px;
+  border: 1px solid color-mix(in oklch, var(--info) 30%, transparent);
+  background: color-mix(in srgb, var(--info) 8%, var(--card)); color: var(--info-strong);
+}
+.rf-banner b { font-weight: 600; }
+.rf-drop {
+  border: 1px dashed var(--border); border-radius: 10px; padding: 16px; text-align: center;
+  font-size: 13px; color: var(--muted-foreground);
+}
+.rf-files { border: 1px solid var(--border); border-radius: 10px; }
+.rf-file { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; }
+.rf-file + .rf-file { border-top: 1px solid var(--border); }
+.rf-file > svg { flex: none; margin-top: 2px; color: var(--muted-foreground); }
+.rf-file-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rf-file-name { font-weight: 500; overflow-wrap: anywhere; }
+.rf-share { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.rf-share .chk { width: 16px; height: 16px; margin-top: 2px; }
+.rf-sum { display: flex; flex-direction: column; gap: 8px; }
+.rf-sum-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; }
+.rf-sum-row span:first-child { overflow-wrap: anywhere; }
 
 /* ---------- toast (sonner in the app) ---------- */
 .pb-toast {
@@ -936,6 +987,116 @@ function SetupScreen({ domain, notes, explain }) {
   );
 }
 
+/* ------------------------------------------------------------------ 1b. staff: the brief's files */
+/**
+ * BAL-721. Draws only what changes in ProjectRequestPanel's raise mode: each file row gains a
+ * "Share with the expert and client" tick, unticked by default, and the review summary labels each
+ * file "Shared" or "Brief only". Every file feeds the AI brief. Only shared files become request
+ * documents; a private file keeps no reference and is deleted after 60 days (BAL-709).
+ */
+const BRIEF_FILES = [
+  { id: 'call', name: 'Harbourline discovery call.vtt', meta: 'VTT · 84 KB', shared: false },
+  { id: 'notes', name: 'Call notes, Luke.txt', meta: 'TXT · 6 KB', shared: false },
+  { id: 'rfp', name: 'Order sync requirements.pdf', meta: 'PDF · 1.2 MB', shared: true },
+];
+
+function FileTag({ shared }) {
+  return (
+    <span className="pill" data-tone={shared ? 'info' : undefined}>
+      {shared ? 'Shared' : 'Brief only'}
+    </span>
+  );
+}
+
+function FilesScreen({ notes }) {
+  const [shared, setShared] = useState(() =>
+    Object.fromEntries(BRIEF_FILES.map((f) => [f.id, f.shared]))
+  );
+  const privateCount = BRIEF_FILES.filter((f) => !shared[f.id]).length;
+  let privateLine = null;
+  if (privateCount > 0) {
+    privateLine = (
+      <p className="small muted">
+        {privateCount === 1 ? '1 file is' : `${privateCount} files are`} used for the brief only.
+        The expert and {CLIENT.company} won&apos;t be able to open{' '}
+        {privateCount === 1 ? 'it' : 'them'}.
+      </p>
+    );
+  }
+
+  return (
+    <div className="st-page">
+      <Notes show={notes}>
+        <Note>
+          Raise mode only. Files start unticked; the PDF is drawn ticked to show both states. A
+          client raising their own request sees no tick, and every file is shared.
+        </Note>
+        <Note>
+          What a private file says can appear in the brief. That is intended: private files enrich
+          the request, but nobody outside Balo can open them.
+        </Note>
+      </Notes>
+      <div className="st-wrap">
+        <p className="st-crumb">Admin › Requests › Set up a client › Brief</p>
+        <div className="rf-banner">
+          <IconUserRound size={16} />
+          <span>
+            Raising this for <b>{CLIENT.company}</b> · {CLIENT.first} {CLIENT.last}
+          </span>
+        </div>
+        <div className="st-card">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <h1 className="st-h1">Upload your project docs</h1>
+            <p className="muted">
+              RFPs, requirement docs, call transcripts, screenshots or notes. We&apos;ll read them
+              and draft a short brief for you to check over.
+            </p>
+          </div>
+          <div className="rf-drop">
+            Drop files here or browse · PDF, PNG, JPEG, WEBP, TXT or VTT · up to 4 files · 5 MB each
+          </div>
+          <div className="rf-files">
+            {BRIEF_FILES.map((f) => (
+              <div className="rf-file" key={f.id}>
+                <IconFile size={18} />
+                <div className="rf-file-main">
+                  <span className="rf-file-name">{f.name}</span>
+                  <span className="small muted">{f.meta}</span>
+                  <label className="rf-share">
+                    <input
+                      type="checkbox"
+                      className="chk"
+                      checked={shared[f.id]}
+                      onChange={(e) => setShared((s) => ({ ...s, [f.id]: e.target.checked }))}
+                    />
+                    <span>Share with the expert and client</span>
+                  </label>
+                </div>
+                <FileTag shared={shared[f.id]} />
+              </div>
+            ))}
+          </div>
+          <p className="small muted">
+            Every file helps draft the brief. Only shared files are attached to the request.
+          </p>
+        </div>
+        <div className="st-card">
+          <p className="st-eyebrow">Review · Files</p>
+          <div className="rf-sum">
+            {BRIEF_FILES.map((f) => (
+              <div className="rf-sum-row" key={f.id}>
+                <span>{f.name}</span>
+                <FileTag shared={shared[f.id]} />
+              </div>
+            ))}
+          </div>
+          {privateLine}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ 2. staff: send the proposal */
 function RichTextNote({ value, onChange }) {
   const ref = useRef(null);
@@ -1055,9 +1216,111 @@ function SendDialog({ replies, note, onNote, pdf, onPdf, onCancel, onSend, onPre
   );
 }
 
+/** The change sections staff can pick (PROPOSAL_CHANGE_SECTIONS), as the client's modal labels them. */
+const CHANGE_SECTIONS = [
+  ['general', 'The whole proposal'],
+  ['milestones', 'Milestones'],
+  ['pricing', 'Pricing'],
+  ['payment_terms', 'Payment schedule'],
+  ['timeline', 'Timeline'],
+  ['assumptions_exclusions', 'Assumptions and exclusions'],
+  ['terms', 'Terms'],
+];
+const REVISE_NOTE_MAX = 4000;
+
+/** BAL-720: staff ask the expert to revise before anything goes to the client. */
+function ReviseDialog({ onCancel, onAsk }) {
+  const headingRef = useFocusOnOpen('revise');
+  const [section, setSection] = useState('pricing');
+  const [text, setText] = useState('');
+  const [error, setError] = useState(null);
+  const submit = () => {
+    if (text.trim() === '') {
+      setError(`Add a note so ${EXPERT.first} knows what to change.`);
+      return;
+    }
+    onAsk();
+  };
+  return (
+    <Overlay onClose={onCancel}>
+      <div
+        className="dlg"
+        data-size="sm"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pb-revise-title"
+      >
+        <CloseButton onClose={onCancel} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <h1 id="pb-revise-title" ref={headingRef} tabIndex={-1} style={{ outline: 'none' }}>
+            Ask {EXPERT.first} to revise
+          </h1>
+          <p className="muted">
+            Nothing goes to {CLIENT.first}. {EXPERT.first} gets your note by email and in the app,
+            and Balo tells you when the new version is in.
+          </p>
+        </div>
+        <div className="st-field">
+          <label htmlFor="pb-rev-section">What needs work</label>
+          <select
+            id="pb-rev-section"
+            className="st-input"
+            value={section}
+            onChange={(e) => setSection(e.target.value)}
+          >
+            {CHANGE_SECTIONS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="st-field">
+          <label htmlFor="pb-rev-note">Note to {EXPERT.first}</label>
+          <textarea
+            id="pb-rev-note"
+            className="st-input"
+            style={{ height: 120, padding: '10px 12px', resize: 'vertical' }}
+            maxLength={REVISE_NOTE_MAX}
+            value={text}
+            aria-invalid={error !== null}
+            aria-describedby="pb-rev-hint"
+            onChange={(e) => {
+              setText(e.target.value);
+              setError(null);
+            }}
+            placeholder={`For example: ${CLIENT.first} expects the price to include the data mapping workshop.`}
+          />
+          {error ? (
+            <p id="pb-rev-hint" className="small" style={{ color: 'var(--destructive-strong)' }}>
+              {error}
+            </p>
+          ) : (
+            <p id="pb-rev-hint" className="small muted">
+              {EXPERT.first} sees it from &ldquo;{OWNER.first} @ Balo&rdquo;. {text.length} /{' '}
+              {REVISE_NOTE_MAX.toLocaleString('en-AU')}
+            </p>
+          )}
+        </div>
+        <div className="dlg-foot" style={{ justifyContent: 'flex-end' }}>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button type="button" className="btn" data-kind="outline" onClick={onCancel}>
+              Cancel
+            </button>
+            <button type="button" className="btn" data-kind="primary" onClick={submit}>
+              Ask for changes
+            </button>
+          </div>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
 /**
- * sent: 'no' shows the dialog over the request's proposal card. 'unopened' and 'opened' show the
- * card afterwards, read from the share link's last_accessed_at.
+ * sent: 'no' is the proposal as it arrives, ready to review: staff send it (the dialog) or ask the
+ * expert to revise it (BAL-720). 'changes' is the card while the expert revises. 'unopened' and
+ * 'opened' show the card after sending, read from the share link's last_accessed_at.
  */
 function SendScreen({
   sent,
@@ -1072,8 +1335,8 @@ function SendScreen({
   go,
   notify,
 }) {
-  const [dialog, setDialog] = useState(sent === 'no');
-  useEffect(() => setDialog(sent === 'no'), [sent]);
+  const [dialog, setDialog] = useState(null);
+  useEffect(() => setDialog(null), [sent]);
 
   let status;
   if (sent === 'no') {
@@ -1081,6 +1344,16 @@ function SendScreen({
       <p className="muted">
         {PROPOSAL.total} · {PROPOSAL.pricing} · Ready to send
       </p>
+    );
+  } else if (sent === 'changes') {
+    status = (
+      <div className="st-status" style={{ marginTop: 4 }}>
+        <IconClock size={14} />
+        <span>
+          You asked {EXPERT.first} to revise the pricing today at 11:05 am. Balo tells you when
+          version {PROPOSAL.version + 1} is in.
+        </span>
+      </div>
     );
   } else {
     status = (
@@ -1096,22 +1369,84 @@ function SendScreen({
     );
   }
 
+  let actions;
+  if (sent === 'no') {
+    actions = (
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="btn"
+          data-kind="outline"
+          onClick={() => setDialog('revise')}
+        >
+          Ask {EXPERT.first} to revise
+        </button>
+        <button type="button" className="btn" data-kind="primary" onClick={() => setDialog('send')}>
+          Send to client
+        </button>
+      </div>
+    );
+  } else if (sent === 'changes') {
+    actions = (
+      <span className="pill" data-tone="warning">
+        Changes requested
+      </span>
+    );
+  } else {
+    actions = (
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <span className="pill" data-tone={sent === 'opened' ? 'success' : 'info'}>
+          {sent === 'opened' ? 'Opened' : 'Sent'}
+        </span>
+        <button
+          type="button"
+          className="btn"
+          data-kind="outline"
+          onClick={() => explain('Opens the same dialog. The fresh link replaces the old one.')}
+        >
+          Resend
+        </button>
+      </div>
+    );
+  }
+
+  let note1;
+  if (sent === 'no') {
+    note1 = (
+      <>
+        <Note>
+          When {EXPERT.first} submits, {OWNER.first} gets an email and an in-app notice: &ldquo;
+          {EXPERT.first} @ {EXPERT.agency} sent a proposal for {PROPOSAL.short}. Review it and send
+          it to {CLIENT.company}.&rdquo; Both open this card. The same happens for every resubmit.
+        </Note>
+        <Note>
+          Sending is the approval: there is no separate approved status. The note in the send dialog
+          is the app&apos;s rich text editor with the minimal set plus links; its first sentence
+          becomes the inbox preview line.
+        </Note>
+      </>
+    );
+  } else if (sent === 'changes') {
+    note1 = (
+      <Note>
+        The proposal is changes_requested until {EXPERT.first} resubmits; then the card returns to
+        Ready to send with version {PROPOSAL.version + 1}, and {OWNER.first} is told again. Ask to
+        revise shows only while nobody at {CLIENT.company} has joined.
+      </Note>
+    );
+  } else {
+    note1 = (
+      <Note>
+        Proposed: the card&apos;s status after sending. Resend opens the same dialog; the new link
+        replaces the old one. The first time the link is opened, Balo also tells the owner in the
+        app: &ldquo;{CLIENT.first} opened the proposal on Balo&rdquo;.
+      </Note>
+    );
+  }
+
   return (
     <div className="st-page">
-      <Notes show={notes}>
-        {sent === 'no' ? (
-          <Note>
-            The note is the app&apos;s rich text editor with the minimal set plus links. Its first
-            sentence becomes the inbox preview line.
-          </Note>
-        ) : (
-          <Note>
-            Proposed: the card&apos;s status after sending. Resend opens the same dialog; the new
-            link replaces the old one. The first time the link is opened, Balo also tells the owner
-            in the app: &ldquo;{CLIENT.first} opened the proposal on Balo&rdquo;.
-          </Note>
-        )}
-      </Notes>
+      <Notes show={notes}>{note1}</Notes>
       <div className="st-wrap">
         <p className="st-crumb">
           Admin › {CLIENT.company} › {PROPOSAL.short}
@@ -1123,46 +1458,30 @@ function SendScreen({
             </p>
             {status}
           </div>
-          {sent === 'no' ? (
-            <button
-              type="button"
-              className="btn"
-              data-kind="primary"
-              onClick={() => setDialog(true)}
-            >
-              Send to client
-            </button>
-          ) : (
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span className="pill" data-tone={sent === 'opened' ? 'success' : 'info'}>
-                {sent === 'opened' ? 'Opened' : 'Sent'}
-              </span>
-              <button
-                type="button"
-                className="btn"
-                data-kind="outline"
-                onClick={() =>
-                  explain('Opens the same dialog. The fresh link replaces the old one.')
-                }
-              >
-                Resend
-              </button>
-            </div>
-          )}
+          {actions}
         </div>
       </div>
-      {dialog ? (
+      {dialog === 'send' ? (
         <SendDialog
           replies={replies}
           note={note}
           onNote={onNote}
           pdf={pdf}
           onPdf={onPdf}
-          onCancel={() => setDialog(false)}
+          onCancel={() => setDialog(null)}
           onPreview={() => go('email')}
           onSend={() => {
             onSent('unopened');
             notify(`Proposal sent to ${CLIENT.first}`);
+          }}
+        />
+      ) : null}
+      {dialog === 'revise' ? (
+        <ReviseDialog
+          onCancel={() => setDialog(null)}
+          onAsk={() => {
+            onSent('changes');
+            notify(`Asked ${EXPERT.first} to revise`);
           }}
         />
       ) : null}
@@ -2052,7 +2371,8 @@ function AcceptedScreen({ notes, explain }) {
 /* ------------------------------------------------------------------ prototype harness */
 const SCREENS = [
   ['setup', '1 Set up'],
-  ['send', '2 Send'],
+  ['files', '1b Brief files'],
+  ['send', '2 Review and send'],
   ['email', '3 Email'],
   ['proposal', '4 Proposal'],
   ['outsider', '5b Outsider'],
@@ -2115,8 +2435,9 @@ export default function ProposalBeforeSignup() {
             value={sent}
             onChange={setSent}
             options={[
-              ['no', 'Not yet'],
-              ['unopened', 'Not opened'],
+              ['no', 'Ready to send'],
+              ['changes', 'Changes requested'],
+              ['unopened', 'Sent, not opened'],
               ['opened', 'Opened'],
             ]}
           />
@@ -2170,6 +2491,7 @@ export default function ProposalBeforeSignup() {
       </div>
 
       {screen === 'setup' ? <SetupScreen domain={domain} notes={notes} explain={explain} /> : null}
+      {screen === 'files' ? <FilesScreen notes={notes} /> : null}
       {screen === 'send' ? (
         <SendScreen
           sent={sent}
