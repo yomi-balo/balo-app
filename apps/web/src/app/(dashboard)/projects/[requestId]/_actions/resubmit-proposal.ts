@@ -37,6 +37,7 @@ import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { validateProposalReadiness } from './proposal-readiness';
 import { proposalDraftBaseFields, toClauseInputs } from './proposal-schema';
 import { lockContentionFailure } from './_shared/deadlock';
+import { proposalSubmitterLabel } from './_shared/proposal-submitter-label';
 
 // The composer payload — same shape as `save-proposal-draft.ts` (shared via
 // `proposal-schema.ts` so revise mode sends the EXACT same body), PLUS the
@@ -323,8 +324,11 @@ async function finishResubmit(args: {
     actingForTeammate,
   });
 
-  // Notify the CLIENT (fire-and-forget) — AFTER the commit. `recipient` for the expert side is
-  // `{ role:'client', userId }` with the request's resolved client contact.
+  // Publish the resubmit event (fire-and-forget) — AFTER the commit. `recipient` for the expert side
+  // is `{ role:'client', userId }` with the request's resolved client contact; without one there is
+  // no `recipientId` and the client arm stays silent. BAL-720: the event is published regardless,
+  // because the api's rules also alert Balo's owner (else every admin) while nobody at the client
+  // has joined.
   const clientRecipientId =
     access.recipient.role === 'client'
       ? await resolveRequestClientRecipientId({
@@ -333,22 +337,27 @@ async function finishResubmit(args: {
           createdByUserId: access.recipient.userId,
         })
       : undefined;
-  if (clientRecipientId !== undefined) {
-    const expertName = await resubmittingExpertName(user, access.relationship);
-    publishNotificationEvent('project.proposal_resubmitted', {
-      correlationId: `${v2.id}--v${v2.version}`,
-      projectRequestId: requestId,
-      relationshipId,
-      recipientId: clientRecipientId,
-      expertName,
-      projectTitle: access.request.title,
-      version: v2.version,
-      priceCents: v2.priceCents,
-      currency: v2.currency,
-    }).catch(() => {
-      // publishNotificationEvent logs internally.
-    });
-  }
+  const [expertName, submitterLabel] = await Promise.all([
+    resubmittingExpertName(user, access.relationship),
+    proposalSubmitterLabel(user, access.relationship.expertProfileId),
+  ]);
+  publishNotificationEvent('project.proposal_resubmitted', {
+    correlationId: `${v2.id}--v${v2.version}`,
+    projectRequestId: requestId,
+    relationshipId,
+    ...(clientRecipientId === undefined ? {} : { recipientId: clientRecipientId }),
+    expertName,
+    projectTitle: access.request.title,
+    version: v2.version,
+    priceCents: v2.priceCents,
+    currency: v2.currency,
+    companyId: access.request.companyId,
+    baloOwnerUserId: access.request.baloOwnerUserId,
+    clientCompanyName: access.request.company.name || 'the client',
+    submitterLabel,
+  }).catch(() => {
+    // publishNotificationEvent logs internally.
+  });
 
   // Revalidate the request-detail page AND the proposal surface.
   revalidatePath(`/projects/${requestId}`);

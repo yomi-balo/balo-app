@@ -208,4 +208,110 @@ describe('ExpertInviteDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: /Invite 1 expert/i }));
     await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith('nope'));
   });
+
+  describe('propose mode (BAL-720)', () => {
+    it('titles the dialog, explains the one email, and labels the confirm button', async () => {
+      mockSearchExperts.mockResolvedValue({
+        success: true,
+        experts: [expert('e-1', 'Priya Nair')],
+      });
+      renderOpen({ mode: 'propose' });
+
+      expect(screen.getByRole('dialog', { name: 'Invite to send a proposal' })).toBeInTheDocument();
+      expect(screen.getByText(/gets one email/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Invite to send a proposal' })).toBeDisabled();
+
+      fireEvent.click(await screen.findByRole('button', { name: /Priya Nair/i }));
+      expect(
+        screen.getByRole('button', { name: 'Invite 1 expert to send a proposal' })
+      ).toBeEnabled();
+    });
+
+    it('toasts "asked for a proposal" and tracks the transition target the action returned', async () => {
+      mockSearchExperts.mockResolvedValue({
+        success: true,
+        experts: [expert('e-1', 'Priya Nair'), expert('e-2', 'Sofia Ruiz')],
+      });
+      mockInviteExperts.mockResolvedValue({
+        success: true,
+        invitedCount: 2,
+        mode: 'invite_to_propose',
+        transitioned: true,
+        from: 'requested',
+        to: 'proposal_requested',
+        invited: [
+          { relationshipId: 'rel-1', expertProfileId: 'e-1' },
+          { relationshipId: 'rel-2', expertProfileId: 'e-2' },
+        ],
+      });
+      const onOpenChange = vi.fn();
+      renderOpen({ mode: 'propose', onOpenChange });
+
+      fireEvent.click(await screen.findByRole('button', { name: /Priya Nair/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Sofia Ruiz/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Invite 2 experts to send a proposal' }));
+
+      await waitFor(() =>
+        expect(mockToast.success).toHaveBeenCalledWith('2 experts asked for a proposal.')
+      );
+      expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_REQUEST_STATUS_TRANSITIONED, {
+        request_id: REQUEST_ID,
+        from: 'requested',
+        to: 'proposal_requested',
+        actor: 'admin',
+      });
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('names the expert in the toast when exactly one was invited', async () => {
+      mockSearchExperts.mockResolvedValue({
+        success: true,
+        experts: [expert('e-1', 'Priya Nair')],
+      });
+      mockInviteExperts.mockResolvedValue({
+        success: true,
+        invitedCount: 1,
+        mode: 'invite_to_propose',
+        transitioned: false,
+        invited: [{ relationshipId: 'rel-1', expertProfileId: 'e-1' }],
+      });
+      renderOpen({ mode: 'propose' });
+
+      fireEvent.click(await screen.findByRole('button', { name: /Priya Nair/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Invite 1 expert to send a proposal' }));
+
+      await waitFor(() =>
+        expect(mockToast.success).toHaveBeenCalledWith('Priya Nair asked for a proposal.')
+      );
+    });
+
+    it('falls back to the generic singular toast when the invited expert is not in the loaded results', async () => {
+      mockSearchExperts.mockResolvedValue({
+        success: true,
+        experts: [expert('e-1', 'Priya Nair')],
+      });
+      mockInviteExperts.mockResolvedValue({
+        success: true,
+        invitedCount: 1,
+        mode: 'invite_to_propose',
+        transitioned: false,
+        invited: [{ relationshipId: 'rel-9', expertProfileId: 'e-unknown' }],
+      });
+      renderOpen({ mode: 'propose' });
+
+      fireEvent.click(await screen.findByRole('button', { name: /Priya Nair/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Invite 1 expert to send a proposal' }));
+
+      await waitFor(() =>
+        expect(mockToast.success).toHaveBeenCalledWith('1 expert asked for a proposal.')
+      );
+    });
+  });
+
+  it('keeps the ordinary copy by default', () => {
+    mockSearchExperts.mockResolvedValue({ success: true, experts: [] });
+    renderOpen();
+    expect(screen.getByRole('dialog', { name: 'Invite experts' })).toBeInTheDocument();
+    expect(screen.queryByText(/gets one email/i)).not.toBeInTheDocument();
+  });
 });

@@ -13,6 +13,7 @@ const {
   mockFindCurrentProposalByRelationship,
   mockListChangeRequestsByProposal,
   mockFindUserById,
+  mockHasEverBeenMember,
   mockResolveClientRecipient,
 } = vi.hoisted(() => ({
   mockListThreadSummaries: vi.fn(),
@@ -25,6 +26,7 @@ const {
   mockFindCurrentProposalByRelationship: vi.fn(),
   mockListChangeRequestsByProposal: vi.fn(),
   mockFindUserById: vi.fn(),
+  mockHasEverBeenMember: vi.fn(),
   mockResolveClientRecipient: vi.fn(),
 }));
 
@@ -59,6 +61,9 @@ vi.mock('@balo/db', () => ({
   },
   usersRepository: {
     findById: (...args: unknown[]) => mockFindUserById(...args),
+  },
+  partyMembershipsRepository: {
+    hasEverBeenCompanyMember: (...args: unknown[]) => mockHasEverBeenMember(...args),
   },
 }));
 
@@ -181,6 +186,7 @@ function summary(overrides: Record<string, unknown> = {}): Record<string, unknow
 describe('loadConversationView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockHasEverBeenMember.mockResolvedValue(true);
     mockIsRealtimeConfigured.mockReturnValue(true);
     stubEnsureMany();
     mockListThreadSummaries.mockResolvedValue([summary()]);
@@ -389,6 +395,30 @@ describe('loadConversationView', () => {
       nextVersion: 2,
     });
     expect(view.threads.find((t) => t.relationshipId === 'rel-2')?.changeRequest).toBeNull();
+  });
+
+  it('labels a change request raised by Balo staff "{first} @ Balo", never with the client company', async () => {
+    mockFindCurrentProposalByRelationship.mockResolvedValue({
+      id: 'p-1',
+      relationshipId: 'rel-1',
+      isCurrent: true,
+      status: 'changes_requested',
+      version: 1,
+    });
+    mockListChangeRequestsByProposal.mockResolvedValue([
+      { note: 'Lift the price', requestedByUserId: 'staff-1' },
+    ]);
+    mockFindUserById.mockResolvedValue({ id: 'staff-1', firstName: 'Luke' });
+    mockHasEverBeenMember.mockResolvedValue(false);
+
+    const view = await loadConversationView(
+      request([relationship({ status: 'proposal_submitted' })]) as never,
+      EXPERT_CTX,
+      USER,
+      null
+    );
+    expect(mockHasEverBeenMember).toHaveBeenCalledWith('company-1', 'staff-1');
+    expect(view.threads[0]?.changeRequest?.requestedBy).toBe('Luke @ Balo');
   });
 
   it('expert lens reads only its own current proposal; requester falls back to the party', async () => {

@@ -129,6 +129,24 @@ describe('NudgeActions — A6.2 build-proposal CTA', () => {
   });
 });
 
+describe('NudgeActions — invite to propose (BAL-720)', () => {
+  it('forwards inviteToPropose to the invite dialog', async () => {
+    render(
+      <NudgeActions
+        lens="admin"
+        status="requested"
+        requestId={REQUEST_ID}
+        inviteToPropose
+        primary={{ label: 'Invite to send a proposal', icon: 'users' }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Invite to send a proposal' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Invite to send a proposal' })
+    ).toBeInTheDocument();
+  });
+});
+
 describe('NudgeActions — direct-request choice CTAs (BAL-604)', () => {
   const PROPOSE = { label: 'Propose times', icon: 'calendar', action: 'propose-times' } as const;
   const PASS = { label: 'Pass on this project', icon: 'x', action: 'pass' } as const;

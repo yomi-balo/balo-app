@@ -8,6 +8,11 @@ join, they become the company's owner.
 
 ## Before you start
 
+- Every time the expert submits or resubmits a proposal while nobody has joined the company,
+  the request's Balo owner gets an email and an in-app notice. Both open this card. If the
+  request has no owner, or the owner is no longer an admin, all Balo admins get it instead.
+  Once someone at the company has joined, these alerts stop, because the client reviews the
+  proposal themselves.
 - You need the **Email a proposal to a client who isn't on Balo** permission. Without it the
   card still shows the status (sent, opened or expired) but has no buttons. Admins and super
   admins have it by default.
@@ -53,6 +58,27 @@ It never shows the expert's rate or Balo's margin.
 Sending also issues the contact's owner invite. The contact joins by signing up with the
 address you sent to, and becomes the company's owner. The invite is valid for 30 days from
 each send.
+
+## Ask the expert to revise
+
+If the proposal isn't ready to go to the client, ask the expert to change it first. Nothing
+goes to the client.
+
+1. On the **Send to client** card, select **Ask {expert} to revise**. The button sits to the
+   left of **Send to client**, and only shows while nobody at the company has joined and the
+   proposal hasn't been sent yet.
+2. Choose **What needs work**, such as pricing or the timeline.
+3. Write a note to the expert, up to 4,000 characters. A note is required.
+4. Select **Ask for changes**.
+
+The expert gets your note by email and in the app, from "{your first name} @ Balo". The card
+shows **Changes requested** with a line saying who asked and when, and has no buttons while it
+waits. When the expert resubmits, the card returns to **Ready to send** with the new version,
+and the owner is told again.
+
+Sending the proposal is the approval, so there is no separate approve step. If someone at the
+client company joins while you have the dialog open, you'll be told they review proposals now
+and the request is refused. Refresh to see the latest.
 
 ## What the card tells you
 

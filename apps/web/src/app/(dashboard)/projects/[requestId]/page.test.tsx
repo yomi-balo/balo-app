@@ -131,6 +131,13 @@ vi.mock('@/lib/project-request/load-balo-panel', () => ({
   loadBaloPanel: (...args: unknown[]) => mockLoadBaloPanel(...args),
 }));
 
+// BAL-720 — the "nobody at the client has joined" read. Defaults to `false` (the ordinary
+// invite copy) in `beforeEach`; the awaiting-claim cases below flip it.
+const mockCompanyAwaitsClaim = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/client-setup/company-awaiting-claim', () => ({
+  companyAwaitsClaim: (...args: unknown[]) => mockCompanyAwaitsClaim(...args),
+}));
+
 // useIsMobile (inside the conversation island) reads window.matchMedia.
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 
@@ -263,6 +270,7 @@ async function renderPage(requestId = REQUEST_ID, query: PageQuery = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockLoadBookableStepsView.mockResolvedValue(null);
+  mockCompanyAwaitsClaim.mockResolvedValue(false);
   mockResolveWorkspaceForEntity.mockResolvedValue(null);
   mockFindEngagementIdByRequest.mockResolvedValue(undefined);
   mockListUpcomingCallsByThread.mockResolvedValue(new Map());
@@ -537,6 +545,44 @@ describe('RequestDetailPage (RSC) — authorised lenses render the shell', () =>
 
     await renderPage();
     expect(screen.getByText('Admin')).toBeInTheDocument();
+  });
+
+  describe('BAL-720 — invite to send a proposal', () => {
+    it('shows the admin the invite-to-propose nudge when nobody at the client has joined', async () => {
+      mockCompanyAwaitsClaim.mockResolvedValue(true);
+      mockGetCurrentUser.mockResolvedValue(
+        user({ companyId: OTHER_COMPANY_ID, platformRole: 'admin' })
+      );
+      mockFindByIdWithRelations.mockResolvedValue(request({ status: 'requested' }));
+
+      await renderPage();
+      expect(mockCompanyAwaitsClaim).toHaveBeenCalledWith(COMPANY_ID);
+      expect(
+        screen.getByRole('button', { name: /invite to send a proposal/i })
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^invite experts$/i })).not.toBeInTheDocument();
+    });
+
+    it('keeps the ordinary invite nudge once someone has joined', async () => {
+      mockGetCurrentUser.mockResolvedValue(
+        user({ companyId: OTHER_COMPANY_ID, platformRole: 'admin' })
+      );
+      mockFindByIdWithRelations.mockResolvedValue(request({ status: 'requested' }));
+
+      await renderPage();
+      expect(screen.getByRole('button', { name: /^invite experts$/i })).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /invite to send a proposal/i })
+      ).not.toBeInTheDocument();
+    });
+
+    it('never reads the claim state for a non-observer viewer', async () => {
+      mockGetCurrentUser.mockResolvedValue(user({ companyId: COMPANY_ID }));
+      mockFindByIdWithRelations.mockResolvedValue(request());
+
+      await renderPage();
+      expect(mockCompanyAwaitsClaim).not.toHaveBeenCalled();
+    });
   });
 
   it('BAL-540: renders the ClosedBanner for a closed request, resolving the closer name + audit counts', async () => {

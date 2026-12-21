@@ -22,7 +22,9 @@ describe('PROPOSAL_SHARING_SERVER_EVENTS', () => {
       'CONTACT_LINK_OPENED',
       'CONTACT_LINK_REFRESHED',
       'CONTACT_SIGNED_IN',
+      'EXPERT_INVITED_TO_PROPOSE',
       'OUTSIDER_BLOCKED',
+      'REVISION_REQUESTED_BY_STAFF',
       'SENT_TO_CONTACT',
     ]);
   });
@@ -37,10 +39,20 @@ describe('PROPOSAL_SHARING_SERVER_EVENTS', () => {
     );
     expect(PROPOSAL_SHARING_SERVER_EVENTS.COLLEAGUE_JOINED).toBe('proposal_colleague_joined');
     expect(PROPOSAL_SHARING_SERVER_EVENTS.OUTSIDER_BLOCKED).toBe('proposal_outsider_blocked');
+    expect(PROPOSAL_SHARING_SERVER_EVENTS.EXPERT_INVITED_TO_PROPOSE).toBe(
+      'expert_invited_to_propose'
+    );
+    expect(PROPOSAL_SHARING_SERVER_EVENTS.REVISION_REQUESTED_BY_STAFF).toBe(
+      'proposal_revision_requested_by_staff'
+    );
   });
 
   it('prefixes every proposal event with the feature name in snake_case', () => {
-    const { COMPANY_CLAIMED: _companyClaimed, ...proposalEvents } = PROPOSAL_SHARING_SERVER_EVENTS;
+    const {
+      COMPANY_CLAIMED: _companyClaimed,
+      EXPERT_INVITED_TO_PROPOSE: _expertInvitedToPropose,
+      ...proposalEvents
+    } = PROPOSAL_SHARING_SERVER_EVENTS;
     for (const value of [
       ...Object.values(proposalEvents),
       ...Object.values(PROPOSAL_SHARING_EVENTS),

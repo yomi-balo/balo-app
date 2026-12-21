@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { partyDomainsStaffRepository } from '@balo/db';
+import { companyAwaitsClaim } from '@/lib/client-setup/company-awaiting-claim';
 import { isImpersonatedSession } from '@/lib/auth/impersonation';
 import type { SessionUser } from '@/lib/auth/session';
 import { actorHoldsPlatformCapability } from './live-platform-capability';
@@ -15,7 +15,8 @@ import { hasPlatformCapability, PLATFORM_CAPABILITIES } from './platform';
  *
  * ⚠ `companyId === null` means "a company about to be set up", where there is nothing to inspect
  * and the answer is the capability alone. A concrete id additionally requires an existing,
- * non-personal company with NO live members: once anyone has joined, their team raises requests.
+ * non-personal company with NO live members (`companyAwaitsClaim`, the one predicate shared with the
+ * proposal flow): once anyone has joined, their team raises requests.
  *
  * ⚠ THE LIVE READ IS THE REVOCATION BOUNDARY. The session check is free and fails closed first;
  * `actorHoldsPlatformCapability` re-reads the user row because a Server Action never runs
@@ -37,8 +38,7 @@ export async function canRaiseRequestForCompany(
   }
   if (companyId === null) return true;
 
-  const party = await partyDomainsStaffRepository.getPartyForStaff('company', companyId);
-  return party !== undefined && !party.isPersonal && party.memberCount === 0;
+  return companyAwaitsClaim(companyId);
 }
 
 /**

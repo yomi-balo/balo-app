@@ -19,6 +19,7 @@ import { attachRequestFileCards } from '@/lib/request-files/thread-file-cards';
 import { isRealtimeConfigured } from '@/lib/realtime/ably-server';
 import { log } from '@/lib/logging';
 import type { RequestViewerContext } from './resolve-request-lens';
+import { resolveChangeRequester } from './change-request-requester';
 import { listUpcomingCallsByThread } from './upcoming-calls';
 import {
   deriveThreadStage,
@@ -240,13 +241,13 @@ async function loadChangeRequests(
         // `listByProposal` returns newest-first — the most recent note is the open ask.
         const [latest] = await proposalChangeRequestsRepository.listByProposal(proposal.id);
         if (latest === undefined) return null;
-        const requester = await usersRepository.findById(latest.requestedByUserId);
-        const firstName = requester?.firstName?.trim() ?? '';
-        const companyName = request.company.name.trim();
-        const requestedBy =
-          [firstName, companyName].filter((part) => part.length > 0).join(' @ ') || 'The client';
+        const requester = await resolveChangeRequester({
+          requestedByUserId: latest.requestedByUserId,
+          companyId: request.companyId,
+          companyName: request.company.name,
+        });
         const view: ThreadChangeRequestView = {
-          requestedBy,
+          requestedBy: requester.label,
           notePreview: previewOfPlainText(latest.note.replaceAll(/\s+/g, ' ').trim()),
           nextVersion: proposal.version + 1,
         };

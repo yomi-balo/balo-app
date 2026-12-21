@@ -4,6 +4,7 @@ import type { PlatformCapability } from '@balo/shared/authz';
 const REQUEST_ID = 'a0000000-0000-4000-8000-000000000001';
 const EXPERT_A = 'b0000000-0000-4000-8000-00000000000a';
 const EXPERT_B = 'b0000000-0000-4000-8000-00000000000b';
+const COMPANY_ID = 'c0000000-0000-4000-8000-0000000000c1';
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -11,6 +12,7 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 const mockFindById = vi.fn();
 const mockTransitionStatus = vi.fn();
 const mockInvite = vi.fn();
+const mockInviteToPropose = vi.fn();
 const mockFindNewWorkEligibility = vi.fn();
 vi.mock('@balo/db', () => ({
   expertsRepository: {
@@ -22,7 +24,19 @@ vi.mock('@balo/db', () => ({
   },
   requestExpertRelationshipsRepository: {
     invite: (...args: unknown[]) => mockInvite(...args),
+    inviteToPropose: (...args: unknown[]) => mockInviteToPropose(...args),
   },
+}));
+
+const mockCompanyAwaitsClaim = vi.fn();
+vi.mock('@/lib/client-setup/company-awaiting-claim', () => ({
+  companyAwaitsClaim: (...args: unknown[]) => mockCompanyAwaitsClaim(...args),
+}));
+
+const mockTrackServer = vi.fn();
+vi.mock('@/lib/analytics/server', () => ({
+  PROPOSAL_SHARING_SERVER_EVENTS: { EXPERT_INVITED_TO_PROPOSE: 'expert_invited_to_propose' },
+  trackServerAndFlush: (...args: unknown[]) => mockTrackServer(...args),
 }));
 
 const mockGetCurrentUser = vi.fn();
@@ -60,6 +74,7 @@ function requestRow(status: string) {
     id: REQUEST_ID,
     status,
     title: 'CPQ implementation',
+    companyId: COMPANY_ID,
     createdAt: new Date(Date.now() - 60_000),
   };
 }
@@ -72,6 +87,7 @@ describe('inviteExpertsAction', () => {
     mockFindById.mockResolvedValue(requestRow('requested'));
     mockTransitionStatus.mockResolvedValue(undefined);
     mockFindNewWorkEligibility.mockResolvedValue({ eligible: true });
+    mockCompanyAwaitsClaim.mockResolvedValue(false);
     let n = 0;
     mockInvite.mockImplementation((input: { expertProfileId: string }) => {
       n += 1;
@@ -176,6 +192,10 @@ describe('inviteExpertsAction', () => {
       title: 'CPQ implementation',
     });
     expect(result.success && result.invitedCount).toBe(2);
+    expect(result.success && result.mode).toBe('invite');
+    expect(mockCompanyAwaitsClaim).toHaveBeenCalledWith(COMPANY_ID);
+    expect(mockInviteToPropose).not.toHaveBeenCalled();
+    expect(mockTrackServer).not.toHaveBeenCalled();
   });
 
   it('transitions the request once (requested → experts_invited) on first invite', async () => {
@@ -192,6 +212,7 @@ describe('inviteExpertsAction', () => {
     expect(result.success && result.transitioned).toBe(true);
     if (result.success) {
       expect(result.from).toBe('requested');
+      expect(result.to).toBe('experts_invited');
       expect(result.firstAdminActionMs).toBeGreaterThanOrEqual(0);
     }
   });
@@ -236,6 +257,125 @@ describe('inviteExpertsAction', () => {
     expect(result.success && result.invitedCount).toBe(1);
     expect(mockPublish).toHaveBeenCalledTimes(1);
     expect(mockTransitionStatus).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a client company nobody has joined (BAL-720)', () => {
+    beforeEach(() => {
+      mockCompanyAwaitsClaim.mockResolvedValue(true);
+      let n = 0;
+      mockInviteToPropose.mockImplementation((input: { expertProfileId: string }) => {
+        n += 1;
+        return Promise.resolve({ id: `rel-${n}`, expertProfileId: input.expertProfileId });
+      });
+      // The repository's rollup moved the request on to proposal_requested.
+      mockFindById
+        .mockResolvedValueOnce(requestRow('requested'))
+        .mockResolvedValue(requestRow('proposal_requested'));
+    });
+
+    it('invites straight to a proposal and never uses invite() or transitionStatus', async () => {
+      const result = await inviteExpertsAction({
+        requestId: REQUEST_ID,
+        expertProfileIds: [EXPERT_A, EXPERT_B],
+      });
+      expect(mockInviteToPropose).toHaveBeenCalledTimes(2);
+      expect(mockInviteToPropose).toHaveBeenCalledWith({
+        projectRequestId: REQUEST_ID,
+        expertProfileId: EXPERT_A,
+        invitedByUserId: 'admin-1',
+      });
+      expect(mockInvite).not.toHaveBeenCalled();
+      expect(mockTransitionStatus).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        success: true,
+        invitedCount: 2,
+        mode: 'invite_to_propose',
+        transitioned: true,
+        from: 'requested',
+        to: 'proposal_requested',
+      });
+    });
+
+    it('publishes one project.proposal_requested per expert, flagged, with no recipientId, and no expert_invited', async () => {
+      await inviteExpertsAction({ requestId: REQUEST_ID, expertProfileIds: [EXPERT_A] });
+      expect(mockPublish).toHaveBeenCalledTimes(1);
+      expect(mockPublish).toHaveBeenCalledWith('project.proposal_requested', {
+        correlationId: 'rel-1',
+        projectRequestId: REQUEST_ID,
+        relationshipId: 'rel-1',
+        expertProfileId: EXPERT_A,
+        title: 'CPQ implementation',
+        initiatedBy: 'admin',
+        invitedToPropose: true,
+      });
+      expect(mockPublish).not.toHaveBeenCalledWith('project.expert_invited', expect.anything());
+    });
+
+    it('fires the analytics event once per invited expert with the batch size', async () => {
+      await inviteExpertsAction({
+        requestId: REQUEST_ID,
+        expertProfileIds: [EXPERT_A, EXPERT_B],
+      });
+      expect(mockTrackServer).toHaveBeenCalledTimes(2);
+      expect(mockTrackServer).toHaveBeenCalledWith('expert_invited_to_propose', {
+        batch_size: 2,
+        distinct_id: 'admin-1',
+      });
+    });
+
+    it('logs the flag and revalidates the request page', async () => {
+      await inviteExpertsAction({ requestId: REQUEST_ID, expertProfileIds: [EXPERT_A] });
+      expect(log.info).toHaveBeenCalledWith(
+        'Experts invited to request',
+        expect.objectContaining({ invitedToPropose: true, invitedCount: 1 })
+      );
+      expect(revalidatePath).toHaveBeenCalledWith(`/projects/${REQUEST_ID}`);
+    });
+
+    it('skips a live duplicate without publishing or tracking', async () => {
+      mockInviteToPropose.mockReset();
+      mockInviteToPropose.mockResolvedValue(undefined);
+      const result = await inviteExpertsAction({
+        requestId: REQUEST_ID,
+        expertProfileIds: [EXPERT_A],
+      });
+      expect(result).toMatchObject({
+        success: true,
+        invitedCount: 0,
+        mode: 'invite_to_propose',
+        transitioned: false,
+      });
+      expect(mockPublish).not.toHaveBeenCalled();
+      expect(mockTrackServer).not.toHaveBeenCalled();
+      expect(log.warn).toHaveBeenCalledWith(
+        'Duplicate invite skipped (live relationship already exists)',
+        expect.objectContaining({ expertProfileId: EXPERT_A })
+      );
+    });
+
+    it('reports no transition when the stored status did not move (legacy request already at proposal_requested rollup)', async () => {
+      mockFindById.mockReset();
+      mockFindById.mockResolvedValue(requestRow('experts_invited'));
+      const result = await inviteExpertsAction({
+        requestId: REQUEST_ID,
+        expertProfileIds: [EXPERT_A],
+      });
+      expect(result).toMatchObject({ success: true, transitioned: false, to: undefined });
+    });
+
+    it('surfaces a real invite-to-propose failure as the generic error', async () => {
+      mockInviteToPropose.mockReset();
+      mockInviteToPropose.mockRejectedValue(new Error('connection reset'));
+      const result = await inviteExpertsAction({
+        requestId: REQUEST_ID,
+        expertProfileIds: [EXPERT_A],
+      });
+      expect(result).toEqual({
+        success: false,
+        error: 'Could not invite experts. Please try again.',
+      });
+      expect(mockPublish).not.toHaveBeenCalled();
+    });
   });
 
   describe('experts who cannot take new work (BAL-591)', () => {

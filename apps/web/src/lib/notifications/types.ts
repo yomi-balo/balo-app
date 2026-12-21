@@ -145,15 +145,20 @@ export interface ProjectProposalRequestedPayload {
   title: string; // request title — email/in-app body
   initiatedBy: 'client' | 'admin'; // BAL-315 — gates the client heads-up rule (admin-on-behalf only)
   recipientId?: string; // BAL-315 — client (request owner) user id; set on the admin path only
+  invitedToPropose?: true; // BAL-720 — Balo invited the expert straight to a proposal; suppresses the client heads-up
 }
 
 export interface ProjectProposalSubmittedPayload {
   correlationId: string; // proposalId — dedup per submitted proposal
   projectRequestId: string;
   relationshipId: string;
-  recipientId: string; // = client user id → resolves recipient:'client'
+  recipientId?: string; // = client user id → resolves recipient:'client'; absent while nobody has joined (BAL-720)
   expertName: string; // submitting expert's display name — email/in-app body
   title: string; // request title — email/in-app body
+  companyId: string; // BAL-720 — the resolver reads the company's membership to decide the Balo alert
+  baloOwnerUserId: string | null; // BAL-720 — the request's Balo owner; null ⇒ every admin is alerted
+  clientCompanyName: string; // BAL-720 — "Review it and send it to {clientCompanyName}"; 'the client' fallback
+  submitterLabel: string; // BAL-720 — "{first} @ {agency}", or the first name alone when independent
 }
 
 export interface ProjectProposalAcceptedPayload {

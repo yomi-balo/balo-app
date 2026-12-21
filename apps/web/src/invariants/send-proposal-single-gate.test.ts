@@ -23,6 +23,8 @@ const CHANGE_CALL = 'canChangeContactEmail(';
 const TOKEN = 'SEND_PROPOSAL_TO_CLIENT';
 const ACTION =
   'app/(dashboard)/projects/[requestId]/proposal/[relationshipId]/_actions/send-to-contact.ts';
+const REVISE_ACTION =
+  'app/(dashboard)/projects/[requestId]/proposal/[relationshipId]/_actions/ask-expert-to-revise.ts';
 
 const relsNaming = (files: readonly ScannedFile[], needle: string): string[] =>
   files.filter((f) => f.code.includes(needle)).map((f) => f.rel);
@@ -55,5 +57,11 @@ describe('invariant: one gate for emailing a proposal to a client not on Balo (B
   it('the send action also asks the gate before it re-routes the contact address', () => {
     const file = scanned.find((f) => f.rel === ACTION);
     expect(file?.code.includes(CHANGE_CALL), `${ACTION} must call ${CHANGE_CALL}`).toBe(true);
+  });
+
+  it('the revise action asks the gate', () => {
+    const file = scanned.find((f) => f.rel === REVISE_ACTION);
+    expect(file, `${REVISE_ACTION} must exist`).toBeDefined();
+    expect(file?.code.includes(GATE_CALL), `${REVISE_ACTION} must call ${GATE_CALL}`).toBe(true);
   });
 });

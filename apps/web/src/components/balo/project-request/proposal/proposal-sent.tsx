@@ -19,6 +19,8 @@ interface ProposalSentProps {
   reviseMode: boolean;
   /** The version that was just written. */
   version: number;
+  /** Nobody has joined the client company yet: Balo reviews the proposal before it goes out. */
+  awaitingClientClaim?: boolean;
 }
 
 /**
@@ -33,6 +35,7 @@ export function ProposalSent({
   clientName,
   reviseMode,
   version,
+  awaitingClientClaim = false,
 }: Readonly<ProposalSentProps>): React.JSX.Element {
   const router = useRouter();
   const pathname = usePathname();
@@ -62,9 +65,9 @@ export function ProposalSent({
           : `Nice work. Your proposal is with ${companyName}`}
       </h1>
       <p className="text-muted-foreground mb-6">
-        {personAtCompany(clientName, clientCompanyName)} has an email and a notification in Balo. If
-        they&apos;d like changes, their notes will appear right beside the section they&apos;re
-        about, so you can update it and resend.
+        {awaitingClientClaim
+          ? `Balo reviews it before it goes to ${personAtCompany(clientName, clientCompanyName)}. If anything needs changing, the note will appear right beside the section it's about, so you can update it and resend.`
+          : `${personAtCompany(clientName, clientCompanyName)} has an email and a notification in Balo. If they'd like changes, their notes will appear right beside the section they're about, so you can update it and resend.`}
       </p>
       <div className="flex flex-wrap justify-center gap-2.5">
         <Button

@@ -44,6 +44,7 @@ import {
 import { ProjectProposalNotSelectedEmail } from './project-proposal-not-selected.js';
 import { ProjectChangesRequestedEmail } from './project-changes-requested.js';
 import { ProjectProposalResubmittedEmail } from './project-proposal-resubmitted.js';
+import { ProjectProposalReadyForReviewAdminEmail } from './project-proposal-ready-for-review-admin.js';
 import { ProjectBillingReminderOwnerEmail } from './project-billing-reminder-owner.js';
 import { ProjectBillingReminderCreatorEmail } from './project-billing-reminder-creator.js';
 import {
@@ -879,14 +880,18 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
 
   'project-proposal-requested': (data) => {
     const title = (data.title as string) ?? 'a project';
+    const invitedByBalo = data.invitedToPropose === true; // BAL-720 (pending-MJ)
     return {
       component: React.createElement(ProjectProposalRequestedEmail, {
         firstName: (data.recipientName as string) ?? 'there',
         projectTitle: title,
         projectRequestId: (data.projectRequestId as string) ?? '',
         baseUrl: BASE_URL,
+        invitedByBalo,
       }),
-      subject: `Proposal requested: ${sanitizeSubjectTitle(title)}`,
+      subject: invitedByBalo
+        ? `Balo invited you to send a proposal: ${sanitizeSubjectTitle(title)}`
+        : `Proposal requested: ${sanitizeSubjectTitle(title)}`,
     };
   },
 
@@ -987,6 +992,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
   'project-changes-requested': (data) => {
     const title = (data.projectTitle as string) ?? 'a project';
     const clientName = (data.clientName as string) ?? 'The client';
+    const requestedByBalo = data.requestedBy === 'balo'; // BAL-720 (pending-MJ)
     return {
       component: React.createElement(ProjectChangesRequestedEmail, {
         firstName: (data.recipientName as string) ?? 'there',
@@ -996,8 +1002,11 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         projectTitle: title,
         projectRequestId: (data.projectRequestId as string) ?? '',
         baseUrl: BASE_URL,
+        requestedByBalo,
       }),
-      subject: `${sanitizeSubjectTitle(clientName)} requested changes: ${sanitizeSubjectTitle(title)}`,
+      subject: requestedByBalo
+        ? `${sanitizeSubjectTitle(clientName)} asked for changes: ${sanitizeSubjectTitle(title)}`
+        : `${sanitizeSubjectTitle(clientName)} requested changes: ${sanitizeSubjectTitle(title)}`,
     };
   },
 
@@ -1015,6 +1024,39 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: `${sanitizeSubjectTitle(expertName)} sent an updated proposal (v${version}): ${sanitizeSubjectTitle(title)}`,
+    };
+  },
+
+  // BAL-720 — Balo's alert that a proposal landed on a company nobody has joined (pending-MJ).
+  'project-proposal-submitted-admin': (data) => {
+    const title = (data.title as string) ?? 'a project';
+    return {
+      component: React.createElement(ProjectProposalReadyForReviewAdminEmail, {
+        projectTitle: title,
+        projectRequestId: (data.projectRequestId as string) ?? '',
+        relationshipId: (data.relationshipId as string) ?? '',
+        companyName: (data.clientCompanyName as string) ?? 'the client',
+        submitterLabel: (data.submitterLabel as string) ?? 'An expert',
+        baseUrl: BASE_URL,
+      }),
+      subject: `Proposal ready to review: ${sanitizeSubjectTitle(title)}`,
+    };
+  },
+
+  'project-proposal-resubmitted-admin': (data) => {
+    const title = (data.projectTitle as string) ?? 'a project';
+    const version = numberCount(data.version) || 2;
+    return {
+      component: React.createElement(ProjectProposalReadyForReviewAdminEmail, {
+        projectTitle: title,
+        projectRequestId: (data.projectRequestId as string) ?? '',
+        relationshipId: (data.relationshipId as string) ?? '',
+        companyName: (data.clientCompanyName as string) ?? 'the client',
+        submitterLabel: (data.submitterLabel as string) ?? 'An expert',
+        version,
+        baseUrl: BASE_URL,
+      }),
+      subject: `Updated proposal (v${version}) ready to review: ${sanitizeSubjectTitle(title)}`,
     };
   },
 

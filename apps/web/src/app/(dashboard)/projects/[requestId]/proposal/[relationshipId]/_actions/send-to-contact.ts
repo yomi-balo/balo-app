@@ -289,6 +289,7 @@ async function sendAndPublish(
     has_note: noteHtml !== null,
     pdf_attached: data.attachPdf,
     is_resend: sent.isResend,
+    review_ms: Date.now() - proposal.submittedAt.getTime(),
     distinct_id: user.id,
   });
 

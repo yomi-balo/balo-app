@@ -31,6 +31,7 @@ import { trackServerAndFlush, PROJECT_SERVER_EVENTS } from '@/lib/analytics/serv
 import { publishNotificationEvent } from '@/lib/notifications/publish';
 import { validateProposalReadiness } from '../proposal-readiness';
 import { lockContentionFailure } from './deadlock';
+import { proposalSubmitterLabel } from './proposal-submitter-label';
 
 const inputSchema = z.object({
   requestId: z.uuid(),
@@ -408,10 +409,12 @@ async function runSubmit(
     distinct_id: user.id,
   });
 
-  // 11. Notify the CLIENT (fire-and-forget). `recipient` for the expert lens is
+  // 11. Publish the submit event (fire-and-forget). `recipient` for the expert lens is
   //     `{ role:'client', userId }` with the request's resolved client contact; the request client
   //     recipient rule re-checks it, keeping them while they hold `participate` and otherwise
-  //     addressing the company owner. No owner → no notice.
+  //     addressing the company owner. No owner → no `recipientId`, and the client arm stays silent.
+  //     BAL-720: the event is published regardless, because the api's rules also alert Balo's
+  //     owner (else every admin) while nobody at the client has joined.
   const clientRecipientId =
     access.recipient.role === 'client'
       ? await resolveRequestClientRecipientId({
@@ -420,18 +423,21 @@ async function runSubmit(
           createdByUserId: access.recipient.userId,
         })
       : undefined;
-  if (clientRecipientId !== undefined) {
-    publishNotificationEvent('project.proposal_submitted', {
-      correlationId: proposalId,
-      projectRequestId: requestId,
-      relationshipId,
-      recipientId: clientRecipientId,
-      expertName: displayName(user),
-      title: access.request.title,
-    }).catch(() => {
-      // publishNotificationEvent logs internally.
-    });
-  }
+  const submitterLabel = await proposalSubmitterLabel(user, access.relationship.expertProfileId);
+  publishNotificationEvent('project.proposal_submitted', {
+    correlationId: proposalId,
+    projectRequestId: requestId,
+    relationshipId,
+    ...(clientRecipientId === undefined ? {} : { recipientId: clientRecipientId }),
+    expertName: displayName(user),
+    title: access.request.title,
+    companyId: access.request.companyId,
+    baloOwnerUserId: access.request.baloOwnerUserId,
+    clientCompanyName: access.request.company.name || 'the client',
+    submitterLabel,
+  }).catch(() => {
+    // publishNotificationEvent logs internally.
+  });
 
   // 13. Revalidate the request-detail page.
   revalidatePath(`/projects/${requestId}`);

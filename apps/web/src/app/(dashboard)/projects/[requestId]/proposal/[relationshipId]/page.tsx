@@ -27,6 +27,8 @@ import { resolveCompanyTaxBasis } from '@/lib/tax/company-tax-basis';
 import type { CompanyTaxBasis } from '@/lib/tax/proposal-tax-preview';
 import { getCurrentUser, type SessionUser } from '@/lib/auth/session';
 import type { RequestViewerContext } from '@/lib/project-request/resolve-request-lens';
+import { companyAwaitsClaim } from '@/lib/client-setup/company-awaiting-claim';
+import { resolveChangeRequester } from '@/lib/project-request/change-request-requester';
 import { resolveRequestLens } from '@/lib/project-request/resolve-request-lens-server';
 import { RichText } from '@/components/balo/project-request/rich-text';
 import { htmlToPlainText } from '@/components/balo/rich-text/plain-text';
@@ -432,9 +434,10 @@ async function renderComposer(
   offersAiDraft: boolean
 ): Promise<React.JSX.Element> {
   const draft = await proposalsRepository.findCurrentByRelationship(relationshipId);
-  const [initialState, draftGeneration] = await Promise.all([
+  const [initialState, draftGeneration, awaitingClientClaim] = await Promise.all([
     hydrateComposerState(draft),
     draft === undefined && offersAiDraft ? loadProposalDraftGenerationView(relationshipId) : null,
+    companyAwaitsClaim(request.companyId),
   ]);
   const brief = composerBriefProps(request, relationship);
 
@@ -445,6 +448,7 @@ async function renderComposer(
         relationshipId={relationshipId}
         initialState={initialState}
         draftGeneration={draftGeneration}
+        awaitingClientClaim={awaitingClientClaim}
         header={
           <ComposerHeader
             requestId={requestId}
@@ -456,6 +460,28 @@ async function renderComposer(
       />
     </ComposerShell>
   );
+}
+
+/**
+ * The change request the revise composer pins, with Balo staff marked (BAL-720) so the expert
+ * reads "{first} @ Balo" and never the client's company. Undefined when there is none.
+ */
+async function changeRequestViewOf(
+  latest: { note: string; section: string; requestedByUserId: string } | undefined,
+  request: ProjectRequestWithRelations
+): Promise<{ note: string; section: string; raisedByBalo?: { firstName: string } } | undefined> {
+  if (latest === undefined) return undefined;
+  const requester = await resolveChangeRequester({
+    requestedByUserId: latest.requestedByUserId,
+    companyId: request.companyId,
+    companyName: request.company?.name ?? '',
+  });
+  const base = { note: latest.note, section: latest.section };
+  if (!requester.raisedByBalo) return base;
+  return {
+    ...base,
+    raisedByBalo: { firstName: requester.firstName === '' ? 'Balo' : requester.firstName },
+  };
 }
 
 /**
@@ -472,15 +498,15 @@ async function renderReviseComposer(
   relationship: Relationship,
   current: Proposal
 ): Promise<React.JSX.Element> {
-  const [initialState, changeRequests] = await Promise.all([
+  const [initialState, changeRequests, awaitingClientClaim] = await Promise.all([
     hydrateComposerState(current),
     proposalChangeRequestsRepository.listByProposal(current.id),
+    companyAwaitsClaim(request.companyId),
   ]);
   // `listByProposal` returns newest-first — the most recent note frames the revise.
   const [latest] = changeRequests;
   const brief = composerBriefProps(request, relationship);
-  const changeRequest =
-    latest === undefined ? undefined : { note: latest.note, section: latest.section };
+  const changeRequest = await changeRequestViewOf(latest, request);
 
   return (
     <ComposerShell>
@@ -498,6 +524,7 @@ async function renderReviseComposer(
         }
         {...brief}
         changeRequest={changeRequest}
+        awaitingClientClaim={awaitingClientClaim}
         fromProposalId={current.id}
         currentVersion={current.version}
       />
@@ -574,6 +601,7 @@ async function renderExpertSurface(
     // The in-place sent screen: the send redirects to `?sent={version}`, which only
     // renders when it names the latest version and that version is still awaiting the client.
     if (current?.status === 'submitted' && sent !== null && sent === current.version) {
+      const awaitingClientClaim = await companyAwaitsClaim(request.companyId);
       return (
         <ComposerShell>
           <ProposalSent
@@ -583,6 +611,7 @@ async function renderExpertSurface(
             clientName={clientNameOf(request)}
             reviseMode={current.version > 1}
             version={current.version}
+            awaitingClientClaim={awaitingClientClaim}
           />
         </ComposerShell>
       );

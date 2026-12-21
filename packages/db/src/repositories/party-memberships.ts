@@ -1081,6 +1081,21 @@ export const partyMembershipsRepository = {
   },
 
   /**
+   * BAL-720 — whether this user has EVER held a `company_members` row for this company, live OR
+   * soft-deleted. The missing `deleted_at` filter is INTENTIONAL: the one caller asks "was this
+   * person ever on the client's side?" to tell a Balo-staff change request (never a member) from a
+   * client's, and a client who has since left is still a client.
+   */
+  hasEverBeenCompanyMember: async (companyId: string, userId: string): Promise<boolean> => {
+    const [row] = await db
+      .select({ id: companyMembers.id })
+      .from(companyMembers)
+      .where(and(eq(companyMembers.companyId, companyId), eq(companyMembers.userId, userId)))
+      .limit(1);
+    return row !== undefined;
+  },
+
+  /**
    * Live member user ids whose role grants `MANAGE_MEMBERS` — for notification
    * recipient fan-out (party admins). The admin-role set is derived from the pure
    * `@balo/shared/authz` map (NOT hardcoded `role IN ('owner','admin')`), keeping

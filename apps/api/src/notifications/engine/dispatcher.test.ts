@@ -1304,3 +1304,73 @@ describe('departed delivering expert reroute (BAL-687)', () => {
     });
   });
 });
+
+// BAL-720 — a company nobody has joined has no client to tell. Run every rule of the three events
+// through the real `dispatch` and assert who was actually queued: Balo and the expert, never a client.
+describe('BAL-720 — no delivery reaches a client while nobody has joined the company', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function dispatchAll(event: string, context: RuleContext): Promise<string[]> {
+    await Promise.all(notificationRules[event]!.map((rule) => dispatch(rule, context)));
+    return mockAdd.mock.calls.map((call) => call[1].recipientId as string);
+  }
+
+  const expertData = { expert: { user: { id: 'expert-user' } } };
+
+  it('invite to propose emails and notifies the expert only', async () => {
+    const recipients = await dispatchAll('project.proposal_requested', {
+      event: 'project.proposal_requested',
+      payload: {
+        correlationId: 'rel-1',
+        initiatedBy: 'admin',
+        invitedToPropose: true,
+      },
+      data: expertData,
+    });
+
+    expect(recipients).toEqual(['expert-user', 'expert-user']);
+    expect(mockAdd.mock.calls.map((call) => call[1].template)).toEqual([
+      'project-proposal-requested',
+      'project-proposal-requested',
+    ]);
+  });
+
+  it.each([
+    ['project.proposal_submitted', 'project-proposal-submitted-admin'],
+    ['project.proposal_resubmitted', 'project-proposal-resubmitted-admin'],
+  ])('%s alerts the Balo owner on email and in-app, and no client', async (event, template) => {
+    const recipients = await dispatchAll(event, {
+      event,
+      payload: { correlationId: 'prop-1' },
+      data: { awaitingClientClaim: true, adminUserIds: ['owner-1'] },
+    });
+
+    expect(recipients).toEqual(['owner-1', 'owner-1']);
+    expect(mockAdd.mock.calls.map((call) => call[1].template)).toEqual([template, template]);
+  });
+
+  it('a staff change request goes to the expert only', async () => {
+    const recipients = await dispatchAll('project.changes_requested', {
+      event: 'project.changes_requested',
+      payload: { correlationId: 'prop-1', requestedBy: 'balo' },
+      data: expertData,
+    });
+
+    expect(recipients).toEqual(['expert-user', 'expert-user']);
+  });
+
+  it.each(['project.proposal_submitted', 'project.proposal_resubmitted'])(
+    '%s on a company with members tells the client and never Balo',
+    async (event) => {
+      const recipients = await dispatchAll(event, {
+        event,
+        payload: { correlationId: 'prop-1', recipientId: 'client-1' },
+        data: { awaitingClientClaim: false },
+      });
+
+      expect(recipients).toEqual(['client-1', 'client-1']);
+    }
+  );
+});
