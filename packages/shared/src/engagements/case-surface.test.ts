@@ -632,11 +632,31 @@ describe('selectCaseSurfaceNudge', () => {
     }
   });
 
-  it('lets a base nudge other than nothing_booked outrank a missed call', () => {
-    const resolutionAsk: CaseNudge = { kind: 'resolution_ask' };
-    expect(
-      selectCaseSurfaceNudge(resolutionAsk, context({ lens: 'expert', missedCall: true }))
-    ).toBe(resolutionAsk);
+  it('lets a booked call outrank a missed call', () => {
+    const upcoming: CaseNudge = {
+      kind: 'upcoming',
+      meetingId: 'm1',
+      scheduledStart: NOW,
+      live: false,
+    };
+    expect(selectCaseSurfaceNudge(upcoming, context({ lens: 'expert', missedCall: true }))).toBe(
+      upcoming
+    );
+  });
+
+  it('shows missed_call over the expert-side pending resolution ask', () => {
+    const pending: CaseNudge = { kind: 'resolution_ask_pending' };
+    expect(selectCaseSurfaceNudge(pending, context({ lens: 'expert', missedCall: true }))).toEqual({
+      kind: 'missed_call',
+    });
+    expect(selectCaseSurfaceNudge(pending, context({ lens: 'expert', missedCall: false }))).toBe(
+      pending
+    );
+  });
+
+  it('leaves the client resolution ask untouched by a missed call', () => {
+    const ask: CaseNudge = { kind: 'resolution_ask' };
+    expect(selectCaseSurfaceNudge(ask, context({ lens: 'client', missedCall: true }))).toBe(ask);
   });
 
   it('keeps a closed case without a nudge', () => {

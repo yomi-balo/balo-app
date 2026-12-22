@@ -522,16 +522,22 @@ async function hydrateCallContext(
   const caller = callerNames[0];
   const firstName = caller?.firstName?.trim() ?? '';
   const fullName = [caller?.firstName, caller?.lastName].filter(Boolean).join(' ').trim();
-  data.callerFirstName = firstName.length > 0 ? firstName : 'Your expert';
+  // A nameless caller reads as the party they are: "A client" to an expert, "Your expert" to a client.
+  const fallbackFirstName = callerSide === 'client' ? 'A client' : 'Your expert';
+  data.callerFirstName = firstName.length > 0 ? firstName : fallbackFirstName;
 
-  const company =
+  const [company] =
     callerSide === 'client' && caseRow !== undefined
-      ? await companiesRepository.findNameById(caseRow.companyId)
-      : undefined;
-  const companyName = company?.name ?? 'Your client';
+      ? await companiesRepository.findSummariesByIds([caseRow.companyId])
+      : [];
+  // A personal workspace has no company to name: the caller stands for it, as on the case nudge.
+  const isPersonal = company?.isPersonal === true;
+  const companyLabel = isPersonal ? undefined : company?.name;
+  const companyName =
+    companyLabel ?? (isPersonal && fullName.length > 0 ? fullName : 'Your client');
   data.callerCompanyName = companyName;
   data.callerPersonLabel =
-    fullName.length > 0 ? personWithOrgLabel(fullName, company?.name) : companyName;
+    fullName.length > 0 ? personWithOrgLabel(fullName, companyLabel) : companyName;
 
   const zones = await usersRepository.findTimezoneContext(
     calleeUserId,

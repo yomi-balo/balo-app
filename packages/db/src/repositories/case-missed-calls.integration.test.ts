@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../client';
-import { calendarConnections, companyMembers, expertProfiles, users } from '../schema';
+import { calendarConnections, companyMembers, expertProfiles, meetings, users } from '../schema';
 import {
   agencyFactory,
   caseEngagementFactory,
@@ -183,6 +183,25 @@ describe('caseMissedCallsRepository.findOpenForCase (BAL-707)', () => {
       contexts: [{ contextType: 'case', contextId: sc.engagementId }],
       values: { createdAt: at(6) },
     });
+
+    await expect(
+      caseMissedCallsRepository.findOpenForCase(sc.engagementId)
+    ).resolves.toBeUndefined();
+  });
+
+  it('is cleared by a call held after the ring even when the booking predates it', async () => {
+    const sc = await seedScenario();
+    const booked = await meetingFactory({
+      contexts: [{ contextType: 'case', contextId: sc.engagementId }],
+      values: { createdAt: at(0), scheduledStart: at(60), scheduledEnd: at(90) },
+    });
+    await clientRing(sc, 1);
+    expect(await caseMissedCallsRepository.findOpenForCase(sc.engagementId)).toBeDefined();
+
+    await db
+      .update(meetings)
+      .set({ status: 'ended', outcome: 'completed', startedAt: at(60), endedAt: at(80) })
+      .where(eq(meetings.id, booked.meeting.id));
 
     await expect(
       caseMissedCallsRepository.findOpenForCase(sc.engagementId)
@@ -396,6 +415,36 @@ describe('caseMissedCallsRepository.listBookableNoticeCandidates (BAL-707)', () 
     );
 
     expect(candidates).toEqual([]);
+  });
+
+  it('excludes a missed_call case with a completed booking after the ring, but keeps one after a plain expert reply', async () => {
+    const held = await seedScenario({ title: 'Held' });
+    await clientRing(held, 1);
+    const booking = await meetingFactory({
+      contexts: [{ contextType: 'case', contextId: held.engagementId }],
+      values: { createdAt: at(0), scheduledStart: at(60), scheduledEnd: at(90) },
+    });
+    await db
+      .update(meetings)
+      .set({ status: 'ended', outcome: 'completed', startedAt: at(60), endedAt: at(80) })
+      .where(eq(meetings.id, booking.meeting.id));
+    const replied = await seedScenario({
+      title: 'Replied',
+      expertProfileId: held.expertProfileId,
+    });
+    await clientRing(replied, 1);
+    await conversationMessageFactory({
+      conversationId: replied.conversationId,
+      senderUserId: replied.expertUserId,
+      createdAt: at(2),
+    });
+
+    const { candidates } = await caseMissedCallsRepository.listBookableNoticeCandidates(
+      held.expertProfileId
+    );
+
+    expect(candidates.map((c) => c.caseTitle)).toEqual(['Replied']);
+    expect(candidates[0]?.reason).toBe('missed_call');
   });
 
   it('returns no candidates for an unknown expert profile', async () => {

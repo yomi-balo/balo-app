@@ -673,7 +673,7 @@ function callMissedEmail(
     typeof data[key] === 'string' && data[key].length > 0 ? data[key] : fallback;
   const copy = buildCallMissedCopy({
     calleeSide,
-    callerFirstName: text('callerFirstName', 'Your expert'),
+    callerFirstName: text('callerFirstName', calleeSide === 'client' ? 'Your expert' : 'A client'),
     callerCompanyName: text('callerCompanyName', 'Your client'),
     callerPersonLabel: text('callerPersonLabel', 'Your client'),
     caseTitle: text('callCaseTitle', 'your case'),

@@ -5,6 +5,7 @@ const {
   mockFindUserIdByProfileId,
   mockCompanyFindById,
   mockCompanyFindNameById,
+  mockCompanySummaries,
   mockFindIdsByPlatformRoles,
   mockFindUserIdsByProfileIds,
   mockListByRequest,
@@ -28,6 +29,7 @@ const {
   mockFindUserIdByProfileId: vi.fn(),
   mockCompanyFindById: vi.fn(),
   mockCompanyFindNameById: vi.fn(),
+  mockCompanySummaries: vi.fn(),
   mockFindIdsByPlatformRoles: vi.fn(),
   mockFindUserIdsByProfileIds: vi.fn(),
   mockListByRequest: vi.fn(),
@@ -70,7 +72,11 @@ vi.mock('@balo/db', () => ({
     findUserIdsByProfileIds: mockFindUserIdsByProfileIds,
     findDisplayProfileById: mockFindDisplayProfileById,
   },
-  companiesRepository: { findById: mockCompanyFindById, findNameById: mockCompanyFindNameById },
+  companiesRepository: {
+    findById: mockCompanyFindById,
+    findNameById: mockCompanyFindNameById,
+    findSummariesByIds: mockCompanySummaries,
+  },
   proposalsRepository: { listByRequest: mockListByRequest },
   partyMembershipsRepository: {
     listAdminUserIds: mockListAdminUserIds,
@@ -1796,7 +1802,9 @@ describe('resolveContext', () => {
       mockFindNamesByIds.mockResolvedValue([
         { id: 'caller-1', firstName: 'Jordan', lastName: 'Lee' },
       ]);
-      mockCompanyFindNameById.mockResolvedValue({ id: 'company-1', name: 'Northwind Industrial' });
+      mockCompanySummaries.mockResolvedValue([
+        { id: 'company-1', name: 'Northwind Industrial', isPersonal: false },
+      ]);
       mockFindTimezoneContext.mockResolvedValue({
         savedTimezone: 'Australia/Sydney',
         expert: { timezone: 'Australia/Melbourne' },
@@ -1877,11 +1885,43 @@ describe('resolveContext', () => {
         reachedBy: 'sms',
       });
 
-      expect(mockCompanyFindNameById).not.toHaveBeenCalled();
+      expect(mockCompanySummaries).not.toHaveBeenCalled();
       expect(mockFindTimezoneContext).toHaveBeenCalledWith('callee-1', undefined);
       expect(context.data.callerFirstName).toBe('Sandy');
       expect(context.data.callerCompanyName).toBe('Your client');
       expect(context.data.calleeTimeZone).toBe('Australia/Perth');
+    });
+
+    it('a personal workspace is not named: the caller stands for it', async () => {
+      mockFindCaseByEngagementId.mockResolvedValue(caseRow);
+      mockFindNamesByIds.mockResolvedValue([
+        { id: 'caller-1', firstName: 'Jordan', lastName: 'Lee' },
+      ]);
+      mockCompanySummaries.mockResolvedValue([
+        { id: 'company-1', name: "Jordan's workspace", isPersonal: true },
+      ]);
+      mockFindTimezoneContext.mockResolvedValue(null);
+
+      const context = await resolveContext('call.no_answer', ringPayload);
+
+      expect(context.data.callerPersonLabel).toBe('Jordan Lee');
+      expect(context.data.callerCompanyName).toBe('Jordan Lee');
+    });
+
+    it('a nameless client caller reads "A client", a nameless expert caller "Your expert"', async () => {
+      mockFindCaseByEngagementId.mockResolvedValue(caseRow);
+      mockFindNamesByIds.mockResolvedValue([]);
+      mockCompanySummaries.mockResolvedValue([]);
+      mockFindTimezoneContext.mockResolvedValue(null);
+
+      const client = await resolveContext('call.no_answer', ringPayload);
+      const expert = await resolveContext('call.no_answer', {
+        ...ringPayload,
+        callerSide: 'expert',
+      });
+
+      expect(client.data.callerFirstName).toBe('A client');
+      expect(expert.data.callerFirstName).toBe('Your expert');
     });
 
     it('a named caller with no company resolves the bare name, never "@ Your client"', async () => {
@@ -1889,7 +1929,7 @@ describe('resolveContext', () => {
       mockFindNamesByIds.mockResolvedValue([
         { id: 'caller-1', firstName: 'Jordan', lastName: 'Lee' },
       ]);
-      mockCompanyFindNameById.mockResolvedValue(undefined);
+      mockCompanySummaries.mockResolvedValue([]);
       mockFindTimezoneContext.mockResolvedValue(null);
 
       const context = await resolveContext('call.no_answer', ringPayload);
@@ -1907,7 +1947,7 @@ describe('resolveContext', () => {
 
       expect(context.data).toEqual({
         callCaseTitle: 'your case',
-        callerFirstName: 'Your expert',
+        callerFirstName: 'A client',
         callerCompanyName: 'Your client',
         callerPersonLabel: 'Your client',
         calleeTimeZone: 'UTC',

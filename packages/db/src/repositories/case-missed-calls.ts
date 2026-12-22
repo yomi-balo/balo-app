@@ -1,5 +1,19 @@
-import { and, asc, desc, eq, gt, inArray, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../client';
 import {
   agencies,
@@ -124,21 +138,7 @@ function openMissedCallScope(engagementId?: string): {
       )
     );
 
-  const bookingAfter = db
-    .select({ one: sql`1` })
-    .from(meetings)
-    .innerJoin(meetingContexts, eq(meetingContexts.meetingId, meetings.id))
-    .where(
-      and(
-        eq(meetingContexts.contextType, 'case'),
-        eq(meetingContexts.contextId, engagements.id),
-        isNull(meetingContexts.deletedAt),
-        isNull(meetings.deletedAt),
-        ne(meetings.status, 'cancelled'),
-        gt(meetings.createdAt, latest.ringCreatedAt),
-        notExists(newMeetingRingOn(meetings.id))
-      )
-    );
+  const bookingAfter = bookedOrHeldAfter(engagements.id, latest.ringCreatedAt);
 
   const open = and(
     liveOpenCase(),
@@ -150,6 +150,40 @@ function openMissedCallScope(engagementId?: string): {
     throw new Error('openMissedCallScope produced no clause');
   }
   return { latest, open };
+}
+
+/**
+ * Meetings on the case, other than Call now meetings, that show the two sides got together after
+ * a ring: a booking created after `ringCreatedAt` that is not cancelled, or a call HELD after it
+ * (`started_at` after the ring, and the meeting `in_progress` or `ended` with outcome
+ * `completed`), whenever it was booked. The single definition behind both the open-missed-call
+ * scope and the bookable notice's `missed_call` reason.
+ */
+function bookedOrHeldAfter(engagementIdColumn: AnyPgColumn, ringCreatedAt: AnyPgColumn) {
+  return db
+    .select({ one: sql`1` })
+    .from(meetings)
+    .innerJoin(meetingContexts, eq(meetingContexts.meetingId, meetings.id))
+    .where(
+      and(
+        eq(meetingContexts.contextType, 'case'),
+        eq(meetingContexts.contextId, engagementIdColumn),
+        isNull(meetingContexts.deletedAt),
+        isNull(meetings.deletedAt),
+        notExists(newMeetingRingOn(meetings.id)),
+        or(
+          and(ne(meetings.status, 'cancelled'), gt(meetings.createdAt, ringCreatedAt)),
+          and(
+            isNotNull(meetings.startedAt),
+            gt(meetings.startedAt, ringCreatedAt),
+            or(
+              eq(meetings.status, 'in_progress'),
+              and(eq(meetings.status, 'ended'), eq(meetings.outcome, 'completed'))
+            )
+          )
+        )
+      )
+    );
 }
 
 /** The latest live unanswered client ring per engagement, newest first within each. */
@@ -365,7 +399,8 @@ export const caseMissedCallsRepository = {
                   gt(meetingRings.createdAt, latest.ringCreatedAt)
                 )
               )
-          )
+          ),
+          notExists(bookedOrHeldAfter(latest.engagementId, latest.ringCreatedAt))
         )
       );
     const missedCallRecipient = new Map(
