@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db } from '../client';
+import { seedReference } from '../reference-data/seed-reference';
 import {
   agencyMembers,
   auditEvents,
@@ -64,6 +65,9 @@ const input: MigratedExpertInput = {
   slots: [{ bubbleId: 'slot-1', dayOfWeek: 0, startTime: '21:00:00', endTime: '00:00:00' }],
 };
 async function setup() {
+  // Global setup creates only the Salesforce vertical. Seed the fixture's taxonomy
+  // inside this test's rollback transaction so missing-reference checks are meaningful.
+  await seedReference(db);
   await bubbleMigrationAccountsRepository.ensureIdMap();
   const owner = await userFactory({ legacyBubbleId: input.userBubbleId });
   const actor = await userFactory();
