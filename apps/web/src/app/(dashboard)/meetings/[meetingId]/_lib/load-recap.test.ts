@@ -55,7 +55,9 @@ vi.mock('@balo/db', () => ({
   },
   agenciesRepository: { getSummaryById: (...a: unknown[]) => m.findAgency(...a) },
   projectRequestsRepository: { findById: (...a: unknown[]) => m.findRequest(...a) },
-  requestExpertRelationshipsRepository: { findById: (...a: unknown[]) => m.findRelationship(...a) },
+  requestExpertRelationshipsRepository: {
+    findRetainedById: (...a: unknown[]) => m.findRelationship(...a),
+  },
 }));
 
 const mockMayToggle = vi.fn();
@@ -870,6 +872,8 @@ describe('loadRecap — resolve prompt, artefacts and status', () => {
     m.findRequest.mockResolvedValue({ title: 'Intro about CPQ' });
     const requestView = await loadRecap(MEETING_ID, USER_ID, NOW);
     expect(requestView?.actionItems).toBeNull();
+    // The retained read, so a past call on a handed-over track keeps the request's title.
+    expect(m.findRelationship).toHaveBeenCalledWith('rel-1');
     expect(requestView?.header.title).toBe('Intro about CPQ');
     expect(requestView?.header.eyebrow).toBe('Intro call');
   });

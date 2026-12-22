@@ -1192,7 +1192,19 @@ describe('notificationRules', () => {
       }
     });
 
-    it('tells the owner only when a staff-sent link was revoked, whoever else is told', () => {
+    it('tells the owner when nobody has joined the company, with no link revoked', () => {
+      for (const channel of ['email', 'in-app']) {
+        const condition = find('admin_users', channel)?.condition;
+        const unclaimed = {
+          ...ctx({ revokedStaffLinks: [] }),
+          data: { awaitingClientClaim: true },
+        };
+        expect(condition?.(unclaimed)).toBe(true);
+        expect(condition?.({ ...unclaimed, data: { awaitingClientClaim: false } })).toBe(false);
+      }
+    });
+
+    it('tells the owner when a staff-sent link was revoked, whoever else is told', () => {
       for (const channel of ['email', 'in-app']) {
         const condition = find('admin_users', channel)?.condition;
         const links = [{ recipientEmail: 'a@example.com', recipientFirstName: null }];

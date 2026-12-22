@@ -130,6 +130,7 @@ import {
   proposalReassignedExpertHeadline,
   proposalReassignedFields,
   proposalReassignedOwnerHeadline,
+  proposalReassignedOwnerPath,
   proposalReassignedPath,
 } from './proposal-expert-reassigned-copy.js';
 import { teamSettingsPath } from './team-settings-path.js';
@@ -2098,14 +2099,14 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
     };
   },
 
-  // The handover revoked a link the Balo team sent: the request's Balo owner sends it again.
+  // A link the Balo team sent was revoked, or nobody has joined the company: the Balo owner sends.
   'proposal-expert-reassigned-owner': (data) => {
     const fields = proposalReassignedFields(data);
     return {
       component: React.createElement(ProposalExpertReassignedOwnerEmail, {
         ...fields,
         firstName: (data.recipientName as string) ?? 'there',
-        requestUrl: `${BASE_URL}${proposalReassignedPath(data)}`,
+        requestUrl: `${BASE_URL}${proposalReassignedOwnerPath(data)}`,
         baseUrl: BASE_URL,
       }),
       subject: sanitizeSubjectTitle(proposalReassignedOwnerHeadline(fields)),

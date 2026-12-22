@@ -57,7 +57,10 @@ export function ProposalExpertReassignedExpertEmail({
   );
 }
 
-/** Goes to the request's Balo owner when the handover revoked a link the Balo team sent. */
+/**
+ * Goes to the request's Balo owner when the handover revoked a link the Balo team sent, or when
+ * nobody has joined the client company yet.
+ */
 export function ProposalExpertReassignedOwnerEmail({
   firstName = 'there',
   requestUrl,

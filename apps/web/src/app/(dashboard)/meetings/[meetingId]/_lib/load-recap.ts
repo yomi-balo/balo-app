@@ -184,7 +184,9 @@ async function resolveTitle(
     return request?.title ?? FALLBACK_TITLE.project_discovery;
   }
   if (contextType === 'request_interaction') {
-    const relationship = await requestExpertRelationshipsRepository.findById(contextId);
+    // A history read: a past call on a handed-over track keeps its request's title. The recap
+    // access gate has already admitted the viewer.
+    const relationship = await requestExpertRelationshipsRepository.findRetainedById(contextId);
     if (relationship === undefined) return FALLBACK_TITLE.request_interaction;
     const request = await projectRequestsRepository.findById(relationship.projectRequestId);
     return request?.title ?? FALLBACK_TITLE.request_interaction;

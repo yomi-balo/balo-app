@@ -1221,6 +1221,7 @@ export interface ProposalExpertReassignedPayload {
   relationshipId: string; // the NEW relationship
   title: string; // the request title — email/in-app body
   agencyName: string; // the assigning agency
+  companyId: string; // the client side's company → the resolver's awaiting-claim gate
   clientCompanyName: string; // the client side's company
   expertProfileId: string; // the NEW expert → resolver hydrates data.expert → recipient 'expert'
   expertName: string; // the NEW expert's display name

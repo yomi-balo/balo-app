@@ -894,6 +894,7 @@ const proposalExpertReassignedPayload = z.strictObject({
   relationshipId: z.uuid(),
   title: z.string().min(1).max(200),
   agencyName: z.string().min(1).max(200),
+  companyId: z.uuid(),
   clientCompanyName: z.string().min(1).max(200),
   expertProfileId: z.uuid(),
   expertName: z.string().min(1).max(200),

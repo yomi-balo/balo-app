@@ -232,7 +232,8 @@ const ALLOWED_LIB_REPOSITORY_CALLS: Readonly<
   ],
   'lib/meetings/meeting-chat-anchor.ts': [
     { object: 'engagementsRepository', member: 'findById' },
-    { object: 'requestExpertRelationshipsRepository', member: 'findById' },
+    // A history read that also returns a handed-over track; the module refuses a guest on one.
+    { object: 'requestExpertRelationshipsRepository', member: 'findRetainedById' },
     { object: 'conversationsRepository', member: 'findByContext' },
     { object: 'conversationsRepository', member: 'listContexts' },
     { object: 'meetingContextsRepository', member: 'listByMeeting' },

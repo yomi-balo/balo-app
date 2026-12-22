@@ -238,6 +238,7 @@ describe('publishBodySchema — proposal.expert_reassigned', () => {
     relationshipId: '550e8400-e29b-41d4-a716-446655440005',
     title: 'Sales Cloud rollout',
     agencyName: 'CloudPeak',
+    companyId: '550e8400-e29b-41d4-a716-446655440007',
     clientCompanyName: 'Northwind Industrial',
     expertProfileId: '550e8400-e29b-41d4-a716-446655440002',
     expertName: 'Priya Nair',
@@ -258,6 +259,11 @@ describe('publishBodySchema — proposal.expert_reassigned', () => {
     expect(parse(payload)).toBe(true);
     expect(parse({ ...payload, recipientUserIds: [] })).toBe(true);
     expect(parse({ ...payload, cancelledCallStartsIso: [] })).toBe(true);
+  });
+
+  it('requires the client company id, as a uuid', () => {
+    expect(parse({ ...payload, companyId: undefined })).toBe(false);
+    expect(parse({ ...payload, companyId: 'company-1' })).toBe(false);
   });
 
   it.each(['draft', 'submitted', 'changes_requested'])('accepts the %s status', (status) => {

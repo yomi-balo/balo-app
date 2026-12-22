@@ -32,6 +32,7 @@ import {
   proposalReassignedFields,
   proposalReassignedOwnerBody,
   proposalReassignedOwnerHeadline,
+  proposalReassignedOwnerPath,
   proposalReassignedPath,
 } from './proposal-expert-reassigned-copy.js';
 import {
@@ -1189,7 +1190,7 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
     return {
       title: proposalReassignedOwnerHeadline(fields),
       body: proposalReassignedOwnerBody(fields),
-      actionUrl: proposalReassignedPath(data),
+      actionUrl: proposalReassignedOwnerPath(data),
     };
   },
 

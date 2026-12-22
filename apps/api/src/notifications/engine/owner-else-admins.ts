@@ -1,5 +1,6 @@
 import { partyDomainsStaffRepository, usersRepository } from '@balo/db';
 import { isCompanyAwaitingClaim } from '@balo/shared/parties';
+import { hasRevokedStaffLinks } from './rules.js';
 
 /**
  * Decides, per event, whether the Balo-side `admin_users` fan-out applies. Returning `false`
@@ -31,12 +32,24 @@ async function companyAwaitsClaimGate(
   return awaiting;
 }
 
+/**
+ * BAL-702: a handover needs Balo when it revoked staff-emailed proposal links, or when nobody has
+ * joined the company. The claim verdict is recorded either way, for the rule and the copy.
+ */
+async function handoverNeedsBaloGate(
+  payload: Record<string, unknown>,
+  data: Record<string, unknown>
+): Promise<boolean> {
+  const awaiting = await companyAwaitsClaimGate(payload, data);
+  return awaiting || hasRevokedStaffLinks(payload);
+}
+
 /** Events whose `admin_users` fan-out is the Balo owner, else every admin, and the gate on each. */
 const OWNER_ELSE_ADMINS_GATES: Readonly<Record<string, OwnerElseAdminsGate>> = {
   // BAL-604: always alert (Balo can then invite someone else).
   'project.track_passed': () => Promise.resolve(true),
-  // BAL-702: a handover revoked staff-emailed proposal links; the owner re-sends from the new track.
-  'proposal.expert_reassigned': () => Promise.resolve(true),
+  // BAL-702: a handover left the client only reachable through Balo staff.
+  'proposal.expert_reassigned': handoverNeedsBaloGate,
   // BAL-720: a proposal landed on a company nobody has joined.
   'project.proposal_submitted': companyAwaitsClaimGate,
   'project.proposal_resubmitted': companyAwaitsClaimGate,

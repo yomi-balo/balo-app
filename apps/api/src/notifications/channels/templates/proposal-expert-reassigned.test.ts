@@ -221,7 +221,7 @@ describe('proposal-expert-reassigned-expert', () => {
 
   it('says the client may soon book when calls were cancelled', () => {
     expect(expertBody({ cancelledCallStartsIso: ['2030-03-05T09:00:00.000Z'] })).toContain(
-      'Northwind Industrial had call booked with Sam Okafor that we cancelled, so they may soon book a time with you.'
+      'Northwind Industrial had a call booked with Sam Okafor that we cancelled, so they may soon book a time with you.'
     );
     expect(
       expertBody({
@@ -266,7 +266,7 @@ describe('proposal-expert-reassigned-owner', () => {
     expect(notice.actionUrl).toBe(`/projects/${REQUEST_ID}`);
   });
 
-  it('names the plural links and falls back to the company when no address survives', () => {
+  it('names the plural links', () => {
     const two = getInAppTemplate('proposal-expert-reassigned-owner', {
       ...data,
       revokedStaffLinks: [
@@ -274,16 +274,80 @@ describe('proposal-expert-reassigned-owner', () => {
         { recipientEmail: 'c@d.test', recipientFirstName: null },
       ],
     });
-    expect(two.body).toContain('links sent to a@b.test, c@d.test no longer work');
-    expect(getInAppTemplate('proposal-expert-reassigned-owner', data).body).toContain(
-      'sent to Northwind Industrial no longer work'
+    expect(two.body).toContain('links sent to a@b.test, c@d.test no longer work.');
+    expect(getInAppTemplate('proposal-expert-reassigned-owner', owner).body).toContain(
+      'the link sent to Dana (dana@northwind.example) no longer works.'
     );
   });
 
   it('falls back to a neutral headline without a title', () => {
     expect(getEmailTemplate('proposal-expert-reassigned-owner', {}).subject).toBe(
-      'A proposal link you sent needs sending again'
+      'A proposal has moved to another expert'
     );
+    expect(
+      getEmailTemplate('proposal-expert-reassigned-owner', {
+        revokedStaffLinks: [{ recipientEmail: 'a@b.test' }],
+      }).subject
+    ).toBe('A proposal link you sent needs sending again');
+  });
+
+  describe('when nobody has joined the company', () => {
+    const unclaimed = {
+      ...data,
+      relationshipId: 'rel-new',
+      revokedStaffLinks: [],
+      awaitingClientClaim: true,
+    };
+
+    it('asks the owner to review and send the new expert’s copy, by email and in-app', async () => {
+      const notice = getInAppTemplate('proposal-expert-reassigned-owner', unclaimed);
+      expect(notice).toEqual({
+        title: "Review and send Priya Nair's copy for Sales Cloud rollout",
+        body: "Sam Okafor has moved on from CloudPeak, so the proposal now sits with Priya Nair. Nobody at Northwind Industrial has joined Balo yet. Review and send Priya Nair's copy.",
+        actionUrl: `/projects/${REQUEST_ID}/proposal/rel-new`,
+      });
+      const { component, subject } = getEmailTemplate(
+        'proposal-expert-reassigned-owner',
+        unclaimed
+      );
+      expect(subject).toBe(notice.title);
+      const html = await render(component);
+      expect(html).toContain('Review and send Priya Nair&#x27;s copy.');
+      expect(html).toContain(`/projects/${REQUEST_ID}/proposal/rel-new`);
+      expect(html).not.toMatch(/\b(he|she|his|her|him)\b/i);
+    });
+
+    it('keeps the review line when a staff-sent link was revoked too', () => {
+      const { title, body } = getInAppTemplate('proposal-expert-reassigned-owner', {
+        ...unclaimed,
+        revokedStaffLinks: owner.revokedStaffLinks,
+      });
+      expect(title).toBe('The proposal link you sent for Sales Cloud rollout needs sending again');
+      expect(body).toContain('no longer works.');
+      expect(body).toContain("Review and send Priya Nair's copy.");
+    });
+
+    it('does not ask for a send while the proposal is still with the expert', () => {
+      const notice = getInAppTemplate('proposal-expert-reassigned-owner', {
+        ...unclaimed,
+        proposalStatus: 'draft',
+      });
+      expect(notice.title).toBe('The Sales Cloud rollout proposal has moved to Priya Nair');
+      expect(notice.body).toContain(
+        "Priya Nair has it to finish, and you'll be asked to review it once it's submitted."
+      );
+      expect(notice.body).not.toContain('Review and send');
+      expect(notice.actionUrl).toBe(`/projects/${REQUEST_ID}`);
+    });
+
+    it('never tells the new expert the proposal was already sent', async () => {
+      const { body } = getInAppTemplate('proposal-expert-reassigned-expert', unclaimed);
+      expect(body).toBe(
+        "The proposal for Northwind Industrial is submitted, and the Balo team will review it and send it on. It's on the request page for you."
+      );
+      const { component } = getEmailTemplate('proposal-expert-reassigned-expert', unclaimed);
+      expect(await render(component)).not.toContain('already been sent');
+    });
   });
 });
 

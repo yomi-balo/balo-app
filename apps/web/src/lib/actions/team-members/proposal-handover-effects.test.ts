@@ -159,6 +159,7 @@ describe('runProposalHandoverEffects', () => {
       relationshipId: 'rel-new',
       title: 'Billing rebuild',
       agencyName: 'Lattice',
+      companyId: 'company-1',
       clientCompanyName: 'Northwind',
       expertProfileId: 'profile-to',
       expertName: 'Sam Lee',

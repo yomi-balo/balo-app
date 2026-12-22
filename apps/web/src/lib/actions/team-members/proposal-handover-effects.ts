@@ -155,6 +155,7 @@ async function publishReassigned(ctx: ProposalHandoverEffectsContext): Promise<v
       relationshipId: handedOver.toRelationshipId,
       title: handedOver.title ?? TITLE_FALLBACK,
       agencyName: agencyName ?? AGENCY_NAME_FALLBACK,
+      companyId: handedOver.companyId,
       clientCompanyName: clientCompanyName ?? COMPANY_NAME_FALLBACK,
       expertProfileId: handedOver.toExpertProfileId,
       expertName,

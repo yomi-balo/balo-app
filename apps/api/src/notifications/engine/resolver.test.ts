@@ -1153,15 +1153,54 @@ describe('resolveContext', () => {
       expect(context.data.adminUserIds).toEqual(['admin-1', 'admin-2']);
     });
 
-    it('resolves the owner-else-admins set for proposal.expert_reassigned too', async () => {
-      mockFindIdsByPlatformRoles.mockResolvedValue(['admin-1', 'owner-1']);
-
-      const context = await resolveContext('proposal.expert_reassigned', {
+    describe('proposal.expert_reassigned', () => {
+      const handoverPayload = {
         ...passedPayload,
+        companyId: 'company-1',
         baloOwnerUserId: 'owner-1',
+        revokedStaffLinks: [] as { recipientEmail: string }[],
+      };
+
+      beforeEach(() => {
+        mockFindIdsByPlatformRoles.mockResolvedValue(['admin-1', 'owner-1']);
       });
 
-      expect(context.data.adminUserIds).toEqual(['owner-1']);
+      const company = (memberCount: number) => ({
+        name: 'Northwind',
+        isPersonal: false,
+        memberCount,
+      });
+
+      it('names the owner when a staff-sent link was revoked, members or not', async () => {
+        mockGetPartyForStaff.mockResolvedValue(company(3));
+
+        const context = await resolveContext('proposal.expert_reassigned', {
+          ...handoverPayload,
+          revokedStaffLinks: [{ recipientEmail: 'dana@northwind.example' }],
+        });
+
+        expect(context.data.awaitingClientClaim).toBe(false);
+        expect(context.data.adminUserIds).toEqual(['owner-1']);
+      });
+
+      it('names the owner when nobody has joined the company, with no link revoked', async () => {
+        mockGetPartyForStaff.mockResolvedValue(company(0));
+
+        const context = await resolveContext('proposal.expert_reassigned', handoverPayload);
+
+        expect(mockGetPartyForStaff).toHaveBeenCalledWith('company', 'company-1');
+        expect(context.data.awaitingClientClaim).toBe(true);
+        expect(context.data.adminUserIds).toEqual(['owner-1']);
+      });
+
+      it('names nobody for a joined company with no revoked link', async () => {
+        mockGetPartyForStaff.mockResolvedValue(company(3));
+
+        const context = await resolveContext('proposal.expert_reassigned', handoverPayload);
+
+        expect(context.data.adminUserIds).toBeUndefined();
+        expect(mockFindIdsByPlatformRoles).not.toHaveBeenCalled();
+      });
     });
 
     it('does not hydrate a stray user or expert from the payload', async () => {

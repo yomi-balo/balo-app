@@ -28,6 +28,8 @@ export interface ProposalReassignedFields {
   readonly staffLinksRevoked: boolean;
   /** Who the revoked staff-sent links went to, for the owner's notice. */
   readonly staffLinkRecipients: readonly string[];
+  /** Nobody has joined the client company, so proposals reach it through Balo staff. */
+  readonly awaitingClientClaim: boolean;
 }
 
 const MAX_LISTED_DATES = 3;
@@ -97,7 +99,16 @@ export function proposalReassignedFields(data: Record<string, unknown>): Proposa
     shareLinksRevoked: data.shareLinksRevoked === true,
     staffLinkRecipients: recipients,
     staffLinksRevoked: recipients.length > 0,
+    awaitingClientClaim: data.awaitingClientClaim === true,
   };
+}
+
+/** A submitted proposal for a company nobody has joined waits for Balo staff to review and send. */
+function awaitsStaffSend({
+  awaitingClientClaim,
+  proposalStatus,
+}: Pick<ProposalReassignedFields, 'awaitingClientClaim' | 'proposalStatus'>): boolean {
+  return awaitingClientClaim && proposalStatus === 'submitted';
 }
 
 /** The label on the email's call-to-action button. */
@@ -111,6 +122,19 @@ export function proposalReassignedButtonLabel({
 export function proposalReassignedPath(data: Record<string, unknown>): string {
   const requestId = typeof data.projectRequestId === 'string' ? data.projectRequestId : '';
   return requestId.length === 0 ? '/dashboard' : `/projects/${requestId}`;
+}
+
+/**
+ * The owner's deep link: the new track's proposal when it waits for staff to review and send,
+ * else the request page.
+ */
+export function proposalReassignedOwnerPath(data: Record<string, unknown>): string {
+  const requestPath = proposalReassignedPath(data);
+  const relationshipId = textOrNull(data.relationshipId);
+  if (relationshipId === null || textOrNull(data.projectRequestId) === null) return requestPath;
+  return awaitsStaffSend(proposalReassignedFields(data))
+    ? `${requestPath}/proposal/${relationshipId}`
+    : requestPath;
 }
 
 export function proposalReassignedClientHeadline({
@@ -194,9 +218,16 @@ export function proposalReassignedExpertHeadline({
 }
 
 function expertStatusLine({
+  awaitingClientClaim,
   clientCompanyName,
   proposalStatus,
-}: Pick<ProposalReassignedFields, 'clientCompanyName' | 'proposalStatus'>): string {
+}: Pick<
+  ProposalReassignedFields,
+  'awaitingClientClaim' | 'clientCompanyName' | 'proposalStatus'
+>): string {
+  if (awaitsStaffSend({ awaitingClientClaim, proposalStatus })) {
+    return `The proposal for ${clientCompanyName} is submitted, and the Balo team will review it and send it on. It's on the request page for you.`;
+  }
   switch (proposalStatus) {
     case 'submitted':
       return `The proposal for ${clientCompanyName} has already been sent to them, and it's on the request page for you.`;
@@ -218,7 +249,7 @@ function expertCancelledCallLine({
   'cancelledCallDates' | 'clientCompanyName' | 'formerExpertName'
 >): string | null {
   if (cancelledCallDates.length === 0) return null;
-  const calls = cancelledCallDates.length > 1 ? 'calls' : 'call';
+  const calls = cancelledCallDates.length > 1 ? 'calls' : 'a call';
   return `${clientCompanyName} had ${calls} booked with ${formerExpertName} that we cancelled, so they may soon book a time with you.`;
 }
 
@@ -229,23 +260,48 @@ export function proposalReassignedExpertBody(fields: ProposalReassignedFields): 
     .join(' ');
 }
 
-export function proposalReassignedOwnerHeadline({
-  title,
-}: Pick<ProposalReassignedFields, 'title'>): string {
-  return title === null
-    ? 'A proposal link you sent needs sending again'
-    : `The proposal link you sent for ${title} needs sending again`;
+export function proposalReassignedOwnerHeadline(
+  fields: Pick<
+    ProposalReassignedFields,
+    'awaitingClientClaim' | 'expertName' | 'proposalStatus' | 'staffLinksRevoked' | 'title'
+  >
+): string {
+  const { expertName, staffLinksRevoked, title } = fields;
+  if (staffLinksRevoked) {
+    return title === null
+      ? 'A proposal link you sent needs sending again'
+      : `The proposal link you sent for ${title} needs sending again`;
+  }
+  if (awaitsStaffSend(fields)) {
+    const suffix = title === null ? '' : ` for ${title}`;
+    return `Review and send ${expertName}'s copy${suffix}`;
+  }
+  const proposal = title === null ? 'A proposal' : `The ${title} proposal`;
+  return `${proposal} has moved to ${expertName}`;
 }
 
-/** The Balo owner's body: which link died, and where the proposal lives now. */
-export function proposalReassignedOwnerBody({
-  agencyName,
-  expertName,
-  formerExpertName,
-  clientCompanyName,
-  staffLinkRecipients: recipients,
-}: ProposalReassignedFields): string {
-  const links = recipients.length > 1 ? 'links' : 'link';
-  const who = recipients.length === 0 ? clientCompanyName : recipients.join(', ');
-  return `${formerExpertName} has moved on from ${agencyName}, so the proposal now sits with ${expertName} and the ${links} sent to ${who} no longer work. Open the request and send the proposal again from ${expertName}'s track.`;
+/** What is left for the Balo owner to do with the moved proposal. */
+function ownerNextStep(fields: ProposalReassignedFields): string {
+  const { awaitingClientClaim, clientCompanyName, expertName, proposalStatus } = fields;
+  const unclaimed = `Nobody at ${clientCompanyName} has joined Balo yet.`;
+  if (awaitsStaffSend(fields)) return `${unclaimed} Review and send ${expertName}'s copy.`;
+  if (fields.staffLinksRevoked) {
+    return `Open the request and send the proposal again from ${expertName}'s track.`;
+  }
+  if (awaitingClientClaim && proposalStatus !== null) {
+    return `${unclaimed} ${expertName} has it to finish, and you'll be asked to review it once it's submitted.`;
+  }
+  return 'Open the request to see where it stands.';
+}
+
+/** Where the proposal lives now, which links died, and the owner's next step. */
+export function proposalReassignedOwnerBody(fields: ProposalReassignedFields): string {
+  const { agencyName, expertName, formerExpertName, staffLinkRecipients: recipients } = fields;
+  const moved = `${formerExpertName} has moved on from ${agencyName}, so the proposal now sits with ${expertName}`;
+  const dead = recipients.length > 1 ? 'links' : 'link';
+  const stopped = recipients.length > 1 ? 'work' : 'works';
+  const linkClause = fields.staffLinksRevoked
+    ? ` and the ${dead} sent to ${recipients.join(', ')} no longer ${stopped}`
+    : '';
+  return `${moved}${linkClause}. ${ownerNextStep(fields)}`;
 }
