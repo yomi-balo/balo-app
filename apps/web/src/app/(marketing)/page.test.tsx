@@ -170,7 +170,7 @@ describe('(marketing)/ — accessibility (AC-9)', () => {
 
 describe('(marketing)/ — metadata (AC-9)', () => {
   it('sets a title, a description, and a canonical alternate', () => {
-    expect(metadata.title).toBe('Make your Salesforce investment pay off — Balo');
+    expect(metadata.title).toBe('Balo | Top 1% Salesforce Experts On-Demand');
     expect(typeof metadata.description).toBe('string');
     expect((metadata.description as string).length).toBeGreaterThan(20);
     expect(metadata.alternates?.canonical).toBe('/');
