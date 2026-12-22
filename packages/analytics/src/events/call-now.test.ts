@@ -142,7 +142,9 @@ describe('CALL_NOW_EVENTS', () => {
       'CONFIRMED',
       'FUNDING_GATE_RESOLVED',
       'FUNDING_GATE_SHOWN',
+      'MESSAGE_LEFT',
       'MISSED_CALL_BACK_CLICKED',
+      'MISSED_CALL_NEXT_STEP_CLICKED',
       'MISSED_TOAST_DISMISSED',
       'TOAST_DECLINED',
       'TOAST_JOIN_CLICKED',
@@ -162,6 +164,8 @@ describe('CALL_NOW_EVENTS', () => {
     expect(CALL_NOW_EVENTS.TOAST_DECLINED).toBe('call_toast_declined');
     expect(CALL_NOW_EVENTS.MISSED_TOAST_DISMISSED).toBe('missed_call_toast_dismissed');
     expect(CALL_NOW_EVENTS.MISSED_CALL_BACK_CLICKED).toBe('missed_call_call_back_clicked');
+    expect(CALL_NOW_EVENTS.MESSAGE_LEFT).toBe('call_now_message_left');
+    expect(CALL_NOW_EVENTS.MISSED_CALL_NEXT_STEP_CLICKED).toBe('missed_call_next_step_clicked');
   });
 
   it('types the toast events with the ticket’s exact properties', () => {

@@ -1,5 +1,6 @@
 import {
   caseEngagementsRepository,
+  caseMissedCallsRepository,
   creditReceivablesRepository,
   creditSessionsRepository,
   expertsRepository,
@@ -610,48 +611,102 @@ async function meetingUnprovisioned(
 // ── case.awaiting_expert_reply ────────────────────────────────────────────
 
 /**
- * Open cases a client started by message that no expert-side sender has answered, with no call
- * booked. The "awaiting" predicate lives in one repository query shared with the case page's
- * nudge, so this finder and the page cannot disagree. A row closes itself when the expert (or an
- * agency colleague) replies, a call is booked, or the case closes. Reads `limit + 1` rows so a
- * full batch is detectable without a silent cap.
+ * Two arms over open cases with no call booked. The message arm is a case a client started by
+ * message that no expert-side sender has answered; the call arm is a client's unanswered Call now
+ * ring that nothing has followed up. Each "open" predicate lives in one repository query shared
+ * with the case page's nudge, so this finder and the page cannot disagree. A case in both arms
+ * is reported once, as the call (the more specific signal). A row closes itself when the expert
+ * (or an agency colleague) replies, a call is booked, or the case closes. Each arm reads
+ * `limit + 1` rows so a full batch is detectable without a silent cap.
  */
 async function caseAwaitingExpertReply(
   ctx: AdminAlertFinderContext
 ): Promise<AdminAlertFinderOutcome> {
-  const rows = await caseEngagementsRepository.listAwaitingExpertReplyForAlerts(ctx.limit + 1);
-  const batchFilled = rows.length > ctx.limit;
+  const [messageRows, callRows] = await Promise.all([
+    caseEngagementsRepository.listAwaitingExpertReplyForAlerts(ctx.limit + 1),
+    caseMissedCallsRepository.listOpenForAlerts(ctx.limit + 1),
+  ]);
+  const batchFilled = messageRows.length > ctx.limit || callRows.length > ctx.limit;
 
-  const findings: AdminAlertFinding[] = rows.slice(0, ctx.limit).map((row) => {
+  const callEntries = callRows.slice(0, ctx.limit).map((row) => {
     const expertName = personName(row.expertFirstName, row.expertLastName);
-    const clientName = personName(row.clientSenderFirstName, row.clientSenderLastName, 'A client');
     const clientWho = personWithOrgLabel(
-      clientName,
+      personName(row.callerFirstName, row.callerLastName, 'A client'),
       row.companyIsPersonal ? null : row.companyName
     );
     const expertWho = personWithOrgLabel(expertName, row.agencyName);
-    return {
+    const finding: AdminAlertFinding = {
       entityType: 'engagement',
       entityId: row.engagementId,
       detail: {
-        title: `${clientWho} messaged ${expertWho}`,
+        title: `${clientWho} tried to call ${expertWho}`,
         entityLabel: row.caseTitle,
-        evidence: 'Opened a case with a message',
+        evidence: `No answer at ${formatDateTimeShortUtc(row.ringCreatedAt)}${
+          row.clientLeftMessage ? ' · left a message' : ''
+        }`,
         facts: [
           ['Case', row.caseTitle],
           ['Expert', expertName],
-          ['First message', formatDateTimeShortUtc(row.firstClientMessageAt)],
+          ['Tried to call', formatDateTimeShortUtc(row.ringCreatedAt)],
         ],
         tags: caseAwaitingReplyTags({
+          trigger: 'call',
           expertSignedIn: expertHasSignedInToNewBalo({
             legacyBubbleId: row.expertLegacyBubbleId,
             lastActiveAt: row.expertLastActiveAt,
           }),
           expertHasCalendar: row.expertHasActiveCalendar,
+          expertHasVerifiedMobile: row.expertPhoneVerified,
         }),
       },
     };
+    return { at: row.ringCreatedAt, finding };
   });
+  const callEngagementIds = new Set(callEntries.map((entry) => entry.finding.entityId));
+
+  const messageEntries = messageRows
+    .slice(0, ctx.limit)
+    .filter((row) => !callEngagementIds.has(row.engagementId))
+    .map((row) => {
+      const expertName = personName(row.expertFirstName, row.expertLastName);
+      const clientName = personName(
+        row.clientSenderFirstName,
+        row.clientSenderLastName,
+        'A client'
+      );
+      const clientWho = personWithOrgLabel(
+        clientName,
+        row.companyIsPersonal ? null : row.companyName
+      );
+      const expertWho = personWithOrgLabel(expertName, row.agencyName);
+      const finding: AdminAlertFinding = {
+        entityType: 'engagement',
+        entityId: row.engagementId,
+        detail: {
+          title: `${clientWho} messaged ${expertWho}`,
+          entityLabel: row.caseTitle,
+          evidence: 'Opened a case with a message',
+          facts: [
+            ['Case', row.caseTitle],
+            ['Expert', expertName],
+            ['First message', formatDateTimeShortUtc(row.firstClientMessageAt)],
+          ],
+          tags: caseAwaitingReplyTags({
+            expertSignedIn: expertHasSignedInToNewBalo({
+              legacyBubbleId: row.expertLegacyBubbleId,
+              lastActiveAt: row.expertLastActiveAt,
+            }),
+            expertHasCalendar: row.expertHasActiveCalendar,
+          }),
+        },
+      };
+      return { at: row.firstClientMessageAt, finding };
+    });
+
+  const findings = [...callEntries, ...messageEntries]
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
+    .slice(0, ctx.limit)
+    .map((entry) => entry.finding);
 
   return { findings, batchFilled };
 }

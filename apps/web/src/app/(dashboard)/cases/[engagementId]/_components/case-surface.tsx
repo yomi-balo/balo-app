@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { Reveal } from '@/components/balo/engagement/reveal';
 import { EngagementRatingCard } from '@/components/balo/reviews/engagement-rating-card';
-import { track, RECAP_EVENTS } from '@/lib/analytics';
+import { track, RECAP_EVENTS, CALL_NOW_EVENTS } from '@/lib/analytics';
+import { MISSED_CALL_COPY } from '@/lib/call-now/missed-call-copy';
 import { useRefreshOnFocus } from '@/hooks/use-refresh-on-focus';
 import { useRefreshOnMeetingsChanged } from '@/hooks/use-refresh-on-meetings-changed';
 import type { CaseConsultationRowView, CaseSurfaceView } from '@/lib/cases/case-view-types';
@@ -129,6 +130,60 @@ function focusRowTrigger(
   focusTrigger(selection.meetingId, selection.verb === 'invite' ? selection.triggerSlot : 'menu');
 }
 
+/** Nudge kinds the viewer's own send clears locally. */
+const OWN_SEND_CLEARS: ReadonlySet<string> = new Set(['reply_needed', 'missed_call']);
+
+/** The `?book=1` follow-up's source: the bookable notice's link names itself in `src`. */
+function bookFollowUpSource(params: URLSearchParams): FollowUpRequest['source'] {
+  return params.get('src') === 'bookable_notice' ? 'bookable_notice' : 'call_now';
+}
+
+/**
+ * The expert's `missed_call` nudge actions. Reply is the plain composer focus, tracked only while
+ * that nudge shows; "Ask to book" puts an editable line in the composer (a counter, so the same
+ * line can be asked for again after it is cleared); "Set up bookings" scrolls to the bookable
+ * strip.
+ */
+function useMissedCallNudgeActions(
+  nudgeKind: string | undefined,
+  focusComposer: () => void
+): {
+  onReply: () => void;
+  onAskToBook: () => void;
+  onSetUpBookings: () => void;
+  composerPrefill: { text: string; seq: number };
+} {
+  const [composerPrefill, setComposerPrefill] = useState<{ text: string; seq: number }>({
+    text: '',
+    seq: 0,
+  });
+  const onReply = useCallback(() => {
+    if (nudgeKind === 'missed_call') {
+      track(CALL_NOW_EVENTS.MISSED_CALL_NEXT_STEP_CLICKED, { surface: 'nudge', action: 'reply' });
+    }
+    focusComposer();
+  }, [nudgeKind, focusComposer]);
+  const onAskToBook = useCallback(() => {
+    track(CALL_NOW_EVENTS.MISSED_CALL_NEXT_STEP_CLICKED, {
+      surface: 'nudge',
+      action: 'ask_to_book',
+    });
+    setComposerPrefill((previous) => ({ text: MISSED_CALL_COPY.askToBook, seq: previous.seq + 1 }));
+  }, []);
+  const onSetUpBookings = useCallback(() => {
+    track(CALL_NOW_EVENTS.MISSED_CALL_NEXT_STEP_CLICKED, {
+      surface: 'nudge',
+      action: 'set_up_bookings',
+    });
+    const reduceMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    document
+      .getElementById('case-bookable-strip')
+      ?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    document.getElementById('case-bookable-strip-title')?.focus({ preventScroll: true });
+  }, []);
+  return { onReply, onAskToBook, onSetUpBookings, composerPrefill };
+}
+
 export function CaseSurface({
   view,
   viewerEmailDomain = null,
@@ -197,6 +252,7 @@ export function CaseSurface({
   const handleReply = useCallback(() => {
     setComposerFocusRequest((previous) => previous + 1);
   }, []);
+  const missedCall = useMissedCallNudgeActions(view.nudge?.kind, handleReply);
 
   // Sending does not refresh the page, so the expert's own reply clears `reply_needed` locally.
   // `awaiting_reply` is a server-side predicate the panel cannot evaluate (it cannot tell the
@@ -207,7 +263,7 @@ export function CaseSurface({
   const handleThreadMessage = useCallback(
     (own: boolean) => {
       const kind = view.nudge?.kind;
-      if (kind === 'reply_needed' && own) setClearedNudgeKind(kind);
+      if (kind !== undefined && OWN_SEND_CLEARS.has(kind) && own) setClearedNudgeKind(kind);
       if (kind === 'awaiting_reply' && !own) router.refresh();
     },
     [view.nudge?.kind, router]
@@ -250,6 +306,22 @@ export function CaseSurface({
       })
     );
   }, [callParam, callNowSettled, callNow, view.lens, callNowSurface, handleOpenCallNow]);
+  // The missed-call toast's "Reply" lands here with `?reply=1`: focus the composer once, then drop
+  // the param. Keyed on the param itself so a Reply from this very case fires again.
+  const replyParam = useSearchParams().get('reply');
+  useEffect(() => {
+    if (replyParam !== '1') return;
+    const { search, pathname } = globalThis.location;
+    const params = new URLSearchParams(search);
+    params.delete('reply');
+    const rest = params.toString();
+    globalThis.history.replaceState(
+      globalThis.history.state,
+      '',
+      rest.length > 0 ? `${pathname}?${rest}` : pathname
+    );
+    handleReply();
+  }, [replyParam, handleReply]);
   const handleCallNowBookTime = useCallback(() => requestFollowUp('call_now'), [requestFollowUp]);
 
   // The call room's "Book a time" and the ended card land here with `?book=1`: read it once,
@@ -261,8 +333,11 @@ export function CaseSurface({
     const params = new URLSearchParams(search);
     if (params.get('book') !== '1') return;
     bookParamHandledRef.current = true;
-    if (bookFollowUpInPage) requestFollowUp('call_now');
+    if (bookFollowUpInPage) {
+      requestFollowUp(bookFollowUpSource(params));
+    }
     params.delete('book');
+    params.delete('src');
     const rest = params.toString();
     globalThis.history.replaceState(
       globalThis.history.state,
@@ -516,7 +591,9 @@ export function CaseSurface({
               lens={view.lens}
               counterpartyLabel={counterpartyFirstName}
               counterpartyFirstName={counterpartyFirstName}
-              onReply={handleReply}
+              onReply={missedCall.onReply}
+              onAskToBook={missedCall.onAskToBook}
+              onSetUpBookings={bookableSetup === null ? undefined : missedCall.onSetUpBookings}
               profileHref={view.party.profileHref}
               onBookFollowUp={bookFollowUpInPage ? handleNudgeBookFollowUp : undefined}
               onMarkResolved={handleMarkResolved}
@@ -673,6 +750,7 @@ export function CaseSurface({
                 lens={view.lens}
                 viewerUserId={view.viewerUserId}
                 focusRequest={composerFocusRequest}
+                prefill={missedCall.composerPrefill}
                 hasConsultations={view.consultations.length > 0}
                 onThreadMessage={handleThreadMessage}
               />

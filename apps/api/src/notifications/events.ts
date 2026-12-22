@@ -72,6 +72,7 @@ import type {
   MeetingGuestLinkResentPayload,
   MeetingGuestReentryLinkSentPayload,
   ConversationMessagePostedPayload,
+  ExpertBookableOnCasePayload,
   ConversationFileSharedPayload,
   ConversationUnreadDigestDuePayload,
   MeetingExpertAbsentPayload,
@@ -611,6 +612,13 @@ export interface CallMissedEmailDuePayload {
   firstMissedAtIso: string;
   lastMissedAtIso: string;
   missedCount: number;
+  /** Set on the message path: the client's message to quote in the email. */
+  leftMessageId?: string;
+  /**
+   * Set on the ring-scoped guard row that makes the message path first-wins per ring. The recheck
+   * always skips it; it is never published.
+   */
+  ringMessageGuard?: boolean;
 }
 
 /**
@@ -817,6 +825,10 @@ export type NotificationEvent =
   | 'conversation.message_posted'
   | 'conversation.file_shared'
   | 'conversation.unread_digest_due'
+  // BAL-707 — an expert became bookable and a client is waiting on a case with them. Published
+  // from `apps/api` (the searchability flip) and `apps/web` (the mobile-verify flip), so it is
+  // NOT server-only and needs a `publishBodySchema` arm.
+  | 'expert.bookable_on_case'
   // BAL-414 (D1/D2) — searchability derives from the six-item checklist symmetrically.
   // `expert.searchability_lost` (non-calendar de-list only — the calendar-caused de-list
   // rides the strengthened `calendar.auth_error` email instead) is published from BOTH
@@ -1221,6 +1233,7 @@ export interface EventPayloadMap {
   'conversation.message_posted': ConversationMessagePostedPayload;
   'conversation.file_shared': ConversationFileSharedPayload;
   'conversation.unread_digest_due': ConversationUnreadDigestDuePayload;
+  'expert.bookable_on_case': ExpertBookableOnCasePayload;
   'expert.searchability_lost': ExpertSearchabilityLostPayload;
   'expert.searchability_restored': ExpertSearchabilityRestoredPayload;
   'booking.confirmed': BookingConfirmedPayload;

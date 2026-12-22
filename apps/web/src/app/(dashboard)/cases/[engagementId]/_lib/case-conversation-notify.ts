@@ -118,7 +118,13 @@ interface CaseNotifyBase {
  * `publishNotificationEvent` logs internally and never throws to the caller, and a failed
  * notification must never fail a message that is already persisted.
  */
-export function publishCaseMessagePosted(input: CaseNotifyBase & { preview: string }): void {
+export function publishCaseMessagePosted(
+  input: CaseNotifyBase & {
+    preview: string;
+    /** The unanswered Call now ring this message was left from; see `resolveMissedCallFlag`. */
+    missedCallRingId?: string;
+  }
+): void {
   publishNotificationEvent('conversation.message_posted', {
     correlationId: input.correlationId,
     conversationId: input.access.conversationId,
@@ -136,6 +142,7 @@ export function publishCaseMessagePosted(input: CaseNotifyBase & { preview: stri
     // ⚠ ALWAYS FALSE HERE. This composer is the CASE SURFACE, never the in-call panel
     // (BAL-132 owns that one). The flag drives analytics and copy, never routing.
     sentDuringMeeting: false,
+    ...(input.missedCallRingId === undefined ? {} : { missedCallRingId: input.missedCallRingId }),
   }).catch(() => {
     // publishNotificationEvent logs internally.
   });

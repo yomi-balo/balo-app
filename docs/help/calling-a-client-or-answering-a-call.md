@@ -6,7 +6,7 @@ category:
   expert: calls-cases
 order: 3
 published: true
-updated: 2026-11-19
+updated: 2026-12-22
 related: [your-cases, joining-a-call]
 ---
 
@@ -52,22 +52,19 @@ have a verified phone number, and only within their usual hours. Balo limits how
 send the same person in a day. When a text goes out, the call keeps ringing for up to two minutes
 instead of under one.
 
-Choose **Stop calling** to end the attempt. You go back to the case, and nothing is counted or
-charged.
+Choose **Stop calling** to end the attempt. You go back to the case.
 
 When the client picks up, you go straight into the call. See [Joining a call](/help/joining-a-call)
 for what the call looks like and how it ends.
 
 ## If nobody answers
 
-If the client doesn't pick up, you see **No answer from {company}**: "Nothing was counted or
-charged. {company} will see that you called." A missed call shows up as a bell item for them
-straight away, and if you haven't spoken by then they get one email about ten minutes later. Several
-missed calls in a row share that one email.
+If the client doesn't pick up, you see **No answer from {company}**: "{company} will see that you
+called." A missed call shows up as a bell item for them straight away, and if you haven't spoken by
+then they get one email about ten minutes later. Several missed calls in a row share that one email.
 
-If they choose **Not now**, the heading reads "{company} can't talk right now" and the message is
-just "Nothing was counted or charged." A call they turned down leaves no missed-call item or email.
-The same goes if you stop calling yourself.
+If they choose **Not now**, the heading reads "{company} can't talk right now". A call they turned
+down leaves no missed-call item or email. The same goes if you stop calling yourself.
 
 Choose **Back to the case** to carry on there. There's nothing to cancel. To arrange a time instead,
 message the client from the case.
@@ -78,18 +75,41 @@ While a client's call is ringing, a pop-up appears under the bell on any page, w
 **Not now**. **Join** also appears in the top bar. Choose **Join** to pick up. You go straight into
 the call room, and the client is already waiting for you. There's no extra confirm step on your
 side. Choose **Not now** and the client is told you can't talk right now. If your browser hasn't
-asked yet, the first time you choose **Not now**, or **Dismiss** or **Call back** on a missed call,
+asked yet, the first time you choose **Not now**, or **Dismiss** or **Reply** on a missed call,
 it may ask whether Balo can show notifications, so later calls can reach you in a background tab.
 
 The pop-up has no close button and stays until the ring ends. If you don't pick up before the ring
-runs out, the client sees that nobody answered and nothing is charged. Time spent waiting is never
-counted on an unscheduled call. The pop-up then turns into a missed-call pop-up, and you also get a
-bell item and, about ten minutes later, one email, unless you've spoken by then. The missed-call
-pop-up shows even if you're already on the case when the call is missed. It stays until you dismiss
-it, choose **Call back**, or open the case again afterwards.
+runs out, the client sees that nobody answered. Time spent waiting is never counted on an
+unscheduled call. The pop-up then turns into a missed-call pop-up, and you also get a bell item and,
+about ten minutes later, one email, unless you've spoken by then. The missed-call pop-up shows even
+if you're already on the case when the call is missed. It stays until you dismiss it, choose
+**Reply**, or open the case again afterwards.
 
 You may also get a text with a link to join, if you have a verified phone number and you're not
 already online in Balo.
+
+A missed call is answered with a reply or a booking, not with another call. **Reply** in the pop-up
+opens the case with the cursor in the message box. The bell item opens the case too.
+
+The email's subject is "You missed a call from {client} @ {company}". It says the client's first
+name tried to call you at {time} about the case, and shows the message they left, if they left one.
+When they did, the email goes straight away instead of waiting ten minutes, and the case's usual
+new-message email isn't sent for that message as well. If you're not bookable yet, it ends "Reply on
+Balo, or connect your calendar so {company} can book a time with you." If you are, it ends "Reply on
+Balo, or ask {company} to book a time." If you haven't signed in to the new Balo yet, the email also
+explains that Balo has moved.
+
+On the case, a **missed call** note stays at the top until you've replied, a time is booked or you
+and the client have talked. It offers:
+
+- **Reply**, which opens the message box.
+- **Set up bookings**, if you aren't bookable yet. It opens the steps to connect your calendar and
+  verify your mobile number, right on the case.
+- **Ask to book**, if you are bookable. It fills the message box with a short line you can edit
+  before you send, such as "Sorry I missed your call. Book a time that suits you and I'll be there."
+
+If you chose **Not now** on the call, no note appears, because you already know about it. Once you
+become bookable, the client is told they can now book a call with you.
 
 ## Where the call shows up
 

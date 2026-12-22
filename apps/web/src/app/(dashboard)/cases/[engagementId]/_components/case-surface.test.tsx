@@ -11,6 +11,7 @@ import type {
 } from '@/lib/cases/case-view-types';
 import type { EndOfCallRatingView } from '@/lib/meetings/end-of-call-view-types';
 import { track, RECAP_EVENTS, CALL_NOW_EVENTS } from '@/lib/analytics';
+import { MISSED_CALL_COPY } from '@/lib/call-now/missed-call-copy';
 import { PEOPLE_CARD_CLIENT_DISCLOSURE, PEOPLE_CARD_NARROW_DISCLOSURE } from './case-people-card';
 
 const trackMock = vi.mocked(track);
@@ -1947,6 +1948,18 @@ describe('CaseSurface — Call now (BAL-651)', () => {
     expect(mockRouterReplace).not.toHaveBeenCalled();
   });
 
+  it('?book=1&src=bookable_notice opens the follow-up with the notice source and drops both', () => {
+    globalThis.history.replaceState({}, '', `/cases/${ENGAGEMENT_ID}?book=1&src=bookable_notice`);
+    render(<CaseSurface view={clientView()} />);
+
+    expect(screen.getByTestId('quick-pick-stub')).toHaveTextContent(
+      'request: 1 source: bookable_notice'
+    );
+    expect(globalThis.location.pathname + globalThis.location.search).toBe(
+      `/cases/${ENGAGEMENT_ID}`
+    );
+  });
+
   it('does nothing without the param', () => {
     const replaceState = vi.spyOn(globalThis.history, 'replaceState');
     render(<CaseSurface view={clientView()} />);
@@ -2102,6 +2115,124 @@ describe('CaseSurface — a case with no calls yet (BAL-705)', () => {
     await waitFor(() =>
       expect(screen.queryByText('Jordan Lee @ Northwind messaged you')).not.toBeInTheDocument()
     );
+  });
+
+  describe('the missed_call nudge (BAL-707)', () => {
+    const MISSED = {
+      kind: 'missed_call',
+      clientLabel: 'Jordan Lee @ Northwind',
+      companyLabel: 'Northwind',
+    } as const;
+    const SETUP = {
+      bookable: false,
+      missing: ['phone'],
+      blockedBeyondSteps: null,
+      viewerIsExpert: true,
+      unverifiedPhone: null,
+      calendarState: 'not_connected',
+    } as const;
+
+    it('Reply focuses the composer and tracks the nudge click', async () => {
+      const user = userEvent.setup();
+      render(<CaseSurface view={expertView({ nudge: { ...MISSED, expertBookable: true } })} />);
+      await user.click(screen.getByRole('button', { name: 'Reply' }));
+      expect(screen.getByRole('textbox')).toHaveFocus();
+      expect(trackMock).toHaveBeenCalledWith(CALL_NOW_EVENTS.MISSED_CALL_NEXT_STEP_CLICKED, {
+        surface: 'nudge',
+        action: 'reply',
+      });
+    });
+
+    it('Ask to book prefills the composer with the line, caret at the end', async () => {
+      const user = userEvent.setup();
+      render(<CaseSurface view={expertView({ nudge: { ...MISSED, expertBookable: true } })} />);
+      await user.click(screen.getByRole('button', { name: 'Ask to book' }));
+      const box = screen.getByRole('textbox');
+      await waitFor(() => expect(box).toHaveFocus());
+      expect(box).toHaveValue(MISSED_CALL_COPY.askToBook);
+      expect((box as HTMLTextAreaElement).selectionStart).toBe(MISSED_CALL_COPY.askToBook.length);
+      expect(trackMock).toHaveBeenCalledWith(CALL_NOW_EVENTS.MISSED_CALL_NEXT_STEP_CLICKED, {
+        surface: 'nudge',
+        action: 'ask_to_book',
+      });
+    });
+
+    it('Set up bookings scrolls to the strip and tracks it', async () => {
+      const user = userEvent.setup();
+      const strip = document.createElement('div');
+      strip.id = 'case-bookable-strip';
+      const scrollIntoView = vi.fn();
+      strip.scrollIntoView = scrollIntoView;
+      document.body.append(strip);
+      render(
+        <CaseSurface
+          view={expertView({ nudge: { ...MISSED, expertBookable: false } })}
+          bookableSetup={SETUP}
+        />
+      );
+      await user.click(screen.getByRole('button', { name: 'Set up bookings' }));
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+      expect(trackMock).toHaveBeenCalledWith(CALL_NOW_EVENTS.MISSED_CALL_NEXT_STEP_CLICKED, {
+        surface: 'nudge',
+        action: 'set_up_bookings',
+      });
+      strip.remove();
+    });
+
+    it('Set up bookings scrolls instantly under reduced motion', async () => {
+      const user = userEvent.setup();
+      vi.stubGlobal('matchMedia', () => ({ matches: true }));
+      const strip = document.createElement('div');
+      strip.id = 'case-bookable-strip';
+      const scrollIntoView = vi.fn();
+      strip.scrollIntoView = scrollIntoView;
+      document.body.append(strip);
+      render(
+        <CaseSurface
+          view={expertView({ nudge: { ...MISSED, expertBookable: false } })}
+          bookableSetup={SETUP}
+        />
+      );
+      await user.click(screen.getByRole('button', { name: 'Set up bookings' }));
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'center' });
+      strip.remove();
+      vi.unstubAllGlobals();
+    });
+
+    it('offers no Set up bookings when the viewer has no setup view', () => {
+      render(<CaseSurface view={expertView({ nudge: { ...MISSED, expertBookable: false } })} />);
+      expect(screen.queryByRole('button', { name: 'Set up bookings' })).not.toBeInTheDocument();
+    });
+
+    it('the expert own send clears the nudge', async () => {
+      const user = userEvent.setup();
+      vi.mocked(postCaseMessageAction).mockResolvedValue({
+        success: true,
+        message: {
+          id: 'msg-new',
+          conversationId: 'v-1',
+          bodyHtml: '<p>On it</p>',
+          senderUserId: VIEWER_ID,
+          senderName: 'Amara Okafor',
+          createdAtIso: '2026-06-12T10:00:00Z',
+        },
+      });
+      render(<CaseSurface view={expertView({ nudge: { ...MISSED, expertBookable: true } })} />);
+      await user.type(screen.getByRole('textbox'), 'On it');
+      await user.click(screen.getByRole('button', { name: /send/i }));
+      await waitFor(() =>
+        expect(screen.queryByText(/You missed a call from/)).not.toBeInTheDocument()
+      );
+    });
+
+    it('?reply=1 focuses the composer once and drops the param', async () => {
+      globalThis.history.replaceState({}, '', `/cases/${ENGAGEMENT_ID}?reply=1&x=1`);
+      render(<CaseSurface view={expertView({ nudge: { ...MISSED, expertBookable: true } })} />);
+      await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
+      expect(globalThis.location.pathname + globalThis.location.search).toBe(
+        `/cases/${ENGAGEMENT_ID}?x=1`
+      );
+    });
   });
 
   it('moves focus into the composer when the expert taps Reply', async () => {

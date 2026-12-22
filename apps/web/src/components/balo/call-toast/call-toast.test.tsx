@@ -63,6 +63,7 @@ function missed(overrides: Partial<MissedToastView> = {}): MissedToastView {
     fallbackTitle: null,
     fallbackBody: null,
     ringId: 'ring-1',
+    viewerSide: null,
     pending: false,
     ...overrides,
   };
@@ -294,6 +295,18 @@ describe('CallToast — missed', () => {
 
     expect(handlers.onDismiss).toHaveBeenCalledWith(expect.objectContaining({ key: 'rows:m1' }));
     expect(handlers.onCallBack).toHaveBeenCalledWith(expect.objectContaining({ key: 'rows:m1' }));
+  });
+
+  it('labels the action Reply on the expert side and Call back on the client side', () => {
+    setup(missed({ viewerSide: 'expert' }));
+
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Call back' })).not.toBeInTheDocument();
+  });
+
+  it('keeps Call back for a client viewer (a legacy row has a null side and is covered above)', () => {
+    setup(missed({ viewerSide: 'client' }));
+    expect(screen.getByRole('button', { name: 'Call back' })).toBeInTheDocument();
   });
 
   it('offers no Call back when the row names no case', () => {

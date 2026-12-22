@@ -111,7 +111,9 @@ describe('CallNowDialog', () => {
     it('shows the online client confirm with the rate line, Call now filled and Not now', () => {
       renderDialog();
       expect(screen.getByRole('dialog', { name: 'Call Amara now?' })).toBeInTheDocument();
-      expect(screen.getByText(/Amara is online\./)).toBeInTheDocument();
+      expect(
+        screen.getByText('You’ll wait in the call room while we contact Amara.')
+      ).toBeInTheDocument();
       expect(
         screen.getByText('A$125.00/min · 15-minute minimum. The timer starts when you’re both in.')
       ).toBeInTheDocument();
@@ -126,23 +128,33 @@ describe('CallNowDialog', () => {
 
     it('offers Book a time (filled) and Call anyway when the callee is offline', () => {
       renderDialog({ ...CLIENT, calleeOnline: false });
-      expect(screen.getByText(/Amara isn’t online right now\./)).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Amara may not be free right now. You’ll wait in the call room while we contact Amara.'
+        )
+      ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Book a time' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Call anyway' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Call now' })).not.toBeInTheDocument();
     });
 
-    it('offers Not now and Call anyway when offline with nowhere to book', () => {
+    it('⚠ offline with nowhere to book reads exactly like online: Call now and Not now', () => {
       renderDialog({ ...CLIENT, calleeOnline: false, bookInPage: false });
+      expect(
+        screen.getByText('You’ll wait in the call room while we contact Amara.')
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/may not be free/)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Book a time' })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Call anyway' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Call anyway' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Call now' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
     });
 
     it('offers no Book a time when the surface gives it nowhere to go', () => {
       renderDialog({ ...CLIENT, calleeOnline: false }, { onBookTime: null });
       expect(screen.queryByRole('button', { name: 'Book a time' })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Call anyway' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Call anyway' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Call now' })).toBeInTheDocument();
     });
 
     it('shows the expert notice with no rate or per-minute figure', () => {

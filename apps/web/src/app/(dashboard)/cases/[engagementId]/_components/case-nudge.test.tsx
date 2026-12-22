@@ -1346,6 +1346,65 @@ describe('CaseNudge — message-first nudges (BAL-705)', () => {
     expect(onReply).toHaveBeenCalledTimes(1);
   });
 
+  describe('missed_call', () => {
+    const missed = (expertBookable: boolean): CaseNudgeView => ({
+      kind: 'missed_call',
+      clientLabel: 'Jordan Lee @ Northwind',
+      companyLabel: 'Northwind',
+      expertBookable,
+    });
+
+    it('bookable: title, body, Reply and Ask to book', async () => {
+      const user = userEvent.setup();
+      const onReply = vi.fn();
+      const onAskToBook = vi.fn();
+      render(
+        <CaseNudge
+          {...BASE}
+          nudge={missed(true)}
+          lens="expert"
+          onReply={onReply}
+          onAskToBook={onAskToBook}
+          onSetUpBookings={vi.fn()}
+        />
+      );
+      expect(screen.getByText('You missed a call from Jordan Lee @ Northwind')).toBeInTheDocument();
+      expect(screen.getByText('Reply here, or ask Northwind to book a time.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Set up bookings' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Reply' }));
+      await user.click(screen.getByRole('button', { name: 'Ask to book' }));
+      expect(onReply).toHaveBeenCalledTimes(1);
+      expect(onAskToBook).toHaveBeenCalledTimes(1);
+    });
+
+    it('not bookable: Set up bookings, calling its handler', async () => {
+      const user = userEvent.setup();
+      const onSetUpBookings = vi.fn();
+      render(
+        <CaseNudge
+          {...BASE}
+          nudge={missed(false)}
+          lens="expert"
+          onReply={vi.fn()}
+          onAskToBook={vi.fn()}
+          onSetUpBookings={onSetUpBookings}
+        />
+      );
+      expect(
+        screen.getByText('Reply here, or set up bookings so Northwind can pick a time you’re free.')
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Ask to book' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Set up bookings' }));
+      expect(onSetUpBookings).toHaveBeenCalledTimes(1);
+    });
+
+    it('not bookable: no Set up bookings without a handler', () => {
+      render(<CaseNudge {...BASE} nudge={missed(false)} lens="expert" onReply={vi.fn()} />);
+      expect(screen.queryByRole('button', { name: 'Set up bookings' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument();
+    });
+  });
+
   it('reply_needed renders no button when there is no handler', () => {
     render(
       <CaseNudge

@@ -10,6 +10,8 @@ export interface BellCallMeta {
   callerUserId: string | null;
   callerLabel: string | null;
   startedAt: string | null;
+  /** The caller's side of the ring; the row's recipient is on the other side. */
+  callerSide: 'client' | 'expert' | null;
 }
 
 export interface BellNotification {

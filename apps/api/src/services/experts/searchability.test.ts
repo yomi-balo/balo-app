@@ -1,14 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockLoadInputs, mockApplySearchable, mockPublish, mockTrackServer, mockLog } = vi.hoisted(
-  () => ({
-    mockLoadInputs: vi.fn(),
-    mockApplySearchable: vi.fn(),
-    mockPublish: vi.fn(),
-    mockTrackServer: vi.fn(),
-    mockLog: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-  })
-);
+const {
+  mockLoadInputs,
+  mockApplySearchable,
+  mockPublish,
+  mockTrackServer,
+  mockLog,
+  mockNotifyBookable,
+} = vi.hoisted(() => ({
+  mockNotifyBookable: vi.fn(),
+  mockLoadInputs: vi.fn(),
+  mockApplySearchable: vi.fn(),
+  mockPublish: vi.fn(),
+  mockTrackServer: vi.fn(),
+  mockLog: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
 
 vi.mock('@balo/db', () => ({
   expertSearchabilityRepository: {
@@ -27,6 +33,10 @@ vi.mock('@balo/analytics/server', () => ({
     SEARCHABILITY_CHANGED: 'expert_searchability_changed',
     BOOKABILITY_CHANGED: 'expert_bookability_changed',
   },
+}));
+
+vi.mock('./bookable-notice.js', () => ({
+  notifyClientsExpertBookable: mockNotifyBookable,
 }));
 
 vi.mock('../../notifications/publisher.js', () => ({
@@ -227,6 +237,70 @@ describe('commitSearchabilityPlan', () => {
 
 describe('emitSearchabilityChange', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  describe('bookable notice', () => {
+    async function emitBookable(input: {
+      previousBookable: boolean;
+      targetBookable: boolean;
+      publishNotification: boolean;
+    }): Promise<void> {
+      const plan = await planFor({ currentBookable: input.previousBookable });
+      await emitSearchabilityChange({
+        expertProfileId: 'profile-1',
+        plan: { ...plan, targetBookable: input.targetBookable },
+        result: {
+          changed: true,
+          searchableTransition: null,
+          bookableTransition: { previousBookable: input.previousBookable },
+        },
+        source: 'dashboard_read',
+        publishNotification: input.publishNotification,
+      });
+    }
+
+    it('notifies waiting clients on a false to true flip', async () => {
+      await emitBookable({
+        previousBookable: false,
+        targetBookable: true,
+        publishNotification: true,
+      });
+      expect(mockNotifyBookable).toHaveBeenCalledWith('profile-1');
+    });
+
+    it('stays silent on a true to false flip', async () => {
+      await emitBookable({
+        previousBookable: true,
+        targetBookable: false,
+        publishNotification: true,
+      });
+      expect(mockNotifyBookable).not.toHaveBeenCalled();
+    });
+
+    it('stays silent when publishNotification is false (backfill)', async () => {
+      await emitBookable({
+        previousBookable: false,
+        targetBookable: true,
+        publishNotification: false,
+      });
+      expect(mockNotifyBookable).not.toHaveBeenCalled();
+    });
+
+    it('stays silent when the bookable flag did not move', async () => {
+      const plan = await planFor();
+      await emitSearchabilityChange({
+        expertProfileId: 'profile-1',
+        plan,
+        result: {
+          changed: true,
+          searchableTransition: { auditEventId: 'audit-1', previousSearchable: false },
+          bookableTransition: null,
+        },
+        source: 'dashboard_read',
+        publishNotification: true,
+      });
+      expect(mockNotifyBookable).not.toHaveBeenCalled();
+    });
+  });
 
   it('is a no-op — no log, no track, no publish — when result.changed is false', async () => {
     const plan = await planFor({ currentSearchable: true, currentBookable: true });

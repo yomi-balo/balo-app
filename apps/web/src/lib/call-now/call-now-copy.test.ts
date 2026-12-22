@@ -11,9 +11,44 @@ describe('CALL_NOW_COPY', () => {
     expect(CALL_NOW_COPY.entryAriaLabel('Sandy')).toBe('Call Sandy now');
   });
 
-  it('switches the calling body on whether the callee was texted', () => {
-    expect(CALL_NOW_COPY.callingClient('Sandy', true)).toContain('We’ve texted Sandy');
-    expect(CALL_NOW_COPY.callingClient('Sandy', false)).toContain('We’ve let Sandy know');
+  it('words the client confirm and calling body without saying how the callee is reached', () => {
+    expect(CALL_NOW_COPY.clientOnline('Sandy')).toBe(
+      'You’ll wait in the call room while we contact Sandy.'
+    );
+    expect(CALL_NOW_COPY.mayNotBeFree('Sandy')).toBe('Sandy may not be free right now.');
+    expect(CALL_NOW_COPY.callingClient('Sandy')).toBe(
+      'Stay on this page. The call opens here when Sandy answers.'
+    );
+  });
+
+  it('words the ended-call bodies for both callers', () => {
+    expect(CALL_NOW_COPY.noAnswerClient('Sandy')).toBe(
+      'Sandy has been contacted and usually replies within 2 hours.'
+    );
+    expect(CALL_NOW_COPY.declinedClient('Sandy')).toBe('Sandy usually replies within 2 hours.');
+    expect(CALL_NOW_COPY.noAnswerExpert('Northwind')).toBe('Northwind will see that you called.');
+    expect(CALL_NOW_COPY.declinedExpert).toBe('');
+    expect(CALL_NOW_COPY.stoppedToast).toBe('Call stopped.');
+  });
+
+  it('⚠ no client-facing string says nothing was charged or how the callee is reached', () => {
+    const clientKeys = [
+      'clientOnline',
+      'mayNotBeFree',
+      'callingClient',
+      'noAnswerClient',
+      'declinedClient',
+      'answerEndedToast',
+    ] as const;
+    for (const key of clientKeys) {
+      const text = CALL_NOW_COPY[key]('Sandy');
+      expect(text).not.toMatch(/nothing (is|was) (counted or )?charged/i);
+      expect(text).not.toMatch(/texted|let .* know/);
+    }
+    for (const text of [CALL_NOW_COPY.stoppedToast, CALL_NOW_COPY.ringLostToast]) {
+      expect(text).not.toMatch(/nothing (is|was) (counted or )?charged/i);
+    }
+    expect(CALL_NOW_COPY.answerEndedAfterTopUpToast('Sandy')).toContain('nothing was charged');
   });
 
   it('carries money only in the client terms and the funding body', () => {
@@ -43,11 +78,10 @@ describe('CALL_NOW_COPY', () => {
   });
 
   it('does not promise a declined call will be seen, and carries no money', () => {
-    for (const body of [CALL_NOW_COPY.declinedClient, CALL_NOW_COPY.declinedExpert]) {
+    for (const body of [CALL_NOW_COPY.declinedClient('Sandy'), CALL_NOW_COPY.declinedExpert]) {
       expect(body).not.toContain('will see that you called');
       expect(body).not.toMatch(/A\$|\/min/);
     }
-    expect(CALL_NOW_COPY.noAnswerClient('Sandy')).toContain('will see that you called');
   });
 
   it('states the ring countdown from the seconds it is given', () => {
@@ -56,9 +90,7 @@ describe('CALL_NOW_COPY', () => {
 
   it('never offers a Cancel', () => {
     const rendered = Object.values(CALL_NOW_COPY).map((value) =>
-      typeof value === 'function'
-        ? (value as (...args: never[]) => string)('x' as never, true as never)
-        : value
+      typeof value === 'function' ? (value as (...args: never[]) => string)('x' as never) : value
     );
     const strings = JSON.stringify([...rendered, ...Object.values(START_FAILURE_COPY)]);
     expect(strings.toLowerCase()).not.toContain('cancel');

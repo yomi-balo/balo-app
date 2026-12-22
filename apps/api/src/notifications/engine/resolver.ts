@@ -14,6 +14,7 @@ import {
   readDeliveringExpertStanding,
   type DeliveringExpertStandingRead,
 } from '../../services/meetings/delivering-party.js';
+import { hydrateMissedCallExpertFacts } from './hydrate-missed-call.js';
 import { hydrateOwnerElseAdmins } from './owner-else-admins.js';
 import { notificationRules, type RuleContext } from './rules.js';
 
@@ -81,6 +82,8 @@ const ADMIN_FANOUT_EVENTS = new Set<string>([
   // BAL-705 — staff are emailed when a client opens a case by messaging an expert. Same
   // silent-drop hazard as the entries above: the `admin_users` rule resolves to nobody without it.
   'case.opened_by_message',
+  // BAL-707 — staff are emailed on every unanswered client ring.
+  'call.no_answer',
 ]);
 
 /**
@@ -643,6 +646,9 @@ export async function resolveContext(
 
   // BAL-652: Call now display strings (extracted — see hydrateCallContext).
   await hydrateCallContext(event, payload, data);
+
+  // BAL-707: how the called expert can be reached, and the message a client left (extracted).
+  await hydrateMissedCallExpertFacts(event, payload, data);
 
   // BAL-289: project.proposal_accepted ALSO fans out to the non-selected experts —
   // the OTHER live 'submitted' proposals on the same request, excluding the accepted

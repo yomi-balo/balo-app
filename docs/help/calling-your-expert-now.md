@@ -1,12 +1,12 @@
 ---
 title: 'Calling your expert now'
-summary: 'Start a call from a case without booking a time, what the confirm screen tells you, what happens if your expert is away and what to do if they call you first.'
+summary: 'Start a call from a case without booking a time, what the confirm screen tells you, how to leave a message if your expert is away and what to do if they call you first.'
 audience: [client]
 category:
   client: calls
 order: 3
 published: true
-updated: 2026-11-19
+updated: 2026-12-22
 related: [booking-a-consultation, your-cases, joining-a-call, buying-credit]
 ---
 
@@ -29,22 +29,19 @@ If neither line is there and there's no button, Call now isn't available on this
 ## The confirm screen
 
 Choosing **Call now** opens **Call {name} now?** On a phone, it slides up from the bottom of the
-screen. It shows the rate your expert starts from and the minimum, for example "From A$4.20/min ·
-15-minute minimum. The timer starts when you're both in."
-
-**When your expert is online**, the screen says: "{name} is online. We'll let them know you're
-calling and you'll wait in the call room. If {name} doesn't pick up, nothing is charged." Choose
-**Call now** to go ahead, or **Not now** to leave it.
+screen. It reads: "You'll wait in the call room while we contact {name}." Underneath is the rate
+your expert starts from and the minimum, for example "From A$4.20/min · 15-minute minimum. The timer
+starts when you're both in." Choose **Call now** to go ahead, or **Not now** to leave it.
 
 The first time you choose **Call now**, your browser may ask whether Balo can show notifications.
 If you allow them, a call from your expert can still get your attention while Balo sits in a
 background tab.
 
-**When your expert isn't online**, the screen says so: "{name} isn't online right now. We'll send a
-text, but they may not see it in time. If they don't pick up, nothing is charged — booking a time
-is the surer way to talk." The main button becomes **Book a time**, which takes you to booking on
-the same case. Choose **Call anyway** if you'd rather try. If booking isn't available for this
-expert, **Call anyway** is the main button and **Not now** sits beside it.
+**When your expert is offline and has set up bookings**, the screen adds "{name} may not be free
+right now." above the same line. The main button becomes **Book a time**, which takes
+you to booking on the same case, and **Call anyway** is the quieter choice if you'd rather try. In
+every other case, including an offline expert who hasn't set up bookings, the screen reads the same
+as for an online expert, and **Call now** is the main button with **Not now** beside it.
 
 ### If you already have a booking today
 
@@ -68,32 +65,38 @@ top-ups work.
 
 ## While it rings
 
-You wait in the call room on **Calling {name}**. It reads: "We've let {name} know. Nothing is
-charged while you wait — the timer starts once you're both in." If your expert was reached by text
-instead, it says "We've texted {name}". A line underneath counts down: "We'll keep trying for {n}
-more seconds."
+You wait in the call room on **Calling {name}**: "Stay on this page. The call opens here when {name}
+answers." A line underneath counts down: "We'll keep trying for {n} more seconds." Depending on how
+your expert is reached, the call can keep ringing for up to two minutes instead of under one.
 
-Your expert gets a text when they aren't online, have a verified phone number and it's within their
-usual hours. Balo also limits how many texts one person can send another in a day. When a text goes
-out, the call keeps ringing for up to two minutes instead of under one.
-
-You can leave at any point with **Stop calling**. Nothing is charged and you go back to the case.
+You can leave at any point with **Stop calling**, and you go back to the case.
 
 When your expert picks up, you go straight into the call. See [Joining a call](/help/joining-a-call)
 for what the call looks like and how it ends. The timer starts once you're both in.
 
 ## If nobody answers
 
-If your expert doesn't pick up, you see **No answer from {name}**: "Nothing was charged. {name} will
-see that you called." A missed call shows up as a bell item for them straight away, and if you
-haven't spoken by then they get one email about ten minutes later. Several missed calls in a row
-share that one email.
+If your expert doesn't pick up, you see **No answer from {name}**: "{name} has been contacted and
+usually replies within 2 hours." If they choose **Not now**, the heading reads "{name} can't talk
+right now" and the line underneath says {name} usually replies within 2 hours.
 
-If they choose **Not now**, the heading reads "{name} can't talk right now" and the message is just
-"Nothing was charged." A call they turned down leaves no missed-call item or email. The same goes if
-you stop calling yourself.
+Either way, you can **Leave {name} a message** right there. Type what you wanted to talk about and
+send it. It lands in the case conversation as your own message, so the whole thread stays in one
+place, and, when the call went unanswered, your expert is emailed straight away with your words in it. A
+message left after a declined call is an ordinary case message, with the usual email. Without a message, a missed
+call shows up as a bell item for them straight away, and if you haven't spoken by then they get one
+email about ten minutes later. Several missed calls in a row share that one email. A call they
+turned down leaves no missed-call item or email, and neither does stopping the call yourself.
 
-Choose **Book a time** to find a slot with them, or **Back to the case**. There's nothing to cancel.
+Their reply arrives in the case. You'll get the usual notification that {name} wrote back, and the
+reply is waiting in the conversation next time you open it.
+
+If {name} hasn't set up bookings yet, you may not see **Book a time** at first. When they do, you
+get a **You can now book a call with {name}** notice in Balo and by email, with a **Book a call**
+button, on each open case where nothing is booked yet. You get it once per case each time {name} becomes bookable.
+
+Choose **Book a time** to find a slot with them when it's offered, or **Back to the case**. There's
+nothing to cancel.
 
 ## If your expert calls you
 

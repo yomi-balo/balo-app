@@ -2,10 +2,11 @@
 
 import { useCallback, useId, useRef } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { Phone, PhoneMissed, X } from 'lucide-react';
+import { MessageSquare, Phone, PhoneMissed, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CALL_NOW_COPY } from '@/lib/call-now/call-now-copy';
 import { CALL_TOAST_COPY, formatMissedTime } from '@/lib/call-now/call-toast-copy';
+import { MISSED_CALL_COPY } from '@/lib/call-now/missed-call-copy';
 import { UP_NEXT_JOIN } from '@/lib/meetings/up-next-copy';
 import { cn } from '@/lib/utils';
 import { JoinMeetingButton } from '../meetings/join-meeting-button';
@@ -261,8 +262,12 @@ function MissedBody({
           {view.engagementId !== null && (
             <div className="mt-3">
               <Button type="button" variant="outline" size="sm" onClick={() => onCallBack(view)}>
-                <Phone className="size-3.5" aria-hidden="true" />
-                {CALL_TOAST_COPY.callBack}
+                {view.viewerSide === 'expert' ? (
+                  <MessageSquare className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <Phone className="size-3.5" aria-hidden="true" />
+                )}
+                {view.viewerSide === 'expert' ? MISSED_CALL_COPY.reply : CALL_TOAST_COPY.callBack}
               </Button>
             </div>
           )}

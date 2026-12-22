@@ -75,6 +75,12 @@ import {
   CaseOpenedByMessageAdminEmail,
   caseOpenedByMessageAdminHeading,
 } from './case-opened-by-message-admin.js';
+import { CallNoAnswerAdminEmail, callNoAnswerAdminHeading } from './call-no-answer-admin.js';
+import {
+  ExpertBookableOnCaseEmail,
+  expertBookableOnCaseCopy,
+  expertBookableOnCasePath,
+} from './expert-bookable-on-case.js';
 import { ReviewNudgeEmail } from './review-nudge.js';
 import {
   EngagementAcceptedExpertEmail,
@@ -672,7 +678,10 @@ function callMissedEmail(
     callerPersonLabel: text('callerPersonLabel', 'Your client'),
     caseTitle: text('callCaseTitle', 'your case'),
     time: formatCallTimeForRecipient(text('lastMissedAtIso', ''), text('calleeTimeZone', 'UTC')),
+    expertBookable: data.expertBookable === true,
   });
+  const leftMessage = optionalText(data.leftMessage);
+  const isExpert = calleeSide === 'expert';
   return {
     component: React.createElement(CallMissedEmail, {
       firstName: (data.recipientName as string) ?? 'there',
@@ -680,6 +689,11 @@ function callMissedEmail(
       body: copy.body,
       caseUrl: `${BASE_URL}/cases/${text('engagementId', '')}`,
       baseUrl: BASE_URL,
+      buttonLabel: isExpert ? 'Open the case' : 'Open case',
+      nextStep: copy.nextStep,
+      leftMessage,
+      leftMessageHeading: `${text('callerFirstName', 'Your client')} left a message`,
+      showMovedNote: isExpert && data.expertSignedIn === false,
     }),
     subject: sanitizeSubjectTitle(copy.subject),
   };
@@ -1689,6 +1703,48 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
           expertName,
           expertAgencyName,
         })
+      ),
+    };
+  },
+
+  // BAL-707 — Balo staff hear of every unanswered client ring. `callerPersonLabel` and
+  // `calleeExpertLabel` are hydrated by the resolver; the link is the case, as in the sibling
+  // staff email above.
+  'call-no-answer-admin': (data) => {
+    const callerPersonLabel = (data.callerPersonLabel as string) ?? 'A client';
+    const calleeExpertLabel = (data.calleeExpertLabel as string) ?? 'an expert';
+    return {
+      component: React.createElement(CallNoAnswerAdminEmail, {
+        callerPersonLabel,
+        calleeExpertLabel,
+        caseTitle: (data.callCaseTitle as string) ?? 'a case',
+        startedAtIso: (data.startedAt as string) ?? '',
+        expertSignedIn: data.expertSignedIn !== false,
+        expertHasCalendar: data.expertHasCalendar !== false,
+        expertHasVerifiedMobile: data.expertPhoneVerified !== false,
+        caseUrl: `${BASE_URL}/cases/${(data.engagementId as string) ?? ''}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: sanitizeSubjectTitle(
+        callNoAnswerAdminHeading({ callerPersonLabel, calleeExpertLabel })
+      ),
+    };
+  },
+
+  // BAL-707 — a waiting client is told the expert can now be booked. One email per case.
+  'expert-bookable-on-case-client': (data) => {
+    const expertFirstName = (data.expertFirstName as string) ?? 'your expert';
+    const caseTitle = (data.caseTitle as string) ?? 'your case';
+    return {
+      component: React.createElement(ExpertBookableOnCaseEmail, {
+        firstName: (data.recipientName as string) ?? 'there',
+        expertFirstName,
+        caseTitle,
+        bookUrl: `${BASE_URL}${expertBookableOnCasePath((data.engagementId as string) ?? '')}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: sanitizeSubjectTitle(
+        expertBookableOnCaseCopy({ expertFirstName, caseTitle }).subject
       ),
     };
   },

@@ -115,6 +115,7 @@ describe('conversationUnreadRecheck', () => {
     expect(mockUnreadSummaryFor).toHaveBeenCalledWith({
       conversationId: CONVERSATION_ID,
       viewerUserId: RECIPIENT_USER_ID,
+      excludeMessagesMarkedByKeyPrefix: 'call-missed-message:',
     });
     expect(result).toEqual({
       publish: true,

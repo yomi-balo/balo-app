@@ -1,3 +1,4 @@
+import type { CallSide } from '@balo/shared/meetings';
 import type { IncomingCallView } from '@/lib/call-now/call-now-types';
 import type { BellNotification } from '../notification-arrival';
 
@@ -37,6 +38,11 @@ export interface MissedToastView {
   fallbackTitle: string | null;
   fallbackBody: string | null;
   ringId: string | null;
+  /**
+   * The viewer's side of the call: the opposite of the caller's side on a row, the lens on a pending
+   * view, `null` for a legacy row that carries no caller side.
+   */
+  viewerSide: CallSide | null;
   /** Built from the cached ring while its row has not arrived yet. */
   pending: boolean;
 }
@@ -81,6 +87,11 @@ export function groupMissedRows(rows: readonly BellNotification[]): BellNotifica
   return [newest, ...rest.filter((row) => row.call?.callerUserId === callerUserId)];
 }
 
+function viewerSideFromCaller(callerSide: CallSide | null): CallSide | null {
+  if (callerSide === null) return null;
+  return callerSide === 'client' ? 'expert' : 'client';
+}
+
 function missedFromRows(group: readonly BellNotification[]): MissedToastView | null {
   const [newest] = group;
   if (newest === undefined) return null;
@@ -96,6 +107,7 @@ function missedFromRows(group: readonly BellNotification[]): MissedToastView | n
     fallbackTitle: labelled === null ? newest.title : null,
     fallbackBody: labelled === null ? newest.body : null,
     ringId: newest.call?.ringId ?? null,
+    viewerSide: viewerSideFromCaller(newest.call?.callerSide ?? null),
     pending: false,
   };
 }
@@ -112,6 +124,7 @@ function missedFromPending(view: IncomingCallView): MissedToastView {
     fallbackTitle: null,
     fallbackBody: null,
     ringId: view.ringId,
+    viewerSide: view.lens,
     pending: true,
   };
 }

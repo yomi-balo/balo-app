@@ -220,6 +220,21 @@ describe('publishCaseMessagePosted / publishCaseFileShared — the ENGAGEMENT ar
     expect(payload.contextId).toBe(access('client').engagementId);
   });
 
+  it('carries missedCallRingId only when given', () => {
+    publishCaseMessagePosted({ ...BASE, access: access('client'), preview: 'Hi' });
+    expect(publishedCall().payload).not.toHaveProperty('missedCallRingId');
+    mockPublish.mockClear();
+    publishCaseMessagePosted({
+      ...BASE,
+      access: access('client'),
+      preview: 'Hi',
+      missedCallRingId: 'a0000000-0000-4000-8000-0000000000a1',
+    });
+    expect(publishedCall().payload).toMatchObject({
+      missedCallRingId: 'a0000000-0000-4000-8000-0000000000a1',
+    });
+  });
+
   it('anchors the file event to the same engagement triple', () => {
     publishCaseFileShared({
       ...BASE,
@@ -262,9 +277,9 @@ describe('publishCaseMessagePosted / publishCaseFileShared — the ENGAGEMENT ar
     expect(messageOnly.sort()).toEqual(['preview', 'sentDuringMeeting']);
     expect(fileOnly).toEqual(['fileName']);
 
-    const CONTENT_KEYS = ['preview', 'sentDuringMeeting', 'fileName'];
+    const CONTENT_KEYS = new Set(['preview', 'sentDuringMeeting', 'fileName']);
     const anchorOf = (payload: Record<string, unknown>): Record<string, unknown> =>
-      Object.fromEntries(Object.entries(payload).filter(([key]) => !CONTENT_KEYS.includes(key)));
+      Object.fromEntries(Object.entries(payload).filter(([key]) => !CONTENT_KEYS.has(key)));
     // Everything else — the anchor triple, the recipients, the title — is IDENTICAL. That is
     // the shared-composer claim, and the reason this module exists rather than two copies.
     expect(anchorOf(messagePayload)).toEqual(anchorOf(filePayload));

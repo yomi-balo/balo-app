@@ -2,12 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-const { mockApplySearchable, mockPublish, mockTrackServerAndFlush, mockLog } = vi.hoisted(() => ({
-  mockApplySearchable: vi.fn(),
-  mockPublish: vi.fn(),
-  mockTrackServerAndFlush: vi.fn(),
-  mockLog: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-}));
+const { mockApplySearchable, mockPublish, mockTrackServerAndFlush, mockLog, mockNotifyBookable } =
+  vi.hoisted(() => ({
+    mockNotifyBookable: vi.fn(),
+    mockApplySearchable: vi.fn(),
+    mockPublish: vi.fn(),
+    mockTrackServerAndFlush: vi.fn(),
+    mockLog: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  }));
 
 vi.mock('@balo/db', () => ({
   expertSearchabilityRepository: { applySearchable: mockApplySearchable },
@@ -23,6 +25,10 @@ vi.mock('@/lib/analytics/server', () => ({
     SEARCHABILITY_CHANGED: 'expert_searchability_changed',
     BOOKABILITY_CHANGED: 'expert_bookability_changed',
   },
+}));
+
+vi.mock('@/lib/expert/bookable-notice', () => ({
+  notifyClientsExpertBookableAfterResponse: mockNotifyBookable,
 }));
 
 vi.mock('@/lib/notifications/publish', () => ({
@@ -304,6 +310,43 @@ describe('reconcileFromRead (BAL-414, D3.2 web read-path)', () => {
       distinct_id: 'profile-1',
     });
     expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('BAL-707: a false to true bookable flip tells the waiting clients', async () => {
+    mockApplySearchable.mockResolvedValue({
+      changed: true,
+      searchableTransition: null,
+      bookableTransition: { previousBookable: false },
+    });
+
+    await reconcileFromRead({
+      expertProfileId: 'profile-1',
+      actorUserId: 'user-1',
+      currentSearchable: true,
+      currentBookable: false,
+      derivation: completeDerivation(),
+    });
+
+    expect(mockNotifyBookable).toHaveBeenCalledTimes(1);
+    expect(mockNotifyBookable).toHaveBeenCalledWith('profile-1');
+  });
+
+  it('BAL-707: a true to false bookable flip tells nobody', async () => {
+    mockApplySearchable.mockResolvedValue({
+      changed: true,
+      searchableTransition: null,
+      bookableTransition: { previousBookable: true },
+    });
+
+    await reconcileFromRead({
+      expertProfileId: 'profile-1',
+      actorUserId: 'user-1',
+      currentSearchable: true,
+      currentBookable: true,
+      derivation: completeDerivation({ bookable: false, bookableFailingItems: ['phone'] }),
+    });
+
+    expect(mockNotifyBookable).not.toHaveBeenCalled();
   });
 
   it('a flip of both flags emits both arms', async () => {

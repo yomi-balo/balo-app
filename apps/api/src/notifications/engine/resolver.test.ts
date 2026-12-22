@@ -20,6 +20,8 @@ const {
   mockFindCaseByEngagementId,
   mockGetMemberRole,
   mockGetPartyForStaff,
+  mockFindExpertReachFacts,
+  mockFindLiveMessageBody,
   mockLogWarn,
 } = vi.hoisted(() => ({
   mockFindById: vi.fn(),
@@ -41,6 +43,8 @@ const {
   mockFindCaseByEngagementId: vi.fn(),
   mockGetMemberRole: vi.fn(),
   mockGetPartyForStaff: vi.fn(),
+  mockFindExpertReachFacts: vi.fn(),
+  mockFindLiveMessageBody: vi.fn(),
   mockLogWarn: vi.fn(),
 }));
 
@@ -80,6 +84,8 @@ vi.mock('@balo/db', () => ({
   },
   engagementsRepository: { findById: mockFindEngagementById },
   partyDomainsStaffRepository: { getPartyForStaff: mockGetPartyForStaff },
+  caseMissedCallsRepository: { findExpertReachFacts: mockFindExpertReachFacts },
+  conversationsRepository: { findLiveMessageBody: mockFindLiveMessageBody },
 }));
 
 import { resolveContext } from './resolver.js';
@@ -87,6 +93,7 @@ import { resolveContext } from './resolver.js';
 describe('resolveContext', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockFindExpertReachFacts.mockResolvedValue(undefined);
   });
 
   it('hydrates data.user when userId is present in payload', async () => {
@@ -1798,6 +1805,7 @@ describe('resolveContext', () => {
       const context = await resolveContext('call.no_answer', ringPayload);
 
       expect(context.data).toEqual({
+        adminUserIds: expect.any(Array),
         callCaseTitle: 'Flow migration',
         callerFirstName: 'Jordan',
         callerCompanyName: 'Northwind Industrial',
@@ -1805,6 +1813,55 @@ describe('resolveContext', () => {
         calleeTimeZone: 'Australia/Melbourne',
       });
       expect(mockFindTimezoneContext).toHaveBeenCalledWith('callee-1', 'profile-1');
+    });
+
+    it('fans an unanswered client ring out to the Balo admins', async () => {
+      mockFindCaseByEngagementId.mockResolvedValue(caseRow);
+      mockFindNamesByIds.mockResolvedValue([]);
+      mockFindTimezoneContext.mockResolvedValue(null);
+      mockFindIdsByPlatformRoles.mockResolvedValue(['admin-1']);
+
+      const context = await resolveContext('call.no_answer', ringPayload);
+
+      expect(mockFindIdsByPlatformRoles).toHaveBeenCalledWith(['admin', 'super_admin']);
+      expect(context.data.adminUserIds).toEqual(['admin-1']);
+    });
+
+    it('hydrates how the called expert can be reached for a client caller', async () => {
+      mockFindCaseByEngagementId.mockResolvedValue(caseRow);
+      mockFindNamesByIds.mockResolvedValue([]);
+      mockFindTimezoneContext.mockResolvedValue(null);
+      mockFindExpertReachFacts.mockResolvedValue({
+        expertFirstName: 'Sandy',
+        expertLastName: 'Cho',
+        agencyName: null,
+        legacyBubbleId: null,
+        lastActiveAt: null,
+        phoneVerified: false,
+        hasActiveCalendar: true,
+        bookable: true,
+      });
+
+      const context = await resolveContext('call.no_answer', ringPayload);
+
+      expect(mockFindExpertReachFacts).toHaveBeenCalledWith('eng-1');
+      expect(context.data).toMatchObject({
+        expertSignedIn: true,
+        expertBookable: true,
+        expertHasCalendar: true,
+        expertPhoneVerified: false,
+        calleeExpertLabel: 'Sandy Cho',
+      });
+    });
+
+    it('reads no expert facts for an expert caller', async () => {
+      mockFindCaseByEngagementId.mockResolvedValue(caseRow);
+      mockFindNamesByIds.mockResolvedValue([]);
+      mockFindTimezoneContext.mockResolvedValue(null);
+
+      await resolveContext('call.no_answer', { ...ringPayload, callerSide: 'expert' });
+
+      expect(mockFindExpertReachFacts).not.toHaveBeenCalled();
     });
 
     it('reads no company and uses the saved zone for an expert caller', async () => {

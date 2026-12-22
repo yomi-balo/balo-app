@@ -2538,8 +2538,10 @@ describe('Call now rules (BAL-652)', () => {
   });
 
   describe('call.no_answer', () => {
-    it('is a bell item to the callee only, chosen by the caller side', () => {
-      const toExpert = firing('call.no_answer', { callerSide: 'client' });
+    it('is a bell item to the callee, chosen by the caller side', () => {
+      const toExpert = firing('call.no_answer', { callerSide: 'client' }).filter(
+        (rule) => rule.channel === 'in-app'
+      );
       const toClient = firing('call.no_answer', { callerSide: 'expert' });
 
       expect(toExpert).toHaveLength(1);
@@ -2554,6 +2556,20 @@ describe('Call now rules (BAL-652)', () => {
         recipient: 'callee',
         template: 'call-missed-client',
       });
+    });
+
+    it('emails Balo staff only when the caller is the client', () => {
+      const clientCall = firing('call.no_answer', { callerSide: 'client' });
+      expect(clientCall.find((rule) => rule.recipient === 'admin_users')).toMatchObject({
+        channel: 'email',
+        template: 'call-no-answer-admin',
+        priority: 'normal',
+      });
+      expect(
+        firing('call.no_answer', { callerSide: 'expert' }).some(
+          (rule) => rule.recipient === 'admin_users'
+        )
+      ).toBe(false);
     });
 
     it('keeps at least one rule, or the worker follow-up would never run', () => {
@@ -2580,6 +2596,25 @@ describe('Call now rules (BAL-652)', () => {
         template: 'call-missed-client',
       });
     });
+  });
+
+  describe('expert.bookable_on_case', () => {
+    it('is an email and an in-app row to the client, and never SMS', () => {
+      const rules = firing('expert.bookable_on_case', { recipientId: 'user-1' });
+      expect(rules.map((rule) => [rule.channel, rule.recipient, rule.template])).toEqual([
+        ['email', 'client', 'expert-bookable-on-case-client'],
+        ['in-app', 'client', 'expert-bookable-on-case-client'],
+      ]);
+      expect(rules.some((rule) => rule.channel === 'sms')).toBe(false);
+    });
+
+    it('does nothing without a recipient', () => {
+      expect(firing('expert.bookable_on_case', {})).toHaveLength(0);
+    });
+  });
+
+  it.each(['call.no_answer', 'call.missed_email_due'])('%s has no sms rule', (event) => {
+    expect((notificationRules[event] ?? []).some((rule) => rule.channel === 'sms')).toBe(false);
   });
 
   it.each(['call.declined', 'call.stopped', 'call.connected'])('%s has no rule', (event) => {
@@ -2619,7 +2654,9 @@ describe('Call now rules (BAL-652)', () => {
             /^(Missed call from |.+ is calling$)/
           );
         } else {
-          expect(getEmailTemplate(template, data).subject).toMatch(/^You missed a call from /);
+          expect(getEmailTemplate(template, data).subject).toMatch(
+            /^(You missed a call from |.+ tried to call .+)/
+          );
         }
       }
     );

@@ -33,6 +33,8 @@ const mockFindCase = vi.fn();
 const mockFindOwner = vi.fn();
 const mockFindAwaiting = vi.fn();
 const mockTrackServer = vi.fn();
+const mockFindRing = vi.fn();
+const mockHasWrittenSince = vi.fn();
 
 vi.mock('@balo/db', () => ({
   conversationsRepository: {
@@ -42,6 +44,12 @@ vi.mock('@balo/db', () => ({
   caseEngagementsRepository: {
     findByEngagementId: (...a: unknown[]) => mockFindCase(...a),
     findAwaitingExpertReply: (...a: unknown[]) => mockFindAwaiting(...a),
+  },
+  meetingRingsRepository: {
+    findByIdForParty: (...a: unknown[]) => mockFindRing(...a),
+  },
+  caseMissedCallsRepository: {
+    hasMessageFromSenderSince: (...a: unknown[]) => mockHasWrittenSince(...a),
   },
   companiesRepository: {
     findOwnerUserIdByCompanyId: (...a: unknown[]) => mockFindOwner(...a),
@@ -141,6 +149,8 @@ function seed(over: { access?: Partial<Access> } = {}): void {
   mockFindCase.mockResolvedValue({ title: 'Flow interview loop' });
   mockFindOwner.mockResolvedValue(OWNER_ID);
   mockFindAwaiting.mockResolvedValue(undefined);
+  mockFindRing.mockResolvedValue(undefined);
+  mockHasWrittenSince.mockResolvedValue(false);
 }
 
 beforeEach(() => {
@@ -511,5 +521,99 @@ describe('postCaseMessageAction — case_first_expert_reply (BAL-705)', () => {
       'First expert reply analytics failed',
       expect.objectContaining({ engagementId: ENGAGEMENT_ID })
     );
+  });
+});
+
+describe('postCaseMessageAction — the missed-call flag (BAL-707)', () => {
+  const RING_ID = 'a0000000-0000-4000-8000-0000000000a1';
+  const ENDED_AT = new Date(Date.now() - 5 * 60_000);
+
+  function ring(over: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id: RING_ID,
+      callerUserId: USER_ID,
+      callerSide: 'client',
+      engagementId: ENGAGEMENT_ID,
+      status: 'unanswered',
+      endedAt: ENDED_AT,
+      ...over,
+    };
+  }
+
+  async function post(): Promise<void> {
+    const result = await postCaseMessageAction({ ...INPUT, missedCallRingId: RING_ID });
+    expect(result.success).toBe(true);
+  }
+
+  it('an eligible unanswered ring puts missedCallRingId on the publish', async () => {
+    mockFindRing.mockResolvedValue(ring());
+    await post();
+    expect(mockFindRing).toHaveBeenCalledWith(RING_ID, USER_ID);
+    expect(mockHasWrittenSince).toHaveBeenCalledWith({
+      conversationId: CONVERSATION_ID,
+      senderUserId: USER_ID,
+      since: ENDED_AT,
+    });
+    expect(notifiedPayload()).toMatchObject({ missedCallRingId: RING_ID });
+  });
+
+  it('checks the sender has not written since BEFORE posting this message', async () => {
+    mockFindRing.mockResolvedValue(ring());
+    await post();
+    const [writtenOrder] = mockHasWrittenSince.mock.invocationCallOrder;
+    const [postOrder] = mockPostMessage.mock.invocationCallOrder;
+    expect(writtenOrder).toBeLessThan(postOrder ?? 0);
+  });
+
+  it('no flag without the field', async () => {
+    await postCaseMessageAction(INPUT);
+    expect(mockFindRing).not.toHaveBeenCalled();
+    expect(notifiedPayload()).not.toHaveProperty('missedCallRingId');
+  });
+
+  it.each([
+    ['a declined ring', { status: 'declined' }],
+    ['a connected ring', { status: 'connected' }],
+    ['a foreign ring (caller is another user)', { callerUserId: OWNER_ID }],
+    ['an expert-side ring', { callerSide: 'expert' }],
+    ['another engagement', { engagementId: 'e0000000-0000-4000-8000-0000000000ff' }],
+    ['a ring that ended before the window', { endedAt: new Date(Date.now() - 61 * 60_000) }],
+    ['a ring that has not ended', { endedAt: null }],
+  ])('%s: still posts, no flag', async (_label, over) => {
+    mockFindRing.mockResolvedValue(ring(over));
+    await post();
+    expect(mockPostMessage).toHaveBeenCalledTimes(1);
+    expect(notifiedPayload()).not.toHaveProperty('missedCallRingId');
+  });
+
+  it('an unknown ring: still posts, no flag, warns', async () => {
+    mockFindRing.mockResolvedValue(undefined);
+    await post();
+    expect(notifiedPayload()).not.toHaveProperty('missedCallRingId');
+    expect(log.warn).toHaveBeenCalled();
+  });
+
+  it('the sender having posted since the ring: still posts, no flag', async () => {
+    mockFindRing.mockResolvedValue(ring());
+    mockHasWrittenSince.mockResolvedValue(true);
+    await post();
+    expect(notifiedPayload()).not.toHaveProperty('missedCallRingId');
+  });
+
+  it('a read error: still posts, no flag, warns', async () => {
+    mockFindRing.mockRejectedValue(new Error('db down'));
+    await post();
+    expect(notifiedPayload()).not.toHaveProperty('missedCallRingId');
+    expect(log.warn).toHaveBeenCalledWith(
+      'Missed-call flag check failed — posting as an ordinary message',
+      expect.objectContaining({ ringId: RING_ID })
+    );
+  });
+
+  it('rejects a non-uuid ring id', async () => {
+    expect(await postCaseMessageAction({ ...INPUT, missedCallRingId: 'nope' })).toEqual({
+      success: false,
+      error: 'Invalid request.',
+    });
   });
 });

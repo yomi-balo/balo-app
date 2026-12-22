@@ -59,6 +59,7 @@ export function CaseConversationPanel({
   lens,
   viewerUserId,
   focusRequest = 0,
+  prefill,
   hasConsultations = false,
   onThreadMessage,
 }: Readonly<{
@@ -68,6 +69,8 @@ export function CaseConversationPanel({
   viewerUserId: string;
   /** A counter: each bump moves focus into the composer (the nudge's Reply button). */
   focusRequest?: number;
+  /** Replaces the draft and moves focus to the composer whenever `seq` changes. */
+  prefill?: { text: string; seq: number };
   /** The case has consultation rows; only then is "between calls" a true description. */
   hasConsultations?: boolean;
   /** Fired when a message lands in the thread — `own` is true for the viewer's own send. */
@@ -104,6 +107,25 @@ export function CaseConversationPanel({
     lastFocusRequestRef.current = focusRequest;
     containerRef.current?.querySelector('textarea')?.focus();
   }, [focusRequest]);
+
+  // Skips the first run; each later `seq` change replaces the draft, focuses the composer and
+  // puts the caret after the text, once React has committed the new value.
+  const lastPrefillSeqRef = useRef(prefill?.seq ?? 0);
+  useEffect(() => {
+    if (prefill === undefined || lastPrefillSeqRef.current === prefill.seq) return;
+    lastPrefillSeqRef.current = prefill.seq;
+    setDraft((current) => {
+      if (current.trim().length === 0) return prefill.text;
+      return current.includes(prefill.text) ? current : `${current}\n${prefill.text}`;
+    });
+    const frame = requestAnimationFrame(() => {
+      const field = containerRef.current?.querySelector('textarea');
+      if (!field) return;
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [prefill]);
 
   const handleRealtimeFile = useCallback((incoming: ConversationFileView) => {
     setFiles((current) =>

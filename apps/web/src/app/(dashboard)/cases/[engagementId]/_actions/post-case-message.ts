@@ -3,7 +3,13 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { caseEngagementsRepository, conversationsRepository } from '@balo/db';
+import {
+  caseEngagementsRepository,
+  caseMissedCallsRepository,
+  conversationsRepository,
+  meetingRingsRepository,
+} from '@balo/db';
+import { CALL_NOW_MESSAGE_WINDOW_MS } from '@balo/shared/meetings';
 import { CASE_MESSAGING_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 import { requireOnboardedUser } from '@/lib/auth/session';
 import { errorMessage, log } from '@/lib/logging';
@@ -78,12 +84,76 @@ async function trackFirstExpertReply(input: {
   }
 }
 
+/**
+ * The ring id a message sent from the call-ended card flags it with, or `undefined` when it is an
+ * ordinary message (no ring given, or it fails a check). Only an
+ * unanswered ring the sender placed as the client, on this case, that ended inside the message
+ * window and that the sender has not already written after, is eligible. A declined ring's
+ * message is an ordinary message (no missed-call email exists to swap), and so is any that fails
+ * a check. Never throws and never fails the post.
+ */
+async function resolveMissedCallFlag(input: {
+  ringId: string | undefined;
+  userId: string;
+  engagementId: string;
+  conversationId: string;
+}): Promise<string | undefined> {
+  const { ringId, userId, engagementId, conversationId } = input;
+  if (ringId === undefined) return undefined;
+  try {
+    const ring = await meetingRingsRepository.findByIdForParty(ringId, userId);
+    const endedAt = ring?.endedAt ?? null;
+    const eligible =
+      ring !== undefined &&
+      endedAt !== null &&
+      ring.callerUserId === userId &&
+      ring.callerSide === 'client' &&
+      ring.engagementId === engagementId &&
+      Date.now() - endedAt.getTime() <= CALL_NOW_MESSAGE_WINDOW_MS;
+    if (!eligible) {
+      log.warn('Missed-call flag refused: ring not eligible', { ringId, engagementId, userId });
+      return undefined;
+    }
+    if (ring.status !== 'unanswered' && ring.status !== 'declined') {
+      log.warn('Missed-call flag refused: ring was not missed', {
+        ringId,
+        engagementId,
+        status: ring.status,
+      });
+      return undefined;
+    }
+    const alreadyWrote = await caseMissedCallsRepository.hasMessageFromSenderSince({
+      conversationId,
+      senderUserId: userId,
+      since: endedAt,
+    });
+    if (alreadyWrote) {
+      log.warn('Missed-call flag refused: sender already wrote since the ring', {
+        ringId,
+        engagementId,
+        userId,
+      });
+      return undefined;
+    }
+    return ring.status === 'unanswered' ? ringId : undefined;
+  } catch (error) {
+    log.warn('Missed-call flag check failed — posting as an ordinary message', {
+      ringId,
+      engagementId,
+      error: errorMessage(error),
+    });
+    return undefined;
+  }
+}
+
 const inputSchema = z
   .object({
     engagementId: z.uuid(),
     // 20000 = a coarse server DoS bound on the RAW payload; the UX limit is
     // MESSAGE_MAX_TEXT *plain* characters, enforced below after the strip.
     body: z.string().min(1).max(20000),
+    /** The Call now ring whose end card this message was left from (BAL-707). */
+    missedCallRingId: z.uuid().optional(),
   })
   .strict();
 
@@ -125,7 +195,7 @@ export async function postCaseMessageAction(
   if (!parsed.success) {
     return { success: false, error: 'Invalid request.' };
   }
-  const { engagementId, body } = parsed.data;
+  const { engagementId, body, missedCallRingId } = parsed.data;
 
   try {
     const access = await resolveCaseAccess(engagementId, user.id);
@@ -146,6 +216,14 @@ export async function postCaseMessageAction(
     }
 
     const { conversationId } = access;
+    // Resolved BEFORE the post: the check "has the sender written since the ring" must not see
+    // this message.
+    const flaggedRingId = await resolveMissedCallFlag({
+      ringId: missedCallRingId,
+      userId: user.id,
+      engagementId,
+      conversationId,
+    });
     const awaitingBefore = await readAwaitingBeforePost(engagementId);
     const row = await conversationsRepository.postMessage({
       conversationId,
@@ -226,6 +304,7 @@ export async function postCaseMessageAction(
         senderName,
         correlationId: row.id,
         preview: previewOfPlainText(plainText),
+        missedCallRingId: flaggedRingId,
       });
     }
 

@@ -225,15 +225,17 @@ export function selectCaseNudge(input: CaseNudgeInput): CaseNudge {
 }
 
 /**
- * The nudge the case SURFACE shows: the generic {@link CaseNudge} plus the two states that exist
- * only before any call is booked on a case opened by a message.
+ * The nudge the case SURFACE shows: the generic {@link CaseNudge} plus the three states that exist
+ * only before any call is booked on a case opened by a message or rung without an answer.
  */
 export type CaseSurfaceNudge =
   | CaseNudge
   /** CLIENT lens — the first message is sent and the expert has not answered yet. */
   | { readonly kind: 'awaiting_reply' }
   /** EXPERT lens — a client's first message is waiting for an answer. */
-  | { readonly kind: 'reply_needed' };
+  | { readonly kind: 'reply_needed' }
+  /** EXPERT lens — a client rang and nobody answered, and the expert has not responded since. */
+  | { readonly kind: 'missed_call' };
 
 export interface CaseSurfaceNudgeContext {
   readonly lens: 'client' | 'expert';
@@ -241,6 +243,8 @@ export interface CaseSurfaceNudgeContext {
   readonly awaitingExpertReply: boolean;
   /** The expert can be booked right now. Always false on the expert lens. */
   readonly expertBookable: boolean;
+  /** The case has an open missed call from the client (see `findOpenForCase`). */
+  readonly missedCall: boolean;
 }
 
 /**
@@ -250,6 +254,7 @@ export interface CaseSurfaceNudgeContext {
  *
  * ```
  * base is not nothing_booked              → base
+ * expert lens + open missed call          → missed_call   (outranks reply_needed: the call is more specific)
  * awaiting an expert reply                → client: awaiting_reply | expert: reply_needed
  * client + expert not bookable            → null   (never offer a Book button that cannot work)
  * otherwise                               → base
@@ -263,6 +268,8 @@ export function selectCaseSurfaceNudge(
   context: CaseSurfaceNudgeContext
 ): CaseSurfaceNudge {
   if (base?.kind !== 'nothing_booked') return base;
+
+  if (context.lens === 'expert' && context.missedCall) return { kind: 'missed_call' };
 
   if (context.awaitingExpertReply) {
     return context.lens === 'client' ? { kind: 'awaiting_reply' } : { kind: 'reply_needed' };

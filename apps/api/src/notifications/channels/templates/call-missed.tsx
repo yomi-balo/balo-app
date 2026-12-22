@@ -1,4 +1,5 @@
-import { EmailShell, Greeting, Paragraph, PrimaryButton, Title } from './email-kit.js';
+import { EXPERT_MOVED_NOTE } from './case-opened-by-message-expert.js';
+import { EmailShell, Greeting, Notice, Paragraph, PrimaryButton, Title } from './email-kit.js';
 import { recipientDisplayZone } from './meeting-guest-emails.js';
 
 /**
@@ -46,11 +47,15 @@ export interface CallMissedCopyInput {
   readonly callerPersonLabel: string;
   readonly caseTitle: string;
   readonly time: string;
+  /** Expert arm only: whether the expert can already be booked, which picks the next-step line. */
+  readonly expertBookable?: boolean;
 }
 
 export interface CallMissedCopy {
   readonly subject: string;
   readonly body: string;
+  /** Expert arm only: what the expert can do about it. */
+  readonly nextStep?: string;
 }
 
 /** The email's subject and body for either callee side (copy sheet §2, verbatim). */
@@ -59,12 +64,17 @@ export function buildCallMissedCopy(input: Readonly<CallMissedCopyInput>): CallM
   if (input.calleeSide === 'client') {
     return {
       subject: `You missed a call from ${input.callerFirstName}`,
-      body: `${input.callerFirstName} tried to call you${when} about ${input.caseTitle}. Nothing was charged. Open the case to call back or book a time.`,
+      body: `${input.callerFirstName} tried to call you${when} about ${input.caseTitle}. Open the case to call back or book a time.`,
     };
   }
+  const nextStep =
+    input.expertBookable === true
+      ? `Reply on Balo, or ask ${input.callerCompanyName} to book a time.`
+      : `Reply on Balo, or connect your calendar so ${input.callerCompanyName} can book a time with you.`;
   return {
-    subject: `You missed a call from ${input.callerCompanyName}`,
-    body: `${input.callerPersonLabel} tried to call you${when} about ${input.caseTitle}. Nothing was counted or charged. Open the case to call back.`,
+    subject: `You missed a call from ${input.callerPersonLabel}`,
+    body: `${input.callerFirstName} tried to call you${when} about ${input.caseTitle}.`,
+    nextStep,
   };
 }
 
@@ -74,6 +84,14 @@ export interface CallMissedEmailProps {
   readonly body: string;
   readonly caseUrl: string;
   readonly baseUrl: string;
+  /** The button's label. */
+  readonly buttonLabel: string;
+  /** The client's message, quoted under {@link leftMessageHeading}. Absent when none was left. */
+  readonly leftMessage?: string;
+  readonly leftMessageHeading?: string;
+  readonly nextStep?: string;
+  /** True adds the "Balo has moved" note for an expert who has not signed in to the new platform. */
+  readonly showMovedNote?: boolean;
 }
 
 export function CallMissedEmail({
@@ -82,13 +100,25 @@ export function CallMissedEmail({
   body,
   caseUrl,
   baseUrl,
+  buttonLabel,
+  leftMessage,
+  leftMessageHeading,
+  nextStep,
+  showMovedNote = false,
 }: Readonly<CallMissedEmailProps>) {
   return (
     <EmailShell previewText={heading} baseUrl={baseUrl}>
       <Title>{heading}</Title>
       <Greeting firstName={firstName} />
       <Paragraph>{body}</Paragraph>
-      <PrimaryButton href={caseUrl}>Open case</PrimaryButton>
+      {leftMessage === undefined ? null : (
+        <Notice tone="neutral" heading={leftMessageHeading}>
+          {leftMessage}
+        </Notice>
+      )}
+      {nextStep === undefined ? null : <Paragraph>{nextStep}</Paragraph>}
+      <PrimaryButton href={caseUrl}>{buttonLabel}</PrimaryButton>
+      {showMovedNote ? <Notice tone="info">{EXPERT_MOVED_NOTE}</Notice> : null}
     </EmailShell>
   );
 }

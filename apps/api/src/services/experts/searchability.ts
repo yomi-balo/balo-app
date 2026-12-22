@@ -19,6 +19,7 @@ import type {
   ExpertSearchabilityRestoredPayload,
 } from '@balo/shared/notifications';
 import { notificationEvents } from '../../notifications/publisher.js';
+import { notifyClientsExpertBookable } from './bookable-notice.js';
 
 const log = createLogger('expert-searchability');
 
@@ -143,7 +144,8 @@ export async function commitSearchabilityPlan(
 /**
  * POST-COMMIT effects, one arm per flag. A `searchable` flip logs, tracks and (when
  * `publishNotification`) publishes the searchability notification; a `bookable` flip logs and
- * tracks only and never publishes. ⚠ NEVER call inside a transaction — a publish from inside
+ * tracks, and a false→true flip (when `publishNotification`) also tells each waiting client the expert
+ * can now be booked. ⚠ NEVER call inside a transaction — a publish from inside
  * `db.transaction` fires before commit and does not roll back
  * (`packages/db/src/invariants/repositories-never-notify.test.ts`). A no-op when
  * `result.changed === false` — that IS the idempotence guarantee: a retried job or a
@@ -161,6 +163,13 @@ export async function emitSearchabilityChange(input: {
 
   if (result.bookableTransition !== null) {
     emitBookabilityChange(input, result.bookableTransition);
+    if (
+      input.publishNotification &&
+      input.plan.targetBookable &&
+      !result.bookableTransition.previousBookable
+    ) {
+      await notifyClientsExpertBookable(input.expertProfileId);
+    }
   }
   if (result.searchableTransition !== null) {
     await emitSearchableChange(input, result.searchableTransition);

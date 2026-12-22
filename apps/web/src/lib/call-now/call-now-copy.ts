@@ -23,10 +23,8 @@ export const CALL_NOW_COPY = {
   lateNight: (name: string, time: string): string =>
     `It’s ${time} for ${name} — book a time instead`,
   confirmTitle: (name: string): string => `Call ${name} now?`,
-  clientOnline: (name: string): string =>
-    `${name} is online. We’ll let them know you’re calling and you’ll wait in the call room. If ${name} doesn’t pick up, nothing is charged.`,
-  clientOffline: (name: string): string =>
-    `${name} isn’t online right now. We’ll send a text, but they may not see it in time. If they don’t pick up, nothing is charged — booking a time is the surer way to talk.`,
+  clientOnline: (name: string): string => `You’ll wait in the call room while we contact ${name}.`,
+  mayNotBeFree: (name: string): string => `${name} may not be free right now.`,
   clientTerms: (rateLine: string): string => `${rateLine}. The timer starts when you’re both in.`,
   clientTermsNoRate: 'The timer starts when you’re both in.',
   expertConfirm: (name: string): string =>
@@ -37,21 +35,18 @@ export const CALL_NOW_COPY = {
   callAnyway: 'Call anyway',
   bookInstead: 'Book a time',
   callingTitle: (name: string): string => `Calling ${name}`,
-  callingClient: (name: string, sms: boolean): string => {
-    const reached = sms ? `We’ve texted ${name}` : `We’ve let ${name} know`;
-    return `${reached}. Nothing is charged while you wait — the timer starts once you’re both in.`;
-  },
+  callingClient: (name: string): string =>
+    `Stay on this page. The call opens here when ${name} answers.`,
   callingExpert: (name: string): string =>
     `We’ve let ${name} know. Waiting isn’t counted on an unscheduled call — the timer starts once you’re both in.`,
   stop: 'Stop calling',
   noAnswerTitle: (name: string): string => `No answer from ${name}`,
   declinedTitle: (name: string): string => `${name} can’t talk right now`,
-  declinedClient: 'Nothing was charged.',
-  declinedExpert: 'Nothing was counted or charged.',
+  declinedClient: (name: string): string => `${name} usually replies within 2 hours.`,
+  declinedExpert: '',
   noAnswerClient: (name: string): string =>
-    `Nothing was charged. ${name} will see that you called.`,
-  noAnswerExpert: (name: string): string =>
-    `Nothing was counted or charged. ${name} will see that you called.`,
+    `${name} has been contacted and usually replies within 2 hours.`,
+  noAnswerExpert: (name: string): string => `${name} will see that you called.`,
   backToCase: 'Back to the case',
   rowNote: 'Unscheduled call',
   rowNoteMoved: (bookedFor: string): string => `Started early — was booked for ${bookedFor}`,
@@ -71,15 +66,15 @@ export const CALL_NOW_COPY = {
   /** NEW */
   addCredit: 'Add credit',
   /** NEW */
-  stoppedToast: 'Call stopped — nothing was charged.',
+  stoppedToast: 'Call stopped.',
   /** NEW — a Join or an answer that reached a ring which has already ended. */
   answerEndedToast: (name: string): string =>
-    `${name}’s call has ended — nothing was charged. You can call them back from the case.`,
+    `${name}’s call has ended. You can call them back from the case.`,
   /** NEW — the ring lapsed while the callee was topping up: the credit is in, no call happened. */
   answerEndedAfterTopUpToast: (name: string): string =>
     `Your credit was added. ${name}’s call ended before it connected — nothing was charged for the call. You can call them back from the case.`,
   /** NEW — the caller's room lost track of the ring (the ring read keeps failing). */
-  ringLostToast: 'We lost track of this call — nothing was charged. Try again from the case.',
+  ringLostToast: 'We lost track of this call. Try again from the case.',
   /** NEW — credit was added, but the call still could not start. */
   fundedRetryToast: 'Your credit was added. The call didn’t start — try again.',
   /** NEW — the explicit answer control on the call room when the client must commit. */

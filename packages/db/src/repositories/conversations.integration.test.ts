@@ -25,6 +25,7 @@ import {
   meetingFactory,
   meetingFileFactory,
   meetingRecordingFactory,
+  scheduledNotificationFactory,
   transcriptFactory,
 } from '../test/factories';
 import { expectConstraintViolation } from '../test/helpers/expect-check-violation';
@@ -1725,6 +1726,116 @@ describe('conversationsRepository.unreadSummaryFor', () => {
       );
     }
   });
+
+  describe('excludeMessagesMarkedByKeyPrefix (BAL-707)', () => {
+    const PREFIX = 'call-missed-message:';
+    const base = Date.parse('2026-06-18T00:00:00Z');
+
+    async function seedThread(): Promise<{
+      conversationId: string;
+      viewerId: string;
+      senderId: string;
+      otherSenderId: string;
+      earlier: { id: string };
+      marked: { id: string };
+    }> {
+      const { conversationId } = await requestExpertRelationshipFactory();
+      const viewer = await userFactory();
+      const sender = await userFactory();
+      const otherSender = await userFactory();
+      const earlier = await conversationMessageFactory({
+        conversationId,
+        senderUserId: sender.id,
+        body: '<p>earlier</p>',
+        createdAt: new Date(base),
+      });
+      const marked = await conversationMessageFactory({
+        conversationId,
+        senderUserId: otherSender.id,
+        body: '<p>left from the call box</p>',
+        createdAt: new Date(base + 1000),
+      });
+      return {
+        conversationId,
+        viewerId: viewer.id,
+        senderId: sender.id,
+        otherSenderId: otherSender.id,
+        earlier,
+        marked,
+      };
+    }
+
+    it.each(['pending', 'claimed', 'published'] as const)(
+      'drops a message with a %s marker from the counts, the preview and the sender count',
+      async (status) => {
+        const t = await seedThread();
+        await scheduledNotificationFactory({
+          dedupeKey: `${PREFIX}${t.marked.id}`,
+          values: { status },
+        });
+
+        const summary = await conversationsRepository.unreadSummaryFor({
+          conversationId: t.conversationId,
+          viewerUserId: t.viewerId,
+          excludeMessagesMarkedByKeyPrefix: PREFIX,
+        });
+
+        expect(summary.unreadMessageCount).toBe(1);
+        expect(summary.distinctInboundSenderCount).toBe(1);
+        expect(summary.latestInboundSenderUserId).toBe(t.senderId);
+        expect(summary.latestInboundBody).toBe('<p>earlier</p>');
+      }
+    );
+
+    it.each(['skipped', 'failed', 'cancelled'] as const)(
+      'still counts a message whose marker is %s, so a lost email falls back to the digest',
+      async (status) => {
+        const t = await seedThread();
+        await scheduledNotificationFactory({
+          dedupeKey: `${PREFIX}${t.marked.id}`,
+          values: { status },
+        });
+
+        const summary = await conversationsRepository.unreadSummaryFor({
+          conversationId: t.conversationId,
+          viewerUserId: t.viewerId,
+          excludeMessagesMarkedByKeyPrefix: PREFIX,
+        });
+
+        expect(summary.unreadMessageCount).toBe(2);
+        expect(summary.latestInboundBody).toBe('<p>left from the call box</p>');
+      }
+    );
+
+    it('ignores a soft-deleted marker, another prefix, and the exclusion when the prefix is omitted', async () => {
+      const t = await seedThread();
+      await scheduledNotificationFactory({
+        dedupeKey: `${PREFIX}${t.marked.id}`,
+        values: { status: 'pending', deletedAt: new Date() },
+      });
+      await scheduledNotificationFactory({
+        dedupeKey: `other-prefix:${t.earlier.id}`,
+        values: { status: 'pending' },
+      });
+
+      const withPrefix = await conversationsRepository.unreadSummaryFor({
+        conversationId: t.conversationId,
+        viewerUserId: t.viewerId,
+        excludeMessagesMarkedByKeyPrefix: PREFIX,
+      });
+      expect(withPrefix.unreadMessageCount).toBe(2);
+
+      await scheduledNotificationFactory({
+        dedupeKey: `${PREFIX}${t.marked.id}`,
+        values: { status: 'pending' },
+      });
+      const without = await conversationsRepository.unreadSummaryFor({
+        conversationId: t.conversationId,
+        viewerUserId: t.viewerId,
+      });
+      expect(without.unreadMessageCount).toBe(2);
+    });
+  });
 });
 
 describe('conversationsRepository.markThreadRead', () => {
@@ -2448,5 +2559,37 @@ describe('conversationsRepository.relationshipsWithExpertMessage', () => {
     ]);
 
     expect(got).toEqual(new Set([asked.relationship.id]));
+  });
+});
+
+describe('conversationsRepository.findLiveMessageBody (BAL-707)', () => {
+  it('returns the body of a live message by that sender in that conversation, else undefined', async () => {
+    const { conversationId } = await requestExpertRelationshipFactory();
+    const author = await userFactory();
+    const live = await conversationMessageFactory({
+      conversationId,
+      senderUserId: author.id,
+      body: '<p>hello</p>',
+      createdAt: new Date('2026-06-18T00:00:00Z'),
+    });
+    const deleted = await conversationMessageFactory({
+      conversationId,
+      senderUserId: author.id,
+      createdAt: new Date('2026-06-18T00:01:00Z'),
+      deletedAt: new Date('2026-06-18T00:02:00Z'),
+    });
+
+    const find = (messageId: string, conv = conversationId, sender = author.id) =>
+      conversationsRepository.findLiveMessageBody({
+        messageId,
+        conversationId: conv,
+        senderUserId: sender,
+      });
+
+    expect(await find(live.id)).toBe('<p>hello</p>');
+    expect(await find(deleted.id)).toBeUndefined();
+    expect(await find(randomUUID())).toBeUndefined();
+    expect(await find(live.id, randomUUID())).toBeUndefined();
+    expect(await find(live.id, conversationId, randomUUID())).toBeUndefined();
   });
 });

@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   CalendarClock,
+  CalendarPlus,
   CalendarSync,
   Clock,
   MessageSquare,
+  Phone,
   Sparkles,
   Video,
   X,
@@ -29,6 +31,7 @@ import { insideCaseJoinWindow } from '@/lib/cases/case-join-window';
 import { track, RECAP_EVENTS } from '@/lib/analytics';
 import { resolutionAskPendingTitle } from '@/lib/cases/actor-attribution';
 import { expertReplyLine } from '@balo/shared/experts';
+import { MISSED_CALL_COPY } from '@/lib/call-now/missed-call-copy';
 import { useServerAnchoredClock } from '@/hooks/use-server-anchored-clock';
 import type { CaseNudgeView } from '@/lib/cases/case-view-types';
 import { useRoomReadyRefresh } from './use-room-ready-refresh';
@@ -93,6 +96,10 @@ interface CaseNudgeProps {
   counterpartyFirstName?: string;
   /** EXPERT lens `reply_needed` — moves focus into the conversation composer. */
   onReply?: () => void;
+  /** EXPERT lens `missed_call`, bookable expert — puts the "ask to book" line in the composer. */
+  onAskToBook?: () => void;
+  /** EXPERT lens `missed_call`, not bookable — only passed when this viewer can set bookings up. */
+  onSetUpBookings?: () => void;
 }
 
 export function CaseNudge({
@@ -110,6 +117,8 @@ export function CaseNudge({
   busy,
   counterpartyFirstName,
   onReply,
+  onAskToBook,
+  onSetUpBookings,
 }: Readonly<CaseNudgeProps>): React.JSX.Element | null {
   if (nudge === null) {
     return null;
@@ -201,6 +210,27 @@ export function CaseNudge({
       />
     );
   }
+  if (nudge.kind === 'missed_call') {
+    return (
+      <NudgeShell
+        icon={Phone}
+        title={MISSED_CALL_COPY.nudgeTitle(nudge.clientLabel)}
+        body={
+          nudge.expertBookable
+            ? MISSED_CALL_COPY.nudgeBodyBookable(nudge.companyLabel)
+            : MISSED_CALL_COPY.nudgeBodyNotBookable(nudge.companyLabel)
+        }
+        actions={
+          <MissedCallActions
+            expertBookable={nudge.expertBookable}
+            onReply={onReply}
+            onAskToBook={onAskToBook}
+            onSetUpBookings={onSetUpBookings}
+          />
+        }
+      />
+    );
+  }
   if (nudge.kind === 'reply_needed') {
     return (
       <NudgeShell
@@ -233,6 +263,40 @@ export function CaseNudge({
         renderBookConsultationCta(lens, profileHref, onBookFollowUp)
       }
     />
+  );
+}
+
+interface MissedCallActionsProps {
+  expertBookable: boolean;
+  onReply: (() => void) | undefined;
+  onAskToBook: (() => void) | undefined;
+  onSetUpBookings: (() => void) | undefined;
+}
+
+function MissedCallActions({
+  expertBookable,
+  onReply,
+  onAskToBook,
+  onSetUpBookings,
+}: Readonly<MissedCallActionsProps>): React.JSX.Element {
+  const secondary = expertBookable ? onAskToBook : onSetUpBookings;
+  const secondaryLabel = expertBookable
+    ? MISSED_CALL_COPY.askToBookAction
+    : MISSED_CALL_COPY.setUpBookings;
+  return (
+    <>
+      {onReply !== undefined && (
+        <Button type="button" size="sm" onClick={onReply}>
+          {MISSED_CALL_COPY.reply}
+        </Button>
+      )}
+      {secondary !== undefined && (
+        <Button type="button" size="sm" variant="outline" onClick={secondary}>
+          <CalendarPlus className="size-4" aria-hidden="true" />
+          {secondaryLabel}
+        </Button>
+      )}
+    </>
   );
 }
 
