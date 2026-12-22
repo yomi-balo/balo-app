@@ -13,6 +13,7 @@ import {
   type CalendarProjectedContextType,
   type CalendarSubjectSource,
 } from './calendar-context-registry.js';
+import { managePathFor } from './consultation-event-content.js';
 
 /**
  * BAL-433 Slice 1 — THE DISPLAY FACTS one booking contributes to the expert's calendar entry:
@@ -42,6 +43,8 @@ export interface ExpertCalendarFacts {
   readonly title: string;
   /** The headline noun, straight off the registry. */
   readonly eventLabel: string;
+  /** The in-app path where the expert manages this call (see `managePathFor`). */
+  readonly managePath: string;
 }
 
 /**
@@ -155,6 +158,7 @@ export async function resolveExpertCalendarFacts(
      */
     let capturedRequest: { title: string | null } | undefined;
     let capturedRelationshipStatus: string | null = null;
+    let capturedRelationshipRequestId: string | null = null;
     const reads: MeetingContextOwnerReads = {
       findEngagement: (id) => engagementsRepository.findById(id),
       findProjectRequest: async (id) => {
@@ -165,6 +169,7 @@ export async function resolveExpertCalendarFacts(
       findRelationship: async (id) => {
         const row = await requestExpertRelationshipsRepository.findById(id);
         capturedRelationshipStatus = row?.status ?? null;
+        capturedRelationshipRequestId = row?.projectRequestId ?? null;
         return row;
       },
     };
@@ -201,6 +206,12 @@ export async function resolveExpertCalendarFacts(
       clientCompanyName: company.name,
       title: titleOr(subject, eventLabel),
       eventLabel,
+      managePath: managePathFor({
+        contextType,
+        contextId,
+        meetingId,
+        relationshipRequestId: capturedRelationshipRequestId,
+      }),
     };
   } catch (error) {
     // ⚠ CAUGHT ERROR BOUNDARY (CLAUDE.md). The booking has already committed; a repository

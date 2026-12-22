@@ -42,6 +42,18 @@ describe('updateConsultationEvent — T-CAL (BAL-409)', () => {
     expect(data).not.toHaveProperty('attendees');
   });
 
+  it('sends description only when given, and still no id, tag or attendees', async () => {
+    mockEventsUpdate.mockResolvedValue({});
+
+    await updateConsultationEvent({ ...INPUT, description: 'Join\n\nManage this call in Balo: u' });
+
+    expect(mockEventsUpdate).toHaveBeenCalledWith('eua-1', 'cal-primary', 'vendor-event-id-abc', {
+      start: { dateTime: START.toISOString(), timeZone: 'UTC' },
+      end: { dateTime: END.toISOString(), timeZone: 'UTC' },
+      description: 'Join\n\nManage this call in Balo: u',
+    });
+  });
+
   it('uses the STORED calendarId and vendorEventId — never re-derived', async () => {
     mockEventsUpdate.mockResolvedValue({});
 

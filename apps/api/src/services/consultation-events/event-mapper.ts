@@ -1,4 +1,5 @@
 import type { CreateEventInput } from '@apiroc/unified-calendar-api-node-sdk';
+import { buildConsultationDescription } from './consultation-event-content.js';
 
 /**
  * BAL-396 §5/§10.6 — the input Balo has in hand at booking time. Ships INERT: the booking flow
@@ -22,6 +23,11 @@ export interface ConsultationEventInput {
    * caller before BAL-400 omits it).
    */
   readonly caseTitle?: string;
+  /**
+   * OPTIONAL. The absolute link back to this call in Balo; when present it becomes the last line
+   * of `description`. Absent ⇒ `description` is unchanged.
+   */
+  readonly manageUrl?: string;
 }
 
 /**
@@ -46,8 +52,11 @@ export interface ConsultationEventInput {
 export function buildConsultationEvent(input: ConsultationEventInput): CreateEventInput {
   return {
     title: input.title,
-    description:
-      input.caseTitle === undefined ? input.joinUrl : `${input.caseTitle}\n\n${input.joinUrl}`,
+    description: buildConsultationDescription({
+      caseTitle: input.caseTitle,
+      joinUrl: input.joinUrl,
+      manageUrl: input.manageUrl,
+    }),
     location: input.joinUrl,
     start: { dateTime: input.startAt.toISOString(), timeZone: 'UTC' },
     end: { dateTime: input.endAt.toISOString(), timeZone: 'UTC' },

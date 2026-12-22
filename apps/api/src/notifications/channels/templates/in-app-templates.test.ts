@@ -1235,6 +1235,38 @@ describe('getInAppTemplate', () => {
     });
   });
 
+  describe('calendar-drift-reverted (BAL-656)', () => {
+    it('words the moved variant and links to the call', () => {
+      expect(
+        getInAppTemplate('calendar-drift-reverted', { change: 'moved', managePath: '/cases/c1' })
+      ).toEqual({
+        title: 'This call is still booked',
+        body: "You moved this call in your calendar, so we've put it back. To change it, propose a new time in Balo.",
+        actionUrl: '/cases/c1',
+      });
+    });
+
+    it('words the deleted variant', () => {
+      const result = getInAppTemplate('calendar-drift-reverted', {
+        change: 'deleted',
+        managePath: '/meetings/m1',
+      });
+      expect(result.body).toContain(
+        "You removed this call from your calendar, so we've added it back."
+      );
+      expect(result.actionUrl).toBe('/meetings/m1');
+    });
+
+    it('has no provider word and no time', () => {
+      const result = getInAppTemplate('calendar-drift-reverted', {
+        change: 'moved',
+        managePath: '/x',
+      });
+      expect(result.body).not.toMatch(/google|microsoft|outlook/i);
+      expect(result.body).not.toMatch(/\d{1,2}:\d{2}/);
+    });
+  });
+
   describe('calendar-reconnect-required (BAL-396 §7)', () => {
     it('names the Google label and deep-links to the calendar settings tab', () => {
       const result = getInAppTemplate('calendar-reconnect-required', { provider: 'google' });

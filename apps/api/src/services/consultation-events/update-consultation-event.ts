@@ -14,6 +14,8 @@ export interface UpdateConsultationEventInput {
   readonly vendorEventId: string;
   readonly startAt: Date;
   readonly endAt: Date;
+  /** Sent only when present; an omitted description is left alone, not cleared. */
+  readonly description?: string;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface UpdateConsultationEventInput {
  *
  * Rules, all from the apiroc skill (`references/webhooks-and-events.md` B3 / SKILL.md M3):
  *
- * ⚠ A PARTIAL `PUT`. Send only `start`/`end` — never `id`, never `privateExtendedProperties`,
+ * ⚠ A PARTIAL `PUT`. Send only `start`/`end` (and `description`, when given) — never `id`, never `privateExtendedProperties`,
  * never attendees. `UpdateEventInput = Partial<Omit<CreateEventInput,'id'|'generateMeetingUrlProvider'>>`
  * [stat], so an omitted field is left ALONE, not cleared.
  *
@@ -39,8 +41,7 @@ export interface UpdateConsultationEventInput {
  * `dateTime`/timezone/description string compare — Google rewrites offsets, Microsoft
  * flattens newlines, both diverge on write-response echoes in ways a caller cannot safely
  * infer meaning from. "Verify by querying, never by reading a tag off a write response"
- * (§M3) — Slice A performs NO verification read at all; that belongs to the drift/
- * reconciliation ticket (Slice B).
+ * (§M3). The verification read is `read-calendar-drift.ts`'s, by tag query.
  *
  * ⚠ NO `id` IS EVER SENT (§M1) — Microsoft silently substitutes its own id on a caller-supplied
  * one, so a derived id is not a portable idempotency lever. This function never constructs one.
@@ -60,6 +61,7 @@ export async function updateConsultationEvent(input: UpdateConsultationEventInpu
     client.events.update(input.endUserAccountId, input.calendarId, input.vendorEventId, {
       start: { dateTime: input.startAt.toISOString(), timeZone: 'UTC' },
       end: { dateTime: input.endAt.toISOString(), timeZone: 'UTC' },
+      ...(input.description === undefined ? {} : { description: input.description }),
     })
   );
 }

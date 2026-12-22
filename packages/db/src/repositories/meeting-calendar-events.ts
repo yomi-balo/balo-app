@@ -1,6 +1,6 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { db } from '../client';
-import { meetingCalendarEvents } from '../schema';
+import { meetingCalendarEvents, meetings } from '../schema';
 import type { MeetingCalendarEvent, MeetingParticipantParty } from '../schema';
 
 /**
@@ -85,6 +85,38 @@ export interface RecordProviderEventInput {
   vendorEventId: string;
   /** Exactly what was written to `privateExtendedProperties.baloBookingId`. */
   baloBookingId: string;
+  /**
+   * BAL-656 — the window the vendor event holds after this write: what Balo sent on a create,
+   * or what the adopted event already holds. The drift check compares the event it reads back
+   * against this pair. Required, so no new provider row is written without one.
+   */
+  projectedStart: Date;
+  projectedEnd: Date;
+}
+
+export interface StampProjectedWindowInput {
+  readonly id: string;
+  readonly meetingId: string;
+  readonly projectedStart: Date;
+  readonly projectedEnd: Date;
+  /**
+   * Compare-and-set guard. When both are given the stamp lands only if the row's projected
+   * window still equals them, so a concurrent amend's newer window is never overwritten.
+   */
+  readonly expectedProjectedStart?: Date;
+  readonly expectedProjectedEnd?: Date;
+}
+
+/**
+ * BAL-656 — one live expert provider row the drift check should read back, with its meeting's
+ * CURRENT window. The caller compares that window with `row.projectedStart/End`: a mismatch
+ * means an amend owns the row (`amend_pending`), and a NULL projected window means a build
+ * older than BAL-656 wrote it (`unprojected`).
+ */
+export interface DriftCheckCandidate {
+  row: MeetingCalendarProviderEvent;
+  scheduledStart: Date;
+  scheduledEnd: Date;
 }
 
 export interface RecordIcsDeliveryInput {
@@ -126,6 +158,9 @@ export const meetingCalendarEventsRepository = {
    *
    * ⚠ BAL-475 — THE UPDATE ARM NEVER SETS `uid` OR `sequence`. An `ics` row upgraded to a
    * provider write keeps its series identity and SEQUENCE.
+   *
+   * BAL-656 — one of the two writers of the projected window (with `stampProjectedWindow`).
+   * Both arms write it: a retried create records the window the vendor now holds.
    */
   async recordProviderEvent(input: RecordProviderEventInput): Promise<MeetingCalendarEvent> {
     const [result] = await db
@@ -138,6 +173,8 @@ export const meetingCalendarEventsRepository = {
         calendarId: input.calendarId,
         vendorEventId: input.vendorEventId,
         baloBookingId: input.baloBookingId,
+        projectedStart: input.projectedStart,
+        projectedEnd: input.projectedEnd,
       })
       .onConflictDoUpdate({
         target: [meetingCalendarEvents.meetingId, meetingCalendarEvents.party],
@@ -151,6 +188,8 @@ export const meetingCalendarEventsRepository = {
           calendarId: input.calendarId,
           vendorEventId: input.vendorEventId,
           baloBookingId: input.baloBookingId,
+          projectedStart: input.projectedStart,
+          projectedEnd: input.projectedEnd,
           updatedAt: new Date(),
         },
       })
@@ -160,6 +199,50 @@ export const meetingCalendarEventsRepository = {
       throw new Error('Failed to record the provider calendar event');
     }
     return result;
+  },
+
+  /**
+   * BAL-656 — record the window the vendor event now holds, after a vendor UPDATE succeeded
+   * (the amend job, or a drift restore). The other writer of the projected window is
+   * `recordProviderEvent`.
+   *
+   * ⚠ CALL IT ONLY AFTER THE VENDOR ANSWERED SUCCESS. A failed vendor call must leave the old
+   * window in place, so the column keeps describing what is actually at the vendor.
+   *
+   * ⚠ F24 SCOPE — the WHERE binds `id` to its `meetingId`, the EXPERT party, a
+   * `provider_event` row and `deleted_at IS NULL`, so a stale or mismatched id stamps nothing.
+   * Returns `true` when a row was stamped; `false` means the row was retired (a cancel, a
+   * vendor 404) or never matched, which the caller treats as "nothing to record".
+   *
+   * ⚠ COMPARE-AND-SET. With `expectedProjectedStart`/`expectedProjectedEnd` the WHERE also
+   * requires the stored window to equal them; `false` then also means another writer moved
+   * the window first.
+   */
+  async stampProjectedWindow(input: StampProjectedWindowInput): Promise<boolean> {
+    const stamped = await db
+      .update(meetingCalendarEvents)
+      .set({
+        projectedStart: input.projectedStart,
+        projectedEnd: input.projectedEnd,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(meetingCalendarEvents.id, input.id),
+          eq(meetingCalendarEvents.meetingId, input.meetingId),
+          eq(meetingCalendarEvents.party, 'expert'),
+          eq(meetingCalendarEvents.deliveryMode, 'provider_event'),
+          isNull(meetingCalendarEvents.deletedAt),
+          ...(input.expectedProjectedStart === undefined
+            ? []
+            : [eq(meetingCalendarEvents.projectedStart, input.expectedProjectedStart)]),
+          ...(input.expectedProjectedEnd === undefined
+            ? []
+            : [eq(meetingCalendarEvents.projectedEnd, input.expectedProjectedEnd)])
+        )
+      )
+      .returning({ id: meetingCalendarEvents.id });
+    return stamped.length > 0;
   },
 
   /**
@@ -370,6 +453,47 @@ export const meetingCalendarEventsRepository = {
       ),
       orderBy: [asc(meetingCalendarEvents.createdAt), asc(meetingCalendarEvents.id)],
     });
+  },
+
+  /**
+   * BAL-656 — the drift check's read list for ONE connection: every live EXPERT
+   * `provider_event` row written through it whose meeting is still `scheduled`, not
+   * soft-deleted, and starts after `now`. Soonest meeting first, `id` as the tie-break.
+   *
+   * Each candidate carries its meeting's current window beside the row, so the caller can
+   * skip a row an amend still owns (window ≠ projected window) without a second read.
+   * Cancelled, past and soft-deleted meetings drop out here: Balo never restores an event for
+   * a call that is no longer on. An `ics` row carries no `connection_id`, so it cannot appear.
+   */
+  async listDriftCheckCandidatesByConnectionId(
+    connectionId: string,
+    now: Date
+  ): Promise<DriftCheckCandidate[]> {
+    const rows = await db
+      .select({
+        row: meetingCalendarEvents,
+        scheduledStart: meetings.scheduledStart,
+        scheduledEnd: meetings.scheduledEnd,
+      })
+      .from(meetingCalendarEvents)
+      .innerJoin(meetings, eq(meetings.id, meetingCalendarEvents.meetingId))
+      .where(
+        and(
+          eq(meetingCalendarEvents.connectionId, connectionId),
+          eq(meetingCalendarEvents.party, 'expert'),
+          eq(meetingCalendarEvents.deliveryMode, 'provider_event'),
+          isNull(meetingCalendarEvents.deletedAt),
+          eq(meetings.status, 'scheduled'),
+          gt(meetings.scheduledStart, now),
+          isNull(meetings.deletedAt)
+        )
+      )
+      .orderBy(asc(meetings.scheduledStart), asc(meetingCalendarEvents.id));
+
+    // The narrowing is unreachable under the payload CHECK; it earns the row type without a `!`.
+    return rows.flatMap(({ row, scheduledStart, scheduledEnd }) =>
+      isProviderEvent(row) ? [{ row, scheduledStart, scheduledEnd }] : []
+    );
   },
 
   /**

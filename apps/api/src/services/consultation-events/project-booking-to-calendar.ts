@@ -83,6 +83,8 @@ export interface ProjectBookingToCalendarInput {
   readonly endAt: Date;
   /** `{WEB_BASE_URL}/meetings/{meetingId}/call` (BAL-567) — NEVER `meetings.join_url`. */
   readonly joinUrl: string;
+  /** The absolute link back to this call in Balo, written as the event's last description line. */
+  readonly manageUrl: string;
 }
 
 /** BAL-400's shipped headline noun — the default, so omitting `eventLabel` changes nothing. */
@@ -229,6 +231,8 @@ async function handleAmbiguousVendorCreateFailure(
         calendarId: target.targetCalendarId,
         vendorEventId: found.id,
         baloBookingId: input.meetingId,
+        projectedStart: input.startAt,
+        projectedEnd: input.endAt,
       });
       log.warn(
         {
@@ -333,6 +337,7 @@ export async function projectBookingToExpertCalendar(
       endAt: input.endAt,
       baloBookingId: input.meetingId,
       joinUrl: input.joinUrl,
+      manageUrl: input.manageUrl,
     });
 
     await writeConsultationEvent({
@@ -342,6 +347,8 @@ export async function projectBookingToExpertCalendar(
       calendarId: target.targetCalendarId,
       baloBookingId: input.meetingId,
       event,
+      projectedStart: input.startAt,
+      projectedEnd: input.endAt,
     });
     return 'provider_event';
   } catch (error) {

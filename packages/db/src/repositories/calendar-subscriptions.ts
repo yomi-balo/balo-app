@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, inArray, isNull, lt, notExists, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNull, lt, max, notExists, sql } from 'drizzle-orm';
 import { db } from '../client';
 import {
   calendarConnections,
@@ -183,13 +183,46 @@ export const calendarSubscriptionsRepository = {
    *
    * Liveness evidence no expiry check can produce: a subscription that has never delivered
    * while its sibling calendars have is a silent provider-channel death whose vendor record
-   * still looks perfectly healthy. Read-only ops signal in this PR — nothing branches on it.
+   * still looks perfectly healthy.
+   *
+   * ⚠ SINCE BAL-656 SOMETHING BRANCHES ON IT: the calendar drift check's quiet period reads
+   * the expert's latest stamp ({@link findLatestDeliveryAtByExpertProfileId}) and waits until
+   * deliveries have stopped for 30 s before reading events back. A stamp written before the
+   * webhook's own enqueues succeed would let that job run on a delivery it never queued for,
+   * so the webhook stamps last.
    */
   async stampDelivery(id: string, at: Date): Promise<void> {
     await db
       .update(calendarSubscriptions)
       .set({ lastDeliveryAt: at, updatedAt: new Date() })
       .where(and(eq(calendarSubscriptions.id, id), isNull(calendarSubscriptions.deletedAt)));
+  },
+
+  /**
+   * BAL-656 — the most recent verified delivery across ALL of one expert's live subscriptions
+   * on live connections, or `null` when none has ever delivered (or the expert has none).
+   *
+   * The drift check's quiet-period clock. It spans the expert, not one connection, because
+   * the job is per expert: a burst of edits on a second connected calendar must hold the
+   * check back too. Soft-deleted subscriptions and connections are excluded — a torn-down
+   * registration's last stamp says nothing about edits still in flight.
+   */
+  async findLatestDeliveryAtByExpertProfileId(expertProfileId: string): Promise<Date | null> {
+    const [result] = await db
+      .select({ latest: max(calendarSubscriptions.lastDeliveryAt) })
+      .from(calendarSubscriptions)
+      .innerJoin(
+        calendarConnections,
+        eq(calendarConnections.id, calendarSubscriptions.connectionId)
+      )
+      .where(
+        and(
+          eq(calendarConnections.expertProfileId, expertProfileId),
+          isNull(calendarConnections.deletedAt),
+          isNull(calendarSubscriptions.deletedAt)
+        )
+      );
+    return result?.latest ?? null;
   },
 
   /**

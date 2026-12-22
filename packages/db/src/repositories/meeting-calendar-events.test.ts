@@ -13,6 +13,9 @@ const {
   mockOnConflictDoUpdate,
   mockFindFirst,
   mockFindMany,
+  mockUpdateReturning,
+  mockSelectFields,
+  mockSelectChain,
 } = vi.hoisted(() => ({
   mockReturning: vi.fn(),
   mockWhere: vi.fn(),
@@ -21,6 +24,13 @@ const {
   mockOnConflictDoUpdate: vi.fn(),
   mockFindFirst: vi.fn(),
   mockFindMany: vi.fn(),
+  mockUpdateReturning: vi.fn(),
+  mockSelectFields: vi.fn(),
+  mockSelectChain: {
+    innerJoin: vi.fn(),
+    where: vi.fn(),
+    orderBy: vi.fn(),
+  },
 }));
 
 vi.mock('../client', () => ({
@@ -43,13 +53,29 @@ vi.mock('../client', () => ({
         };
       },
     }),
+    select: (...sArgs: unknown[]) => {
+      mockSelectFields(...sArgs);
+      return {
+        from: () => ({
+          innerJoin: (...jArgs: unknown[]) => {
+            mockSelectChain.innerJoin(...jArgs);
+            return {
+              where: (...wArgs: unknown[]) => {
+                mockSelectChain.where(...wArgs);
+                return { orderBy: mockSelectChain.orderBy };
+              },
+            };
+          },
+        }),
+      };
+    },
     update: (..._args: unknown[]) => ({
       set: (...sArgs: unknown[]) => {
         mockSet(...sArgs);
         return {
           where: (...wArgs: unknown[]) => {
             mockWhere(...wArgs);
-            return undefined;
+            return { returning: mockUpdateReturning };
           },
         };
       },
@@ -66,6 +92,8 @@ const PROVIDER_INPUT = {
   calendarId: 'cal-work',
   vendorEventId: 'vendor-evt-1',
   baloBookingId: 'balo-booking-1',
+  projectedStart: new Date('2027-03-01T10:00:00.000Z'),
+  projectedEnd: new Date('2027-03-01T11:00:00.000Z'),
 } as const;
 
 /** A row that satisfies the provider narrowing — all four provider columns present. */
@@ -162,6 +190,9 @@ describe('meetingCalendarEventsRepository.recordProviderEvent', () => {
       calendarId: 'cal-work',
       connectionId: 'conn-1',
       baloBookingId: 'balo-booking-1',
+      // BAL-656 — a retried create records the window the vendor now holds.
+      projectedStart: PROVIDER_INPUT.projectedStart,
+      projectedEnd: PROVIDER_INPUT.projectedEnd,
     });
     // A rebook must INSERT beside the soft-deleted row, so the update arm must not clear
     // `deleted_at` — the only row it can reach is already live.
@@ -363,6 +394,105 @@ describe('meetingCalendarEventsRepository reads', () => {
     expect(sql).toContain('"deleted_at" is null');
     // created_at alone is not a total order inside one transaction — `id` breaks the tie.
     expect(args.orderBy).toHaveLength(2);
+  });
+});
+
+describe('meetingCalendarEventsRepository.stampProjectedWindow (BAL-656)', () => {
+  const STAMP = {
+    id: 'mce-1',
+    meetingId: 'meeting-1',
+    projectedStart: new Date('2027-03-05T09:00:00.000Z'),
+    projectedEnd: new Date('2027-03-05T09:45:00.000Z'),
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('writes only the window, scoped to the live expert provider row (F24)', async () => {
+    mockUpdateReturning.mockResolvedValue([{ id: 'mce-1' }]);
+
+    expect(await meetingCalendarEventsRepository.stampProjectedWindow(STAMP)).toBe(true);
+
+    const [set] = mockSet.mock.calls[0] as [Record<string, unknown>];
+    expect(Object.keys(set).sort()).toEqual(['projectedEnd', 'projectedStart', 'updatedAt']);
+    expect(set.projectedStart).toBe(STAMP.projectedStart);
+    expect(set.projectedEnd).toBe(STAMP.projectedEnd);
+
+    const [condition] = mockWhere.mock.calls[0] ?? [];
+    const { sql, params } = render(condition);
+    expect(sql).toContain('"id"');
+    expect(sql).toContain('"meeting_id"');
+    expect(sql).toContain('"party"');
+    expect(sql).toContain('"delivery_mode"');
+    expect(sql).toContain('"deleted_at" is null');
+    expect(params).toEqual(['mce-1', 'meeting-1', 'expert', 'provider_event']);
+  });
+
+  it('adds the expected window to the WHERE only when given (compare-and-set)', async () => {
+    mockUpdateReturning.mockResolvedValue([{ id: 'mce-1' }]);
+    const expectedStart = new Date('2027-03-05T08:00:00.000Z');
+    const expectedEnd = new Date('2027-03-05T08:45:00.000Z');
+
+    await meetingCalendarEventsRepository.stampProjectedWindow({
+      ...STAMP,
+      expectedProjectedStart: expectedStart,
+      expectedProjectedEnd: expectedEnd,
+    });
+
+    const [condition] = mockWhere.mock.calls[0] ?? [];
+    const { sql, params } = render(condition);
+    expect(sql).toContain('"projected_start" = ');
+    expect(sql).toContain('"projected_end" = ');
+    expect(params).toHaveLength(6);
+  });
+
+  it('answers false when no live row matched', async () => {
+    mockUpdateReturning.mockResolvedValue([]);
+
+    expect(await meetingCalendarEventsRepository.stampProjectedWindow(STAMP)).toBe(false);
+  });
+});
+
+describe('meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId (BAL-656)', () => {
+  const NOW = new Date('2027-03-01T00:00:00.000Z');
+  const START = new Date('2027-03-01T10:00:00.000Z');
+  const END = new Date('2027-03-01T11:00:00.000Z');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('filters to live future scheduled expert provider rows on the connection, soonest first', async () => {
+    mockSelectChain.orderBy.mockResolvedValue([
+      { row: PROVIDER_ROW, scheduledStart: START, scheduledEnd: END },
+    ]);
+
+    expect(
+      await meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId('conn-1', NOW)
+    ).toEqual([{ row: PROVIDER_ROW, scheduledStart: START, scheduledEnd: END }]);
+
+    const [condition] = mockSelectChain.where.mock.calls[0] ?? [];
+    const { sql, params } = render(condition);
+    expect(sql).toContain('"meeting_calendar_events"."connection_id"');
+    expect(sql).toContain('"meeting_calendar_events"."party"');
+    expect(sql).toContain('"meeting_calendar_events"."delivery_mode"');
+    expect(sql).toContain('"meeting_calendar_events"."deleted_at" is null');
+    expect(sql).toContain('"meetings"."status"');
+    expect(sql).toContain('"meetings"."scheduled_start" >');
+    expect(sql).toContain('"meetings"."deleted_at" is null');
+    expect(params).toEqual(['conn-1', 'expert', 'provider_event', 'scheduled', NOW.toISOString()]);
+    expect(mockSelectChain.orderBy.mock.calls[0]).toHaveLength(2);
+  });
+
+  it('drops a row that fails the provider narrowing', async () => {
+    mockSelectChain.orderBy.mockResolvedValue([
+      { row: { ...PROVIDER_ROW, vendorEventId: null }, scheduledStart: START, scheduledEnd: END },
+    ]);
+
+    expect(
+      await meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId('conn-1', NOW)
+    ).toEqual([]);
   });
 });
 

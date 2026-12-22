@@ -108,6 +108,8 @@ const KIND_ICONS: Readonly<Record<string, LucideIcon>> = {
   'billing.no_tax_rule': ReceiptText,
   // BAL-714 — a top-up charged with no tax rule to apply.
   'topup.no_tax_rule': ReceiptText,
+  // BAL-656 — an expert moved or deleted a Balo call in their calendar close to its start.
+  'calendar.drift_near_start': CalendarX,
 };
 
 const ENTITY_ICONS: Readonly<Record<string, LucideIcon>> = {

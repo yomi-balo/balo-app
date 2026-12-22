@@ -65,6 +65,9 @@ async function seedMeetingAndConnection(provider = 'google'): Promise<Seeded> {
   return { meetingId: meeting.id, connectionId: connection.id };
 }
 
+const PROJECTED_START = new Date('2027-03-01T10:00:00.000Z');
+const PROJECTED_END = new Date('2027-03-01T11:00:00.000Z');
+
 function providerInput(
   seeded: Seeded,
   overrides: Partial<RecordProviderEventInput> = {}
@@ -76,6 +79,8 @@ function providerInput(
     calendarId: 'cal_work',
     vendorEventId: 'vendor_evt_1',
     baloBookingId: `balo_${seeded.meetingId}`,
+    projectedStart: PROJECTED_START,
+    projectedEnd: PROJECTED_END,
     ...overrides,
   };
 }
@@ -111,6 +116,24 @@ describe('meetingCalendarEventsRepository.recordProviderEvent', () => {
     });
     expect(row.id).toEqual(expect.any(String));
     expect(row.createdAt).toBeInstanceOf(Date);
+    expect(row.projectedStart?.toISOString()).toBe(PROJECTED_START.toISOString());
+    expect(row.projectedEnd?.toISOString()).toBe(PROJECTED_END.toISOString());
+  });
+
+  /** BAL-656 — a retried create records the window the vendor now holds, not the first one. */
+  it('overwrites the projected window on a retried write', async () => {
+    const seeded = await seedMeetingAndConnection();
+    await meetingCalendarEventsRepository.recordProviderEvent(providerInput(seeded));
+
+    const retried = await meetingCalendarEventsRepository.recordProviderEvent(
+      providerInput(seeded, {
+        projectedStart: new Date('2027-03-02T10:00:00.000Z'),
+        projectedEnd: new Date('2027-03-02T10:30:00.000Z'),
+      })
+    );
+
+    expect(retried.projectedStart?.toISOString()).toBe('2027-03-02T10:00:00.000Z');
+    expect(retried.projectedEnd?.toISOString()).toBe('2027-03-02T10:30:00.000Z');
   });
 
   /**
@@ -301,6 +324,8 @@ describe('meetingCalendarEventsRepository.recordIcsDelivery', () => {
     expect(fallback.calendarId).toBeNull();
     expect(fallback.vendorEventId).toBeNull();
     expect(fallback.baloBookingId).toBeNull();
+    expect(fallback.projectedStart).toBeNull();
+    expect(fallback.projectedEnd).toBeNull();
 
     const rows = await allRowsForMeeting(seeded.meetingId);
     expect(rows).toHaveLength(2);
@@ -408,6 +433,91 @@ describe('meeting_calendar_events — CHECK constraints', () => {
           baloBookingId: 'balo_client',
         }),
       'meeting_calendar_event_provider_event_is_expert'
+    );
+  });
+
+  /**
+   * BAL-656 — an `ics` row was never written to a vendor, so it has no projected window. A
+   * VALID window isolates the payload CHECK from `meeting_calendar_event_projected_window`.
+   */
+  it('rejects an ics row carrying a projected window (23514)', async () => {
+    const { meeting } = await meetingFactory();
+
+    await expectConstraintViolation(
+      '23514',
+      (tx) =>
+        tx.insert(meetingCalendarEvents).values({
+          meetingId: meeting.id,
+          party: 'client',
+          deliveryMode: 'ics',
+          projectedStart: PROJECTED_START,
+          projectedEnd: PROJECTED_END,
+        }),
+      'meeting_calendar_event_delivery_payload'
+    );
+  });
+
+  /**
+   * BAL-656 — expand/contract: a build older than BAL-656 inserts provider rows without the
+   * window, so the provider arm must still accept a NULL pair.
+   */
+  it('still accepts a provider_event row with NO projected window (an older build insert)', async () => {
+    const seeded = await seedMeetingAndConnection();
+
+    const [row] = await db
+      .insert(meetingCalendarEvents)
+      .values({
+        meetingId: seeded.meetingId,
+        party: 'expert',
+        deliveryMode: 'provider_event',
+        connectionId: seeded.connectionId,
+        calendarId: 'cal_work',
+        vendorEventId: 'vendor_old_build',
+        baloBookingId: 'balo_old_build',
+      })
+      .returning();
+
+    expect(row?.projectedStart).toBeNull();
+    expect(row?.projectedEnd).toBeNull();
+  });
+
+  it('rejects a half-set or inverted projected window (23514)', async () => {
+    const seeded = await seedMeetingAndConnection();
+    const base = {
+      meetingId: seeded.meetingId,
+      party: 'expert',
+      deliveryMode: 'provider_event',
+      connectionId: seeded.connectionId,
+      calendarId: 'cal_work',
+      vendorEventId: 'vendor_window',
+      baloBookingId: 'balo_window',
+    } as const;
+
+    await expectConstraintViolation(
+      '23514',
+      (tx) => tx.insert(meetingCalendarEvents).values({ ...base, projectedStart: PROJECTED_START }),
+      'meeting_calendar_event_projected_window'
+    );
+    await expectConstraintViolation(
+      '23514',
+      (tx) => tx.insert(meetingCalendarEvents).values({ ...base, projectedEnd: PROJECTED_END }),
+      'meeting_calendar_event_projected_window'
+    );
+    await expectConstraintViolation(
+      '23514',
+      (tx) =>
+        tx
+          .insert(meetingCalendarEvents)
+          .values({ ...base, projectedStart: PROJECTED_END, projectedEnd: PROJECTED_START }),
+      'meeting_calendar_event_projected_window'
+    );
+    await expectConstraintViolation(
+      '23514',
+      (tx) =>
+        tx
+          .insert(meetingCalendarEvents)
+          .values({ ...base, projectedStart: PROJECTED_START, projectedEnd: PROJECTED_START }),
+      'meeting_calendar_event_projected_window'
     );
   });
 
@@ -874,6 +984,270 @@ describe('meetingCalendarEventsRepository reads', () => {
     expect(
       await meetingCalendarEventsRepository.listLiveByConnectionId(seeded.connectionId)
     ).toEqual([]);
+  });
+});
+
+// ── stampProjectedWindow (BAL-656) ───────────────────────────────
+
+describe('meetingCalendarEventsRepository.stampProjectedWindow', () => {
+  const NEW_START = new Date('2027-03-05T09:00:00.000Z');
+  const NEW_END = new Date('2027-03-05T09:45:00.000Z');
+
+  it('stamps the live expert provider row and answers true', async () => {
+    const seeded = await seedMeetingAndConnection();
+    const row = await meetingCalendarEventsRepository.recordProviderEvent(providerInput(seeded));
+
+    const stamped = await meetingCalendarEventsRepository.stampProjectedWindow({
+      id: row.id,
+      meetingId: seeded.meetingId,
+      projectedStart: NEW_START,
+      projectedEnd: NEW_END,
+    });
+
+    expect(stamped).toBe(true);
+    const [after] = await allRowsForMeeting(seeded.meetingId);
+    expect(after?.projectedStart?.toISOString()).toBe(NEW_START.toISOString());
+    expect(after?.projectedEnd?.toISOString()).toBe(NEW_END.toISOString());
+    // The vendor payload and the series identity are not this writer's.
+    expect(after).toMatchObject({
+      vendorEventId: row.vendorEventId,
+      uid: row.uid,
+      sequence: row.sequence,
+    });
+  });
+
+  it('compare-and-set: stamps when the expected window matches, refuses when another writer moved it', async () => {
+    const seeded = await seedMeetingAndConnection();
+    const row = await meetingCalendarEventsRepository.recordProviderEvent(providerInput(seeded));
+    const base = { id: row.id, meetingId: seeded.meetingId };
+    const original = {
+      expectedProjectedStart: row.projectedStart ?? undefined,
+      expectedProjectedEnd: row.projectedEnd ?? undefined,
+    };
+
+    const refused = await meetingCalendarEventsRepository.stampProjectedWindow({
+      ...base,
+      projectedStart: NEW_START,
+      projectedEnd: NEW_END,
+      expectedProjectedStart: new Date('2020-01-01T00:00:00.000Z'),
+      expectedProjectedEnd: new Date('2020-01-01T00:30:00.000Z'),
+    });
+    expect(refused).toBe(false);
+    const [unchanged] = await allRowsForMeeting(seeded.meetingId);
+    expect(unchanged?.projectedStart?.toISOString()).toBe(row.projectedStart?.toISOString());
+
+    const stamped = await meetingCalendarEventsRepository.stampProjectedWindow({
+      ...base,
+      projectedStart: NEW_START,
+      projectedEnd: NEW_END,
+      ...original,
+    });
+    expect(stamped).toBe(true);
+    const [after] = await allRowsForMeeting(seeded.meetingId);
+    expect(after?.projectedStart?.toISOString()).toBe(NEW_START.toISOString());
+  });
+
+  /** F24 — the id alone is not a scope: a mismatched meeting stamps nothing. */
+  it('answers false and stamps nothing when the meetingId does not match', async () => {
+    const seeded = await seedMeetingAndConnection();
+    const { meeting: other } = await meetingFactory();
+    const row = await meetingCalendarEventsRepository.recordProviderEvent(providerInput(seeded));
+
+    const stamped = await meetingCalendarEventsRepository.stampProjectedWindow({
+      id: row.id,
+      meetingId: other.id,
+      projectedStart: NEW_START,
+      projectedEnd: NEW_END,
+    });
+
+    expect(stamped).toBe(false);
+    const [after] = await allRowsForMeeting(seeded.meetingId);
+    expect(after?.projectedStart?.toISOString()).toBe(PROJECTED_START.toISOString());
+  });
+
+  /** A row retired between the vendor call and the stamp (a cancel, a vendor 404) stays put. */
+  it('answers false and leaves a soft-deleted row untouched', async () => {
+    const seeded = await seedMeetingAndConnection();
+    const row = await meetingCalendarEventsRepository.recordProviderEvent(providerInput(seeded));
+    await meetingCalendarEventsRepository.softDeleteByMeetingAndParty(seeded.meetingId, 'expert');
+
+    const stamped = await meetingCalendarEventsRepository.stampProjectedWindow({
+      id: row.id,
+      meetingId: seeded.meetingId,
+      projectedStart: NEW_START,
+      projectedEnd: NEW_END,
+    });
+
+    expect(stamped).toBe(false);
+    const [after] = await allRowsForMeeting(seeded.meetingId);
+    expect(after?.projectedStart?.toISOString()).toBe(PROJECTED_START.toISOString());
+  });
+
+  /** An `ics` row has no vendor event, so it never takes a projected window. */
+  it('answers false for an ics row, which keeps its NULL window', async () => {
+    const { meeting } = await meetingFactory();
+    const row = await meetingCalendarEventsRepository.recordIcsDelivery({
+      meetingId: meeting.id,
+      party: 'expert',
+    });
+
+    const stamped = await meetingCalendarEventsRepository.stampProjectedWindow({
+      id: row.id,
+      meetingId: meeting.id,
+      projectedStart: NEW_START,
+      projectedEnd: NEW_END,
+    });
+
+    expect(stamped).toBe(false);
+    const [after] = await allRowsForMeeting(meeting.id);
+    expect(after?.projectedStart).toBeNull();
+    expect(after?.projectedEnd).toBeNull();
+  });
+});
+
+// ── listDriftCheckCandidatesByConnectionId (BAL-656) ─────────────
+
+describe('meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId', () => {
+  const HOUR_MS = 3_600_000;
+
+  /** A meeting on `connectionId` with a provider row, at `startInHours` from now. */
+  async function seedCandidate(
+    connectionId: string,
+    startInHours: number,
+    values: Parameters<typeof meetingFactory>[0] = {}
+  ): Promise<{ meetingId: string; rowId: string; start: Date; end: Date }> {
+    const start = new Date(Date.now() + startInHours * HOUR_MS);
+    const end = new Date(start.getTime() + HOUR_MS);
+    const { meeting } = await meetingFactory({
+      ...values,
+      values: { scheduledStart: start, scheduledEnd: end, ...values.values },
+    });
+    const row = await meetingCalendarEventsRepository.recordProviderEvent(
+      providerInput(
+        { meetingId: meeting.id, connectionId },
+        { projectedStart: start, projectedEnd: end, vendorEventId: `vendor_${meeting.id}` }
+      )
+    );
+    return { meetingId: meeting.id, rowId: row.id, start, end };
+  }
+
+  it('returns live future scheduled rows on THAT connection, soonest first, with the meeting window', async () => {
+    const { connectionId } = await seedMeetingAndConnection();
+    const later = await seedCandidate(connectionId, 48);
+    const sooner = await seedCandidate(connectionId, 3);
+    const other = await seedMeetingAndConnection('microsoft');
+    await seedCandidate(other.connectionId, 5);
+
+    const candidates = await meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId(
+      connectionId,
+      new Date()
+    );
+
+    expect(candidates.map((c) => c.row.id)).toEqual([sooner.rowId, later.rowId]);
+    const [first] = candidates;
+    expect(first?.scheduledStart.toISOString()).toBe(sooner.start.toISOString());
+    expect(first?.scheduledEnd.toISOString()).toBe(sooner.end.toISOString());
+    expect(first?.row).toMatchObject({
+      meetingId: sooner.meetingId,
+      party: 'expert',
+      deliveryMode: 'provider_event',
+      connectionId,
+      vendorEventId: `vendor_${sooner.meetingId}`,
+    });
+    expect(first?.row.projectedStart?.toISOString()).toBe(sooner.start.toISOString());
+  });
+
+  /** Two meetings at the SAME start: `id` decides, so the order is stable between runs. */
+  it('breaks a scheduled_start tie on the row id', async () => {
+    const { connectionId } = await seedMeetingAndConnection();
+    const start = new Date(Date.now() + 6 * HOUR_MS);
+    const end = new Date(start.getTime() + HOUR_MS);
+    const ids: string[] = [];
+    for (const vendorEventId of ['vendor_tie_a', 'vendor_tie_b']) {
+      const { meeting } = await meetingFactory({
+        values: { scheduledStart: start, scheduledEnd: end },
+      });
+      const row = await meetingCalendarEventsRepository.recordProviderEvent(
+        providerInput(
+          { meetingId: meeting.id, connectionId },
+          { projectedStart: start, projectedEnd: end, vendorEventId }
+        )
+      );
+      ids.push(row.id);
+    }
+
+    const candidates = await meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId(
+      connectionId,
+      new Date()
+    );
+
+    expect(candidates.map((c) => c.row.id)).toEqual(
+      [...ids].sort((a, b) => (a < b ? -1 : Number(a > b)))
+    );
+  });
+
+  /**
+   * Balo never restores an event for a call that is no longer on: a cancelled, past,
+   * soft-deleted or ICS-delivered meeting, and a retired row, are all left out.
+   */
+  it('excludes cancelled, past and soft-deleted meetings, retired rows and ics rows', async () => {
+    const { connectionId } = await seedMeetingAndConnection();
+    const kept = await seedCandidate(connectionId, 4);
+    await seedCandidate(connectionId, 5, { values: { status: 'cancelled' } });
+    await seedCandidate(connectionId, -2);
+    await seedCandidate(connectionId, 6, { values: { deletedAt: new Date() } });
+    const retired = await seedCandidate(connectionId, 7);
+    await meetingCalendarEventsRepository.softDeleteByMeetingAndParty(retired.meetingId, 'expert');
+    const { meeting: icsMeeting } = await meetingFactory();
+    await meetingCalendarEventsRepository.recordIcsDelivery({
+      meetingId: icsMeeting.id,
+      party: 'expert',
+    });
+
+    const candidates = await meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId(
+      connectionId,
+      new Date()
+    );
+
+    expect(candidates.map((c) => c.row.id)).toEqual([kept.rowId]);
+  });
+
+  /** A meeting that started at or before `now` is past for this read — strictly later only. */
+  it('treats `now` as an exclusive lower bound on scheduled_start', async () => {
+    const { connectionId } = await seedMeetingAndConnection();
+    const candidate = await seedCandidate(connectionId, 2);
+
+    expect(
+      await meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId(
+        connectionId,
+        candidate.start
+      )
+    ).toEqual([]);
+  });
+
+  /** A row an older build wrote carries no window; it still comes back, for the caller to skip. */
+  it('returns a row with a NULL projected window, leaving the skip to the caller', async () => {
+    const { connectionId } = await seedMeetingAndConnection();
+    const { meeting } = await meetingFactory();
+    await db.insert(meetingCalendarEvents).values({
+      meetingId: meeting.id,
+      party: 'expert',
+      deliveryMode: 'provider_event',
+      connectionId,
+      calendarId: 'cal_work',
+      vendorEventId: 'vendor_unprojected',
+      baloBookingId: 'balo_unprojected',
+    });
+
+    const [candidate] =
+      await meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId(
+        connectionId,
+        new Date()
+      );
+
+    expect(candidate?.row.vendorEventId).toBe('vendor_unprojected');
+    expect(candidate?.row.projectedStart).toBeNull();
+    expect(candidate?.scheduledStart.toISOString()).toBe(meeting.scheduledStart.toISOString());
   });
 });
 

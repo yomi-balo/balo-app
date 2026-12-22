@@ -102,6 +102,7 @@ describe('resolveExpertCalendarFacts — one arm per bookable context', () => {
       clientCompanyName: 'Northwind Industrial',
       title: 'CPQ rollout',
       eventLabel: 'Consultation',
+      managePath: `/cases/${ENGAGEMENT_ID}`,
     });
     expect(mockFindCaseByEngagementId).toHaveBeenCalledWith(ENGAGEMENT_ID);
     expect(mockFindCompanyById).toHaveBeenCalledWith(COMPANY.id);
@@ -123,6 +124,7 @@ describe('resolveExpertCalendarFacts — one arm per bookable context', () => {
       clientCompanyName: 'Northwind Industrial',
       title: 'Salesforce CPQ rollout',
       eventLabel: 'Discovery call',
+      managePath: `/projects/${REQUEST_ID}`,
     });
     expect(mockFindCaseByEngagementId).not.toHaveBeenCalled();
   });
@@ -161,6 +163,7 @@ describe('resolveExpertCalendarFacts — one arm per bookable context', () => {
       clientCompanyName: 'Northwind Industrial',
       title: 'Salesforce CPQ rollout',
       eventLabel: 'Intro call',
+      managePath: `/projects/${REQUEST_ID}`,
     });
     expect(mockFindRelationshipById).toHaveBeenCalledWith(RELATIONSHIP_ID);
     expect(mockFindProjectRequestById).toHaveBeenCalledWith(REQUEST_ID);
@@ -190,6 +193,7 @@ describe('resolveExpertCalendarFacts — one arm per bookable context', () => {
       clientCompanyName: 'Northwind Industrial',
       title: 'Call',
       eventLabel: 'Call',
+      managePath: `/projects/${REQUEST_ID}`,
     });
   });
 
@@ -222,6 +226,7 @@ describe('resolveExpertCalendarFacts — one arm per bookable context', () => {
       clientCompanyName: 'Northwind Industrial',
       title: 'Call',
       eventLabel: 'Call',
+      managePath: `/engagements/${ENGAGEMENT_ID}`,
     });
   });
 
@@ -244,11 +249,11 @@ describe('resolveExpertCalendarFacts — one arm per bookable context', () => {
    * five contexts, which reads as unfinished.
    */
   it.each([
-    ['project_kickoff', 'Project kickoff'],
-    ['package_session', 'Package session'],
+    ['project_kickoff', 'Project kickoff', `/engagements/${ENGAGEMENT_ID}`],
+    ['package_session', 'Package session', `/meetings/${MEETING_ID}`],
   ] as const)(
     '%s → title falls back to the label "%s", and reads no title table',
-    async (contextType, label) => {
+    async (contextType, label, managePath) => {
       wireEngagement();
 
       const facts = await resolveExpertCalendarFacts(
@@ -260,6 +265,7 @@ describe('resolveExpertCalendarFacts — one arm per bookable context', () => {
         clientCompanyName: 'Northwind Industrial',
         title: label,
         eventLabel: label,
+        managePath,
       });
       expect(mockFindCaseByEngagementId).not.toHaveBeenCalled();
       expect(mockFindProjectRequestById).not.toHaveBeenCalled();

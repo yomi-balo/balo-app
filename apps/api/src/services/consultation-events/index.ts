@@ -38,3 +38,15 @@ export {
   updateConsultationEvent,
   type UpdateConsultationEventInput,
 } from './update-consultation-event.js';
+export {
+  buildConsultationDescription,
+  manageCallUrl,
+  managePathFor,
+  resolveConsultationEventContent,
+  type ManagePathSubject,
+  type ResolvedConsultationEventContent,
+} from './consultation-event-content.js';
+export {
+  resolveMeetingCalendarSubject,
+  type MeetingCalendarSubject,
+} from './resolve-meeting-calendar-subject.js';

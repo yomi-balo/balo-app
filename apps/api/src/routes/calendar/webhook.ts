@@ -42,6 +42,7 @@ import { getRedis } from '../../lib/redis.js';
 import { withDeadline } from '../../lib/with-deadline.js';
 import { decryptCalendarSecret } from '../../lib/calendar-encryption.js';
 import { tryEnqueueAvailabilityCacheRebuild } from '../../jobs/availability-cache.js';
+import { tryEnqueueCalendarDriftCheck } from '../../jobs/calendar-drift-check.js';
 import { APIROC_WEBHOOK_ROUTE_PATH } from '../../services/calendar/webhook-url.js';
 
 const log = createLogger('apiroc-webhook-route');
@@ -159,9 +160,9 @@ async function verifyApirocWebhookRequest(
   let secret: string;
   try {
     secret = decryptCalendarSecret(row.endpointSecret);
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     log.error(
-      { calendarSubscriptionId, error: err instanceof Error ? err.message : String(err) },
+      { calendarSubscriptionId, error: error instanceof Error ? error.message : String(error) },
       'apiroc_webhook_secret_undecryptable'
     );
     reply.code(503).send({ error: 'webhook_not_configured' });
@@ -180,7 +181,7 @@ async function verifyApirocWebhookRequest(
       'svix-timestamp': headerString(request.headers['svix-timestamp']),
       'svix-signature': headerString(request.headers['svix-signature']),
     });
-  } catch (err: unknown) {
+  } catch (error: unknown) {
     // ⚠⚠ CLASSIFY, DO NOT COLLAPSE. `wh.verify` ends with `JSON.parse(payload)`, so a body
     // whose SIGNATURE IS GENUINE but whose bytes are not JSON throws a `SyntaxError` from
     // inside this same try. Reporting that as `apiroc_webhook_signature_invalid` poisons the
@@ -188,8 +189,8 @@ async function verifyApirocWebhookRequest(
     // flood it with false positives, and a real forgery campaign would then be dismissed as
     // "the vendor changed its shape again". The WIRE answer is deliberately identical either
     // way (400, one literal) so no oracle is created — only the log line distinguishes them.
-    const reason = err instanceof Error ? err.message : String(err);
-    if (!(err instanceof WebhookVerificationError)) {
+    const reason = error instanceof Error ? error.message : String(error);
+    if (!(error instanceof WebhookVerificationError)) {
       log.warn({ calendarSubscriptionId, reason }, 'apiroc_webhook_payload_invalid');
       reply.code(400).send({ error: 'invalid_payload' });
       return { ok: false };
@@ -244,14 +245,15 @@ async function processVerifiedApirocWebhook(
   // ⚠⚠ THE RESULT IS CAPTURED AND LOGGED RATHER THAN DISCARDED, BECAUSE THIS IS "THE REAL
   // CONCURRENCY GATE" (see `insertReceived`'s repository docblock) AND A GATE NOBODY READS IS
   // NOT A GATE (PR #223 review). Two simultaneous deliveries of one `svix-id` both proceed
-  // here. That is HARMLESS TODAY and only today: the sole effect is
-  // `tryEnqueueAvailabilityCacheRebuild`, which is idempotent and coalesced on the per-expert
-  // `availability-${expertProfileId}` jobId, so the duplicate collapses by construction.
+  // here. That is harmless today because both effects are idempotent and coalesced on
+  // per-expert jobIds (`tryEnqueueAvailabilityCacheRebuild` on `availability-${expertProfileId}`,
+  // `tryEnqueueCalendarDriftCheck` on `calendar-drift-check-${expertProfileId}`), so a duplicate
+  // collapses by construction and no branch on `undefined` is needed.
   //
-  // ⚠⚠ THE MOMENT THIS HANDLER GROWS A SECOND, NON-IDEMPOTENT EFFECT — a counter, an audit
-  // row, a notification, an analytics fire — IT MUST BRANCH HERE AND RETURN 200 ON
-  // `undefined`, the way `routes/daily/webhook.ts` does for its presence writes. Do not add
-  // that effect and leave this call site unchanged.
+  // ⚠⚠ THE MOMENT THIS HANDLER GROWS A NON-IDEMPOTENT EFFECT — a counter, an audit row, a
+  // notification, an analytics fire — IT MUST BRANCH HERE AND RETURN 200 ON `undefined`, the way
+  // `routes/daily/webhook.ts` does for its presence writes. Do not add that effect and leave
+  // this call site unchanged.
   const marker = await apirocWebhookEventsRepository.insertReceived(
     { svixId, calendarSubscriptionId, eventType },
     db
@@ -292,6 +294,17 @@ async function processVerifiedApirocWebhook(
   const enqueued = await tryEnqueueAvailabilityCacheRebuild(expertProfileId, requestLog);
   if (!enqueued) {
     log.error({ expertProfileId, svixId }, 'apiroc_webhook_enqueue_failed');
+    reply.code(503).send({ error: 'enqueue_failed' });
+    return;
+  }
+
+  // ⚠ Both enqueues are idempotent and coalesced on per-expert jobIds, so a duplicate delivery
+  // collapses and no branch on `wonInsertRace` is needed. A failed drift enqueue answers 503
+  // BEFORE the stamp: the drift job's quiet period reads that stamp, and must not run on a
+  // delivery it was never queued for.
+  const driftEnqueued = await tryEnqueueCalendarDriftCheck(expertProfileId, requestLog);
+  if (!driftEnqueued) {
+    log.error({ expertProfileId, svixId }, 'apiroc_webhook_drift_enqueue_failed');
     reply.code(503).send({ error: 'enqueue_failed' });
     return;
   }

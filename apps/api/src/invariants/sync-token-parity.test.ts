@@ -52,7 +52,7 @@ import { ALL_SOURCE_FILES, codeLines, isUnderAny, markersInCode, readRaw } from 
  * `switch (provider)` passed every assertion in this file). Deriving from the walk closes that
  * BY CONSTRUCTION.
  *
- * ⚠⚠ ADR-1021's 18 Aug 2026 (BAL-396) AMENDMENT §1/§2 WIDENED SCANS B AND E FROM A
+ * ⚠⚠ ADR-1021's 18 Aug 2026 (BAL-396) AMENDMENT WIDENED SCANS B AND E FROM A
  * THREE-/FOUR-DIRECTORY ALLOWLIST TO TREE-WIDE, EACH WITH ONLY NAMED EXEMPTIONS:
  *   · Scan B (provider literals) now walks ALL of `apps/api/src`, exempting exactly
  *     `lib/apiroc/` (the vendor boundary — the SDK's uppercase `ProviderType` and the display
@@ -64,8 +64,9 @@ import { ALL_SOURCE_FILES, codeLines, isUnderAny, markersInCode, readRaw } from 
  *     except `lib/apiroc/`, all of `routes/` except `routes/calendar/`, and `notifications/`
  *     are newly covered.
  *   · Scan E (event-content reads) now walks ALL of `apps/api/src`, exempting exactly
- *     `services/consultation-events/` — the one directory ADR-1021 §2 sanctions for a full
- *     event-content read (Balo's OWN tagged consultation events; write / delete / reconcile).
+ *     `services/consultation-events/` — the one directory sanctioned for a full event-content
+ *     read (Balo's OWN tagged consultation events; write / delete / reconcile / drift read) by
+ *     the ADR-1021 amendment of 2026-12-22 (BAL-656).
  *     It ALSO carries a SHAPE GATE unique to that exemption: an `events.list` inside it must
  *     ALSO carry `metadataFilters` AND `nextPageToken` — tag-filtered AND paginated to
  *     exhaustion, never a bare listing. `updatedAfter` / `expandRecurrences` stay banned
@@ -393,7 +394,7 @@ const EVENT_CONTENT_MARKERS = ['events.list', 'updatedAfter', 'expandRecurrences
  *  timestamp or to expand recurrences anywhere in this codebase. */
 const DELTA_SHAPE_MARKERS = ['updatedAfter', 'expandRecurrences'] as const;
 
-/** The one directory ADR-1021 §2 sanctions for a full event-content read: Balo's OWN tagged
+/** The one directory the ADR-1021 amendment of 2026-12-22 (BAL-656) sanctions for a full event-content read: Balo's OWN tagged
  *  consultation events (write / delete / reconcile-by-tag). Availability must never take this
  *  path — that is Scan C's job to keep true. */
 const CONSULTATION_EVENT_DIR = 'services/consultation-events/';

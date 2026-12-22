@@ -3,18 +3,17 @@ import * as Sentry from '@sentry/node';
 import {
   findProjectionForMeeting,
   meetingCalendarEventsRepository,
-  meetingContextsRepository,
   meetingsRepository,
   type Meeting,
 } from '@balo/db';
 import { createLogger } from '@balo/shared/logging';
-import { isBookableContextType, selectPrimaryMeetingContext } from '@balo/shared/meetings';
 import type { FastifyBaseLogger } from 'fastify';
 import { createRedisConnection } from '../lib/redis.js';
 import { buildJobId, getQueue } from '../lib/queue.js';
 import { publishBookingCalendarInvites } from '../services/calendar-invites/publish-calendar-invites.js';
 import { projectBookingCalendarEvent } from '../services/consultation-events/booking-calendar-projection.js';
 import type { CalendarProjectedContextType } from '../services/consultation-events/calendar-context-registry.js';
+import { resolveMeetingCalendarSubject } from '../services/consultation-events/resolve-meeting-calendar-subject.js';
 import { withdrawMeetingCalendarProjection } from '../services/meetings/withdraw-meeting-calendar.js';
 
 const logger = createLogger('meeting-calendar-handover-worker');
@@ -64,17 +63,6 @@ function logFields(data: MeetingCalendarHandoverJobData): Record<string, string>
   };
 }
 
-/** The booking context that decides how the meeting is titled and projected, or null. */
-async function resolveProjectionContext(
-  meetingId: string
-): Promise<{ contextType: CalendarProjectedContextType; contextId: string } | null> {
-  const contexts = await meetingContextsRepository.listByMeeting(meetingId);
-  const primary = selectPrimaryMeetingContext(contexts);
-  if (!primary.ok) return null;
-  const { contextType, contextId } = primary.context;
-  return isBookableContextType(contextType) ? { contextType, contextId } : null;
-}
-
 /**
  * H2. Retires the former expert's calendar row (and tells their guests), leaving the client's row
  * alone. Throws when an expert row is still live afterwards (a CANCEL was not enqueued), because
@@ -107,7 +95,7 @@ async function projectNewExpert(
   meeting: Meeting
 ): Promise<CalendarProjectedContextType | null> {
   const { meetingId, toExpertProfileId } = data;
-  const context = await resolveProjectionContext(meetingId);
+  const context = await resolveMeetingCalendarSubject(meetingId);
   if (context === null) {
     jobLogger.error(
       logFields(data),
@@ -188,7 +176,7 @@ export async function processMeetingCalendarHandover(
     stage = 'projected';
     await job.updateData({ ...data, stage });
   } else {
-    contextType = (await resolveProjectionContext(meetingId))?.contextType ?? null;
+    contextType = (await resolveMeetingCalendarSubject(meetingId))?.contextType ?? null;
     if (contextType === null) {
       logger.error(
         logFields(data),

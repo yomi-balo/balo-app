@@ -45,6 +45,7 @@ const mockStartCalendarSubscriptionReconcile = vi.fn();
 const mockStartCalendarSubscriptionMonitor = vi.fn();
 const mockRegisterCalendarSubscriptionMonitorCron = vi.fn().mockResolvedValue(undefined);
 const mockStartMeetingCalendarAmend = vi.fn();
+const mockStartCalendarDriftCheck = vi.fn();
 const mockStartBookingCalendarProjection = vi.fn();
 const mockStartMeetingCalendarHandover = vi.fn();
 const mockStartCalendarDisconnectAll = vi.fn();
@@ -189,6 +190,12 @@ vi.mock('./calendar-subscription-monitor.js', () => ({
 vi.mock('./meeting-calendar-amend.js', () => ({
   startMeetingCalendarAmendWorker: () => mockStartMeetingCalendarAmend(),
 }));
+// BAL-656: mocking this is MANDATORY — otherwise the REDIS_URL-set test loads the real module,
+// which constructs a Worker on a live Redis connection and HANGS at the 5s CI timeout. Must land
+// in the SAME COMMIT as the `worker.ts` registration.
+vi.mock('./calendar-drift-check.js', () => ({
+  startCalendarDriftCheckWorker: () => mockStartCalendarDriftCheck(),
+}));
 // BAL-607: mocking this is MANDATORY — otherwise the REDIS_URL-set test loads the real module,
 // which constructs a Worker on a live Redis connection and HANGS at the 5s CI timeout. It stays
 // GREEN LOCALLY whenever a dev Redis happens to be running. Must land in the SAME COMMIT as the
@@ -319,6 +326,7 @@ describe('startWorkers', () => {
     expect(mockStartCalendarSubscriptionMonitor).not.toHaveBeenCalled();
     expect(mockRegisterCalendarSubscriptionMonitorCron).not.toHaveBeenCalled();
     expect(mockStartMeetingCalendarAmend).not.toHaveBeenCalled();
+    expect(mockStartCalendarDriftCheck).not.toHaveBeenCalled();
     expect(mockStartBookingCalendarProjection).not.toHaveBeenCalled();
     expect(mockStartMeetingCalendarHandover).not.toHaveBeenCalled();
     expect(mockStartCalendarDisconnectAll).not.toHaveBeenCalled();
@@ -392,6 +400,7 @@ describe('startWorkers', () => {
     expect(mockStartCalendarSubscriptionMonitor).toHaveBeenCalled();
     expect(mockRegisterCalendarSubscriptionMonitorCron).toHaveBeenCalled();
     expect(mockStartMeetingCalendarAmend).toHaveBeenCalled();
+    expect(mockStartCalendarDriftCheck).toHaveBeenCalled();
     expect(mockStartBookingCalendarProjection).toHaveBeenCalled();
     expect(mockStartMeetingCalendarHandover).toHaveBeenCalled();
     expect(mockStartCalendarDisconnectAll).toHaveBeenCalled();

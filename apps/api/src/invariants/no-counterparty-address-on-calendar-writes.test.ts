@@ -1,10 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { BOOKABLE_CONTEXT_TYPES } from '@balo/shared/meetings';
 import {
   CALENDAR_CONTEXT_REGISTRY,
   CALENDAR_SUBJECT_SOURCES,
 } from '../services/consultation-events/calendar-context-registry.js';
 import { buildConsultationEvent } from '../services/consultation-events/event-mapper.js';
+import { updateConsultationEvent } from '../services/consultation-events/update-consultation-event.js';
 import { buildCalendarInviteIcs } from '../services/calendar-invites/build-calendar-invite-ics.js';
 import {
   CALENDAR_INVITE_METHODS,
@@ -22,6 +23,13 @@ import {
   markersInCode,
   readRaw,
 } from './_source-scan.js';
+
+const { mockEventsUpdate } = vi.hoisted(() => ({ mockEventsUpdate: vi.fn() }));
+
+vi.mock('../lib/apiroc/index.js', () => ({
+  getApirocClient: () => ({ events: { update: mockEventsUpdate } }),
+  callApiroc: async (_operation: string, fn: () => Promise<unknown>) => fn(),
+}));
 
 /**
  * BAL-433 / ADR-1044 §4 (Ruling 2) — **NO COUNTERPARTY ADDRESS EVER REACHES A CALENDAR WRITE.**
@@ -274,6 +282,26 @@ describe('Layer 2 — the vendor event payload has an exactly-pinned key set', (
       'title',
       'transparency',
     ]);
+  });
+
+  it('the amend payload is exactly start, end and description — no eighth key of any name', async () => {
+    mockEventsUpdate.mockResolvedValue({});
+
+    await updateConsultationEvent({
+      meetingId: 'meeting-1',
+      endUserAccountId: 'eua-1',
+      calendarId: 'cal-1',
+      vendorEventId: 'vendor-1',
+      startAt: new Date('2026-09-01T04:00:00.000Z'),
+      endAt: new Date('2026-09-01T04:30:00.000Z'),
+      description: 'https://balo.expert/meetings/meeting-1/call',
+    });
+
+    const [, , , payload] = mockEventsUpdate.mock.calls[0] as [string, string, string, object];
+    expect(
+      Object.keys(payload).sort((a, b) => a.localeCompare(b)),
+      REMEDY
+    ).toEqual(['description', 'end', 'start']);
   });
 
   it("the only identifier the payload carries is Balo's own booking tag", () => {

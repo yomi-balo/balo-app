@@ -36,6 +36,19 @@ describe('buildConsultationEvent (BAL-396 §5/§10.6)', () => {
     expect(event.description).toBe(BASE_INPUT.joinUrl);
   });
 
+  it('appends the manage line as the last line, and still carries no attendees', () => {
+    const event = buildConsultationEvent({
+      ...BASE_INPUT,
+      caseTitle: 'Salesforce CPQ rollout',
+      manageUrl: 'https://balo.expert/cases/case-1',
+    });
+    expect(event.description?.split('\n\n').at(-1)).toBe(
+      'Manage this call in Balo: https://balo.expert/cases/case-1'
+    );
+    expect(event.location).toBe(BASE_INPUT.joinUrl);
+    expect(event.attendees).toBeUndefined();
+  });
+
   it('encodes start/end as ISO dateTime with timeZone UTC', () => {
     const event = buildConsultationEvent(BASE_INPUT);
     expect(event.start).toEqual({ dateTime: '2026-08-20T10:00:00.000Z', timeZone: 'UTC' });

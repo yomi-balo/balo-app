@@ -122,3 +122,17 @@ describe('ADMIN_ALERT_KINDS — BAL-714 topup.no_tax_rule', () => {
     });
   });
 });
+
+describe('ADMIN_ALERT_KINDS — BAL-656 calendar.drift_near_start', () => {
+  it('is a meetings event-driven kind targeting the meeting', () => {
+    const meta = ADMIN_ALERT_KINDS['calendar.drift_near_start'];
+    expect(meta.group).toBe('meetings');
+    expect(meta.finder).toBeNull();
+    expect(meta.cadence).toBeNull();
+    expect(meta.closes).toContain('expert knows the call is still on');
+    expect(meta.target({ entityId: 'meeting-1', detail: DETAIL })).toEqual({
+      label: 'the meeting',
+      href: '/meetings/meeting-1',
+    });
+  });
+});

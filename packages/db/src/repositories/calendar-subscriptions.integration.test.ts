@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../client';
-import { calendarSubscriptions, type CalendarSubscription } from '../schema';
+import { calendarConnections, calendarSubscriptions, type CalendarSubscription } from '../schema';
 import { expertDraftFactory } from '../test/factories';
 import { expectConstraintViolation } from '../test/helpers/expect-check-violation';
 import { seedApirocConnection } from '../test/helpers/seed-apiroc-connection';
@@ -398,6 +398,101 @@ describe('calendarSubscriptionsRepository.stampVendorState / stampDelivery', () 
     expect(raw?.expirationSyncedAt).toBeNull();
     expect(raw?.lastDeliveryAt).toBeNull();
     expect(raw?.deletedAt).toBeInstanceOf(Date);
+  });
+});
+
+// ── findLatestDeliveryAtByExpertProfileId (BAL-656) ───────────────
+
+describe('calendarSubscriptionsRepository.findLatestDeliveryAtByExpertProfileId', () => {
+  /** A second live connection for the SAME expert, on another provider. */
+  async function seedSecondConnection(expertProfileId: string): Promise<string> {
+    const connection = await seedApirocConnection({
+      expertProfileId,
+      provider: 'microsoft',
+      endUserAccountId: `eua_${randomUUID()}`,
+      providerEmail: 'expert@microsoft.example',
+      credentialStatus: 'ACTIVE',
+    });
+    return connection.id;
+  }
+
+  it('answers null for an expert with no subscriptions, and for one whose subscriptions never delivered', async () => {
+    const bare = await expertDraftFactory();
+    expect(
+      await calendarSubscriptionsRepository.findLatestDeliveryAtByExpertProfileId(bare.id)
+    ).toBeNull();
+
+    const { connectionId, expertProfileId } = await seedConnection();
+    await calendarSubscriptionsRepository.insertSubscription(subInput(connectionId));
+    expect(
+      await calendarSubscriptionsRepository.findLatestDeliveryAtByExpertProfileId(expertProfileId)
+    ).toBeNull();
+  });
+
+  /**
+   * The job is per expert, so the quiet-period clock spans every connection the expert holds —
+   * and never reads another expert's stamp.
+   */
+  it("returns the latest stamp across ALL the expert's connections, ignoring other experts", async () => {
+    const { connectionId, expertProfileId } = await seedConnection();
+    const secondConnectionId = await seedSecondConnection(expertProfileId);
+    const other = await seedConnection();
+
+    const older = await calendarSubscriptionsRepository.insertSubscription(subInput(connectionId));
+    const newer = await calendarSubscriptionsRepository.insertSubscription(
+      subInput(secondConnectionId)
+    );
+    const neverDelivered = await calendarSubscriptionsRepository.insertSubscription(
+      subInput(connectionId, { calendarId: 'cal-secondary' })
+    );
+    const otherExperts = await calendarSubscriptionsRepository.insertSubscription(
+      subInput(other.connectionId)
+    );
+    await calendarSubscriptionsRepository.stampDelivery(older.id, new Date('2026-12-22T10:00:00Z'));
+    await calendarSubscriptionsRepository.stampDelivery(newer.id, new Date('2026-12-22T10:05:00Z'));
+    await calendarSubscriptionsRepository.stampDelivery(
+      otherExperts.id,
+      new Date('2026-12-22T11:00:00Z')
+    );
+
+    const latest =
+      await calendarSubscriptionsRepository.findLatestDeliveryAtByExpertProfileId(expertProfileId);
+
+    expect(latest).toBeInstanceOf(Date);
+    expect(latest?.toISOString()).toBe('2026-12-22T10:05:00.000Z');
+    expect(neverDelivered.lastDeliveryAt).toBeNull();
+  });
+
+  it('ignores a soft-deleted subscription and a soft-deleted connection', async () => {
+    const { connectionId, expertProfileId } = await seedConnection();
+    const secondConnectionId = await seedSecondConnection(expertProfileId);
+
+    const live = await calendarSubscriptionsRepository.insertSubscription(subInput(connectionId));
+    const retiredSub = await calendarSubscriptionsRepository.insertSubscription(
+      subInput(connectionId, { calendarId: 'cal-retired' })
+    );
+    const onRetiredConnection = await calendarSubscriptionsRepository.insertSubscription(
+      subInput(secondConnectionId)
+    );
+    await calendarSubscriptionsRepository.stampDelivery(live.id, new Date('2026-12-22T09:00:00Z'));
+    await calendarSubscriptionsRepository.stampDelivery(
+      retiredSub.id,
+      new Date('2026-12-22T09:30:00Z')
+    );
+    await calendarSubscriptionsRepository.stampDelivery(
+      onRetiredConnection.id,
+      new Date('2026-12-22T09:45:00Z')
+    );
+    await calendarSubscriptionsRepository.softDeleteById(retiredSub.id);
+    await db
+      .update(calendarConnections)
+      .set({ deletedAt: new Date() })
+      .where(eq(calendarConnections.id, secondConnectionId));
+
+    const latest =
+      await calendarSubscriptionsRepository.findLatestDeliveryAtByExpertProfileId(expertProfileId);
+
+    expect(latest?.toISOString()).toBe('2026-12-22T09:00:00.000Z');
   });
 });
 

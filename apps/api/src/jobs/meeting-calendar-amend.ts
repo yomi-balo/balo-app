@@ -5,9 +5,16 @@ import { createRedisConnection } from '../lib/redis.js';
 import { buildJobId, getQueue } from '../lib/queue.js';
 import { ApirocError } from '../lib/apiroc/errors.js';
 import { classifyRetry } from '../lib/apiroc/retry.js';
-import { updateConsultationEvent } from '../services/consultation-events/index.js';
+import type { FastifyBaseLogger } from 'fastify';
+import {
+  resolveConsultationEventContent,
+  updateConsultationEvent,
+} from '../services/consultation-events/index.js';
 
 const log = createLogger('meeting-calendar-amend-worker');
+
+/** A `FastifyBaseLogger`-shaped adapter, as the other calendar jobs use. */
+const contentLogger = log as unknown as FastifyBaseLogger;
 
 export const MEETING_CALENDAR_AMEND_QUEUE = 'meeting-calendar-amend';
 
@@ -155,8 +162,10 @@ export async function processMeetingCalendarAmend(
     return;
   }
 
-  // 5. The amend itself — the window comes from the FRESH meeting row.
+  // 5. The amend itself — the window comes from the FRESH meeting row. The description is
+  //    refreshed alongside it when it can be resolved; a miss still moves the time.
   try {
+    const content = await resolveConsultationEventContent(meetingId, contentLogger);
     await updateConsultationEvent({
       meetingId,
       endUserAccountId: connection.endUserAccountId,
@@ -164,10 +173,41 @@ export async function processMeetingCalendarAmend(
       vendorEventId: row.vendorEventId,
       startAt: meeting.scheduledStart,
       endAt: meeting.scheduledEnd,
+      ...(content === undefined ? {} : { description: content.description }),
     });
+    await stampAmendedWindow(row.id, meeting);
     await job.log(`Meeting ${meetingId} calendar event amended to the current window`);
   } catch (error) {
     await handleAmendError(job, error, { meetingId, expertProfileId }, token);
+  }
+}
+
+/**
+ * Records the window the vendor now holds. It runs only after a successful vendor write, so a
+ * failed amend leaves the earlier window in place. A throw is logged and rethrown: the update
+ * is idempotent, so the retry that follows is safe.
+ */
+async function stampAmendedWindow(
+  rowId: string,
+  meeting: { id: string; scheduledStart: Date; scheduledEnd: Date }
+): Promise<void> {
+  try {
+    await meetingCalendarEventsRepository.stampProjectedWindow({
+      id: rowId,
+      meetingId: meeting.id,
+      projectedStart: meeting.scheduledStart,
+      projectedEnd: meeting.scheduledEnd,
+    });
+  } catch (error) {
+    log.error(
+      {
+        meetingId: meeting.id,
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      },
+      'Meeting calendar amend landed but recording the projected window failed — will retry'
+    );
+    throw error;
   }
 }
 
@@ -183,7 +223,8 @@ export async function processMeetingCalendarAmend(
  *   `not_found` (the expert deleted the event by hand) ⇒ soft-delete Balo's row, warn, converge.
  *     The row's assertion ("Balo owns a live vendor event with this id") is FALSE after a 404;
  *     soft-deleting is what lets a future re-create INSERT (the unique is partial on
- *     `deleted_at IS NULL`). Restoring the event is Slice B's job, not this one's.
+ *     `deleted_at IS NULL`). The retired row is invisible to the drift check, which restores
+ *     deleted events only for rows still live.
  *   `unauthorized` / `forbidden` ⇒ error-log and RETURN (do not burn retries) — the reconnect
  *     notification is the health probe's job (BAL-396 §9), not this one's.
  *   any other non-retryable (`validation`, `unknown`) ⇒ error-log and RETURN.
@@ -198,12 +239,11 @@ export async function processMeetingCalendarAmend(
  *
  * ⚠⚠ THE ACCEPTED RESIDUAL, WRITTEN DOWN SO A REVIEWER DOES NOT READ THE SILENCE AS AN
  * OVERSIGHT: if the amend ultimately fails after 5 attempts, NOTHING is surfaced to either
- * party in Slice A. Balo's own record (the case surface, the join route, the availability
- * cache, both notification emails) is already correct; only the expert's EXTERNAL calendar
- * entry lags. Detecting and repairing that lag is Slice B (expert-side drift + reconciliation),
- * which is blocked on an ADR-1021 amendment. The failed job stays in the BullMQ failed set
- * (`removeOnFail: { count: 5000 }`) and every attempt logs at `error` with the vendor
- * `x-request-id` — the only thing vendor support can act on.
+ * party here. Balo's own record is already correct; only the expert's EXTERNAL calendar entry
+ * lags. The drift check (`calendar-drift-check`) owns restore, and it skips such a row as
+ * `amend_pending` because the meeting's window no longer equals the stored projected window.
+ * The failed job stays in the BullMQ failed set (`removeOnFail: { count: 5000 }`) and every
+ * attempt logs at `error` with the vendor `x-request-id`.
  */
 async function handleAmendError(
   job: Job<MeetingCalendarAmendJobData>,

@@ -184,6 +184,8 @@ export const CALENDAR_SERVER_EVENTS = {
   RECONNECT_RESOLVED: 'calendar_reconnect_resolved',
   // BAL-468 — the daily calendar-subscription monitor's non-zero-arm alert.
   SUBSCRIPTION_LAPSE_DETECTED: 'calendar_subscription_lapse_detected',
+  // BAL-656 — an expert moved, resized or deleted a Balo-written calendar event.
+  DRIFT_DETECTED: 'calendar_drift_detected',
 } as const;
 
 export interface CalendarServerEventMap {
@@ -241,6 +243,19 @@ export interface CalendarServerEventMap {
     /** Live ACTIVE connections with ZERO live subscriptions — the silent-expiry shape. */
     unsubscribed_connection_count: number;
     /** Platform-level sweep — precedent 'system:fx-display' (jobs/fx-display-rate-sweep.ts). */
+    distinct_id: string;
+  };
+  [CALENDAR_SERVER_EVENTS.DRIFT_DETECTED]: {
+    action: 'moved' | 'resized' | 'deleted';
+    /** `restored` or `restore_failed`; a withdrawn or skipped restore is not tracked. */
+    outcome: 'restored' | 'restore_failed';
+    /** The meeting's booking context type. */
+    context_type: string;
+    /** One decimal place; negative never occurs (a past meeting is not a candidate). */
+    hours_before_start: number;
+    /** Whole seconds from the first ping of the burst to this check. */
+    seconds_since_ping: number;
+    /** The calendar owner's user id, falling back to the expert profile id. */
     distinct_id: string;
   };
 }
