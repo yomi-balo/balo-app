@@ -376,6 +376,10 @@ export const PLATFORM_CAPABILITIES = {
    * ⚠ THE BILLING REMINDER RIDES WITH THE APPROVAL, NOT WITH SOURCING. It exists only to unblock
    * the `client_billing` gate the approval depends on — a kickoff-gate act.
    *
+   * ⚠ BOTH "TEAM IN AUSTRALIA" TAX FLAGS RIDE HERE TOO: the per-request flag (BAL-713) and the
+   * company-wide one (BAL-719). Each decides whether an overseas client's project adds GST when
+   * its tax locks.
+   *
    * The PLATFORM axis is right because the Balo arm holds no membership on either party; the
    * client's own kickoff step (`submit-billing-details.ts`) is a separate arm and untouched. It REPLACES a `requireAdmin()` role-set read (BAL-558).
    *
@@ -595,6 +599,7 @@ export const PLATFORM_CAPABILITY_LABELS: Readonly<
   [PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE]: {
     name: 'Approve kickoff and start delivery on any request',
     group: 'delivery',
+    note: 'Also sets the team in Australia tax flag, for one project or a whole company.',
   },
   [PLATFORM_CAPABILITIES.CANCEL_ANY_ENGAGEMENT]: {
     name: 'Cancel any live engagement',

@@ -49,55 +49,67 @@ export function saveFailed(
 
 export type CompanyDetailsChange =
   | { kind: 'industry'; actorUserId: string; companyId: string; cleared: boolean }
-  | { kind: 'review_name'; actorUserId: string; companyId: string; hidden: boolean };
+  | { kind: 'review_name'; actorUserId: string; companyId: string; hidden: boolean }
+  | {
+      kind: 'delivered_to_australia';
+      actorUserId: string;
+      companyId: string;
+      deliveredToAustralia: boolean;
+    };
 
-function sideEffectSteps(change: CompanyDetailsChange): Array<[string, () => void]> {
+/** What differs between kinds; the steps around it are the same for all of them. */
+interface ChangeSideEffects {
+  logMessage: string;
+  logFields: Record<string, boolean>;
+  track: () => void;
+}
+
+function describeChange(change: CompanyDetailsChange): ChangeSideEffects {
+  const distinct_id = change.actorUserId;
   switch (change.kind) {
     case 'industry':
-      return [
-        [
-          'log',
-          () =>
-            log.info('Company industry set by staff', {
-              companyId: change.companyId,
-              actorUserId: change.actorUserId,
-              cleared: change.cleared,
-            }),
-        ],
-        [
-          'analytics',
-          () =>
-            trackServerAndFlush(ADMIN_COMPANY_SERVER_EVENTS.INDUSTRY_SET, {
-              cleared: change.cleared,
-              distinct_id: change.actorUserId,
-            }),
-        ],
-        ['revalidate', () => revalidatePath(`/admin/companies/${change.companyId}`)],
-      ];
+      return {
+        logMessage: 'Company industry set by staff',
+        logFields: { cleared: change.cleared },
+        track: () =>
+          trackServerAndFlush(ADMIN_COMPANY_SERVER_EVENTS.INDUSTRY_SET, {
+            cleared: change.cleared,
+            distinct_id,
+          }),
+      };
     case 'review_name':
-      return [
-        [
-          'log',
-          () =>
-            log.info('Company review-name visibility changed by staff', {
-              companyId: change.companyId,
-              actorUserId: change.actorUserId,
-              hidden: change.hidden,
-            }),
-        ],
-        [
-          'analytics',
-          () =>
-            trackServerAndFlush(ADMIN_COMPANY_SERVER_EVENTS.REVIEW_NAME_TOGGLED, {
-              hidden: change.hidden,
-              distinct_id: change.actorUserId,
-            }),
-        ],
-        ['revalidate', () => revalidatePath(`/admin/companies/${change.companyId}`)],
-      ];
+      return {
+        logMessage: 'Company review-name visibility changed by staff',
+        logFields: { hidden: change.hidden },
+        track: () =>
+          trackServerAndFlush(ADMIN_COMPANY_SERVER_EVENTS.REVIEW_NAME_TOGGLED, {
+            hidden: change.hidden,
+            distinct_id,
+          }),
+      };
+    case 'delivered_to_australia':
+      return {
+        logMessage: 'Company team-in-Australia flag set by staff',
+        logFields: { deliveredToAustralia: change.deliveredToAustralia },
+        track: () =>
+          trackServerAndFlush(ADMIN_COMPANY_SERVER_EVENTS.TEAM_IN_AUSTRALIA_SET, {
+            delivered_to_australia: change.deliveredToAustralia,
+            distinct_id,
+          }),
+      };
     default:
       return change satisfies never;
   }
+}
+
+function sideEffectSteps(change: CompanyDetailsChange): Array<[string, () => void]> {
+  const { logMessage, logFields, track } = describeChange(change);
+  const { companyId, actorUserId } = change;
+  return [
+    ['log', () => log.info(logMessage, { companyId, actorUserId, ...logFields })],
+    ['analytics', track],
+    ['revalidate', () => revalidatePath(`/admin/companies/${companyId}`)],
+  ];
 }
 
 /**

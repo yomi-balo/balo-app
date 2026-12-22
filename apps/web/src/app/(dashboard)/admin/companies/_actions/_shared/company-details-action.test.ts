@@ -105,6 +105,26 @@ describe('afterCompanyDetailsChange', () => {
     expect(mockRevalidate).toHaveBeenCalledWith(`/admin/companies/${COMPANY_ID}`);
   });
 
+  it('logs, tracks and revalidates a team-in-Australia change', () => {
+    afterCompanyDetailsChange({
+      kind: 'delivered_to_australia',
+      actorUserId: 'staff-1',
+      companyId: COMPANY_ID,
+      deliveredToAustralia: true,
+    });
+
+    expect(mockLogInfo).toHaveBeenCalledWith('Company team-in-Australia flag set by staff', {
+      companyId: COMPANY_ID,
+      actorUserId: 'staff-1',
+      deliveredToAustralia: true,
+    });
+    expect(mockTrack).toHaveBeenCalledWith('admin_company_team_in_australia_set', {
+      delivered_to_australia: true,
+      distinct_id: 'staff-1',
+    });
+    expect(mockRevalidate).toHaveBeenCalledWith(`/admin/companies/${COMPANY_ID}`);
+  });
+
   it('never throws and still runs later steps when one step fails', () => {
     mockTrack.mockImplementation(() => {
       throw new Error('posthog down');

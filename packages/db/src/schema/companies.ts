@@ -62,6 +62,18 @@ export const companies = pgTable(
       { onDelete: 'set null' }
     ),
 
+    // BAL-719 / ADR-1066 amendment — staff mark a whole company as buying work for a team in
+    // Australia, so every project's tax lock applies it. It reaches `lockRequestTaxTx` only
+    // through `effectiveDeliveredToAustralia` (`@balo/shared/tax`). The by/at pair records the
+    // latest change, so a clear keeps the clearing actor. No CHECK pairs them: a user
+    // hard-delete nulls the actor while the timestamp stays.
+    deliveredToAustralia: boolean('delivered_to_australia').notNull().default(false),
+    deliveredToAustraliaSetByUserId: uuid('delivered_to_australia_set_by_user_id').references(
+      (): AnyPgColumn => users.id,
+      { onDelete: 'set null' }
+    ),
+    deliveredToAustraliaSetAt: timestamp('delivered_to_australia_set_at', { withTimezone: true }),
+
     // BAL-522 — the company's billing email, mirrored onto the Stripe Customer.
     //
     // The credit wallet is COMPANY-scoped, so the Stripe Customer is the COMPANY'S billing
@@ -115,6 +127,10 @@ export const companies = pgTable(
     // industry delete; the hidden-by one serves the ON DELETE SET NULL sweep.
     index('companies_industry_id_idx').on(table.industryId),
     index('companies_review_name_hidden_by_user_id_idx').on(table.reviewNameHiddenByUserId),
+    // BAL-719 FK index, for the same ON DELETE SET NULL sweep.
+    index('companies_delivered_to_australia_set_by_user_id_idx').on(
+      table.deliveredToAustraliaSetByUserId
+    ),
   ]
 );
 

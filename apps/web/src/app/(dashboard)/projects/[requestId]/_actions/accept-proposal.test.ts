@@ -542,6 +542,7 @@ describe('acceptProposalAction', () => {
       label: 'GST',
       previewDiffered: false,
       deliveredToAustralia: false,
+      deliveredToAustraliaSource: 'none',
     };
     mockEnsureBillingGate.mockResolvedValue(taxLock);
 

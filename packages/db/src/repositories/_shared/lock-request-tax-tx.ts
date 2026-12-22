@@ -1,9 +1,11 @@
 import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import {
+  effectiveDeliveredToAustralia,
   normalizeCountryCode,
   resolveClientTax,
   taxIdStateFor,
   type BillingEntityCode,
+  type DeliveredToAustraliaSource,
   type NoRuleReason,
   type TaxIdState,
 } from '@balo/shared/tax';
@@ -31,6 +33,7 @@ export type KickoffTaxLockOutcome =
       label: string;
       previewDiffered: boolean;
       deliveredToAustralia: boolean;
+      deliveredToAustraliaSource: DeliveredToAustraliaSource;
     }
   | { outcome: 'already_locked' }
   | { outcome: 'no_rule'; reason: KickoffTaxNoRuleReason };
@@ -98,6 +101,11 @@ function previewFor(
  * - The resolver finds no rule → `no_rule` with its reason, nothing written.
  * - Otherwise → the lock columns, the preview comparison and the audit row.
  *
+ * "Delivered to a team in Australia" is the request's flag OR the company's
+ * (`effectiveDeliveredToAustralia`). The company row is read, not locked, so a later toggle
+ * affects later locks only. The request's own flag is never written here; the audit row
+ * records the effective value and which flag supplied it.
+ *
  * Rules, routing and billing companies are read on `tx`, so the lock sees the same config the
  * transaction does. The upfront tax amount is never stored here: it is derived from the client
  * price on read, which keeps the expert's fee concealed.
@@ -128,6 +136,19 @@ export async function lockRequestTaxTx(
     return { request: current, taxLock: { outcome: 'no_rule', reason: 'unknown_country' } };
   }
 
+  // Read once, before the snapshot: supplies the company flag and the preview's country fallback.
+  const [company] = await tx
+    .select({
+      countryCode: companies.countryCode,
+      deliveredToAustralia: companies.deliveredToAustralia,
+    })
+    .from(companies)
+    .where(eq(companies.id, current.companyId));
+  const delivered = effectiveDeliveredToAustralia({
+    request: current.deliveredToAustralia,
+    company: company?.deliveredToAustralia ?? false,
+  });
+
   const snapshot = await billingConfigRepository.loadConfig(tx);
   const resolution = resolveClientTax({
     routing: snapshot.routing,
@@ -135,7 +156,7 @@ export async function lockRequestTaxTx(
     rules: snapshot.rules,
     clientCountry: countryCode,
     taxIdState: taxIdStateFor(billing.taxId),
-    deliveredToAustralia: current.deliveredToAustralia,
+    deliveredToAustralia: delivered.deliveredToAustralia,
   });
   if (resolution.outcome === 'no_rule') {
     return { request: current, taxLock: { outcome: 'no_rule', reason: resolution.reason } };
@@ -170,10 +191,6 @@ export async function lockRequestTaxTx(
   if (acceptedAt !== null && billing.updatedAt < acceptedAt) {
     previewBasis = { countryCode, taxIdState: taxIdStateFor(billing.taxId) };
   } else {
-    const [company] = await tx
-      .select({ countryCode: companies.countryCode })
-      .from(companies)
-      .where(eq(companies.id, current.companyId));
     previewBasis = { countryCode: company?.countryCode ?? null, taxIdState: 'missing' };
   }
   const preview = previewFor(snapshot, previewBasis, resolution.rateBps);
@@ -216,7 +233,8 @@ export async function lockRequestTaxTx(
         country_code: countryCode,
         preview_differed: preview.differed,
         preview_rate_bps: preview.rateBps,
-        delivered_to_australia: current.deliveredToAustralia,
+        delivered_to_australia: delivered.deliveredToAustralia,
+        delivered_to_australia_source: delivered.source,
         source: input.source,
       },
     },
@@ -232,7 +250,8 @@ export async function lockRequestTaxTx(
       rateBps: resolution.rateBps,
       label: resolution.label,
       previewDiffered: preview.differed,
-      deliveredToAustralia: current.deliveredToAustralia,
+      deliveredToAustralia: delivered.deliveredToAustralia,
+      deliveredToAustraliaSource: delivered.source,
     },
   };
 }

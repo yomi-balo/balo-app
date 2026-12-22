@@ -314,6 +314,7 @@ describe('PROJECT_SERVER_EVENTS tax lock events (BAL-713)', () => {
       rate_bps: number;
       preview_differed: boolean;
       delivered_to_australia: boolean;
+      delivered_to_australia_source: 'request' | 'company' | 'none';
       source: 'billing_confirmed' | 'staff_retry';
       distinct_id: string;
     }>();

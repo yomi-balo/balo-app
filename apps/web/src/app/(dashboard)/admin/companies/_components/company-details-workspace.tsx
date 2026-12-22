@@ -20,6 +20,7 @@ import { Switch } from '@/components/ui/switch';
 import { InfoNote, SectionCard, SectionError } from '@/components/balo/section/section-states';
 import { setCompanyIndustryAction } from '../_actions/set-company-industry';
 import { setCompanyReviewNameHiddenAction } from '../_actions/set-company-review-name-hidden';
+import { CompanyTeamInAustraliaSection } from './company-team-in-australia-section';
 import type {
   CompanyDetailsActionResult,
   CompanyDetailsDto,
@@ -33,16 +34,20 @@ interface CompanyDetailsWorkspaceProps {
   /** `null` means the industry list failed to load; the Industry row shows its error state. */
   industries: readonly IndustryOptionDto[] | null;
   canManage: boolean;
+  /** Whether the viewer may change the company's tax flag (a different capability). */
+  canManageTax: boolean;
 }
 
 /**
- * The staff company page body: the company's industry and whether its name may show on reviews.
- * The only writes live in the two staff Server Actions; this component renders their results.
+ * The staff company page body: the company's industry, whether its name may show on reviews, and
+ * its "team in Australia" tax flag. The only writes live in the staff Server Actions; this
+ * component renders their results.
  */
 export function CompanyDetailsWorkspace({
   company,
   industries,
   canManage,
+  canManageTax,
 }: Readonly<CompanyDetailsWorkspaceProps>): React.JSX.Element {
   const router = useRouter();
   const [industryId, setIndustryId] = useState<string | null>(company.industryId);
@@ -269,6 +274,13 @@ export function CompanyDetailsWorkspace({
       </SectionCard>
 
       {footer}
+
+      <CompanyTeamInAustraliaSection
+        companyId={company.id}
+        deliveredToAustralia={company.deliveredToAustralia}
+        setAtIso={company.deliveredToAustraliaSetAt}
+        canManage={canManageTax}
+      />
     </div>
   );
 }

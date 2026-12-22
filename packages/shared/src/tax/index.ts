@@ -8,3 +8,4 @@ export * from './audit-metadata';
 export * from './tax-id-state';
 export * from './topup-tax';
 export * from './tax-document';
+export * from './effective-delivered-to-australia';

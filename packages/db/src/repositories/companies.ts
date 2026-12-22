@@ -153,6 +153,9 @@ export interface CompanyAdminDetails {
   /** `null` when no industry is set. */
   industryIsActive: boolean | null;
   reviewNameHiddenAt: Date | null;
+  /** BAL-719 — the company-wide "team in Australia" flag and when it last changed. */
+  deliveredToAustralia: boolean;
+  deliveredToAustraliaSetAt: Date | null;
 }
 
 /** BAL-630 — input for a staff industry change. `industryId: null` clears it. */
@@ -194,6 +197,19 @@ export interface SetCompanyReviewNameHiddenInput {
 export type SetCompanyReviewNameHiddenResult =
   | { outcome: 'changed' | 'unchanged'; companyName: string; hidden: boolean }
   | { outcome: 'personal_workspace'; companyName: string }
+  | { outcome: 'company_not_found' };
+
+/** BAL-719 — input for the staff company-wide "team in Australia" flag. */
+export interface SetCompanyDeliveredToAustraliaInput {
+  companyId: string;
+  deliveredToAustralia: boolean;
+  actorUserId: string;
+  /** Why staff made the change; stored on the audit row. The caller validates it. */
+  reason: string;
+}
+
+export type SetCompanyDeliveredToAustraliaResult =
+  | { outcome: 'changed' | 'unchanged'; companyName: string; deliveredToAustralia: boolean }
   | { outcome: 'company_not_found' };
 
 /** BAL-522 — input for the first-purchase seed of `companies.billing_email`. */
@@ -395,7 +411,8 @@ export const companiesRepository = {
 
   /**
    * BAL-630 — the STAFF projection of ONE company: its name, whether it is personal, its
-   * current industry and the review-name hide stamp. Read by `/admin/companies/[companyId]`.
+   * current industry, the review-name hide stamp and the "team in Australia" flag. Read by
+   * `/admin/companies/[companyId]`.
    *
    * ⚠ THE INDUSTRY JOIN HAS NO `is_active` FILTER, unlike `findReviewAttributionById`: staff
    * must see that the current industry is retired (`industryIsActive: false`), where a review
@@ -413,6 +430,8 @@ export const companiesRepository = {
         industryName: industries.name,
         industryIsActive: industries.isActive,
         reviewNameHiddenAt: companies.reviewNameHiddenAt,
+        deliveredToAustralia: companies.deliveredToAustralia,
+        deliveredToAustraliaSetAt: companies.deliveredToAustraliaSetAt,
       })
       .from(companies)
       .leftJoin(industries, eq(industries.id, companies.industryId))
@@ -830,6 +849,71 @@ export const companiesRepository = {
       );
 
       return { outcome: 'changed', companyName: current.name, hidden: input.hidden };
+    });
+  },
+
+  /**
+   * BAL-719 — staff set or clear "delivered to a team in Australia" for a whole company. One
+   * tx: lock the row `FOR UPDATE`, no-op when the value already matches, otherwise write the
+   * flag with its actor and time, and the `company.delivered_to_australia_set` audit row
+   * (`{ from, to, reason }`) in the SAME tx. It only feeds later tax locks: no project's
+   * lock or own flag is touched.
+   *
+   * Never throws for a business outcome. NOTE: no `deleted_at` guard — `companies` has no
+   * such column.
+   */
+  setDeliveredToAustralia: async (
+    input: SetCompanyDeliveredToAustraliaInput
+  ): Promise<SetCompanyDeliveredToAustraliaResult> => {
+    return db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({
+          name: companies.name,
+          deliveredToAustralia: companies.deliveredToAustralia,
+        })
+        .from(companies)
+        .where(eq(companies.id, input.companyId))
+        .for('update');
+
+      if (current === undefined) {
+        return { outcome: 'company_not_found' };
+      }
+
+      const result = {
+        companyName: current.name,
+        deliveredToAustralia: input.deliveredToAustralia,
+      };
+      if (current.deliveredToAustralia === input.deliveredToAustralia) {
+        return { outcome: 'unchanged', ...result };
+      }
+
+      const now = new Date();
+      await tx
+        .update(companies)
+        .set({
+          deliveredToAustralia: input.deliveredToAustralia,
+          deliveredToAustraliaSetByUserId: input.actorUserId,
+          deliveredToAustraliaSetAt: now,
+          updatedAt: now,
+        })
+        .where(eq(companies.id, input.companyId));
+
+      await auditEventsRepository.record(
+        {
+          actorUserId: input.actorUserId,
+          action: 'company.delivered_to_australia_set',
+          entityType: 'company',
+          entityId: input.companyId,
+          metadata: {
+            from: current.deliveredToAustralia,
+            to: input.deliveredToAustralia,
+            reason: input.reason,
+          },
+        },
+        tx
+      );
+
+      return { outcome: 'changed', ...result };
     });
   },
 

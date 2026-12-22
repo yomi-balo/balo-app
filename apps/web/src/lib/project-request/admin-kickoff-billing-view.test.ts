@@ -134,6 +134,9 @@ describe('mapAdminKickoffBillingView', () => {
       state: 'preview',
       basis: { state: 'unknown' },
       deliveredToAustralia: false,
+      requestDeliveredToAustralia: false,
+      companyId: 'company-1',
+      companyFlagCompanyId: null,
       canFlag: false,
     };
     expect(mapAdminKickoffBillingView(billing(), null, [], [], tax).tax).toBe(tax);

@@ -12,7 +12,12 @@ import {
   type ProposalPaymentInstallment,
   type ProjectRequestWithRelations,
 } from '@balo/db';
-import { normalizeCountryCode, taxIdStateFor, taxMinorFor } from '@balo/shared/tax';
+import {
+  effectiveDeliveredToAustralia,
+  normalizeCountryCode,
+  taxIdStateFor,
+  taxMinorFor,
+} from '@balo/shared/tax';
 import { ruleAudience } from '@/app/(dashboard)/admin/config/tax/_lib/tax-config-view';
 import { resolveCompanyTaxBasis } from '@/lib/tax/company-tax-basis';
 import { describeNoRule, isRuleGap } from '@/lib/tax/no-rule-copy';
@@ -56,6 +61,10 @@ interface TaxViewContext {
   companyCountryCode: string | null;
   proposal: Proposal | undefined;
   canManageKickoff: boolean;
+  /** The request's "team in Australia" flag OR the company's — what a lock would apply. */
+  deliveredToAustralia: boolean;
+  /** The company's id when its company-wide flag is on, else `null`. */
+  companyFlagCompanyId: string | null;
 }
 
 type LockedTaxView = Extract<AdminKickoffTaxView, { state: 'locked' }>;
@@ -130,7 +139,10 @@ async function loadHeldView(
 ): Promise<AdminKickoffTaxView> {
   const { request, billing, canManageKickoff } = ctx;
   const flag = {
-    deliveredToAustralia: request.deliveredToAustralia,
+    companyId: request.companyId,
+    deliveredToAustralia: ctx.deliveredToAustralia,
+    requestDeliveredToAustralia: request.deliveredToAustralia,
+    companyFlagCompanyId: ctx.companyFlagCompanyId,
     canFlag: canFlagFor(ctx, clientCountry),
     canRetry: canManageKickoff,
   };
@@ -152,7 +164,7 @@ async function loadHeldView(
   const resolution = await taxService.resolveForClient({
     clientCountry: billing.countryCode,
     taxIdState: taxIdStateFor(billing.taxId),
-    deliveredToAustralia: request.deliveredToAustralia,
+    deliveredToAustralia: ctx.deliveredToAustralia,
   });
   if (resolution.outcome === 'rule') {
     return { state: 'held', reasonSentence: '', ruleGap: true, ruleAppliesNow: true, ...flag };
@@ -182,12 +194,15 @@ async function loadTaxView(ctx: TaxViewContext): Promise<AdminKickoffTaxView> {
   }
   if (request.clientBillingConfirmedAt === null) {
     const basis = await resolveCompanyTaxBasis(request.companyId, {
-      deliveredToAustralia: request.deliveredToAustralia,
+      deliveredToAustralia: ctx.deliveredToAustralia,
     });
     return {
       state: 'preview',
       basis,
-      deliveredToAustralia: request.deliveredToAustralia,
+      companyId: request.companyId,
+      deliveredToAustralia: ctx.deliveredToAustralia,
+      requestDeliveredToAustralia: request.deliveredToAustralia,
+      companyFlagCompanyId: ctx.companyFlagCompanyId,
       canFlag: canFlagFor(ctx, clientCountry),
     };
   }
@@ -231,10 +246,23 @@ export async function loadAdminKickoffBilling({
   const rawCompanyCountry = company?.countryCode ?? null;
   const companyCountryCode =
     rawCompanyCountry === null ? null : normalizeCountryCode(rawCompanyCountry);
+  const companyFlag = company?.deliveredToAustralia ?? false;
+  const { deliveredToAustralia } = effectiveDeliveredToAustralia({
+    request: request.deliveredToAustralia,
+    company: companyFlag,
+  });
 
   const [parts, tax] = await Promise.all([
     loadProposalParts(proposal),
-    loadTaxView({ request, billing, companyCountryCode, proposal, canManageKickoff }),
+    loadTaxView({
+      request,
+      billing,
+      companyCountryCode,
+      proposal,
+      canManageKickoff,
+      deliveredToAustralia,
+      companyFlagCompanyId: companyFlag ? request.companyId : null,
+    }),
   ]);
 
   return mapAdminKickoffBillingView(

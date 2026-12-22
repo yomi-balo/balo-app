@@ -38,6 +38,7 @@ export function reportKickoffTaxLock(
         label: outcome.label,
         previewDiffered: outcome.previewDiffered,
         deliveredToAustralia: outcome.deliveredToAustralia,
+        deliveredToAustraliaSource: outcome.deliveredToAustraliaSource,
         source,
       });
       trackServerAndFlush(PROJECT_SERVER_EVENTS.PROJECT_TAX_LOCKED, {
@@ -46,6 +47,7 @@ export function reportKickoffTaxLock(
         rate_bps: outcome.rateBps,
         preview_differed: outcome.previewDiffered,
         delivered_to_australia: outcome.deliveredToAustralia,
+        delivered_to_australia_source: outcome.deliveredToAustraliaSource,
         source,
         distinct_id: distinctId,
       });

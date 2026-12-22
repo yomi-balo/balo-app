@@ -25,7 +25,8 @@ const LOCKED: KickoffTaxLockOutcome = {
   rateBps: 1000,
   label: 'GST',
   previewDiffered: true,
-  deliveredToAustralia: false,
+  deliveredToAustralia: true,
+  deliveredToAustraliaSource: 'company',
 };
 
 beforeEach(() => {
@@ -42,6 +43,7 @@ describe('reportKickoffTaxLock', () => {
         requestId: REQUEST_ID,
         billingEntity: 'AU',
         rateBps: 1000,
+        deliveredToAustraliaSource: 'company',
         source: 'billing_confirmed',
       })
     );
@@ -50,7 +52,8 @@ describe('reportKickoffTaxLock', () => {
       billing_entity: 'AU',
       rate_bps: 1000,
       preview_differed: true,
-      delivered_to_australia: false,
+      delivered_to_australia: true,
+      delivered_to_australia_source: 'company',
       source: 'billing_confirmed',
       distinct_id: USER_ID,
     });

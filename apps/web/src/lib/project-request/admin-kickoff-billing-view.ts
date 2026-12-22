@@ -15,6 +15,18 @@ export interface UpfrontTax {
   currency: string;
 }
 
+/** The "team in Australia" facts behind an unlocked tax. */
+export interface TeamInAustraliaView {
+  /** The request's company, whose admin page holds the company-wide flag. */
+  companyId: string;
+  /** The effective value: the request's flag OR the company's. */
+  deliveredToAustralia: boolean;
+  /** The request's own flag, which the per-request toggle edits. */
+  requestDeliveredToAustralia: boolean;
+  /** The company's id when its company-wide flag is on, else `null`. */
+  companyFlagCompanyId: string | null;
+}
+
 /**
  * BAL-713 — the staff "Tax" section's four states. `locked` is what the kickoff gate wrote;
  * `preview` is the live read while the client has yet to confirm billing details; `held` is a
@@ -39,17 +51,16 @@ export type AdminKickoffTaxView =
         previewRateBps: number | null;
       } | null;
     }
-  | { state: 'preview'; basis: CompanyTaxBasis; deliveredToAustralia: boolean; canFlag: boolean }
-  | {
+  | ({ state: 'preview'; basis: CompanyTaxBasis; canFlag: boolean } & TeamInAustraliaView)
+  | ({
       state: 'held';
       reasonSentence: string;
       /** True when editing tax rules can clear the hold; false when the client's billing details must change. */
       ruleGap: boolean;
       ruleAppliesNow: boolean;
-      deliveredToAustralia: boolean;
       canFlag: boolean;
       canRetry: boolean;
-    }
+    } & TeamInAustraliaView)
   | { state: 'not_locked_approved' };
 
 /**

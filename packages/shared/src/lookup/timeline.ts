@@ -291,6 +291,8 @@ export const AUDIT_ACTION_SENTENCES: Record<
   },
   'company.review_name_hidden': () => 'Company name hidden on reviews',
   'company.review_name_shown': () => 'Company name can show on reviews again',
+  'company.delivered_to_australia_set': (m) =>
+    `${m.to === true ? 'Marked as delivered to a team in Australia for every project' : 'Company-wide team in Australia flag removed'}${reasonSuffix(m)}`,
 
   // A party admin's self-serve add also wrote `captured`, told apart by `source: 'admin_added'`.
   'party_domain.captured': (m) =>
