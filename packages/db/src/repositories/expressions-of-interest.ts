@@ -5,6 +5,7 @@ import {
   requestExpertRelationships,
   type ExpressionOfInterest,
 } from '../schema';
+import { relationshipIsLive } from './_shared/relationship-live';
 import { acquireRequestLockViaRelationshipTx } from './_shared/request-lock';
 import {
   advanceRelationshipStatus,
@@ -109,12 +110,7 @@ export const expressionsOfInterestRepository = {
       const [relationship] = await tx
         .select()
         .from(requestExpertRelationships)
-        .where(
-          and(
-            eq(requestExpertRelationships.id, input.relationshipId),
-            isNull(requestExpertRelationships.deletedAt)
-          )
-        )
+        .where(and(eq(requestExpertRelationships.id, input.relationshipId), relationshipIsLive()))
         .for('update');
 
       if (relationship === undefined) {

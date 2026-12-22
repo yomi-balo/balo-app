@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { db } from '../../client';
 import { proposals, requestExpertRelationships } from '../../schema';
+import { relationshipIsLive } from './relationship-live';
 
 /**
  * ⚠ THE TRANSACTION HANDLE, NOT `DbExecutor` — AND THAT IS A DELIBERATE NARROWING (BAL-546,
@@ -40,17 +41,18 @@ type RequestLockTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * producers of a live `proposals` row and nothing else in the same transaction, so a
  * membership test that checked only "two or more tables" would have wrongly excluded them —
  * which is the exact bug this ticket exists to fix, repeated at the rule's own definition).
- * The twelve: `proposalsRepository.submit`, `.createDraft`, `.promoteToSubmit`, `.accept`,
+ * The thirteen: `proposalsRepository.submit`, `.createDraft`, `.promoteToSubmit`, `.accept`,
  * `.resubmit`; `projectRequestsRepository.close`; `requestExpertRelationshipsRepository.invite`,
  * `.declineTrack`, `.passTrack`, `.transitionStatus`; `expressionsOfInterestRepository.submit`;
- * `projectEngagementsRepository.materializeFromKickoff` — TWELVE writers (orchestrator D13, plus
- * BAL-604's `passTrack`).
+ * `projectEngagementsRepository.materializeFromKickoff`,
+ * `proposalHandoversRepository.handOverOpenProposal` — THIRTEEN writers (orchestrator D13, plus
+ * BAL-604's `passTrack` and BAL-702's handover).
  * ONE NAMED EXEMPTION: `projectRequestsRepository.createProjectRequest` writes `project_requests`
  * and, for a submitted direct request, that request's first `request_expert_relationships` row
  * and its automatic EOI (via `advanceRelationshipStatus`), WITHOUT this lock. All three rows hang
  * off a request id this transaction's own INSERT creates, so no other writer can reference the
  * request until commit — there is nothing to serialise against.
- * Because all twelve queue on one per-request gate, no two of them ever interleave their
+ * Because all thirteen queue on one per-request gate, no two of them ever interleave their
  * row-lock acquisition on the same request, so the documented row-lock orders (`accept`:
  * proposal → relationship → request; `promoteToSubmit`: relationship → request → proposal;
  * `close` / `declineTrack` / `passTrack`: proposals → relationships → request;
@@ -256,8 +258,9 @@ async function lockIfFound(
 
 /**
  * Resolve the request id from a `relationshipId` with a PLAIN, UNLOCKED read, then take the
- * per-request advisory lock. Returns `undefined` when the relationship is missing or
- * soft-deleted — the caller's own not-found guard fires unchanged, and no lock is taken.
+ * per-request advisory lock. Returns `undefined` when the relationship is missing, soft-deleted
+ * or handed over (`relationshipIsLive`) — the caller's own not-found guard fires unchanged, and
+ * no lock is taken.
  *
  * ⚠ D8 — THE WRITE-ONCE PREMISE. This pre-lock read is racy in principle (it runs before any
  * lock is held), and that is acceptable ONLY because `request_expert_relationships
@@ -272,12 +275,7 @@ export async function acquireRequestLockViaRelationshipTx(
   const [row] = await tx
     .select({ projectRequestId: requestExpertRelationships.projectRequestId })
     .from(requestExpertRelationships)
-    .where(
-      and(
-        eq(requestExpertRelationships.id, relationshipId),
-        isNull(requestExpertRelationships.deletedAt)
-      )
-    );
+    .where(and(eq(requestExpertRelationships.id, relationshipId), relationshipIsLive()));
   return lockIfFound(tx, row);
 }
 

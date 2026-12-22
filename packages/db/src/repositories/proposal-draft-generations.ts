@@ -8,6 +8,7 @@ import type {
 import { db } from '../client';
 import { expertProfiles, proposalDraftGenerations, requestExpertRelationships } from '../schema';
 import type { ProposalDraftGeneration } from '../schema';
+import { relationshipIsLive } from './_shared/relationship-live';
 
 // ── Inputs ─────────────────────────────────────────────────────────────────
 
@@ -216,7 +217,7 @@ export const proposalDraftGenerationsRepository = {
           eq(proposalDraftGenerations.id, input.generationId),
           eq(proposalDraftGenerations.requestedByUserId, input.userId),
           isNull(proposalDraftGenerations.deletedAt),
-          isNull(requestExpertRelationships.deletedAt),
+          relationshipIsLive(),
           eq(expertProfiles.userId, input.userId)
         )
       )

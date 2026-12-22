@@ -1,5 +1,4 @@
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
-import { CAPABILITIES, roleHasCapability } from '@balo/shared/authz';
 import { db } from '../client';
 import {
   agencyMembers,
@@ -19,9 +18,10 @@ import {
   deliveringExpertStandsInPinnedAgency,
   ENGAGEMENT_GRAIN_MEETING_CONTEXT_TYPES,
 } from './_shared/delivering-expert-standing';
-import { assertExpertOwnerLiveTx, ExpertNoLongerAvailableError } from './_shared/expert-owner-live';
+import { actorMayHandOver, lockEligibleProfile } from './_shared/handover-eligibility';
 import type { DbTx } from './_shared/engagement-supertype';
 import { auditEventsRepository } from './audit-events';
+import { detachWonThreadRequestInteractionsTx } from './meeting-contexts';
 
 /**
  * engagement-handovers (BAL-686, ADR-1046) — handing an engagement whose delivering expert left
@@ -45,12 +45,14 @@ import { auditEventsRepository } from './audit-events';
  * `waiting_for_participants` / `in_progress`, returns `call_in_progress`. A session's rates are
  * write-once at open, so refusing keeps one session on one expert.
  *
- * KNOWN LIMIT (BAL-702). A call booked on a won project's thread keeps the former expert's
- * `request_interaction` context beside its `project_call` context. After a handover the two
- * name different experts, so `findProjectionDrift` reports it and a later
- * `meetingContextsRepository.attach` throws `MeetingExpertAmbiguousError`. Hosting reads the
- * primary (`project_call`) context, so it still follows the new expert. Handing proposals over,
- * and detaching those contexts, is BAL-702.
+ * A WON PROJECT'S CALLS (BAL-702). A call booked on a won project's thread carries a
+ * `project_call` context (the primary) beside the `request_interaction` context of the won
+ * relationship. After a handover the relationship still names the former expert, so for every
+ * upcoming meeting this repository soft-deletes the non-primary `request_interaction` row with
+ * `detachWonThreadRequestInteractionsTx`, which asserts the primary context is unchanged. Hosting
+ * reads the primary context, so it follows the new expert, and `findProjectionDrift` and a later
+ * `attach` see one expert. Ended meetings keep both contexts, the same residual as their
+ * consultation rows naming the former expert. A case has no won relationship and detaches nothing.
  *
  * The actor's role is checked straight after the engagement lock, so a caller without
  * `MANAGE_MEMBERS` learns nothing about the engagement's state.
@@ -134,11 +136,6 @@ interface LockedEngagement {
   deliveringAgencyId: string;
 }
 
-interface EligibleProfile {
-  id: string;
-  rateCents: number | null;
-}
-
 type GateResult =
   | { ok: true; toExpertProfileId: string; toExpertRateCents: number | null }
   | { ok: false; outcome: HandoverRefusal };
@@ -208,26 +205,6 @@ async function profileBelongsTo(
   return row !== undefined;
 }
 
-/** The user's LIVE role in the agency, held `FOR SHARE` so it cannot change before commit. */
-async function lockLiveRole(
-  tx: DbTx,
-  agencyId: string,
-  userId: string
-): Promise<string | undefined> {
-  const [row] = await tx
-    .select({ role: agencyMembers.role })
-    .from(agencyMembers)
-    .where(
-      and(
-        eq(agencyMembers.agencyId, agencyId),
-        eq(agencyMembers.userId, userId),
-        isNull(agencyMembers.deletedAt)
-      )
-    )
-    .for('share');
-  return row?.role;
-}
-
 /** Whether the engagement's current expert still holds a live membership of the pinned agency. */
 async function currentExpertStillStands(tx: DbTx, engagementId: string): Promise<boolean> {
   const [row] = await tx
@@ -235,43 +212,6 @@ async function currentExpertStillStands(tx: DbTx, engagementId: string): Promise
     .from(engagements)
     .where(eq(engagements.id, engagementId));
   return row?.stands === true;
-}
-
-/**
- * The new expert's profile (id and rate), or undefined when they are not eligible: a live
- * membership of the pinned agency, an approved profile linked to it, and a login that is live.
- * Locks the membership, the login and the profile `FOR SHARE`.
- */
-async function lockEligibleProfile(
-  tx: DbTx,
-  agencyId: string,
-  toUserId: string
-): Promise<EligibleProfile | undefined> {
-  if ((await lockLiveRole(tx, agencyId, toUserId)) === undefined) return undefined;
-  const eligible = and(
-    eq(expertProfiles.userId, toUserId),
-    eq(expertProfiles.agencyId, agencyId),
-    eq(expertProfiles.applicationStatus, 'approved'),
-    isNotNull(expertProfiles.approvedAt)
-  );
-  const [candidate] = await tx
-    .select({ id: expertProfiles.id })
-    .from(expertProfiles)
-    .where(eligible)
-    .limit(1);
-  if (candidate === undefined) return undefined;
-  try {
-    await assertExpertOwnerLiveTx(tx, candidate.id);
-  } catch (error) {
-    if (error instanceof ExpertNoLongerAvailableError) return undefined;
-    throw error;
-  }
-  const [locked] = await tx
-    .select({ id: expertProfiles.id, rateCents: expertProfiles.rateCents })
-    .from(expertProfiles)
-    .where(and(eq(expertProfiles.id, candidate.id), eligible))
-    .for('share');
-  return locked;
 }
 
 async function engagementHasReview(tx: DbTx, engagementId: string): Promise<boolean> {
@@ -328,12 +268,6 @@ async function hasRunningCall(tx: DbTx, engagementId: string): Promise<boolean> 
   if (await hasOpenCreditSession(tx, engagementId)) return true;
   const running = await selectEngagementMeetings(tx, engagementId, RUNNING_MEETING_STATUSES);
   return running.length > 0;
-}
-
-/** Whether the actor's live agency role carries `MANAGE_MEMBERS`; locks their membership `FOR SHARE`. */
-async function actorMayHandOver(tx: DbTx, agencyId: string, actorUserId: string): Promise<boolean> {
-  const role = await lockLiveRole(tx, agencyId, actorUserId);
-  return role !== undefined && roleHasCapability(role, CAPABILITIES.MANAGE_MEMBERS);
 }
 
 /**
@@ -505,6 +439,36 @@ async function findLatestMeetingId(tx: DbTx, engagementId: string): Promise<stri
   return latest?.meetingId ?? null;
 }
 
+/** The won relationship of a project engagement; null for a case or a project with none. */
+async function findWonRelationshipId(tx: DbTx, engagementId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ relationshipId: projectEngagements.relationshipId })
+    .from(projectEngagements)
+    .where(
+      and(eq(projectEngagements.engagementId, engagementId), isNull(projectEngagements.deletedAt))
+    );
+  return row?.relationshipId ?? null;
+}
+
+/**
+ * Detach the won relationship's `request_interaction` context from the project's upcoming
+ * meetings. Returns the number of rows removed; 0 for a case.
+ */
+async function detachWonThreadContexts(
+  tx: DbTx,
+  locked: LockedEngagement,
+  upcomingMeetings: UpcomingMeeting[]
+): Promise<number> {
+  if (locked.engagementType !== 'project' || upcomingMeetings.length === 0) return 0;
+  const relationshipId = await findWonRelationshipId(tx, locked.id);
+  if (relationshipId === null) return 0;
+  return detachWonThreadRequestInteractionsTx(tx, {
+    engagementId: locked.id,
+    relationshipId,
+    meetingIds: upcomingMeetings.map((meeting) => meeting.meetingId),
+  });
+}
+
 async function reassign(
   tx: DbTx,
   input: ReassignDeliveringExpertInput
@@ -535,6 +499,11 @@ async function reassign(
     locked.id,
     gate.toExpertProfileId
   );
+  const detachedRequestInteractionCount = await detachWonThreadContexts(
+    tx,
+    locked,
+    upcomingMeetings
+  );
   const departedAt = await findDepartedAt(tx, locked.deliveringAgencyId, locked.expertProfileId);
   const title = await findWorkTitle(tx, locked.id);
   const isProject = locked.engagementType === 'project';
@@ -551,6 +520,7 @@ async function reassign(
         toExpertProfileId: gate.toExpertProfileId,
         deliveringAgencyId: locked.deliveringAgencyId,
         reprojectedMeetingCount: upcomingMeetings.length,
+        detachedRequestInteractionCount,
       },
     },
     tx

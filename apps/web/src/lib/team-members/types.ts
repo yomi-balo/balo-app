@@ -56,7 +56,7 @@ export interface TeamInvitesDto {
   waiting: PartyInviteView[] | null;
 }
 
-export type AgencyWorkKind = 'case' | 'project';
+export type AgencyWorkKind = 'case' | 'project' | 'proposal';
 
 /** One live work item an agency member delivers, as the departure confirm and band list it. */
 export interface AgencyWorkItemView {
@@ -64,7 +64,8 @@ export interface AgencyWorkItemView {
   kind: AgencyWorkKind;
   title: string;
   clientName: string;
-  href: string;
+  /** Where "Open" goes; null for a proposal, which a manager can't open. */
+  href: string | null;
 }
 
 /** A work item whose expert has left the agency: the "Needs an expert" band row. */

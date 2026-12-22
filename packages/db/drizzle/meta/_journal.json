@@ -1058,6 +1058,13 @@
       "when": 1797825439459,
       "tag": "0150_bal701_agency_members_user_live_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1797858962114,
+      "tag": "0151_bal702_handover_marker_discovery_pin",
+      "breakpoints": true
     }
   ]
 }

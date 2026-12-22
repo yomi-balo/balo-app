@@ -152,6 +152,30 @@ describe('selectPrimaryMeetingContext', () => {
     expect(selectPrimaryMeetingContext([])).toEqual({ ok: false, reason: 'none' });
   });
 
+  it('carries a discovery context’s pinned expert onto the subject, and omits a null pin (BAL-702)', () => {
+    const PINNED = '55555555-5555-4555-8555-555555555555';
+    expect(
+      selectPrimaryMeetingContext([
+        { contextType: 'project_discovery', contextId: REQUEST_ID, pinnedExpertProfileId: PINNED },
+      ])
+    ).toEqual({
+      ok: true,
+      context: {
+        contextType: 'project_discovery',
+        contextId: REQUEST_ID,
+        pinnedExpertProfileId: PINNED,
+      },
+    });
+    const unpinned = selectPrimaryMeetingContext([
+      { contextType: 'project_discovery', contextId: REQUEST_ID, pinnedExpertProfileId: null },
+    ]);
+    expect(unpinned).toEqual({
+      ok: true,
+      context: { contextType: 'project_discovery', contextId: REQUEST_ID },
+    });
+    expect(unpinned.ok && 'pinnedExpertProfileId' in unpinned.context).toBe(false);
+  });
+
   it('DROPS a non-admin row with a null context_id rather than promoting a corrupt subject', () => {
     // The DB CHECK makes this unrepresentable; if it ever appears, it must not become a
     // subject `resolveHostContext` would then query.

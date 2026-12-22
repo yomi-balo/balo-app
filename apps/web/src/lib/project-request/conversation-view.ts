@@ -21,6 +21,7 @@ import { log } from '@/lib/logging';
 import type { RequestViewerContext } from './resolve-request-lens';
 import { resolveChangeRequester } from './change-request-requester';
 import { listUpcomingCallsByThread } from './upcoming-calls';
+import { loadHandedOverThreads, type HandedOverThread } from './handed-over-threads';
 import {
   deriveThreadStage,
   isConversationReadOnly,
@@ -270,6 +271,41 @@ async function loadChangeRequests(
   }
 }
 
+/**
+ * The client's read-only history with handed-over tracks. Non-critical, so a failure leaves the
+ * live threads intact. Only the client lens ever sees it: the teammate who took over never
+ * reaches the old thread.
+ */
+async function loadHandedOverForLens(
+  requestId: string,
+  ctx: RequestViewerContext,
+  user: SessionUser
+): Promise<HandedOverThread[]> {
+  if (ctx.lens !== 'client') return [];
+  try {
+    return await loadHandedOverThreads(requestId, user.id);
+  } catch (error) {
+    log.warn('Failed to load handed-over conversation threads', {
+      requestId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return [];
+  }
+}
+
+/** Attribution names for a handed-over thread's files, in the shape `mapFileRowToView` takes. */
+export function handedOverNames(
+  client: ConversationClientIdentity,
+  handedOver: Pick<HandedOverThread, 'expert'> | undefined
+): ConversationParticipantNames {
+  return {
+    clientUserId: client.userId,
+    clientName: fullName(client.firstName, client.lastName, 'Client'),
+    expertUserId: handedOver?.expert.userId ?? null,
+    expertName: handedOver?.expert.name ?? 'Former expert',
+  };
+}
+
 export interface LoadConversationViewOptions {
   /**
    * A relationship id the viewer arrived for (a deep link). It opens first when it is among the
@@ -326,82 +362,94 @@ export async function loadConversationView(
     return [{ relationship, conversationId }];
   });
 
-  const [summaries, usernames, upcomingByRelationship, changeRequests] = await Promise.all([
-    conversationsRepository.listThreadSummaries({
-      conversationIds: openThreads.map((t) => t.conversationId),
-      viewerUserId: user.id,
-    }),
-    hydrateUsernames(
-      openThreads.map((t) => t.relationship),
-      ctx.lens
-    ),
-    // ONE batched read for the whole page's threads, never N+1. The display rule ("which calls
-    // are upcoming") lives in the shared `isUpcomingContextMeeting`, applied by
-    // `listUpcomingCallsByThread`, not in the repository.
-    listUpcomingCallsByThread({
-      relationshipIds: openThreads.map((t) => t.relationship.id),
-      projectCall: wonProjectCall(openThreads, deliveryEngagementId),
-      // `Date.now()` is safe HERE: this is a `server-only` loader, so the instant is read once
-      // per request on the server and never re-evaluated in a browser (no hydration surface).
-      // Client components must never format or compare instants this way — see `LocalDateTime`.
-      nowMs: Date.now(),
-    }),
-    loadChangeRequests(request, ctx, new Set(openThreads.map((t) => t.relationship.id))),
-  ]);
+  const [summaries, usernames, upcomingByRelationship, changeRequests, handedOver] =
+    await Promise.all([
+      conversationsRepository.listThreadSummaries({
+        conversationIds: openThreads.map((t) => t.conversationId),
+        viewerUserId: user.id,
+      }),
+      hydrateUsernames(
+        openThreads.map((t) => t.relationship),
+        ctx.lens
+      ),
+      // ONE batched read for the whole page's threads, never N+1. The display rule ("which calls
+      // are upcoming") lives in the shared `isUpcomingContextMeeting`, applied by
+      // `listUpcomingCallsByThread`, not in the repository.
+      listUpcomingCallsByThread({
+        relationshipIds: openThreads.map((t) => t.relationship.id),
+        projectCall: wonProjectCall(openThreads, deliveryEngagementId),
+        // `Date.now()` is safe HERE: this is a `server-only` loader, so the instant is read once
+        // per request on the server and never re-evaluated in a browser (no hydration surface).
+        // Client components must never format or compare instants this way — see `LocalDateTime`.
+        nowMs: Date.now(),
+      }),
+      loadChangeRequests(request, ctx, new Set(openThreads.map((t) => t.relationship.id))),
+      loadHandedOverForLens(request.id, ctx, user),
+    ]);
   const summaryById = new Map(summaries.map((s) => [s.conversationId, s]));
 
-  const threads: ConversationThreadView[] = openThreads.map(({ relationship, conversationId }) => {
-    const summary = summaryById.get(conversationId);
-    const expertUser = relationship.expertProfile.user;
-    const latestMessage = summary?.latestMessage ?? null;
-    const latestInboundAt = summary?.latestInboundActivityAt ?? null;
-    const lastReadAt = summary?.lastReadAt ?? null;
-    const unread =
-      latestInboundAt !== null &&
-      (lastReadAt === null || latestInboundAt.getTime() > lastReadAt.getTime());
-    const [liveEoi] = relationship.expressionsOfInterest;
-    const expertName = fullName(expertUser.firstName, expertUser.lastName, 'Invited expert');
-    const [firstWord] = expertName.split(' ');
+  const liveThreads: ConversationThreadView[] = openThreads.map(
+    ({ relationship, conversationId }) => {
+      const summary = summaryById.get(conversationId);
+      const expertUser = relationship.expertProfile.user;
+      const latestMessage = summary?.latestMessage ?? null;
+      const latestInboundAt = summary?.latestInboundActivityAt ?? null;
+      const lastReadAt = summary?.lastReadAt ?? null;
+      const unread =
+        latestInboundAt !== null &&
+        (lastReadAt === null || latestInboundAt.getTime() > lastReadAt.getTime());
+      const [liveEoi] = relationship.expressionsOfInterest;
+      const expertName = fullName(expertUser.firstName, expertUser.lastName, 'Invited expert');
+      const [firstWord] = expertName.split(' ');
 
-    return {
-      relationshipId: relationship.id,
-      conversationId,
-      expertProfileId: relationship.expertProfileId,
-      expertUserId: expertUser.id,
-      expertName,
-      expertFirstName: firstWord ?? expertName,
-      expertInitials: initialsOf(expertUser.firstName, expertUser.lastName),
-      expertUsername: usernames.get(relationship.expertProfileId) ?? null,
-      relationshipStatus: relationship.status,
-      stage: deriveThreadStage(relationship.status, request.status),
-      invitedAtIso: relationship.invitedAt.toISOString(),
-      unread,
-      latestMessagePreview:
-        latestMessage === null
-          ? null
-          : messagePreviewText(latestMessage.body, latestMessage.requestSharedFileId),
-      latestMessageAtIso: latestMessage === null ? null : latestMessage.createdAt.toISOString(),
-      latestMessageFromViewer: latestMessage !== null && latestMessage.senderUserId === user.id,
-      latestMessageFromExpert:
-        latestMessage !== null && latestMessage.senderUserId === expertUser.id,
-      viewerHasSentMessage: (summary?.latestOutboundMessageAt ?? null) !== null,
-      latestInboundActivityAtIso: latestInboundAt === null ? null : latestInboundAt.toISOString(),
-      lastReadAtIso: lastReadAt === null ? null : lastReadAt.toISOString(),
-      fileCount: summary?.fileCount ?? 0,
-      eoiHtml: ctx.lens === 'client' ? (liveEoi?.message ?? null) : null,
-      eoiSubmittedAtIso:
-        ctx.lens === 'client' && liveEoi !== undefined ? liveEoi.submittedAt.toISOString() : null,
-      availabilitySharedAtIso: relationship.availabilitySharedAt?.toISOString() ?? null,
-      upcomingCalls: upcomingByRelationship.get(relationship.id) ?? [],
-      changeRequest: changeRequests.get(relationship.id) ?? null,
-    };
-  });
+      return {
+        relationshipId: relationship.id,
+        conversationId,
+        expertProfileId: relationship.expertProfileId,
+        expertUserId: expertUser.id,
+        expertName,
+        expertFirstName: firstWord ?? expertName,
+        expertInitials: initialsOf(expertUser.firstName, expertUser.lastName),
+        expertUsername: usernames.get(relationship.expertProfileId) ?? null,
+        relationshipStatus: relationship.status,
+        stage: deriveThreadStage(relationship.status, request.status),
+        invitedAtIso: relationship.invitedAt.toISOString(),
+        unread,
+        latestMessagePreview:
+          latestMessage === null
+            ? null
+            : messagePreviewText(latestMessage.body, latestMessage.requestSharedFileId),
+        latestMessageAtIso: latestMessage === null ? null : latestMessage.createdAt.toISOString(),
+        latestMessageFromViewer: latestMessage !== null && latestMessage.senderUserId === user.id,
+        latestMessageFromExpert:
+          latestMessage !== null && latestMessage.senderUserId === expertUser.id,
+        viewerHasSentMessage: (summary?.latestOutboundMessageAt ?? null) !== null,
+        latestInboundActivityAtIso: latestInboundAt === null ? null : latestInboundAt.toISOString(),
+        lastReadAtIso: lastReadAt === null ? null : lastReadAt.toISOString(),
+        fileCount: summary?.fileCount ?? 0,
+        eoiHtml: ctx.lens === 'client' ? (liveEoi?.message ?? null) : null,
+        eoiSubmittedAtIso:
+          ctx.lens === 'client' && liveEoi !== undefined ? liveEoi.submittedAt.toISOString() : null,
+        availabilitySharedAtIso: relationship.availabilitySharedAt?.toISOString() ?? null,
+        upcomingCalls: upcomingByRelationship.get(relationship.id) ?? [],
+        changeRequest: changeRequests.get(relationship.id) ?? null,
+      };
+    }
+  );
+
+  // The client's read-only history with a retired track sits after the live threads in invite
+  // order, and is never the default unless it is all there is.
+  const threads = [...liveThreads, ...handedOver.map((h) => h.view)].sort(
+    (a, b) =>
+      a.invitedAtIso.localeCompare(b.invitedAtIso) ||
+      a.relationshipId.localeCompare(b.relationshipId)
+  );
 
   const { preferredThreadId } = options;
   const defaultThreadId =
     preferredThreadId !== undefined && threads.some((t) => t.relationshipId === preferredThreadId)
       ? preferredThreadId
-      : pickDefaultThread(threads);
+      : (pickDefaultThread(liveThreads) ?? pickDefaultThread(threads));
 
   let initialMessages: ConversationMessageView[] = [];
   let initialHasEarlier = false;
@@ -410,10 +458,13 @@ export async function loadConversationView(
   // `defaultThreadId` is a RELATIONSHIP id — the UI's thread identity is unchanged by
   // BAL-424; only the repository reads move to the conversation.
   const defaultThread = openThreads.find((t) => t.relationship.id === defaultThreadId);
-  if (defaultThreadId !== null && defaultThread !== undefined) {
+  const defaultHandedOver = handedOver.find((h) => h.view.relationshipId === defaultThreadId);
+  const defaultConversationId =
+    defaultThread?.conversationId ?? defaultHandedOver?.view.conversationId;
+  if (defaultThreadId !== null && defaultConversationId !== undefined) {
     const [page, files] = await Promise.all([
       conversationsRepository.listMessagesPage({
-        conversationId: defaultThread.conversationId,
+        conversationId: defaultConversationId,
         // Both parties read the whole thread; `{ kind: 'meeting' }` is the guest scope.
         scope: { kind: 'full' },
         limit: FIRST_PAGE_SIZE,
@@ -421,13 +472,13 @@ export async function loadConversationView(
         // against the viewer's own audience below, and drops the ones they cannot see.
         includeRequestFileShares: true,
       }),
-      conversationsRepository.listFiles(defaultThread.conversationId, { kind: 'full' }),
+      conversationsRepository.listFiles(defaultConversationId, { kind: 'full' }),
     ]);
-    const names = participantNames(
-      request,
-      defaultThread.relationship,
-      await resolveConversationClient(request)
-    );
+    const client = await resolveConversationClient(request);
+    const names =
+      defaultThread === undefined
+        ? handedOverNames(client, defaultHandedOver)
+        : participantNames(request, defaultThread.relationship, client);
     initialMessages = await attachRequestFileCards(user, request.id, page.messages);
     initialHasEarlier = page.hasEarlier;
     // Repo returns oldest-first; the Files panel reads newest-first.

@@ -71,7 +71,7 @@ vi.mock('@balo/db', () => ({
     ensureManyForContexts: mockEnsureManyForContexts,
   },
   engagementsRepository: { findById: mockFindEngagement },
-  requestExpertRelationshipsRepository: { findById: mockFindRelationship },
+  requestExpertRelationshipsRepository: { findRetainedById: mockFindRelationship },
   meetingContextsRepository: { listByMeeting: mockListContextsByMeeting },
 }));
 
@@ -562,6 +562,76 @@ describe('resolveMeetingChatAccess — guest arm (BAL-445)', () => {
     });
 
     expect(mockFindEngagement).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolveMeetingChatAccess — a handed-over track is the client’s earlier conversation', () => {
+  const HANDED_OVER = {
+    id: RELATIONSHIP_ID,
+    status: 'proposal_submitted',
+    handedOverAt: new Date('2030-01-02T00:00:00.000Z'),
+    openedAt: new Date('2030-01-01T00:00:00.000Z'),
+  };
+
+  const asMember = () =>
+    resolveMeetingChatAccess({
+      meetingId: MEETING_ID,
+      actor: { kind: 'member', userId: USER_ID },
+    });
+
+  beforeEach(() => {
+    mockAuthorize.mockResolvedValue(granted('request_interaction', RELATIONSHIP_ID));
+    mockFindRelationship.mockResolvedValue(HANDED_OVER);
+  });
+
+  it('gives a client-side member the anchor, read only', async () => {
+    const result = await asMember();
+
+    expect(mockFindRelationship).toHaveBeenCalledWith(RELATIONSHIP_ID);
+    expect(result.ok === true ? result.anchor : null).toEqual({
+      conversationId: CONVERSATION_ID,
+      subject: { contextType: 'relationship', contextId: RELATIONSHIP_ID },
+      writable: false,
+    });
+  });
+
+  it('gives the expert side no anchor', async () => {
+    mockAuthorize.mockResolvedValue({
+      ...granted('request_interaction', RELATIONSHIP_ID),
+      side: 'expert',
+    });
+
+    const result = await asMember();
+
+    expect(result).toMatchObject({ ok: true, anchor: null });
+  });
+
+  it('gives a guest no anchor', async () => {
+    mockAuthorize.mockResolvedValue(grantedGuest('request_interaction', RELATIONSHIP_ID));
+
+    const result = await resolveMeetingChatAccess({
+      meetingId: MEETING_ID,
+      actor: { kind: 'guest', guest: realGuestSubject() as never },
+    });
+
+    expect(result).toMatchObject({ ok: true, viewer: 'guest', anchor: null });
+  });
+
+  it('gives no anchor for a track that never opened', async () => {
+    mockFindRelationship.mockResolvedValue({ ...HANDED_OVER, openedAt: null });
+
+    const result = await asMember();
+
+    expect(result).toMatchObject({ ok: true, anchor: null });
+  });
+
+  it('still asks the meeting gate first, and reads nothing when it refuses', async () => {
+    mockAuthorize.mockResolvedValue({ ok: false, code: 'meeting_not_found' });
+
+    const result = await asMember();
+
+    expect(result).toEqual({ ok: false, code: 'meeting_not_found' });
+    expect(mockFindRelationship).not.toHaveBeenCalled();
   });
 });
 

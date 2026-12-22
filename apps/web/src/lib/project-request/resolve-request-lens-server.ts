@@ -3,7 +3,7 @@ import 'server-only';
 import type { ProjectRequestWithRelations } from '@balo/db';
 import type { SessionUser } from '@/lib/auth/session';
 import { deliveringExpertStandingFor } from '@/lib/authz/engagement';
-import { loadRequestDelivery } from './request-delivery';
+import { loadRequestDelivery, type RequestDelivery } from './request-delivery';
 import { holdsRelationshipDelivery } from './relationship-delivery';
 import {
   classifyRequestLens,
@@ -36,6 +36,20 @@ import {
  * teammate's relationship gets the same chance; if they do not hold it they keep their own
  * lens. A client or admin lens never runs the arm. Once the request is kicked off the arm
  * reads the engagement's pinned delivering agency, not the profile's current one.
+ *
+ * ⚠ THE WON RELATIONSHIP IS NOT THE WON EXPERT (BAL-702). An expert handover moves a kicked-off
+ * engagement to a teammate but keeps the won relationship `W` (`project_engagements.relationship_id`)
+ * for its file lineage, so `W` still names the former expert. On a `kickoff_approved` request with
+ * an engagement `E`:
+ *
+ *  - the engagement's current expert gets the expert lens ON `W` while they hold delivery
+ *    standing, though no relationship names them, and `null` once their membership ended;
+ *  - a viewer whose own lens is on `W` but who is not `E`'s expert (the former expert) loses it
+ *    and falls to the agency arm;
+ *  - the agency arm finds `W` by id and evaluates it against `E`'s expert and the pinned agency;
+ *  - a losing candidate's relationship, any other relationship, behaves as before.
+ *
+ * Without a won relationship id the lookups fall back to matching the engagement's expert.
  */
 export async function resolveRequestLens(
   user: SessionUser,
@@ -44,6 +58,9 @@ export async function resolveRequestLens(
 ): Promise<RequestViewerContext | null> {
   const ctx = classifyRequestLens(user, request);
   const hintedId = options?.relationshipId;
+  if (request.status === 'kickoff_approved' && (ctx === null || ctx.isInvitedExpert)) {
+    return resolveKickedOffLens(user, request, ctx, hintedId);
+  }
   if (ctx === null) {
     return resolveAgencyAdministratorLens(user, request, hintedId);
   }
@@ -53,28 +70,15 @@ export async function resolveRequestLens(
       return administered;
     }
   }
-  return applyDeliveringExpertStanding(user, request, ctx);
+  return ctx;
 }
 
-/**
- * The BAL-687 step: an invited expert on a kicked-off request keeps their lens only while they
- * hold the engagement's delivery standing.
- */
-async function applyDeliveringExpertStanding(
+/** Does the delivery standing for this engagement still hold? Reaches `deliveringExpertStanding`. */
+function standingOf(
   user: SessionUser,
-  request: ProjectRequestWithRelations,
-  ctx: RequestViewerContext
-): Promise<RequestViewerContext | null> {
-  if (!ctx.isInvitedExpert || request.status !== 'kickoff_approved') {
-    return ctx;
-  }
-
-  const delivery = await loadRequestDelivery(request.id);
-  if (delivery === undefined) {
-    return ctx;
-  }
-
-  const standing = await deliveringExpertStandingFor(
+  delivery: RequestDelivery
+): ReturnType<typeof deliveringExpertStandingFor> {
+  return deliveringExpertStandingFor(
     user,
     {
       expertProfileId: delivery.expertProfileId,
@@ -82,6 +86,53 @@ async function applyDeliveringExpertStanding(
     },
     { engagementId: delivery.id, surface: 'request_lens' }
   );
+}
+
+/**
+ * The lens on a `kickoff_approved` request, for a viewer the row alone does not admit (`ctx`
+ * null) or an invited expert (BAL-687, BAL-702). Reads the engagement once a viewer could be
+ * affected by it; a viewer with neither an expert profile nor a lens goes straight to the agency
+ * arm, which reads it itself.
+ */
+async function resolveKickedOffLens(
+  user: SessionUser,
+  request: ProjectRequestWithRelations,
+  ctx: RequestViewerContext | null,
+  hintedId: string | undefined
+): Promise<RequestViewerContext | null> {
+  if (ctx === null && user.expertProfileId === undefined) {
+    return resolveAgencyAdministratorLens(user, request, hintedId);
+  }
+
+  const delivery = await loadRequestDelivery(request.id);
+  if (delivery === undefined) {
+    return ctx;
+  }
+
+  const wonRelationshipId = delivery.wonRelationshipId;
+  const won =
+    wonRelationshipId === null
+      ? undefined
+      : request.relationships.find((r) => r.id === wonRelationshipId);
+  const isDeliveringExpert = user.expertProfileId === delivery.expertProfileId;
+
+  if (isDeliveringExpert && won !== undefined) {
+    const standing = await standingOf(user, delivery);
+    return standing === 'membership_ended' ? null : expertParticipantContext(user, won.id, true);
+  }
+
+  const ownLensIsStale = ctx !== null && won !== undefined && ctx.relationshipId === won.id;
+  if (ctx === null || ownLensIsStale) {
+    return resolveAgencyAdministratorLens(user, request, hintedId);
+  }
+
+  if (hintedId !== undefined && hintedId !== ctx.relationshipId) {
+    const administered = await resolveAgencyAdministratorLens(user, request, hintedId);
+    if (administered !== null) {
+      return administered;
+    }
+  }
+  const standing = await standingOf(user, delivery);
   return standing === 'membership_ended' ? null : ctx;
 }
 
@@ -124,10 +175,10 @@ async function resolveAgencyAdministratorLens(
 }
 
 /**
- * The agency arm once the request is kicked off: only the won expert's relationship is
- * evaluated, and against the agency the engagement pinned, so a profile moved to another agency
- * since kickoff does not admit that agency's administrators. No engagement, or no participating
- * relationship for its expert, admits nobody.
+ * The agency arm once the request is kicked off: only the won relationship is evaluated, as the
+ * engagement's CURRENT expert, and against the agency the engagement pinned, so a profile moved
+ * to another agency since kickoff does not admit that agency's administrators. No engagement, or
+ * no participating won relationship, admits nobody.
  */
 async function resolveKickedOffAgencyLens(
   user: SessionUser,
@@ -141,16 +192,24 @@ async function resolveKickedOffAgencyLens(
   }
   const won = participating.find(
     (r) =>
-      r.expertProfileId === delivery.expertProfileId &&
+      (delivery.wonRelationshipId === null
+        ? r.expertProfileId === delivery.expertProfileId
+        : r.id === delivery.wonRelationshipId) &&
       (hintedId === undefined || r.id === hintedId)
   );
   if (won === undefined) {
     return null;
   }
-  const holds = await holdsRelationshipDelivery(user, won, {
-    from: 'engagement',
-    engagementId: delivery.id,
-    deliveringAgencyId: delivery.deliveringAgencyId,
-  });
-  return holds ? expertParticipantContext(user, won.id, false) : null;
+  const holds = await holdsRelationshipDelivery(
+    user,
+    { id: won.id, expertProfileId: delivery.expertProfileId },
+    {
+      from: 'engagement',
+      engagementId: delivery.id,
+      deliveringAgencyId: delivery.deliveringAgencyId,
+    }
+  );
+  return holds
+    ? expertParticipantContext(user, won.id, user.expertProfileId === delivery.expertProfileId)
+    : null;
 }

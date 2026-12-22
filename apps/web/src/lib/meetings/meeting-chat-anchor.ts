@@ -13,6 +13,7 @@ import {
   type ConversationReadScope,
   type ConversationSubject,
 } from '@balo/shared/conversations';
+import { relationshipIsOpened } from '@balo/shared/project-requests';
 import { selectPrimaryMeetingContext } from '@balo/shared/meetings';
 import { isThreadOpenStatus } from '@/lib/project-request/conversation-view-types';
 import {
@@ -82,9 +83,9 @@ export interface MeetingChatAnchor {
   readonly conversationId: string;
   readonly subject: ConversationSubject;
   /**
-   * ⚠⚠ **THIS FIELD IS THE ENGAGEMENT ARM'S ANSWER ONLY.** On the RELATIONSHIP arm it is always
-   * `true`, because a relationship whose thread is not open yields NO ANCHOR AT ALL rather than
-   * a read-only one — see {@link resolveMeetingChatAccess}'s "two arms, two policies" note.
+   * On the RELATIONSHIP arm it is `true` for an open thread and `false` only for a handed-over
+   * track's earlier conversation (BAL-702); any other relationship whose thread is not open yields
+   * NO ANCHOR AT ALL — see {@link resolveMeetingChatAccess}'s "two arms, two policies" note.
    *
    * ⚠ WRITE access only. On the engagement arm READ access is NOT gated on this — a closed
    * case's thread stays fully readable and only the composer disables. That is the shipped split
@@ -184,14 +185,27 @@ async function resolveEngagementWritable(contextId: string): Promise<boolean> {
 }
 
 /**
- * The RELATIONSHIP arm's admissibility: may this thread be SEEN at all?
+ * The RELATIONSHIP arm's admissibility: may this viewer SEE the thread, and may it be written?
  *
  * ⚠⚠ IT REUSES `isThreadOpenStatus`, THE SHIPPED PROJECT-THREAD PREDICATE, and writes no second
- * definition. ⚠ A MISSING ROW IS NOT OPEN — fail closed, same rule as the engagement arm.
+ * definition. ⚠ A MISSING ROW IS NOT VISIBLE — fail closed, same rule as the engagement arm.
+ *
+ * ⚠ A HANDED-OVER TRACK (BAL-702) is the client's earlier conversation: `'read_only'` for a
+ * client-side MEMBER once the track had opened, matching `readHandedOverThreadAccess` on the
+ * request page, and `'hidden'` for the expert side and for every guest. The retained read picks
+ * up such a row; it never makes it writable.
  */
-async function relationshipThreadIsOpen(contextId: string): Promise<boolean> {
-  const relationship = await requestExpertRelationshipsRepository.findById(contextId);
-  return relationship !== undefined && isThreadOpenStatus(relationship.status);
+async function relationshipThreadAccess(
+  contextId: string,
+  access: MeetingFileAccessOk
+): Promise<'open' | 'read_only' | 'hidden'> {
+  const relationship = await requestExpertRelationshipsRepository.findRetainedById(contextId);
+  if (relationship === undefined) return 'hidden';
+  if (relationship.handedOverAt != null) {
+    const isClientMember = access.viewer === 'member' && access.side === 'client';
+    return isClientMember && relationshipIsOpened(relationship) ? 'read_only' : 'hidden';
+  }
+  return isThreadOpenStatus(relationship.status) ? 'open' : 'hidden';
 }
 
 /**
@@ -286,10 +300,13 @@ export async function resolveMeetingChatAccess(
   //    the two arms diverge. See the "two arms, two policies" note above. SHARED by both
   //    viewers on the RELATIONSHIP grain: whether a declined/withdrawn relationship's thread is
   //    even VISIBLE is a read/subscribe question, not a member-only one.
+  let relationshipThread: 'open' | 'read_only' | null = null;
   if (subject.contextType === 'relationship') {
-    // ⚠ NEVER SKIPPED, even under `withWritability: false`: here the status decides whether
+    // ⚠ NEVER SKIPPED, even under `withWritability: false`: here the row decides whether
     // there is an anchor AT ALL, which is a read/subscribe question rather than a write one.
-    if (!(await relationshipThreadIsOpen(subject.contextId))) return noAnchorFor(access, meetingId);
+    const threadAccess = await relationshipThreadAccess(subject.contextId, access);
+    if (threadAccess === 'hidden') return noAnchorFor(access, meetingId);
+    relationshipThread = threadAccess;
   }
 
   if (access.viewer === 'guest') {
@@ -345,13 +362,17 @@ export async function resolveMeetingChatAccess(
   }
 
   // ── THE MEMBER ARM, unchanged. ──
-  if (subject.contextType === 'relationship') {
+  if (relationshipThread !== null) {
     return {
       ok: true,
       viewer: 'member',
       side: access.side,
-      // ⚠ AN OPEN RELATIONSHIP THREAD IS ALWAYS WRITABLE — the only closed shape returns above.
-      anchor: { conversationId: conversation.id, subject, writable: true },
+      // An open thread is writable; a handed-over track's earlier conversation never is.
+      anchor: {
+        conversationId: conversation.id,
+        subject,
+        writable: relationshipThread === 'open',
+      },
       meetingId,
     };
   }

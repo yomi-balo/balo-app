@@ -37,6 +37,7 @@ import {
 // ⚠ EXTRACTED BY BAL-567, NOT COPIED. "This case has a live thread" now has ONE definition,
 // shared with `cases-index.ts` — see that module's docblock.
 import { caseHasLiveThread } from './_shared/case-thread';
+import { relationshipIsLive } from './_shared/relationship-live';
 
 /**
  * BAL-566 — THE COMPANY-WIDE READ BEHIND THE DASHBOARD "UP NEXT" CARD.
@@ -452,11 +453,7 @@ async function listInteractionArm(
     .innerJoin(meetingContexts, liveContextOf('request_interaction', requestExpertRelationships.id))
     .innerJoin(meetings, eq(meetings.id, meetingContexts.meetingId))
     .where(
-      and(
-        eq(projectRequests.companyId, companyId),
-        isNull(requestExpertRelationships.deletedAt),
-        ...meetingInWindow(range)
-      )
+      and(eq(projectRequests.companyId, companyId), relationshipIsLive(), ...meetingInWindow(range))
     )
     .limit(MAX_UPCOMING_CONTEXT_ROWS);
   assertUpcomingRowCap(rows.length, companyId, 'request_interaction');

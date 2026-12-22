@@ -351,3 +351,11 @@ export function handoverRateLine(
   if (previousRateMinor === null || previousRateMinor === newRateMinor) return `${lead}.`;
   return `${lead} (was ${ratePerMinute(previousRateMinor)}).`;
 }
+
+/**
+ * The proposal handover confirm's consequences: what moves, what the client gets, what happens to
+ * a booked call and that the client is told. Names, never pronouns, as the confirm's other lines do.
+ */
+export function handoverProposalLine(fromName: string, clientName: string, name: string): string {
+  return `We’ll copy ${fromName}’s proposal to ${name} and let ${clientName} know. ${clientName} keeps the earlier conversation to read, and ${name} starts a fresh one. If ${clientName} had a call booked with ${fromName}, we’ll cancel it so they can book ${name} instead. Any link already shared to the proposal stops working.`;
+}

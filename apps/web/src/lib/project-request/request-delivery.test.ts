@@ -20,7 +20,11 @@ beforeEach(() => {
 
 describe('loadRequestDelivery', () => {
   it('joins the request engagement with its expert and delivering agency pin', async () => {
-    mockFindByRequest.mockResolvedValue({ id: 'eng-1', status: 'active' });
+    mockFindByRequest.mockResolvedValue({
+      id: 'eng-1',
+      status: 'active',
+      relationshipId: 'rel-won',
+    });
     mockFindEngagement.mockResolvedValue({
       id: 'eng-1',
       expertProfileId: 'expert-1',
@@ -32,7 +36,19 @@ describe('loadRequestDelivery', () => {
       status: 'active',
       expertProfileId: 'expert-1',
       deliveringAgencyId: 'agency-a',
+      wonRelationshipId: 'rel-won',
     });
+  });
+
+  it('carries a null won relationship through when the relationship row is gone', async () => {
+    mockFindByRequest.mockResolvedValue({ id: 'eng-1', status: 'active', relationshipId: null });
+    mockFindEngagement.mockResolvedValue({
+      id: 'eng-1',
+      expertProfileId: 'expert-1',
+      deliveringAgencyId: null,
+    });
+
+    expect((await loadRequestDelivery('req-1'))?.wonRelationshipId).toBeNull();
   });
 
   it('is undefined when the request has no engagement', async () => {

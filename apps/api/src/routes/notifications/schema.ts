@@ -897,6 +897,38 @@ const engagementExpertReassignedPayload = z.strictObject({
   actorUserId: z.uuid(),
 });
 
+// An agency owner/admin handed a departed expert's open proposal to a teammate. `correlationId` =
+// the handover `audit_events` row id; `relationshipId` is the new relationship;
+// `recipientUserIds` is the publisher-resolved client side and may be empty;
+// `cancelledCallStartsIso` lists the calls the handover cancelled.
+const proposalExpertReassignedPayload = z.strictObject({
+  correlationId: z.uuid(),
+  projectRequestId: z.uuid(),
+  relationshipId: z.uuid(),
+  title: z.string().min(1).max(200),
+  agencyName: z.string().min(1).max(200),
+  companyId: z.uuid(),
+  clientCompanyName: z.string().min(1).max(200),
+  expertProfileId: z.uuid(),
+  expertName: z.string().min(1).max(200),
+  formerExpertName: z.string().min(1).max(200),
+  proposalStatus: z.enum(['draft', 'submitted', 'changes_requested']),
+  cancelledCallStartsIso: z.array(z.iso.datetime()).max(25),
+  shareLinksRevoked: z.boolean(),
+  revokedStaffLinks: z
+    .array(
+      z.strictObject({
+        recipientEmail: z.email().max(254),
+        recipientFirstName: z.string().max(200).nullable(),
+      })
+    )
+    .max(5),
+  baloOwnerUserId: z.uuid().nullable(),
+  recipientUserIds: z.array(z.uuid()).max(100),
+  assignedToSelf: z.boolean(),
+  actorUserId: z.uuid(),
+});
+
 // BAL-685 agency member left. `correlationId` = the `party_membership.left` audit_events row id;
 // `userId` is the leaver; names are publisher snapshots.
 const partyMemberLeftPayload = z.strictObject({
@@ -1490,6 +1522,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('engagement.expert_reassigned'),
     payload: engagementExpertReassignedPayload,
+  }),
+  z.object({
+    event: z.literal('proposal.expert_reassigned'),
+    payload: proposalExpertReassignedPayload,
   }),
   z.object({
     event: z.literal('party.member_joined_via_domain'),

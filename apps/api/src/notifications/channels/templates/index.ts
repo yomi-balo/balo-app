@@ -121,6 +121,19 @@ import {
   reassignedFields,
   reassignedPath,
 } from './engagement-expert-reassigned-copy.js';
+import {
+  ProposalExpertReassignedClientEmail,
+  ProposalExpertReassignedExpertEmail,
+  ProposalExpertReassignedOwnerEmail,
+} from './proposal-expert-reassigned.js';
+import {
+  proposalReassignedClientHeadline,
+  proposalReassignedExpertHeadline,
+  proposalReassignedFields,
+  proposalReassignedOwnerHeadline,
+  proposalReassignedOwnerPath,
+  proposalReassignedPath,
+} from './proposal-expert-reassigned-copy.js';
 import { teamSettingsPath } from './team-settings-path.js';
 import { PartyMemberInvitedEmail } from './party-member-invited.js';
 import { AgencyProvisionedEmail } from './agency-provisioned.js';
@@ -2071,6 +2084,49 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
         baseUrl: BASE_URL,
       }),
       subject: sanitizeSubjectTitle(reassignedExpertHeadline(fields)),
+    };
+  },
+
+  // An agency handed a departed expert's open proposal to a teammate. The client side learns who
+  // now carries the proposal; the new expert learns they have one waiting. Subjects sanitise the
+  // user-authored names and title.
+  'proposal-expert-reassigned-client': (data) => {
+    const fields = proposalReassignedFields(data);
+    return {
+      component: React.createElement(ProposalExpertReassignedClientEmail, {
+        ...fields,
+        firstName: (data.recipientName as string) ?? 'there',
+        requestUrl: `${BASE_URL}${proposalReassignedPath(data)}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: sanitizeSubjectTitle(proposalReassignedClientHeadline(fields)),
+    };
+  },
+
+  'proposal-expert-reassigned-expert': (data) => {
+    const fields = proposalReassignedFields(data);
+    return {
+      component: React.createElement(ProposalExpertReassignedExpertEmail, {
+        ...fields,
+        firstName: (data.recipientName as string) ?? 'there',
+        requestUrl: `${BASE_URL}${proposalReassignedPath(data)}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: sanitizeSubjectTitle(proposalReassignedExpertHeadline(fields)),
+    };
+  },
+
+  // A link the Balo team sent was revoked, or nobody has joined the company: the Balo owner sends.
+  'proposal-expert-reassigned-owner': (data) => {
+    const fields = proposalReassignedFields(data);
+    return {
+      component: React.createElement(ProposalExpertReassignedOwnerEmail, {
+        ...fields,
+        firstName: (data.recipientName as string) ?? 'there',
+        requestUrl: `${BASE_URL}${proposalReassignedOwnerPath(data)}`,
+        baseUrl: BASE_URL,
+      }),
+      subject: sanitizeSubjectTitle(proposalReassignedOwnerHeadline(fields)),
     };
   },
 

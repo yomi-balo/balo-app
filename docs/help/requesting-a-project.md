@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 2
 published: true
-updated: 2026-12-13
+updated: 2026-12-22
 related: [turning-a-case-into-a-project, booking-a-consultation]
 ---
 
@@ -63,6 +63,10 @@ button next to it. You can have up to 3 calls booked at a time, and once one has
 book another.
 
 If your expert works with an agency, the agency may assign a different expert to your work.
-You'll be told when it does.
+You'll be told when it does. If that happens while you're waiting on a proposal, the new expert
+has the proposal and the files you shared. You can still read your earlier conversation with the
+former expert, but not reply to it. A call you had booked with the former expert is cancelled so
+you can book the new one, and any link you shared to the proposal stops working, so share it
+again from the proposal page. If the Balo team emailed you a link, the team can send you a new one.
 
 ![A project request's conversation with Priya Raman, with Book a call in the conversation header highlighted.](04)

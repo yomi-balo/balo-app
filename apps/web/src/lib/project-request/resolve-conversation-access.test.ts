@@ -19,8 +19,12 @@ vi.mock('@balo/db', () => ({
   },
 }));
 
-const { mockHolds } = vi.hoisted(() => ({ mockHolds: vi.fn() }));
+const { mockHolds, mockLoadDelivery } = vi.hoisted(() => ({
+  mockHolds: vi.fn(),
+  mockLoadDelivery: vi.fn(),
+}));
 vi.mock('./relationship-delivery', () => ({ holdsRelationshipDelivery: mockHolds }));
+vi.mock('./request-delivery', () => ({ loadRequestDelivery: mockLoadDelivery }));
 
 import { readConversationAccess, resolveConversationAccess } from './resolve-conversation-access';
 import { log } from '@/lib/logging';
@@ -254,6 +258,57 @@ describe('resolveConversationAccess', () => {
       expect(result.recipient).toEqual({ role: 'expert', expertProfileId: EXPERT_PROFILE_ID });
       expect(result.relationship.id).toBe(REL_ID);
     }
+  });
+
+  describe('client sender on a kicked-off request (BAL-702)', () => {
+    const NEW_EXPERT_PROFILE_ID = 'c0000000-0000-4000-8000-000000000077';
+    const kickedOff = (status = 'accepted'): Record<string, unknown> =>
+      requestGraph({ status: 'kickoff_approved', relationships: [relationship({ status })] });
+
+    beforeEach(() => {
+      mockFindByIdWithRelations.mockResolvedValue(kickedOff());
+    });
+
+    it("addresses the engagement's current expert on the won relationship", async () => {
+      mockLoadDelivery.mockResolvedValue({
+        id: 'eng-1',
+        expertProfileId: NEW_EXPERT_PROFILE_ID,
+        wonRelationshipId: REL_ID,
+      });
+      const result = await resolveConversationAccess(user(), REQUEST_ID, REL_ID);
+      expect(result.ok && result.recipient).toEqual({
+        role: 'expert',
+        expertProfileId: NEW_EXPERT_PROFILE_ID,
+      });
+    });
+
+    it('addresses the relationship expert on a relationship that is not the won one', async () => {
+      mockLoadDelivery.mockResolvedValue({
+        id: 'eng-1',
+        expertProfileId: NEW_EXPERT_PROFILE_ID,
+        wonRelationshipId: OTHER_REL_ID,
+      });
+      const result = await resolveConversationAccess(user(), REQUEST_ID, REL_ID);
+      expect(result.ok && result.recipient).toEqual({
+        role: 'expert',
+        expertProfileId: EXPERT_PROFILE_ID,
+      });
+    });
+
+    it('addresses the relationship expert when no engagement exists', async () => {
+      mockLoadDelivery.mockResolvedValue(undefined);
+      const result = await resolveConversationAccess(user(), REQUEST_ID, REL_ID);
+      expect(result.ok && result.recipient).toEqual({
+        role: 'expert',
+        expertProfileId: EXPERT_PROFILE_ID,
+      });
+    });
+
+    it('reads no engagement before kickoff', async () => {
+      mockFindByIdWithRelations.mockResolvedValue(requestGraph());
+      await resolveConversationAccess(user(), REQUEST_ID, REL_ID);
+      expect(mockLoadDelivery).not.toHaveBeenCalled();
+    });
   });
 
   it('expert sender → client recipient (request owner user id)', async () => {

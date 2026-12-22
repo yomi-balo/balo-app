@@ -24,6 +24,7 @@ import type {
   ChangeOrderWithdrawnPayload,
   EngagementCaseClosedPayload,
   EngagementExpertReassignedPayload,
+  ProposalExpertReassignedPayload,
   CompanyProvisionedPayload,
   AgencyPayoutDetailsNeededPayload,
   PartyDomainAddedPayload,
@@ -324,6 +325,8 @@ export type NotificationEvent =
   | 'engagement.case_closed'
   // An agency owner/admin handed an engagement to a teammate after its expert left.
   | 'engagement.expert_reassigned'
+  // An agency owner/admin handed a departed expert's open proposal to a teammate.
+  | 'proposal.expert_reassigned'
   | 'party.member_joined_via_domain'
   | 'party.join_request_created'
   | 'party.join_request_approved'
@@ -447,6 +450,7 @@ export interface EventPayloadMap {
   'change_order.withdrawn': ChangeOrderWithdrawnPayload;
   'engagement.case_closed': EngagementCaseClosedPayload;
   'engagement.expert_reassigned': EngagementExpertReassignedPayload;
+  'proposal.expert_reassigned': ProposalExpertReassignedPayload;
   'party.member_joined_via_domain': PartyMemberJoinedViaDomainPayload;
   'party.join_request_created': PartyJoinRequestCreatedPayload;
   'party.join_request_approved': PartyJoinRequestApprovedPayload;

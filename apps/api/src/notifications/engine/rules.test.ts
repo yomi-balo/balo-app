@@ -1179,6 +1179,82 @@ describe('notificationRules', () => {
     });
   });
 
+  describe('proposal.expert_reassigned', () => {
+    const rules = notificationRules['proposal.expert_reassigned'] ?? [];
+    const ctx = (payload: Record<string, unknown>): RuleContext => ({
+      event: 'proposal.expert_reassigned',
+      payload,
+      data: {},
+    });
+    const find = (recipient: string, channel: string): NotificationRule | undefined =>
+      rules.find((r) => r.recipient === recipient && r.channel === channel);
+
+    it('ships email + in-app to the client side, the new expert and the owner, and no SMS', () => {
+      expect(
+        rules
+          .map((r) => `${r.recipient}:${r.channel}:${r.template}`)
+          .sort((a, b) => a.localeCompare(b))
+      ).toEqual([
+        'admin_users:email:proposal-expert-reassigned-owner',
+        'admin_users:in-app:proposal-expert-reassigned-owner',
+        'expert:email:proposal-expert-reassigned-expert',
+        'expert:in-app:proposal-expert-reassigned-expert',
+        'meeting_party_participants:email:proposal-expert-reassigned-client',
+        'meeting_party_participants:in-app:proposal-expert-reassigned-client',
+      ]);
+      expect(rules.some((r) => r.channel === 'sms')).toBe(false);
+    });
+
+    it('registers every template on its channel', () => {
+      for (const rule of rules) {
+        if (rule.channel === 'email') {
+          expect(() => getEmailTemplate(rule.template, {})).not.toThrow();
+        } else {
+          expect(getInAppTemplate(rule.template, {}).title).not.toBe('Notification');
+        }
+      }
+    });
+
+    it('tells the owner when nobody has joined the company, with no link revoked', () => {
+      for (const channel of ['email', 'in-app']) {
+        const condition = find('admin_users', channel)?.condition;
+        const unclaimed = {
+          ...ctx({ revokedStaffLinks: [] }),
+          data: { awaitingClientClaim: true },
+        };
+        expect(condition?.(unclaimed)).toBe(true);
+        expect(condition?.({ ...unclaimed, data: { awaitingClientClaim: false } })).toBe(false);
+      }
+    });
+
+    it('tells the owner when a staff-sent link was revoked, whoever else is told', () => {
+      for (const channel of ['email', 'in-app']) {
+        const condition = find('admin_users', channel)?.condition;
+        const links = [{ recipientEmail: 'a@example.com', recipientFirstName: null }];
+        expect(condition?.(ctx({ revokedStaffLinks: links, recipientUserIds: [] }))).toBe(true);
+        expect(condition?.(ctx({ revokedStaffLinks: [], recipientUserIds: ['u1'] }))).toBe(false);
+        expect(condition?.(ctx({}))).toBe(false);
+      }
+    });
+
+    it('tells the client side only when the publisher resolved recipients', () => {
+      for (const channel of ['email', 'in-app']) {
+        const condition = find('meeting_party_participants', channel)?.condition;
+        expect(condition?.(ctx({ recipientUserIds: ['u1'] }))).toBe(true);
+        expect(condition?.(ctx({ recipientUserIds: [] }))).toBe(false);
+        expect(condition?.(ctx({}))).toBe(false);
+      }
+    });
+
+    it('skips the new expert only when they assigned themselves', () => {
+      for (const channel of ['email', 'in-app']) {
+        const condition = find('expert', channel)?.condition;
+        expect(condition?.(ctx({ assignedToSelf: false }))).toBe(true);
+        expect(condition?.(ctx({ assignedToSelf: true }))).toBe(false);
+      }
+    });
+  });
+
   describe('BAL-689 own-domain invites', () => {
     const invited = notificationRules['party.member_invited'] ?? [];
     const ctx = (payload: Record<string, unknown>): RuleContext => ({
@@ -1997,7 +2073,8 @@ describe('notificationRules', () => {
       // (publisher-resolved list, no membership read in the engine) already fits.
       //
       // `engagement.expert_reassigned` is the sixth: the client side of an engagement handed to a
-      // different expert, with the same publisher-resolved list.
+      // different expert, with the same publisher-resolved list. `proposal.expert_reassigned`
+      // is the seventh: the client side of an open proposal handed to a teammate.
       const users = Object.entries(notificationRules)
         .filter(([, rules]) => rules.some((r) => r.recipient === 'meeting_party_participants'))
         .map(([event]) => event);
@@ -2007,6 +2084,7 @@ describe('notificationRules', () => {
         'reschedule_proposal.sent',
         'reschedule_proposal.unanswered',
         'engagement.expert_reassigned',
+        'proposal.expert_reassigned',
         'meeting.guest_added',
         'meeting.client_absent',
       ]);

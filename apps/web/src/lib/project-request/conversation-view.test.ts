@@ -67,6 +67,11 @@ vi.mock('@balo/db', () => ({
   },
 }));
 
+const mockLoadHandedOverThreads = vi.fn();
+vi.mock('./handed-over-threads', () => ({
+  loadHandedOverThreads: (...args: unknown[]) => mockLoadHandedOverThreads(...args),
+}));
+
 const mockIsRealtimeConfigured = vi.fn();
 vi.mock('@/lib/realtime/ably-server', () => ({
   isRealtimeConfigured: () => mockIsRealtimeConfigured(),
@@ -196,6 +201,7 @@ describe('loadConversationView', () => {
     mockListActiveMeetingsForContexts.mockResolvedValue(new Map());
     mockListProposalsByRequest.mockResolvedValue([]);
     mockResolveClientRecipient.mockResolvedValue({ userId: VIEWER_ID, via: 'creator' });
+    mockLoadHandedOverThreads.mockResolvedValue([]);
   });
 
   it('builds one thread per OPEN relationship and skips invited/declined ones', async () => {
@@ -1016,6 +1022,104 @@ describe('loadConversationView', () => {
       null
     );
     expect(view.realtimeEnabled).toBe(false);
+  });
+
+  describe('handed-over threads (BAL-702)', () => {
+    const handedOverThread = (overrides: Record<string, unknown> = {}): unknown => ({
+      expert: { userId: 'user-former', name: 'Sam Okafor' },
+      view: {
+        relationshipId: 'rel-old',
+        conversationId: 'conv-rel-old',
+        expertName: 'Sam Okafor',
+        invitedAtIso: '2026-05-01T00:00:00.000Z',
+        stage: 'handed_over',
+        unread: false,
+        latestMessageAtIso: '2026-12-20T00:00:00.000Z',
+        lastReadAtIso: null,
+        latestInboundActivityAtIso: null,
+        ...overrides,
+      },
+    });
+
+    it('adds the client’s earlier thread after the live ones by invite time, never as the default', async () => {
+      mockLoadHandedOverThreads.mockResolvedValue([handedOverThread()]);
+
+      const view = await loadConversationView(
+        request([relationship()]) as never,
+        CLIENT_CTX,
+        USER,
+        null
+      );
+
+      expect(mockLoadHandedOverThreads).toHaveBeenCalledWith('req-1', VIEWER_ID);
+      expect(view.threads.map((t) => [t.relationshipId, t.stage])).toEqual([
+        ['rel-old', 'handed_over'],
+        ['rel-1', 'active'],
+      ]);
+      expect(view.defaultThreadId).toBe('rel-1');
+    });
+
+    it('opens the earlier thread only when asked for, or when it is all there is', async () => {
+      mockLoadHandedOverThreads.mockResolvedValue([handedOverThread()]);
+
+      const asked = await loadConversationView(
+        request([relationship()]) as never,
+        CLIENT_CTX,
+        USER,
+        null,
+        { preferredThreadId: 'rel-old' }
+      );
+      expect(asked.defaultThreadId).toBe('rel-old');
+
+      const alone = await loadConversationView(request([]) as never, CLIENT_CTX, USER, null);
+      expect(alone.defaultThreadId).toBe('rel-old');
+    });
+
+    it('loads the first page and files of a sole earlier thread, naming the retired expert', async () => {
+      mockLoadHandedOverThreads.mockResolvedValue([handedOverThread()]);
+      mockListFiles.mockResolvedValue([
+        {
+          id: 'file-1',
+          fileName: 'scope.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 1,
+          uploadedByUserId: 'user-former',
+          createdAt: new Date('2026-06-01T00:00:00Z'),
+        },
+      ]);
+
+      const view = await loadConversationView(request([]) as never, CLIENT_CTX, USER, null);
+
+      expect(mockListMessagesPage).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: 'conv-rel-old' })
+      );
+      expect(view.initialFiles[0]).toMatchObject({ uploadedByName: 'Sam Okafor' });
+    });
+
+    it('is never loaded for the expert lens: the teammate cannot reach the old thread', async () => {
+      const view = await loadConversationView(
+        request([relationship()]) as never,
+        EXPERT_CTX,
+        USER,
+        null
+      );
+
+      expect(mockLoadHandedOverThreads).not.toHaveBeenCalled();
+      expect(view.threads.map((t) => t.relationshipId)).toEqual(['rel-1']);
+    });
+
+    it('degrades to the live threads when the history read fails', async () => {
+      mockLoadHandedOverThreads.mockRejectedValue(new Error('db down'));
+
+      const view = await loadConversationView(
+        request([relationship()]) as never,
+        CLIENT_CTX,
+        USER,
+        null
+      );
+
+      expect(view.threads.map((t) => t.relationshipId)).toEqual(['rel-1']);
+    });
   });
 
   describe('closed request (BAL-616)', () => {

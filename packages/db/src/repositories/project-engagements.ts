@@ -1441,7 +1441,8 @@ export const projectEngagementsRepository = {
   /**
    * The live project engagement for a source project request, as its id and delivery-parent
    * `status` (BAL-331 deep-link resolution; BAL-616 reads the status so a completed or
-   * cancelled project no longer offers a call booking the api would refuse). CHILD-ROOTED,
+   * cancelled project no longer offers a call booking the api would refuse) and its won
+   * `relationshipId` (null once the relationship row is gone, `ON DELETE SET NULL`). CHILD-ROOTED,
    * joined to the LIVE parent — so it is project-only by construction. At most one live
    * project engagement per request (`project_engagement_request_unique_idx`, partial on
    * `project_request_id IS NOT NULL AND deleted_at IS NULL`), so this is deterministic.
@@ -1449,9 +1450,15 @@ export const projectEngagementsRepository = {
    */
   async findByProjectRequestId(
     projectRequestId: string
-  ): Promise<{ id: string; status: Engagement['status'] } | undefined> {
+  ): Promise<
+    { id: string; status: Engagement['status']; relationshipId: string | null } | undefined
+  > {
     const [row] = await db
-      .select({ id: projectEngagements.engagementId, status: engagements.status })
+      .select({
+        id: projectEngagements.engagementId,
+        status: engagements.status,
+        relationshipId: projectEngagements.relationshipId,
+      })
       .from(projectEngagements)
       .innerJoin(engagements, eq(engagements.id, projectEngagements.engagementId))
       .where(

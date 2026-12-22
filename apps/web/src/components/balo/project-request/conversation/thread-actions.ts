@@ -164,6 +164,9 @@ function deriveCallSlot(input: {
     expertUsername,
     deliveryEnded,
   } = input;
+  // A handed-over thread is a record: its calls were cancelled and its expert is no longer
+  // bookable, so it offers no call control at all.
+  if (stage === 'handed_over') return { kind: 'none' };
   const inPlace = stage === 'active' || stage === 'won';
   const [next] = upcomingCalls;
   if (inPlace && next !== undefined) {
@@ -253,6 +256,10 @@ export function deriveThreadActions(input: {
   const revising = thread.changeRequest !== null;
 
   const callSlot = deriveThreadCallSlot({ lens, requestStatus, thread, deliveryActive });
+
+  if (thread.stage === 'handed_over') {
+    return { callSlot, headerProposal: null, railProposal: null, declineSlot: null };
+  }
 
   return {
     callSlot,

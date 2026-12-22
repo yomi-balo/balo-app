@@ -6,7 +6,7 @@ category:
   expert: getting-started
 order: 6
 published: false
-updated: 2026-12-21
+updated: 2026-12-22
 related: [leaving-an-agency]
 ---
 
@@ -121,9 +121,12 @@ instead: new, moved and cancelled bookings, project and change order updates, ac
 recaps and messages from the client. Each one says the person is no longer with your agency, and
 the email explains why it reached you.
 
-Proposals they sent that a client hasn't accepted yet aren't listed there. If they kept their own
-login, those proposals stay with them. If their login stopped working, a client can no longer
-accept them. Contact Balo support about either.
+Proposals they started or sent that a client hasn't accepted yet are listed there too, as
+**Proposal** rows (drafts included), when their login stopped working and they haven't rejoined
+your agency. If they kept their own
+login, those proposals stay with them. A proposal row has no **Open** link, because only the expert
+who wrote it can open the request. Assign it to a teammate instead; see "Handing work to another
+expert" below.
 
 ## Handing work to another expert
 
@@ -146,3 +149,25 @@ consultation.
 
 You can't hand work over while a call on it is running. Try again once the call ends. Work that
 already has a review can't be handed over.
+
+## Handing over a proposal
+
+Choose **Assign** on a **Proposal** row and pick any approved expert on your team. The confirmation
+names the proposal and the person, and nothing changes until you choose **Hand over**.
+
+The teammate gets a copy of the proposal as it stands, with its pricing, milestones, terms,
+documents and any changes the client asked for, and the files the client shared with the former
+expert. They start a fresh conversation with the client. The client keeps the earlier conversation
+with the former expert to read, along with the files the former expert shared with them, and the
+teammate can't see either. Files the former expert uploaded are not copied across.
+
+The client is told who has the proposal. Any call they had booked with the former expert is
+cancelled so they can book the new expert instead, and any link a client shared to the proposal
+stops working, so they share it again from the proposal page. If the Balo team had emailed the
+client a link, Balo's owner for the request is told so they can send the proposal again. The new
+expert is told too, unless they assigned themselves. Their notice says where the proposal stands
+(a draft, sent, or waiting on changes the client asked for) and, if a call was cancelled, that the
+client may soon book with them.
+
+You can't hand a proposal to someone who is already on that request. You also can't hand it over
+while a call on it is running. Try again once the call ends.

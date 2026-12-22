@@ -22,3 +22,7 @@ export const HANDOVER_HAS_REVIEWS_ERROR =
 export const HANDOVER_CALL_IN_PROGRESS_ERROR =
   'A call is running on this work. Try again once it ends.';
 export const HANDOVER_FAILED_ERROR = 'Could not hand this over. Please try again.';
+export const HANDOVER_TEAMMATE_ON_REQUEST_ERROR =
+  'That teammate is already on this request. Pick someone else.';
+export const HANDOVER_PROPOSAL_CALL_IN_PROGRESS_ERROR =
+  'A call on this proposal is happening now. Try again once it ends.';

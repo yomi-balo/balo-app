@@ -30,6 +30,7 @@ import type { ProjectRequestStatus } from './project-requests';
 import type { ProposalStatus } from './proposals';
 import type { ProposalChangeSection } from './proposal-types';
 import { conversationsRepository } from './conversations';
+import { relationshipIsLive } from './_shared/relationship-live';
 
 /**
  * projects-inbox — aggregation-only READ repository for the A7 tri-lens portfolio
@@ -151,7 +152,9 @@ async function queryPortfolioRequests(filter: {
     with: {
       company: { columns: { id: true, name: true } },
       relationships: {
-        where: (t, { isNull: childIsNull }) => childIsNull(t.deletedAt),
+        // Live tracks only: a handed-over track (BAL-702) is closed, so it adds no inbox row.
+        where: (t, { and: childAnd, isNull: childIsNull }) =>
+          childAnd(childIsNull(t.deletedAt), childIsNull(t.handedOverAt)),
         columns: {
           id: true,
           expertProfileId: true,
@@ -308,7 +311,7 @@ export const projectsInboxRepository = {
         and(
           eq(requestExpertRelationships.expertProfileId, expertProfileId),
           expertCanSeeRelationship(),
-          isNull(requestExpertRelationships.deletedAt)
+          relationshipIsLive()
         )
       )
       .orderBy(desc(requestExpertRelationships.invitedAt));
@@ -396,7 +399,7 @@ export const projectsInboxRepository = {
           and(
             eq(requestExpertRelationships.projectRequestId, projectRequests.id),
             eq(requestExpertRelationships.expertProfileId, input.expertProfileId),
-            isNull(requestExpertRelationships.deletedAt),
+            relationshipIsLive(),
             ne(requestExpertRelationships.status, 'declined')
           )
         )
@@ -546,7 +549,7 @@ export const projectsInboxRepository = {
         requestExpertRelationships,
         and(
           eq(requestExpertRelationships.projectRequestId, projectRequests.id),
-          isNull(requestExpertRelationships.deletedAt),
+          relationshipIsLive(),
           ne(requestExpertRelationships.status, 'declined')
         )
       )

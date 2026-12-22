@@ -779,6 +779,72 @@ describe('hasEngagementCapability — project_discovery, the relationship-status
   });
 });
 
+// ── Arm 5 on a pinned context: a call booked before a proposal handover ──────
+
+describe('hasEngagementCapability — project_discovery, a pinned expert', () => {
+  // The handover repointed the request at the sibling; the call stays pinned to the former expert.
+  const PINNED_SUBJECT: EngagementHostSubject = {
+    ...DISCOVERY_SUBJECT,
+    pinnedExpertProfileId: EXPERT_PROFILE_ID,
+  };
+  const newExpert = { id: SIBLING_EXPERT_USER_ID };
+  const declinedSibling = relationship({
+    id: SIBLING_RELATIONSHIP_ID,
+    expertProfileId: SIBLING_EXPERT_PROFILE_ID,
+    status: 'declined',
+  });
+
+  beforeEach(() => {
+    mockProjectRequestFindById.mockResolvedValue({
+      id: REQUEST_ID,
+      sendTo: 'direct',
+      expertProfileId: SIBLING_EXPERT_PROFILE_ID,
+    });
+    mockFindProfileById.mockImplementation((id: string) =>
+      Promise.resolve(id === SIBLING_EXPERT_PROFILE_ID ? SIBLING_EXPERT : EXPERT)
+    );
+    mockRelationshipListByRequest.mockResolvedValue([]);
+  });
+
+  it('DENIES the expert the request now names', async () => {
+    for (const token of ALL_TOKENS) {
+      await expect(hasEngagementCapability(newExpert, token, PINNED_SUBJECT)).resolves.toBe(false);
+    }
+    expect(mockFindProfileById).not.toHaveBeenCalledWith(SIBLING_EXPERT_PROFILE_ID);
+  });
+
+  it('still resolves the former expert the call was booked with', async () => {
+    for (const token of ALL_TOKENS) {
+      await expect(hasEngagementCapability(host, token, PINNED_SUBJECT)).resolves.toBe(true);
+    }
+    expect(mockFindProfileById).toHaveBeenCalledWith(EXPERT_PROFILE_ID);
+  });
+
+  it('judges a decline against the pinned expert, not the request’s current one', async () => {
+    mockRelationshipListByRequest.mockResolvedValue([declinedSibling]);
+    await expect(
+      hasEngagementCapability(host, ENGAGEMENT_CAPABILITIES.HOST_MEETINGS, PINNED_SUBJECT)
+    ).resolves.toBe(true);
+
+    mockRelationshipListByRequest.mockResolvedValue([relationship({ status: 'declined' })]);
+    await expect(
+      hasEngagementCapability(host, ENGAGEMENT_CAPABILITIES.HOST_MEETINGS, PINNED_SUBJECT)
+    ).resolves.toBe(false);
+  });
+
+  it.each([
+    ['no pin', DISCOVERY_SUBJECT],
+    ['a null pin', { ...DISCOVERY_SUBJECT, pinnedExpertProfileId: null }],
+  ])('resolves the request’s current expert with %s', async (_label, subject) => {
+    await expect(
+      hasEngagementCapability(newExpert, ENGAGEMENT_CAPABILITIES.HOST_MEETINGS, subject)
+    ).resolves.toBe(true);
+    await expect(
+      hasEngagementCapability(host, ENGAGEMENT_CAPABILITIES.HOST_MEETINGS, subject)
+    ).resolves.toBe(false);
+  });
+});
+
 // ── Constraint (a): the two request-grain arms share ONE predicate (AC #11) ──
 
 describe('both request-grain arms agree, for every relationship state (AC #11)', () => {

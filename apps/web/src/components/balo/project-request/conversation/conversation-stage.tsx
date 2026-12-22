@@ -293,6 +293,7 @@ function deriveStageRender(input: {
 
 const noopSend = (): Promise<boolean> => Promise.resolve(false);
 const CLOSED_COMPOSER_PLACEHOLDER = 'This request is closed — messaging is off.';
+const HANDED_OVER_COMPOSER_PLACEHOLDER = 'This conversation has moved on — messaging is off.';
 
 const noopDraftChange = (): void => {
   // Disabled composer — no draft to keep.
@@ -300,6 +301,8 @@ const noopDraftChange = (): void => {
 
 interface ComposerStateArgs {
   readOnly: boolean;
+  /** The thread is the client's record of a handed-over track, not a closed request. */
+  handedOver: boolean;
   activeDraft: string;
   sending: boolean;
   onDraftChange: (text: string) => void;
@@ -326,7 +329,9 @@ function resolveComposerState(args: ComposerStateArgs): ComposerState {
   if (args.readOnly) {
     return {
       disabled: true,
-      disabledPlaceholder: CLOSED_COMPOSER_PLACEHOLDER,
+      disabledPlaceholder: args.handedOver
+        ? HANDED_OVER_COMPOSER_PLACEHOLDER
+        : CLOSED_COMPOSER_PLACEHOLDER,
       sending: false,
       value: '',
       onChange: noopDraftChange,
@@ -626,7 +631,8 @@ export function ConversationStage({
   const hasLiveComposer = threads.length > 0 && activeThread !== null;
   // BAL-616 — a closed request's threads are records: the composer shows disabled and nothing
   // is typed, sent or signalled. The rest of the stage (history, files, header) reads as usual.
-  const readOnly = isConversationReadOnly(requestStatus);
+  const handedOver = activeThread?.stage === 'handed_over';
+  const readOnly = isConversationReadOnly(requestStatus) || handedOver;
 
   // ── Read-state plumbing ────────────────────────────────────────────────
   const markReadSafe = useCallback(
@@ -855,7 +861,11 @@ export function ConversationStage({
 
   // BAL-424 — channels are keyed on the CONVERSATION, so a Case (which has no relationship)
   // and a thread that carries over at kickoff both keep one stable channel for life.
-  const conversationIds = useMemo(() => view.threads.map((t) => t.conversationId), [view.threads]);
+  // A handed-over thread is a record: it has no channel to subscribe to.
+  const conversationIds = useMemo(
+    () => view.threads.filter((t) => t.stage !== 'handed_over').map((t) => t.conversationId),
+    [view.threads]
+  );
   // ⚠ MEMOIZED DELIBERATELY (BAL-421). `fetchToken` is an effect dependency inside the hook,
   // so an inline arrow would re-subscribe every channel on every render.
   const fetchRealtimeToken = useCallback(
@@ -1553,13 +1563,14 @@ export function ConversationStage({
     if (initialAction === undefined || initialActionDone.current) return;
     if (!readOnly && !hasLiveComposer) return;
     initialActionDone.current = true;
-    if (readOnly) toast.info('This request is closed');
+    if (readOnly)
+      toast.info(handedOver ? 'This conversation has moved on' : 'This request is closed');
     else if (initialAction === 'message') focusComposer();
     else if (lens === 'client') handleCall('header');
     const url = new URL(globalThis.location.href);
     for (const param of INITIAL_ACTION_PARAMS) url.searchParams.delete(param);
     globalThis.history.replaceState(globalThis.history.state, '', url);
-  }, [initialAction, hasLiveComposer, readOnly, lens, focusComposer, handleCall]);
+  }, [initialAction, hasLiveComposer, readOnly, handedOver, lens, focusComposer, handleCall]);
 
   // ── Zero open threads — invitation, never a blank panel ────────────────
   if (!hasLiveComposer) {
@@ -1613,6 +1624,7 @@ export function ConversationStage({
   );
   const composer = resolveComposerState({
     readOnly,
+    handedOver,
     activeDraft,
     sending,
     onDraftChange: handleDraftChange,

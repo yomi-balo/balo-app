@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, ne, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, notInArray } from 'drizzle-orm';
 import { mapWithConcurrency } from '@balo/shared/async';
 import { isLookupUuid } from '@balo/shared/lookup';
 import { db } from '../client';
@@ -14,6 +14,7 @@ import {
 import { deriveRequestStatus } from './_shared/derive-request-status';
 import type { DbExecutor } from './_shared/db-executor';
 import { recordRelationshipTransition } from './_shared/relationship-audit';
+import { relationshipIsLive } from './_shared/relationship-live';
 import { acquireRequestLock, acquireRequestLockViaRelationshipTx } from './_shared/request-lock';
 import { unionById } from './_shared/union-by-id';
 import { conversationsRepository } from './conversations';
@@ -211,9 +212,7 @@ export async function advanceRelationshipStatus(
   const [current] = await tx
     .select()
     .from(requestExpertRelationships)
-    .where(
-      and(eq(requestExpertRelationships.id, input.id), isNull(requestExpertRelationships.deletedAt))
-    )
+    .where(and(eq(requestExpertRelationships.id, input.id), relationshipIsLive()))
     .for('update');
 
   if (current === undefined) {
@@ -275,7 +274,7 @@ export async function advanceRelationshipStatus(
       .where(
         and(
           eq(requestExpertRelationships.projectRequestId, updated.projectRequestId),
-          isNull(requestExpertRelationships.deletedAt)
+          relationshipIsLive()
         )
       );
 
@@ -351,7 +350,9 @@ async function insertInvitedTx(
         requestExpertRelationships.projectRequestId,
         requestExpertRelationships.expertProfileId,
       ],
-      // The arbiter is the PARTIAL unique index, so its predicate must be given.
+      // The arbiter is the PARTIAL unique index, so its predicate must be given EXACTLY
+      // (42P10): `deleted_at` alone. A handed-over row keeps its slot, so re-inviting that
+      // expert to the same request is a no-op.
       where: isNull(requestExpertRelationships.deletedAt),
     })
     .returning();
@@ -405,7 +406,7 @@ export async function markNotSelectedByAward(
       and(
         eq(requestExpertRelationships.projectRequestId, input.projectRequestId),
         ne(requestExpertRelationships.id, input.winningRelationshipId),
-        isNull(requestExpertRelationships.deletedAt),
+        relationshipIsLive(),
         isNull(requestExpertRelationships.notSelectedAt),
         isNull(requestExpertRelationships.declinedAt),
         ne(requestExpertRelationships.status, 'declined')
@@ -443,10 +444,7 @@ export async function lockLiveRelationshipsForRequestTx(
     })
     .from(requestExpertRelationships)
     .where(
-      and(
-        eq(requestExpertRelationships.projectRequestId, projectRequestId),
-        isNull(requestExpertRelationships.deletedAt)
-      )
+      and(eq(requestExpertRelationships.projectRequestId, projectRequestId), relationshipIsLive())
     )
     .orderBy(asc(requestExpertRelationships.id))
     .for('update');
@@ -654,7 +652,7 @@ export const requestExpertRelationshipsRepository = {
       .where(
         and(
           inArray(requestExpertRelationships.status, ['invited', 'eoi_submitted']),
-          isNull(requestExpertRelationships.deletedAt),
+          relationshipIsLive(),
           input.relationshipId === undefined
             ? undefined
             : eq(requestExpertRelationships.id, input.relationshipId),
@@ -757,24 +755,38 @@ export const requestExpertRelationshipsRepository = {
   /**
    * Soft-delete a live relationship (admin "remove invited expert"). Sets
    * `deletedAt` (and touches `updatedAt`, mirroring `usersRepository.softDelete`
-   * / `calendarRepository.softDeleteConnection`). Filters `deletedAt IS NULL` so
-   * it is idempotent — re-removing an already-removed row is a no-op that returns
-   * `undefined`. The removed relationship then disappears from `listByRequest`
+   * / `calendarRepository.softDeleteConnection`). Filters live rows (`relationshipIsLive`) so
+   * it is idempotent — re-removing an already-removed row, or a handed-over one, is a no-op
+   * that returns `undefined`. The removed relationship then disappears from `listByRequest`
    * and `findByIdWithRelations` (both filter `deletedAt IS NULL`).
    */
   async softDelete(id: string): Promise<RequestExpertRelationship | undefined> {
     const [updated] = await db
       .update(requestExpertRelationships)
       .set({ deletedAt: new Date(), updatedAt: new Date() })
-      .where(
-        and(eq(requestExpertRelationships.id, id), isNull(requestExpertRelationships.deletedAt))
-      )
+      .where(and(eq(requestExpertRelationships.id, id), relationshipIsLive()))
       .returning();
     return updated;
   },
 
-  /** Live relationship by id (guards `deletedAt`). */
+  /** Live relationship by id: not soft-deleted and not handed over (`relationshipIsLive`). */
   async findById(id: string): Promise<RequestExpertRelationship | undefined> {
+    return db.query.requestExpertRelationships.findFirst({
+      where: and(eq(requestExpertRelationships.id, id), relationshipIsLive()),
+    });
+  },
+
+  /**
+   * BAL-702 — a RETAINED relationship by id: live, or handed over to a teammate. Soft-deleted
+   * rows are still excluded. `handedOverAt` tells the two apart.
+   *
+   * ⚠ A HISTORY READ, NEVER A GATE FOR AN ACT. A handed-over track takes no call, hosts nothing
+   * and accepts no message; anything that books, hosts, sends or shares reads `findById`. This
+   * read serves what must keep resolving after a handover: the owner lookup behind past
+   * `request_interaction` recaps and meeting files (`resolveMeetingContextOwner`) and the
+   * client's read-only view of the old thread.
+   */
+  async findRetainedById(id: string): Promise<RequestExpertRelationship | undefined> {
     return db.query.requestExpertRelationships.findFirst({
       where: and(
         eq(requestExpertRelationships.id, id),
@@ -783,16 +795,32 @@ export const requestExpertRelationshipsRepository = {
     });
   },
 
-  /** All live relationships for a request, newest-invited first. */
-  async listByRequest(projectRequestId: string): Promise<RequestExpertRelationship[]> {
+  /**
+   * BAL-702 — every handed-over track of a request (not soft-deleted), earliest handover first.
+   * These are the closed, read-only threads with experts who left the agency; the live tracks
+   * come from `listByRequest`, which never returns one of these.
+   */
+  async listHandedOverByRequest(projectRequestId: string): Promise<RequestExpertRelationship[]> {
     return db
       .select()
       .from(requestExpertRelationships)
       .where(
         and(
           eq(requestExpertRelationships.projectRequestId, projectRequestId),
-          isNull(requestExpertRelationships.deletedAt)
+          isNull(requestExpertRelationships.deletedAt),
+          isNotNull(requestExpertRelationships.handedOverAt)
         )
+      )
+      .orderBy(asc(requestExpertRelationships.handedOverAt), asc(requestExpertRelationships.id));
+  },
+
+  /** All live relationships for a request (`relationshipIsLive`), newest-invited first. */
+  async listByRequest(projectRequestId: string): Promise<RequestExpertRelationship[]> {
+    return db
+      .select()
+      .from(requestExpertRelationships)
+      .where(
+        and(eq(requestExpertRelationships.projectRequestId, projectRequestId), relationshipIsLive())
       )
       .orderBy(desc(requestExpertRelationships.invitedAt));
   },
@@ -825,9 +853,7 @@ export const requestExpertRelationshipsRepository = {
       const [current] = await tx
         .select({ availabilitySharedAt: requestExpertRelationships.availabilitySharedAt })
         .from(requestExpertRelationships)
-        .where(
-          and(eq(requestExpertRelationships.id, id), isNull(requestExpertRelationships.deletedAt))
-        )
+        .where(and(eq(requestExpertRelationships.id, id), relationshipIsLive()))
         .for('update');
 
       if (current === undefined) {
@@ -1006,12 +1032,7 @@ export const requestExpertRelationshipsRepository = {
       const [current] = await tx
         .select({ status: requestExpertRelationships.status })
         .from(requestExpertRelationships)
-        .where(
-          and(
-            eq(requestExpertRelationships.id, input.relationshipId),
-            isNull(requestExpertRelationships.deletedAt)
-          )
-        );
+        .where(and(eq(requestExpertRelationships.id, input.relationshipId), relationshipIsLive()));
 
       if (current === undefined) {
         throw new Error('Request expert relationship not found');

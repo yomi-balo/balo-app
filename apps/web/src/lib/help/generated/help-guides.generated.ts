@@ -2224,7 +2224,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "cases-projects"
     },
     "order": 2,
-    "updated": "2026-12-13",
+    "updated": "2026-12-22",
     "related": [
       "turning-a-case-into-a-project",
       "booking-a-consultation"
@@ -2297,7 +2297,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Calls with the expert on your project are free, so talk things through whenever it helps. Choose\n<strong>Book a call</strong> in the conversation header on your request page. You can book from the moment you\nstart talking, right through kickoff and delivery.</p>\n<p>If your request has moved on from an expert (you went with someone else, or the request closed),\nor your project has finished or been cancelled, <strong>Book a call</strong> opens that expert's profile\ninstead. Calls booked there are paid consultations, not free project calls.</p>\n<p>Once a call is booked, the header shows <strong>Next call</strong> with the date and time, and a countdown\nsuch as <strong>Join tomorrow</strong> that becomes <strong>Join now</strong> when it's time. To book more, use the calendar\nbutton next to it. You can have up to 3 calls booked at a time, and once one has happened you can\nbook another.</p>\n<p>If your expert works with an agency, the agency may assign a different expert to your work.\nYou'll be told when it does.</p>",
+            "html": "<p>Calls with the expert on your project are free, so talk things through whenever it helps. Choose\n<strong>Book a call</strong> in the conversation header on your request page. You can book from the moment you\nstart talking, right through kickoff and delivery.</p>\n<p>If your request has moved on from an expert (you went with someone else, or the request closed),\nor your project has finished or been cancelled, <strong>Book a call</strong> opens that expert's profile\ninstead. Calls booked there are paid consultations, not free project calls.</p>\n<p>Once a call is booked, the header shows <strong>Next call</strong> with the date and time, and a countdown\nsuch as <strong>Join tomorrow</strong> that becomes <strong>Join now</strong> when it's time. To book more, use the calendar\nbutton next to it. You can have up to 3 calls booked at a time, and once one has happened you can\nbook another.</p>\n<p>If your expert works with an agency, the agency may assign a different expert to your work.\nYou'll be told when it does. If that happens while you're waiting on a proposal, the new expert\nhas the proposal and the files you shared. You can still read your earlier conversation with the\nformer expert, but not reply to it. A call you had booked with the former expert is cancelled so\nyou can book the new one, and any link you shared to the proposal stops working, so share it\nagain from the proposal page. If the Balo team emailed you a link, the team can send you a new one.</p>",
             "id": "s4-b0"
           }
         ],

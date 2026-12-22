@@ -225,7 +225,7 @@ export function upcomingCallCapCopy(expertFirstName: string): { title: string; b
 }
 
 /** Derived per-thread display stage. */
-export type ThreadStage = 'active' | 'not_selected' | 'won' | 'request_closed';
+export type ThreadStage = 'active' | 'not_selected' | 'won' | 'request_closed' | 'handed_over';
 
 /**
  * BAL-540 — `'request_closed'` when the REQUEST is `closed`, checked FIRST, before the `'won'`
@@ -235,6 +235,10 @@ export type ThreadStage = 'active' | 'not_selected' | 'won' | 'request_closed';
  * (`accepted`/`kickoff_approved`) and this thread's relationship isn't the accepted one;
  * `'active'` otherwise. Consumers narrow with `=== 'active'` / `=== 'not_selected'` so a new
  * arm here cannot silently mis-narrow an existing one.
+ *
+ * BAL-702 — `'handed_over'` is never derived here: only the client's read-only view of a track an
+ * agency handed to a teammate carries it (`loadHandedOverThreads`). It is a record: no message,
+ * call, proposal or file share, and no realtime.
  */
 export function deriveThreadStage(
   relationshipStatus: string,

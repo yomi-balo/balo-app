@@ -9,6 +9,8 @@ const {
   mockGetMemberRole,
   mockUserFindById,
   mockHasEngagementCapability,
+  mockListByRequest,
+  mockFindProfileById,
 } = vi.hoisted(() => ({
   mockMeetingFindById: vi.fn(),
   mockListByMeeting: vi.fn(),
@@ -18,6 +20,8 @@ const {
   mockGetMemberRole: vi.fn(),
   mockUserFindById: vi.fn(),
   mockHasEngagementCapability: vi.fn(),
+  mockListByRequest: vi.fn(),
+  mockFindProfileById: vi.fn(),
 }));
 
 vi.mock('@balo/shared/logging', () => ({
@@ -28,7 +32,11 @@ vi.mock('@balo/db', () => ({
   meetingContextsRepository: { listByMeeting: mockListByMeeting },
   engagementsRepository: { findById: mockEngagementFindById },
   projectRequestsRepository: { findById: mockProjectRequestFindById },
-  requestExpertRelationshipsRepository: { findById: mockRelationshipFindById },
+  requestExpertRelationshipsRepository: {
+    findById: mockRelationshipFindById,
+    listByRequest: mockListByRequest,
+  },
+  expertsRepository: { findProfileById: mockFindProfileById },
   partyMembershipsRepository: { getMemberRole: mockGetMemberRole },
   usersRepository: { findById: mockUserFindById },
 }));
@@ -462,5 +470,80 @@ describe('authorizeMeetingCancel — what it threads back', () => {
     const result = await authorizeMeetingCancel({ meetingId: MEETING_ID, userId: USER_ID });
 
     expect(result).toMatchObject({ ok: true, actorRole: 'client', expertProfileId: null });
+  });
+});
+
+// ── A discovery call pinned to a former expert ────────────────────────────────
+
+describe('authorizeMeetingCancel — a pinned project_discovery call', () => {
+  const REQUEST_ID = '99999999-9999-4999-8999-999999999999';
+  const FORMER_PROFILE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const NEW_PROFILE_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const FORMER_USER_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const NEW_USER_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+  // The REAL resolver: which expert the pin names is decided inside it, so a mocked verdict
+  // could not tell a pinned subject from an unpinned one.
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import('./authorize-engagement-host.js')>(
+      './authorize-engagement-host.js'
+    );
+    mockHasEngagementCapability.mockImplementation(actual.hasEngagementCapability);
+    mockProjectRequestFindById.mockResolvedValue({
+      companyId: COMPANY_ID,
+      sendTo: 'direct',
+      expertProfileId: NEW_PROFILE_ID,
+    });
+    mockListByRequest.mockResolvedValue([]);
+    mockFindProfileById.mockImplementation(async (profileId: string) => ({
+      userId: profileId === FORMER_PROFILE_ID ? FORMER_USER_ID : NEW_USER_ID,
+      agencyId: null,
+    }));
+  });
+
+  function arrangeContext(pinnedExpertProfileId: string | null): void {
+    mockListByMeeting.mockResolvedValue([
+      { contextType: 'project_discovery', contextId: REQUEST_ID, pinnedExpertProfileId },
+    ]);
+  }
+
+  it('allows the former expert the call is pinned to', async () => {
+    arrangeContext(FORMER_PROFILE_ID);
+
+    const result = await authorizeMeetingCancel({ meetingId: MEETING_ID, userId: FORMER_USER_ID });
+
+    expect(result).toMatchObject({
+      ok: true,
+      actorRole: 'expert',
+      expertProfileId: FORMER_PROFILE_ID,
+    });
+  });
+
+  it('denies the request’s new expert on a call pinned to the former one', async () => {
+    arrangeContext(FORMER_PROFILE_ID);
+
+    const result = await authorizeMeetingCancel({ meetingId: MEETING_ID, userId: NEW_USER_ID });
+
+    expect(result).toEqual({ ok: false, code: 'meeting_not_found' });
+  });
+
+  it('unpinned: allows the request’s current expert', async () => {
+    arrangeContext(null);
+
+    const result = await authorizeMeetingCancel({ meetingId: MEETING_ID, userId: NEW_USER_ID });
+
+    expect(result).toMatchObject({
+      ok: true,
+      actorRole: 'expert',
+      expertProfileId: NEW_PROFILE_ID,
+    });
+  });
+
+  it('unpinned: denies an expert the request no longer names', async () => {
+    arrangeContext(null);
+
+    const result = await authorizeMeetingCancel({ meetingId: MEETING_ID, userId: FORMER_USER_ID });
+
+    expect(result).toEqual({ ok: false, code: 'meeting_not_found' });
   });
 });

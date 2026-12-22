@@ -66,6 +66,7 @@ import type {
   EngagementCaseClosedPayload,
   CaseOpenedByMessagePayload,
   EngagementExpertReassignedPayload,
+  ProposalExpertReassignedPayload,
   MeetingGuestInvitedPayload,
   MeetingGuestAddedPayload,
   MeetingGuestRemovedPayload,
@@ -736,6 +737,8 @@ export type NotificationEvent =
   | 'case.opened_by_message'
   // An agency owner/admin handed an engagement to a teammate after its expert left.
   | 'engagement.expert_reassigned'
+  // An agency owner/admin handed a departed expert's open proposal to a teammate.
+  | 'proposal.expert_reassigned'
   // BAL-390 — the star-rating nudge (+24h / +7d). SERVER-ONLY. NOT the same thing as
   // `engagement.review_reminder` above, which is BAL-338's pre-auto-accept nudge.
   | 'review.reminder'
@@ -1172,6 +1175,7 @@ export interface EventPayloadMap {
   'engagement.case_closed': EngagementCaseClosedPayload;
   'case.opened_by_message': CaseOpenedByMessagePayload;
   'engagement.expert_reassigned': EngagementExpertReassignedPayload;
+  'proposal.expert_reassigned': ProposalExpertReassignedPayload;
   'review.reminder': ReviewReminderPayload;
   'party.member_joined_via_domain': PartyMemberJoinedViaDomainPayload;
   'party.join_request_created': PartyJoinRequestCreatedPayload;

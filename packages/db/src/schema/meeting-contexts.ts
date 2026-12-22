@@ -1,6 +1,7 @@
 import { pgTable, uuid, index, uniqueIndex, check } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import { meetingContextTypeEnum } from './enums';
+import { expertProfiles } from './experts';
 import { meetings } from './meetings';
 import { timestamps, softDelete } from './helpers';
 
@@ -130,6 +131,25 @@ export const meetingContexts = pgTable(
     // NULL iff `context_type = 'admin'` (the biconditional CHECK below).
     contextId: uuid('context_id'),
 
+    /**
+     * BAL-702 — the expert a `project_discovery` context stays with after its request is
+     * repointed. A discovery context names its expert through `project_requests.expert_profile_id`;
+     * when a proposal handover repoints a direct request to a teammate, every discovery call
+     * already on that request is pinned to the departed expert, so its recap, files and booked
+     * projection keep naming the expert the call was actually with. NULL ⇒ the request's current
+     * expert, which is every context the handover has not pinned.
+     *
+     * Read by the owner rule (`resolveContextOwner`, through `selectPrimaryMeetingContext`) and
+     * by the consultation projection. Written ONLY by the handover. The CHECK below keeps it off
+     * every other label: their experts come from rows a handover never repoints.
+     *
+     * SET NULL on delete: the pin annotates the context, so losing the profile falls back to the
+     * request's expert rather than deleting the context row.
+     */
+    pinnedExpertProfileId: uuid('pinned_expert_profile_id').references(() => expertProfiles.id, {
+      onDelete: 'set null',
+    }),
+
     ...timestamps,
     ...softDelete,
   },
@@ -163,6 +183,15 @@ export const meetingContexts = pgTable(
     check(
       'meeting_context_admin_no_id',
       sql`(${t.contextId} IS NULL) = (${t.contextType} = 'admin')`
+    ),
+    // BAL-702 — FK-column index, partial because only handed-over discovery calls carry a pin.
+    index('meeting_context_pinned_expert_idx')
+      .on(t.pinnedExpertProfileId)
+      .where(sql`${t.pinnedExpertProfileId} IS NOT NULL`),
+    // Only a `project_discovery` context may carry a pin (see the column).
+    check(
+      'meeting_context_pin_discovery_only',
+      sql`${t.pinnedExpertProfileId} IS NULL OR ${t.contextType} = 'project_discovery'`
     ),
   ]
 );

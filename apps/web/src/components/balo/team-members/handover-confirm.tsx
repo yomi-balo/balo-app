@@ -8,9 +8,13 @@ interface HandoverConfirmProps {
   title: string;
   /** The teammate who would take it over. */
   name: string;
+  /** Replaces "Hand {title} to {name}" as the question (no trailing "?"); a proposal names whose it was. */
+  question?: string;
   clientName: string;
   /** Cases only: the new client rate sentence; absent on a project. */
   rateLine?: string;
+  /** Proposals only: replaces the generic "will be told" line with what moves and what is cancelled. */
+  proposalLine?: string;
   /** The DOM id of "Cancel", which the caller focuses once the menu that opened this has closed. */
   cancelId: string;
   /** Another handover is in flight; "Hand over" waits for it. */
@@ -27,8 +31,10 @@ interface HandoverConfirmProps {
 export function HandoverConfirm({
   title,
   name,
+  question = `Hand ${title} to ${name}`,
   clientName,
   rateLine,
+  proposalLine,
   cancelId,
   busy = false,
   onCancel,
@@ -46,16 +52,14 @@ export function HandoverConfirm({
 
   return (
     <fieldset
-      aria-label={`Hand ${title} to ${name}`}
+      aria-label={question}
       onKeyDown={handleKeyDown}
       className="border-border bg-muted/60 mb-3 flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 rounded-2xl border px-4 py-3.5"
     >
       <div className="min-w-[220px] flex-1">
-        <p className="text-foreground text-sm font-semibold">
-          Hand {title} to {name}?
-        </p>
+        <p className="text-foreground text-sm font-semibold">{question}?</p>
         <p className="text-muted-foreground mt-[3px] text-[13px] leading-relaxed">
-          {clientName} will be told.
+          {proposalLine ?? `${clientName} will be told.`}
           {rateLine !== undefined && ` ${rateLine}`}
         </p>
         {busy && (

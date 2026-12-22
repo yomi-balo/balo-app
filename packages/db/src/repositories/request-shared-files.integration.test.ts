@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { requestFileVisibleToTrack, resolveRequestTrackFileAccess } from '@balo/shared/authz';
 import { db } from '../client';
 import {
@@ -19,6 +19,7 @@ import {
 import { expectConstraintViolation } from '../test/helpers/expect-check-violation';
 import { conversationsRepository } from './conversations';
 import {
+  copyClientGrantsToRelationshipTx,
   requestSharedFilesRepository,
   RequestFileAlreadyDeletedError,
   RequestFileGrantNotFoundError,
@@ -1559,5 +1560,102 @@ describe('requestSharedFilesRepository.isR2KeyClaimed', () => {
     ).toBe(false);
     expect(await requestSharedFilesRepository.isR2KeyClaimed(live.file.r2Key)).toBe(true);
     expect(await requestSharedFilesRepository.isR2KeyClaimed(removed.file.r2Key)).toBe(true);
+  });
+});
+
+describe('copyClientGrantsToRelationshipTx (BAL-702)', () => {
+  /** Two tracks of one request: `from` holds the grants, `to` is the teammate's new track. */
+  async function seedPair(): Promise<{ seed: Seed; fromId: string; toId: string }> {
+    const seed = await seedRequest(2);
+    const [from, to] = seed.tracks;
+    if (from === undefined || to === undefined) throw new Error('fixture: two tracks');
+    return { seed, fromId: from.relationshipId, toId: to.relationshipId };
+  }
+
+  function copy(fromId: string, toId: string): Promise<number> {
+    return db.transaction((tx) =>
+      copyClientGrantsToRelationshipTx(tx, { fromRelationshipId: fromId, toRelationshipId: toId })
+    );
+  }
+
+  async function liveGrantsOf(
+    relationshipId: string
+  ): Promise<(typeof requestFileGrants.$inferSelect)[]> {
+    return db
+      .select()
+      .from(requestFileGrants)
+      .where(
+        and(
+          eq(requestFileGrants.relationshipId, relationshipId),
+          isNull(requestFileGrants.deletedAt)
+        )
+      );
+  }
+
+  it("copies each live grant of live files, keeping the client's attribution", async () => {
+    const { seed, fromId, toId } = await seedPair();
+    const first = await requestSharedFilesRepository.share(
+      shareInput(seed, { audience: 'grants', grantRelationshipIds: [fromId] })
+    );
+    const second = await requestSharedFilesRepository.share(
+      shareInput(seed, { audience: 'grants', grantRelationshipIds: [fromId] })
+    );
+
+    const copied = await copy(fromId, toId);
+
+    expect(copied).toBe(2);
+    const grants = await liveGrantsOf(toId);
+    expect(grants.map((grant) => grant.fileId).sort()).toEqual(
+      [first.file.id, second.file.id].sort()
+    );
+    for (const grant of grants) {
+      expect(grant.projectRequestId).toBe(seed.projectRequestId);
+      expect(grant.grantedByUserId).toBe(seed.clientUserId);
+    }
+    expect(await liveGrantsOf(fromId)).toHaveLength(2);
+  });
+
+  it('skips a revoked grant and a deleted file, and writes nothing for an all_live_tracks file', async () => {
+    const { seed, fromId, toId } = await seedPair();
+    const revoked = await requestSharedFilesRepository.share(
+      shareInput(seed, { audience: 'grants', grantRelationshipIds: [fromId] })
+    );
+    const deleted = await requestSharedFilesRepository.share(
+      shareInput(seed, { audience: 'grants', grantRelationshipIds: [fromId] })
+    );
+    await requestSharedFilesRepository.share(shareInput(seed, { audience: 'all_live_tracks' }));
+    await db
+      .update(requestFileGrants)
+      .set({ deletedAt: new Date(), revokedByUserId: seed.clientUserId })
+      .where(eq(requestFileGrants.fileId, revoked.file.id));
+    await db
+      .update(requestSharedFiles)
+      .set({ deletedAt: new Date(), deletedByUserId: seed.clientUserId })
+      .where(eq(requestSharedFiles.id, deleted.file.id));
+
+    expect(await copy(fromId, toId)).toBe(0);
+    expect(await liveGrantsOf(toId)).toHaveLength(0);
+  });
+
+  it('leaves a grant the target already holds alone, and counts only new ones', async () => {
+    const { seed, fromId, toId } = await seedPair();
+    const held = await requestSharedFilesRepository.share(
+      shareInput(seed, { audience: 'grants', grantRelationshipIds: [fromId, toId] })
+    );
+    await requestSharedFilesRepository.share(
+      shareInput(seed, { audience: 'grants', grantRelationshipIds: [fromId] })
+    );
+
+    expect(await copy(fromId, toId)).toBe(1);
+
+    const grants = await liveGrantsOf(toId);
+    expect(grants).toHaveLength(2);
+    expect(grants.filter((grant) => grant.fileId === held.file.id)).toHaveLength(1);
+  });
+
+  it('does nothing for a relationship with no grants', async () => {
+    const { fromId, toId } = await seedPair();
+
+    expect(await copy(fromId, toId)).toBe(0);
   });
 });

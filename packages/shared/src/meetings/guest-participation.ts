@@ -225,12 +225,22 @@ export type MeetingContextTypeWithHolder = Exclude<MeetingContextTypeLabel, 'adm
 export interface PrimaryMeetingContext {
   readonly contextType: MeetingContextTypeWithHolder;
   readonly contextId: string;
+  /**
+   * BAL-702 — `meeting_contexts.pinned_expert_profile_id`, carried only when the winning row
+   * has one (a `project_discovery` call pinned to the departed expert when a handover repointed
+   * its request). `resolveContextOwner` names this expert instead of the request's current one.
+   * Never part of the context's IDENTITY: precedence, ambiguity and repoint checks compare
+   * `contextType` and `contextId` only.
+   */
+  readonly pinnedExpertProfileId?: string;
 }
 
 /** What a `meeting_contexts` row looks like to this rule — nothing else is read. */
 export interface MeetingContextRowLike {
   readonly contextType: MeetingContextTypeLabel;
   readonly contextId: string | null;
+  /** Optional so a narrow `{ contextType, contextId }` read still satisfies this shape. */
+  readonly pinnedExpertProfileId?: string | null;
 }
 
 export type SelectPrimaryMeetingContextResult =
@@ -271,7 +281,12 @@ export function selectPrimaryMeetingContext(
     if (row.contextType === 'admin') continue;
     // Defensive: the CHECK makes this unrepresentable. Drop, never promote.
     if (row.contextId === null) continue;
-    candidates.push({ contextType: row.contextType, contextId: row.contextId });
+    const pin = row.pinnedExpertProfileId;
+    candidates.push(
+      pin === undefined || pin === null
+        ? { contextType: row.contextType, contextId: row.contextId }
+        : { contextType: row.contextType, contextId: row.contextId, pinnedExpertProfileId: pin }
+    );
   }
 
   if (candidates.length === 0) {

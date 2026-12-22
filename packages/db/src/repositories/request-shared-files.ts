@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { mapWithConcurrency } from '@balo/shared/async';
 import { isThreadOpenStatus, type ThreadOpenRelationshipStatus } from '@balo/shared/conversations';
 import {
   requestFileVisibleToTrack,
@@ -24,6 +25,7 @@ import type {
   RequestSharedFile,
 } from '../schema';
 import type { DbExecutor } from './_shared/db-executor';
+import { relationshipIsLive } from './_shared/relationship-live';
 import { conversationsRepository } from './conversations';
 import {
   recordRequestFileAudit,
@@ -229,9 +231,10 @@ interface RequestTrackRefWithStatus extends RequestTrackRef {
  * Every LIVE track of a request, with its file-plane standing resolved through the ONE shared
  * predicate (`@balo/shared/authz`).
  *
- * ⚠ WITHDRAWN TRACKS NEVER APPEAR. Withdrawal is a soft delete, not a status, and this read
- * filters `deleted_at IS NULL` — so a withdrawn track is absent from the resolved audience
- * entirely rather than present-and-closed. `deleted_at` is still SELECTED so the row honestly
+ * ⚠ WITHDRAWN AND HANDED-OVER TRACKS NEVER APPEAR. Withdrawal is a soft delete, not a status,
+ * and a handover (BAL-702) retires a track with `handed_over_at`; this read takes live tracks
+ * only (`relationshipIsLive`) — so either is absent from the resolved audience entirely rather
+ * than present-and-closed. `deleted_at` is still SELECTED so the row honestly
  * satisfies `RequestTrackFileStanding`; the predicate stays correct if the filter is ever
  * relaxed for an admin lens.
  */
@@ -252,10 +255,7 @@ async function loadTrackRefs(
     })
     .from(requestExpertRelationships)
     .where(
-      and(
-        eq(requestExpertRelationships.projectRequestId, projectRequestId),
-        isNull(requestExpertRelationships.deletedAt)
-      )
+      and(eq(requestExpertRelationships.projectRequestId, projectRequestId), relationshipIsLive())
     )
     // ⚠ DETERMINISTIC ORDER, and it is not cosmetic: this list's order IS the order of the
     // `resolvedLiveTracks` / `resolvedAudienceAtDelete` array written into `audit_events`,
@@ -354,6 +354,49 @@ function assertShareShape(input: ShareRequestFileInput): void {
   }
 }
 
+/**
+ * Copy the client's live grants from one relationship to another of the SAME request, inside the
+ * caller's transaction, and return how many were written (BAL-702). One grant is written per live
+ * grant of the source whose file is live; `projectRequestId` and `grantedByUserId` are kept, so
+ * the client who opened the boundary stays the attribution. Files with `audience =
+ * 'all_live_tracks'` carry no grant rows by design: the new relationship is a live track and
+ * reads them already. A grant the target already holds is left alone. Writes no per-file audit
+ * row; the caller's own audit row carries the count.
+ */
+export async function copyClientGrantsToRelationshipTx(
+  tx: DbExecutor,
+  input: { fromRelationshipId: string; toRelationshipId: string }
+): Promise<number> {
+  const source = await tx
+    .select({
+      fileId: requestFileGrants.fileId,
+      projectRequestId: requestFileGrants.projectRequestId,
+      grantedByUserId: requestFileGrants.grantedByUserId,
+    })
+    .from(requestFileGrants)
+    .innerJoin(requestSharedFiles, eq(requestSharedFiles.id, requestFileGrants.fileId))
+    .where(
+      and(
+        eq(requestFileGrants.relationshipId, input.fromRelationshipId),
+        isNull(requestFileGrants.deletedAt),
+        isNull(requestSharedFiles.deletedAt),
+        eq(requestSharedFiles.side, 'client')
+      )
+    )
+    .orderBy(asc(requestFileGrants.createdAt), asc(requestFileGrants.id));
+  if (source.length === 0) return 0;
+
+  const written = await tx
+    .insert(requestFileGrants)
+    .values(source.map((grant) => ({ ...grant, relationshipId: input.toRelationshipId })))
+    .onConflictDoNothing({
+      target: [requestFileGrants.fileId, requestFileGrants.relationshipId],
+      where: sql`${requestFileGrants.deletedAt} IS NULL`,
+    })
+    .returning({ id: requestFileGrants.id });
+  return written.length;
+}
+
 export const requestSharedFilesRepository = {
   /**
    * THE SHARE WRITE. One transaction: insert the file, insert N grants, write the audit
@@ -412,7 +455,7 @@ export const requestSharedFilesRepository = {
       // before this transaction opened; a track that closed in between must not gain access.
       for (const relationshipId of targetIds) {
         const target = trackById.get(relationshipId);
-        if (target === undefined || target.access.kind !== 'live') {
+        if (target?.access.kind !== 'live') {
           throw new RequestFileTrackNotLiveError(relationshipId);
         }
       }
@@ -498,7 +541,8 @@ export const requestSharedFilesRepository = {
         });
       }
 
-      for (const grant of grants) {
+      // Concurrency 1: the audit rows are written in grant order on this one connection.
+      await mapWithConcurrency(grants, 1, async (grant) => {
         const target = trackById.get(grant.relationshipId);
         if (target === undefined) {
           // Unreachable: every target was resolved above. Fail loudly rather than write an
@@ -515,34 +559,42 @@ export const requestSharedFilesRepository = {
             expertProfileId: target.expertProfileId,
           },
         });
-      }
+      });
 
-      const threadMessages: ShareRequestFileThreadMessage[] = [];
-      if (input.threadMessageBody !== undefined) {
-        for (const entry of resolvedLiveTracks) {
-          const track = trackById.get(entry.relationshipId);
-          if (track === undefined || !isThreadOpenStatus(track.status)) continue;
+      // Concurrency 1: messages post in `resolvedLiveTracks` order on this one connection.
+      const posted =
+        input.threadMessageBody === undefined
+          ? []
+          : await mapWithConcurrency(
+              resolvedLiveTracks,
+              1,
+              async (entry): Promise<ShareRequestFileThreadMessage | undefined> => {
+                const track = trackById.get(entry.relationshipId);
+                if (track === undefined || !isThreadOpenStatus(track.status)) return undefined;
 
-          const { conversation } = await conversationsRepository.ensureForContext(
-            { contextType: 'relationship', contextId: entry.relationshipId },
-            tx
-          );
-          const message = await conversationsRepository.postMessage(
-            {
-              conversationId: conversation.id,
-              senderUserId: input.uploadedByUserId,
-              body: input.threadMessageBody,
-              requestSharedFileId: file.id,
-            },
-            tx
-          );
-          threadMessages.push({
-            relationshipId: entry.relationshipId,
-            conversationId: conversation.id,
-            message,
-          });
-        }
-      }
+                const { conversation } = await conversationsRepository.ensureForContext(
+                  { contextType: 'relationship', contextId: entry.relationshipId },
+                  tx
+                );
+                const message = await conversationsRepository.postMessage(
+                  {
+                    conversationId: conversation.id,
+                    senderUserId: input.uploadedByUserId,
+                    body: input.threadMessageBody ?? '',
+                    requestSharedFileId: file.id,
+                  },
+                  tx
+                );
+                return {
+                  relationshipId: entry.relationshipId,
+                  conversationId: conversation.id,
+                  message,
+                };
+              }
+            );
+      const threadMessages = posted.filter(
+        (message): message is ShareRequestFileThreadMessage => message !== undefined
+      );
 
       return { file, grants, resolvedLiveTracks, threadMessages };
     };

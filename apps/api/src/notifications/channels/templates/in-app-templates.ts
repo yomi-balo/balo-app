@@ -25,6 +25,17 @@ import {
   reassignedPath,
 } from './engagement-expert-reassigned-copy.js';
 import {
+  proposalReassignedClientBody,
+  proposalReassignedClientHeadline,
+  proposalReassignedExpertBody,
+  proposalReassignedExpertHeadline,
+  proposalReassignedFields,
+  proposalReassignedOwnerBody,
+  proposalReassignedOwnerHeadline,
+  proposalReassignedOwnerPath,
+  proposalReassignedPath,
+} from './proposal-expert-reassigned-copy.js';
+import {
   buildTopUpFigure,
   companyLabelAtStart,
   companyLabelFor,
@@ -1166,6 +1177,33 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
       title: reassignedExpertHeadline(fields),
       body: reassignedExpertBody(fields),
       actionUrl: reassignedPath(data),
+    };
+  },
+
+  // An agency handed a departed expert's open proposal to a teammate; the client side and the new
+  // expert each get their own notice, deep-linked to the request page.
+  'proposal-expert-reassigned-client': (data) => {
+    const fields = proposalReassignedFields(data);
+    return {
+      title: proposalReassignedClientHeadline(fields),
+      body: proposalReassignedClientBody(fields),
+      actionUrl: proposalReassignedPath(data),
+    };
+  },
+  'proposal-expert-reassigned-expert': (data) => {
+    const fields = proposalReassignedFields(data);
+    return {
+      title: proposalReassignedExpertHeadline(fields),
+      body: proposalReassignedExpertBody(fields),
+      actionUrl: proposalReassignedPath(data),
+    };
+  },
+  'proposal-expert-reassigned-owner': (data) => {
+    const fields = proposalReassignedFields(data);
+    return {
+      title: proposalReassignedOwnerHeadline(fields),
+      body: proposalReassignedOwnerBody(fields),
+      actionUrl: proposalReassignedOwnerPath(data),
     };
   },
 

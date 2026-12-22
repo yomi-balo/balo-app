@@ -2,7 +2,16 @@ import { describe, it, expect } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '../client';
-import { agencyMembers, expertProfiles } from '../schema';
+import {
+  agencyMembers,
+  expertProfiles,
+  projectRequests,
+  proposals,
+  requestExpertRelationships,
+  users,
+  type NewProposal,
+  type NewRequestExpertRelationship,
+} from '../schema';
 import {
   agencyFactory,
   agencyMemberFactory,
@@ -21,8 +30,9 @@ import { expertsRepository } from './experts';
 
 /**
  * `agencyWorkRepository` against real Postgres: live work splits by whether its expert is still
- * a live member, only active cases and projects count (never proposals), and another agency's
- * work never leaks in.
+ * a live member, only active cases and projects count as live work, and another agency's work
+ * never leaks in. A departed expert's open proposals join the awaiting list (BAL-702), and only
+ * those made inside the ended membership window by a retired login.
  *
  * Timestamps are offsets from the host clock (never fixed dates), and `createdAt` is set
  * explicitly wherever ordering against the departure matters, so the container's clock cannot
@@ -55,18 +65,6 @@ async function seedConsultant(
   await expertsRepository.linkAgency(profile.id, agencyId);
   await db.update(expertProfiles).set({ rateCents }).where(eq(expertProfiles.id, profile.id));
   return { userId: user.id, profileId: profile.id };
-}
-
-/** A current, submitted proposal by `expertProfileId` on a fresh request titled `title`. */
-async function seedProposal(expertProfileId: string, title: string): Promise<string> {
-  const request = await projectRequestFactory({ title });
-  const relationship = await requestExpertRelationshipFactory({
-    projectRequestId: request.id,
-    expertProfileId,
-    values: { status: 'proposal_submitted' },
-  });
-  const { proposal } = await proposalFactory({ relationship });
-  return proposal.id;
 }
 
 /** The member leaves `agencyId`; returns the ended membership's id. */
@@ -194,21 +192,273 @@ describe('agencyWorkRepository — live versus awaiting', () => {
     expect(await agencyWorkRepository.listAwaitingExpert(theirs.id)).toHaveLength(1);
   });
 
-  it('never lists open proposals, live or awaiting', async () => {
+  it("never lists a live member's proposals, and lists a departed expert's only as awaiting work", async () => {
     const agency = await agencyFactory();
     const stays = await seedConsultant(agency.id, { firstName: 'Sam', lastName: 'Lee' });
     const leaves = await seedConsultant(agency.id, { firstName: 'Dana', lastName: 'Okoro' });
-    await seedProposal(stays.profileId, 'CPQ rollout');
-    await seedProposal(leaves.profileId, 'Service Cloud audit');
+    await seedWindowProposal(stays.profileId, { title: 'CPQ rollout' });
+    const leavesProposal = await seedWindowProposal(leaves.profileId, {
+      title: 'Service Cloud audit',
+    });
     const leavesCase = await caseEngagementFactory({ expertProfileId: leaves.profileId });
 
     const membershipId = await leave(agency.id, leaves.userId);
+    await retireLogin(leaves.userId);
 
     await expect(agencyWorkRepository.listLiveWorkByMember(agency.id)).resolves.toEqual([]);
-    expect(ids(await agencyWorkRepository.listAwaitingExpert(agency.id))).toEqual([
-      leavesCase.engagement.id,
+    expect(ids(await agencyWorkRepository.listAwaitingExpert(agency.id)).sort()).toEqual(
+      [leavesCase.engagement.id, leavesProposal.proposalId].sort()
+    );
+    await expect(agencyWorkRepository.countAwaitingForMembership(membershipId)).resolves.toBe(2);
+  });
+});
+
+/** The departed expert's login is retired, as the retire path of an agency departure does. */
+async function retireLogin(userId: string): Promise<void> {
+  await db.update(users).set({ status: 'inactive' }).where(eq(users.id, userId));
+}
+
+interface SeededProposal {
+  proposalId: string;
+  requestId: string;
+  relationshipId: string;
+}
+
+interface ProposalSeed {
+  title?: string;
+  createdAt?: Date;
+  proposal?: Partial<NewProposal>;
+  relationship?: Partial<NewRequestExpertRelationship>;
+  requestStatus?: typeof projectRequests.$inferInsert.status;
+}
+
+/** A current proposal by `expertProfileId`, created at `createdAt` (default: inside the window). */
+async function seedWindowProposal(
+  expertProfileId: string,
+  seed: ProposalSeed = {}
+): Promise<SeededProposal> {
+  const request = await projectRequestFactory({
+    title: seed.title ?? 'Lead routing rebuild',
+    ...(seed.requestStatus === undefined ? {} : { status: seed.requestStatus }),
+  });
+  const relationship = await requestExpertRelationshipFactory({
+    projectRequestId: request.id,
+    expertProfileId,
+    values: { status: 'proposal_submitted', ...seed.relationship },
+  });
+  const { proposal } = await proposalFactory({
+    relationship,
+    values: { createdAt: seed.createdAt ?? minutesFromNow(-60), ...seed.proposal },
+  });
+  return {
+    proposalId: proposal.id,
+    requestId: request.id,
+    relationshipId: relationship.relationship.id,
+  };
+}
+
+/** A consultant with a proposal who then leaves and has their login retired. */
+async function seedRetiredWithProposal(
+  seed: ProposalSeed = {}
+): Promise<{ agencyId: string; userId: string; membershipId: string } & SeededProposal> {
+  const agency = await agencyFactory();
+  const expert = await seedConsultant(agency.id, { firstName: 'Dana', lastName: 'Okoro' });
+  const seeded = await seedWindowProposal(expert.profileId, seed);
+  const membershipId = await leave(agency.id, expert.userId);
+  await retireLogin(expert.userId);
+  return { agencyId: agency.id, userId: expert.userId, membershipId, ...seeded };
+}
+
+describe("agencyWorkRepository — a departed expert's open proposals (BAL-702)", () => {
+  it('lists the proposal as a proposal row named for the request, client and departed expert', async () => {
+    const seeded = await seedRetiredWithProposal({ title: 'Service Cloud audit' });
+
+    const awaiting = await agencyWorkRepository.listAwaitingExpert(seeded.agencyId);
+
+    expect(awaiting).toEqual([
+      {
+        kind: 'proposal',
+        id: seeded.proposalId,
+        targetId: seeded.requestId,
+        title: 'Service Cloud audit',
+        clientName: 'Acme Co',
+        expertUserId: seeded.userId,
+        expertFirstName: 'Dana',
+        expertLastName: 'Okoro',
+        expertRateCents: null,
+        createdAt: expect.any(Date),
+      },
     ]);
-    await expect(agencyWorkRepository.countAwaitingForMembership(membershipId)).resolves.toBe(1);
+    await expect(
+      agencyWorkRepository.countAwaitingForMembership(seeded.membershipId)
+    ).resolves.toBe(1);
+  });
+
+  it('lists a draft and a changes-requested proposal on a proposal_requested or submitted track', async () => {
+    const agency = await agencyFactory();
+    const expert = await seedConsultant(agency.id, { firstName: 'Dana', lastName: 'Okoro' });
+    const draft = await seedWindowProposal(expert.profileId, {
+      proposal: { status: 'draft' },
+      relationship: { status: 'proposal_requested' },
+    });
+    const changes = await seedWindowProposal(expert.profileId, {
+      proposal: { status: 'changes_requested' },
+    });
+    await leave(agency.id, expert.userId);
+    await retireLogin(expert.userId);
+
+    const awaiting = await agencyWorkRepository.listAwaitingExpert(agency.id);
+
+    expect(ids(awaiting).sort()).toEqual([draft.proposalId, changes.proposalId].sort());
+  });
+
+  it('merges proposals and engagements oldest first', async () => {
+    const agency = await agencyFactory();
+    const expert = await seedConsultant(agency.id, { firstName: 'Dana', lastName: 'Okoro' });
+    const older = await seedWindowProposal(expert.profileId, { createdAt: minutesFromNow(-90) });
+    const project = await engagementFactory({
+      expertProfileId: expert.profileId,
+      values: { createdAt: minutesFromNow(-80) },
+    });
+    const newer = await seedWindowProposal(expert.profileId, { createdAt: minutesFromNow(-70) });
+    await leave(agency.id, expert.userId);
+    await retireLogin(expert.userId);
+
+    const awaiting = await agencyWorkRepository.listAwaitingExpert(agency.id);
+
+    expect(ids(awaiting)).toEqual([older.proposalId, project.engagement.id, newer.proposalId]);
+  });
+
+  it('excludes a proposal created before the member joined', async () => {
+    const seeded = await seedRetiredWithProposal({ createdAt: minutesFromNow(-200) });
+
+    await expect(agencyWorkRepository.listAwaitingExpert(seeded.agencyId)).resolves.toEqual([]);
+    await expect(
+      agencyWorkRepository.countAwaitingForMembership(seeded.membershipId)
+    ).resolves.toBe(0);
+  });
+
+  it('excludes a proposal created after the membership ended', async () => {
+    const seeded = await seedRetiredWithProposal({ createdAt: minutesFromNow(30) });
+
+    await expect(agencyWorkRepository.listAwaitingExpert(seeded.agencyId)).resolves.toEqual([]);
+  });
+
+  it("excludes a departed person's proposal while the login is live (own-email departure)", async () => {
+    const agency = await agencyFactory();
+    const expert = await seedConsultant(agency.id, { firstName: 'Dana', lastName: 'Okoro' });
+    await seedWindowProposal(expert.profileId);
+    const membershipId = await leave(agency.id, expert.userId);
+    await db.update(users).set({ status: 'active' }).where(eq(users.id, expert.userId));
+
+    await expect(agencyWorkRepository.listAwaitingExpert(agency.id)).resolves.toEqual([]);
+    await expect(agencyWorkRepository.countAwaitingForMembership(membershipId)).resolves.toBe(0);
+  });
+
+  it('excludes a proposal whose expert is a live member again (put-back)', async () => {
+    const seeded = await seedRetiredWithProposal();
+    await db.update(users).set({ status: 'active' }).where(eq(users.id, seeded.userId));
+    await agencyMemberFactory({
+      agencyId: seeded.agencyId,
+      userId: seeded.userId,
+      joinMethod: 'invite',
+      joinedAt: new Date(),
+    });
+
+    await expect(agencyWorkRepository.listAwaitingExpert(seeded.agencyId)).resolves.toEqual([]);
+  });
+
+  it('excludes a live membership even when the login is still inactive', async () => {
+    const seeded = await seedRetiredWithProposal();
+    await agencyMemberFactory({
+      agencyId: seeded.agencyId,
+      userId: seeded.userId,
+      joinMethod: 'invite',
+      joinedAt: new Date(),
+    });
+
+    await expect(agencyWorkRepository.listAwaitingExpert(seeded.agencyId)).resolves.toEqual([]);
+  });
+
+  it.each(['closed', 'accepted', 'kickoff_approved'] as const)(
+    'excludes a proposal on a %s request',
+    async (requestStatus) => {
+      const seeded = await seedRetiredWithProposal({ requestStatus });
+
+      await expect(agencyWorkRepository.listAwaitingExpert(seeded.agencyId)).resolves.toEqual([]);
+    }
+  );
+
+  it('excludes a soft-deleted request, relationship or proposal', async () => {
+    const deletedRequest = await seedRetiredWithProposal();
+    await db
+      .update(projectRequests)
+      .set({ deletedAt: new Date() })
+      .where(eq(projectRequests.id, deletedRequest.requestId));
+    const deletedRelationship = await seedRetiredWithProposal();
+    await db
+      .update(requestExpertRelationships)
+      .set({ deletedAt: new Date() })
+      .where(eq(requestExpertRelationships.id, deletedRelationship.relationshipId));
+    const deletedProposal = await seedRetiredWithProposal();
+    await db
+      .update(proposals)
+      .set({ deletedAt: new Date() })
+      .where(eq(proposals.id, deletedProposal.proposalId));
+
+    for (const seeded of [deletedRequest, deletedRelationship, deletedProposal]) {
+      await expect(agencyWorkRepository.listAwaitingExpert(seeded.agencyId)).resolves.toEqual([]);
+    }
+  });
+
+  it('excludes a declined or not-selected track', async () => {
+    const declined = await seedRetiredWithProposal({
+      relationship: { declinedAt: new Date() },
+    });
+    const notSelected = await seedRetiredWithProposal({
+      relationship: { notSelectedAt: new Date() },
+    });
+
+    await expect(agencyWorkRepository.listAwaitingExpert(declined.agencyId)).resolves.toEqual([]);
+    await expect(agencyWorkRepository.listAwaitingExpert(notSelected.agencyId)).resolves.toEqual(
+      []
+    );
+  });
+
+  it('excludes a terminal proposal and a superseded version', async () => {
+    const agency = await agencyFactory();
+    const expert = await seedConsultant(agency.id, { firstName: 'Dana', lastName: 'Okoro' });
+    await seedWindowProposal(expert.profileId, { proposal: { status: 'withdrawn' } });
+    await seedWindowProposal(expert.profileId, {
+      proposal: { status: 'submitted', isCurrent: false },
+    });
+    await leave(agency.id, expert.userId);
+    await retireLogin(expert.userId);
+
+    await expect(agencyWorkRepository.listAwaitingExpert(agency.id)).resolves.toEqual([]);
+  });
+
+  it("never leaks another agency's departed proposals", async () => {
+    const mine = await agencyFactory();
+    const theirs = await seedRetiredWithProposal();
+
+    await expect(agencyWorkRepository.listAwaitingExpert(mine.id)).resolves.toEqual([]);
+    expect(await agencyWorkRepository.listAwaitingExpert(theirs.agencyId)).toHaveLength(1);
+  });
+
+  it("counts only the ended membership's own proposals", async () => {
+    const agency = await agencyFactory();
+    const first = await seedConsultant(agency.id, { firstName: 'Dana', lastName: 'Okoro' });
+    const second = await seedConsultant(agency.id, { firstName: 'Sam', lastName: 'Lee' });
+    await seedWindowProposal(first.profileId);
+    await seedWindowProposal(second.profileId);
+    const firstMembership = await leave(agency.id, first.userId);
+    await leave(agency.id, second.userId);
+    await retireLogin(first.userId);
+    await retireLogin(second.userId);
+
+    expect(await agencyWorkRepository.listAwaitingExpert(agency.id)).toHaveLength(2);
+    await expect(agencyWorkRepository.countAwaitingForMembership(firstMembership)).resolves.toBe(1);
   });
 });
 

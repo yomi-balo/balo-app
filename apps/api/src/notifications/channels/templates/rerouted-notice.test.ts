@@ -30,6 +30,7 @@ const NOT_REROUTED: Readonly<Record<string, string>> = {
   'expert-searchability-lost': 'about the expert profile, not an engagement',
   'expert-searchability-restored': 'about the expert profile, not an engagement',
   'intro-call-booked-expert': 'pre-engagement: no engagementId',
+  'proposal-expert-reassigned-expert': 'pre-engagement: no engagementId',
   'payout-recorded': 'the expert’s own earnings; the agency has its own payout notices',
   'project-changes-requested': 'pre-engagement: no engagementId',
   'project-track-declined': 'pre-engagement: no engagementId',
