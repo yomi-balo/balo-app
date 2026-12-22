@@ -6,6 +6,7 @@ import {
   STRIPE_CUSTOMER_ID_CAPTION,
   buildReport,
   csvField,
+  customerRefsOf,
   formatMajor,
   formatSummary,
   parseCustomer,
@@ -50,9 +51,12 @@ describe('parseCustomer', () => {
     expect(parseCustomer({ id: 'cus_1', deleted: true }, 0)).toBeUndefined();
   });
 
-  it('names the customer when a balance has no currency', () => {
-    expect(() => parseCustomer({ id: 'cus_9', balance: 5, currency: null }, 0)).toThrow(
-      'Stripe customer cus_9 has a balance but no currency'
+  it('names the item path, not the customer, when a balance has no currency', () => {
+    expect(() => parseCustomer({ id: 'cus_9', balance: 5, currency: null }, 3)).toThrow(
+      'Stripe $.data[3] has a balance but no currency'
+    );
+    expect(() => parseCustomer({ id: 'cus_9', balance: 5, currency: null }, 3)).not.toThrow(
+      /cus_9/
     );
   });
 
@@ -378,5 +382,20 @@ describe('caption', () => {
       (f) => f.id === '___stripe__customer_id_text'
     );
     expect(field?.display).toBe(STRIPE_CUSTOMER_ID_CAPTION);
+  });
+});
+
+describe('customerRefsOf', () => {
+  it('trims the customer id and sets a blank or missing value aside', () => {
+    expect(
+      customerRefsOf([
+        { bubbleId: 'b1', value: ' cus_1 ' },
+        { bubbleId: 'b2', value: '   ' },
+        { bubbleId: 'b3', value: null },
+      ])
+    ).toEqual({
+      refs: [{ stripeCustomerId: 'cus_1', bubbleId: 'b1' }],
+      withoutId: ['b2', 'b3'],
+    });
   });
 });

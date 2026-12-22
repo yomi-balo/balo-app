@@ -125,6 +125,44 @@ describe('bubbleMigrationAccountsRepository.ensureIdMap', () => {
   });
 });
 
+describe('bubbleMigrationAccountsRepository.readCompanyIdMap', () => {
+  it('returns an empty map for empty input', async () => {
+    expect((await repo.readCompanyIdMap([])).size).toBe(0);
+  });
+
+  it('returns an empty map, and creates nothing, when the id_map table is missing', async () => {
+    await repo.ensureIdMap();
+    await db.execute(sql`DROP SCHEMA bubble_migration CASCADE`);
+
+    const map = await repo.readCompanyIdMap(['b1']);
+
+    expect(map.size).toBe(0);
+    const [after] = await db.execute<{ reg: string | null }>(
+      sql`SELECT to_regclass('bubble_migration.id_map')::text AS reg`
+    );
+    expect(after?.reg).toBeNull();
+  });
+
+  it('maps company entries, ignores personal_workspace entries and ids not asked for', async () => {
+    await repo.ensureIdMap();
+    const first = randomUUID();
+    const second = randomUUID();
+    const personal = randomUUID();
+    const unasked = randomUUID();
+    await db.execute(sql`
+      INSERT INTO bubble_migration.id_map (entity, bubble_id, balo_id) VALUES
+        ('company', 'c1', ${first}),
+        ('company', 'c2', ${second}),
+        ('personal_workspace', 'c3', ${personal}),
+        ('company', 'c4', ${unasked})
+    `);
+
+    const map = await repo.readCompanyIdMap(['c1', 'c2', 'c3', 'missing']);
+
+    expect(Object.fromEntries(map)).toEqual({ c1: first, c2: second });
+  });
+});
+
 describe('bubbleMigrationAccountsRepository.upsertUser', () => {
   it('creates the row with the insert-only columns fixed and explicit NULLs kept', async () => {
     const input = userInput({ timezone: null, currency: null });

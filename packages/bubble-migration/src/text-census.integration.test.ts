@@ -115,6 +115,7 @@ describe('text-census against a real landing database', () => {
       readExcludedEmails: fail,
       openAccountTarget: fail,
       createWorkosUsers: fail,
+      openBalanceTarget: fail,
     };
     expect(await runCommand(['text-census', `--run=${RUN_ID}`], deps)).toBe(0);
     const report = out.join('');
