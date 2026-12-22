@@ -111,6 +111,10 @@ export const CALL_NOW_EVENTS = {
   MISSED_TOAST_DISMISSED: 'missed_call_toast_dismissed',
   /** BAL-653 — Call back was clicked on the missed-call toast. */
   MISSED_CALL_BACK_CLICKED: 'missed_call_call_back_clicked',
+  /** BAL-707 — the caller sent a message from the end card of a missed Call now. */
+  MESSAGE_LEFT: 'call_now_message_left',
+  /** BAL-707 — a next-step button on the missed-call toast or the case nudge was clicked. */
+  MISSED_CALL_NEXT_STEP_CLICKED: 'missed_call_next_step_clicked',
 } as const;
 
 /**
@@ -195,6 +199,14 @@ export interface CallNowEventMap {
   };
   [CALL_NOW_EVENTS.MISSED_CALL_BACK_CLICKED]: {
     missed_count: number;
+  };
+  [CALL_NOW_EVENTS.MESSAGE_LEFT]: {
+    outcome: 'no_answer' | 'declined';
+    attempt_id: string | null;
+  };
+  [CALL_NOW_EVENTS.MISSED_CALL_NEXT_STEP_CLICKED]: {
+    surface: 'toast' | 'nudge';
+    action: 'reply' | 'set_up_bookings' | 'ask_to_book';
   };
 }
 

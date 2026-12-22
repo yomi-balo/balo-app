@@ -5,6 +5,7 @@ import {
   actionItemsRepository,
   agenciesRepository,
   caseEngagementsRepository,
+  caseMissedCallsRepository,
   companiesRepository,
   conversationsRepository,
   creditSessionsRepository,
@@ -327,9 +328,14 @@ function toNudgeView(
    *  field only exists on that arm. */
   roomReady: boolean,
   /** The `reply_needed` arm's "{sender} @ {company}" label (see `buildReplyNeededLabel`). */
-  replyNeededLabel: string
+  replyNeededLabel: string,
+  /** The `missed_call` arm's facts (see `readOpenMissedCall`); only read for that arm. */
+  missedCall: MissedCallNudgeFacts | undefined
 ): CaseNudgeView {
   if (nudge === null) return null;
+  if (nudge.kind === 'missed_call') {
+    return missedCall === undefined ? null : { kind: 'missed_call', ...missedCall };
+  }
   if (nudge.kind === 'awaiting_reply') return { kind: 'awaiting_reply' };
   if (nudge.kind === 'reply_needed') {
     return { kind: 'reply_needed', clientLabel: replyNeededLabel };
@@ -421,6 +427,50 @@ async function readExpertBookable(
       error: errorMessage(error),
     });
     return false;
+  }
+}
+
+/** What the expert-lens `missed_call` nudge shows, resolved server-side. */
+interface MissedCallNudgeFacts {
+  clientLabel: string;
+  companyLabel: string;
+  expertBookable: boolean;
+}
+
+/**
+ * The open missed call on an OPEN case, expert lens only, as the nudge's facts; else
+ * `undefined`. The client is named "{caller} @ {company}" (retrospective: a person called) and the
+ * party by company name, or the caller's name for a personal workspace. A read failure is
+ * `undefined` (no nudge) and never fails the page; a failed bookable read is `false`.
+ */
+async function readOpenMissedCall(
+  lens: 'client' | 'expert',
+  isOpen: boolean,
+  engagementId: string,
+  expertProfileId: string
+): Promise<MissedCallNudgeFacts | undefined> {
+  if (lens !== 'expert' || !isOpen) return undefined;
+  try {
+    const row = await caseMissedCallsRepository.findOpenForCase(engagementId);
+    if (row === undefined) return undefined;
+    const caller = personDisplayName(row.callerFirstName, row.callerLastName, 'A client');
+    const expertBookable = await expertsRepository
+      .findBookable(expertProfileId)
+      .catch((error: unknown) => {
+        log.warn('Case surface missed-call bookable read failed', {
+          expertProfileId,
+          error: errorMessage(error),
+        });
+        return false;
+      });
+    return {
+      clientLabel: personWithOrgLabel(caller, row.companyIsPersonal ? null : row.companyName),
+      companyLabel: row.companyIsPersonal ? caller : row.companyName,
+      expertBookable,
+    };
+  } catch (error) {
+    log.warn('Case surface missed-call read failed', { engagementId, error: errorMessage(error) });
+    return undefined;
   }
 }
 
@@ -791,6 +841,7 @@ export const loadCase = cache(
       projectConversion,
       awaitingReplyRow,
       expertBookable,
+      missedCallFacts,
     ] = await Promise.all([
       meetingContextsRepository.listMeetingsForContext('case', engagementId),
       actionItemsRepository.listByEngagement(engagementId),
@@ -815,6 +866,7 @@ export const loadCase = cache(
       resolveProjectConversionIfClient(lens, engagementId, expertProfileId),
       readAwaitingExpertReply(caseRow.closedAt === null, engagementId),
       readExpertBookable(lens, expertProfileId),
+      readOpenMissedCall(lens, caseRow.closedAt === null, engagementId, expertProfileId),
     ]);
 
     const meetings = withoutNoAnswerMeetings(allMeetings);
@@ -1011,6 +1063,7 @@ export const loadCase = cache(
     const nudge = selectCaseSurfaceNudge(baseNudge, {
       lens,
       awaitingExpertReply: awaitingReplyRow !== undefined,
+      missedCall: missedCallFacts !== undefined,
       expertBookable,
     });
 
@@ -1153,7 +1206,8 @@ export const loadCase = cache(
         actorLabel,
         now,
         nudge?.kind === 'upcoming' ? isVenueReadyById(meetings, nudge.meetingId) : false,
-        buildReplyNeededLabel(awaitingReplyRow)
+        buildReplyNeededLabel(awaitingReplyRow),
+        missedCallFacts
       ),
       consultations,
       rescheduleProposals,

@@ -46,7 +46,12 @@ export function CaseBookableStrip({
   const profileTitle = `One more thing: finish your profile so ${companyName} can book a call with you.`;
 
   return (
-    <BaloCard as="section" className="mt-4 p-6" aria-labelledby="case-bookable-strip-title">
+    <BaloCard
+      as="section"
+      id="case-bookable-strip"
+      className="mt-4 p-6"
+      aria-labelledby="case-bookable-strip-title"
+    >
       <div className="flex items-center gap-3">
         <span
           className={cn(
@@ -57,7 +62,11 @@ export function CaseBookableStrip({
           <Icon className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p id="case-bookable-strip-title" className="text-foreground text-sm font-semibold">
+          <p
+            id="case-bookable-strip-title"
+            tabIndex={-1}
+            className="text-foreground text-sm font-semibold"
+          >
             {profileHref === null ? title : profileTitle}
           </p>
           {profileHref === null ? (

@@ -34,8 +34,11 @@ vi.mock('../scheduling/conversation-unread.js', () => ({
 
 /** Same hazard for the missed-call follow-up: it reaches `scheduleNotification` → `@balo/db`. */
 const mockScheduleMissedCallEmail = vi.fn();
+const mockSendMissedCallEmailWithMessage = vi.fn();
 vi.mock('../scheduling/call-missed.js', () => ({
   scheduleMissedCallEmailFromContext: (...args: unknown[]) => mockScheduleMissedCallEmail(...args),
+  sendMissedCallEmailWithMessage: (...args: unknown[]) =>
+    mockSendMissedCallEmailWithMessage(...args),
 }));
 
 const mockRetract = vi.fn();
@@ -190,6 +193,58 @@ describe('processNotificationEvent', () => {
       expect(mockScheduleDigest).toHaveBeenCalledWith(
         expect.objectContaining({ recipientUserId: 'user-expert', recipientRole: 'expert' })
       );
+    });
+
+    describe('a message left from an unanswered Call now ring (BAL-707)', () => {
+      const RING_ID = '5b0d4f64-3f0e-4d8e-9a53-0b6a4a3f7c11';
+      const flagged = {
+        ...clientPayload,
+        contextType: 'engagement',
+        recipientRole: 'expert',
+        recipientId: undefined,
+        expertProfileId: 'exp-1',
+        engagementId: 'eng-1',
+        missedCallRingId: RING_ID,
+      };
+
+      function run(payload: Record<string, unknown>): Promise<void> {
+        mockResolveContext.mockResolvedValue({
+          event: 'conversation.message_posted',
+          payload,
+          data: { expert: { user: { id: 'user-expert' } } },
+        });
+        return processNotificationEvent(conversationJob('conversation.message_posted', payload));
+      }
+
+      it('sends the quoted missed-call email and still schedules the digest', async () => {
+        mockSendMissedCallEmailWithMessage.mockResolvedValue('sent');
+        await run(flagged);
+
+        expect(mockSendMissedCallEmailWithMessage).toHaveBeenCalledWith({
+          ringId: RING_ID,
+          messageId: 'm-1',
+        });
+        expect(mockDispatch).toHaveBeenCalled();
+        expect(mockScheduleDigest).toHaveBeenCalledOnce();
+      });
+
+      it('schedules the digest when the missed-call email falls back', async () => {
+        mockSendMissedCallEmailWithMessage.mockResolvedValue('fallback');
+        await run(flagged);
+
+        expect(mockScheduleDigest).toHaveBeenCalledOnce();
+      });
+
+      it.each([
+        ['an unflagged message', { missedCallRingId: undefined }],
+        ['a client recipient', { recipientRole: 'client', recipientId: 'user-client' }],
+        ['a relationship thread', { contextType: 'relationship' }],
+      ])('does not try the missed-call email for %s', async (_label, override) => {
+        await run({ ...flagged, ...override });
+
+        expect(mockSendMissedCallEmailWithMessage).not.toHaveBeenCalled();
+        expect(mockScheduleDigest).toHaveBeenCalledOnce();
+      });
     });
 
     describe('a delivering expert who has left the pinned agency (BAL-687)', () => {

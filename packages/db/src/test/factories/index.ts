@@ -32,6 +32,7 @@ export { actionItemFactory } from './action-item.factory';
 export type { ActionItemFactoryResult } from './action-item.factory';
 export { meetingFactory } from './meeting.factory';
 export type { MeetingFactoryResult, MeetingFactoryContext } from './meeting.factory';
+export { meetingRingFactory } from './meeting-ring.factory';
 export { meetingFileFactory } from './meeting-file.factory';
 export { meetingAuditEventFactory } from './meeting-audit-event.factory';
 export { meetingGuestFactory } from './meeting-guest.factory';

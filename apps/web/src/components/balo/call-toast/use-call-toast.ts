@@ -355,6 +355,12 @@ export function useCallToast({
   const callBack = useCallback(
     (missed: MissedToastView): void => {
       requestCallNotificationPermission();
+      if (missed.viewerSide === 'expert') {
+        track(CALL_NOW_EVENTS.MISSED_CALL_NEXT_STEP_CLICKED, { surface: 'toast', action: 'reply' });
+        clearMissed(missed);
+        if (missed.engagementId !== null) router.push(`/cases/${missed.engagementId}?reply=1`);
+        return;
+      }
       track(CALL_NOW_EVENTS.MISSED_CALL_BACK_CLICKED, { missed_count: missed.count });
       clearMissed(missed);
       if (missed.engagementId !== null) router.push(`/cases/${missed.engagementId}?call=1`);

@@ -1456,6 +1456,25 @@ export interface ConversationMessagePostedPayload {
   engagementId?: string;
   /** True when the message was sent from the in-call panel. Analytics + copy, never routing. */
   sentDuringMeeting: boolean;
+  /**
+   * Set only when the message was left from an unanswered Call now ring's end card. It swaps the
+   * digest for an immediate missed-call email that quotes the message.
+   */
+  missedCallRingId?: string;
+}
+
+/**
+ * BAL-707 — an expert became bookable and a client is waiting on a case with them. One payload per
+ * case. `recipientId` is the client user (the dispatcher's `client` path). `reason` is why that
+ * client is waiting: they rang and nobody answered, or their first message opened the case.
+ */
+export interface ExpertBookableOnCasePayload {
+  correlationId: string;
+  engagementId: string;
+  recipientId: string;
+  expertFirstName: string;
+  caseTitle: string;
+  reason: 'missed_call' | 'opened_by_message';
 }
 
 /**

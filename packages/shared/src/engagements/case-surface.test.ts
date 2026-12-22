@@ -554,7 +554,13 @@ describe('selectCaseSurfaceNudge', () => {
   const NOTHING_BOOKED: CaseNudge = { kind: 'nothing_booked' };
 
   function context(overrides: Partial<CaseSurfaceNudgeContext> = {}): CaseSurfaceNudgeContext {
-    return { lens: 'client', awaitingExpertReply: false, expertBookable: true, ...overrides };
+    return {
+      lens: 'client',
+      awaitingExpertReply: false,
+      expertBookable: true,
+      missedCall: false,
+      ...overrides,
+    };
   }
 
   const cases: ReadonlyArray<{
@@ -576,6 +582,26 @@ describe('selectCaseSurfaceNudge', () => {
       name: 'expert, awaiting',
       ctx: { lens: 'expert', awaitingExpertReply: true, expertBookable: false },
       expected: 'reply_needed',
+    },
+    {
+      name: 'expert, missed call and awaiting',
+      ctx: { lens: 'expert', missedCall: true, awaitingExpertReply: true },
+      expected: 'missed_call',
+    },
+    {
+      name: 'expert, missed call only',
+      ctx: { lens: 'expert', missedCall: true },
+      expected: 'missed_call',
+    },
+    {
+      name: 'client ignores a missed call',
+      ctx: { missedCall: true },
+      expected: 'nothing_booked',
+    },
+    {
+      name: 'client ignores a missed call while awaiting',
+      ctx: { missedCall: true, awaitingExpertReply: true },
+      expected: 'awaiting_reply',
     },
     { name: 'client, replied, bookable', ctx: {}, expected: 'nothing_booked' },
     { name: 'client, replied, not bookable', ctx: { expertBookable: false }, expected: null },
@@ -604,6 +630,33 @@ describe('selectCaseSurfaceNudge', () => {
         selectCaseSurfaceNudge(base, context({ awaitingExpertReply: true, expertBookable: false }))
       ).toBe(base);
     }
+  });
+
+  it('lets a booked call outrank a missed call', () => {
+    const upcoming: CaseNudge = {
+      kind: 'upcoming',
+      meetingId: 'm1',
+      scheduledStart: NOW,
+      live: false,
+    };
+    expect(selectCaseSurfaceNudge(upcoming, context({ lens: 'expert', missedCall: true }))).toBe(
+      upcoming
+    );
+  });
+
+  it('shows missed_call over the expert-side pending resolution ask', () => {
+    const pending: CaseNudge = { kind: 'resolution_ask_pending' };
+    expect(selectCaseSurfaceNudge(pending, context({ lens: 'expert', missedCall: true }))).toEqual({
+      kind: 'missed_call',
+    });
+    expect(selectCaseSurfaceNudge(pending, context({ lens: 'expert', missedCall: false }))).toBe(
+      pending
+    );
+  });
+
+  it('leaves the client resolution ask untouched by a missed call', () => {
+    const ask: CaseNudge = { kind: 'resolution_ask' };
+    expect(selectCaseSurfaceNudge(ask, context({ lens: 'client', missedCall: true }))).toBe(ask);
   });
 
   it('keeps a closed case without a nudge', () => {

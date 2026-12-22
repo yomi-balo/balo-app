@@ -43,7 +43,10 @@ export type {
 export {
   callMissedEmailRecheck,
   callMissedKey,
+  callMissedMessageKey,
   scheduleMissedCallEmailFromContext,
+  sendMissedCallEmailWithMessage,
+  CALL_MISSED_MESSAGE_KEY_PREFIX,
   CALL_MISSED_EMAIL_DELAY_MS,
   CALL_MISSED_EMAIL_RECHECK,
 } from './call-missed.js';

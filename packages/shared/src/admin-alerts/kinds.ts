@@ -367,7 +367,8 @@ export const ADMIN_ALERT_KINDS: Readonly<Record<AdminAlertKind, AdminAlertKindMe
     group: 'marketplace',
     finder: 'caseAwaitingExpertReply',
     cadence: '1m',
-    closes: 'Closes itself once the expert replies, a call is booked or the case closes.',
+    closes:
+      'Closes itself once the expert replies, a call connects or is booked, or the case closes.',
     target: targetCase,
     ageEmphasisAfterMinutes: CASE_AWAITING_REPLY_AGE_EMPHASIS_MINUTES,
   },

@@ -49,6 +49,7 @@ import type {
   ConversationFileSharedPayload,
   ExpertSearchabilityLostPayload,
   ExpertSearchabilityRestoredPayload,
+  ExpertBookableOnCasePayload,
   BookingConfirmedPayload,
   BookingRescheduledPayload,
   BookingFundingBlockedPayload,
@@ -361,6 +362,9 @@ export type NotificationEvent =
   // items. `expert.searchability_restored` fires for both directions of cause, in-app only.
   | 'expert.searchability_lost'
   | 'expert.searchability_restored'
+  // BAL-707 — an expert turned bookable while a client waits on a case with them. One event per
+  // case, published from the false->true bookable flip in `lib/expert/bookable-notice.ts`.
+  | 'expert.bookable_on_case'
   // BAL-400 (D4) — a consultation was booked into a case. Published by the booking
   // Server Action AFTER `POST /meetings` returns 201 — so a case with no meeting never
   // notifies anyone. Mirror of apps/api/src/notifications/events.ts — keep in lockstep.
@@ -474,6 +478,7 @@ export interface EventPayloadMap {
   'action_item.assigned': ActionItemAssignedPayload;
   'expert.searchability_lost': ExpertSearchabilityLostPayload;
   'expert.searchability_restored': ExpertSearchabilityRestoredPayload;
+  'expert.bookable_on_case': ExpertBookableOnCasePayload;
   'booking.confirmed': BookingConfirmedPayload;
   'booking.rescheduled': BookingRescheduledPayload;
   'booking.funding_blocked': BookingFundingBlockedPayload;

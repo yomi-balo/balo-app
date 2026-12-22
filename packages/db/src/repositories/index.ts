@@ -435,6 +435,15 @@ export {
   type CaseEngagementRow,
   type CaseCloseReason,
 } from './case-engagements';
+export { caseMissedCallsRepository } from './case-missed-calls';
+export type {
+  OpenMissedCallRow,
+  OpenMissedCallAlertRow,
+  BookableNoticeReason,
+  BookableNoticeCandidate,
+  BookableNoticeCandidates,
+  ExpertReachFacts,
+} from './case-missed-calls';
 export {
   engagementMilestonesRepository,
   snapshotFromProposalTx,

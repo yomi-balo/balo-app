@@ -70,7 +70,7 @@ function row(
     actionUrl: event === 'call.ringing' ? '/meetings/meeting-1/call' : '/cases/eng-1',
     readAt: null,
     createdAt: new Date(NOW + 1_000).toISOString(),
-    call: { ringId, callerUserId: 'u1', callerLabel: 'Sandy', startedAt: null },
+    call: { ringId, callerUserId: 'u1', callerLabel: 'Sandy', startedAt: null, callerSide: null },
     ...overrides,
   };
 }
@@ -630,6 +630,34 @@ describe('useCallToast — the missed toast', () => {
     const [tracked] = vi.mocked(track).mock.invocationCallOrder.slice(-1);
     expect(asked).toBeLessThan(tracked ?? 0);
     expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('Reply (expert viewer) marks the rows read, tracks and opens the case at the composer', async () => {
+    const { result } = mount({
+      notifications: missedRows.map((row) => ({
+        ...row,
+        call:
+          row.call === null || row.call === undefined
+            ? null
+            : { ...row.call, callerSide: 'client' },
+      })),
+    });
+    await flush();
+    const view = result.current.view as MissedToastView;
+    expect(view.viewerSide).toBe('expert');
+
+    act(() => result.current.callBack(view));
+
+    expect(markRead).toHaveBeenCalledWith(['m2', 'm1']);
+    expect(track).toHaveBeenCalledWith(CALL_NOW_EVENTS.MISSED_CALL_NEXT_STEP_CLICKED, {
+      surface: 'toast',
+      action: 'reply',
+    });
+    expect(track).not.toHaveBeenCalledWith(
+      CALL_NOW_EVENTS.MISSED_CALL_BACK_CLICKED,
+      expect.anything()
+    );
+    expect(mocks.push).toHaveBeenCalledWith('/cases/eng-1?reply=1');
   });
 
   it('Call back marks the rows read, tracks, and opens the case with the confirm param', async () => {

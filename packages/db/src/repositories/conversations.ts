@@ -12,6 +12,7 @@ import {
   max,
   min,
   ne,
+  notExists,
   or,
   sql,
   type SQL,
@@ -21,6 +22,7 @@ import type {
   ConversationContextTypeLabel,
   ConversationReadScope,
 } from '@balo/shared/conversations';
+import { mapWithConcurrency } from '@balo/shared/async';
 import { db } from '../client';
 import {
   conversationContexts,
@@ -33,6 +35,7 @@ import {
   meetingFiles,
   meetings,
   requestExpertRelationships,
+  scheduledNotifications,
   users,
   type Conversation,
   type ConversationContext,
@@ -420,14 +423,15 @@ export const conversationsRepository = {
    */
   async ensureManyForContexts(refs: ConversationContextRef[]): Promise<Map<string, string>> {
     const found = await conversationsRepository.conversationIdsForContexts(refs);
-    for (const ref of refs) {
+    const missing = refs.filter((ref) => !found.has(conversationContextKey(ref)));
+    await mapWithConcurrency(missing, 1, async (ref) => {
       const key = conversationContextKey(ref);
       if (found.has(key)) {
-        continue;
+        return;
       }
       const { conversation } = await conversationsRepository.ensureForContext(ref);
       found.set(key, conversation.id);
-    }
+    });
     return found;
   },
 
@@ -506,6 +510,30 @@ export const conversationsRepository = {
     };
 
     return exec === undefined ? insert(db) : exec.transaction(insert);
+  },
+
+  /**
+   * The body of a live message in that conversation by that sender, or `undefined` when it is
+   * missing, soft-deleted, or in another conversation or from another sender.
+   */
+  async findLiveMessageBody(input: {
+    messageId: string;
+    conversationId: string;
+    senderUserId: string;
+  }): Promise<string | undefined> {
+    const [row] = await db
+      .select({ body: conversationMessages.body })
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.id, input.messageId),
+          eq(conversationMessages.conversationId, input.conversationId),
+          eq(conversationMessages.senderUserId, input.senderUserId),
+          isNull(conversationMessages.deletedAt)
+        )
+      )
+      .limit(1);
+    return row?.body;
   },
 
   /**
@@ -1041,21 +1069,26 @@ export const conversationsRepository = {
     const byId = new Map(rows.map((row) => [row.conversationId, row]));
     return input.conversationIds.map((conversationId) => {
       const row = byId.get(conversationId);
-      const latestMessage =
-        row !== undefined &&
-        row.latestMessageId !== null &&
-        row.latestMessageBody !== null &&
-        row.latestMessageCreatedAt !== null &&
-        row.latestMessageSenderUserId !== null
-          ? {
-              id: row.latestMessageId,
-              body: row.latestMessageBody,
-              createdAt: row.latestMessageCreatedAt,
-              senderUserId: row.latestMessageSenderUserId,
-              senderFirstName: row.latestMessageSenderFirstName,
-              requestSharedFileId: row.latestMessageRequestSharedFileId,
-            }
-          : null;
+      let latestMessage: ConversationThreadSummary['latestMessage'] = null;
+      if (row !== undefined) {
+        const { latestMessageId, latestMessageBody, latestMessageCreatedAt } = row;
+        const { latestMessageSenderUserId } = row;
+        if (
+          latestMessageId !== null &&
+          latestMessageBody !== null &&
+          latestMessageCreatedAt !== null &&
+          latestMessageSenderUserId !== null
+        ) {
+          latestMessage = {
+            id: latestMessageId,
+            body: latestMessageBody,
+            createdAt: latestMessageCreatedAt,
+            senderUserId: latestMessageSenderUserId,
+            senderFirstName: row.latestMessageSenderFirstName,
+            requestSharedFileId: row.latestMessageRequestSharedFileId,
+          };
+        }
+      }
       return {
         conversationId,
         latestMessage,
@@ -1096,6 +1129,14 @@ export const conversationsRepository = {
   async unreadSummaryFor(input: {
     conversationId: string;
     viewerUserId: string;
+    /**
+     * Leave out every message that has a `scheduled_notifications` row keyed
+     * `<prefix><message id>` in `pending`, `claimed` or `published`: a message another
+     * notification already emailed about (BAL-707's missed-call message). A `skipped` or
+     * `failed` row does not exclude, so a lost email falls back to the digest. Messages only;
+     * files are unaffected.
+     */
+    excludeMessagesMarkedByKeyPrefix?: string;
   }): Promise<ConversationUnreadSummary> {
     const [watermarkRow] = await db
       .select({ lastReadAt: conversationReadStates.lastReadAt })
@@ -1117,7 +1158,24 @@ export const conversationsRepository = {
       eq(conversationMessages.conversationId, input.conversationId),
       isNull(conversationMessages.deletedAt),
       ne(conversationMessages.senderUserId, input.viewerUserId),
-      watermark === null ? undefined : gt(conversationMessages.createdAt, watermark)
+      watermark === null ? undefined : gt(conversationMessages.createdAt, watermark),
+      input.excludeMessagesMarkedByKeyPrefix === undefined
+        ? undefined
+        : notExists(
+            db
+              .select({ one: sql`1` })
+              .from(scheduledNotifications)
+              .where(
+                and(
+                  eq(
+                    scheduledNotifications.dedupeKey,
+                    sql`${input.excludeMessagesMarkedByKeyPrefix} || ${conversationMessages.id}::text`
+                  ),
+                  isNull(scheduledNotifications.deletedAt),
+                  inArray(scheduledNotifications.status, ['pending', 'claimed', 'published'])
+                )
+              )
+          )
     );
     const unreadFileWhere = and(
       eq(conversationFiles.conversationId, input.conversationId),

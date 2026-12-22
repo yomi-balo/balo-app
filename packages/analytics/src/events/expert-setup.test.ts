@@ -27,6 +27,7 @@ describe('EXPERT_SETUP_SERVER_EVENTS (BAL-414, server-only)', () => {
       'SEARCHABILITY_CHANGED',
       'BOOKABILITY_CHANGED',
       'LIVE_CELEBRATION_VIEWED',
+      'BOOKABLE_NOTICE_SENT',
     ]);
   });
 
@@ -36,6 +37,7 @@ describe('EXPERT_SETUP_SERVER_EVENTS (BAL-414, server-only)', () => {
     expect(EXPERT_SETUP_SERVER_EVENTS.LIVE_CELEBRATION_VIEWED).toBe(
       'expert_live_celebration_viewed'
     );
+    expect(EXPERT_SETUP_SERVER_EVENTS.BOOKABLE_NOTICE_SENT).toBe('expert_bookable_notice_sent');
   });
 
   it('uses snake_case event values for both maps', () => {

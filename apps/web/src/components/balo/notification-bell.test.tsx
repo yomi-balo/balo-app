@@ -1520,6 +1520,7 @@ describe('NotificationBell', () => {
           callerUserId: 'u-9',
           callerLabel: 'Sandy',
           startedAt: new Date().toISOString(),
+          callerSide: null,
         },
         ...overrides,
       });

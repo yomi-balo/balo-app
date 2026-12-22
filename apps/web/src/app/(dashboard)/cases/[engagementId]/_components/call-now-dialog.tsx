@@ -57,7 +57,7 @@ import type { StartCallNowFailureCode } from '../_actions/_types/call-now-action
 type Step = 'confirm' | 'starting' | 'funding';
 
 /** Which button pair the confirm shows, from presence and whether booking is on offer. */
-type ActionMode = 'call' | 'book_first' | 'anyway_first';
+type ActionMode = 'call' | 'book_first';
 
 /** What the funding step needs from the refusal that opened it. */
 interface FundingState {
@@ -105,23 +105,25 @@ const OWN_COPY_AFTER_TOP_UP: ReadonlySet<StartCallNowFailureCode> = new Set([
 
 function resolveActionMode(confirm: CallNowConfirmView, canBook: boolean): ActionMode {
   if (confirm.kind === 'expert_notice' || confirm.calleeOnline) return 'call';
-  return canBook ? 'book_first' : 'anyway_first';
+  return canBook ? 'book_first' : 'call';
 }
 
 function ConfirmBodyText({
   confirm,
   calleeLabel,
-}: Readonly<{ confirm: CallNowConfirmView; calleeLabel: string }>) {
+  mode,
+}: Readonly<{ confirm: CallNowConfirmView; calleeLabel: string; mode: ActionMode }>) {
   if (confirm.kind === 'expert_notice') {
     return <>{CALL_NOW_COPY.expertConfirm(calleeLabel)}</>;
   }
-  return (
-    <>
-      {confirm.calleeOnline
-        ? CALL_NOW_COPY.clientOnline(calleeLabel)
-        : CALL_NOW_COPY.clientOffline(calleeLabel)}
-    </>
-  );
+  if (!confirm.calleeOnline && mode === 'book_first') {
+    return (
+      <>
+        {CALL_NOW_COPY.mayNotBeFree(calleeLabel)} {CALL_NOW_COPY.clientOnline(calleeLabel)}
+      </>
+    );
+  }
+  return <>{CALL_NOW_COPY.clientOnline(calleeLabel)}</>;
 }
 
 function InPlaceChoice({
@@ -246,25 +248,6 @@ function ConfirmActions({
           busy={starting}
           disabled={starting}
           onClick={onCall}
-        />
-      </div>
-    );
-  }
-  if (mode === 'anyway_first') {
-    return (
-      <div className={wrapper}>
-        <CallButton
-          label={CALL_NOW_COPY.callAnyway}
-          filled
-          busy={starting}
-          disabled={starting}
-          onClick={onCall}
-        />
-        <PlainButton
-          label={CALL_NOW_COPY.notNow}
-          filled={false}
-          disabled={starting}
-          onClick={onNotNow}
         />
       </div>
     );
@@ -544,7 +527,11 @@ export function CallNowDialog({
         inFunding ? (
           CALL_NOW_COPY.fundTitle
         ) : (
-          <ConfirmBodyText confirm={confirm} calleeLabel={calleeLabel} />
+          <ConfirmBodyText
+            confirm={confirm}
+            calleeLabel={calleeLabel}
+            mode={resolveActionMode(confirm, canBook)}
+          />
         )
       }
       descriptionHidden={inFunding}

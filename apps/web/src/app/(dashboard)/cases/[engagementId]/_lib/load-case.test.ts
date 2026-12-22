@@ -75,6 +75,7 @@ const m = {
   findNewWorkEligibility: vi.fn(),
   findAwaitingExpertReply: vi.fn(),
   findBookable: vi.fn(),
+  findOpenMissedCall: vi.fn(),
 };
 
 vi.mock('@balo/db', () => ({
@@ -86,6 +87,9 @@ vi.mock('@balo/db', () => ({
     findByEngagementId: (...a: unknown[]) => m.findCase(...a),
     listProductIds: (...a: unknown[]) => m.listProductIds(...a),
     findAwaitingExpertReply: (...a: unknown[]) => m.findAwaitingExpertReply(...a),
+  },
+  caseMissedCallsRepository: {
+    findOpenForCase: (...a: unknown[]) => m.findOpenMissedCall(...a),
   },
   companiesRepository: { findNameById: (...a: unknown[]) => m.findCompany(...a) },
   conversationsRepository: {
@@ -306,6 +310,7 @@ function seed(over: { access?: Partial<Access>; caseRow?: Record<string, unknown
   m.findNewWorkEligibility.mockResolvedValue({ eligible: true });
   m.findAwaitingExpertReply.mockResolvedValue(undefined);
   m.findBookable.mockResolvedValue(true);
+  m.findOpenMissedCall.mockResolvedValue(undefined);
   mockReadRatingCard.mockResolvedValue(null);
   mockLoadCasePeople.mockResolvedValue(PEOPLE_GROUPS);
 }
@@ -2675,6 +2680,78 @@ describe('loadCase — message-first case (BAL-705)', () => {
     expect(view.nudge).toEqual({
       kind: 'reply_needed',
       clientLabel: 'A client @ Northwind Industrial',
+    });
+  });
+
+  describe('the expert missed_call nudge (BAL-707)', () => {
+    const MISSED_ROW = {
+      engagementId: ENGAGEMENT_ID,
+      ringId: 'ring-1',
+      attemptId: null,
+      ringCreatedAt: new Date('2026-08-19T09:00:00Z'),
+      callerUserId: 'caller-1',
+      callerFirstName: 'Jordan',
+      callerLastName: 'Lee',
+      companyName: 'Northwind Industrial',
+      companyIsPersonal: false,
+    };
+
+    it('shows missed_call on the expert lens, outranking reply_needed', async () => {
+      seed({ access: { lens: 'expert' } });
+      m.findOpenMissedCall.mockResolvedValue(MISSED_ROW);
+      m.findAwaitingExpertReply.mockResolvedValue(AWAITING_ROW);
+      m.findBookable.mockResolvedValue(true);
+      const view = await loadOrThrow();
+      expect(view.nudge).toEqual({
+        kind: 'missed_call',
+        clientLabel: 'Jordan Lee @ Northwind Industrial',
+        companyLabel: 'Northwind Industrial',
+        expertBookable: true,
+      });
+      expect(m.findOpenMissedCall).toHaveBeenCalledWith(ENGAGEMENT_ID);
+      expect(m.findBookable).toHaveBeenCalledWith(PROFILE_ID);
+    });
+
+    it('names a personal workspace by the caller alone', async () => {
+      seed({ access: { lens: 'expert' } });
+      m.findOpenMissedCall.mockResolvedValue({
+        ...MISSED_ROW,
+        companyName: 'Jordan Lee',
+        companyIsPersonal: true,
+      });
+      const view = await loadOrThrow();
+      expect(view.nudge).toEqual({
+        kind: 'missed_call',
+        clientLabel: 'Jordan Lee',
+        companyLabel: 'Jordan Lee',
+        expertBookable: true,
+      });
+    });
+
+    it('a failed bookable read is not bookable', async () => {
+      seed({ access: { lens: 'expert' } });
+      m.findOpenMissedCall.mockResolvedValue(MISSED_ROW);
+      m.findBookable.mockRejectedValue(new Error('db down'));
+      const view = await loadOrThrow();
+      expect(view.nudge).toMatchObject({ kind: 'missed_call', expertBookable: false });
+    });
+
+    it('a failed missed-call read falls back to the base nudge and does not fail the page', async () => {
+      seed({ access: { lens: 'expert' } });
+      m.findOpenMissedCall.mockRejectedValue(new Error('db down'));
+      const view = await loadOrThrow();
+      expect(view.nudge).toEqual({ kind: 'nothing_booked' });
+    });
+
+    it('is never read on the client lens or a closed case', async () => {
+      m.findOpenMissedCall.mockResolvedValue(MISSED_ROW);
+      await loadOrThrow();
+      seed({
+        access: { lens: 'expert' },
+        caseRow: { closedAt: new Date('2026-08-01T00:00:00Z'), closeReason: 'resolved' },
+      });
+      await loadOrThrow();
+      expect(m.findOpenMissedCall).not.toHaveBeenCalled();
     });
   });
 

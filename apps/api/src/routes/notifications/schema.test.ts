@@ -3134,3 +3134,56 @@ describe('publishBodySchema — BAL-705 case.opened_by_message', () => {
     expect(parse({ ...payload, expertSignedIn: undefined })).toBe(false);
   });
 });
+
+describe('publishBodySchema — BAL-707 expert.bookable_on_case', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440001',
+    engagementId: '550e8400-e29b-41d4-a716-446655440002',
+    recipientId: '550e8400-e29b-41d4-a716-446655440003',
+    expertFirstName: 'Priya',
+    caseTitle: 'Flow interview loop',
+    reason: 'missed_call',
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'expert.bookable_on_case', payload: p }).success;
+
+  it('accepts both reasons', () => {
+    expect(parse(payload)).toBe(true);
+    expect(parse({ ...payload, reason: 'opened_by_message' })).toBe(true);
+  });
+
+  it.each([
+    ['an unknown reason', { reason: 'other' }],
+    ['an empty expert name', { expertFirstName: '' }],
+    ['an empty case title', { caseTitle: '' }],
+    ['a missing recipient', { recipientId: undefined }],
+    ['a non-uuid engagement', { engagementId: 'nope' }],
+  ])('rejects %s', (_label, override) => {
+    expect(parse({ ...payload, ...override })).toBe(false);
+  });
+});
+
+describe('publishBodySchema — BAL-707 conversation.message_posted missedCallRingId', () => {
+  const payload = {
+    correlationId: '550e8400-e29b-41d4-a716-446655440001',
+    conversationId: '550e8400-e29b-41d4-a716-446655440002',
+    contextType: 'engagement',
+    contextId: '550e8400-e29b-41d4-a716-446655440003',
+    title: 'Flow interview loop',
+    senderName: 'Dana',
+    recipientRole: 'expert',
+    expertProfileId: '550e8400-e29b-41d4-a716-446655440004',
+    preview: 'hello',
+    sentDuringMeeting: false,
+  };
+  const parse = (p: Record<string, unknown>): boolean =>
+    publishBodySchema.safeParse({ event: 'conversation.message_posted', payload: p }).success;
+
+  it('accepts the flag as a uuid, or absent, and rejects anything else', () => {
+    expect(parse(payload)).toBe(true);
+    expect(parse({ ...payload, missedCallRingId: '550e8400-e29b-41d4-a716-446655440005' })).toBe(
+      true
+    );
+    expect(parse({ ...payload, missedCallRingId: 'not-a-uuid' })).toBe(false);
+  });
+});

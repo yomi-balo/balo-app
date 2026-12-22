@@ -29,6 +29,7 @@ const {
   mockListReviewCandidates,
   mockListReminderWaitRows,
   mockListAwaitingExpertReplyForAlerts,
+  mockListOpenMissedCallsForAlerts,
   mockListTaxLockBlockedForAlerts,
 } = vi.hoisted(() => ({
   mockListPendingApplicationsForAlerts: vi.fn(),
@@ -51,6 +52,7 @@ const {
   mockListReviewCandidates: vi.fn(),
   mockListReminderWaitRows: vi.fn(),
   mockListAwaitingExpertReplyForAlerts: vi.fn(),
+  mockListOpenMissedCallsForAlerts: vi.fn(),
   mockListTaxLockBlockedForAlerts: vi.fn(),
 }));
 
@@ -58,6 +60,7 @@ vi.mock('@balo/db', () => ({
   caseEngagementsRepository: {
     listAwaitingExpertReplyForAlerts: mockListAwaitingExpertReplyForAlerts,
   },
+  caseMissedCallsRepository: { listOpenForAlerts: mockListOpenMissedCallsForAlerts },
   projectRequestsRepository: { listTaxLockBlockedForAlerts: mockListTaxLockBlockedForAlerts },
   proposalsRepository: { listReviewCandidates: mockListReviewCandidates },
   reminderWaitsRepository: { listRows: mockListReminderWaitRows },
@@ -144,6 +147,7 @@ beforeEach(() => {
   mockListConnectionAlertLabels.mockResolvedValue(new Map());
   mockListUnprovisionedScheduled.mockResolvedValue([]);
   mockListAwaitingExpertReplyForAlerts.mockResolvedValue([]);
+  mockListOpenMissedCallsForAlerts.mockResolvedValue([]);
   mockListStrandedLive.mockResolvedValue([]);
   mockListPresenceOverrunning.mockResolvedValue([]);
   mockFindPresenceUnsettled.mockResolvedValue([]);
@@ -1485,6 +1489,154 @@ describe('caseAwaitingExpertReply', () => {
 
     expect(outcome.findings).toHaveLength(LIMIT);
     expect(outcome.batchFilled).toBe(true);
+  });
+
+  describe('call arm', () => {
+    const callRow = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+      engagementId: 'eng_1',
+      ringId: 'ring_1',
+      attemptId: null,
+      ringCreatedAt: new Date('2026-09-08T10:00:00.000Z'),
+      callerUserId: 'user_1',
+      callerFirstName: 'Dana',
+      callerLastName: 'Lee',
+      companyName: 'Northwind',
+      companyIsPersonal: false,
+      caseTitle: 'Flow migration',
+      expertFirstName: 'Priya',
+      expertLastName: 'Nair',
+      agencyName: null,
+      expertLegacyBubbleId: null,
+      expertLastActiveAt: null,
+      expertPhoneVerified: true,
+      expertHasActiveCalendar: true,
+      clientLeftMessage: false,
+      ...overrides,
+    });
+
+    it('reads one row past the limit on the call arm too', async () => {
+      await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({ now: NOW, limit: LIMIT });
+
+      expect(mockListOpenMissedCallsForAlerts).toHaveBeenCalledWith(LIMIT + 1);
+    });
+
+    it('maps a call row to a "tried to call" finding', async () => {
+      mockListOpenMissedCallsForAlerts.mockResolvedValue([callRow()]);
+
+      const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({
+        now: NOW,
+        limit: LIMIT,
+      });
+
+      const [finding] = outcome.findings;
+      expect(finding?.entityType).toBe('engagement');
+      expect(finding?.entityId).toBe('eng_1');
+      expect(finding?.detail.title).toBe('Dana Lee @ Northwind tried to call Priya Nair');
+      expect(finding?.detail.entityLabel).toBe('Flow migration');
+      expect(finding?.detail.evidence).toMatch(/^No answer at /);
+      expect(finding?.detail.evidence).not.toContain('left a message');
+      expect(finding?.detail.facts.map(([label]) => label)).toEqual([
+        'Case',
+        'Expert',
+        'Tried to call',
+      ]);
+      expect(finding?.detail.tags).toEqual(['Tried to call']);
+    });
+
+    it('notes a left message and adds the reach tags in order', async () => {
+      mockListOpenMissedCallsForAlerts.mockResolvedValue([
+        callRow({
+          clientLeftMessage: true,
+          expertLegacyBubbleId: 'bubble_1',
+          expertPhoneVerified: false,
+          expertHasActiveCalendar: false,
+          agencyName: 'CloudPeak',
+        }),
+      ]);
+
+      const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({
+        now: NOW,
+        limit: LIMIT,
+      });
+
+      const [finding] = outcome.findings;
+      expect(finding?.detail.title).toBe(
+        'Dana Lee @ Northwind tried to call Priya Nair @ CloudPeak'
+      );
+      expect(finding?.detail.evidence).toMatch(/ · left a message$/);
+      expect(finding?.detail.tags).toEqual([
+        'Tried to call',
+        'Not signed in to new Balo',
+        'No verified mobile',
+        'No calendar',
+      ]);
+    });
+
+    it('reports a case in both arms once, as the call', async () => {
+      mockListAwaitingExpertReplyForAlerts.mockResolvedValue([
+        awaitingRow({ engagementId: 'eng_1' }),
+        awaitingRow({ engagementId: 'eng_2' }),
+      ]);
+      mockListOpenMissedCallsForAlerts.mockResolvedValue([callRow({ engagementId: 'eng_1' })]);
+
+      const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({
+        now: NOW,
+        limit: LIMIT,
+      });
+
+      expect(outcome.findings.map((f) => f.entityId).sort()).toEqual(['eng_1', 'eng_2']);
+      const eng1 = outcome.findings.find((f) => f.entityId === 'eng_1');
+      expect(eng1?.detail.title).toContain('tried to call');
+    });
+
+    it('orders both arms oldest first', async () => {
+      mockListAwaitingExpertReplyForAlerts.mockResolvedValue([
+        awaitingRow({
+          engagementId: 'eng_msg',
+          firstClientMessageAt: new Date('2026-09-08T09:30:00.000Z'),
+        }),
+      ]);
+      mockListOpenMissedCallsForAlerts.mockResolvedValue([
+        callRow({ engagementId: 'eng_early', ringCreatedAt: new Date('2026-09-08T08:00:00.000Z') }),
+        callRow({ engagementId: 'eng_late', ringCreatedAt: new Date('2026-09-08T11:00:00.000Z') }),
+      ]);
+
+      const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({
+        now: NOW,
+        limit: LIMIT,
+      });
+
+      expect(outcome.findings.map((f) => f.entityId)).toEqual(['eng_early', 'eng_msg', 'eng_late']);
+    });
+
+    it('trims the merge to the limit and reports batchFilled when only the call arm overflows', async () => {
+      mockListOpenMissedCallsForAlerts.mockResolvedValue(
+        Array.from({ length: LIMIT + 1 }, (_, i) => callRow({ engagementId: `eng_${i}` }))
+      );
+
+      const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({
+        now: NOW,
+        limit: LIMIT,
+      });
+
+      expect(outcome.findings).toHaveLength(LIMIT);
+      expect(outcome.batchFilled).toBe(true);
+    });
+
+    it('falls back to a neutral caller name', async () => {
+      mockListOpenMissedCallsForAlerts.mockResolvedValue([
+        callRow({ callerFirstName: null, callerLastName: null }),
+      ]);
+
+      const outcome = await ADMIN_ALERT_FINDERS.caseAwaitingExpertReply({
+        now: NOW,
+        limit: LIMIT,
+      });
+
+      expect(outcome.findings[0]?.detail.title).toBe(
+        'A client @ Northwind tried to call Priya Nair'
+      );
+    });
   });
 });
 

@@ -971,6 +971,7 @@ export function CallClient({
           copyArm={callNowCaller.copyArm}
           bookInPage={callNowCaller.bookInPage}
           engagementId={callNowCaller.engagementId}
+          ringId={callNowCaller.ringId}
           attemptId={callNowCaller.attemptId}
           headingRef={headingRef}
         />

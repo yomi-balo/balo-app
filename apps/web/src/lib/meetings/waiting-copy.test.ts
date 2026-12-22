@@ -599,25 +599,25 @@ describe('waitingCopyFor — the case was closed before the start (R6-C3)', () =
 });
 
 describe('callingCopy (BAL-651)', () => {
-  it('titles the stage with the callee and says the app reached them', () => {
-    expect(callingCopy({ copyArm: 'client', calleeLabel: 'Dana', reachedBy: 'app' })).toEqual({
+  it('titles the stage with the callee and tells the client to stay on the page', () => {
+    expect(callingCopy({ copyArm: 'client', calleeLabel: 'Dana' })).toEqual({
       title: 'Calling Dana',
-      body: CALL_NOW_COPY.callingClient('Dana', false),
+      body: CALL_NOW_COPY.callingClient('Dana'),
     });
   });
 
-  it('says "texted" for an SMS reach, on the client arm only', () => {
-    expect(callingCopy({ copyArm: 'client', calleeLabel: 'Dana', reachedBy: 'sms' }).body).toBe(
-      CALL_NOW_COPY.callingClient('Dana', true)
+  it('⚠ the client body never says how the callee is reached and has no "texted"', () => {
+    const { body } = callingCopy({ copyArm: 'client', calleeLabel: 'Dana' });
+    expect(body).toBe('Stay on this page. The call opens here when Dana answers.');
+    expect(body).not.toMatch(/texted|let .* know|charged/i);
+    expect(callingCopy({ copyArm: 'expert', calleeLabel: 'Northwind' }).body).toBe(
+      CALL_NOW_COPY.callingExpert('Northwind')
     );
-    expect(
-      callingCopy({ copyArm: 'expert', calleeLabel: 'Northwind', reachedBy: 'sms' }).body
-    ).toBe(CALL_NOW_COPY.callingExpert('Northwind'));
   });
 
   it('⚠ the expert body names no charge, and neither body names a rate', () => {
-    const expert = callingCopy({ copyArm: 'expert', calleeLabel: 'Northwind', reachedBy: 'app' });
-    const client = callingCopy({ copyArm: 'client', calleeLabel: 'Dana', reachedBy: 'app' });
+    const expert = callingCopy({ copyArm: 'expert', calleeLabel: 'Northwind' });
+    const client = callingCopy({ copyArm: 'client', calleeLabel: 'Dana' });
 
     expect(expert.body).not.toMatch(/charged/i);
     expect(`${expert.body} ${client.body}`).not.toMatch(/A\$|\/min/);

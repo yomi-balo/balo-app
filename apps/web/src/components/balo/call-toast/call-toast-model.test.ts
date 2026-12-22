@@ -47,7 +47,14 @@ function missed(
     call:
       call === null
         ? null
-        : { ringId: null, callerUserId: null, callerLabel: null, startedAt: null, ...call },
+        : {
+            ringId: null,
+            callerUserId: null,
+            callerLabel: null,
+            startedAt: null,
+            callerSide: null,
+            ...call,
+          },
     ...overrides,
   };
 }
@@ -126,6 +133,7 @@ describe('selectCallToast — missed rows', () => {
         callerUserId: 'u1',
         callerLabel: 'Sandy',
         startedAt: '2026-11-19T08:59:40.000Z',
+        callerSide: 'client',
       }),
     ];
     expect(select({ rows })).toEqual({
@@ -139,7 +147,25 @@ describe('selectCallToast — missed rows', () => {
       fallbackTitle: null,
       fallbackBody: null,
       ringId: 'ring-9',
+      viewerSide: 'expert',
       pending: false,
+    });
+  });
+
+  it('viewerSide is the opposite of the caller side, and null for a legacy row', () => {
+    const side = (callerSide: BellCallMeta['callerSide']): unknown =>
+      select({ rows: [missed('m1', '2026-11-19T09:00:00.000Z', { callerSide })] });
+    expect(side('client')).toMatchObject({ viewerSide: 'expert' });
+    expect(side('expert')).toMatchObject({ viewerSide: 'client' });
+    expect(side(null)).toMatchObject({ viewerSide: null });
+    expect(select({ rows: [missed('m2', '2026-11-19T09:00:00.000Z', null)] })).toMatchObject({
+      viewerSide: null,
+    });
+  });
+
+  it('a pending view takes its viewer side from the lens', () => {
+    expect(select({ pendingMissed: ring({ lens: 'expert' }) })).toMatchObject({
+      viewerSide: 'expert',
     });
   });
 
@@ -272,6 +298,7 @@ describe('selectCallToast — pending-missed', () => {
       fallbackTitle: null,
       fallbackBody: null,
       ringId: 'ring-1',
+      viewerSide: 'client',
       pending: true,
     });
   });

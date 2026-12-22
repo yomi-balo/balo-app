@@ -24,7 +24,13 @@ function projectCallMeta(event: string, metadata: unknown): BellCallMeta | null 
     callerUserId: metadataString(record, 'callerUserId'),
     callerLabel: metadataString(record, 'callerLabel'),
     startedAt: metadataString(record, 'startedAt'),
+    callerSide: metadataSide(record, 'callerSide'),
   };
+}
+
+function metadataSide(metadata: Record<string, unknown>, key: string): 'client' | 'expert' | null {
+  const value = metadata[key];
+  return value === 'client' || value === 'expert' ? value : null;
 }
 
 const querySchema = z.object({

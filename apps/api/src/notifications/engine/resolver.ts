@@ -14,6 +14,7 @@ import {
   readDeliveringExpertStanding,
   type DeliveringExpertStandingRead,
 } from '../../services/meetings/delivering-party.js';
+import { hydrateMissedCallExpertFacts } from './hydrate-missed-call.js';
 import { hydrateOwnerElseAdmins } from './owner-else-admins.js';
 import { notificationRules, type RuleContext } from './rules.js';
 
@@ -81,6 +82,8 @@ const ADMIN_FANOUT_EVENTS = new Set<string>([
   // BAL-705 — staff are emailed when a client opens a case by messaging an expert. Same
   // silent-drop hazard as the entries above: the `admin_users` rule resolves to nobody without it.
   'case.opened_by_message',
+  // BAL-707 — staff are emailed on every unanswered client ring.
+  'call.no_answer',
 ]);
 
 /**
@@ -519,16 +522,22 @@ async function hydrateCallContext(
   const caller = callerNames[0];
   const firstName = caller?.firstName?.trim() ?? '';
   const fullName = [caller?.firstName, caller?.lastName].filter(Boolean).join(' ').trim();
-  data.callerFirstName = firstName.length > 0 ? firstName : 'Your expert';
+  // A nameless caller reads as the party they are: "A client" to an expert, "Your expert" to a client.
+  const fallbackFirstName = callerSide === 'client' ? 'A client' : 'Your expert';
+  data.callerFirstName = firstName.length > 0 ? firstName : fallbackFirstName;
 
-  const company =
+  const [company] =
     callerSide === 'client' && caseRow !== undefined
-      ? await companiesRepository.findNameById(caseRow.companyId)
-      : undefined;
-  const companyName = company?.name ?? 'Your client';
+      ? await companiesRepository.findSummariesByIds([caseRow.companyId])
+      : [];
+  // A personal workspace has no company to name: the caller stands for it, as on the case nudge.
+  const isPersonal = company?.isPersonal === true;
+  const companyLabel = isPersonal ? undefined : company?.name;
+  const companyName =
+    companyLabel ?? (isPersonal && fullName.length > 0 ? fullName : 'Your client');
   data.callerCompanyName = companyName;
   data.callerPersonLabel =
-    fullName.length > 0 ? personWithOrgLabel(fullName, company?.name) : companyName;
+    fullName.length > 0 ? personWithOrgLabel(fullName, companyLabel) : companyName;
 
   const zones = await usersRepository.findTimezoneContext(
     calleeUserId,
@@ -643,6 +652,9 @@ export async function resolveContext(
 
   // BAL-652: Call now display strings (extracted — see hydrateCallContext).
   await hydrateCallContext(event, payload, data);
+
+  // BAL-707: how the called expert can be reached, and the message a client left (extracted).
+  await hydrateMissedCallExpertFacts(event, payload, data);
 
   // BAL-289: project.proposal_accepted ALSO fans out to the non-selected experts —
   // the OTHER live 'submitted' proposals on the same request, excluding the accepted

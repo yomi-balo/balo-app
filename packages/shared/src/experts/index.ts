@@ -113,4 +113,10 @@ export {
 // of "the expert has signed in to the new Balo" the open-case action, the admin-alert finder and
 // the first-reply analytics share.
 export { REPLY_PROMISE_COPY, expertReplyLine } from './reply-promise';
+export {
+  planBookableNotices,
+  type BookableNoticeCandidate,
+  type BookableNoticeAnalytics,
+  type BookableNoticePlan,
+} from './bookable-notice';
 export { expertHasSignedInToNewBalo, type ExpertSignInFacts } from './signed-in-to-new-balo';

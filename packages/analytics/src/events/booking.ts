@@ -136,7 +136,9 @@ export type BookingSource =
    */
   | 'request_thread'
   /** BAL-651 — the call-now confirm's "Book a time", which opens the case's in-page booking. */
-  | 'call_now';
+  | 'call_now'
+  /** BAL-707 — the "You can now book a call" notice's link (`?book=1&src=bookable_notice`). */
+  | 'bookable_notice';
 
 /** Whether the confirm step renders the case chooser or a FIXED case (D4a #3). */
 export type BookingEntryMode = 'chooser' | 'fixed_case';

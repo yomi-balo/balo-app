@@ -1274,6 +1274,13 @@ export const notificationRules: Record<string, NotificationRule[]> = {
     ...emailAndInApp('client', 'engagement-case-closed-client', hasRecipientId),
     ...emailAndInApp('expert', 'engagement-case-closed-expert', closeReasonIsAutoInactive),
   ],
+  // BAL-707 — a waiting client hears the expert can now be booked: one event per case, so the
+  // recipient is the payload's `recipientId` (the dispatcher's `client` path). No SMS.
+  'expert.bookable_on_case': emailAndInApp(
+    'client',
+    'expert-bookable-on-case-client',
+    hasRecipientId
+  ),
   // BAL-705: a client opened a case by messaging an expert. The expert (email + in-app) is the one
   // who has to reply; Balo staff get an email so a case no one answers is noticed.
   //
@@ -1991,6 +1998,16 @@ export const notificationRules: Record<string, NotificationRule[]> = {
       template: 'call-missed-client',
       timing: 'immediate',
       condition: calleeIsClient,
+    },
+    // BAL-707 — Balo staff hear of every unanswered CLIENT ring (needs `ADMIN_FANOUT_EVENTS`).
+    // Sent at ring end, so it cannot quote a message the client has not yet written.
+    {
+      channel: 'email',
+      recipient: 'admin_users',
+      template: 'call-no-answer-admin',
+      timing: 'immediate',
+      priority: 'normal',
+      condition: calleeIsExpert,
     },
   ],
 

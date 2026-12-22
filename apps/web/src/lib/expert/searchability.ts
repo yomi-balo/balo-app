@@ -9,6 +9,7 @@ import {
 import { log } from '@/lib/logging';
 import { trackServerAndFlush, EXPERT_SETUP_SERVER_EVENTS } from '@/lib/analytics/server';
 import { publishNotificationEvent } from '@/lib/notifications/publish';
+import { notifyClientsExpertBookableAfterResponse } from '@/lib/expert/bookable-notice';
 
 /**
  * BAL-414 (D3.2) — the web-side read-path reconciliation. `getChecklistStatus()` calls this
@@ -77,6 +78,10 @@ function emitBookabilityChange(
       source: 'dashboard_read',
     })
   );
+
+  if (!transition.previousBookable && derivation.bookable) {
+    notifyClientsExpertBookableAfterResponse(input.expertProfileId);
+  }
 }
 
 async function emitSearchableChange(

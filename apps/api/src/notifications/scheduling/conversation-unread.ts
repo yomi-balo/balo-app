@@ -3,6 +3,7 @@ import { conversationsRepository, usersRepository, type ConversationUnreadSummar
 import { previewOfHtmlBody } from '@balo/shared/notifications';
 import { createLogger } from '@balo/shared/logging';
 import { readDeliveringExpertStanding } from '../../services/meetings/delivering-party.js';
+import { CALL_MISSED_MESSAGE_KEY_PREFIX } from './call-missed.js';
 import { scheduleNotification } from './schedule.js';
 import type { ScheduledRecheck } from './rechecks.js';
 
@@ -84,6 +85,8 @@ export const conversationUnreadRecheck: ScheduledRecheck = async (row) => {
   const summary = await conversationsRepository.unreadSummaryFor({
     conversationId,
     viewerUserId: recipientUserId,
+    // BAL-707: a message already emailed by the missed-call email stays out of the digest.
+    excludeMessagesMarkedByKeyPrefix: CALL_MISSED_MESSAGE_KEY_PREFIX,
   });
 
   const unreadTotal = summary.unreadMessageCount + summary.unreadFileCount;

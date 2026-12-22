@@ -5,6 +5,7 @@ const {
   mockResolveCaseAccess,
   mockFindCompanyName,
   mockFindDisplayProfile,
+  mockFindBookable,
   mockFindDisplayUser,
   mockLog,
 } = vi.hoisted(() => ({
@@ -12,6 +13,7 @@ const {
   mockResolveCaseAccess: vi.fn(),
   mockFindCompanyName: vi.fn(),
   mockFindDisplayProfile: vi.fn(),
+  mockFindBookable: vi.fn(),
   mockFindDisplayUser: vi.fn(),
   mockLog: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -19,7 +21,10 @@ const {
 vi.mock('server-only', () => ({}));
 vi.mock('@balo/db', () => ({
   companiesRepository: { findNameById: mockFindCompanyName },
-  expertsRepository: { findDisplayProfileById: mockFindDisplayProfile },
+  expertsRepository: {
+    findDisplayProfileById: mockFindDisplayProfile,
+    findBookable: mockFindBookable,
+  },
   usersRepository: { findDisplayById: mockFindDisplayUser },
 }));
 vi.mock('@/lib/call-now/call-now-api-client', () => ({ getCallNowRing: mockGetCallNowRing }));
@@ -72,6 +77,7 @@ beforeEach(() => {
   mockGetCallNowRing.mockResolvedValue({ ok: true, data: ring() });
   mockResolveCaseAccess.mockResolvedValue(access('client'));
   mockFindCompanyName.mockResolvedValue({ id: COMPANY_ID, name: 'Northwind' });
+  mockFindBookable.mockResolvedValue(true);
   mockFindDisplayProfile.mockResolvedValue({
     id: EXPERT_PROFILE_ID,
     userId: 'expert-user',
@@ -111,6 +117,23 @@ describe('loadCallNowCallerView', () => {
     });
 
     await expect(loadCallNowCallerView(INPUT)).resolves.toMatchObject({ bookInPage: false });
+  });
+
+  it('client lens: an expert who is not bookable has no Book a time in the page', async () => {
+    mockFindBookable.mockResolvedValue(false);
+
+    await expect(loadCallNowCallerView(INPUT)).resolves.toMatchObject({ bookInPage: false });
+    expect(mockFindBookable).toHaveBeenCalledWith(EXPERT_PROFILE_ID);
+  });
+
+  it('client lens: a failed bookable read keeps the view and reads as not bookable', async () => {
+    mockFindBookable.mockRejectedValue(new Error('db down'));
+
+    await expect(loadCallNowCallerView(INPUT)).resolves.toMatchObject({
+      calleeLabel: 'Dana',
+      bookInPage: false,
+    });
+    expect(mockLog.warn).toHaveBeenCalled();
   });
 
   it('client lens: a closed case is not bookable in the page', async () => {

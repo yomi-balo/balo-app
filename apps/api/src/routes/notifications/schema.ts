@@ -210,6 +210,18 @@ const conversationMessagePostedPayload = z.object({
   projectRequestId: z.uuid().optional(),
   engagementId: z.uuid().optional(),
   sentDuringMeeting: z.boolean(),
+  missedCallRingId: z.uuid().optional(),
+});
+
+// BAL-707 an expert became bookable and a client is waiting on a case with them (web + api).
+// `correlationId` is minted per case per flip. Mirrors packages/shared/src/notifications/index.ts.
+const expertBookableOnCasePayload = z.object({
+  correlationId: z.uuid(),
+  engagementId: z.uuid(),
+  recipientId: z.uuid(),
+  expertFirstName: z.string().min(1).max(120),
+  caseTitle: z.string().min(1).max(200),
+  reason: z.enum(['missed_call', 'opened_by_message']),
 });
 
 const conversationFileSharedPayload = z.object({
@@ -1514,6 +1526,10 @@ export const publishBodySchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('engagement.case_closed'),
     payload: engagementCaseClosedPayload,
+  }),
+  z.object({
+    event: z.literal('expert.bookable_on_case'),
+    payload: expertBookableOnCasePayload,
   }),
   z.object({
     event: z.literal('case.opened_by_message'),

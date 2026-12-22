@@ -225,15 +225,17 @@ export function selectCaseNudge(input: CaseNudgeInput): CaseNudge {
 }
 
 /**
- * The nudge the case SURFACE shows: the generic {@link CaseNudge} plus the two states that exist
- * only before any call is booked on a case opened by a message.
+ * The nudge the case SURFACE shows: the generic {@link CaseNudge} plus the three states that exist
+ * only before any call is booked on a case opened by a message or rung without an answer.
  */
 export type CaseSurfaceNudge =
   | CaseNudge
   /** CLIENT lens — the first message is sent and the expert has not answered yet. */
   | { readonly kind: 'awaiting_reply' }
   /** EXPERT lens — a client's first message is waiting for an answer. */
-  | { readonly kind: 'reply_needed' };
+  | { readonly kind: 'reply_needed' }
+  /** EXPERT lens — a client rang and nobody answered, and the expert has not responded since. */
+  | { readonly kind: 'missed_call' };
 
 export interface CaseSurfaceNudgeContext {
   readonly lens: 'client' | 'expert';
@@ -241,15 +243,19 @@ export interface CaseSurfaceNudgeContext {
   readonly awaitingExpertReply: boolean;
   /** The expert can be booked right now. Always false on the expert lens. */
   readonly expertBookable: boolean;
+  /** The case has an open missed call from the client (see `findOpenForCase`). */
+  readonly missedCall: boolean;
 }
 
 /**
- * Refines {@link selectCaseNudge}'s result for the case surface. It only ever replaces
- * `nothing_booked`; every other nudge (a booked call, a proposal, a resolution ask) outranks a
- * message-first prompt and passes through untouched.
+ * Refines {@link selectCaseNudge}'s result for the case surface. It replaces `nothing_booked`
+ * and, on the expert lens only, a pending resolution ask when a missed call is open; every other
+ * nudge (a booked call, a proposal, the client's resolution ask) outranks a message-first prompt
+ * and passes through untouched.
  *
  * ```
- * base is not nothing_booked              → base
+ * base is neither nothing_booked nor an expert-side resolution_ask_pending → base
+ * expert lens + open missed call          → missed_call   (outranks reply_needed and the pending resolution ask: the call is more specific)
  * awaiting an expert reply                → client: awaiting_reply | expert: reply_needed
  * client + expert not bookable            → null   (never offer a Book button that cannot work)
  * otherwise                               → base
@@ -262,6 +268,11 @@ export function selectCaseSurfaceNudge(
   base: CaseNudge,
   context: CaseSurfaceNudgeContext
 ): CaseSurfaceNudge {
+  const replaceable = base?.kind === 'nothing_booked' || base?.kind === 'resolution_ask_pending';
+  if (!replaceable) return base;
+
+  if (context.lens === 'expert' && context.missedCall) return { kind: 'missed_call' };
+
   if (base?.kind !== 'nothing_booked') return base;
 
   if (context.awaitingExpertReply) {

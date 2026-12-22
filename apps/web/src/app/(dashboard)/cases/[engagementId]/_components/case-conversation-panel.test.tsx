@@ -1021,6 +1021,41 @@ describe('CaseConversationPanel — Reply focus and thread callback (BAL-705)', 
     expect(screen.getByRole('textbox')).toHaveFocus();
   });
 
+  it('a prefill seq change replaces the draft and focuses the composer, but not on mount', async () => {
+    const props = {
+      engagementId: ENGAGEMENT_ID,
+      conversation: conversation(),
+      lens: 'expert' as const,
+      viewerUserId: VIEWER_ID,
+    };
+    const { rerender } = render(
+      <CaseConversationPanel {...props} prefill={{ text: 'Hello there', seq: 0 }} />
+    );
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.getByRole('textbox')).not.toHaveFocus();
+    rerender(<CaseConversationPanel {...props} prefill={{ text: 'Hello there', seq: 1 }} />);
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    expect(box).toHaveValue('Hello there');
+    expect(box.selectionStart).toBe('Hello there'.length);
+  });
+
+  it('a prefill keeps typed text and appends the line on a new line', async () => {
+    const user = userEvent.setup();
+    const props = {
+      engagementId: ENGAGEMENT_ID,
+      conversation: conversation(),
+      lens: 'expert' as const,
+      viewerUserId: VIEWER_ID,
+    };
+    const { rerender } = render(
+      <CaseConversationPanel {...props} prefill={{ text: 'Book a time', seq: 0 }} />
+    );
+    await user.type(screen.getByRole('textbox'), 'Hi Jordan');
+    rerender(<CaseConversationPanel {...props} prefill={{ text: 'Book a time', seq: 1 }} />);
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('Hi Jordan\nBook a time'));
+  });
+
   it("reports the viewer's own send to onThreadMessage", async () => {
     const user = userEvent.setup();
     const onThreadMessage = vi.fn();

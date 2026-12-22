@@ -493,7 +493,7 @@ export function waitingIconKindFor(
  * the line is hidden rather than counting below zero.
  */
 export interface WaitingCallingView {
-  /** Whose side the caller is on: the client copy names the charge, the expert copy does not. */
+  /** Whose side the caller is on: the client and expert copy differ. */
   readonly copyArm: CallSide;
   /** The other side's short name: the expert's first name, or the client company. */
   readonly calleeLabel: string;
@@ -506,14 +506,14 @@ export interface WaitingCallingView {
 
 /** The title and body for the calling stage. Copy only; the countdown line is rendered apart. */
 export function callingCopy(
-  view: Pick<WaitingCallingView, 'copyArm' | 'calleeLabel' | 'reachedBy'>
+  view: Pick<WaitingCallingView, 'copyArm' | 'calleeLabel'>
 ): WaitingCopy {
-  const { copyArm, calleeLabel, reachedBy } = view;
+  const { copyArm, calleeLabel } = view;
   return {
     title: CALL_NOW_COPY.callingTitle(calleeLabel),
     body:
       copyArm === 'client'
-        ? CALL_NOW_COPY.callingClient(calleeLabel, reachedBy === 'sms')
+        ? CALL_NOW_COPY.callingClient(calleeLabel)
         : CALL_NOW_COPY.callingExpert(calleeLabel),
   };
 }

@@ -6,7 +6,10 @@ import { notificationRules, type RuleContext } from './rules.js';
 import { resolveContext } from './resolver.js';
 import { dispatch } from './dispatcher.js';
 import { scheduleConversationUnreadDigest } from '../scheduling/conversation-unread.js';
-import { scheduleMissedCallEmailFromContext } from '../scheduling/call-missed.js';
+import {
+  scheduleMissedCallEmailFromContext,
+  sendMissedCallEmailWithMessage,
+} from '../scheduling/call-missed.js';
 import { retractCallRingingRow } from '../channels/call-ringing-row.js';
 
 const log = createLogger('notification-engine');
@@ -53,6 +56,30 @@ function digestRecipientUserId(ctx: RuleContext): string | undefined {
 }
 
 /**
+ * BAL-707 — a client's message left from an unanswered Call now ring is emailed straight to the
+ * expert, quoted, by the missed-call email. The digest is scheduled regardless: while that email
+ * is pending, claimed or published its row keeps the message out of the digest, and if the email
+ * is skipped or fails the digest covers the message. Never throws.
+ */
+async function sendMissedCallEmailForMessage(
+  ctx: RuleContext,
+  recipientRole: unknown,
+  contextType: unknown
+): Promise<void> {
+  const ringId = payloadString(ctx.payload, 'missedCallRingId');
+  const messageId = payloadString(ctx.payload, 'correlationId');
+  if (
+    recipientRole !== 'expert' ||
+    contextType !== 'engagement' ||
+    ringId === undefined ||
+    messageId === undefined
+  ) {
+    return;
+  }
+  await sendMissedCallEmailWithMessage({ ringId, messageId });
+}
+
+/**
  * BAL-424 — schedule the debounced unread digest for ONE conversation event.
  *
  * ⚠ BOTH `conversation.message_posted` AND `conversation.file_shared` ROUTE HERE, and both
@@ -88,6 +115,8 @@ async function scheduleConversationUnreadDigestFromContext(ctx: RuleContext): Pr
     );
     return;
   }
+
+  await sendMissedCallEmailForMessage(ctx, recipientRole, contextType);
 
   const projectRequestId = payloadString(ctx.payload, 'projectRequestId');
   const engagementId = payloadString(ctx.payload, 'engagementId');

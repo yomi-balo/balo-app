@@ -192,7 +192,13 @@ describe('GET /api/notifications', () => {
       mockFindUnreadByUserId.mockResolvedValue([
         makeNotification({
           event: 'call.no_answer',
-          metadata: { ringId: 'ring-1', callerUserId: 'u-9', callerLabel: 'Sandy', startedAt: 7 },
+          metadata: {
+            ringId: 'ring-1',
+            callerUserId: 'u-9',
+            callerLabel: 'Sandy',
+            startedAt: 7,
+            callerSide: 'client',
+          },
         }),
       ]);
 
@@ -203,6 +209,7 @@ describe('GET /api/notifications', () => {
         callerUserId: 'u-9',
         callerLabel: 'Sandy',
         startedAt: null,
+        callerSide: 'client',
       });
     });
 
@@ -218,7 +225,18 @@ describe('GET /api/notifications', () => {
         callerUserId: null,
         callerLabel: null,
         startedAt: null,
+        callerSide: null,
       });
+    });
+
+    it('nulls a callerSide that is not client or expert', async () => {
+      mockFindUnreadByUserId.mockResolvedValue([
+        makeNotification({ event: 'call.no_answer', metadata: { callerSide: 'admin' } }),
+      ]);
+
+      const body = await (await GET(makeRequest('unread=true'))).json();
+
+      expect(body.notifications[0].call.callerSide).toBeNull();
     });
 
     it('projects call as null for every other event', async () => {

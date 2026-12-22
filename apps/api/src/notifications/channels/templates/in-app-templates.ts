@@ -53,6 +53,7 @@ import { proposalChangeSectionPhrase } from '@balo/shared/project-requests';
 import { REASON_LABEL, readCloseReason } from './close-reason-label.js';
 import { timeEntryChangedSentence } from './engagement-time-entry-changed.js';
 import { formatCallTimeForRecipient } from './call-missed.js';
+import { expertBookableOnCaseCopy, expertBookableOnCasePath } from './expert-bookable-on-case.js';
 
 interface InAppOutput {
   title: string;
@@ -462,7 +463,7 @@ function callRowMetadata(
   callerLabel: string
 ): Record<string, string> {
   const metadata: Record<string, string> = { callerLabel };
-  for (const key of ['ringId', 'callerUserId', 'startedAt']) {
+  for (const key of ['ringId', 'callerUserId', 'startedAt', 'callerSide']) {
     const value = data[key];
     if (typeof value === 'string' && value.length > 0) {
       metadata[key] = value;
@@ -523,7 +524,7 @@ function missedCallItem(
   return {
     title: `Missed call from ${callText(data, 'callerPersonLabel', 'Your client')}`,
     body: `They tried to reach you${when} about ${caseTitle}.`,
-    actionUrl,
+    actionUrl: engagementId ? `/cases/${engagementId}?reply=1` : undefined,
     metadata: callRowMetadata(data, callText(data, 'callerCompanyName', 'Your client')),
   };
 }
@@ -1752,6 +1753,20 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
       title: `${personWithOrgLabel(clientName, clientCompanyName)} sent you a message`,
       body: (data.caseTitle as string) ?? 'A new case',
       actionUrl: `/cases/${engagementId}`,
+    };
+  },
+
+  // BAL-707 — a waiting client is told the expert can now be booked. Opens the case at the
+  // booking picker, attributed to this notice.
+  'expert-bookable-on-case-client': (data) => {
+    const copy = expertBookableOnCaseCopy({
+      expertFirstName: (data.expertFirstName as string) ?? 'your expert',
+      caseTitle: (data.caseTitle as string) ?? 'your case',
+    });
+    return {
+      title: copy.subject,
+      body: copy.inAppBody,
+      actionUrl: expertBookableOnCasePath((data.engagementId as string) ?? ''),
     };
   },
 

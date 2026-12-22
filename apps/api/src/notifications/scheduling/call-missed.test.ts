@@ -1,15 +1,29 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ScheduledNotification } from '@balo/db';
 
-const { mockSummarize, mockScheduleNotification, mockWarn } = vi.hoisted(() => ({
+const {
+  mockSummarize,
+  mockScheduleNotification,
+  mockCancel,
+  mockFindRing,
+  mockFindByDedupeKey,
+  mockWarn,
+} = vi.hoisted(() => ({
   mockSummarize: vi.fn(),
   mockScheduleNotification: vi.fn(),
+  mockCancel: vi.fn(),
+  mockFindRing: vi.fn(),
+  mockFindByDedupeKey: vi.fn(),
   mockWarn: vi.fn(),
 }));
 
 vi.mock('@balo/db', () => ({
   meetingRingsRepository: {
     summarizeMissedCallWindow: (...args: unknown[]) => mockSummarize(...args),
+    findById: (...args: unknown[]) => mockFindRing(...args),
+  },
+  scheduledNotificationsRepository: {
+    findByDedupeKey: (...args: unknown[]) => mockFindByDedupeKey(...args),
   },
 }));
 
@@ -19,12 +33,16 @@ vi.mock('@balo/shared/logging', () => ({
 
 vi.mock('./schedule.js', () => ({
   scheduleNotification: (...args: unknown[]) => mockScheduleNotification(...args),
+  cancelScheduledNotification: (...args: unknown[]) => mockCancel(...args),
 }));
 
 import {
   callMissedEmailRecheck,
   callMissedKey,
+  callMissedMessageKey,
   scheduleMissedCallEmailFromContext,
+  sendMissedCallEmailWithMessage,
+  CALL_MISSED_MESSAGE_KEY_PREFIX,
   CALL_MISSED_EMAIL_DELAY_MS,
   CALL_MISSED_EMAIL_RECHECK,
 } from './call-missed.js';
@@ -264,5 +282,150 @@ describe('callMissedEmailRecheck', () => {
       reason: 'malformed_payload',
     });
     expect(mockSummarize).not.toHaveBeenCalled();
+  });
+});
+
+describe('callMissedMessageKey', () => {
+  it('is the prefix plus the message id', () => {
+    expect(CALL_MISSED_MESSAGE_KEY_PREFIX).toBe('call-missed-message:');
+    expect(callMissedMessageKey('msg-1')).toBe('call-missed-message:msg-1');
+  });
+});
+
+describe('sendMissedCallEmailWithMessage', () => {
+  const RING_AT = new Date('2026-11-17T10:05:00.000Z');
+  const ring = {
+    id: 'ring-1',
+    status: 'unanswered',
+    callerSide: 'client',
+    callerUserId: 'caller-1',
+    calleeUserId: 'callee-1',
+    engagementId: 'eng-1',
+    createdAt: RING_AT,
+  };
+
+  beforeEach(() => {
+    mockScheduleNotification.mockResolvedValue({ outcome: 'scheduled' });
+    mockFindRing.mockResolvedValue(ring);
+    mockFindByDedupeKey.mockResolvedValue([]);
+    mockCancel.mockResolvedValue(0);
+  });
+
+  it('cancels the pending promise and schedules the quoted email for now', async () => {
+    mockFindByDedupeKey.mockResolvedValue([
+      { status: 'pending', payload: { firstMissedAtIso: STARTED_AT } },
+    ]);
+    const before = Date.now();
+
+    const result = await sendMissedCallEmailWithMessage({ ringId: 'ring-1', messageId: 'msg-1' });
+
+    expect(result).toBe('sent');
+    expect(mockCancel).toHaveBeenCalledWith('call-missed:caller-1:callee-1');
+    expect(mockScheduleNotification).toHaveBeenCalledTimes(2);
+    expect(mockScheduleNotification.mock.calls[0]?.[2]).toMatchObject({
+      key: 'call-missed-ring:ring-1',
+      mode: 'first_wins',
+    });
+    expect(mockScheduleNotification.mock.calls[0]?.[1]).toMatchObject({ ringMessageGuard: true });
+    const [event, payload, options] = mockScheduleNotification.mock.calls[1] ?? [];
+    expect(event).toBe('call.missed_email_due');
+    expect(payload).toEqual({
+      correlationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      callerUserId: 'caller-1',
+      calleeUserId: 'callee-1',
+      callerSide: 'client',
+      engagementId: 'eng-1',
+      firstMissedAtIso: STARTED_AT,
+      lastMissedAtIso: RING_AT.toISOString(),
+      missedCount: 1,
+      leftMessageId: 'msg-1',
+    });
+    expect(options).toMatchObject({
+      key: 'call-missed-message:msg-1',
+      mode: 'first_wins',
+      recheck: 'call_missed_email',
+    });
+    expect(options.at.getTime()).toBeGreaterThanOrEqual(before);
+    expect(options.at.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('anchors on the ring when no earlier promise is pending', async () => {
+    await sendMissedCallEmailWithMessage({ ringId: 'ring-1', messageId: 'msg-1' });
+
+    expect(mockScheduleNotification.mock.calls[1]?.[1]).toMatchObject({
+      firstMissedAtIso: RING_AT.toISOString(),
+    });
+  });
+
+  it('ignores a pending anchor that is not earlier than the ring', async () => {
+    mockFindByDedupeKey.mockResolvedValue([
+      { status: 'pending', payload: { firstMissedAtIso: '2026-11-17T11:00:00.000Z' } },
+      { status: 'published', payload: { firstMissedAtIso: '2026-11-16T00:00:00.000Z' } },
+    ]);
+    await sendMissedCallEmailWithMessage({ ringId: 'ring-1', messageId: 'msg-1' });
+
+    expect(mockScheduleNotification.mock.calls[1]?.[1]).toMatchObject({
+      firstMissedAtIso: RING_AT.toISOString(),
+    });
+  });
+
+  it('falls back without sending when the ring already has its immediate email', async () => {
+    mockScheduleNotification.mockResolvedValue({ outcome: 'already_pending' });
+
+    const result = await sendMissedCallEmailWithMessage({ ringId: 'ring-1', messageId: 'msg-2' });
+
+    expect(result).toBe('fallback');
+    expect(mockCancel).not.toHaveBeenCalled();
+    expect(mockScheduleNotification).toHaveBeenCalledOnce();
+  });
+
+  it('falls back instead of throwing when scheduling fails', async () => {
+    mockFindRing.mockRejectedValue(new Error('db down'));
+
+    await expect(
+      sendMissedCallEmailWithMessage({ ringId: 'ring-1', messageId: 'msg-1' })
+    ).resolves.toBe('fallback');
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['declined', { ...ring, status: 'declined' }],
+    ['connected', { ...ring, status: 'connected' }],
+    ['rung by an expert', { ...ring, callerSide: 'expert' }],
+  ])('falls back to the digest when the ring is %s', async (_label, found) => {
+    mockFindRing.mockResolvedValue(found);
+
+    const result = await sendMissedCallEmailWithMessage({ ringId: 'ring-1', messageId: 'msg-1' });
+
+    expect(result).toBe('fallback');
+    expect(mockCancel).not.toHaveBeenCalled();
+    expect(mockScheduleNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe('callMissedEmailRecheck on the message path', () => {
+  it('skips the ring guard row, which is never published', async () => {
+    expect(await callMissedEmailRecheck(row({ ringMessageGuard: true }))).toEqual({
+      publish: false,
+      reason: 'ring_message_guard',
+    });
+  });
+
+  it('keeps the message own case and side instead of the latest ring', async () => {
+    mockSummarize.mockResolvedValue(
+      summary({
+        latestUnanswered: {
+          engagementId: 'eng-other',
+          callerSide: 'expert',
+          createdAt: new Date(STARTED_AT),
+        },
+      })
+    );
+    const result = await callMissedEmailRecheck(row({ leftMessageId: 'msg-1' }));
+
+    expect(result).toMatchObject({
+      publish: true,
+      payload: { engagementId: 'eng-1', callerSide: 'client', leftMessageId: 'msg-1' },
+    });
   });
 });

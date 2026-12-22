@@ -488,10 +488,10 @@ describe('WaitingStage — the calling variant (BAL-651)', () => {
     expect(screen.queryByText(NEUTRAL_WAITING_COPY.body)).toBeNull();
   });
 
-  it('says "texted" when the other side was reached by SMS', () => {
+  it('reads the same whether the other side was reached by app or SMS', () => {
     renderCalling({ reachedBy: 'sms' });
 
-    expect(screen.getByText(CALL_NOW_COPY.callingClient('Dana', true))).toBeVisible();
+    expect(screen.getByText(CALL_NOW_COPY.callingClient('Dana'))).toBeVisible();
   });
 
   it('uses the expert body on the expert arm, with no charge language', () => {

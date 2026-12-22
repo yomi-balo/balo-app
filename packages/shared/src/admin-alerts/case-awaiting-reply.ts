@@ -5,19 +5,27 @@
  * "Bookable" chips.
  */
 export const CASE_AWAITING_REPLY_TAGS = {
+  triedToCall: 'Tried to call',
   notSignedIn: 'Not signed in to new Balo',
+  noVerifiedMobile: 'No verified mobile',
   noCalendar: 'No calendar',
 } as const;
 
 export interface CaseAwaitingReplyTagInput {
   readonly expertSignedIn: boolean;
   readonly expertHasCalendar: boolean;
+  /** What raised the alert. `call` adds the "Tried to call" tag; absent or `message` adds nothing. */
+  readonly trigger?: 'message' | 'call';
+  /** Only an explicit `false` adds "No verified mobile"; an absent value adds nothing. */
+  readonly expertHasVerifiedMobile?: boolean;
 }
 
-/** The tags that hold for this expert, in display order. Empty when neither does. */
+/** The tags that hold for this expert, in display order. Empty when none does. */
 export function caseAwaitingReplyTags(input: CaseAwaitingReplyTagInput): string[] {
   const tags: string[] = [];
+  if (input.trigger === 'call') tags.push(CASE_AWAITING_REPLY_TAGS.triedToCall);
   if (!input.expertSignedIn) tags.push(CASE_AWAITING_REPLY_TAGS.notSignedIn);
+  if (input.expertHasVerifiedMobile === false) tags.push(CASE_AWAITING_REPLY_TAGS.noVerifiedMobile);
   if (!input.expertHasCalendar) tags.push(CASE_AWAITING_REPLY_TAGS.noCalendar);
   return tags;
 }

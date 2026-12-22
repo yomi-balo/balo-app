@@ -30,6 +30,9 @@ export { MIN_MEETING_MINUTES as CALL_NOW_SCHEDULED_MINUTES } from './bounds';
  */
 export const CALL_HOURS = { startHour: 8, endHour: 20 } as const;
 
+/** How long after a ring ends its end card's message may still carry the missed-call flag. */
+export const CALL_NOW_MESSAGE_WINDOW_MS = 60 * 60 * 1000;
+
 /** After a callee declines a caller, that caller may not ring that callee again for this long. */
 export const CALL_NOW_DECLINE_COOLDOWN_MS = 2 * 60_000;
 

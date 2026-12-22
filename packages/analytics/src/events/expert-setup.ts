@@ -49,6 +49,8 @@ export const EXPERT_SETUP_SERVER_EVENTS = {
   SEARCHABILITY_CHANGED: 'expert_searchability_changed',
   BOOKABILITY_CHANGED: 'expert_bookability_changed',
   LIVE_CELEBRATION_VIEWED: 'expert_live_celebration_viewed',
+  /** BAL-707 — waiting clients were told an expert can now be booked on their case. */
+  BOOKABLE_NOTICE_SENT: 'expert_bookable_notice_sent',
 } as const;
 
 export interface ExpertSetupServerEventMap {
@@ -70,6 +72,12 @@ export interface ExpertSetupServerEventMap {
   };
   [EXPERT_SETUP_SERVER_EVENTS.LIVE_CELEBRATION_VIEWED]: {
     expert_id: string;
+    distinct_id: string;
+  };
+  [EXPERT_SETUP_SERVER_EVENTS.BOOKABLE_NOTICE_SENT]: {
+    expert_id: string;
+    case_count: number;
+    reason: 'missed_call' | 'opened_by_message';
     distinct_id: string;
   };
 }

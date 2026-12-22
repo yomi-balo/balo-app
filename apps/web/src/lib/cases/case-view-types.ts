@@ -425,6 +425,12 @@ export type CaseNudgeView =
    * from name columns only.
    */
   | { kind: 'reply_needed'; clientLabel: string }
+  /**
+   * EXPERT lens — a client's Call now went unanswered and nothing has answered it since.
+   * `clientLabel` is "{caller} @ {company}" (retrospective); `companyLabel` names the client
+   * party (prospective copy); `expertBookable` picks "Ask to book" vs "Set up bookings".
+   */
+  | { kind: 'missed_call'; clientLabel: string; companyLabel: string; expertBookable: boolean }
   | null;
 
 // ── Reschedule proposal cards ────────────────────────────────────────────────────────────

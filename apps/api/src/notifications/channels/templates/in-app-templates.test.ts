@@ -2082,7 +2082,7 @@ describe('getInAppTemplate', () => {
       expect(getInAppTemplate('call-missed-expert', data)).toEqual({
         title: 'Missed call from Jordan Lee @ Northwind Industrial',
         body: 'They tried to reach you at 11:41 (Melbourne time) about Flow migration.',
-        actionUrl: '/cases/eng-1',
+        actionUrl: '/cases/eng-1?reply=1',
         metadata: {
           callerLabel: 'Northwind Industrial',
           ringId: 'ring-1',
@@ -2090,6 +2090,15 @@ describe('getInAppTemplate', () => {
           startedAt: '2026-11-17T00:41:00.000Z',
         },
       });
+    });
+
+    it('carries the caller side in the metadata so the toast can pick Reply or Call back', () => {
+      expect(
+        getInAppTemplate('call-missed-expert', { ...data, callerSide: 'client' }).metadata
+      ).toMatchObject({ callerSide: 'client' });
+      expect(
+        getInAppTemplate('call-missed-client', { ...data, callerSide: 'expert' }).metadata
+      ).toMatchObject({ callerSide: 'expert' });
     });
 
     it('shows the time in UTC when the callee zone is missing', () => {
@@ -2108,6 +2117,28 @@ describe('getInAppTemplate', () => {
         metadata: { callerLabel: 'Your expert' },
       });
       expect(getInAppTemplate('call-missed-expert', {}).title).toBe('Missed call from Your client');
+    });
+  });
+
+  describe('expert-bookable-on-case-client (BAL-707)', () => {
+    it('tells the client the expert can be booked and opens the picker on the case', () => {
+      expect(
+        getInAppTemplate('expert-bookable-on-case-client', {
+          engagementId: 'eng-1',
+          expertFirstName: 'Sandy',
+          caseTitle: 'Flow migration',
+        })
+      ).toEqual({
+        title: 'You can now book a call with Sandy',
+        body: 'Pick a time that suits you on Flow migration.',
+        actionUrl: '/cases/eng-1?book=1&src=bookable_notice',
+      });
+    });
+
+    it('degrades to neutral names', () => {
+      expect(getInAppTemplate('expert-bookable-on-case-client', {}).title).toBe(
+        'You can now book a call with your expert'
+      );
     });
   });
 

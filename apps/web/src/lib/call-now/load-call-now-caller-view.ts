@@ -24,6 +24,19 @@ async function readExpertProfile(expertProfileId: string): Promise<{
   return { profile, firstName: expertUser?.firstName ?? null };
 }
 
+/** Whether the expert can be booked; a failed read counts as not bookable and never drops the view. */
+async function readBookable(expertProfileId: string): Promise<boolean> {
+  try {
+    return await expertsRepository.findBookable(expertProfileId);
+  } catch (error) {
+    log.warn('Call room could not read whether the expert is bookable', {
+      expertProfileId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
 /**
  * The expert's first name as the callee's Answer notice names them, with the neutral fallback when
  * it cannot be read. It always OPENS a sentence there ("{name} is calling", "{name}’s call has
@@ -93,12 +106,13 @@ export async function loadCallNowCallerView(input: {
     return {
       ...base,
       calleeLabel: personDisplayName(firstName, null, FALLBACK_EXPERT_LABEL),
-      bookInPage: canBookInPage({
-        lens: access.lens,
-        // An active engagement is an open case: closing it writes `completed`.
-        isOpen: access.conversationWritable,
-        hasPublicProfile: (profile?.publicProfileUsername ?? null) !== null,
-      }),
+      bookInPage:
+        canBookInPage({
+          lens: access.lens,
+          // An active engagement is an open case: closing it writes `completed`.
+          isOpen: access.conversationWritable,
+          hasPublicProfile: (profile?.publicProfileUsername ?? null) !== null,
+        }) && (await readBookable(access.expertProfileId)),
     };
   } catch (error) {
     log.warn('Call room could not load its ring view', {

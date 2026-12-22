@@ -122,6 +122,7 @@ describe('BookingSource', () => {
       | 'home_spotlight'
       | 'request_thread'
       | 'call_now'
+      | 'bookable_notice'
     >().toEqualTypeOf<BookingSource>();
     expectTypeOf<
       BookingEventMap[typeof BOOKING_EVENTS.FLOW_OPENED]['source']
