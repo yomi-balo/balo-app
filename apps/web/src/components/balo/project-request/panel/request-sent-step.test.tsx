@@ -56,6 +56,7 @@ describe('RequestSentStep', () => {
     expect(screen.getByText('Priya is reviewing your brief')).toBeInTheDocument();
     expect(screen.getByText('Get your proposal')).toBeInTheDocument();
     expect(screen.queryByText(/Balo/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/business day/)).not.toBeInTheDocument();
   });
 
   it('falls back to the match copy on a direct send without an expert name', () => {

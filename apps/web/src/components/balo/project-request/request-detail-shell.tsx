@@ -284,6 +284,7 @@ function PipelineStepper({
       <ClientStatusStepper
         status={view.status}
         directExpertFirstName={view.directExpertFirstName}
+        hasLiveExpert={view.hasLiveExpert}
       />
     );
   }

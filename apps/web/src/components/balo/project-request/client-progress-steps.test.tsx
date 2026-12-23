@@ -54,7 +54,9 @@ describe('ProgressSteps', () => {
 
 describe('ClientStatusStepper', () => {
   it('renders the five steps for a match request', () => {
-    render(<ClientStatusStepper status="eoi_submitted" directExpertFirstName={null} />);
+    render(
+      <ClientStatusStepper status="eoi_submitted" directExpertFirstName={null} hasLiveExpert />
+    );
     const list = screen.getByRole('list', { name: 'Project progress' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(5);
     expect(screen.getByText('Meet your experts').closest('li')).toHaveAttribute(
@@ -64,14 +66,14 @@ describe('ClientStatusStepper', () => {
   });
 
   it('renders the four direct steps, naming the expert', () => {
-    render(<ClientStatusStepper status="requested" directExpertFirstName="Priya" />);
+    render(<ClientStatusStepper status="requested" directExpertFirstName="Priya" hasLiveExpert />);
     expect(screen.getAllByRole('listitem')).toHaveLength(4);
     expect(screen.getByText('Priya is reviewing')).toBeInTheDocument();
   });
 
   it('renders nothing for a closed request', () => {
     const { container } = render(
-      <ClientStatusStepper status="closed" directExpertFirstName={null} />
+      <ClientStatusStepper status="closed" directExpertFirstName={null} hasLiveExpert />
     );
     expect(container).toBeEmptyDOMElement();
   });

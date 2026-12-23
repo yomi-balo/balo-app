@@ -46,6 +46,15 @@ const DIRECT_STEP_AT: Record<ProjectRequestStatus, number | null> = {
   closed: null,
 };
 
+/** Statuses that say experts are in play; with none left, the client is back under review. */
+const NEEDS_LIVE_EXPERT: ReadonlySet<ProjectRequestStatus> = new Set([
+  'eoi_submitted',
+  'proposal_requested',
+  'proposal_submitted',
+]);
+
+const UNDER_REVIEW_AT = 1;
+
 function directSteps(expertFirstName: string): ProgressStepView[] {
   return [
     { label: 'Brief sent' },
@@ -57,16 +66,19 @@ function directSteps(expertFirstName: string): ProgressStepView[] {
 
 /**
  * The client's progress steps and the index of the current one, or `null` for a closed request.
- * A non-null `directExpertFirstName` selects the four-step direct leg.
+ * A non-null `directExpertFirstName` selects the four-step direct leg. On the five-step path,
+ * `hasLiveExpert: false` holds a request whose status is ahead of its experts at "Under review".
  */
 export function clientProgressFor(
   status: ProjectRequestStatus,
-  directExpertFirstName: string | null
+  directExpertFirstName: string | null,
+  hasLiveExpert: boolean
 ): { steps: ProgressStepView[]; at: number } | null {
   if (directExpertFirstName !== null) {
     const at = DIRECT_STEP_AT[status];
     return at === null ? null : { steps: directSteps(directExpertFirstName), at };
   }
-  const at = CLIENT_STEP_AT[status];
+  const at =
+    !hasLiveExpert && NEEDS_LIVE_EXPERT.has(status) ? UNDER_REVIEW_AT : CLIENT_STEP_AT[status];
   return at === null ? null : { steps: CLIENT_STEP_LABELS.map((label) => ({ label })), at };
 }

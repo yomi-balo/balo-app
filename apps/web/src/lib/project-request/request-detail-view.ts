@@ -152,6 +152,12 @@ export interface RequestDetailView {
    */
   directExpertFirstName: string | null;
   /**
+   * At least one expert's track is not declined, whether or not it has opened to the client.
+   * `false` once every expert has passed or been removed, which can leave `status` ahead of
+   * reality. Drives the client's progress steps only.
+   */
+  hasLiveExpert: boolean;
+  /**
    * Kickoff-board gate state — populated for the client + admin lenses when the
    * request is at `accepted`/`kickoff_approved` and an accepted relationship
    * exists; for the expert lens ONLY when the viewer IS the accepted/winning
@@ -482,6 +488,7 @@ export function mapRequestToDetailView(
     viewerRelationshipStatus: deriveViewerRelationshipStatus(request, ctx),
     onDirectLeg: deriveOnDirectLeg(request, ctx),
     directExpertFirstName: deriveDirectExpertFirstName(request, ctx),
+    hasLiveExpert: request.relationships.some((r) => r.status !== 'declined'),
     kickoff: deriveKickoffView(request, ctx),
     liveTracksForClose: deriveLiveTracksForClose(visible, ctx),
     closed: deriveClosedSummary(

@@ -58,7 +58,7 @@ export function ProgressSteps({
           <li
             key={step.label}
             aria-current={state === 'current' ? 'step' : undefined}
-            className="relative flex flex-col items-center gap-2 px-1 text-center"
+            className="relative flex flex-col items-center gap-2 px-0.5 text-center sm:px-1"
           >
             {index > 0 && (
               <span
@@ -72,7 +72,7 @@ export function ProgressSteps({
             <StepMarker state={state} />
             <span
               className={cn(
-                'text-sm leading-5 break-words',
+                'text-xs leading-4 break-words sm:text-sm sm:leading-5',
                 state === 'current' && 'font-semibold',
                 state === 'upcoming' && 'text-muted-foreground'
               )}
@@ -92,14 +92,16 @@ export function ProgressSteps({
 interface ClientStatusStepperProps {
   status: ProjectRequestStatus;
   directExpertFirstName: string | null;
+  hasLiveExpert: boolean;
 }
 
 /** The client lens's progress steps for a request, or nothing for a closed one. */
 export function ClientStatusStepper({
   status,
   directExpertFirstName,
+  hasLiveExpert,
 }: Readonly<ClientStatusStepperProps>): React.JSX.Element | null {
-  const progress = clientProgressFor(status, directExpertFirstName);
+  const progress = clientProgressFor(status, directExpertFirstName, hasLiveExpert);
   if (progress === null) return null;
   return <ProgressSteps label="Project progress" steps={progress.steps} at={progress.at} />;
 }

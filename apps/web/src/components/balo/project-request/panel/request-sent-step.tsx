@@ -29,7 +29,7 @@ function sentCopy(routing: ProjectRouting, expertFirstName: string | undefined):
       steps: [
         { label: 'Brief sent' },
         { label: `${expertFirstName} is reviewing your brief` },
-        { label: 'Get your proposal', hint: REVIEW_HINT },
+        { label: 'Get your proposal' },
       ],
     };
   }

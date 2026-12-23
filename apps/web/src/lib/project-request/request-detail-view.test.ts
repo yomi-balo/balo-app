@@ -561,6 +561,30 @@ describe('mapRequestToDetailView — directExpertFirstName', () => {
   });
 });
 
+describe('mapRequestToDetailView — hasLiveExpert', () => {
+  const clientCtx = ctx({ lens: 'client', relationshipId: null });
+  const direct = (relationships = [rel()]) =>
+    request({ sendTo: 'direct', expertProfileId: 'expert-1', relationships });
+
+  it('is false once the direct expert declined', () => {
+    const view = mapRequestToDetailView(direct([rel({ status: 'declined' })]), clientCtx, NOW);
+    expect(view.hasLiveExpert).toBe(false);
+  });
+
+  it('is true while an expert track is live', () => {
+    expect(mapRequestToDetailView(direct(), clientCtx, NOW).hasLiveExpert).toBe(true);
+  });
+
+  it('counts a live track the client cannot see yet', () => {
+    const view = mapRequestToDetailView(
+      request({ relationships: [rel({ status: 'invited' })] }),
+      clientCtx,
+      NOW
+    );
+    expect(view.hasLiveExpert).toBe(true);
+  });
+});
+
 describe('mapRequestToDetailView — per-expert derived state (observer lens)', () => {
   const observerCtx = ctx({ lens: 'admin', archetype: 'observer' });
 
