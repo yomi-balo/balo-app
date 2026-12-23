@@ -33,6 +33,11 @@ const { mockPresignUpload, mockConfirmUpload, mockPutWithProgress } = vi.hoisted
   mockConfirmUpload: vi.fn(),
   mockPutWithProgress: vi.fn(),
 }));
+// BAL-723 — the request-sent step loads the invite card's data on reaching `done`.
+const { mockLoadInvites } = vi.hoisted(() => ({ mockLoadInvites: vi.fn() }));
+vi.mock('@/lib/actions/team-members/load-company-invite-composer', () => ({
+  loadCompanyInviteComposer: mockLoadInvites,
+}));
 vi.mock('@/lib/project-request/actions/request-project-document-upload', () => ({
   requestProjectDocumentUploadAction: mockPresignUpload,
 }));
@@ -404,6 +409,7 @@ describe('ProjectRequestPanel', () => {
     globalThis.localStorage.clear();
     mockSubmit.mockResolvedValue({ success: true, projectRequestId: 'pr-1' });
     mockRefetch.mockResolvedValue(TAXONOMIES);
+    mockLoadInvites.mockResolvedValue(null);
   });
 
   it('opens a client mount on the describe step, with no path cards', () => {
@@ -680,7 +686,7 @@ describe('ProjectRequestPanel', () => {
       source_case_id: undefined,
       brief_edited: false,
     });
-    expect(await screen.findByText(/request sent to priya/i)).toBeInTheDocument();
+    expect(await screen.findByText('Your brief is with Priya')).toBeInTheDocument();
     expect(mockToast.success).toHaveBeenCalledWith('Request sent', expect.objectContaining({}));
   });
 
@@ -702,7 +708,7 @@ describe('ProjectRequestPanel', () => {
     await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith('pr-1'));
   });
 
-  it('links the done step to the created request, closing the drawer on click', async () => {
+  it('links the done step to the created request with one "Go to project", closing the drawer on click', async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(<ProjectRequestPanel open onClose={onClose} {...BASE_PROPS} />);
@@ -715,11 +721,59 @@ describe('ProjectRequestPanel', () => {
     await user.click(screen.getByRole('button', { name: /^review/i }));
     await user.click(screen.getByRole('button', { name: 'Submit request' }));
 
-    const viewRequest = await screen.findByRole('link', { name: /view request/i });
-    expect(viewRequest).toHaveAttribute('href', '/projects/pr-1');
-    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-    await user.click(viewRequest);
+    const goToProject = await screen.findByRole('link', { name: /go to project/i });
+    expect(goToProject).toHaveAttribute('href', '/projects/pr-1');
+    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /view request/i })).not.toBeInTheDocument();
+    await user.click(goToProject);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves focus to the request-sent banner after submit', async () => {
+    const user = userEvent.setup();
+    renderPanel({ initialRouting: 'match' });
+    await user.click(screen.getByRole('button', { name: /use the form instead/i }));
+    await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
+    await user.type(
+      screen.getByLabelText(/project description/i),
+      'Rebuild our lead routing in Flow.'
+    );
+    await user.click(screen.getByRole('button', { name: /^review/i }));
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+    const banner = await screen.findByLabelText('Your brief is with Balo');
+    expect(banner).toHaveFocus();
+  });
+
+  it('loads the invite card data once on reaching done and shows the card when it returns data', async () => {
+    mockLoadInvites.mockResolvedValue({
+      partyId: 'co-1',
+      partyName: 'Northwind',
+      joinMode: 'request',
+      domains: ['northwind.example'],
+      members: [],
+      waitingEmails: [],
+    });
+    const user = await advanceToReview();
+    expect(mockLoadInvites).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Invite colleagues to follow this project' })
+    ).toBeInTheDocument();
+    expect(mockLoadInvites).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits the invite card when the viewer cannot invite', async () => {
+    const user = await advanceToReview();
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+    await screen.findByRole('link', { name: /go to project/i });
+    await waitFor(() => expect(mockLoadInvites).toHaveBeenCalledTimes(1));
+    expect(
+      screen.queryByRole('heading', { name: 'Invite colleagues to follow this project' })
+    ).not.toBeInTheDocument();
   });
 
   it('shows only "Done" when the submit returns no request id', async () => {
@@ -737,6 +791,7 @@ describe('ProjectRequestPanel', () => {
 
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /view request/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /go to project/i })).not.toBeInTheDocument();
   });
 
   it('captures budget (whole dollars → cents) and timeline into the submit payload', async () => {
@@ -863,7 +918,7 @@ describe('ProjectRequestPanel', () => {
         expert_id: EXPERT_PROFILE_ID,
       })
     );
-    expect(await screen.findByText(/we're finding your expert/i)).toBeInTheDocument();
+    expect(await screen.findByText('Your brief is with Balo')).toBeInTheDocument();
   });
 
   it('treats an expertProfileId without expert data as context-free: no toggle, submits match', async () => {
@@ -894,7 +949,7 @@ describe('ProjectRequestPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong.');
     expect(mockToast.error).toHaveBeenCalledWith('Something went wrong.');
     expect(screen.getByRole('button', { name: 'Submit request' })).toBeInTheDocument();
-    expect(screen.queryByText(/request sent to priya/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Your brief is with Priya')).not.toBeInTheDocument();
   });
 
   describe('a Direct submit refused because the expert became unavailable (BAL-591)', () => {
@@ -932,7 +987,7 @@ describe('ProjectRequestPanel', () => {
 
       await waitFor(() => expect(mockSubmit).toHaveBeenCalledTimes(2));
       expect(mockSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ sendTo: 'match' }));
-      expect(await screen.findByText(/we're finding your expert/i)).toBeInTheDocument();
+      expect(await screen.findByText('Your brief is with Balo')).toBeInTheDocument();
     });
   });
 
@@ -2950,6 +3005,19 @@ describe('ProjectRequestPanel', () => {
       expect(mockSubmit).not.toHaveBeenCalled();
     });
 
+    it('keeps "Done" + "View request" on a raise and never loads the invite card data', async () => {
+      const user = await raiseToReview();
+      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+      expect(await screen.findByRole('link', { name: /view request/i })).toHaveAttribute(
+        'href',
+        '/projects/pr-raised'
+      );
+      expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /go to project/i })).not.toBeInTheDocument();
+      expect(mockLoadInvites).not.toHaveBeenCalled();
+    });
+
     it('toasts "Request created" without claiming anything was sent, then hands back the id', async () => {
       const onSubmitted = vi.fn();
       const user = await raiseToReview({ onSubmitted });
@@ -3344,7 +3412,8 @@ describe('ProjectRequestPanel', () => {
       expect(onClose).toHaveBeenCalled();
     });
 
-    it('invokes onClose from the done "Done" button', async () => {
+    it('invokes onClose from the done "Done" button when there is no request to open', async () => {
+      mockSubmit.mockResolvedValue({ success: true });
       const onClose = vi.fn();
       const user = userEvent.setup();
       render(<ProjectRequestPanel open onClose={onClose} {...BASE_PROPS} />);

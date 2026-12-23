@@ -49,6 +49,7 @@ import { refetchProjectTaxonomiesAction } from '@/lib/project-request/actions/re
 import { submitRaisedProjectRequestAction } from '@/app/(dashboard)/admin/requests/_actions/submit-raised-request';
 import type { ClientSetupInput } from '@/lib/client-setup/schema';
 import type { CaseFileRowView } from '@/lib/cases/case-view-types';
+import type { InviteComposerData } from '@/lib/team-members/types';
 import {
   GENERATING_HEADINGS,
   PROJECT_PATHS,
@@ -67,6 +68,8 @@ import {
   type ProjectRouting,
 } from './send-to-selector';
 import { ReviewSummary } from './review-summary';
+import { RequestSentStep } from './request-sent-step';
+import { useCompanyInviteComposer } from './use-company-invite-composer';
 import { sharedKeysToSubmit, useDocumentSharing } from './use-document-sharing';
 import { useProjectRouting } from './use-project-routing';
 import { useExpertUnavailableOverride } from './use-expert-unavailable-override';
@@ -334,16 +337,6 @@ function notifyRaiseRefused(
   onRaiseRefused?.(refusalAsksForRecheck(result));
 }
 
-/** BAL-693 — the done step's copy: the client's routing copy, or the neutral raise copy. */
-function doneCopyFor(
-  raiseFor: RaiseFor | undefined,
-  routing: ProjectRouting,
-  expertFirstName: string | undefined
-): { doneHeading: string; doneBody: string } {
-  if (raiseFor === undefined) return getRoutingCopy(routing, expertFirstName);
-  return raiseDoneCopy(raiseFor);
-}
-
 /** BAL-693 — the done step's header title. */
 function doneTitleFor(raiseFor: RaiseFor | undefined): string {
   return raiseFor === undefined ? 'Request sent' : 'Request raised';
@@ -493,22 +486,17 @@ interface RoutingCopy {
   /** The hint under the optional budget fields. */
   budgetHint: string;
   successDescription: string;
-  doneHeading: string;
-  doneBody: string;
   reviewReassurance: string;
 }
 
 const MATCH_COPY: RoutingCopy = {
   manualHeading: "Tell us what you need and we'll match you with the right expert.",
   formDescription:
-    'Our team reviews your brief and introduces a matched expert, usually within a day.',
+    'Our team reviews your brief and introduces a matched expert, usually within one business day.',
   budgetHint: 'Helps your expert scope and price the work.',
   successDescription: "We'll introduce a matched expert soon.",
-  doneHeading: "Request sent — we're finding your expert",
-  doneBody:
-    "Our team will review your brief and introduce a matched expert, usually within a day. We'll email you and notify you in-app.",
   reviewReassurance:
-    'Our team reviews briefs within a day and introduces a matched expert. No charge to send.',
+    'Our team reviews briefs within one business day and introduces a matched expert. No charge to send.',
 };
 
 /**
@@ -523,9 +511,7 @@ function getRoutingCopy(routing: ProjectRouting, firstName: string | undefined):
       formDescription: `${firstName} will review your brief and reply with a proposal.`,
       budgetHint: `Helps ${firstName} scope and price the work.`,
       successDescription: `${firstName} will reply with a proposal.`,
-      doneHeading: `Request sent to ${firstName}`,
-      doneBody: `${firstName} will review your brief and reply with a scoped proposal, usually within a day. We'll email you and notify you in-app.`,
-      reviewReassurance: `${firstName} usually replies within a day. You won't be charged anything to send this.`,
+      reviewReassurance: `${firstName} usually replies within one business day. You won't be charged anything to send this.`,
     };
   }
   return MATCH_COPY;
@@ -656,6 +642,33 @@ function resolveRegenerateDialog(
     confirmLabel: 'Regenerate',
     onConfirm: aiRegenerate.onConfirm,
   };
+}
+
+const JUMPABLE_STEPS: ReadonlySet<string> = new Set(['start', 'upload', 'manual', 'review']);
+
+/**
+ * Where a stepper dot leads. A client's Describe dot returns to whichever way they described it;
+ * the other dots map to their own step, and anything else goes nowhere.
+ */
+function jumpTargetFor(key: string, mode: PanelMode, isAiPath: boolean): ProjectStep | null {
+  if (key === 'describe') return sourceStepFor(mode, isAiPath);
+  return isJumpableStep(key) ? key : null;
+}
+
+function isJumpableStep(key: string): key is ProjectStep {
+  return JUMPABLE_STEPS.has(key);
+}
+
+/** The "undo" notice a reopened panel shows, or nothing when there is nothing to undo. */
+function newRequestNoticeFor(
+  undo: React.ComponentProps<typeof NewRequestNotice> | null
+): React.ReactNode {
+  return undo === null ? undefined : <NewRequestNotice {...undo} />;
+}
+
+/** The step a mount starts on: the resolved opening step when open, else the mode's entry step. */
+function firstStepFor(open: boolean, args: Parameters<typeof initialStepFor>[0]): ProjectStep {
+  return open ? initialStepFor(args) : entryStepFor(args.mode);
 }
 
 /** The expert id a mount routes to — defined only when the display data for that expert is too. */
@@ -798,9 +811,7 @@ export function ProjectRequestPanel({
 
   const resumeDraftBool = resumeDraft === true;
   const [step, setStep] = useState<ProjectStep>(() =>
-    open
-      ? initialStepFor({ seed, resumeDraft: resumeDraftBool, draft, mode: panelMode })
-      : entryStepFor(panelMode)
+    firstStepFor(open, { seed, resumeDraft: resumeDraftBool, draft, mode: panelMode })
   );
   useWindowFileDropGuard(open);
   // The step this open resolved to (`initialStepFor`'s answer), read by the `step_viewed` effect
@@ -896,8 +907,17 @@ export function ProjectRequestPanel({
 
   const expertFirstName = expert?.firstName;
   const copy = getRoutingCopy(routing, expertFirstName);
-  // Done screen uses the snapshot (draft is cleared on success).
-  const doneCopy = doneCopyFor(raiseFor, submittedRouting, expertFirstName);
+  // Loaded only on reaching the client's done step, never on mount and never for a raise.
+  const { invites, markSent } = useCompanyInviteComposer(step === 'done' && raiseFor === undefined);
+  // Done screen uses the routing snapshot (draft is cleared on success).
+  const doneContent = doneContentFor({
+    raiseFor,
+    submittedRouting,
+    expertFirstName,
+    invites,
+    markSent,
+    sourceCase,
+  });
 
   const { effectiveExpert, unavailableTrigger, markUnavailable, resetOverride } =
     useExpertUnavailableOverride(expert);
@@ -1064,8 +1084,7 @@ export function ProjectRequestPanel({
     entryPoint,
   });
   const newRequestUndo = useReopenAfterUndo(seedUndo, draft, panelMode, setStep);
-  const newRequestNotice =
-    newRequestUndo === null ? undefined : <NewRequestNotice {...newRequestUndo} />;
+  const newRequestNotice = newRequestNoticeFor(newRequestUndo);
 
   // Clear any stale submit error once the user leaves the review step.
   useEffect(() => {
@@ -1122,9 +1141,8 @@ export function ProjectRequestPanel({
   const isAiPath = draft.source === 'ai';
   const handleJump = useCallback(
     (key: string) => {
-      // A client's Describe dot returns to whichever way they described it.
-      if (key === 'describe') setStep(sourceStepFor(panelMode, isAiPath));
-      if (key === 'start' || key === 'upload' || key === 'manual' || key === 'review') setStep(key);
+      const target = jumpTargetFor(key, panelMode, isAiPath);
+      if (target !== null) setStep(target);
     },
     [panelMode, isAiPath]
   );
@@ -1578,9 +1596,7 @@ export function ProjectRequestPanel({
               )}
               uploading={uploading}
               error={error}
-              submittedRouting={submittedRouting}
-              doneHeading={doneCopy.doneHeading}
-              doneBody={doneCopy.doneBody}
+              doneContent={doneContent}
               sourceCase={sourceCase}
             />
 
@@ -1603,6 +1619,7 @@ export function ProjectRequestPanel({
               submitCta={SUBMIT_CTA}
               onDone={handleClose}
               submittedRequestId={submittedRequestId}
+              isRaise={raiseFor !== undefined}
               isCaseMount={isCaseMount}
               caseBriefWorking={caseBriefWorking}
             />
@@ -1666,10 +1683,9 @@ interface ProjectRequestDrawerBodyProps {
   unavailableNotice?: React.ReactNode;
   uploading: boolean;
   error: string | null;
-  submittedRouting: ProjectRouting;
-  doneHeading: string;
-  doneBody: string;
-  /** BAL-589 — present only on a case mount; drives the review/done steps' "Linked to case" copy. */
+  /** The done step's content: the request-sent screen, or the neutral raise copy. */
+  doneContent: React.ReactNode;
+  /** BAL-589 — present only on a case mount; drives the review step's "Linked to case" copy. */
   sourceCase?: ProjectRequestSourceCase;
 }
 
@@ -1710,9 +1726,7 @@ function ProjectRequestDrawerBody({
   unavailableNotice,
   uploading,
   error,
-  submittedRouting,
-  doneHeading,
-  doneBody,
+  doneContent,
   sourceCase,
 }: Readonly<ProjectRequestDrawerBodyProps>): React.JSX.Element {
   return (
@@ -1812,33 +1826,56 @@ function ProjectRequestDrawerBody({
         </div>
       )}
 
-      {step === 'done' && (
-        <div className="px-8 py-12 text-center">
-          <span className="from-primary mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br to-violet-600 text-white shadow-[0_8px_28px_rgba(99,102,241,0.35)] dark:to-violet-500">
-            {submittedRouting === 'match' ? (
-              <Sparkles className="h-7 w-7" aria-hidden="true" />
-            ) : (
-              <Send className="h-7 w-7" aria-hidden="true" />
-            )}
-          </span>
-          <h2 className="text-foreground text-xl font-semibold">{doneHeading}</h2>
-          <p className="text-muted-foreground mx-auto mt-2.5 max-w-[340px] text-sm leading-relaxed">
-            {doneBody}
-          </p>
-          {sourceCase !== undefined && (
-            <p className="mt-4 text-sm">
-              <Link
-                href={`/cases/${sourceCase.id}`}
-                className="text-primary hover:text-primary/80 focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-md font-semibold focus-visible:ring-2 focus-visible:outline-none"
-              >
-                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                Linked to case: {sourceCase.title}
-              </Link>
-            </p>
-          )}
-        </div>
-      )}
+      {step === 'done' && doneContent}
     </DrawerBody>
+  );
+}
+
+/** A raise mount's done step: neutral staff copy; the page navigates to the request on its own. */
+function RaiseDoneBody({
+  doneHeading,
+  doneBody,
+}: Readonly<{ doneHeading: string; doneBody: string }>): React.JSX.Element {
+  return (
+    <div className="px-8 py-12 text-center">
+      <span className="from-primary mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br to-violet-600 text-white shadow-[0_8px_28px_rgba(99,102,241,0.35)] dark:to-violet-500">
+        <Sparkles className="h-7 w-7" aria-hidden="true" />
+      </span>
+      <h2 className="text-foreground text-xl font-semibold">{doneHeading}</h2>
+      <p className="text-muted-foreground mx-auto mt-2.5 max-w-[340px] text-sm leading-relaxed">
+        {doneBody}
+      </p>
+    </div>
+  );
+}
+
+interface DoneContentInput {
+  raiseFor: RaiseFor | undefined;
+  submittedRouting: ProjectRouting;
+  expertFirstName: string | undefined;
+  invites: InviteComposerData | null;
+  markSent: (emails: readonly string[]) => void;
+  sourceCase: ProjectRequestSourceCase | undefined;
+}
+
+/** The done step's content: the neutral raise copy, or the client's request-sent screen. */
+function doneContentFor({
+  raiseFor,
+  submittedRouting,
+  expertFirstName,
+  invites,
+  markSent,
+  sourceCase,
+}: DoneContentInput): React.JSX.Element {
+  if (raiseFor !== undefined) return <RaiseDoneBody {...raiseDoneCopy(raiseFor)} />;
+  return (
+    <RequestSentStep
+      routing={submittedRouting}
+      expertFirstName={expertFirstName}
+      invites={invites}
+      onInvitesSent={markSent}
+      sourceCase={sourceCase}
+    />
   );
 }
 
@@ -1974,6 +2011,8 @@ interface ProjectRequestDrawerFooterProps {
   onDone: () => void;
   /** The created request — the done step links to it; `null` shows only "Done". */
   submittedRequestId: string | null;
+  /** A raise mount keeps "Done" plus "View request" on its done step. */
+  isRaise: boolean;
   /** BAL-589 — a case mount's `manual` step has no `start` step to go back to. */
   isCaseMount: boolean;
   /** BAL-589 — true while the case brief is drafting or revealing; disables "Review". */
@@ -2043,6 +2082,7 @@ function ProjectRequestDrawerFooter({
   submitCta,
   onDone,
   submittedRequestId,
+  isRaise,
   isCaseMount,
   caseBriefWorking,
 }: Readonly<ProjectRequestDrawerFooterProps>): React.JSX.Element | null {
@@ -2089,25 +2129,41 @@ function ProjectRequestDrawerFooter({
   if (step === 'done') {
     return (
       <DrawerFooter className="justify-end">
-        {submittedRequestId === null ? (
-          <PrimaryButton onClick={onDone}>Done</PrimaryButton>
-        ) : (
-          <>
-            <SecondaryButton onClick={onDone}>Done</SecondaryButton>
-            <Link
-              href={`/projects/${submittedRequestId}`}
-              onClick={onDone}
-              className={cn(PRIMARY_BUTTON_CLASS, 'hover:shadow-md')}
-            >
-              View request <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          </>
-        )}
+        <DoneFooter isRaise={isRaise} submittedRequestId={submittedRequestId} onDone={onDone} />
       </DrawerFooter>
     );
   }
 
   return null;
+}
+
+/** The done step's actions: a client gets one "Go to project" link; a raise keeps "Done" + "View request". */
+function DoneFooter({
+  isRaise,
+  submittedRequestId,
+  onDone,
+}: Readonly<{
+  isRaise: boolean;
+  submittedRequestId: string | null;
+  onDone: () => void;
+}>): React.JSX.Element {
+  if (submittedRequestId === null) return <PrimaryButton onClick={onDone}>Done</PrimaryButton>;
+  const href = `/projects/${submittedRequestId}`;
+  if (isRaise) {
+    return (
+      <>
+        <SecondaryButton onClick={onDone}>Done</SecondaryButton>
+        <Link href={href} onClick={onDone} className={cn(PRIMARY_BUTTON_CLASS, 'hover:shadow-md')}>
+          View request <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
+      </>
+    );
+  }
+  return (
+    <Link href={href} onClick={onDone} className={cn(PRIMARY_BUTTON_CLASS, 'hover:shadow-md')}>
+      Go to project <ArrowRight className="h-4 w-4" aria-hidden="true" />
+    </Link>
+  );
 }
 
 interface ManualStepFieldsProps {
@@ -2682,7 +2738,7 @@ function BackButton({
   );
 }
 
-/** Shared by {@link PrimaryButton} and the done step's "View request" link. */
+/** Shared by {@link PrimaryButton} and the done step's "Go to project" / "View request" links. */
 const PRIMARY_BUTTON_CLASS =
   'bg-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-[11px] px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-all focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none hover:bg-primary/90';
 

@@ -92,3 +92,16 @@ If there isn't quite enough to draft from, we ask you one follow-up question. Pi
 or add the detail in your own words (do that if you choose **Something else**), then choose
 **Draft my brief** again. We only ask once. We don't need passwords or logins, so please leave them
 out.
+
+## After you send your request
+
+The screen you land on confirms who has your brief and what happens next. Choose **Go to
+project** to open your request.
+
+If you manage your team and your company has a verified domain, you can also invite colleagues
+from that screen. Once they join your company on Balo, they can open the project too.
+
+Your project page shows five steps: **Brief sent**, **Under review**, **Meet your experts**,
+**Proposals** and **Project starts**. A request sent straight to an expert shows four: **Brief
+sent**, the expert's name followed by **is reviewing**, **Proposal** and **Project starts**. If
+the expert passes and our team takes over, it switches to the five steps.
