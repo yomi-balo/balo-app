@@ -3,11 +3,15 @@ import 'server-only';
 
 import { z } from 'zod';
 import { withAuth } from '@/lib/auth/with-auth';
+import { projectBriefParsesRepository } from '@balo/db';
 import {
   isSessionOwnedProjectDocumentKey,
+  MAX_FOLLOW_UP_ANSWER_LENGTH,
   MAX_PARSE_INPUT_BYTES,
+  MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
 } from '@balo/shared/project-requests';
 import { log } from '@/lib/logging';
+import { BRIEF_FOLLOW_UP_REJECTED_ERROR } from '../brief-start-errors';
 import { documentRefSchema, MAX_DOCUMENTS } from './schemas';
 import {
   enqueueProjectBriefParse,
@@ -20,11 +24,50 @@ import {
 export type { StartProjectBriefParseResult } from './enqueue-project-brief-parse';
 
 const startProjectBriefParseInputSchema = z.object({
-  documents: z.array(documentRefSchema).min(1).max(MAX_DOCUMENTS),
+  documents: z.array(documentRefSchema).max(MAX_DOCUMENTS).default([]),
+  text: z.string().max(MAX_PROJECT_DESCRIPTION_TEXT_LENGTH).optional(),
+  followUp: z
+    .object({
+      parentParseId: z.string().uuid(),
+      answer: z.string().max(MAX_FOLLOW_UP_ANSWER_LENGTH),
+    })
+    .optional(),
+  /** `false` for a draft that must never come back with a question. */
+  askFollowUp: z.boolean().default(true),
 });
 
+const NO_SOURCE_ERROR = 'Tell us what you need, or add a file, to draft a brief.';
+const INVALID_INPUT_ERROR = "That didn't go through — check what you added and try again.";
+
 /**
- * BAL-254 — validate the uploaded documents, write the `project_brief_parses` row, and ask
+ * The row's follow-up columns. An answer links to its parent; `askFollowUp: false` without one
+ * stores `''` and no parent, which the worker reads as a draft that may not ask.
+ */
+function toFollowUpColumns(
+  followUp: { parentParseId: string; answer: string } | undefined,
+  askFollowUp: boolean
+): { parentParseId: string | null; answer: string } | null {
+  if (followUp !== undefined) {
+    return { parentParseId: followUp.parentParseId, answer: followUp.answer.trim() };
+  }
+  return askFollowUp ? null : { parentParseId: null, answer: '' };
+}
+
+/**
+ * A second draft may only answer the requester's OWN question: the parent must be their
+ * `needs_detail` row, and itself a first draft, so one question is never chained into another.
+ */
+async function isAnswerableParent(input: {
+  parseId: string;
+  companyId: string;
+  requestedByUserId: string;
+}): Promise<boolean> {
+  const parent = await projectBriefParsesRepository.findForOwner(input);
+  return parent?.failureReason === 'needs_detail' && parent.followUpAnswer === null;
+}
+
+/**
+ * BAL-254 — validate the typed text and uploaded documents, write the `project_brief_parses` row, and ask
  * `apps/api` to enqueue the parse job. ⚠⚠ RULING A — every `r2Key` is re-derived against the
  * SESSION here, via {@link isSessionOwnedProjectDocumentKey} — the ONE definition, shared with
  * `confirmProjectDocumentUploadAction`. The job payload the api enqueues is `{ parseId }` alone;
@@ -32,15 +75,22 @@ const startProjectBriefParseInputSchema = z.object({
  *
  * The rate limit, the row write, the api hop and the logs are {@link enqueueProjectBriefParse}'s
  * (BAL-589) — shared with the case-sourced start action — this action keeps only what is
- * specific to a DOCUMENTS source: the zod shape, the key check and the byte cap.
+ * specific to a REQUESTER source: the zod shape, the key check, the byte cap and the follow-up's
+ * parent check.
+ *
+ * ⚠ The typed text and the follow-up answer are never logged; only the text's length is.
  */
 export const startProjectBriefParseAction = withAuth(
   async (session, rawInput: unknown): Promise<StartProjectBriefParseResult> => {
     const parsed = startProjectBriefParseInputSchema.safeParse(rawInput);
     if (!parsed.success) {
-      return { success: false, error: 'Add at least one file to generate a brief.' };
+      return { success: false, error: INVALID_INPUT_ERROR };
     }
-    const { documents } = parsed.data;
+    const { documents, followUp, askFollowUp } = parsed.data;
+    const sourceText = parsed.data.text?.trim() || null;
+    if (documents.length === 0 && sourceText === null) {
+      return { success: false, error: NO_SOURCE_ERROR };
+    }
 
     // ⚠⚠ RULING A — treat the list as untrusted client input even though the uploader
     // produced it. Never log the key itself.
@@ -65,19 +115,40 @@ export const startProjectBriefParseAction = withAuth(
       };
     }
 
+    if (
+      followUp !== undefined &&
+      !(await isAnswerableParent({
+        parseId: followUp.parentParseId,
+        companyId: session.user.companyId,
+        requestedByUserId: session.user.id,
+      }))
+    ) {
+      log.warn('Project brief follow-up rejected', {
+        userId: session.user.id,
+        companyId: session.user.companyId,
+      });
+      return { success: false, error: BRIEF_FOLLOW_UP_REJECTED_ERROR };
+    }
+
     return enqueueProjectBriefParse({
       companyId: session.user.companyId,
       userId: session.user.id,
       source: {
-        source: 'documents',
+        source: 'requester',
         sourceDocuments: documents.map((doc) => ({
           r2Key: doc.r2Key,
           fileName: doc.fileName,
           contentType: doc.contentType,
           sizeBytes: doc.sizeBytes,
         })),
+        sourceText,
+        followUp: toFollowUpColumns(followUp, askFollowUp),
       },
-      logContext: { documentCount: documents.length },
+      logContext: {
+        documentCount: documents.length,
+        textLength: sourceText?.length ?? 0,
+        isFollowUp: followUp !== undefined,
+      },
     });
   }
 );

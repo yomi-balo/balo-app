@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 2
 published: true
-updated: 2026-12-22
+updated: 2026-12-23
 related: [turning-a-case-into-a-project, booking-a-consultation]
 ---
 
@@ -70,3 +70,25 @@ you can book the new one, and any link you shared to the proposal stops working,
 again from the proposal page. If the Balo team emailed you a link, the team can send you a new one.
 
 ![A project request's conversation with Priya Raman, with Book a call in the conversation header highlighted.](04)
+
+## Describing what you need
+
+Your request opens on one question: **What do you need done in Salesforce?** Write it however you
+like, then choose **Draft my brief**. We turn what you wrote into a short brief that you can check
+over and edit, and nothing is sent until you approve it. If you're not sure how to begin, pick one
+of the starting points under the box and change the words to suit you. If you started with a search
+on the home page, your words are already in the box.
+
+If you'd rather fill in each field yourself, choose **Use the form instead**. What you've typed
+comes with you into the description, unless you've already written one there.
+
+You can add files for more context, with or without writing anything. Choose **Add files**, or drag
+them anywhere onto the panel. We take PDF, PNG, JPEG, WEBP, TXT and VTT files: up to 4 files of 5 MB
+each, with TXT and VTT files up to 500 KB each. To draft a brief from them, keep the total to 10 MB
+or less, and TXT and VTT files to 600 KB between them. You need to be signed in to add files, and
+what you've typed is kept while you sign in.
+
+If there isn't quite enough to draft from, we ask you one follow-up question. Pick from the options,
+or add the detail in your own words (do that if you choose **Something else**), then choose
+**Draft my brief** again. We only ask once. We don't need passwords or logins, so please leave them
+out.

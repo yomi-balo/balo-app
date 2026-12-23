@@ -1,6 +1,7 @@
 import { and, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import type {
   ProjectBriefFailureReason,
+  ProjectBriefFollowUp,
   ProjectBriefParseResult,
   ProjectBriefParseSourceDocument,
 } from '@balo/shared/project-requests';
@@ -32,24 +33,47 @@ export interface ProjectBriefParseUsage {
 }
 
 /**
- * A parse has EXACTLY ONE source — the requester's documents, or one case's history — and the
- * `project_brief_parses_exactly_one_source` CHECK enforces the same rule in the database.
+ * BAL-724 — what makes a row a draft that may not ask: the answer to a `needs_detail` parse's
+ * question, or `''` with no parent for a draft that never asks.
+ */
+export interface ProjectBriefParseFollowUpInput {
+  /**
+   * ⚠ ALREADY OWNER-VALIDATED. The requester start action proved, through `findForOwner`, that
+   * this is the requester's own `needs_detail` row and is itself a first draft. This repository
+   * has no session and does not re-check it. `null` when no question was asked.
+   */
+  readonly parentParseId: string | null;
+  /** Trimmed, at most `MAX_FOLLOW_UP_ANSWER_LENGTH`. May be `''` — still may not ask. */
+  readonly answer: string;
+}
+
+/**
+ * A parse has EXACTLY ONE source — the requester's own input (documents, typed text, or both),
+ * or one case's history — and the `project_brief_parses_requester_or_case_source` CHECK enforces
+ * the same rule in the database.
  */
 export type CreateProjectBriefParseInput = {
   readonly companyId: string;
   readonly requestedByUserId: string;
 } & (
   | {
-      readonly source: 'documents';
+      readonly source: 'requester';
       /**
        * ⚠⚠ ALREADY SESSION-VALIDATED. This repository does NOT and
-       * CANNOT check the keys — it has no session. The documents start action re-derives
+       * CANNOT check the keys — it has no session. The requester start action re-derives
        * `project-documents/{session.companyId}/{session.userId}/` for every key before calling
        * here, and this is the ONLY write path into `source_documents`. A second caller of
        * `create` that skipped that check would defeat the gate that makes the
-       * `{ parseId }`-only job payload safe. Must be non-empty (CHECK).
+       * `{ parseId }`-only job payload safe. `[]` for a text-only source.
        */
       readonly sourceDocuments: readonly ProjectBriefParseSourceDocument[];
+      /**
+       * The trimmed typed description, or `null` when none was typed. Documents, text, or both
+       * must be present (CHECK).
+       */
+      readonly sourceText: string | null;
+      /** `null` on a first draft, the one draft that may ask a question. */
+      readonly followUp: ProjectBriefParseFollowUpInput | null;
     }
   | {
       readonly source: 'case';
@@ -91,6 +115,11 @@ export interface MarkProjectBriefParseFailedInput {
   readonly audit?: ProjectBriefParseAudit;
   /** Absent for the same reason, and also when the provider reported no usage. */
   readonly usage?: ProjectBriefParseUsage;
+  /**
+   * BAL-724 — the follow-up question, only with `failureReason: 'needs_detail'` and only when it
+   * passed `narrowProjectBriefFollowUp`. Absent or `null` ⇒ the panel asks the fallback question.
+   */
+  readonly followUp?: ProjectBriefFollowUp | null;
 }
 
 export interface CountProjectBriefParsesInput {
@@ -211,18 +240,27 @@ export const projectBriefParsesRepository = {
    * `reference_bullmq_jobid_must_be_per_write_not_per_state`). The previous row stays as
    * historical record.
    *
-   * A case source writes `source_documents = []` and `source_engagement_id`; a documents source
-   * leaves `source_engagement_id` NULL.
+   * A case source writes `source_documents = []` and `source_engagement_id`, and leaves the
+   * text and follow-up columns NULL; a requester source leaves `source_engagement_id` NULL.
    */
   async create(input: CreateProjectBriefParseInput): Promise<ProjectBriefParse> {
     const sourceColumns =
       input.source === 'case'
-        ? { sourceDocuments: [], sourceEngagementId: input.sourceEngagementId }
+        ? {
+            sourceDocuments: [],
+            sourceText: null,
+            sourceEngagementId: input.sourceEngagementId,
+            parentParseId: null,
+            followUpAnswer: null,
+          }
         : {
             // Copied into a mutable array for the jsonb column; the input stays `readonly` so a
             // caller's array cannot be mutated by this package.
             sourceDocuments: [...input.sourceDocuments],
+            sourceText: input.sourceText,
             sourceEngagementId: null,
+            parentParseId: input.followUp?.parentParseId ?? null,
+            followUpAnswer: input.followUp?.answer ?? null,
           };
     const [row] = await db
       .insert(projectBriefParses)
@@ -289,8 +327,10 @@ export const projectBriefParsesRepository = {
    * ⚠ THE WORKER'S READ, AND THE ONLY UNSCOPED ONE. A BullMQ processor has no session to scope
    * by. Its protection is Gate 3 — it re-asserts every `source_documents` key against the
    * prefix derived from THIS ROW's `companyId`/`requestedByUserId` (or, for a case source, the
-   * case gate checks the case against THIS ROW's `companyId`). Do not call it from a request
-   * path; use `findForOwner` or `findForRequester` there.
+   * case gate checks the case against THIS ROW's `companyId`). The worker also reads a second
+   * draft's parent here, and uses its question only when the parent's `companyId` and
+   * `requestedByUserId` match the child's. Do not call it from a request path; use
+   * `findForOwner` or `findForRequester` there.
    */
   async findById(parseId: string): Promise<ProjectBriefParse | undefined> {
     const [row] = await db
@@ -332,6 +372,7 @@ export const projectBriefParsesRepository = {
    * result the client may already be looking at.
    *
    * `audit`/`usage` are optional: an `enqueue_failed` or a `too_large` never reached the model.
+   * `followUp` is written only by a `needs_detail` failure and is NULL for every other.
    */
   async markFailed(
     input: MarkProjectBriefParseFailedInput
@@ -340,6 +381,7 @@ export const projectBriefParsesRepository = {
       .update(projectBriefParses)
       .set({
         failureReason: input.failureReason,
+        followUp: input.followUp ?? null,
         completedAt: new Date(),
         ...auditColumns(input.audit, input.usage),
       })

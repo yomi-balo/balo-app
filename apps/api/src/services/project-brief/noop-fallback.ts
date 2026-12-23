@@ -1,4 +1,4 @@
-import type { BriefParseOutput } from './prompts.js';
+import { EMPTY_FOLLOW_UP, type BriefParseOutput } from './prompts.js';
 
 /**
  * ⚠⚠ THE SYNTHETIC MARKER. Exported as constants, and asserted against these exact literals in
@@ -12,6 +12,10 @@ export const PROJECT_BRIEF_NOOP_TITLE = 'Draft brief (development placeholder)';
 /** The claim-nothing sentence. It must keep saying the documents were NOT read. */
 export const PROJECT_BRIEF_NOOP_DISCLAIMER =
   'Development placeholder — no model was called, so the attached documents were not read.';
+
+/** {@link PROJECT_BRIEF_NOOP_DISCLAIMER} for a source that is typed text with no files. */
+export const PROJECT_BRIEF_NOOP_TEXT_DISCLAIMER =
+  'Development placeholder — no model was called, so the typed description was not read.';
 
 /**
  * ⚠ DEV/CI ONLY — unreachable in production (`createAiClient` throws when the key is absent).
@@ -27,12 +31,17 @@ export const PROJECT_BRIEF_NOOP_DISCLAIMER =
  * draft a human will read as extracted signal.
  */
 export function projectBriefNoopResult(fileNames: readonly string[]): BriefParseOutput {
-  const fileList = fileNames.map((name) => `- ${name}`).join('\n');
+  const textOnly = fileNames.length === 0;
+  const disclaimer = textOnly ? PROJECT_BRIEF_NOOP_TEXT_DISCLAIMER : PROJECT_BRIEF_NOOP_DISCLAIMER;
+  const fileList = textOnly
+    ? '(typed description)'
+    : fileNames.map((name) => `- ${name}`).join('\n');
   return {
     outcome: 'drafted',
     suspectedInjection: false,
+    followUp: EMPTY_FOLLOW_UP,
     title: PROJECT_BRIEF_NOOP_TITLE,
-    descriptionMarkdown: `${PROJECT_BRIEF_NOOP_DISCLAIMER}\n\n${fileList}`,
+    descriptionMarkdown: `${disclaimer}\n\n${fileList}`,
     tagSlugs: [],
     productSlugs: [],
     unmatchedTagLabels: [],
@@ -56,6 +65,7 @@ export function projectBriefCaseNoopResult(caseTitle: string): BriefParseOutput 
   return {
     outcome: 'drafted',
     suspectedInjection: false,
+    followUp: EMPTY_FOLLOW_UP,
     title: `${PROJECT_BRIEF_NOOP_TITLE} — ${caseTitle}`,
     descriptionMarkdown,
     tagSlugs: [],

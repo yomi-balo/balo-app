@@ -101,6 +101,33 @@ describe('getProjectBriefParseAction', () => {
     expect(result).toEqual({ status: 'failed', failureReason: 'unknown' });
   });
 
+  // ── BAL-724 — the follow-up question ────────────────────────────────────────────────────
+  const question = {
+    topic: 'current_tools',
+    question: 'What do you use today?',
+    options: ['Spreadsheets', 'Another CRM'],
+    allowMultiple: true,
+  };
+
+  it.each([
+    ['a valid stored question', question, question],
+    ['no stored question (the fallback)', null, null],
+    ['a stored question that breaks a bound', { ...question, options: ['Only one'] }, null],
+  ])('a needs_detail row with %s', async (_label, stored, followUp) => {
+    mockFindForOwner.mockResolvedValue({
+      id: PARSE_ID,
+      result: null,
+      failureReason: 'needs_detail',
+      followUp: stored,
+      completedAt: new Date(),
+      createdAt: new Date(),
+    });
+
+    const result = await getProjectBriefParseAction({ parseId: PARSE_ID });
+
+    expect(result).toEqual({ status: 'needs_detail', parseId: PARSE_ID, followUp });
+  });
+
   /** A succeeded row whose stored markdown is `descriptionMarkdown`. */
   function succeededRow(descriptionMarkdown: string): Record<string, unknown> {
     return {

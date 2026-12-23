@@ -161,34 +161,19 @@ describe('seedFromHeroQuery', () => {
     expect(seedFromHeroQuery('   ', [])).toEqual({ seed: undefined, seededInto: 'none' });
   });
 
-  it('seeds a title at exactly 120 trimmed characters', () => {
-    const query = 'a'.repeat(120);
-    const { seed, seededInto } = seedFromHeroQuery(query, []);
-    expect(seededInto).toBe('title');
-    expect(seed).toEqual({ title: query });
-  });
+  it.each(['migrate everything', 'a'.repeat(400)])(
+    'seeds the describe text at any length (%#)',
+    (query) => {
+      expect(seedFromHeroQuery(`  ${query}  `, [])).toEqual({
+        seed: { describeText: query },
+        seededInto: 'describe',
+      });
+    }
+  );
 
-  it('seeds a description at 121 trimmed characters', () => {
-    const query = 'a'.repeat(121);
-    const { seed, seededInto } = seedFromHeroQuery(query, []);
-    expect(seededInto).toBe('description');
-    expect(seed).toEqual({ descriptionText: query });
-  });
-
-  it('measures the 120-char cutoff against the TRIMMED length, not the raw length', () => {
-    const trimmed = 'a'.repeat(120);
-    const padded = `  ${trimmed}  `;
-    const { seed, seededInto } = seedFromHeroQuery(padded, []);
-    expect(seededInto).toBe('title');
-    expect(seed).toEqual({ title: trimmed });
-  });
-
-  it('a padded query over 120 trimmed characters still becomes a description', () => {
-    const trimmed = 'a'.repeat(125);
-    const padded = `  ${trimmed}  `;
-    const { seed, seededInto } = seedFromHeroQuery(padded, []);
-    expect(seededInto).toBe('description');
-    expect(seed).toEqual({ descriptionText: trimmed });
+  it('holds the seeded text to the brief action’s 4,000-character cap', () => {
+    const { seed } = seedFromHeroQuery('a'.repeat(4001), []);
+    expect(seed?.describeText).toHaveLength(4000);
   });
 
   it('an empty query with selected products seeds only productIds, seededInto stays none', () => {
@@ -199,13 +184,13 @@ describe('seedFromHeroQuery', () => {
 
   it('omits productIds entirely when no products are selected', () => {
     const { seed } = seedFromHeroQuery('migrate everything', []);
-    expect(seed).toEqual({ title: 'migrate everything' });
     expect(seed).not.toHaveProperty('productIds');
   });
 
-  it('combines a title seed with selected products', () => {
-    const { seed, seededInto } = seedFromHeroQuery('migrate everything', ['prod-1']);
-    expect(seededInto).toBe('title');
-    expect(seed).toEqual({ title: 'migrate everything', productIds: ['prod-1'] });
+  it('combines the text seed with selected products', () => {
+    expect(seedFromHeroQuery('migrate everything', ['prod-1'])).toEqual({
+      seed: { describeText: 'migrate everything', productIds: ['prod-1'] },
+      seededInto: 'describe',
+    });
   });
 });

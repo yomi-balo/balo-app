@@ -30,6 +30,7 @@ const DRAFT: ProjectDraft = {
   budgetMaxCents: 7000000,
   timeline: 'Target go-live: end of Q3',
   caseFileSelections: {},
+  describeText: '',
   caseBriefSnapshot: null,
   source: 'manual',
   seededFrom: null,

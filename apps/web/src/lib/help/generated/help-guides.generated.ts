@@ -2224,7 +2224,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "cases-projects"
     },
     "order": 2,
-    "updated": "2026-12-22",
+    "updated": "2026-12-23",
     "related": [
       "turning-a-case-into-a-project",
       "booking-a-consultation"
@@ -2308,6 +2308,18 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           "width": 1228,
           "height": 480
         }
+      },
+      {
+        "n": 5,
+        "title": "Describing what you need",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Your request opens on one question: <strong>What do you need done in Salesforce?</strong> Write it however you\nlike, then choose <strong>Draft my brief</strong>. We turn what you wrote into a short brief that you can check\nover and edit, and nothing is sent until you approve it. If you're not sure how to begin, pick one\nof the starting points under the box and change the words to suit you. If you started with a search\non the home page, your words are already in the box.</p>\n<p>If you'd rather fill in each field yourself, choose <strong>Use the form instead</strong>. What you've typed\ncomes with you into the description, unless you've already written one there.</p>\n<p>You can add files for more context, with or without writing anything. Choose <strong>Add files</strong>, or drag\nthem anywhere onto the panel. We take PDF, PNG, JPEG, WEBP, TXT and VTT files: up to 4 files of 5 MB\neach, with TXT and VTT files up to 500 KB each. To draft a brief from them, keep the total to 10 MB\nor less, and TXT and VTT files to 600 KB between them. You need to be signed in to add files, and\nwhat you've typed is kept while you sign in.</p>\n<p>If there isn't quite enough to draft from, we ask you one follow-up question. Pick from the options,\nor add the detail in your own words (do that if you choose <strong>Something else</strong>), then choose\n<strong>Draft my brief</strong> again. We only ask once. We don't need passwords or logins, so please leave them\nout.</p>",
+            "id": "s5-b0"
+          }
+        ],
+        "screenshot": null
       }
     ]
   },

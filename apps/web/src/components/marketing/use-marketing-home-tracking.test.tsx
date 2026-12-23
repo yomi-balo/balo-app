@@ -203,12 +203,18 @@ describe('useMarketingHomeTracking — BAL-582 dual-intent hero verbs', () => {
   });
 
   it('heroProjectCtaClicked emits query_length, product_count, signed_in, seeded_into and source', () => {
-    renderTracking().heroProjectCtaClicked('migrate us from HubSpot', 2, true, 'title', 'submit');
+    renderTracking().heroProjectCtaClicked(
+      'migrate us from HubSpot',
+      2,
+      true,
+      'describe',
+      'submit'
+    );
     expect(trackMock).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.HERO_PROJECT_CTA_CLICKED, {
       query_length: 23,
       product_count: 2,
       signed_in: true,
-      seeded_into: 'title',
+      seeded_into: 'describe',
       source: 'submit',
       home_version: 'v4',
     });
@@ -220,7 +226,7 @@ describe('useMarketingHomeTracking — BAL-582 dual-intent hero verbs', () => {
       'acme corp migration project',
       0,
       false,
-      'description',
+      'describe',
       'nudge'
     );
     const [, props] = trackMock.mock.calls[0] ?? [];
@@ -229,14 +235,14 @@ describe('useMarketingHomeTracking — BAL-582 dual-intent hero verbs', () => {
       query_length: 27,
       product_count: 0,
       signed_in: false,
-      seeded_into: 'description',
+      seeded_into: 'describe',
       source: 'nudge',
       home_version: 'v4',
     });
   });
 
   it('the nudge CTA source is distinct from the submit source', () => {
-    renderTracking().heroProjectCtaClicked('a', 0, true, 'title', 'nudge');
+    renderTracking().heroProjectCtaClicked('a', 0, true, 'describe', 'nudge');
     expect(trackMock).toHaveBeenCalledWith(
       MARKETING_HOME_EVENTS.HERO_PROJECT_CTA_CLICKED,
       expect.objectContaining({ source: 'nudge' })

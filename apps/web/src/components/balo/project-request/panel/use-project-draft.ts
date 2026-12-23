@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectRouting } from './send-to-selector';
 import type { ProjectDocumentRef } from '@/lib/project-request/actions/schemas';
 import {
+  MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
   PROJECT_DOCUMENT_CONTENT_TYPES,
   type ProjectRequestEntryPoint,
 } from '@balo/shared/project-requests';
@@ -17,6 +18,8 @@ export type { ProjectRequestEntryPoint };
 
 export interface ProjectDraft {
   routing: ProjectRouting;
+  /** What the client typed on the `describe` step, as plain text. Empty on every other mount. */
+  describeText: string;
   title: string;
   /** Sanitisable TipTap HTML for the brief. */
   descriptionHtml: string;
@@ -100,6 +103,7 @@ export interface DraftSeedOrigin {
 type DraftWithoutRouting = Omit<ProjectDraft, 'routing'>;
 
 const EMPTY_DRAFT_WITHOUT_ROUTING: DraftWithoutRouting = {
+  describeText: '',
   title: '',
   descriptionHtml: '',
   tagIds: [],
@@ -163,6 +167,11 @@ function draftKey(
 function readStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((v): v is string => typeof v === 'string');
+}
+
+/** Narrow persisted `describeText`, held to the cap the brief action accepts. */
+function readDescribeText(value: unknown): string {
+  return typeof value === 'string' ? value.slice(0, MAX_PROJECT_DESCRIPTION_TEXT_LENGTH) : '';
 }
 
 /** Narrow an unknown to a non-negative integer, else null. */
@@ -323,6 +332,7 @@ function readDraft(
     }
     return {
       routing: readRouting(record.routing, defaultRouting),
+      describeText: readDescribeText(record.describeText),
       title: typeof record.title === 'string' ? record.title : '',
       descriptionHtml: typeof record.descriptionHtml === 'string' ? record.descriptionHtml : '',
       tagIds: readStringArray(record.tagIds),
@@ -364,9 +374,7 @@ export function clearEntryPointDraft(entryPoint: ProjectRequestEntryPoint): void
 }
 
 /** The fields a fresh request can be started with. */
-export type FreshDraftFields = Partial<
-  Pick<ProjectDraft, 'title' | 'descriptionHtml' | 'seededFrom'>
->;
+export type FreshDraftFields = Partial<Pick<ProjectDraft, 'describeText' | 'seededFrom'>>;
 
 /**
  * BAL-589 — `setField` also accepts an UPDATER, exactly like React's own `setState`

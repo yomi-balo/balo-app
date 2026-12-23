@@ -3,6 +3,9 @@ import { useCallback, useState } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { track, PROJECT_EVENTS } from '@/lib/analytics';
 import type { ProjectBriefDraftPatch } from '@/lib/project-request/actions/get-project-brief-parse';
+import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
+import type { ProjectBriefQuestion } from './use-project-brief-generation';
+import type { PanelMode } from './project-seed';
 
 vi.mock('server-only', () => ({}));
 
@@ -11,7 +14,15 @@ vi.mock('server-only', () => ({}));
  * what `useAiBriefFlow` guards, and reaching it through a real 2s interval would make a fast,
  * deterministic test slow and flaky for no extra coverage.
  */
-const captured: { onSucceeded?: (patch: ProjectBriefDraftPatch) => void } = {};
+const captured: {
+  onSucceeded?: (patch: ProjectBriefDraftPatch) => void;
+  onNeedsDetail?: (question: ProjectBriefQuestion) => void;
+} = {};
+const generation: {
+  phase: 'generating' | 'failed';
+  failureReason: ProjectBriefFailureReason | null;
+  startError: string | null;
+} = { phase: 'generating', failureReason: null, startError: null };
 // `start` is `Promise<void>`; the real hook's `start()` resolves rather than
 // rejects on every EXPECTED failure, so the mock does too by default (`.catch` on its result
 // must have something to call `.catch` on).
@@ -21,12 +32,15 @@ const mockCancel = vi.fn();
 vi.mock('./use-project-brief-generation', () => ({
   useProjectBriefGeneration: (options: {
     onSucceeded: (patch: ProjectBriefDraftPatch) => void;
+    onNeedsDetail?: (question: ProjectBriefQuestion) => void;
   }) => {
     captured.onSucceeded = options.onSucceeded;
+    captured.onNeedsDetail = options.onNeedsDetail;
     return {
-      phase: 'generating' as const,
+      phase: generation.phase,
       headingIndex: 0 as const,
-      failureReason: null,
+      failureReason: generation.failureReason,
+      startError: generation.startError,
       start: mockStart,
       dismissFailure: mockDismissFailure,
       cancel: mockCancel,
@@ -37,11 +51,13 @@ vi.mock('./use-project-brief-generation', () => ({
   reportUnexpectedBriefError: vi.fn(),
 }));
 
+import { BRIEF_FOLLOW_UP_REJECTED_ERROR } from '@/lib/project-request/brief-start-errors';
 import { useAiBriefFlow } from './use-ai-brief-flow';
 import type { ProjectDraft } from './use-project-draft';
 
 const DRAFT: ProjectDraft = {
   routing: 'direct',
+  describeText: '',
   title: '',
   descriptionHtml: '',
   tagIds: [],
@@ -94,6 +110,7 @@ function renderFlow(isFlowActive: boolean, draft: ProjectDraft = DRAFT) {
         setField,
         setStep,
         isFlowActive: active,
+        mode: 'client',
       }),
     { initialProps: { active: isFlowActive, currentDraft: draft } }
   );
@@ -202,6 +219,7 @@ describe('useAiBriefFlow — the regenerate clobber-guard snapshot (fix round F1
           setField,
           setStep: vi.fn(),
           isFlowActive: true,
+          mode: 'client',
         }),
       { initialProps: { draft: DRAFT } }
     );
@@ -250,6 +268,7 @@ function renderConnectedFlow(initialDraft: ProjectDraft) {
         setField,
         setStep,
         isFlowActive: true,
+        mode: 'client',
       }),
     };
   });
@@ -291,7 +310,7 @@ describe('useAiBriefFlow — capturedAiState / clearAiState / restoreAiState (th
       unmatchedLabels: { tags: [], products: [] },
       editedFields: [],
       promptVersion: 'v2',
-      documentsKey: null,
+      sourceKey: null,
     });
   });
 
@@ -598,6 +617,7 @@ describe('useAiBriefFlow — BAL-582 context-free entry analytics', () => {
         setField: vi.fn(),
         setStep: vi.fn(),
         isFlowActive: true,
+        mode: 'client',
       })
     );
 
@@ -607,5 +627,346 @@ describe('useAiBriefFlow — BAL-582 context-free entry analytics', () => {
       entry_point: 'home',
       method: 'ai',
     });
+  });
+});
+
+describe('useAiBriefFlow — the describe step and its one question (BAL-724)', () => {
+  const TYPED: ProjectDraft = {
+    ...DRAFT,
+    source: 'manual',
+    describeText: '  Migrate from HubSpot  ',
+  };
+  const QUESTION: ProjectBriefQuestion = {
+    parseId: 'parse-1',
+    followUp: {
+      topic: 'current_tools',
+      question: 'What do you use HubSpot for today?',
+      options: ['Sales', 'Marketing'],
+      allowMultiple: true,
+    },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    captured.onSucceeded = undefined;
+    captured.onNeedsDetail = undefined;
+    generation.phase = 'generating';
+    generation.failureReason = null;
+    generation.startError = null;
+  });
+
+  function renderDescribe(
+    options: { draft?: ProjectDraft; mode?: PanelMode; onAuthRequired?: () => void } = {}
+  ) {
+    const setStep = vi.fn();
+    const view = renderHook(
+      ({ active }: { active: boolean }) => {
+        const [draft, setDraftState] = useState(options.draft ?? TYPED);
+        const setField = useCallback(
+          <K extends keyof ProjectDraft>(key: K, value: ProjectDraft[K]) => {
+            setDraftState((prev) => ({ ...prev, [key]: value }));
+          },
+          []
+        );
+        const flow = useAiBriefFlow({
+          expertProfileId: undefined,
+          entryPoint: 'home',
+          draft,
+          setField,
+          setStep,
+          isFlowActive: active,
+          mode: options.mode ?? 'client',
+          onAuthRequired: options.onAuthRequired,
+        });
+        return { draft, setDraftState, flow };
+      },
+      { initialProps: { active: true } }
+    );
+    return { view, setStep };
+  }
+
+  function asked(): ReturnType<typeof renderDescribe> {
+    const harness = renderDescribe();
+    act(() => harness.view.result.current.flow.handleDraftFromDescribe());
+    act(() => captured.onNeedsDetail?.(QUESTION));
+    return harness;
+  }
+
+  it('asks a signed-out visitor to sign in and starts nothing', () => {
+    const onAuthRequired = vi.fn();
+    const { view } = renderDescribe({ onAuthRequired });
+
+    act(() => view.result.current.flow.handleDraftFromDescribe());
+
+    expect(onAuthRequired).toHaveBeenCalledTimes(1);
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(view.result.current.draft.source).toBe('manual');
+  });
+
+  it('drafts from the trimmed text, choosing the AI path', () => {
+    const { view } = renderDescribe();
+
+    act(() => view.result.current.flow.handleDraftFromDescribe());
+
+    expect(mockStart).toHaveBeenCalledWith({
+      kind: 'requester',
+      documents: [],
+      text: 'Migrate from HubSpot',
+      followUp: null,
+    });
+    expect(view.result.current.draft.source).toBe('ai');
+    expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_ENTRY_SELECTED, {
+      entry_point: 'home',
+      method: 'ai',
+    });
+  });
+
+  it('holds the question and reports it shown', () => {
+    const { view } = asked();
+
+    expect(view.result.current.flow.pendingFollowUp).toEqual(QUESTION);
+    expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_SHOWN, {
+      option_count: 2,
+      used_fallback: false,
+    });
+  });
+
+  it('reports the fallback question as shown with no options', () => {
+    renderDescribe();
+    act(() => captured.onNeedsDetail?.({ parseId: 'parse-1', followUp: null }));
+
+    expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_SHOWN, {
+      option_count: 0,
+      used_fallback: true,
+    });
+  });
+
+  it('ignores a question that lands after the flow was abandoned', () => {
+    const { view } = renderDescribe();
+    view.rerender({ active: false });
+
+    act(() => captured.onNeedsDetail?.(QUESTION));
+
+    expect(view.result.current.flow.pendingFollowUp).toBeNull();
+    expect(track).not.toHaveBeenCalledWith(
+      PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_SHOWN,
+      expect.anything()
+    );
+  });
+
+  it('answering drafts again with the parent and answer, and a retry re-sends them', () => {
+    const { view } = asked();
+    mockStart.mockClear();
+
+    act(() =>
+      view.result.current.flow.handleAnswerFollowUp({
+        selected: ['Sales', 'Marketing'],
+        text: ' 20 people ',
+      })
+    );
+
+    const followUp = { parentParseId: 'parse-1', answer: 'Sales; Marketing\n20 people' };
+    expect(mockStart).toHaveBeenLastCalledWith(expect.objectContaining({ followUp }));
+    // The question stays until a brief lands, so a failed draft comes back to it.
+    expect(view.result.current.flow.pendingFollowUp).toEqual(QUESTION);
+    expect(view.result.current.flow.submittedAnswer).toEqual({
+      selected: ['Sales', 'Marketing'],
+      text: ' 20 people ',
+    });
+    expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_ANSWERED, {
+      selected_count: 2,
+      has_text: true,
+    });
+
+    act(() => view.result.current.flow.handleRetryGenerate());
+    expect(mockStart).toHaveBeenLastCalledWith(expect.objectContaining({ followUp }));
+  });
+
+  it('after Edit, the next draft carries the parent with an empty answer', () => {
+    const { view } = asked();
+    mockStart.mockClear();
+
+    act(() => view.result.current.flow.handleEditFollowUp());
+    expect(view.result.current.flow.pendingFollowUp).toBeNull();
+    expect(mockStart).not.toHaveBeenCalled();
+
+    act(() => view.result.current.flow.handleDraftFromDescribe());
+    expect(mockStart).toHaveBeenLastCalledWith(
+      expect.objectContaining({ followUp: { parentParseId: 'parse-1', answer: '' } })
+    );
+  });
+
+  it.each(['clearAiState', 'restoreAiState'] as const)('%s forgets the question', (reset) => {
+    const { view } = asked();
+    mockStart.mockClear();
+    mockCancel.mockClear();
+
+    act(() => {
+      if (reset === 'clearAiState') view.result.current.flow.clearAiState();
+      else view.result.current.flow.restoreAiState(null);
+    });
+    expect(view.result.current.flow.pendingFollowUp).toBeNull();
+
+    act(() => view.result.current.flow.handleDraftFromDescribe());
+    expect(mockStart).toHaveBeenLastCalledWith(expect.objectContaining({ followUp: null }));
+  });
+
+  it('an Undo abandons whatever the replaced draft was generating', () => {
+    const { view } = renderDescribe();
+    mockCancel.mockClear();
+
+    act(() => view.result.current.flow.restoreAiState(null));
+
+    expect(mockCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('a brief landing retires the question and its answer', () => {
+    const { view } = asked();
+    act(() => view.result.current.flow.handleAnswerFollowUp({ selected: ['Sales'], text: '' }));
+
+    act(() => captured.onSucceeded?.(PATCH));
+
+    expect(view.result.current.flow.pendingFollowUp).toBeNull();
+    expect(view.result.current.flow.submittedAnswer).toBeNull();
+  });
+
+  it('moves to the describe step when a question arrives, wherever the draft started', () => {
+    const { setStep } = renderDescribe();
+
+    act(() => captured.onNeedsDetail?.(QUESTION));
+
+    expect(setStep).toHaveBeenLastCalledWith('describe');
+  });
+
+  it('a refused question is not re-sent: the answer travels in the text and nothing is asked', () => {
+    const { view } = asked();
+    act(() => view.result.current.flow.handleAnswerFollowUp({ selected: ['Sales'], text: '' }));
+    generation.phase = 'failed';
+    generation.startError = BRIEF_FOLLOW_UP_REJECTED_ERROR;
+    view.rerender({ active: true });
+
+    act(() => view.result.current.flow.handleRetryGenerate());
+
+    expect(mockStart).toHaveBeenLastCalledWith({
+      kind: 'requester',
+      documents: [],
+      text: 'Migrate from HubSpot\n\nSales',
+      followUp: null,
+      askFollowUp: false,
+    });
+  });
+
+  it.each<[string, Partial<ProjectDraft>]>([
+    ['a title', { title: 'Mine' }],
+    ['a description', { descriptionHtml: '<p>Mine</p>' }],
+    ['a tag', { tagIds: ['t1'] }],
+    ['a product', { productIds: ['p1'] }],
+  ])('confirms before a first draft replaces %s written by hand', (_what, fields) => {
+    const { view } = renderDescribe({ draft: { ...TYPED, ...fields } });
+
+    act(() => view.result.current.flow.handleDraftFromDescribe());
+
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(view.result.current.flow.regenerateConfirmOpen).toBe(true);
+    expect(view.result.current.flow.confirmReplacesHandWritten).toBe(true);
+    expect(view.result.current.draft.source).toBe('manual');
+
+    act(() => view.result.current.flow.handleConfirmRegenerate());
+
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(view.result.current.draft.source).toBe('ai');
+    expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_AI_GENERATE_STARTED, {
+      document_count: 0,
+      is_regenerate: false,
+    });
+    expect(track).not.toHaveBeenCalledWith(
+      PROJECT_EVENTS.PROJECT_AI_REGENERATE_CLICKED,
+      expect.anything()
+    );
+  });
+
+  it.each<[string, Partial<ProjectDraft>]>([
+    [
+      'the seeded product chips',
+      { productIds: ['p1'], seededFrom: { text: null, productIds: ['p1'] } },
+    ],
+    ['a description that is the typed text', { descriptionHtml: '<p>Migrate from HubSpot</p>' }],
+  ])('needs no confirm for %s', (_what, fields) => {
+    const { view } = renderDescribe({ draft: { ...TYPED, ...fields } });
+
+    act(() => view.result.current.flow.handleDraftFromDescribe());
+
+    expect(mockStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('raise mode takes no question and sends no typed text', () => {
+    const { view } = renderDescribe({ mode: 'raise' });
+
+    expect(captured.onNeedsDetail).toBeUndefined();
+    act(() => view.result.current.flow.handleGenerateClick());
+    expect(mockStart).toHaveBeenCalledWith(
+      expect.objectContaining({ text: '', askFollowUp: false })
+    );
+  });
+
+  it('the brief belongs to its text as well as its files', () => {
+    const { view } = renderDescribe();
+    act(() => view.result.current.flow.handleDraftFromDescribe());
+    act(() => captured.onSucceeded?.(PATCH));
+    expect(view.result.current.flow.hasBriefForCurrentSource).toBe(true);
+
+    act(() =>
+      view.result.current.setDraftState((prev) => ({ ...prev, describeText: 'Something new' }))
+    );
+    expect(view.result.current.flow.hasBriefForCurrentSource).toBe(false);
+  });
+
+  it('keeps the generation while typed text remains, and cancels once nothing does', () => {
+    const { view } = renderDescribe({
+      draft: { ...DRAFT_WITH_DOC, describeText: 'Migrate from HubSpot' },
+    });
+    mockCancel.mockClear();
+
+    act(() => view.result.current.setDraftState((prev) => ({ ...prev, documents: [] })));
+    expect(mockCancel).not.toHaveBeenCalled();
+
+    act(() => view.result.current.setDraftState((prev) => ({ ...prev, describeText: '  ' })));
+    expect(mockCancel).toHaveBeenCalled();
+  });
+
+  it('writing it yourself carries the typed text into an empty description', () => {
+    const { view, setStep } = renderDescribe();
+
+    act(() => view.result.current.flow.handleWriteItMyself());
+
+    expect(view.result.current.draft.descriptionHtml).toBe('<p>Migrate from HubSpot</p>');
+    expect(view.result.current.draft.source).toBe('manual');
+    expect(setStep).toHaveBeenLastCalledWith('manual');
+    expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_ENTRY_SELECTED, {
+      entry_point: 'home',
+      method: 'manual',
+    });
+  });
+
+  it('writing it yourself never overwrites a description', () => {
+    const { view } = renderDescribe({ draft: { ...TYPED, descriptionHtml: '<p>Mine</p>' } });
+
+    act(() => view.result.current.flow.handleWriteItMyself());
+
+    expect(view.result.current.draft.descriptionHtml).toBe('<p>Mine</p>');
+  });
+
+  it.each<[ProjectBriefFailureReason, number]>([
+    ['needs_detail', 0],
+    ['unknown', 1],
+  ])('a %s failure fires GENERATE_FAILED %i times', (reason, times) => {
+    generation.phase = 'failed';
+    generation.failureReason = reason;
+    renderDescribe();
+
+    const failures = vi
+      .mocked(track)
+      .mock.calls.filter(([event]) => event === PROJECT_EVENTS.PROJECT_AI_GENERATE_FAILED);
+    expect(failures).toHaveLength(times);
   });
 });
