@@ -146,6 +146,18 @@ export interface RequestDetailView {
    */
   onDirectLeg: boolean;
   /**
+   * The chosen expert's first name for the client's progress steps — client lens only, and
+   * non-null exactly when {@link RequestDetailView.onDirectLeg} is true (`null` otherwise).
+   * Falls back to "Your expert" when the expert has no first name.
+   */
+  directExpertFirstName: string | null;
+  /**
+   * At least one expert's track is not declined, whether or not it has opened to the client.
+   * `false` once every expert has passed or been removed, which can leave `status` ahead of
+   * reality. Drives the client's progress steps only.
+   */
+  hasLiveExpert: boolean;
+  /**
    * Kickoff-board gate state — populated for the client + admin lenses when the
    * request is at `accepted`/`kickoff_approved` and an accepted relationship
    * exists; for the expert lens ONLY when the viewer IS the accepted/winning
@@ -302,6 +314,34 @@ function deriveViewerRelationshipStatus(
   return relationship?.status ?? null;
 }
 
+/**
+ * The chosen expert's live (non-declined) relationship on a direct request, or `undefined` for a
+ * `match` request or once that expert declined or was removed. `relationships` already excludes
+ * soft-deleted (removed) rows.
+ */
+function liveDirectRelationship(
+  request: ProjectRequestWithRelations
+): ProjectRequestWithRelations['relationships'][number] | undefined {
+  if (request.sendTo !== 'direct') return undefined;
+  return request.relationships.find(
+    (r) => r.expertProfileId === request.expertProfileId && r.status !== 'declined'
+  );
+}
+
+const DIRECT_EXPERT_NAME_FALLBACK = 'Your expert';
+
+/** See {@link RequestDetailView.directExpertFirstName}. */
+function deriveDirectExpertFirstName(
+  request: ProjectRequestWithRelations,
+  ctx: RequestViewerContext
+): string | null {
+  if (ctx.lens !== 'client') return null;
+  const relationship = liveDirectRelationship(request);
+  if (relationship === undefined) return null;
+  const firstName = relationship.expertProfile.user.firstName?.trim();
+  return firstName ? firstName : DIRECT_EXPERT_NAME_FALLBACK;
+}
+
 /** See {@link RequestDetailView.onDirectLeg}. */
 function deriveOnDirectLeg(
   request: ProjectRequestWithRelations,
@@ -309,10 +349,7 @@ function deriveOnDirectLeg(
 ): boolean {
   if (request.sendTo !== 'direct') return false;
   if (ctx.lens === 'client') {
-    // `relationships` already excludes soft-deleted (removed) rows.
-    return request.relationships.some(
-      (r) => r.expertProfileId === request.expertProfileId && r.status !== 'declined'
-    );
+    return liveDirectRelationship(request) !== undefined;
   }
   if (ctx.lens !== 'expert' || ctx.relationshipId === null) return false;
   const relationship = request.relationships.find((r) => r.id === ctx.relationshipId);
@@ -450,6 +487,8 @@ export function mapRequestToDetailView(
     viewerEoi: deriveViewerEoi(request, ctx),
     viewerRelationshipStatus: deriveViewerRelationshipStatus(request, ctx),
     onDirectLeg: deriveOnDirectLeg(request, ctx),
+    directExpertFirstName: deriveDirectExpertFirstName(request, ctx),
+    hasLiveExpert: request.relationships.some((r) => r.status !== 'declined'),
     kickoff: deriveKickoffView(request, ctx),
     liveTracksForClose: deriveLiveTracksForClose(visible, ctx),
     closed: deriveClosedSummary(

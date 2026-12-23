@@ -57,8 +57,8 @@ export const PROJECT_STEPS: readonly JourneyStep[] = [
   },
   {
     title: 'Meet your experts',
-    body: 'Our team introduces matched experts, usually within a day. Talk it through on a free intro call before you go any further.',
-    chips: ['Usually within a day', 'Free intro calls'],
+    body: 'Our team introduces matched experts, usually within one business day. Talk it through on a free intro call before you go any further.',
+    chips: ['Usually within one business day', 'Free intro calls'],
     mock: 'match',
   },
   {

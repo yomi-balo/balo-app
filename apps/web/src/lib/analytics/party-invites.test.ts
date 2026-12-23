@@ -28,6 +28,7 @@ describe('emitInvitesSent', () => {
       inviteCount: 3,
       joinMode: 'request',
       memberCount: 5,
+      surface: 'team',
       actorUserId: 'actor-1',
     });
     expect(mockTrack).toHaveBeenCalledTimes(1);
@@ -36,8 +37,24 @@ describe('emitInvitesSent', () => {
       invite_count: 3,
       join_mode: 'request',
       member_count: 5,
+      surface: 'team',
       distinct_id: 'actor-1',
     });
+  });
+
+  it('forwards the request_sent surface', () => {
+    emitInvitesSent({
+      partyType: 'company',
+      inviteCount: 1,
+      joinMode: 'auto',
+      memberCount: 2,
+      surface: 'request_sent',
+      actorUserId: 'actor-1',
+    });
+    expect(mockTrack).toHaveBeenCalledWith(
+      'party_invite_sent',
+      expect.objectContaining({ surface: 'request_sent' })
+    );
   });
 
   it('sends a null join_mode for an agency', () => {
@@ -46,6 +63,7 @@ describe('emitInvitesSent', () => {
       inviteCount: 1,
       joinMode: null,
       memberCount: 2,
+      surface: 'team',
       actorUserId: 'actor-1',
     });
     expect(mockTrack).toHaveBeenCalledWith(

@@ -11,6 +11,7 @@ import {
   type InviteRefusal,
   type InviteRefusalReason,
 } from '@balo/shared/parties';
+import type { PartyInviteSurface } from '@balo/analytics/events';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PARTY_INVITE_EVENTS, track } from '@/lib/analytics';
@@ -44,6 +45,8 @@ interface InviteComposerProps {
   members: readonly { email: string; name: string }[];
   /** Addresses that already have an invite waiting. */
   waitingEmails: readonly string[];
+  /** Where the composer is shown; tags the invite analytics. */
+  surface: PartyInviteSurface;
   /** The field stands open with no panel around it (inside the "just you" invitation). */
   bare?: boolean;
   autoFocus?: boolean;
@@ -78,7 +81,7 @@ function sentToast(emails: readonly string[]): string {
  */
 export function InviteComposer(props: Readonly<InviteComposerProps>): React.JSX.Element {
   const { party, partyName, partyId, joinMode, domains, bare = false, autoFocus = false } = props;
-  const { onCancel, onSent } = props;
+  const { onCancel, onSent, surface } = props;
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [pending, startTransition] = useTransition();
@@ -90,16 +93,16 @@ export function InviteComposer(props: Readonly<InviteComposerProps>): React.JSX.
     (reason: InviteRefusalReason | undefined, message: string) => {
       setError(message);
       if (isTrackedReason(reason)) {
-        track(PARTY_INVITE_EVENTS.REJECTED_INLINE, { party_type: party, reason });
+        track(PARTY_INVITE_EVENTS.REJECTED_INLINE, { party_type: party, reason, surface });
       }
     },
-    [party]
+    [party, surface]
   );
 
   const send = useCallback(
     async (emails: string[]): Promise<void> => {
       try {
-        const result = await sendPartyInvites({ partyType: party, partyId, emails });
+        const result = await sendPartyInvites({ partyType: party, partyId, emails, surface });
         if (!result.success) {
           reportRefusal(result.reason, result.error);
           return;
@@ -113,7 +116,7 @@ export function InviteComposer(props: Readonly<InviteComposerProps>): React.JSX.
         setError(SEND_ERROR);
       }
     },
-    [party, partyId, onSent, reportRefusal]
+    [party, partyId, surface, onSent, reportRefusal]
   );
 
   const handleSubmit = useCallback(

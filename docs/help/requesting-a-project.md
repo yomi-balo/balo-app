@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 2
 published: true
-updated: 2026-12-22
+updated: 2026-12-23
 related: [turning-a-case-into-a-project, booking-a-consultation]
 ---
 
@@ -70,3 +70,16 @@ you can book the new one, and any link you shared to the proposal stops working,
 again from the proposal page. If the Balo team emailed you a link, the team can send you a new one.
 
 ![A project request's conversation with Priya Raman, with Book a call in the conversation header highlighted.](04)
+
+## After you send your request
+
+The screen you land on confirms who has your brief and what happens next. Choose **Go to
+project** to open your request.
+
+If you manage your team and your company has a verified domain, you can also invite colleagues
+from that screen. Once they join your company on Balo, they can open the project too.
+
+Your project page shows five steps: **Brief sent**, **Under review**, **Meet your experts**,
+**Proposals** and **Project starts**. A request sent straight to an expert shows four: **Brief
+sent**, the expert's name followed by **is reviewing**, **Proposal** and **Project starts**. If
+the expert passes and our team takes over, it switches to the five steps.

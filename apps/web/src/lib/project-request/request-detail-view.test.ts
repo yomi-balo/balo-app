@@ -504,6 +504,87 @@ describe('mapRequestToDetailView — onDirectLeg', () => {
   });
 });
 
+describe('mapRequestToDetailView — directExpertFirstName', () => {
+  const direct = (relationships = [rel()]) =>
+    request({ sendTo: 'direct', expertProfileId: 'expert-1', relationships });
+  const clientCtx = ctx({ lens: 'client', relationshipId: null });
+
+  it('is the chosen expert first name on the client lens of a live direct request', () => {
+    const view = mapRequestToDetailView(direct(), clientCtx, NOW);
+    expect(view.directExpertFirstName).toBe('Priya');
+    expect(view.onDirectLeg).toBe(true);
+  });
+
+  it('is null once the chosen expert declined, and on a match request', () => {
+    expect(
+      mapRequestToDetailView(direct([rel({ status: 'declined' })]), clientCtx, NOW)
+        .directExpertFirstName
+    ).toBeNull();
+    expect(mapRequestToDetailView(request(), clientCtx, NOW).directExpertFirstName).toBeNull();
+  });
+
+  it('is null for the expert and admin lenses', () => {
+    expect(
+      mapRequestToDetailView(direct(), ctx({ lens: 'expert', relationshipId: 'rel-1' }), NOW)
+        .directExpertFirstName
+    ).toBeNull();
+    expect(
+      mapRequestToDetailView(
+        direct(),
+        ctx({ lens: 'admin', archetype: 'observer', relationshipId: null }),
+        NOW
+      ).directExpertFirstName
+    ).toBeNull();
+  });
+
+  it.each([[null], ['   '], ['']])('falls back to "Your expert" for first name %j', (firstName) => {
+    const noName = rel({
+      expertProfile: {
+        id: 'expert-1',
+        user: { id: 'user-expert', firstName, lastName: 'Nair' },
+      } as Relationship['expertProfile'],
+    });
+    const view = mapRequestToDetailView(direct([noName]), clientCtx, NOW);
+    expect(view.directExpertFirstName).toBe('Your expert');
+  });
+
+  it('trims the first name', () => {
+    const padded = rel({
+      expertProfile: {
+        id: 'expert-1',
+        user: { id: 'user-expert', firstName: '  Priya ', lastName: 'Nair' },
+      } as Relationship['expertProfile'],
+    });
+    expect(mapRequestToDetailView(direct([padded]), clientCtx, NOW).directExpertFirstName).toBe(
+      'Priya'
+    );
+  });
+});
+
+describe('mapRequestToDetailView — hasLiveExpert', () => {
+  const clientCtx = ctx({ lens: 'client', relationshipId: null });
+  const direct = (relationships = [rel()]) =>
+    request({ sendTo: 'direct', expertProfileId: 'expert-1', relationships });
+
+  it('is false once the direct expert declined', () => {
+    const view = mapRequestToDetailView(direct([rel({ status: 'declined' })]), clientCtx, NOW);
+    expect(view.hasLiveExpert).toBe(false);
+  });
+
+  it('is true while an expert track is live', () => {
+    expect(mapRequestToDetailView(direct(), clientCtx, NOW).hasLiveExpert).toBe(true);
+  });
+
+  it('counts a live track the client cannot see yet', () => {
+    const view = mapRequestToDetailView(
+      request({ relationships: [rel({ status: 'invited' })] }),
+      clientCtx,
+      NOW
+    );
+    expect(view.hasLiveExpert).toBe(true);
+  });
+});
+
 describe('mapRequestToDetailView — per-expert derived state (observer lens)', () => {
   const observerCtx = ctx({ lens: 'admin', archetype: 'observer' });
 
