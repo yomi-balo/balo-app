@@ -23,6 +23,7 @@ import { AdminHealthPanel } from './admin-health-panel';
 import { AdminFeeOverridePanel } from './admin-fee-override-panel';
 import { RequestDetailAnalytics } from './request-detail-analytics';
 import { StatusStepper } from './status-stepper';
+import { ClientStatusStepper } from './client-progress-steps';
 import { EoiEntry } from './eoi-entry';
 import { PassOnRequestControl } from './pass-on-request-control';
 import { ExpertCallBridgeProvider } from './expert-call-bridge';
@@ -270,6 +271,25 @@ function isBillingBlocked(
   );
 }
 
+/**
+ * The client sees five plain steps (four on the direct leg); experts and staff keep the
+ * eight-step pipeline. A display choice only: nothing here authorises anything.
+ */
+function PipelineStepper({
+  view,
+  ctx,
+}: Readonly<{ view: RequestDetailView; ctx: RequestViewerContext }>): React.JSX.Element {
+  if (ctx.lens === 'client') {
+    return (
+      <ClientStatusStepper
+        status={view.status}
+        directExpertFirstName={view.directExpertFirstName}
+      />
+    );
+  }
+  return <StatusStepper current={view.status} />;
+}
+
 /** "Viewing as {lens}" line + phase pill (participants only) + the BAL-540 close control. */
 function LensLine({
   ctx,
@@ -472,12 +492,13 @@ export function RequestDetailShell({
           {!isClosed && (
             <>
               {/* At-a-glance pipeline position — shown for every lens. A slim full-width
-              strip; the stepper itself scrolls horizontally on narrow viewports. */}
+              strip; the experts' and staff's eight-step stepper scrolls horizontally on narrow
+              viewports, the client's plain steps wrap their labels instead. */}
               <div
                 className="animate-in fade-in slide-in-from-bottom-2 fill-mode-both mb-5 duration-500 motion-reduce:animate-none"
                 style={{ animationDelay: '60ms' }}
               >
-                <StatusStepper current={view.status} />
+                <PipelineStepper view={view} ctx={ctx} />
               </div>
 
               {/* BAL-331 deep-link: once kickoff is approved and a delivery engagement

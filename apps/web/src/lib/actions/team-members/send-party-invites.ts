@@ -3,6 +3,7 @@
 import 'server-only';
 
 import { z } from 'zod';
+import { PARTY_INVITE_SURFACES, type PartyInviteSurface } from '@balo/analytics/events';
 import {
   partyInvitesRepository,
   partyMembershipsRepository,
@@ -37,6 +38,8 @@ const inputSchema = z.object({
   partyType: z.enum(['company', 'agency']),
   partyId: z.uuid(),
   emails: z.array(z.string().max(254)).min(1).max(PARTY_INVITE_MAX_PER_SEND),
+  // Defaults to 'team': a tab that predates the surface prop is always the Team page.
+  surface: z.enum(PARTY_INVITE_SURFACES).default('team'),
 });
 
 const INVITER_FALLBACK = 'A teammate';
@@ -97,6 +100,7 @@ interface SendEffectsContext {
   partyType: PartyType;
   partyId: string;
   joinMode: 'auto' | 'request' | 'off';
+  surface: PartyInviteSurface;
   rows: CreatedPartyInvite[];
 }
 
@@ -131,6 +135,7 @@ async function runSendEffects(ctx: SendEffectsContext): Promise<void> {
       inviteCount: rows.length,
       joinMode: partyType === 'company' ? ctx.joinMode : null,
       memberCount: memberIds.length,
+      surface: ctx.surface,
       actorUserId: actor.id,
     });
     log.info('Party invites sent', {
@@ -160,6 +165,7 @@ export async function sendPartyInvites(input: {
   partyType: PartyType;
   partyId: string;
   emails: string[];
+  surface?: PartyInviteSurface;
 }): Promise<SendPartyInvitesResult> {
   let actor: Actor;
   try {
@@ -170,7 +176,7 @@ export async function sendPartyInvites(input: {
 
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return fail('Invalid request.');
-  const { partyType, partyId } = parsed.data;
+  const { partyType, partyId, surface } = parsed.data;
 
   try {
     const gate = await gateSend(actor, parsed.data);
@@ -195,6 +201,7 @@ export async function sendPartyInvites(input: {
       partyType,
       partyId,
       joinMode: gate.joinMode,
+      surface,
       rows: created.invites,
     });
     return { success: true, sent: gate.emails };

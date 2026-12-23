@@ -49,6 +49,7 @@ function view(overrides: Partial<RequestDetailView> = {}): RequestDetailView {
     viewerEoi: null,
     viewerRelationshipStatus: null,
     onDirectLeg: false,
+    directExpertFirstName: null,
     kickoff: null,
     liveTracksForClose: [],
     closed: null,

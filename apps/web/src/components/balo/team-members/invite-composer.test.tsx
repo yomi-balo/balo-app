@@ -32,6 +32,7 @@ function setup(over: Partial<React.ComponentProps<typeof InviteComposer>> = {}) 
       domains={['northwind.com']}
       members={[{ email: 'riley@northwind.com', name: 'Riley Chen' }]}
       waitingEmails={['casey@northwind.com']}
+      surface="team"
       onSent={onSent}
       {...over}
     />
@@ -76,6 +77,7 @@ describe('InviteComposer — refusals', () => {
         expect(track).toHaveBeenCalledWith(PARTY_INVITE_EVENTS.REJECTED_INLINE, {
           party_type: 'company',
           reason,
+          surface: 'team',
         });
       } else {
         expect(track).not.toHaveBeenCalled();
@@ -123,6 +125,7 @@ describe('InviteComposer — sending', () => {
       partyType: 'company',
       partyId: PARTY_ID,
       emails: ['pat@northwind.com'],
+      surface: 'team',
     });
     expect(mocks.toastSuccess).toHaveBeenCalledWith('Invite sent to pat@northwind.com');
     expect(field()).toHaveValue('');
@@ -164,6 +167,24 @@ describe('InviteComposer — sending', () => {
     expect(track).toHaveBeenCalledWith(PARTY_INVITE_EVENTS.REJECTED_INLINE, {
       party_type: 'company',
       reason: 'already_invited',
+      surface: 'team',
+    });
+  });
+
+  it('carries the request_sent surface on the send and on a tracked refusal', async () => {
+    mocks.sendPartyInvites.mockResolvedValue({ success: true, sent: ['pat@northwind.com'] });
+    const { user, onSent } = setup({ surface: 'request_sent' });
+    await submit(user, 'pat@northwind.com');
+    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    expect(mocks.sendPartyInvites).toHaveBeenCalledWith(
+      expect.objectContaining({ surface: 'request_sent' })
+    );
+
+    await submit(user, 'pat@gmail.com');
+    expect(track).toHaveBeenCalledWith(PARTY_INVITE_EVENTS.REJECTED_INLINE, {
+      party_type: 'company',
+      reason: 'outside_domain',
+      surface: 'request_sent',
     });
   });
 

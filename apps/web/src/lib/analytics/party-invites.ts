@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { PartyType } from '@balo/db';
+import type { PartyInviteSurface } from '@balo/analytics/events';
 import { trackServerAndFlush, PARTY_INVITE_SERVER_EVENTS } from '@/lib/analytics/server';
 
 type InviteJoinMode = 'auto' | 'request' | 'off';
@@ -16,6 +17,7 @@ export function emitInvitesSent(input: {
   inviteCount: number;
   joinMode: InviteJoinMode | null;
   memberCount: number;
+  surface: PartyInviteSurface;
   actorUserId: string;
 }): void {
   trackServerAndFlush(PARTY_INVITE_SERVER_EVENTS.SENT, {
@@ -23,6 +25,7 @@ export function emitInvitesSent(input: {
     invite_count: input.inviteCount,
     join_mode: input.joinMode,
     member_count: input.memberCount,
+    surface: input.surface,
     distinct_id: input.actorUserId,
   });
 }

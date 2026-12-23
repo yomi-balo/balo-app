@@ -2224,7 +2224,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "cases-projects"
     },
     "order": 2,
-    "updated": "2026-12-22",
+    "updated": "2026-12-23",
     "related": [
       "turning-a-case-into-a-project",
       "booking-a-consultation"
@@ -2308,6 +2308,18 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           "width": 1228,
           "height": 480
         }
+      },
+      {
+        "n": 5,
+        "title": "After you send your request",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>The screen you land on confirms who has your brief and what happens next. Choose <strong>Go to\nproject</strong> to open your request.</p>\n<p>If you manage your team and your company has a verified domain, you can also invite colleagues\nfrom that screen. Once they join your company on Balo, they can open the project too.</p>\n<p>Your project page shows five steps: <strong>Brief sent</strong>, <strong>Under review</strong>, <strong>Meet your experts</strong>,\n<strong>Proposals</strong> and <strong>Project starts</strong>. A request sent straight to an expert shows four: <strong>Brief\nsent</strong>, the expert's name followed by <strong>is reviewing</strong>, <strong>Proposal</strong> and <strong>Project starts</strong>. If\nthe expert passes and our team takes over, it switches to the five steps.</p>",
+            "id": "s5-b0"
+          }
+        ],
+        "screenshot": null
       }
     ]
   },
