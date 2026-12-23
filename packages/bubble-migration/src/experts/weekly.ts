@@ -25,6 +25,72 @@ interface WeeklyPlan {
   orphaned: number;
 }
 
+type Payload = LandedRecord['payload'];
+
+function validSlots(raw: unknown, day: string, children: Map<string, Payload>) {
+  if (raw == null) return true;
+  return (
+    Array.isArray(raw) &&
+    new Set(raw).size === raw.length &&
+    raw.every((id) => typeof id === 'string' && children.get(id)?.['Rule/Day'] === day)
+  );
+}
+
+function parseSlot(bubbleId: string, s: Payload, rule: Payload): WeeklySlot | null {
+  const day = rule['day of the week'];
+  const dayOfWeek = typeof day === 'string' ? DAYS.indexOf(day.trim().toLowerCase()) : -1;
+  const startTime = wallClock(s['Start Time']);
+  const endTime = wallClock(s['End Time']);
+  if (
+    dayOfWeek < 0 ||
+    !startTime ||
+    !endTime ||
+    startTime === endTime ||
+    s.Period ||
+    (s.deleting != null && s.deleting !== false) ||
+    (Array.isArray(rule.Slots) && !rule.Slots.includes(bubbleId))
+  ) {
+    return null;
+  }
+
+  return { bubbleId, dayOfWeek, startTime, endTime };
+}
+
+function addSlots(
+  plan: WeeklyPlan,
+  slots: readonly LandedRecord[],
+  days: Map<string, Payload>,
+  users: ReadonlySet<string>
+) {
+  const { byUser, invalid } = plan;
+  for (const { bubbleId, payload: s } of slots) {
+    if (s.deleting === true || (s.Period && !s['Rule/Day'])) continue;
+    const rule = typeof s['Rule/Day'] === 'string' ? days.get(s['Rule/Day']) : undefined;
+    if (!rule) {
+      plan.orphaned++;
+      continue;
+    }
+    if (rule.enabled !== true || typeof rule.User !== 'string' || !users.has(rule.User)) continue;
+
+    const slot = parseSlot(bubbleId, s, rule);
+    if (!slot) {
+      invalid.add(rule.User);
+      continue;
+    }
+    const { dayOfWeek, startTime, endTime } = slot;
+    const rows = byUser.get(rule.User) ?? [];
+    if (
+      rows.some(
+        (r) => r.dayOfWeek === dayOfWeek && r.startTime === startTime && r.endTime === endTime
+      )
+    ) {
+      invalid.add(rule.User);
+    }
+    rows.push(slot);
+    byUser.set(rule.User, rows);
+  }
+}
+
 /** Slots refer back to their day. Check both directions when the day supplies a list.
  * Period-only slots belong to date overrides. Keep overnight ranges on their start day. */
 export function planWeekly(
@@ -49,50 +115,12 @@ export function planWeekly(
     if (
       r.enabled !== true ||
       !activeDays.has(bubbleId) ||
-      (r.Slots != null &&
-        (!Array.isArray(r.Slots) ||
-          new Set(r.Slots).size !== r.Slots.length ||
-          r.Slots.some(
-            (id) => typeof id !== 'string' || children.get(id)?.['Rule/Day'] !== bubbleId
-          )))
+      !validSlots(r.Slots, bubbleId, children)
     ) {
       invalid.add(r.User);
     }
   }
-  for (const { bubbleId, payload: s } of slots) {
-    if (s.deleting === true || (s.Period && !s['Rule/Day'])) continue;
-    const rule = typeof s['Rule/Day'] === 'string' ? days.get(s['Rule/Day']) : undefined;
-    if (!rule) {
-      orphaned++;
-      continue;
-    }
-    if (rule.enabled !== true || typeof rule.User !== 'string' || !users.has(rule.User)) continue;
-    const day = rule['day of the week'];
-    const dayOfWeek = typeof day === 'string' ? DAYS.indexOf(day.trim().toLowerCase()) : -1;
-    const startTime = wallClock(s['Start Time']);
-    const endTime = wallClock(s['End Time']);
-    if (
-      dayOfWeek < 0 ||
-      !startTime ||
-      !endTime ||
-      startTime === endTime ||
-      s.Period ||
-      (s.deleting != null && s.deleting !== false) ||
-      (Array.isArray(rule.Slots) && !rule.Slots.includes(bubbleId))
-    ) {
-      invalid.add(rule.User);
-      continue;
-    }
-    const rows = byUser.get(rule.User) ?? [];
-    if (
-      rows.some(
-        (r) => r.dayOfWeek === dayOfWeek && r.startTime === startTime && r.endTime === endTime
-      )
-    ) {
-      invalid.add(rule.User);
-    }
-    rows.push({ bubbleId, dayOfWeek, startTime, endTime });
-    byUser.set(rule.User, rows);
-  }
-  return { byUser, invalid, orphaned };
+  const plan = { byUser, invalid, orphaned };
+  addSlots(plan, slots, days, users);
+  return plan;
 }

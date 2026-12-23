@@ -143,7 +143,7 @@ function caseCandidate(
   }
   const listed = list(p.Consultations);
   const reverse = links.consultations.get(bubbleId) ?? new Set<string>();
-  if (!listed || listed.length !== reverse.size || !listed.every((id) => reverse.has(id))) {
+  if (listed?.length !== reverse.size || !listed.every((id) => reverse.has(id))) {
     issue('case_consultations_disagree');
     return null;
   }
@@ -176,6 +176,24 @@ function meetingLinks(source: CaseSource, cases: CaseCandidate[]) {
     byConsultation: references(source.meetings, '🆕 Consultation'),
     byMeeting: references(source.consultations, '🆕 Meeting'),
   };
+}
+
+function checkLifecycleEvidence(p: Payload, meeting: Payload, issue: Report): void {
+  // Surface inconsistent evidence without deriving completion or a case activity anchor.
+  const actual = meeting['Date: End (Actual)'];
+  const legacyActual = p['Date: End (Actual)'];
+  const end = instant(actual);
+  const legacyEnd = instant(legacyActual);
+  if ((actual != null && !end) || (legacyActual != null && !legacyEnd)) {
+    issue('invalid_actual_end');
+  } else if (end && legacyEnd && end.getTime() !== legacyEnd.getTime()) {
+    issue('actual_end_conflict');
+  }
+  if (!ref(meeting.Status) || !ref(p.Status)) issue('meeting_status_missing');
+  else if (meeting.Status !== p.Status) issue('meeting_status_conflict');
+  else issue('meeting_status_outcome_unmapped');
+  if (!ref(meeting.Type)) issue('meeting_type_missing');
+  else issue('meeting_type_unmapped');
 }
 
 function meetingCandidate(
@@ -241,21 +259,7 @@ function meetingCandidate(
     issue('legacy_window_conflict');
     return null;
   }
-  // Surface inconsistent evidence without deriving completion or a case activity anchor.
-  const actual = meeting['Date: End (Actual)'];
-  const legacyActual = p['Date: End (Actual)'];
-  const end = instant(actual);
-  const legacyEnd = instant(legacyActual);
-  if ((actual != null && !end) || (legacyActual != null && !legacyEnd)) {
-    issue('invalid_actual_end');
-  } else if (end && legacyEnd && end.getTime() !== legacyEnd.getTime()) {
-    issue('actual_end_conflict');
-  }
-  if (!ref(meeting.Status) || !ref(p.Status)) issue('meeting_status_missing');
-  else if (meeting.Status !== p.Status) issue('meeting_status_conflict');
-  else issue('meeting_status_outcome_unmapped');
-  if (!ref(meeting.Type)) issue('meeting_type_missing');
-  else issue('meeting_type_unmapped');
+  checkLifecycleEvidence(p, meeting, issue);
   return {
     key: { entity: 'meeting', bubbleId: id },
     caseBubbleId: caseId,

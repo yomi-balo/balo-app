@@ -3,17 +3,20 @@ import { UUID_PATTERN } from '../cli-usage';
 import { exclusions, loadSource } from '../load-source';
 import { CASE_TYPES, planCases, type CaseSource } from './plan';
 
+interface CaseDeps {
+  read: (id: string) => Promise<CaseSource>;
+  excluded: typeof exclusions;
+  out: (text: string) => void;
+}
+const defaults: CaseDeps = {
+  read: (id) => loadSource(id, CASE_TYPES),
+  excluded: exclusions,
+  out: (s) => process.stdout.write(s + '\n'),
+};
+
 export async function runCasePlan(
   args: readonly string[],
-  deps: {
-    read: (id: string) => Promise<CaseSource>;
-    excluded: typeof exclusions;
-    out: (text: string) => void;
-  } = {
-    read: (id) => loadSource(id, CASE_TYPES),
-    excluded: exclusions,
-    out: (s) => process.stdout.write(s + '\n'),
-  }
+  deps: CaseDeps = defaults
 ): Promise<number> {
   const arg = args.find((a) => a.startsWith('--run='));
   const clock = args.find((a) => a.startsWith('--as-of='));

@@ -33,7 +33,7 @@ export async function loadSource<K extends string>(
   try {
     await store.assertNotAppDatabase();
     const run = await store.getRun(runId);
-    if (!run || run.status !== 'complete' || run.snapshotHash !== (await snapshotHash()))
+    if (run?.status !== 'complete' || run.snapshotHash !== (await snapshotHash()))
       throw new Error('incomplete_or_stale_run');
     const data = {} as Record<K, LandedRecord[]>;
     for (const key of Object.keys(types) as K[]) {

@@ -28,18 +28,19 @@ function parse(
   if (args.length === 2) return { id, unit: rate };
   if (apply === '--apply' && target && /^--target-ref=[a-z0-9]+$/.test(target))
     return { id, unit: rate, target: target.slice(13) };
-  return;
 }
+
+const defaults: ExpertDeps = {
+  read: (id) => loadSource(id, TYPES),
+  excluded: exclusions,
+  open: openTarget,
+  out: (s) => process.stdout.write(s + '\n'),
+  env: process.env,
+};
 
 export async function runExperts(
   args: readonly string[],
-  deps: ExpertDeps = {
-    read: (id) => loadSource(id, TYPES),
-    excluded: exclusions,
-    open: openTarget,
-    out: (s) => process.stdout.write(s + '\n'),
-    env: process.env,
-  }
+  deps: ExpertDeps = defaults
 ): Promise<number> {
   const flags = parse(args);
   if (!flags) {

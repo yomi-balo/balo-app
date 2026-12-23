@@ -10,6 +10,23 @@ function claim(claims: Claims, profile: unknown, agency: string): void {
   claims.set(profile, ids);
 }
 
+function checkRoster(
+  agency: LandedRecord['payload'] | undefined,
+  users: Set<string>,
+  listed: boolean,
+  issues: string[]
+): void {
+  if (!agency) issues.push('agency_missing');
+  else {
+    const approval = agency['Application: Status'];
+    if (typeof approval !== 'string' || approval.trim().toLowerCase() !== 'approved')
+      issues.push('agency_approval_unverified');
+    if (!listed) issues.push('agency_roster_link_missing');
+    if (typeof agency.Admin !== 'string' || !users.has(agency.Admin))
+      issues.push('agency_admin_unresolved');
+  }
+}
+
 // Bubble links are evidence about affiliation. Only the target can attest to a live
 // membership. Admin, signup intent, email domains and application state grant no role.
 export function agencyEvidence(source: Source) {
@@ -42,16 +59,7 @@ export function agencyEvidence(source: Source) {
     if (!agencyId) return issues;
 
     if (!user.Agency) issues.push('agency_user_link_missing');
-    const agency = agencies.get(agencyId);
-    if (!agency) issues.push('agency_missing');
-    else {
-      const approval = agency['Application: Status'];
-      if (typeof approval !== 'string' || approval.trim().toLowerCase() !== 'approved')
-        issues.push('agency_approval_unverified');
-      if (!roster.includes(agencyId)) issues.push('agency_roster_link_missing');
-      if (typeof agency.Admin !== 'string' || !users.has(agency.Admin))
-        issues.push('agency_admin_unresolved');
-    }
+    checkRoster(agencies.get(agencyId), users, roster.includes(agencyId), issues);
     // No shared agency import or independently attested membership manifest exists.
     issues.push('needs_mapped_agency_membership');
     return issues;

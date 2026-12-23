@@ -92,7 +92,7 @@ function mapList(index: Index, raw: unknown, kind: string, issue: Issue): string
     if (found.has(key)) issue(kind + '_duplicate');
     found.add(key);
   }
-  return [...found].sort();
+  return [...found].sort((a, b) => a.localeCompare(b, 'en'));
 }
 
 // Current Bubble options display an index. A title is separate metadata, and the
@@ -101,6 +101,33 @@ function candidateScore(raw: unknown): number | undefined {
   return PROFICIENCY_SCALE.find(
     ({ value }) => value >= 0 && value <= 10 && (value === raw || String(value) === raw)
   )?.value;
+}
+
+function checkProductStatus(p: LandedRecord['payload'], flag: Issue): void {
+  const state = label(p.Status);
+  if (p.Status == null || p.Status === '') flag('product_status_missing');
+  else if (state === 'to assess') flag('product_to_assess');
+  else if (state === 'locked') flag('product_locked_unresolved');
+  else if (state !== 'completed') flag('product_status_unmapped');
+}
+
+function productScores(p: LandedRecord['payload'], productSlug: string | undefined, flag: Issue) {
+  const result: Taxonomy['competencies'][number][] = [];
+  const selected = mapList(supports, p['Support Types'], 'support_type', flag);
+  for (const [name, supportSlug] of SALESFORCE_SUPPORT_TYPES) {
+    const raw = p['Score: ' + name];
+    const proficiency = candidateScore(raw);
+    if (proficiency === undefined) {
+      if (raw == null || raw === '') flag('score_missing_' + supportSlug);
+      flag('score_unmapped');
+      flag('score_unmapped_' + supportSlug);
+      continue;
+    }
+    if (p['Support Types'] != null && !selected.includes(supportSlug) && proficiency !== 0)
+      flag('support_score_conflict');
+    if (productSlug) result.push({ productSlug, supportSlug, proficiency });
+  }
+  return result;
 }
 
 function competencies(rows: LandedRecord[], uid: string, issue: Issue): Taxonomy['competencies'] {
@@ -112,28 +139,11 @@ function competencies(rows: LandedRecord[], uid: string, issue: Issue): Taxonomy
   };
   for (const { payload: p } of rows) {
     if (p.User != null && p.User !== uid) flag('product_user_conflict');
-    const state = label(p.Status);
-    if (p.Status == null || p.Status === '') flag('product_status_missing');
-    else if (state === 'to assess') flag('product_to_assess');
-    else if (state === 'locked') flag('product_locked_unresolved');
-    else if (state !== 'completed') flag('product_status_unmapped');
+    checkProductStatus(p, flag);
     const productSlug = lookup(products, productLabel(p.Product), 'product', flag);
     if (productSlug && seen.has(productSlug)) flag('product_duplicate');
     if (productSlug) seen.add(productSlug);
-    const selected = mapList(supports, p['Support Types'], 'support_type', flag);
-    for (const [name, supportSlug] of SALESFORCE_SUPPORT_TYPES) {
-      const raw = p['Score: ' + name];
-      const proficiency = candidateScore(raw);
-      if (proficiency === undefined) {
-        if (raw == null || raw === '') flag('score_missing_' + supportSlug);
-        flag('score_unmapped');
-        flag('score_unmapped_' + supportSlug);
-        continue;
-      }
-      if (p['Support Types'] != null && !selected.includes(supportSlug) && proficiency !== 0)
-        flag('support_score_conflict');
-      if (productSlug) result.push({ productSlug, supportSlug, proficiency });
-    }
+    result.push(...productScores(p, productSlug, flag));
   }
   if (seen.size > 50) flag('product_limit');
   for (const code of problems) issue(code);
