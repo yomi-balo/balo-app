@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { DESCRIBE_COPY } from './constants';
 import {
   canSubmitFollowUp,
+  composeFollowUpAnswer,
   FOLLOW_UP_SOMETHING_ELSE,
   type FollowUpAnswer,
 } from './describe-follow-up';
@@ -92,11 +93,14 @@ export interface FollowUpQuestionProps {
   followUp: ProjectBriefFollowUp | null;
   onEdit: () => void;
   onSubmit: (answer: FollowUpAnswer) => void;
-  onUseForm: () => void;
+  /** Gets the answer as it stands, empty when there is none. */
+  onUseForm: (answer: string) => void;
+  /** A file is still uploading, so the form is not yet on offer. */
+  isUploading?: boolean;
   /** What the fields start with: the answer whose draft failed. */
   initialAnswer?: FollowUpAnswer;
-  /** Shown above everything else — that draft's failure. */
-  banner?: React.ReactNode;
+  /** Shown above everything else — that draft's failure. Its way to the form is passed in. */
+  banner?: (onUseForm: () => void) => React.ReactNode;
 }
 
 /** The one follow-up question, shown in place of the text box. Renders the body and footer. */
@@ -107,6 +111,7 @@ export function FollowUpQuestion({
   onEdit,
   onSubmit,
   onUseForm,
+  isUploading,
   initialAnswer,
   banner,
 }: Readonly<FollowUpQuestionProps>): React.JSX.Element {
@@ -136,6 +141,17 @@ export function FollowUpQuestion({
     },
     [allowMultiple]
   );
+  // "Something else" alone is a prompt to type, not part of an answer.
+  const handleUseForm = useCallback(
+    () =>
+      onUseForm(
+        composeFollowUpAnswer({
+          selected: selected.filter((option) => option !== FOLLOW_UP_SOMETHING_ELSE),
+          text,
+        })
+      ),
+    [onUseForm, selected, text]
+  );
   const handleTextChange = useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value),
     []
@@ -145,7 +161,7 @@ export function FollowUpQuestion({
     <>
       <DrawerBody>
         <div className="space-y-8 p-6">
-          {banner}
+          {banner?.(handleUseForm)}
           <BaloCard className="ph-no-capture flex items-center justify-between gap-4 rounded-[10px] py-2 pr-2 pl-5">
             <p className="text-foreground min-w-0 truncate text-sm">
               {sourceSummary(describeText, documentCount)}
@@ -216,7 +232,13 @@ export function FollowUpQuestion({
         </div>
       </DrawerBody>
       <DrawerFooter>
-        <Button type="button" variant="link" onClick={onUseForm} className="min-h-11 px-2">
+        <Button
+          type="button"
+          variant="link"
+          onClick={handleUseForm}
+          disabled={isUploading}
+          className="min-h-11 px-2"
+        >
           {DESCRIBE_COPY.useForm}
         </Button>
         <Button

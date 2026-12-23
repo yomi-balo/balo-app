@@ -122,6 +122,8 @@ export interface GenerationErrorBannerProps {
   startError?: string | null;
   onRetry?: () => void;
   onWriteItMyself?: () => void;
+  /** Holds the write-it-myself button back for now. */
+  writeItMyselfDisabled?: boolean;
   onDismiss?: () => void;
 }
 
@@ -196,6 +198,8 @@ interface ErrorBannerActionsProps {
   startError?: string | null;
   onRetry?: () => void;
   onWriteItMyself?: () => void;
+  /** Holds the write-it-myself button back for now. */
+  writeItMyselfDisabled?: boolean;
   onDismiss?: () => void;
 }
 
@@ -217,6 +221,7 @@ function ErrorBannerActions({
   startError,
   onRetry,
   onWriteItMyself,
+  writeItMyselfDisabled,
   onDismiss,
 }: Readonly<ErrorBannerActionsProps>): React.JSX.Element {
   if (variant === 'upload' || variant === 'describe') {
@@ -233,8 +238,10 @@ function ErrorBannerActions({
         )}
         <button
           type="button"
-          onClick={onWriteItMyself}
+          onClick={() => onWriteItMyself?.()}
+          disabled={writeItMyselfDisabled}
           className={cn(
+            'disabled:pointer-events-none disabled:opacity-50',
             'bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring inline-flex min-h-11 w-full items-center justify-center rounded-[11px] px-4 text-sm font-semibold shadow-sm transition-all focus-visible:ring-2 focus-visible:outline-none sm:w-auto'
           )}
         >
@@ -292,6 +299,7 @@ export function GenerationErrorBanner({
   startError,
   onRetry,
   onWriteItMyself,
+  writeItMyselfDisabled,
   onDismiss,
 }: Readonly<GenerationErrorBannerProps>): React.JSX.Element {
   const reduce = useReducedMotion();
@@ -321,6 +329,7 @@ export function GenerationErrorBanner({
         startError={startError}
         onRetry={onRetry}
         onWriteItMyself={onWriteItMyself}
+        writeItMyselfDisabled={writeItMyselfDisabled}
         onDismiss={onDismiss}
       />
     </motion.div>

@@ -127,7 +127,10 @@ export interface UseAiBriefFlowResult {
   handleDraftFromDescribe: () => void;
   /** "Draft my brief" on the question view: the second draft, which can never ask again. */
   handleAnswerFollowUp: (answer: FollowUpAnswer) => void;
-  /** "Edit" on the question view: back to the text box, with the question not asked again. */
+  /**
+   * "Edit" on the question view: back to the text box, with no answer and the question not asked
+   * again.
+   */
   handleEditFollowUp: () => void;
   /**
    * ⚠ BAL-254 W2 — ABANDON any in-flight generation. The panel calls this from
@@ -138,7 +141,8 @@ export interface UseAiBriefFlowResult {
   cancelGeneration: () => void;
   handleGenerateClick: () => void;
   handleRetryGenerate: () => void;
-  handleWriteItMyself: () => void;
+  /** `answer`: what stood on the follow-up question, carried over with the typed text. */
+  handleWriteItMyself: (answer?: string) => void;
   handleRegenerateClick: () => void;
   handleConfirmRegenerate: () => void;
   /**
@@ -199,7 +203,7 @@ export function useAiBriefFlow({
   const [pendingFollowUp, setPendingFollowUp] = useState<ProjectBriefQuestion | null>(null);
   // The parse that asked. While set, every requester draft carries it, so none can ask again.
   const askedFollowUpParseIdRef = useRef<string | null>(null);
-  // What the client answered, re-sent by a retry or a regenerate.
+  // What the client answered, re-sent by every later draft until Edit or a fresh request drops it.
   const followUpAnswerRef = useRef('');
   // The server would not take the answer against its question; later drafts carry it in the text.
   const isFollowUpRefusedRef = useRef(false);
@@ -480,33 +484,36 @@ export function useAiBriefFlow({
     briefGeneration.cancel();
   }, [briefGeneration]);
 
-  const handleWriteItMyself = useCallback(() => {
-    briefGeneration.cancel();
-    retireQuestion();
-    // The typed text becomes the description, never over one the client already wrote.
-    const typed = describeText.trim();
-    if (typed !== '' && isDescriptionEmpty(descriptionHtml)) {
-      setField('descriptionHtml', descriptionTextToHtml(typed));
-    }
-    if (mode === 'client') {
-      track(PROJECT_EVENTS.PROJECT_ENTRY_SELECTED, {
-        ...projectFunnelDimensions(expertProfileId, entryPoint),
-        method: 'manual',
-      });
-    }
-    setField('source', 'manual');
-    setStep('manual');
-  }, [
-    briefGeneration,
-    describeText,
-    descriptionHtml,
-    mode,
-    expertProfileId,
-    entryPoint,
-    retireQuestion,
-    setField,
-    setStep,
-  ]);
+  const handleWriteItMyself = useCallback(
+    (answer: string = '') => {
+      briefGeneration.cancel();
+      retireQuestion();
+      // The typed text and any answer become the description, never over one already written.
+      const typed = textWithAnswer(describeText.trim(), answer);
+      if (typed !== '' && isDescriptionEmpty(descriptionHtml)) {
+        setField('descriptionHtml', descriptionTextToHtml(typed));
+      }
+      if (mode === 'client') {
+        track(PROJECT_EVENTS.PROJECT_ENTRY_SELECTED, {
+          ...projectFunnelDimensions(expertProfileId, entryPoint),
+          method: 'manual',
+        });
+      }
+      setField('source', 'manual');
+      setStep('manual');
+    },
+    [
+      briefGeneration,
+      describeText,
+      descriptionHtml,
+      mode,
+      expertProfileId,
+      entryPoint,
+      retireQuestion,
+      setField,
+      setStep,
+    ]
+  );
 
   const runRegenerate = useCallback(() => {
     // ⚠ Fired ONLY here — after any confirm dialog is ACCEPTED — so a cancelled confirm never
@@ -574,8 +581,6 @@ export function useAiBriefFlow({
       onAuthRequired();
       return;
     }
-    // Drafting from the text box again answers nothing.
-    followUpAnswerRef.current = '';
     if (holdsHandWrittenForm) {
       setRegenerateConfirmOpen(true);
       return;
@@ -599,6 +604,7 @@ export function useAiBriefFlow({
   );
 
   const handleEditFollowUp = useCallback(() => {
+    followUpAnswerRef.current = '';
     setPendingFollowUp(null);
   }, []);
 

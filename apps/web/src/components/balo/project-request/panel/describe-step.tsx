@@ -123,7 +123,8 @@ export interface DescribeStepProps {
   onDraft: () => void;
   onAnswer: (answer: FollowUpAnswer) => void;
   onEditAnswer: () => void;
-  onUseForm: () => void;
+  /** `answer` is what stands on the question view, carried over to the form. */
+  onUseForm: (answer?: string) => void;
   onRetry: () => void;
   /** True when a brief already matches what is on screen, so `review` is one click away. */
   canReturnToReview: boolean;
@@ -199,15 +200,21 @@ export function DescribeStep({
     [onDescribeTextChange]
   );
 
+  // Click handlers get an event, which must not pass for an answer.
+  const handleUseForm = useCallback(() => onUseForm(), [onUseForm]);
+
   const hasSource = describeText.trim() !== '' || documents.length > 0;
-  const failureBanner = isFailed ? (
-    <FailureBanner
-      reason={failureReason ?? 'unknown'}
-      startError={startError}
-      onRetry={onRetry}
-      onWriteItMyself={onUseForm}
-    />
-  ) : null;
+  // The form has its own uploader, which would miss and then overwrite a file still in flight.
+  const renderFailureBanner = (onWriteItMyself: () => void): React.ReactNode =>
+    isFailed ? (
+      <FailureBanner
+        reason={failureReason ?? 'unknown'}
+        startError={startError}
+        onRetry={onRetry}
+        onWriteItMyself={onWriteItMyself}
+        writeItMyselfDisabled={uploading}
+      />
+    ) : null;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col" {...handlers}>
@@ -218,10 +225,11 @@ export function DescribeStep({
           documentCount={documents.length}
           followUp={pendingFollowUp.followUp}
           initialAnswer={submittedAnswer ?? undefined}
-          banner={failureBanner}
+          banner={renderFailureBanner}
           onEdit={onEditAnswer}
           onSubmit={onAnswer}
           onUseForm={onUseForm}
+          isUploading={uploading}
         />
       ) : null}
 
@@ -253,7 +261,7 @@ export function DescribeStep({
             <p className="text-muted-foreground text-sm leading-relaxed">{DESCRIBE_COPY.intro}</p>
           </div>
 
-          {view === 'compose' && failureBanner}
+          {view === 'compose' && renderFailureBanner(handleUseForm)}
 
           <div className="space-y-3">
             <BaloCard className="ph-no-capture focus-within:border-primary">
@@ -322,7 +330,7 @@ export function DescribeStep({
               type="button"
               variant="outline"
               onClick={onBackToReview}
-              disabled={isGenerating}
+              disabled={isGenerating || uploading}
               className="min-h-11"
             >
               <ChevronLeft aria-hidden="true" /> {DESCRIBE_COPY.backToReview}
@@ -330,7 +338,13 @@ export function DescribeStep({
           ) : (
             <span className="text-muted-foreground text-sm">{DESCRIBE_COPY.footerNote}</span>
           )}
-          <Button type="button" variant="link" onClick={onUseForm} className="min-h-11 px-2">
+          <Button
+            type="button"
+            variant="link"
+            onClick={handleUseForm}
+            disabled={uploading}
+            className="min-h-11 px-2"
+          >
             {DESCRIBE_COPY.useForm}
           </Button>
         </DrawerFooter>

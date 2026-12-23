@@ -136,6 +136,31 @@ describe('FollowUpQuestion', () => {
     expect(HANDLERS.onUseForm).toHaveBeenCalledTimes(1);
   });
 
+  it('hands "Use the form instead" the picked options and typed text', async () => {
+    const user = userEvent.setup();
+    renderQuestion();
+    await user.click(screen.getByRole('button', { name: 'Sales' }));
+    await user.click(screen.getByRole('button', { name: 'Something else' }));
+    await user.type(screen.getByRole('textbox'), 'Service too');
+    await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.useForm }));
+
+    expect(HANDLERS.onUseForm).toHaveBeenCalledWith('Sales\nService too');
+  });
+
+  it.each([[[]], [['Something else']]])(
+    'hands "Use the form instead" an empty answer when only %j is picked',
+    async (picked) => {
+      const user = userEvent.setup();
+      renderQuestion();
+      for (const name of picked) {
+        await user.click(screen.getByRole('button', { name }));
+      }
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.useForm }));
+
+      expect(HANDLERS.onUseForm).toHaveBeenCalledWith('');
+    }
+  );
+
   it.each([true, false])('has no accessibility violations (allowMultiple %s)', async (allow) => {
     const { container } = renderQuestion({ followUp: { ...FOLLOW_UP, allowMultiple: allow } });
     expect(await axe(container)).toHaveNoViolations();

@@ -45,7 +45,8 @@ describe('GenerationErrorBanner', () => {
       ).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: /write it myself instead/i }));
-      expect(onWriteItMyself).toHaveBeenCalled();
+      // No click event: the handler takes an optional answer.
+      expect(onWriteItMyself.mock.calls).toEqual([[]]);
     });
   });
 

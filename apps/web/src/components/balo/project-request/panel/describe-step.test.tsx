@@ -244,12 +244,75 @@ describe('DescribeStep', () => {
     expect(HANDLERS.onUseForm).toHaveBeenCalledTimes(2);
   });
 
+  it.each<[string, DescribeStepProps['pendingFollowUp']]>([
+    ['text box', null],
+    ['question', { parseId: 'parse-1', followUp: null }],
+  ])('holds the form back on the %s view while a file uploads', async (_view, pendingFollowUp) => {
+    const user = userEvent.setup();
+    const props = { isFailed: true, failureReason: 'unknown' as const, pendingFollowUp };
+    const useFormButtons = (): HTMLElement[] =>
+      screen.getAllByRole('button', { name: DESCRIBE_COPY.useForm });
+    const { rerender } = render(<Harness {...props} uploading />);
+
+    // The footer link and the failure banner's button.
+    expect(useFormButtons()).toHaveLength(2);
+    for (const button of useFormButtons()) {
+      expect(button).toBeDisabled();
+      await user.click(button);
+    }
+    expect(HANDLERS.onUseForm).not.toHaveBeenCalled();
+
+    rerender(<Harness {...props} />);
+    for (const button of useFormButtons()) {
+      expect(button).toBeEnabled();
+      await user.click(button);
+    }
+    expect(HANDLERS.onUseForm).toHaveBeenCalledTimes(2);
+  });
+
   it('swaps the footer note for Back to review when a brief matches', async () => {
     const user = userEvent.setup();
     render(<Harness canReturnToReview />);
     expect(screen.queryByText(DESCRIBE_COPY.footerNote)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.backToReview }));
     expect(HANDLERS.onBackToReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds Back to review while a file uploads', () => {
+    const { rerender } = render(<Harness canReturnToReview uploading />);
+    const back = (): HTMLElement =>
+      screen.getByRole('button', { name: DESCRIBE_COPY.backToReview });
+    expect(back()).toBeDisabled();
+
+    rerender(<Harness canReturnToReview />);
+    expect(back()).toBeEnabled();
+  });
+
+  it('carries the question view answer through the footer link and the failure banner', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        isFailed
+        failureReason="unknown"
+        pendingFollowUp={{ parseId: 'parse-1', followUp: null }}
+      />
+    );
+    await user.type(screen.getByRole('textbox'), 'Lead routing');
+
+    for (const button of screen.getAllByRole('button', { name: DESCRIBE_COPY.useForm })) {
+      await user.click(button);
+    }
+    expect(HANDLERS.onUseForm.mock.calls).toEqual([['Lead routing'], ['Lead routing']]);
+  });
+
+  it('passes no click event to the form from the text box view', async () => {
+    const user = userEvent.setup();
+    render(<Harness isFailed failureReason="unknown" />);
+
+    for (const button of screen.getAllByRole('button', { name: DESCRIBE_COPY.useForm })) {
+      await user.click(button);
+    }
+    expect(HANDLERS.onUseForm.mock.calls).toEqual([[], []]);
   });
 
   it('shows the question view with the model options, "Something else" and free text', () => {

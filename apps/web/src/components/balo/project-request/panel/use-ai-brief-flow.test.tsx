@@ -3,9 +3,12 @@ import { useCallback, useState } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { track, PROJECT_EVENTS } from '@/lib/analytics';
 import type { ProjectBriefDraftPatch } from '@/lib/project-request/actions/get-project-brief-parse';
-import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
+import {
+  MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
+  type ProjectBriefFailureReason,
+} from '@balo/shared/project-requests';
 import type { ProjectBriefQuestion } from './use-project-brief-generation';
-import type { PanelMode } from './project-seed';
+import { descriptionTextToHtml, type PanelMode } from './project-seed';
 
 vi.mock('server-only', () => ({}));
 
@@ -796,6 +799,60 @@ describe('useAiBriefFlow — the describe step and its one question (BAL-724)', 
     );
   });
 
+  function answeredAndDrafted(): ReturnType<typeof renderDescribe> {
+    const harness = asked();
+    act(() =>
+      harness.view.result.current.flow.handleAnswerFollowUp({ selected: ['Sales'], text: '' })
+    );
+    act(() => captured.onSucceeded?.(PATCH));
+    mockStart.mockClear();
+    return harness;
+  }
+
+  it('redrafting after an answered draft re-sends the parent and answer', () => {
+    const { view } = answeredAndDrafted();
+
+    act(() =>
+      view.result.current.setDraftState((prev) => ({ ...prev, describeText: 'Migrate to Sales' }))
+    );
+    act(() => view.result.current.flow.handleDraftFromDescribe());
+
+    expect(mockStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: 'Migrate to Sales',
+        followUp: { parentParseId: 'parse-1', answer: 'Sales' },
+      })
+    );
+  });
+
+  it('Edit after a failed answered draft drops the answer', () => {
+    const { view } = asked();
+    act(() => view.result.current.flow.handleAnswerFollowUp({ selected: ['Sales'], text: '' }));
+    mockStart.mockClear();
+
+    act(() => view.result.current.flow.handleEditFollowUp());
+    act(() => view.result.current.flow.handleDraftFromDescribe());
+
+    expect(mockStart).toHaveBeenCalledWith(
+      expect.objectContaining({ followUp: { parentParseId: 'parse-1', answer: '' } })
+    );
+  });
+
+  it('clearAiState drops the answer, so a later question starts unanswered', () => {
+    const { view } = answeredAndDrafted();
+
+    act(() => view.result.current.flow.clearAiState());
+    act(() => captured.onNeedsDetail?.({ ...QUESTION, parseId: 'parse-2' }));
+    act(() => view.result.current.flow.handleDraftFromDescribe());
+    // Clearing the brief leaves the form filled, so the first draft over it is confirmed.
+    act(() => view.result.current.flow.handleConfirmRegenerate());
+
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockStart).toHaveBeenCalledWith(
+      expect.objectContaining({ followUp: { parentParseId: 'parse-2', answer: '' } })
+    );
+  });
+
   it.each(['clearAiState', 'restoreAiState'] as const)('%s forgets the question', (reset) => {
     const { view } = asked();
     mockStart.mockClear();
@@ -954,6 +1011,31 @@ describe('useAiBriefFlow — the describe step and its one question (BAL-724)', 
     act(() => view.result.current.flow.handleWriteItMyself());
 
     expect(view.result.current.draft.descriptionHtml).toBe('<p>Mine</p>');
+  });
+
+  it('writing it yourself from the question carries the answer after the text, untracked', () => {
+    const { view } = asked();
+    vi.mocked(track).mockClear();
+
+    act(() => view.result.current.flow.handleWriteItMyself('Sales only'));
+
+    expect(view.result.current.draft.descriptionHtml).toBe(
+      descriptionTextToHtml('Migrate from HubSpot\n\nSales only')
+    );
+    expect(view.result.current.draft.describeText).toBe(TYPED.describeText);
+    expect(JSON.stringify(vi.mocked(track).mock.calls)).not.toContain('Sales only');
+  });
+
+  it('keeps the whole answer at the description cap, shortening the text', () => {
+    const { view } = renderDescribe({
+      draft: { ...TYPED, describeText: 'a'.repeat(MAX_PROJECT_DESCRIPTION_TEXT_LENGTH) },
+    });
+
+    act(() => view.result.current.flow.handleWriteItMyself('Sales only'));
+
+    expect(view.result.current.draft.descriptionHtml).toBe(
+      descriptionTextToHtml(`${'a'.repeat(MAX_PROJECT_DESCRIPTION_TEXT_LENGTH - 12)}\n\nSales only`)
+    );
   });
 
   it.each<[ProjectBriefFailureReason, number]>([
