@@ -88,8 +88,8 @@ class Refusal extends Error {
   }
 }
 
-type Owner = { id: string; firstName: string | null; lastName: string | null };
-async function loadOwner(tx: DbExecutor, input: MigratedExpertInput): Promise<Owner> {
+type Owner = Awaited<ReturnType<typeof loadOwner>>;
+async function loadOwner(tx: DbExecutor, input: MigratedExpertInput) {
   const [owner] = await tx
     .select({
       id: users.id,
@@ -98,6 +98,7 @@ async function loadOwner(tx: DbExecutor, input: MigratedExpertInput): Promise<Ow
       phone: users.phone,
       verified: users.phoneVerifiedAt,
       avatar: users.avatarUrl,
+      activeMode: users.activeMode,
     })
     .from(users)
     .where(
@@ -110,19 +111,37 @@ async function loadOwner(tx: DbExecutor, input: MigratedExpertInput): Promise<Ow
     .for('update');
   if (!owner) throw new Refusal('owner_unavailable');
   if (owner.verified) throw new Refusal('owner_already_verified');
-  if (
-    (owner.avatar && owner.avatar !== input.avatarUrl) ||
-    (owner.phone && owner.phone !== input.phone) ||
-    (input.phone !== null && !/^\+[1-9]\d{7,14}$/.test(input.phone))
-  )
+  return owner;
+}
+
+// Only a verified prior profile mapping permits refreshing a populated avatar.
+// The account loader owns the phone too. Never replace an independently verified number.
+async function syncOwner(
+  tx: DbExecutor,
+  owner: Owner,
+  input: MigratedExpertInput,
+  replay: boolean
+) {
+  if (!replay && owner.avatar && owner.avatar !== input.avatarUrl)
     throw new Refusal('owner_data_conflict');
-  if (owner.avatar !== input.avatarUrl || owner.phone !== input.phone) {
+  if (owner.phone && owner.phone !== input.phone) throw new Refusal('owner_data_conflict');
+  if (input.phone !== null && !/^\+[1-9]\d{7,14}$/.test(input.phone))
+    throw new Refusal('owner_data_conflict');
+  if (
+    owner.activeMode !== 'expert' ||
+    owner.avatar !== input.avatarUrl ||
+    owner.phone !== input.phone
+  ) {
     await tx
       .update(users)
-      .set({ avatarUrl: input.avatarUrl, phone: input.phone, phoneVerifiedAt: null })
+      .set({
+        activeMode: 'expert',
+        avatarUrl: input.avatarUrl,
+        phone: input.phone,
+        phoneVerifiedAt: null,
+      })
       .where(eq(users.id, owner.id));
   }
-  return owner;
 }
 
 // Shared agency membership is authority, never inferred from a profile caption or email domain.
@@ -178,7 +197,7 @@ async function writeProfile(
   input: MigratedExpertInput,
   owner: Owner,
   agencyId: string
-): Promise<{ id: string; verticalId: string }> {
+): Promise<{ id: string; verticalId: string; replay: boolean }> {
   const [vertical] = await tx
     .select({ id: verticals.id })
     .from(verticals)
@@ -245,10 +264,43 @@ async function writeProfile(
       skillsLocked: true,
     });
   }
-  return { id, verticalId: vertical.id };
+  return { id, verticalId: vertical.id, replay: existing !== undefined };
 }
 
-// The interactive editor deletes and reinserts rows. Migration keeps the source IDs stable.
+// A disappeared source item is actionable only if its target ID came from this loader.
+// The caller holds the profile and child row locks. Keep the map when retiring a row.
+async function requireMappedRows(
+  tx: DbExecutor,
+  entity: 'work_history' | 'availability_rule',
+  ids: string[]
+) {
+  if (!ids.length) return;
+  const mapped = await tx
+    .select({ id: idMap.baloId })
+    .from(idMap)
+    .where(and(eq(idMap.entity, entity), inArray(idMap.baloId, ids)))
+    .for('share');
+  const owned = new Set(mapped.map((row) => row.id));
+  if (ids.some((id) => !owned.has(id)))
+    throw new Refusal(entity === 'work_history' ? 'history_conflict' : 'schedule_conflict');
+}
+
+function historyChanged(
+  prev: typeof workHistory.$inferSelect,
+  fields: Omit<MigratedExpertInput['history'][number], 'bubbleId'>,
+  sortOrder: number
+) {
+  return (
+    prev.sortOrder !== sortOrder ||
+    prev.company !== fields.company ||
+    prev.role !== fields.role ||
+    prev.startedAt.getTime() !== fields.startedAt.getTime() ||
+    prev.endedAt?.getTime() !== fields.endedAt?.getTime() ||
+    prev.isCurrent !== fields.isCurrent ||
+    prev.responsibilities !== fields.responsibilities
+  );
+}
+
 async function writeHistory(tx: DbExecutor, id: string, input: MigratedExpertInput): Promise<void> {
   const existing = await tx
     .select()
@@ -261,19 +313,19 @@ async function writeHistory(tx: DbExecutor, id: string, input: MigratedExpertInp
     const prev = rows.get(rowId);
     if (!prev)
       await tx.insert(workHistory).values({ id: rowId, expertProfileId: id, sortOrder, ...fields });
-    else if (
-      prev.sortOrder !== sortOrder ||
-      prev.company !== fields.company ||
-      prev.role !== fields.role ||
-      prev.startedAt.getTime() !== fields.startedAt.getTime() ||
-      prev.endedAt?.getTime() !== fields.endedAt?.getTime() ||
-      prev.isCurrent !== fields.isCurrent ||
-      prev.responsibilities !== fields.responsibilities
-    )
-      throw new Refusal('history_conflict');
+    else if (historyChanged(prev, fields, sortOrder))
+      await tx
+        .update(workHistory)
+        .set({ sortOrder, ...fields })
+        .where(eq(workHistory.id, rowId));
     rows.delete(rowId);
   }
-  if (rows.size) throw new Refusal('history_conflict');
+  const retired = [...rows.keys()];
+  await requireMappedRows(tx, 'work_history', retired);
+  if (retired.length)
+    await tx
+      .delete(workHistory)
+      .where(and(eq(workHistory.expertProfileId, id), inArray(workHistory.id, retired)));
 }
 
 async function writeWeekly(tx: DbExecutor, id: string, input: MigratedExpertInput): Promise<void> {
@@ -283,26 +335,33 @@ async function writeWeekly(tx: DbExecutor, id: string, input: MigratedExpertInpu
     .where(eq(availabilityRules.expertProfileId, id))
     .for('update');
   const rows = new Map(current.map((r) => [r.id, r]));
-  for (const slot of input.slots) {
-    const ruleId = await resolveMappedId(tx, 'availability_rule', slot.bubbleId);
+  for (const { bubbleId, ...slot } of input.slots) {
+    const ruleId = await resolveMappedId(tx, 'availability_rule', bubbleId);
     const previous = rows.get(ruleId);
-    const { dayOfWeek, startTime, endTime } = slot;
     if (!previous) {
-      await tx
-        .insert(availabilityRules)
-        .values({ id: ruleId, expertProfileId: id, dayOfWeek, startTime, endTime });
+      await tx.insert(availabilityRules).values({ id: ruleId, expertProfileId: id, ...slot });
     } else if (
       previous.deletedAt ||
-      previous.dayOfWeek !== dayOfWeek ||
-      previous.startTime !== startTime ||
-      previous.endTime !== endTime
+      previous.dayOfWeek !== slot.dayOfWeek ||
+      previous.startTime !== slot.startTime ||
+      previous.endTime !== slot.endTime
     ) {
-      throw new Refusal('schedule_conflict');
+      await tx
+        .update(availabilityRules)
+        .set({ ...slot, deletedAt: null })
+        .where(eq(availabilityRules.id, ruleId));
     }
     rows.delete(ruleId);
   }
-  // No blind schedule replacement. Extra live slots may be edits made in the target.
-  if ([...rows.values()].some((r) => !r.deletedAt)) throw new Refusal('schedule_conflict');
+  const retired = [...rows.values()].filter((r) => !r.deletedAt).map((r) => r.id);
+  await requireMappedRows(tx, 'availability_rule', retired);
+  if (retired.length)
+    await tx
+      .update(availabilityRules)
+      .set({ deletedAt: new Date() })
+      .where(
+        and(eq(availabilityRules.expertProfileId, id), inArray(availabilityRules.id, retired))
+      );
 }
 
 type Taxonomy = MigratedExpertInput['taxonomy'];
@@ -313,15 +372,50 @@ function requiredId(rows: readonly { id: string; key: string }[], key: string): 
   return row.id;
 }
 
-// Composite unique keys on these four junction tables are the replay identity.
-// Preserve retained rows and refuse drift (including staff-adjusted or staff-added ratings).
-function additions<T>(expected: readonly T[], current: readonly T[], key: (row: T) => string): T[] {
+type Association =
+  | 'expert_competency'
+  | 'expert_certification'
+  | 'expert_language'
+  | 'expert_industry';
+
+// These Bubble lists have no row ID. Use the mapped profile and immutable reference
+// IDs, never mutable scores, as the composite key. Do not adopt a target row just
+// because its natural key matches. Even a removal must prove the exact prior row ID.
+async function associationChanges<T, R extends T & { id: string }>(
+  tx: DbExecutor,
+  entity: Association,
+  profileId: string,
+  expected: readonly T[],
+  current: readonly R[],
+  identity: (row: T) => string
+) {
+  const key = (row: T) => profileId + '/' + identity(row);
   const pending = new Map(expected.map((row) => [key(row), row]));
   if (pending.size !== expected.length) throw new Refusal('taxonomy_conflict');
+  const mappings = current.length
+    ? await tx
+        .select()
+        .from(idMap)
+        .where(and(eq(idMap.entity, entity), inArray(idMap.bubbleId, current.map(key))))
+        .for('share')
+    : [];
+  const owned = new Map(mappings.map((r) => [r.bubbleId, r.baloId]));
+  const kept: { row: R; next: T }[] = [];
+  const removed: R[] = [];
   for (const row of current) {
-    if (!pending.delete(key(row))) throw new Refusal('taxonomy_conflict');
+    const k = key(row);
+    if (owned.get(k) !== row.id) throw new Refusal('taxonomy_conflict');
+    const next = pending.get(k);
+    if (next === undefined) removed.push(row);
+    else kept.push({ row, next });
+    pending.delete(k);
   }
-  return [...pending.values()];
+  const added: (T & { id: string; expertProfileId: string })[] = [];
+  for (const [k, value] of pending) {
+    const id = await resolveMappedId(tx, entity, k);
+    added.push({ ...value, id, expertProfileId: profileId });
+  }
+  return { added, kept, removed };
 }
 
 async function writeCompetencies(
@@ -362,32 +456,41 @@ async function writeCompetencies(
     productId: requiredId(productRows, productSlug),
     supportTypeId: requiredId(supportRows, supportSlug),
     proficiency,
-    selfProficiency: proficiency,
   }));
   const current = await tx
-    .select({
-      productId: expertCompetency.productId,
-      supportTypeId: expertCompetency.supportTypeId,
-      proficiency: expertCompetency.proficiency,
-      selfProficiency: expertCompetency.selfProficiency,
-    })
+    .select()
     .from(expertCompetency)
     .where(eq(expertCompetency.expertProfileId, expertProfileId))
     .for('update');
-  const missing = additions(expected, current, (r) =>
-    [r.productId, r.supportTypeId, r.proficiency, r.selfProficiency].join('/')
+  // Staff-added and adjusted ratings carry information Bubble cannot reproduce.
+  if (current.some((r) => r.selfProficiency !== r.proficiency))
+    throw new Refusal('taxonomy_conflict');
+  const { added, kept, removed } = await associationChanges(
+    tx,
+    'expert_competency',
+    expertProfileId,
+    expected,
+    current,
+    (r) => r.productId + '/' + r.supportTypeId
   );
-  if (missing.length) {
-    await tx.insert(expertCompetency).values(
-      missing.map(({ productId, supportTypeId, proficiency }) => ({
-        expertProfileId,
-        productId,
-        supportTypeId,
-        proficiency,
-        selfProficiency: proficiency,
-      }))
+  if (removed.length)
+    await tx.delete(expertCompetency).where(
+      inArray(
+        expertCompetency.id,
+        removed.map((r) => r.id)
+      )
     );
+  for (const { row, next } of kept) {
+    if (row.proficiency !== next.proficiency)
+      await tx
+        .update(expertCompetency)
+        .set({ proficiency: next.proficiency, selfProficiency: next.proficiency })
+        .where(eq(expertCompetency.id, row.id));
   }
+  if (added.length)
+    await tx
+      .insert(expertCompetency)
+      .values(added.map((r) => ({ ...r, selfProficiency: r.proficiency })));
 }
 
 async function writeCredentials(
@@ -418,13 +521,28 @@ async function writeCredentials(
     certificationId: requiredId(refs, slug),
   }));
   const current = await tx
-    .select({ certificationId: expertCertifications.certificationId })
+    .select()
     .from(expertCertifications)
     .where(eq(expertCertifications.expertProfileId, expertProfileId))
     .for('update');
-  const missing = additions(expected, current, (r) => r.certificationId);
-  if (missing.length)
-    await tx.insert(expertCertifications).values(missing.map((r) => ({ ...r, expertProfileId })));
+  const { added, removed } = await associationChanges(
+    tx,
+    'expert_certification',
+    expertProfileId,
+    expected,
+    current,
+    (r) => r.certificationId
+  );
+  if (removed.some((r) => r.credentialUrl !== null || r.earnedAt !== null || r.expiresAt !== null))
+    throw new Refusal('taxonomy_conflict');
+  if (removed.length)
+    await tx.delete(expertCertifications).where(
+      inArray(
+        expertCertifications.id,
+        removed.map((r) => r.id)
+      )
+    );
+  if (added.length) await tx.insert(expertCertifications).values(added);
 }
 
 async function writeLanguages(
@@ -445,13 +563,33 @@ async function writeLanguages(
     proficiency: l.proficiency,
   }));
   const current = await tx
-    .select({ languageId: expertLanguages.languageId, proficiency: expertLanguages.proficiency })
+    .select()
     .from(expertLanguages)
     .where(eq(expertLanguages.expertProfileId, expertProfileId))
     .for('update');
-  const missing = additions(expected, current, (r) => r.languageId + '/' + r.proficiency);
-  if (missing.length)
-    await tx.insert(expertLanguages).values(missing.map((r) => ({ ...r, expertProfileId })));
+  const { added, kept, removed } = await associationChanges(
+    tx,
+    'expert_language',
+    expertProfileId,
+    expected,
+    current,
+    (r) => r.languageId
+  );
+  for (const { row, next } of kept) {
+    if (row.proficiency !== next.proficiency)
+      await tx
+        .update(expertLanguages)
+        .set({ proficiency: next.proficiency })
+        .where(eq(expertLanguages.id, row.id));
+  }
+  if (removed.length)
+    await tx.delete(expertLanguages).where(
+      inArray(
+        expertLanguages.id,
+        removed.map((r) => r.id)
+      )
+    );
+  if (added.length) await tx.insert(expertLanguages).values(added);
 }
 
 async function writeTaxonomy(
@@ -474,13 +612,26 @@ async function writeTaxonomy(
     : [];
   const expected = plan.industrySlugs.map((slug) => ({ industryId: requiredId(refs, slug) }));
   const current = await tx
-    .select({ industryId: expertIndustries.industryId })
+    .select()
     .from(expertIndustries)
     .where(eq(expertIndustries.expertProfileId, expertProfileId))
     .for('update');
-  const missing = additions(expected, current, (r) => r.industryId);
-  if (missing.length)
-    await tx.insert(expertIndustries).values(missing.map((r) => ({ ...r, expertProfileId })));
+  const { added, removed } = await associationChanges(
+    tx,
+    'expert_industry',
+    expertProfileId,
+    expected,
+    current,
+    (r) => r.industryId
+  );
+  if (removed.length)
+    await tx.delete(expertIndustries).where(
+      inArray(
+        expertIndustries.id,
+        removed.map((r) => r.id)
+      )
+    );
+  if (added.length) await tx.insert(expertIndustries).values(added);
 }
 
 async function reconcile(tx: DbExecutor, id: string, migrationActorId: string): Promise<void> {
@@ -531,7 +682,8 @@ export const bubbleMigrationExpertsRepository = {
         if (!actor) throw new Refusal('migration_actor_unavailable');
         const owner = await loadOwner(tx, input);
         const agency = await resolveAgency(tx, input, owner);
-        const { id, verticalId } = await writeProfile(tx, input, owner, agency);
+        const { id, verticalId, replay } = await writeProfile(tx, input, owner, agency);
+        await syncOwner(tx, owner, input, replay);
         await writeTaxonomy(tx, id, verticalId, input.taxonomy);
         await writeHistory(tx, id, input);
         await writeWeekly(tx, id, input);

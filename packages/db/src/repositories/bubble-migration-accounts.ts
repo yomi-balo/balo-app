@@ -188,6 +188,10 @@ export async function resolveMappedId(
   entity:
     | MigratedCompanyInput['entity']
     | 'expert_profile'
+    | 'expert_competency'
+    | 'expert_certification'
+    | 'expert_language'
+    | 'expert_industry'
     | 'availability_rule'
     | 'solo_agency'
     | 'work_history',

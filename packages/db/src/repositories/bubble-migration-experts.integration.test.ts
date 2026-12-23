@@ -91,6 +91,7 @@ describe('expert migration transaction', () => {
       phone: input.phone,
       phoneVerifiedAt: null,
       avatarUrl: input.avatarUrl,
+      activeMode: 'expert',
     });
     expect(await repo.loadOne(input, actor.id)).toBe('reconciled');
     expect(await profiles()).toEqual([first]);
@@ -118,8 +119,143 @@ describe('expert migration transaction', () => {
     expect(
       await db.select().from(workHistory).where(eq(workHistory.expertProfileId, first.id))
     ).toHaveLength(1);
-    expect(await repo.loadOne({ ...input, slots: [] }, actor.id)).toBe('schedule_conflict');
   });
+  it('refreshes only a previously imported photo, job and weekly window, retaining IDs through removal and return', async () => {
+    const { owner, actor } = await setup();
+    expect(await repo.loadOne(input, actor.id)).toBe('reconciled');
+    const [profile] = await db
+      .select()
+      .from(expertProfiles)
+      .where(eq(expertProfiles.userId, owner.id));
+    if (!profile) throw new Error('missing profile');
+    const jobs = () =>
+      db.select().from(workHistory).where(eq(workHistory.expertProfileId, profile.id));
+    const slots = () =>
+      db.select().from(availabilityRules).where(eq(availabilityRules.expertProfileId, profile.id));
+    const [job] = await jobs();
+    const [slot] = await slots();
+    if (!job || !slot) throw new Error('missing fixture');
+    const endedAt = new Date('2024-11-01T00:00:00Z');
+    const next = {
+      ...input,
+      avatarUrl: 'https://example.org/updated.webp',
+      rateCents: 275,
+      history: input.history.map((h) => ({ ...h, endedAt, isCurrent: false })),
+      slots: input.slots.map((r) => ({ ...r, dayOfWeek: 2, startTime: '15:00:00' })),
+    };
+    expect(await repo.loadOne(next, actor.id)).toBe('reconciled');
+    expect(await jobs()).toMatchObject([{ id: job.id, endedAt, isCurrent: false }]);
+    expect(await slots()).toMatchObject([{ id: slot.id, dayOfWeek: 2, startTime: '15:00:00' }]);
+    expect((await db.select().from(users).where(eq(users.id, owner.id)))[0]?.avatarUrl).toBe(
+      next.avatarUrl
+    );
+    const empty = { ...next, slots: [], history: [] };
+    expect(await repo.loadOne(empty, actor.id)).toBe('reconciled');
+    expect(await jobs()).toEqual([]);
+    const retired = await slots();
+    expect(retired).toMatchObject([{ id: slot.id, deletedAt: expect.any(Date) }]);
+    expect(await repo.loadOne(empty, actor.id)).toBe('reconciled');
+    expect(await slots()).toEqual(retired);
+    expect(await repo.loadOne(next, actor.id)).toBe('reconciled');
+    expect(await jobs()).toMatchObject([{ id: job.id }]);
+    expect(await slots()).toMatchObject([{ id: slot.id, deletedAt: null }]);
+  });
+
+  it('refuses a pre-existing avatar on first load', async () => {
+    const { owner, actor } = await setup();
+    await db
+      .update(users)
+      .set({ avatarUrl: 'https://example.org/local.webp' })
+      .where(eq(users.id, owner.id));
+    expect(await repo.loadOne(input, actor.id)).toBe('owner_data_conflict');
+    expect(await db.select().from(idMap)).toEqual([]);
+  });
+
+  it.each([
+    ['availability_rule', 'schedule_conflict'],
+    ['work_history', 'history_conflict'],
+    ['expert_industry', 'taxonomy_conflict'],
+    ['expert_language', 'taxonomy_conflict'],
+    ['expert_certification', 'taxonomy_conflict'],
+    ['expert_competency', 'taxonomy_conflict'],
+  ])('rolls back changes when %s has no ownership mapping', async (entity, reason) => {
+    const { owner, actor } = await setup();
+    expect(await repo.loadOne(input, actor.id)).toBe('reconciled');
+    await db.delete(idMap).where(eq(idMap.entity, entity));
+    const changed = {
+      ...input,
+      avatarUrl: 'https://example.org/changed.webp',
+      history: [],
+      slots: [],
+      taxonomy: { competencies: [], certificationSlugs: [], languages: [], industrySlugs: [] },
+    };
+    expect(await repo.loadOne(changed, actor.id)).toBe(reason);
+    expect((await db.select().from(users).where(eq(users.id, owner.id)))[0]?.avatarUrl).toBe(
+      input.avatarUrl
+    );
+  });
+
+  it('updates mapped ratings and languages and restores removed associations under the same IDs', async () => {
+    const { owner, actor } = await setup();
+    expect(await repo.loadOne(input, actor.id)).toBe('reconciled');
+    const [profile] = await db
+      .select()
+      .from(expertProfiles)
+      .where(eq(expertProfiles.userId, owner.id));
+    if (!profile) throw new Error('missing profile');
+    const rows = async () => ({
+      skills: await db
+        .select()
+        .from(expertCompetency)
+        .where(eq(expertCompetency.expertProfileId, profile.id))
+        .orderBy(expertCompetency.id),
+      languages: await db
+        .select()
+        .from(expertLanguages)
+        .where(eq(expertLanguages.expertProfileId, profile.id)),
+      credentials: await db
+        .select()
+        .from(expertCertifications)
+        .where(eq(expertCertifications.expertProfileId, profile.id)),
+      industries: await db
+        .select()
+        .from(expertIndustries)
+        .where(eq(expertIndustries.expertProfileId, profile.id)),
+    });
+    const before = await rows();
+    const changed: MigratedExpertInput = {
+      ...input,
+      taxonomy: {
+        competencies: input.taxonomy.competencies.map((c) => ({ ...c, proficiency: 4 })),
+        languages: [{ code: 'en', proficiency: 'native' }],
+        certificationSlugs: [],
+        industrySlugs: [],
+      },
+    };
+    expect(await repo.loadOne(changed, actor.id)).toBe('reconciled');
+    const after = await rows();
+    expect(after.skills).toMatchObject(
+      before.skills.map(({ id }) => ({ id, proficiency: 4, selfProficiency: 4 }))
+    );
+    expect(after.languages).toMatchObject([{ id: before.languages[0]?.id, proficiency: 'native' }]);
+    expect(after.credentials).toEqual([]);
+    expect(after.industries).toEqual([]);
+    expect(await repo.loadOne(changed, actor.id)).toBe('reconciled');
+    expect(await rows()).toEqual(after);
+    expect(await repo.loadOne(input, actor.id)).toBe('reconciled');
+    const restored = await rows();
+    expect(restored.credentials[0]?.id).toBe(before.credentials[0]?.id);
+    expect(restored.industries[0]?.id).toBe(before.industries[0]?.id);
+    const [credential] = restored.credentials;
+    if (!credential) throw new Error('missing credential');
+    await db
+      .update(expertCertifications)
+      .set({ earnedAt: '2024-01-01' })
+      .where(eq(expertCertifications.id, credential.id));
+    expect(await repo.loadOne(changed, actor.id)).toBe('taxonomy_conflict');
+    expect((await rows()).credentials[0]?.earnedAt).toBe('2024-01-01');
+  });
+
   it('retains taxonomy row IDs, original assessment and staff adjustments across replay', async () => {
     const { owner, actor } = await setup();
     expect(await repo.loadOne(input, actor.id)).toBe('reconciled');
@@ -183,7 +319,11 @@ describe('expert migration transaction', () => {
     const { owner, actor } = await setup();
     expect(await repo.loadOne({ ...input, bio: '' }, actor.id)).toBe('listing_mismatch');
     expect(await db.select().from(idMap)).toHaveLength(0);
-    expect((await db.select().from(users).where(eq(users.id, owner.id)))[0]?.phone).toBeNull();
+    expect((await db.select().from(users).where(eq(users.id, owner.id)))[0]).toMatchObject({
+      phone: null,
+      activeMode: 'client',
+      avatarUrl: null,
+    });
     expect(
       await db.select().from(expertProfiles).where(eq(expertProfiles.userId, owner.id))
     ).toHaveLength(0);
