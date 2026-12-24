@@ -73,6 +73,16 @@ describe('projectBriefNoopResult', () => {
     );
   });
 
+  it('reports no facts and no quick questions', () => {
+    for (const result of [
+      projectBriefNoopResult(['rfp.pdf']),
+      projectBriefCaseNoopResult('Case'),
+    ]) {
+      expect(result.facts).toEqual([]);
+      expect(result.quickQuestions).toEqual([]);
+    }
+  });
+
   it('never asks a question', () => {
     expect(projectBriefNoopResult(['rfp.pdf']).followUp.question).toBe('');
     expect(projectBriefCaseNoopResult('Case').followUp.options).toEqual([]);

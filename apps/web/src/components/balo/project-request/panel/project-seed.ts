@@ -55,7 +55,7 @@ export function entryStepFor(mode: PanelMode): ProjectStep {
 }
 
 /** The parts of a draft that decide where a resumed mount reopens. */
-type ResumableDraft = Pick<ProjectDraft, 'source' | 'title' | 'descriptionHtml'>;
+type ResumableDraft = Pick<ProjectDraft, 'source' | 'title' | 'descriptionHtml' | 'briefRefine'>;
 
 /**
  * Staff raise keeps `start`/`upload`: a resumed `'ai'` draft reopens at `upload`, any other resume
@@ -71,11 +71,19 @@ function raiseStepFor(
 }
 
 /**
- * A client mount reopens at `manual` only to resume a form they were filling in by hand;
- * everything else — a fresh open, a hero seed, an AI draft — opens at `describe`.
+ * A client mount reopens at `manual` to resume a form they were filling in by hand, and at
+ * `refine` to resume an AI draft they had begun checking (a hero search starts a new request at
+ * `describe` instead). Everything else — a fresh open, a hero seed — opens at `describe`.
  */
-function clientStepFor(resumeDraft: boolean, draft: ResumableDraft): ProjectStep {
+function clientStepFor(
+  seed: ProjectRequestSeed | undefined,
+  resumeDraft: boolean,
+  draft: ResumableDraft
+): ProjectStep {
   const hasFormText = draft.title.trim() !== '' || !isDescriptionEmpty(draft.descriptionHtml);
+  if (isSeedEmpty(seed) && draft.source === 'ai' && draft.briefRefine !== null && hasFormText) {
+    return 'refine';
+  }
   return resumeDraft && draft.source === 'manual' && hasFormText ? 'manual' : 'describe';
 }
 
@@ -93,7 +101,7 @@ export function initialStepFor({
 }>): ProjectStep {
   if (mode === 'case') return 'manual';
   if (mode === 'raise') return raiseStepFor(seed, resumeDraft, draft);
-  return clientStepFor(resumeDraft, draft);
+  return clientStepFor(seed, resumeDraft, draft);
 }
 
 /**

@@ -92,6 +92,7 @@ export const submitProjectRequestAction = withAuth(
           // budgetCurrency). Proposals snapshot this at create/resubmit.
           baloFeeBps: DEFAULT_BALO_FEE_BPS,
           timeline: input.timeline,
+          briefFacts: input.briefFacts,
           sourceCaseId: sourceCase?.id ?? null,
         },
         tagIds: input.tagIds,
@@ -117,6 +118,8 @@ export const submitProjectRequestAction = withAuth(
         // Capture presence only — never the amounts.
         hasBudget: input.budgetMinCents !== null || input.budgetMaxCents !== null,
         hasTimeline: input.timeline !== null,
+        // Count only — never which facts or their values.
+        factCount: input.briefFacts === null ? 0 : Object.keys(input.briefFacts).length,
         sourceCaseId: sourceCase?.id,
       });
 

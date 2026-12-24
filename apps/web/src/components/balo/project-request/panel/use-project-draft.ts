@@ -9,6 +9,7 @@ import {
   type ProjectRequestEntryPoint,
 } from '@balo/shared/project-requests';
 import type { AiFieldSnapshot } from './use-ai-brief-flow';
+import { readBriefRefine, type BriefRefineDraft } from './brief-refine';
 
 /**
  * Defined once in `@balo/shared/project-requests` and re-exported here so every existing import
@@ -91,6 +92,12 @@ export interface ProjectDraft {
    * its title was edited in the panel, while a different search starts a fresh one.
    */
   seededFrom: DraftSeedOrigin | null;
+  /**
+   * BAL-725 — the `refine` step's working copy of an AI draft's facts: which are guessed, which
+   * the client confirmed, and the quick questions left. `null` until an AI draft lands in the
+   * client's own flow. Persisted with the rest of the draft, so a reopen keeps every answer.
+   */
+  briefRefine: BriefRefineDraft | null;
 }
 
 /** What a hero search seeded into a draft: its text (if any) and its product chips. */
@@ -118,6 +125,7 @@ const EMPTY_DRAFT_WITHOUT_ROUTING: DraftWithoutRouting = {
   caseBriefSnapshot: null,
   source: 'manual',
   seededFrom: null,
+  briefRefine: null,
 };
 
 /**
@@ -347,6 +355,7 @@ function readDraft(
       caseBriefSnapshot: readCaseBriefSnapshot(record.caseBriefSnapshot),
       source: readSource(record.source),
       seededFrom: readSeededFrom(record.seededFrom),
+      briefRefine: readBriefRefine(record.briefRefine),
     };
   } catch {
     // Corrupt or inaccessible storage — start fresh.

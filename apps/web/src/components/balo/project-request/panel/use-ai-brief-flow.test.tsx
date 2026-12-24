@@ -1,8 +1,10 @@
+import { initialBriefRefine } from './brief-refine';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useCallback, useState } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { track, PROJECT_EVENTS } from '@/lib/analytics';
 import type { ProjectBriefDraftPatch } from '@/lib/project-request/actions/get-project-brief-parse';
+import type { ProjectBriefParseFacts } from '@balo/shared/project-requests';
 import {
   MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
   type ProjectBriefFailureReason,
@@ -56,7 +58,7 @@ vi.mock('./use-project-brief-generation', () => ({
 
 import { BRIEF_FOLLOW_UP_REJECTED_ERROR } from '@/lib/project-request/brief-start-errors';
 import { useAiBriefFlow } from './use-ai-brief-flow';
-import type { ProjectDraft } from './use-project-draft';
+import type { ProjectDraft, SetProjectDraftField } from './use-project-draft';
 
 const DRAFT: ProjectDraft = {
   routing: 'direct',
@@ -75,6 +77,7 @@ const DRAFT: ProjectDraft = {
   caseBriefSnapshot: null,
   source: 'ai',
   seededFrom: null,
+  briefRefine: null,
 };
 
 /** ⚠ DRAFT.documents is EMPTY, which is itself a reset trigger. Use this where the test is
@@ -91,6 +94,8 @@ const DRAFT_WITH_DOC: ProjectDraft = {
   ],
 };
 
+const NO_BRIEF_FACTS: ProjectBriefParseFacts = { facts: {}, deadline: null, quickQuestions: [] };
+
 const PATCH: ProjectBriefDraftPatch = {
   title: '  AI-drafted title  ',
   descriptionHtml: '<p>drafted</p>',
@@ -99,9 +104,14 @@ const PATCH: ProjectBriefDraftPatch = {
   unmatchedTagLabels: [],
   unmatchedProductLabels: [],
   promptVersion: 'v2',
+  briefFacts: NO_BRIEF_FACTS,
 };
 
-function renderFlow(isFlowActive: boolean, draft: ProjectDraft = DRAFT) {
+function renderFlow(
+  isFlowActive: boolean,
+  draft: ProjectDraft = DRAFT,
+  mode: PanelMode = 'client'
+) {
   const setField = vi.fn();
   const setStep = vi.fn();
   const view = renderHook(
@@ -113,7 +123,7 @@ function renderFlow(isFlowActive: boolean, draft: ProjectDraft = DRAFT) {
         setField,
         setStep,
         isFlowActive: active,
-        mode: 'client',
+        mode,
       }),
     { initialProps: { active: isFlowActive, currentDraft: draft } }
   );
@@ -132,7 +142,74 @@ describe('useAiBriefFlow — the abandoned-flow guard (fix round F5)', () => {
 
     expect(setField).toHaveBeenCalledWith('title', PATCH.title);
     expect(setField).toHaveBeenCalledWith('descriptionHtml', PATCH.descriptionHtml);
+    expect(setStep).toHaveBeenCalledWith('refine');
+  });
+
+  it('lands a client draft on refine with its facts, and the deadline reading as the timeline', () => {
+    const { setField } = renderFlow(true);
+    const briefFacts: ProjectBriefParseFacts = {
+      facts: {
+        salesforce_status: { value: 'in_use', basis: 'assumed' },
+        deadline: { basis: 'assumed' },
+      },
+      deadline: {
+        date: '2027-07-01',
+        noFixedDate: false,
+        quote: 'new financial year',
+        basis: 'assumed',
+      },
+      quickQuestions: ['user_count'],
+    };
+    act(() => captured.onSucceeded?.({ ...PATCH, briefFacts }));
+
+    expect(setField).toHaveBeenCalledWith(
+      'briefRefine',
+      expect.objectContaining({ questions: ['user_count'], skipped: [] })
+    );
+    expect(setField).toHaveBeenCalledWith('timeline', 'Before 1 July 2027');
+  });
+
+  it('keeps an answer the client confirmed, and the timeline of a confirmed deadline, on a new draft', () => {
+    const confirmed: ProjectDraft = {
+      ...DRAFT,
+      timeline: 'End of Q3',
+      briefRefine: {
+        facts: {
+          user_count: { value: 'under_10', basis: 'confirmed' },
+          deadline: { basis: 'confirmed' },
+        },
+        deadline: null,
+        questions: [],
+        skipped: ['records_to_move'],
+        staleStated: [],
+        questionsShown: 2,
+      },
+    };
+    const { setField } = renderFlow(true, confirmed);
+    const briefFacts: ProjectBriefParseFacts = {
+      facts: { salesforce_status: { value: 'in_use', basis: 'assumed' } },
+      deadline: null,
+      quickQuestions: ['user_count', 'records_to_move'],
+    };
+    act(() => captured.onSucceeded?.({ ...PATCH, briefFacts }));
+
+    expect(setField).toHaveBeenCalledWith(
+      'briefRefine',
+      expect.objectContaining({
+        facts: expect.objectContaining({ user_count: { value: 'under_10', basis: 'confirmed' } }),
+        questions: [],
+        skipped: ['records_to_move'],
+      })
+    );
+    expect(setField).toHaveBeenCalledWith('timeline', 'End of Q3');
+  });
+
+  it('keeps the review step and writes no facts for a staff raise', () => {
+    const { setField, setStep } = renderFlow(true, DRAFT, 'raise');
+    act(() => captured.onSucceeded?.(PATCH));
+
     expect(setStep).toHaveBeenCalledWith('review');
+    expect(setField).not.toHaveBeenCalledWith('briefRefine', expect.anything());
   });
 
   it('⚠ writes NOTHING when the flow has been abandoned (drawer closed, or already submitted)', () => {
@@ -258,8 +335,11 @@ function renderConnectedFlow(initialDraft: ProjectDraft) {
   const setStep = vi.fn();
   const view = renderHook(() => {
     const [draft, setDraftState] = useState(initialDraft);
-    const setField = useCallback(<K extends keyof ProjectDraft>(key: K, value: ProjectDraft[K]) => {
-      setDraftState((prev) => ({ ...prev, [key]: value }));
+    const setField = useCallback<SetProjectDraftField>((key, value) => {
+      setDraftState((prev) => ({
+        ...prev,
+        [key]: typeof value === 'function' ? value(prev[key]) : value,
+      }));
     }, []);
     return {
       draft,
@@ -665,12 +745,12 @@ describe('useAiBriefFlow — the describe step and its one question (BAL-724)', 
     const view = renderHook(
       ({ active }: { active: boolean }) => {
         const [draft, setDraftState] = useState(options.draft ?? TYPED);
-        const setField = useCallback(
-          <K extends keyof ProjectDraft>(key: K, value: ProjectDraft[K]) => {
-            setDraftState((prev) => ({ ...prev, [key]: value }));
-          },
-          []
-        );
+        const setField = useCallback<SetProjectDraftField>((key, value) => {
+          setDraftState((prev) => ({
+            ...prev,
+            [key]: typeof value === 'function' ? value(prev[key]) : value,
+          }));
+        }, []);
         const flow = useAiBriefFlow({
           expertProfileId: undefined,
           entryPoint: 'home',
@@ -918,6 +998,7 @@ describe('useAiBriefFlow — the describe step and its one question (BAL-724)', 
     ['a description', { descriptionHtml: '<p>Mine</p>' }],
     ['a tag', { tagIds: ['t1'] }],
     ['a product', { productIds: ['p1'] }],
+    ['a timeline', { timeline: 'By June' }],
   ])('confirms before a first draft replaces %s written by hand', (_what, fields) => {
     const { view } = renderDescribe({ draft: { ...TYPED, ...fields } });
 
@@ -940,6 +1021,35 @@ describe('useAiBriefFlow — the describe step and its one question (BAL-724)', 
       PROJECT_EVENTS.PROJECT_AI_REGENERATE_CLICKED,
       expect.anything()
     );
+  });
+
+  it('asks before a regenerate on a reopened draft that has lost its snapshot', () => {
+    const { view } = renderDescribe({
+      draft: {
+        ...TYPED,
+        source: 'manual',
+        title: 'Edited before the reload',
+        briefRefine: initialBriefRefine({ facts: {}, deadline: null, quickQuestions: [] }),
+      },
+    });
+
+    act(() => view.result.current.flow.handleRegenerateClick());
+
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(view.result.current.flow.regenerateConfirmOpen).toBe(true);
+    expect(view.result.current.flow.confirmReplacesHandWritten).toBe(false);
+
+    act(() => view.result.current.flow.handleConfirmRegenerate());
+
+    expect(view.result.current.draft.source).toBe('ai');
+
+    expect(view.result.current.draft.source).toBe('ai');
+
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_AI_GENERATE_STARTED, {
+      document_count: 0,
+      is_regenerate: true,
+    });
   });
 
   it.each<[string, Partial<ProjectDraft>]>([

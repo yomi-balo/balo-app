@@ -58,6 +58,7 @@ function input(overrides: Record<string, unknown> = {}): ProjectRequestInput {
     budgetMinCents: null,
     budgetMaxCents: null,
     timeline: null,
+    briefFacts: null,
     ...overrides,
   } as ProjectRequestInput;
 }

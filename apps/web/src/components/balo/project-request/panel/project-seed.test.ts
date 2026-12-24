@@ -76,6 +76,7 @@ const EMPTY_DRAFT: ProjectDraft = {
   caseBriefSnapshot: null,
   source: 'manual',
   seededFrom: null,
+  briefRefine: null,
 };
 
 describe('seedSearchText', () => {
@@ -274,10 +275,24 @@ describe('panelModeFor / entryStepFor', () => {
 });
 
 describe('initialStepFor', () => {
-  const manualDraft = { source: 'manual', title: '', descriptionHtml: '' } as const;
+  const manualDraft = {
+    source: 'manual',
+    title: '',
+    descriptionHtml: '',
+    briefRefine: null,
+  } as const;
   const titled = { ...manualDraft, title: 'Typed by hand' };
   const described = { ...manualDraft, descriptionHtml: '<p>Typed by hand</p>' };
   const aiDraft = { ...titled, source: 'ai' } as const;
+  const refineState = {
+    facts: {},
+    deadline: null,
+    questions: [],
+    skipped: [],
+    staleStated: [],
+    questionsShown: 0,
+  };
+  const checkedDraft = { ...aiDraft, briefRefine: refineState };
   const seed: ProjectRequestSeed = { describeText: 'Migrate us' };
 
   it.each<
@@ -286,7 +301,7 @@ describe('initialStepFor', () => {
       PanelMode,
       ProjectRequestSeed | undefined,
       boolean,
-      Pick<ProjectDraft, 'source' | 'title' | 'descriptionHtml'>,
+      Pick<ProjectDraft, 'source' | 'title' | 'descriptionHtml' | 'briefRefine'>,
       string,
     ]
   >([
@@ -305,6 +320,17 @@ describe('initialStepFor', () => {
       'describe',
     ],
     ['a resumed AI draft', 'client', undefined, true, aiDraft, 'describe'],
+    ['an AI draft with facts to check', 'client', undefined, false, checkedDraft, 'refine'],
+    ['an AI draft with facts and a hero seed', 'client', seed, false, checkedDraft, 'describe'],
+    [
+      'an AI draft with facts, empty of form text',
+      'client',
+      undefined,
+      false,
+      { ...checkedDraft, title: '' },
+      'describe',
+    ],
+    ['a staff raise over an AI draft with facts', 'raise', undefined, true, checkedDraft, 'upload'],
     ['form content without a resume', 'client', undefined, false, titled, 'describe'],
     ['a fresh raise mount', 'raise', undefined, false, manualDraft, 'start'],
     ['a seeded raise mount', 'raise', seed, false, manualDraft, 'manual'],

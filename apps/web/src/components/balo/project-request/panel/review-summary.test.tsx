@@ -34,6 +34,7 @@ const DRAFT: ProjectDraft = {
   caseBriefSnapshot: null,
   source: 'manual',
   seededFrom: null,
+  briefRefine: null,
 };
 
 const BASE = {

@@ -46,18 +46,28 @@ export interface TopupTaxEntity {
 const DEFAULT_TOPUP_COUNTRY = 'AU';
 
 /**
+ * The company's own country: the billing country, else the company's, else `null`. A value that
+ * is not a two-letter code counts as absent, so it can never route a client abroad. Callers that
+ * need a country to tax in use {@link topupTaxCountry}; callers that must tell "none held" apart
+ * from a default use this.
+ */
+export function effectiveCompanyCountry(
+  billingCountry: string | null | undefined,
+  companyCountry: string | null | undefined
+): string | null {
+  return (
+    normalizeCountryCode(billingCountry ?? '') ?? normalizeCountryCode(companyCountry ?? '') ?? null
+  );
+}
+
+/**
  * The country a top-up is taxed in: the billing country, else the company's, else `'AU'`.
- * A value that is not a two-letter code counts as absent, so it can never route a client abroad.
  */
 export function topupTaxCountry(
   billingCountry: string | null | undefined,
   companyCountry: string | null | undefined
 ): string {
-  const billing = normalizeCountryCode(billingCountry ?? '');
-  if (billing !== null) {
-    return billing;
-  }
-  return normalizeCountryCode(companyCountry ?? '') ?? DEFAULT_TOPUP_COUNTRY;
+  return effectiveCompanyCountry(billingCountry, companyCountry) ?? DEFAULT_TOPUP_COUNTRY;
 }
 
 /** Applies a resolution to a credit amount. Throws when a rule names an entity that is not loaded. */

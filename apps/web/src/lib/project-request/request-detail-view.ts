@@ -1,5 +1,11 @@
 import type { ProjectRequestWithRelations } from '@balo/db';
-import { relationshipIsOpened } from '@balo/shared/project-requests';
+import {
+  PROJECT_BRIEF_FACT_LABELS,
+  briefFactChoiceLabel,
+  narrowStoredBriefFacts,
+  relationshipIsOpened,
+  type ProjectBriefChoiceFactKey,
+} from '@balo/shared/project-requests';
 import { formatBudgetRange } from '@/lib/utils/currency';
 import type { RequestViewerContext, ProjectRequestStatus } from './resolve-request-lens';
 import type { RelationshipStatus } from './conversation-view-types';
@@ -97,6 +103,40 @@ export interface RequestRelationshipView {
   declinable: boolean;
 }
 
+/** One confirmed-or-guessed fact shown beside Budget / Timeline on the request. */
+export interface RequestFactView {
+  key: ProjectBriefChoiceFactKey;
+  label: string;
+  value: string;
+  /** True when Balo's best guess was never confirmed by the client. */
+  assumed: boolean;
+}
+
+const DETAIL_FACT_ORDER: readonly ProjectBriefChoiceFactKey[] = [
+  'salesforce_status',
+  'user_count',
+  'records_to_move',
+];
+
+/** Facts with a value, in display order, from the stored `brief_facts` (tolerant read). */
+function deriveFacts(stored: unknown): RequestFactView[] {
+  const facts = narrowStoredBriefFacts(stored);
+  const views: RequestFactView[] = [];
+  for (const key of DETAIL_FACT_ORDER) {
+    const entry = facts[key];
+    if (entry === undefined) continue;
+    const value = briefFactChoiceLabel(key, entry.value);
+    if (value === null) continue;
+    views.push({
+      key,
+      label: PROJECT_BRIEF_FACT_LABELS[key],
+      value,
+      assumed: entry.basis === 'assumed',
+    });
+  }
+  return views;
+}
+
 export interface RequestDetailView {
   id: string;
   title: string;
@@ -121,6 +161,10 @@ export interface RequestDetailView {
   baloFeeBps: number | null;
   /** Free-text timeline, or `null`. */
   timeline: string | null;
+  /** The timeline is Balo's guess the client did not confirm (`brief_facts.deadline`). */
+  timelineAssumed: boolean;
+  /** Brief facts with a value, in display order. Empty for requests without `brief_facts`. */
+  facts: RequestFactView[];
   /** Live relationships — populated ONLY for the observer (admin) lens. */
   relationships: RequestRelationshipView[];
   /**
@@ -480,6 +524,8 @@ export function mapRequestToDetailView(
     // Audience boundary: only the observer (admin) lens carries the raw fee.
     baloFeeBps: ctx.archetype === 'observer' ? request.baloFeeBps : null,
     timeline: request.timeline,
+    timelineAssumed: narrowStoredBriefFacts(request.briefFacts).deadline?.basis === 'assumed',
+    facts: deriveFacts(request.briefFacts),
     relationships:
       ctx.archetype === 'observer'
         ? request.relationships.map((r) => deriveRelationshipView(r, now))

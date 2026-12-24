@@ -1,4 +1,4 @@
-import { EMPTY_FOLLOW_UP, type BriefParseOutput } from './prompts.js';
+import { EMPTY_BRIEF_FACTS_OUTPUT, EMPTY_FOLLOW_UP, type BriefParseOutput } from './prompts.js';
 
 /**
  * ⚠⚠ THE SYNTHETIC MARKER. Exported as constants, and asserted against these exact literals in
@@ -46,6 +46,7 @@ export function projectBriefNoopResult(fileNames: readonly string[]): BriefParse
     productSlugs: [],
     unmatchedTagLabels: [],
     unmatchedProductLabels: [],
+    ...EMPTY_BRIEF_FACTS_OUTPUT,
   };
 }
 
@@ -72,5 +73,6 @@ export function projectBriefCaseNoopResult(caseTitle: string): BriefParseOutput 
     productSlugs: [],
     unmatchedTagLabels: [],
     unmatchedProductLabels: [],
+    ...EMPTY_BRIEF_FACTS_OUTPUT,
   };
 }

@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { track, PROJECT_EVENTS, type ProjectStep } from '@/lib/analytics';
 import type { ProjectBriefDraftPatch } from '@/lib/project-request/actions/get-project-brief-parse';
-import type { ProjectRequestEntryPoint } from '@balo/shared/project-requests';
+import type {
+  ProjectBriefParseFacts,
+  ProjectRequestEntryPoint,
+} from '@balo/shared/project-requests';
 import { isDescriptionEmpty } from '@/components/balo/rich-text/plain-text';
 import {
   useProjectBriefGeneration,
@@ -19,7 +22,8 @@ import {
 } from './describe-follow-up';
 import { descriptionTextToHtml, type PanelMode } from './project-seed';
 import { projectFunnelDimensions } from './funnel-dimensions';
-import type { ProjectDraft } from './use-project-draft';
+import type { ProjectDraft, SetProjectDraftField } from './use-project-draft';
+import { mergeOnGenerate } from './brief-refine';
 import type { AiProductSuggestion } from './ai-product-metrics';
 
 /**
@@ -71,7 +75,7 @@ export interface UseAiBriefFlowOptions {
   /** BAL-582 (D2) — threaded into `PROJECT_ENTRY_SELECTED`'s `entry_point` dimension. */
   entryPoint: ProjectRequestEntryPoint;
   draft: ProjectDraft;
-  setField: <K extends keyof ProjectDraft>(key: K, value: ProjectDraft[K]) => void;
+  setField: SetProjectDraftField;
   setStep: (step: ProjectStep) => void;
   /**
    * ⚠⚠ THE ABANDONED-FLOW GUARD (fix round F5). False once the drawer is closed or the request
@@ -284,6 +288,19 @@ export function useAiBriefFlow({
     forgetFollowUp();
   }, [forgetFollowUp]);
 
+  // A client's own draft lands on `refine`, with its facts folded into what the client has already
+  // confirmed; every other flow keeps `review` and carries no facts.
+  const stepAfterGeneration = useCallback(
+    (facts: ProjectBriefParseFacts): ProjectStep => {
+      if (mode !== 'client') return 'review';
+      const merged = mergeOnGenerate(draft.briefRefine, facts, draft.timeline);
+      setField('briefRefine', merged.briefRefine);
+      setField('timeline', merged.timeline);
+      return 'refine';
+    },
+    [mode, draft.briefRefine, draft.timeline, setField]
+  );
+
   const handleGenerationSucceeded = useCallback(
     (patch: ProjectBriefDraftPatch) => {
       // ⚠⚠ FIX ROUND F5 — A LATE SUCCESS MUST NOT RESURRECT A FINISHED FLOW. The user may have
@@ -326,9 +343,9 @@ export function useAiBriefFlow({
         unmatched_product_count: patch.unmatchedProductLabels.length,
         duration_ms: durationMs,
       });
-      setStep('review');
+      setStep(stepAfterGeneration(patch.briefFacts));
     },
-    [draft.documents.length, retireQuestion, setField, setStep]
+    [draft.documents.length, retireQuestion, setField, setStep, stepAfterGeneration]
   );
 
   const handleNeedsDetail = useCallback(
@@ -535,13 +552,30 @@ export function useAiBriefFlow({
     startGeneration(true);
   }, [startGeneration, hasEditsSinceGenerate]);
 
+  // Form content no brief of this session produced: the client's own, or a brief resumed from an
+  // earlier visit and perhaps edited since. The hero's product chips and a description that is
+  // just the typed text lose nothing by being replaced.
+  const seededProductIds = seededFrom?.productIds ?? [];
+  const holdsOwnDescription =
+    !isDescriptionEmpty(descriptionHtml) &&
+    descriptionHtml !== descriptionTextToHtml(describeText.trim());
+  const holdsHandWrittenForm =
+    lastGeneratedSnapshot === null &&
+    (trimmedTitle !== '' ||
+      holdsOwnDescription ||
+      tagIds.length > 0 ||
+      productIds.some((id) => !seededProductIds.includes(id)) ||
+      (draft.timeline ?? '').trim() !== '');
+
+  // A reopened draft has lost its snapshot, so edits can't be diffed: a form that holds content
+  // asks before a regenerate replaces it.
   const handleRegenerateClick = useCallback(() => {
-    if (hasEditsSinceGenerate) {
+    if (hasEditsSinceGenerate || holdsHandWrittenForm) {
       setRegenerateConfirmOpen(true);
       return;
     }
     runRegenerate();
-  }, [hasEditsSinceGenerate, runRegenerate]);
+  }, [hasEditsSinceGenerate, holdsHandWrittenForm, runRegenerate]);
 
   // ⚠ The upload step's Generate is a REGENERATE once a brief exists — the user reached `upload`
   // from review ("Change source documents") and the draft holds generated, possibly edited,
@@ -564,30 +598,18 @@ export function useAiBriefFlow({
     setField('source', 'ai');
   }, [draft.source, expertProfileId, entryPoint, setField]);
 
-  // Form content no brief of this session produced: the client's own, or a brief resumed from an
-  // earlier visit and perhaps edited since. The hero's product chips and a description that is
-  // just the typed text lose nothing by being replaced.
-  const seededProductIds = seededFrom?.productIds ?? [];
-  const holdsOwnDescription =
-    !isDescriptionEmpty(descriptionHtml) &&
-    descriptionHtml !== descriptionTextToHtml(describeText.trim());
-  const holdsHandWrittenForm =
-    lastGeneratedSnapshot === null &&
-    (trimmedTitle !== '' ||
-      holdsOwnDescription ||
-      tagIds.length > 0 ||
-      productIds.some((id) => !seededProductIds.includes(id)));
-
   const handleConfirmRegenerate = useCallback(() => {
     setRegenerateConfirmOpen(false);
-    // With no brief yet there is nothing to regenerate: this is the first draft.
-    if (lastGeneratedSnapshot === null) {
-      chooseAiPath();
+    // Both branches are the AI path: a draft that went to the form and back must not stay manual.
+    chooseAiPath();
+    // With no brief yet there is nothing to regenerate: this is the first draft. A reopened draft
+    // (no snapshot, but a Refine working copy) is a regenerate.
+    if (lastGeneratedSnapshot === null && draft.briefRefine === null) {
       startGeneration(false);
       return;
     }
     runRegenerate();
-  }, [lastGeneratedSnapshot, chooseAiPath, startGeneration, runRegenerate]);
+  }, [lastGeneratedSnapshot, draft.briefRefine, chooseAiPath, startGeneration, runRegenerate]);
 
   const handleDraftFromDescribe = useCallback(() => {
     if (onAuthRequired !== undefined) {
@@ -636,7 +658,7 @@ export function useAiBriefFlow({
     submittedAnswer,
     keptAnswer,
     handleRemoveAnswer,
-    confirmReplacesHandWritten: lastGeneratedSnapshot === null,
+    confirmReplacesHandWritten: lastGeneratedSnapshot === null && draft.briefRefine === null,
     handleDraftFromDescribe,
     handleAnswerFollowUp,
     handleEditFollowUp,

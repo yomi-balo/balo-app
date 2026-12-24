@@ -3,6 +3,7 @@ import {
   briefParsePrompt,
   briefFromCasePrompt,
   briefParseOutputSchema,
+  BRIEF_FACTS_CLAUSE,
   PROJECT_BRIEF_PROMPT_ID,
   PROJECT_BRIEF_FROM_CASE_PROMPT_ID,
   PROMPT_VERSION,
@@ -12,6 +13,7 @@ import {
   NO_PEOPLE_CLAUSE,
   outcomeClause,
   sanitizePromptFileName,
+  EMPTY_BRIEF_FACTS_OUTPUT,
   EMPTY_FOLLOW_UP,
   FOLLOW_UP_CLAUSE,
   UNTRUSTED_CLIENT_TEXT_CLAUSE,
@@ -36,6 +38,8 @@ function requesterPrompt(
     clientText: null,
     followUp: null,
     allowFollowUp: true,
+    today: '2026-12-24',
+    countryCode: null,
     ...input,
   });
 }
@@ -50,6 +54,7 @@ const validOutput = {
   productSlugs: ['sales-cloud'],
   unmatchedTagLabels: [],
   unmatchedProductLabels: [],
+  ...EMPTY_BRIEF_FACTS_OUTPUT,
 };
 
 describe('DESCRIPTION_LENGTH_CLAUSE', () => {
@@ -60,7 +65,7 @@ describe('DESCRIPTION_LENGTH_CLAUSE', () => {
 
   it('asks for deadlines, budget and hard constraints early — a trim removes the end', () => {
     expect(DESCRIPTION_LENGTH_CLAUSE).toContain(
-      'State any deadline, budget or other hard constraint early, in the opening lines'
+      'State any deadline the client stated, and any budget or other hard constraint, early, in the opening lines'
     );
   });
 
@@ -157,7 +162,7 @@ describe('briefParsePrompt', () => {
       ],
       fileNames: [],
     });
-    expect(rendered.promptVersion).toBe('v7');
+    expect(rendered.promptVersion).toBe('v8');
     expect(rendered.system).toContain(
       'a short human label for any project type you recognised in the material but could not match to a supplied slug, and for any product the product rules below say to report as unmatched'
     );
@@ -247,7 +252,7 @@ describe('briefFromCasePrompt (BAL-589)', () => {
 
   it('BAL-592: has the grounding clause before the case-history clause', () => {
     const rendered = render();
-    expect(rendered.promptVersion).toBe('v7');
+    expect(rendered.promptVersion).toBe('v8');
     expect(rendered.system).toContain(
       'a short human label for any project type you recognised in the history but could not match to a supplied slug, and for any product the product rules below say to report as unmatched'
     );
@@ -308,6 +313,7 @@ describe('briefFromCasePrompt (BAL-589)', () => {
         productSlugs: ['sales-cloud'],
         unmatchedTagLabels: [],
         unmatchedProductLabels: [],
+        ...EMPTY_BRIEF_FACTS_OUTPUT,
       }).success
     ).toBe(true);
   });
@@ -381,6 +387,7 @@ describe('briefParseOutputSchema', () => {
         productSlugs: [],
         unmatchedTagLabels: [],
         unmatchedProductLabels: [],
+        ...EMPTY_BRIEF_FACTS_OUTPUT,
       }).success
     ).toBe(true);
   });
@@ -427,7 +434,7 @@ describe('briefParseOutputSchema', () => {
 });
 
 describe('BAL-710 injection guard', () => {
-  it('both system prompts carry the canary clause, and the version is v7', () => {
+  it('both system prompts carry the canary clause, and the version is v8', () => {
     const documents = requesterPrompt({ tagChoices: [], productChoices: [], fileNames: [] });
     const fromCase = briefFromCasePrompt({
       tagChoices: [],
@@ -437,7 +444,7 @@ describe('BAL-710 injection guard', () => {
     });
     for (const rendered of [documents, fromCase]) {
       expect(rendered.system).toContain(injectionGuardClause(PROJECT_BRIEF_CANARY));
-      expect(rendered.promptVersion).toBe('v7');
+      expect(rendered.promptVersion).toBe('v8');
     }
   });
 
@@ -597,5 +604,91 @@ describe('BAL-724 output schema', () => {
     expect(briefParseOutputSchema.safeParse({ ...validOutput, followUp: undefined }).success).toBe(
       false
     );
+  });
+});
+
+describe('BAL-725 brief facts', () => {
+  it('the requester prompt carries the facts clause, and never lets the model guess', () => {
+    const { system } = requesterPrompt({ clientText: 'Migrate our data' });
+    expect(system).toContain(BRIEF_FACTS_CLAUSE);
+    expect(system).toContain('never guess Salesforce status, people or records');
+    expect(system).toContain(
+      'Add records_to_move only when the work moves data from another system'
+    );
+    expect(system).toContain(
+      'Never ask about anything already covered, including in the follow-up answer'
+    );
+    expect(system).toContain('With no country, do not turn a relative phrase into a date');
+  });
+
+  it('keeps assumptions out of the description in both system prompts', () => {
+    const fromCase = briefFromCasePrompt({
+      tagChoices: [],
+      productChoices: [],
+      caseTitle: 'A case',
+      historyText: 'History',
+    });
+    for (const system of [requesterPrompt().system, fromCase.system]) {
+      expect(system).toContain(
+        'Never put an assumption, or a date you worked out yourself, into the description'
+      );
+    }
+  });
+
+  it('the case prompt leaves facts and quick questions empty and carries no facts clause', () => {
+    const { system, user } = briefFromCasePrompt({
+      tagChoices: [],
+      productChoices: [],
+      caseTitle: 'A case',
+      historyText: 'History',
+    });
+    expect(system).toContain('Always leave facts and quickQuestions empty.');
+    expect(system).not.toContain(BRIEF_FACTS_CLAUSE);
+    expect(user).not.toContain('<brief-facts>');
+  });
+
+  it('the user prompt lists every fact key with its allowed values, today and the country', () => {
+    const { user } = requesterPrompt({ clientText: 'x', countryCode: 'NZ' });
+    expect(user).toContain('<brief-facts>');
+    expect(user).toContain(
+      'salesforce_status: Salesforce today (in_use, bought_not_set_up, not_yet)'
+    );
+    expect(user).toContain('records_to_move: Records to move (under_10k, 10k_to_50k, over_50k)');
+    expect(user).toContain('<today>2026-12-24</today>');
+    expect(user).toContain('<client-country>NZ</client-country>');
+  });
+
+  it('says "none given" when the country is unknown', () => {
+    expect(requesterPrompt().user).toContain('<client-country>none given</client-country>');
+  });
+
+  it('a non-drafted outcome leaves facts and quick questions empty', () => {
+    expect(outcomeClause('material', 'allowed')).toContain(
+      'every list, facts and quickQuestions empty'
+    );
+    expect(outcomeClause('case history', 'not_allowed')).toContain(
+      'every list, facts and quickQuestions empty'
+    );
+  });
+
+  it('the output schema accepts a loose fact, so a bad one is dropped by narrowing not retried', () => {
+    const result = briefParseOutputSchema.safeParse({
+      ...validOutput,
+      facts: [{ key: 'not_a_key', value: 'x', basis: 'whatever', quote: '' }],
+      quickQuestions: ['nonsense'],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('the output schema requires both fields and caps their size', () => {
+    const { facts, quickQuestions, ...without } = validOutput;
+    expect([facts, quickQuestions]).toEqual([[], []]);
+    expect(briefParseOutputSchema.safeParse(without).success).toBe(false);
+    expect(
+      briefParseOutputSchema.safeParse({
+        ...validOutput,
+        quickQuestions: ['a', 'b', 'c', 'd', 'e'],
+      }).success
+    ).toBe(false);
   });
 });

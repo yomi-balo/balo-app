@@ -6,12 +6,13 @@ category:
   expert: projects
 order: 1
 published: true
-updated: 2026-12-21
+updated: 2026-12-24
 related: [pausing-new-work]
 ---
 
 When a request started life as a case, the new-request notification names the case it came
 from, so you know there's message history and consultation records behind it before you reply.
+A detail tagged **Assumed** on a request is Balo's best guess, which the client didn't confirm, so check it with them before you scope or quote.
 Sometimes Balo invites you to send a proposal straight away. You'll get one email, and the request
 opens at the proposal step.
 

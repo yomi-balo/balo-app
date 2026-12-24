@@ -62,7 +62,10 @@ export function useProjectRouting({
   );
 
   const unavailableShownFor = useRef<string | null>(null);
-  const noticeVisible = open && directBlocked && (step === 'manual' || step === 'review');
+  const noticeVisible =
+    open &&
+    directBlocked &&
+    (step === 'manual' || step === 'review' || step === 'refine' || step === 'send');
   useEffect(() => {
     if (!noticeVisible || expertProfileId === undefined) return;
     if (unavailableShownFor.current === expertProfileId) return;

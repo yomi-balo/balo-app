@@ -1064,3 +1064,42 @@ describe('formatPostedRelative', () => {
     expect(formatPostedRelative(new Date('2023-06-10T06:00:00Z'), base)).toBe('2 years ago');
   });
 });
+
+describe('mapRequestToDetailView brief facts', () => {
+  const briefFacts = {
+    deadline: { basis: 'assumed' },
+    user_count: { value: '10_to_50', basis: 'confirmed' },
+    salesforce_status: { value: 'in_use', basis: 'assumed' },
+  };
+
+  it.each(['client', 'expert', 'admin'] as const)(
+    '%s lens: ordered facts and assumed flags',
+    (lens) => {
+      const view = mapRequestToDetailView(
+        request({ briefFacts } as Partial<ProjectRequestWithRelations>),
+        ctx({ lens }),
+        NOW
+      );
+      expect(view.timelineAssumed).toBe(true);
+      expect(view.facts).toEqual([
+        {
+          key: 'salesforce_status',
+          label: 'Salesforce today',
+          value: 'Already in use',
+          assumed: true,
+        },
+        { key: 'user_count', label: 'People using it', value: '10 to 50', assumed: false },
+      ]);
+    }
+  );
+
+  it('null brief_facts gives no facts and no assumed timeline', () => {
+    const view = mapRequestToDetailView(
+      request({ briefFacts: null } as Partial<ProjectRequestWithRelations>),
+      ctx(),
+      NOW
+    );
+    expect(view.facts).toEqual([]);
+    expect(view.timelineAssumed).toBe(false);
+  });
+});
