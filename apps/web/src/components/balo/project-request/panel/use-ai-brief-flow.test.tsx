@@ -1,3 +1,4 @@
+import { initialBriefRefine } from './brief-refine';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useCallback, useState } from 'react';
 import { renderHook, act } from '@testing-library/react';
@@ -997,6 +998,7 @@ describe('useAiBriefFlow — the describe step and its one question (BAL-724)', 
     ['a description', { descriptionHtml: '<p>Mine</p>' }],
     ['a tag', { tagIds: ['t1'] }],
     ['a product', { productIds: ['p1'] }],
+    ['a timeline', { timeline: 'By June' }],
   ])('confirms before a first draft replaces %s written by hand', (_what, fields) => {
     const { view } = renderDescribe({ draft: { ...TYPED, ...fields } });
 
@@ -1019,6 +1021,30 @@ describe('useAiBriefFlow — the describe step and its one question (BAL-724)', 
       PROJECT_EVENTS.PROJECT_AI_REGENERATE_CLICKED,
       expect.anything()
     );
+  });
+
+  it('asks before a regenerate on a reopened draft that has lost its snapshot', () => {
+    const { view } = renderDescribe({
+      draft: {
+        ...TYPED,
+        title: 'Edited before the reload',
+        briefRefine: initialBriefRefine({ facts: {}, deadline: null, quickQuestions: [] }),
+      },
+    });
+
+    act(() => view.result.current.flow.handleRegenerateClick());
+
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(view.result.current.flow.regenerateConfirmOpen).toBe(true);
+    expect(view.result.current.flow.confirmReplacesHandWritten).toBe(false);
+
+    act(() => view.result.current.flow.handleConfirmRegenerate());
+
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_AI_GENERATE_STARTED, {
+      document_count: 0,
+      is_regenerate: true,
+    });
   });
 
   it.each<[string, Partial<ProjectDraft>]>([

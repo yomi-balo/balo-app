@@ -17,9 +17,13 @@ const SOURCE = 'We need this live by the end of March for the sales team.';
 function narrow(
   facts: readonly unknown[],
   quickQuestions: readonly unknown[] = [],
-  typedTexts: readonly (string | null)[] = [SOURCE, null]
+  typedTexts: readonly (string | null)[] = [SOURCE, null],
+  countryCode: string | null = 'AU'
 ): ReturnType<typeof narrowModelBriefFacts> {
-  return narrowModelBriefFacts({ facts, quickQuestions }, { typedTexts, today: TODAY });
+  return narrowModelBriefFacts(
+    { facts, quickQuestions },
+    { typedTexts, today: TODAY, countryCode }
+  );
 }
 
 function deadlineFact(
@@ -31,6 +35,17 @@ function deadlineFact(
 }
 
 describe('narrowModelBriefFacts', () => {
+  it('drops a guessed deadline when the client has no country, and keeps a stated one', () => {
+    expect(
+      narrow([deadlineFact('2027-03-31', 'assumed', 'end of March')], [], [SOURCE, null], null)
+        .deadline
+    ).toBeNull();
+    expect(
+      narrow([deadlineFact('2027-03-31', 'stated', 'end of March')], [], [SOURCE, null], null)
+        .deadline?.date
+    ).toBe('2027-03-31');
+  });
+
   it('keeps a stated choice fact and never adds the Salesforce default', () => {
     const result = narrow([
       { key: 'salesforce_status', value: 'not_yet', basis: 'stated', quote: '' },

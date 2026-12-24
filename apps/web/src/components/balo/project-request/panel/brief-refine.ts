@@ -170,6 +170,16 @@ export function mergeOnGenerate(
     confirmed.add(key);
     Object.assign(keptFacts, { [key]: previous.facts[key] });
   }
+  // A confirmed answer that differs from what the new draft reads as stated gets the "may still
+  // mention the old answer" note.
+  const staleStated: ProjectBriefFactKey[] = CHOICE_FACT_KEYS.filter((key) => {
+    const fresh = parse.facts[key];
+    return (
+      confirmed.has(key) &&
+      fresh?.basis === 'stated' &&
+      fresh.value !== factValue(previous.facts, key)
+    );
+  });
   const skipped = previous.skipped;
   const room = Math.max(0, MAX_QUICK_QUESTIONS - previous.questionsShown);
   const questions = parse.quickQuestions
@@ -181,7 +191,7 @@ export function mergeOnGenerate(
       deadline: parse.deadline,
       questions,
       skipped: [...skipped],
-      staleStated: [],
+      staleStated,
       questionsShown: previous.questionsShown + questions.length,
     },
     timeline: confirmed.has('deadline') ? timeline : deadlineTimelineText(parse.deadline),

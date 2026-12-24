@@ -552,13 +552,30 @@ export function useAiBriefFlow({
     startGeneration(true);
   }, [startGeneration, hasEditsSinceGenerate]);
 
+  // Form content no brief of this session produced: the client's own, or a brief resumed from an
+  // earlier visit and perhaps edited since. The hero's product chips and a description that is
+  // just the typed text lose nothing by being replaced.
+  const seededProductIds = seededFrom?.productIds ?? [];
+  const holdsOwnDescription =
+    !isDescriptionEmpty(descriptionHtml) &&
+    descriptionHtml !== descriptionTextToHtml(describeText.trim());
+  const holdsHandWrittenForm =
+    lastGeneratedSnapshot === null &&
+    (trimmedTitle !== '' ||
+      holdsOwnDescription ||
+      tagIds.length > 0 ||
+      productIds.some((id) => !seededProductIds.includes(id)) ||
+      (draft.timeline ?? '').trim() !== '');
+
+  // A reopened draft has lost its snapshot, so edits can't be diffed: a form that holds content
+  // asks before a regenerate replaces it.
   const handleRegenerateClick = useCallback(() => {
-    if (hasEditsSinceGenerate) {
+    if (hasEditsSinceGenerate || holdsHandWrittenForm) {
       setRegenerateConfirmOpen(true);
       return;
     }
     runRegenerate();
-  }, [hasEditsSinceGenerate, runRegenerate]);
+  }, [hasEditsSinceGenerate, holdsHandWrittenForm, runRegenerate]);
 
   // ⚠ The upload step's Generate is a REGENERATE once a brief exists — the user reached `upload`
   // from review ("Change source documents") and the draft holds generated, possibly edited,
@@ -581,30 +598,17 @@ export function useAiBriefFlow({
     setField('source', 'ai');
   }, [draft.source, expertProfileId, entryPoint, setField]);
 
-  // Form content no brief of this session produced: the client's own, or a brief resumed from an
-  // earlier visit and perhaps edited since. The hero's product chips and a description that is
-  // just the typed text lose nothing by being replaced.
-  const seededProductIds = seededFrom?.productIds ?? [];
-  const holdsOwnDescription =
-    !isDescriptionEmpty(descriptionHtml) &&
-    descriptionHtml !== descriptionTextToHtml(describeText.trim());
-  const holdsHandWrittenForm =
-    lastGeneratedSnapshot === null &&
-    (trimmedTitle !== '' ||
-      holdsOwnDescription ||
-      tagIds.length > 0 ||
-      productIds.some((id) => !seededProductIds.includes(id)));
-
   const handleConfirmRegenerate = useCallback(() => {
     setRegenerateConfirmOpen(false);
-    // With no brief yet there is nothing to regenerate: this is the first draft.
-    if (lastGeneratedSnapshot === null) {
+    // With no brief yet there is nothing to regenerate: this is the first draft. A reopened draft
+    // (no snapshot, but a Refine working copy) is a regenerate.
+    if (lastGeneratedSnapshot === null && draft.briefRefine === null) {
       chooseAiPath();
       startGeneration(false);
       return;
     }
     runRegenerate();
-  }, [lastGeneratedSnapshot, chooseAiPath, startGeneration, runRegenerate]);
+  }, [lastGeneratedSnapshot, draft.briefRefine, chooseAiPath, startGeneration, runRegenerate]);
 
   const handleDraftFromDescribe = useCallback(() => {
     if (onAuthRequired !== undefined) {
@@ -653,7 +657,7 @@ export function useAiBriefFlow({
     submittedAnswer,
     keptAnswer,
     handleRemoveAnswer,
-    confirmReplacesHandWritten: lastGeneratedSnapshot === null,
+    confirmReplacesHandWritten: lastGeneratedSnapshot === null && draft.briefRefine === null,
     handleDraftFromDescribe,
     handleAnswerFollowUp,
     handleEditFollowUp,

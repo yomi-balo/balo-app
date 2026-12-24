@@ -180,10 +180,11 @@ function verbatimQuote(raw: unknown, typedTexts: readonly (string | null)[]): st
 
 function readDeadline(
   entry: Record<string, unknown>,
-  ctx: { typedTexts: readonly (string | null)[]; today: string }
+  ctx: { typedTexts: readonly (string | null)[]; today: string; countryCode: string | null }
 ): ProjectBriefDeadlineReading | null {
   const { basis, value } = entry;
   if (basis !== 'stated' && basis !== 'assumed') return null;
+  if (basis === 'assumed' && ctx.countryCode === null) return null;
   if (typeof value !== 'string') return null;
   const quote = verbatimQuote(entry.quote, ctx.typedTexts);
   if (value === NO_FIXED_DATE) {
@@ -224,7 +225,12 @@ function dropCoveredQuestions(
  */
 export function narrowModelBriefFacts(
   raw: { readonly facts: readonly unknown[]; readonly quickQuestions: readonly unknown[] },
-  ctx: { readonly typedTexts: readonly (string | null)[]; readonly today: string }
+  ctx: {
+    readonly typedTexts: readonly (string | null)[];
+    readonly today: string;
+    /** With no country the date anchor is unknown: a guessed (assumed) deadline is dropped. */
+    readonly countryCode: string | null;
+  }
 ): ProjectBriefParseFacts {
   const facts: {
     -readonly [K in keyof ProjectBriefFacts]: ProjectBriefFacts[K];

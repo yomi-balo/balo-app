@@ -101,6 +101,24 @@ describe('mergeOnGenerate', () => {
     expect(mergeOnGenerate(null, { ...PARSE, deadline: null }, 'End of Q3').timeline).toBeNull();
   });
 
+  it('flags a confirmed answer that the new draft states differently', () => {
+    const prev = draftWith({
+      facts: {
+        user_count: { value: 'over_200', basis: 'confirmed' },
+        salesforce_status: { value: 'in_use', basis: 'confirmed' },
+      },
+    });
+    const parse: ProjectBriefParseFacts = {
+      facts: {
+        user_count: { value: 'under_10', basis: 'stated' },
+        salesforce_status: { value: 'in_use', basis: 'stated' },
+      },
+      deadline: null,
+      quickQuestions: [],
+    };
+    expect(mergeOnGenerate(prev, parse, null).briefRefine.staleStated).toEqual(['user_count']);
+  });
+
   it('starts from nothing when there was no earlier refine state', () => {
     const { briefRefine } = mergeOnGenerate(null, PARSE, null);
     expect(briefRefine.questions).toEqual(['user_count', 'records_to_move']);

@@ -289,6 +289,8 @@ interface ParseSource {
   readonly factsAllowed: boolean;
   /** BAL-725 — the client's own typed words, the only text a deadline quote may come from. */
   readonly typedTexts: readonly (string | null)[];
+  /** BAL-725 — the client's country, or null; with none, a guessed deadline is never stored. */
+  readonly countryCode: string | null;
 }
 
 /**
@@ -374,6 +376,7 @@ async function loadRequesterSource(
     allowFollowUp,
     factsAllowed: true,
     typedTexts: [row.sourceText, row.followUpAnswer],
+    countryCode,
   };
 }
 
@@ -402,6 +405,7 @@ async function loadCaseParseSource(
     allowFollowUp: false,
     factsAllowed: false,
     typedTexts: [],
+    countryCode: null,
   };
 }
 
@@ -631,6 +635,7 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
     allowFollowUp: source.allowFollowUp,
     factsAllowed: source.factsAllowed,
     typedTexts: source.typedTexts,
+    countryCode: source.countryCode,
     today,
   });
 }
@@ -647,6 +652,7 @@ interface ModelAnswer {
   readonly injection: AiInjectionAnalytics;
   readonly factsAllowed: boolean;
   readonly typedTexts: readonly (string | null)[];
+  readonly countryCode: string | null;
   readonly today: string;
 }
 
@@ -814,6 +820,7 @@ async function persistDraftedBrief(input: ModelAnswer): Promise<void> {
     injection,
     factsAllowed,
     typedTexts,
+    countryCode,
     today,
   } = input;
   const title = decodeHtmlEntities(value.title);
@@ -871,7 +878,7 @@ async function persistDraftedBrief(input: ModelAnswer): Promise<void> {
           })),
           quickQuestions: value.quickQuestions,
         },
-        { typedTexts, today }
+        { typedTexts, today, countryCode }
       )
     : undefined;
 
