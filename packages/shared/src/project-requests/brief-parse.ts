@@ -17,6 +17,8 @@
  * PURE. No I/O, no clock, no `server-only`.
  */
 
+import type { ProjectBriefParseFacts } from './brief-facts';
+
 // ── Caps ───────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -289,4 +291,9 @@ export interface ProjectBriefParseResult {
   readonly productIds: readonly string[];
   readonly unmatchedTagLabels: readonly string[];
   readonly unmatchedProductLabels: readonly string[];
+  /**
+   * BAL-725 — the four checkable facts and the quick questions, for a client's own draft only.
+   * Optional: a row saved before prompt v8 has none, and the poll reads it as the defaults.
+   */
+  readonly briefFacts?: ProjectBriefParseFacts;
 }

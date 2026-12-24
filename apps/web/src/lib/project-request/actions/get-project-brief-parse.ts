@@ -9,9 +9,11 @@ import {
   MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
   PARSE_DEADLINE_MS,
   narrowProjectBriefFollowUp,
+  narrowStoredBriefParseFacts,
   narrowToProjectBriefFailureReason,
   type ProjectBriefFailureReason,
   type ProjectBriefFollowUp,
+  type ProjectBriefParseFacts,
 } from '@balo/shared/project-requests';
 import { loadProjectRequestTaxonomies } from '@/lib/project-request/load-project-taxonomy';
 import { fitBriefDescription } from '@/lib/project-request/fit-brief-description';
@@ -31,6 +33,8 @@ export interface ProjectBriefDraftPatch {
   unmatchedProductLabels: string[];
   /** BAL-592 — the prompt version that produced this parse; `null` on a row that never recorded one. */
   promptVersion: string | null;
+  /** BAL-725 — the facts, deadline reading and quick questions; a pre-v8 row reads as the defaults. */
+  briefFacts: ProjectBriefParseFacts;
 }
 
 export type ProjectBriefParsePollResult =
@@ -191,6 +195,7 @@ export const getProjectBriefParseAction = withAuth(
           unmatchedTagLabels: [...state.result.unmatchedTagLabels],
           unmatchedProductLabels: [...state.result.unmatchedProductLabels],
           promptVersion: row.promptVersion,
+          briefFacts: narrowStoredBriefParseFacts(state.result.briefFacts),
         },
       };
     } catch (error) {

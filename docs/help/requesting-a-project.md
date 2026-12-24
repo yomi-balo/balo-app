@@ -43,7 +43,7 @@ opens your request ready for our team to match.
 
 If you open their request form another way, you'll see a note saying they aren't taking on new
 work right now. The note is on the form (choose **Use the form instead** on the opening screen) and
-on the review step, not on the opening screen itself. If they pause while you're writing, it
+on the screen where you check your brief (the review step on the form, or your draft brief and the last screen if we drafted it), not on the opening screen itself. If they pause while you're writing, it
 appears when you send. Either way, choose **Get matched instead** and we'll find someone with
 similar experience, keeping your brief as you wrote it.
 
@@ -94,6 +94,16 @@ If there isn't quite enough to draft from, we ask you one follow-up question. Pi
 or add the detail in your own words (do that if you choose **Something else**), then choose
 **Draft my brief** again. We only ask once. We don't need passwords or logins, so please leave them
 out.
+
+## Checking your brief before you send it
+
+After **Draft my brief**, you land on your draft brief, ready to check. Choose **Edit** to change the title and description, or **Change** (or **Add**, if a detail is missing) next to a detail to set it. Changes are saved straight away, so there's no new draft to wait for. Choose **Add** or **Change** on the budget too, though a budget is optional.
+
+Details such as your deadline, whether you already use Salesforce, how many people will use it and how many records need to move appear when they're relevant. Anything we worked out for ourselves, rather than reading it in your words, is tagged **Assumed**. That's our best guess, so change it if it's off. Once you've set a detail yourself, the tag goes away.
+
+We may also ask up to two quick questions, one at a time, to fill gaps. You can answer or choose **Skip**; either way your request still goes through.
+
+When you're happy, choose **Review and send**. The last screen shows exactly what will be sent and names who receives it: Balo, or the expert you chose. Choose **Back** to return to your draft brief, or the send button to finish. If something stops the request from sending, **Edit brief** takes you to the detail to fix.
 
 ## After you send your request
 

@@ -3,6 +3,7 @@ import {
   MAX_BRIEF_DESCRIPTION_HTML_LENGTH,
   MAX_PARSE_DOCUMENT_BYTES,
   PROJECT_DOCUMENT_CONTENT_TYPES,
+  projectBriefFactsSchema,
   type ProjectDocumentContentType,
 } from '@balo/shared/project-requests';
 
@@ -90,6 +91,9 @@ const baseProjectRequestFields = {
     .nullable()
     .default(null)
     .transform((v) => (v === null || v.length === 0 ? null : v)),
+  // BAL-725 — which facts the client confirmed or left as Balo's guess. Only the AI
+  // refine flow sends it; the schema refuses unknown keys/values and a bad basis.
+  briefFacts: projectBriefFactsSchema.nullable().default(null),
 };
 
 /**
@@ -111,6 +115,40 @@ function refineBudgetRange(
   }
 }
 
+/**
+ * A `deadline` fact only records the basis of the date; the date itself is the `timeline`
+ * text, so a deadline fact with no timeline has nothing to describe.
+ */
+function refineDeadlineNeedsTimeline(
+  data: { briefFacts: { deadline?: unknown } | null; timeline: string | null },
+  ctx: z.RefinementCtx
+): void {
+  if (data.briefFacts?.deadline !== undefined && data.timeline === null) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'A deadline needs a timeline.',
+      path: ['timeline'],
+    });
+  }
+}
+
+/**
+ * Brief facts belong to the client's own AI draft only: a manual, quickstart or case-conversion
+ * submit carries none, so one that arrives is refused rather than stored.
+ */
+function refineFactsOnlyOnAiDraft(
+  data: { briefFacts: unknown; source: 'manual' | 'ai' | 'quickstart'; sourceCaseId?: string },
+  ctx: z.RefinementCtx
+): void {
+  if (data.briefFacts !== null && (data.source !== 'ai' || data.sourceCaseId !== undefined)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Brief facts only come with an AI-drafted request.',
+      path: ['briefFacts'],
+    });
+  }
+}
+
 export const projectRequestInputSchema = z
   .discriminatedUnion('sendTo', [
     z.object({
@@ -124,6 +162,8 @@ export const projectRequestInputSchema = z
       ...baseProjectRequestFields,
     }),
   ])
-  .superRefine(refineBudgetRange);
+  .superRefine(refineBudgetRange)
+  .superRefine(refineDeadlineNeedsTimeline)
+  .superRefine(refineFactsOnlyOnAiDraft);
 
 export type ProjectRequestInput = z.infer<typeof projectRequestInputSchema>;

@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@/test/utils';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@/test/utils';
 import userEvent from '@testing-library/user-event';
 import { axe } from '@/test/axe';
 import { track, PROJECT_EVENTS } from '@/lib/analytics';
 import { toast } from 'sonner';
 import type { ProjectRequestTaxonomies } from '@/lib/project-request/load-project-taxonomy';
+import type { ProjectBriefParseFacts } from '@balo/shared/project-requests';
 
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
@@ -223,7 +224,13 @@ import type { DocumentSharing } from '@/components/balo/document-uploader/docume
 import { ProjectRequestPanel } from './project-request-panel';
 import type { ProjectRequestSeed } from './project-seed';
 import { NEW_REQUEST_NOTICE_COPY } from './new-request-notice';
-import { DESCRIBE_COPY } from './constants';
+import { DESCRIBE_COPY, REFINE_COPY } from './constants';
+
+const NO_BRIEF_FACTS: ProjectBriefParseFacts = {
+  facts: { salesforce_status: { value: 'in_use', basis: 'assumed' } },
+  deadline: null,
+  quickQuestions: [],
+};
 
 const mockTrack = vi.mocked(track);
 const mockToast = vi.mocked(toast);
@@ -1129,6 +1136,7 @@ describe('ProjectRequestPanel', () => {
       productIds: ['33333333-3333-3333-3333-333333333333'],
       unmatchedTagLabels: ['sandbox refresh'],
       unmatchedProductLabels: [],
+      briefFacts: NO_BRIEF_FACTS,
       promptVersion: 'v2',
     };
 
@@ -1158,6 +1166,14 @@ describe('ProjectRequestPanel', () => {
       renderPanel();
       await draftFromText(user);
       await findClientAiBanner();
+      return user;
+    }
+
+    /** …and on through Refine to the `send` check. */
+    async function draftToSend(): Promise<ReturnType<typeof userEvent.setup>> {
+      const user = await draftToReview();
+      await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+      await screen.findByRole('heading', { name: /ready to send to/i });
       return user;
     }
 
@@ -1242,8 +1258,8 @@ describe('ProjectRequestPanel', () => {
       succeedWith(AI_DRAFT);
       const user = await draftToReview();
 
-      // Edit the title via the shared fields screen, then come back to review.
-      await user.click(screen.getAllByRole('button', { name: /^edit$/i })[0] as HTMLElement);
+      // Edit the title via the shared fields screen, then come back to the brief.
+      await user.click(screen.getByRole('button', { name: 'Edit title and description' }));
       await user.clear(screen.getByLabelText(/project title/i));
       await user.type(screen.getByLabelText(/project title/i), 'A human-edited title');
       await user.click(screen.getByRole('button', { name: /^review/i }));
@@ -1351,9 +1367,9 @@ describe('ProjectRequestPanel', () => {
 
     it('submit sends source: "ai" for a request generated via the AI path', async () => {
       succeedWith(AI_DRAFT);
-      const user = await draftToReview();
+      const user = await draftToSend();
 
-      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+      await user.click(screen.getByRole('button', { name: 'Send to Priya' }));
 
       await waitFor(() => {
         expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ source: 'ai' }));
@@ -1362,9 +1378,9 @@ describe('ProjectRequestPanel', () => {
 
     it('an AI-generated submit carries the AI product counts and the prompt version', async () => {
       succeedWith(AI_DRAFT);
-      const user = await draftToReview();
+      const user = await draftToSend();
 
-      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+      await user.click(screen.getByRole('button', { name: 'Send to Priya' }));
 
       await waitFor(() => {
         expect(mockTrack).toHaveBeenCalledWith(
@@ -1504,31 +1520,31 @@ describe('ProjectRequestPanel', () => {
     }, 12000);
 
     // ── F5 — submit is not live while a regenerate is rewriting the draft ─────────────────
-    it('⚠ Submit is disabled during a regenerate', async () => {
+    it('⚠ Review and send is disabled during a regenerate, so nothing can be sent mid-rewrite', async () => {
       succeedWith(AI_DRAFT);
       const user = await draftToReview();
 
-      expect(screen.getByRole('button', { name: 'Submit request' })).not.toBeDisabled();
+      expect(screen.getByRole('button', { name: REFINE_COPY.cta })).toBeEnabled();
 
       // Regenerate, and keep the second parse pending.
       mockGetBrief.mockResolvedValue({ status: 'pending' });
       await user.click(screen.getByRole('button', { name: /regenerate/i }));
 
       // Submitting here used to reach `done`, and the late success then repopulated the
-      // just-cleared draft and dragged the user back to `review`.
+      // just-cleared draft and dragged the user back to the brief.
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Submit request' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: REFINE_COPY.cta })).toBeDisabled();
       });
       expect(mockSubmit).not.toHaveBeenCalled();
     }, 12000);
 
     // An AI draft lands on `review` directly, where there are no inline field errors — a
     // disabled Submit must say why and offer the way out.
-    it('⚠ an over-limit AI draft disables Submit WITH the reason, and "Edit brief" opens the editor', async () => {
+    it('⚠ an over-limit AI draft disables Send WITH the reason, and "Edit brief" opens the editor', async () => {
       succeedWith(OVER_LIMIT_DRAFT);
-      const user = await draftToReview();
+      const user = await draftToSend();
 
-      expect(screen.getByRole('button', { name: 'Submit request' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Send to Priya' })).toBeDisabled();
       expect(screen.getByText(/Keep your brief under 4,000 characters\./)).toBeInTheDocument();
       expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_REVIEW_BLOCKED, {
         expert_id: EXPERT_PROFILE_ID,
@@ -1548,9 +1564,9 @@ describe('ProjectRequestPanel', () => {
 
     it('a submittable AI draft shows no blocker', async () => {
       succeedWith(AI_DRAFT);
-      await draftToReview();
+      await draftToSend();
 
-      expect(screen.getByRole('button', { name: 'Submit request' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Send to Priya' })).toBeEnabled();
       expect(screen.queryByRole('button', { name: 'Edit brief' })).not.toBeInTheDocument();
       expect(mockTrack).not.toHaveBeenCalledWith(
         PROJECT_EVENTS.PROJECT_REVIEW_BLOCKED,
@@ -1560,12 +1576,14 @@ describe('ProjectRequestPanel', () => {
 
     // Closing does not unmount the panel, so a reopen renders once with the pre-close `review`
     // step before the open effect redirects — the event must not fire for that stale render.
-    it('⚠ a blocked review closed and reopened fires PROJECT_REVIEW_BLOCKED exactly once', async () => {
+    it('⚠ a blocked send closed and reopened fires PROJECT_REVIEW_BLOCKED exactly once', async () => {
       succeedWith(OVER_LIMIT_DRAFT);
-      const user = userEvent.setup();
       const { rerender } = renderPanel();
+      const user = userEvent.setup();
       await draftFromText(user);
       await findClientAiBanner();
+      await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+      await screen.findByRole('heading', { name: /ready to send to/i });
 
       rerender(<ProjectRequestPanel open={false} onClose={vi.fn()} {...BASE_PROPS} />);
       rerender(<ProjectRequestPanel open onClose={vi.fn()} {...BASE_PROPS} />);
@@ -1576,21 +1594,324 @@ describe('ProjectRequestPanel', () => {
       expect(blocked).toHaveLength(1);
     }, 12000);
 
-    it("the summary's own Edit link still opens the editor with focus on the title", async () => {
+    it("the files' own Edit link still opens the editor with focus on the title", async () => {
       succeedWith(OVER_LIMIT_DRAFT);
-      const user = await draftToReview();
+      const user = await draftToSend();
 
-      // Fix via the blocker, return to review, then use the summary's Edit link: the
+      // Fix via the blocker, return to the brief, then use the files' Edit link: the
       // description-focus request must not leak into this second visit.
       await user.click(screen.getByRole('button', { name: 'Edit brief' }));
       expect(screen.getByLabelText('Project description')).toHaveFocus();
       await user.clear(screen.getByLabelText('Project description'));
       await user.type(screen.getByLabelText('Project description'), 'A short brief that fits.');
       await user.click(screen.getByRole('button', { name: /^review/i }));
-      await user.click(screen.getAllByRole('button', { name: /^edit$/i })[0] as HTMLElement);
+      await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+      await user.click(screen.getByRole('button', { name: 'Edit files' }));
 
       expect(screen.getByLabelText(/project title/i)).toHaveFocus();
     }, 12000);
+
+    // ── BAL-725: Refine and Send ────────────────────────────────────────────────────────
+    describe('refine and send (BAL-725)', () => {
+      const FACTS_DRAFT = {
+        ...AI_DRAFT,
+        briefFacts: {
+          facts: {
+            salesforce_status: { value: 'in_use', basis: 'assumed' },
+            deadline: { basis: 'assumed' },
+          },
+          deadline: {
+            date: '2027-07-01',
+            noFixedDate: false,
+            quote: 'new financial year',
+            basis: 'assumed',
+          },
+          quickQuestions: ['user_count'],
+        } satisfies ProjectBriefParseFacts,
+      };
+
+      function storedHomeDraft(): Record<string, unknown> {
+        return JSON.parse(
+          globalThis.localStorage.getItem(`balo:project-draft:${EXPERT_PROFILE_ID}`) ?? '{}'
+        );
+      }
+
+      it('lands an AI draft on Refine, with the heading, the facts and one quick question', async () => {
+        succeedWith(FACTS_DRAFT);
+        await draftToReview();
+
+        expect(screen.getByRole('heading', { name: REFINE_COPY.heading })).toBeInTheDocument();
+        expect(screen.getByText('Already in use')).toBeInTheDocument();
+        expect(screen.getByText('Before 1 July 2027')).toBeInTheDocument();
+        expect(screen.getAllByText('Assumed')).toHaveLength(2);
+        expect(
+          screen.getByRole('heading', { name: REFINE_COPY.questions.user_count })
+        ).toBeInTheDocument();
+        expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_STEP_VIEWED, {
+          expert_id: EXPERT_PROFILE_ID,
+          entry_point: 'profile',
+          step: 'refine',
+        });
+        expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_QUICK_QUESTION_SHOWN, {
+          fact: 'user_count',
+        });
+      }, 12000);
+
+      it('saves a changed answer straight away, clears its tag and starts no new draft', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+
+        await user.click(screen.getByRole('button', { name: 'Change Salesforce today' }));
+        await user.click(screen.getByRole('button', { name: 'Already in use' }));
+
+        expect(screen.getAllByText('Assumed')).toHaveLength(1);
+        await waitFor(() => expect(JSON.stringify(storedHomeDraft())).toContain('"confirmed"'));
+        expect(mockStartBrief).toHaveBeenCalledTimes(1);
+        expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_BRIEF_FACT_CHANGED, {
+          fact: 'salesforce_status',
+          previous_basis: 'assumed',
+          same_value: true,
+        });
+      }, 12000);
+
+      it('answers the quick question, then closes the card', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+
+        const card = screen.getByRole('heading', { name: REFINE_COPY.questions.user_count });
+        await user.click(
+          within(card.closest('section') as HTMLElement).getByRole('button', { name: '10 to 50' })
+        );
+
+        expect(screen.getByRole('heading', { name: REFINE_COPY.doneHeading })).toBeInTheDocument();
+        expect(screen.getByText('10 to 50')).toBeInTheDocument();
+      }, 12000);
+
+      it('Send shows the brief with its Assumed tags, and submits the facts and their counts', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToSend();
+
+        expect(
+          screen.getByRole('heading', { name: 'Ready to send to Priya?' })
+        ).toBeInTheDocument();
+        expect(screen.getAllByText('Assumed')).toHaveLength(2);
+        expect(
+          screen.getByText("We read 'new financial year' as 1 July 2027. Is that right?")
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/going to balo/i)).not.toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: 'Send to Priya' }));
+
+        await waitFor(() => expect(mockSubmit).toHaveBeenCalled());
+        expect(mockSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            timeline: 'Before 1 July 2027',
+            briefFacts: {
+              salesforce_status: { value: 'in_use', basis: 'assumed' },
+              deadline: { basis: 'assumed' },
+            },
+          })
+        );
+        expect(mockTrack).toHaveBeenCalledWith(
+          PROJECT_EVENTS.PROJECT_REQUEST_SUBMITTED,
+          expect.objectContaining({ assumed_count: 2, confirmed_count: 0, missing_count: 1 })
+        );
+      }, 12000);
+
+      it("Send's Change goes back to Refine with the deadline open", async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToSend();
+
+        await user.click(screen.getByRole('button', { name: 'Change deadline' }));
+
+        expect(screen.getByRole('heading', { name: REFINE_COPY.heading })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Close Deadline' })).toHaveAttribute(
+          'aria-expanded',
+          'true'
+        );
+      }, 12000);
+
+      it('a request with no expert says Balo', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = userEvent.setup();
+        renderPanel({ expertProfileId: undefined, expert: undefined, entryPoint: 'home' });
+        await draftFromText(user);
+        await findClientAiBanner();
+        await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+
+        expect(
+          await screen.findByRole('heading', { name: 'Ready to send to Balo?' })
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Send to Balo' })).toBeInTheDocument();
+      }, 12000);
+
+      it('an unavailable expert keeps the notice on Refine and Send, and Send disabled', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = userEvent.setup();
+        renderPanel({ expert: UNAVAILABLE_EXPERT });
+        await draftFromText(user);
+        await findClientAiBanner();
+        expect(screen.getByText(/isn't taking on new work/i)).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+        expect(await screen.findByText(/isn't taking on new work/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Send request' })).toBeDisabled();
+      }, 12000);
+
+      it('an unavailable direct expert turns the Send heading and button neutral, never Balo', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = userEvent.setup();
+        renderPanel({ expert: UNAVAILABLE_EXPERT });
+        await draftFromText(user);
+        await findClientAiBanner();
+        await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+
+        expect(
+          await screen.findByRole('heading', { name: 'Ready to send your request?' })
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Send request' })).toBeDisabled();
+        const drawer = screen.getByRole('dialog');
+        expect(within(drawer).queryByText(/Balo/)).not.toBeInTheDocument();
+      }, 12000);
+
+      it('the hand-written form keeps its own direct-blocked wording', async () => {
+        const user = userEvent.setup();
+        renderPanel({ expert: UNAVAILABLE_EXPERT });
+        await switchToForm(user);
+        expect(screen.getByText("Priya isn't taking on new work right now.")).toBeInTheDocument();
+        const drawer = screen.getByRole('dialog');
+        expect(within(drawer).queryByRole('heading', { name: /balo/i })).not.toBeInTheDocument();
+      }, 12000);
+
+      it('a budget range that is backwards keeps Review and send disabled, with the reason beside it', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+
+        await user.click(screen.getByRole('button', { name: 'Add Budget' }));
+        await user.type(screen.getByLabelText('Min budget (A$)'), '9000');
+        await user.type(screen.getByLabelText('Max budget (A$)'), '100');
+
+        expect(screen.getByRole('button', { name: REFINE_COPY.cta })).toBeDisabled();
+        expect(screen.getByText('Max budget must be at least the minimum.')).toBeInTheDocument();
+
+        await user.clear(screen.getByLabelText('Max budget (A$)'));
+        await user.type(screen.getByLabelText('Max budget (A$)'), '9500');
+        expect(screen.getByRole('button', { name: REFINE_COPY.cta })).toBeEnabled();
+      }, 12000);
+
+      it('Regenerate keeps the answers the client confirmed, and the dialog says so', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+        await user.click(screen.getByRole('button', { name: 'Change Salesforce today' }));
+        await user.click(screen.getByRole('button', { name: 'Not yet' }));
+        await user.click(screen.getByRole('button', { name: 'Edit title and description' }));
+        await user.type(screen.getByLabelText(/project title/i), ' v2');
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+
+        // Editing the brief means Regenerate asks first; the copy keeps the answers.
+        mockGetBrief.mockResolvedValue({
+          status: 'succeeded',
+          draft: {
+            ...FACTS_DRAFT,
+            title: 'Second draft',
+            briefFacts: {
+              facts: { salesforce_status: { value: 'in_use', basis: 'assumed' } },
+              deadline: null,
+              quickQuestions: [],
+            },
+          },
+        });
+        await user.click(screen.getByRole('button', { name: /^regenerate$/i }));
+        const dialog = await screen.findByRole('dialog', { name: /regenerate/i });
+        expect(dialog).toHaveTextContent(/answers you've picked carry over/i);
+        expect(dialog).not.toHaveTextContent(/recoverable/i);
+
+        await user.click(within(dialog).getByRole('button', { name: 'Regenerate' }));
+        expect(await screen.findByText('Second draft', {}, { timeout: 4000 })).toBeInTheDocument();
+        // The new draft read this fact as an assumed "Already in use"; the client's answer won.
+        expect(screen.queryByText('Already in use')).not.toBeInTheDocument();
+        expect(screen.queryByText('Assumed')).not.toBeInTheDocument();
+        expect(
+          screen.getByRole('button', { name: 'Change Salesforce today' }).closest('div')
+        ).toHaveTextContent('Not yet');
+      }, 16000);
+
+      it('a failed regenerate keeps the brief and its answers behind the error banner', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+        await user.click(screen.getByRole('button', { name: 'Change Salesforce today' }));
+        await user.click(screen.getByRole('button', { name: 'Not yet' }));
+
+        mockGetBrief.mockResolvedValue({ status: 'failed', failureReason: 'unreadable' });
+        await user.click(screen.getByRole('button', { name: /^regenerate$/i }));
+
+        expect(
+          await screen.findByText(/couldn't regenerate/i, {}, { timeout: 4000 })
+        ).toBeInTheDocument();
+        expect(screen.getAllByText('Not yet').length).toBeGreaterThan(0);
+        // Only the deadline is still a guess; a lost Salesforce answer would add a second tag.
+        expect(screen.getAllByText('Assumed')).toHaveLength(1);
+        expect(screen.getByText('AI-drafted title')).toBeInTheDocument();
+      }, 16000);
+
+      it('reopens at Refine with the answers a closed panel held', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+        await user.click(screen.getByRole('button', { name: 'Change Salesforce today' }));
+        await user.click(screen.getByRole('button', { name: 'Not yet' }));
+        await waitFor(() => expect(JSON.stringify(storedHomeDraft())).toContain('not_yet'));
+        cleanup();
+
+        renderPanel();
+        expect(screen.getByRole('heading', { name: REFINE_COPY.heading })).toBeInTheDocument();
+        expect(screen.getAllByText('Not yet').length).toBeGreaterThan(0);
+      }, 16000);
+
+      it("the form keeps today's Review step and its two dots", async () => {
+        const user = userEvent.setup();
+        renderPanel();
+        await switchToForm(user);
+        await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
+        await user.type(
+          screen.getByLabelText('Project description'),
+          'Rebuild lead routing in Flow.'
+        );
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+
+        expect(screen.getByRole('button', { name: 'Submit request' })).toBeInTheDocument();
+        expect(screen.queryByText('Refine')).not.toBeInTheDocument();
+        expect(screen.queryByText('Send')).not.toBeInTheDocument();
+        expect(screen.queryByText(REFINE_COPY.heading)).not.toBeInTheDocument();
+      }, 12000);
+
+      it('a case conversion keeps Review after its draft lands', async () => {
+        mockStartCaseBrief.mockResolvedValue({ success: true, parseId: 'case-parse-1' });
+        mockGetBrief.mockResolvedValue({
+          status: 'succeeded',
+          draft: { ...AI_DRAFT, briefFacts: NO_BRIEF_FACTS },
+        });
+        const user = userEvent.setup();
+        renderCasePanel();
+
+        await waitFor(() => expect(mockGetBrief).toHaveBeenCalled(), { timeout: 4000 });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+
+        expect(screen.getByRole('button', { name: 'Submit request' })).toBeInTheDocument();
+        expect(screen.queryByText(REFINE_COPY.heading)).not.toBeInTheDocument();
+        expect(screen.queryByText('Refine')).not.toBeInTheDocument();
+      }, 12000);
+
+      it('a staff raise keeps Review after its draft lands', async () => {
+        succeedWith(AI_DRAFT);
+        const user = await openAiUploadStep();
+        await attachAndGenerate(user);
+
+        expect(screen.getByRole('button', { name: 'Submit request' })).toBeInTheDocument();
+        expect(screen.queryByText(REFINE_COPY.heading)).not.toBeInTheDocument();
+        expect(mockSubmit).not.toHaveBeenCalled();
+      }, 12000);
+    });
   });
 
   // ── BAL-724: the client's single input step ─────────────────────────────
@@ -1602,6 +1923,7 @@ describe('ProjectRequestPanel', () => {
       productIds: [],
       unmatchedTagLabels: [],
       unmatchedProductLabels: [],
+      briefFacts: NO_BRIEF_FACTS,
       promptVersion: 'v7',
     };
     const QUESTION = {
@@ -1698,8 +2020,11 @@ describe('ProjectRequestPanel', () => {
       });
     }, 16000);
 
-    it('shows two stepper dots, Describe and Review', () => {
+    it('shows three stepper dots, Describe, Refine and Send', () => {
       renderPanel();
+      expect(screen.getByText('Describe')).toBeInTheDocument();
+      expect(screen.getByText('Refine')).toBeInTheDocument();
+      expect(screen.getByText('Send')).toBeInTheDocument();
       expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_STEP_VIEWED, {
         expert_id: EXPERT_PROFILE_ID,
         entry_point: 'profile',
@@ -1783,7 +2108,8 @@ describe('ProjectRequestPanel', () => {
       await user.click(screen.getByRole('button', { name: 'Sales' }));
       await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.draft }));
       await findClientAiBanner();
-      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+      await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+      await user.click(screen.getByRole('button', { name: 'Send to Priya' }));
       await waitFor(() => expect(mockSubmit).toHaveBeenCalled());
 
       rerender(<ProjectRequestPanel open={false} onClose={vi.fn()} {...BASE_PROPS} />);
@@ -2047,6 +2373,7 @@ describe('ProjectRequestPanel', () => {
       productIds: [],
       unmatchedTagLabels: ['sandbox refresh'],
       unmatchedProductLabels: [],
+      briefFacts: NO_BRIEF_FACTS,
     };
 
     function renderHome(overrides: Partial<React.ComponentProps<typeof ProjectRequestPanel>> = {}) {
@@ -2539,9 +2866,10 @@ describe('ProjectRequestPanel', () => {
         rerender(homePanel(false));
         rerender(homePanel(true, { describeText: 'Tableau migration' }));
         await user.click(undoButton());
-        await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.backToReview }));
 
+        // The restored AI draft reopens on Refine, with its unmatched-label hints.
         expect(await screen.findByText(/sandbox refresh/i)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: REFINE_COPY.heading })).toBeInTheDocument();
       }, 12000);
 
       it('going back to describe keeps the generated brief one click away', async () => {
@@ -2722,6 +3050,7 @@ describe('ProjectRequestPanel', () => {
           productIds: [],
           unmatchedTagLabels: [],
           unmatchedProductLabels: [],
+          briefFacts: NO_BRIEF_FACTS,
         },
       });
       const firstFile = requireFirstCaseFile();
@@ -2837,6 +3166,7 @@ describe('ProjectRequestPanel', () => {
           productIds: [],
           unmatchedTagLabels: [],
           unmatchedProductLabels: [],
+          briefFacts: NO_BRIEF_FACTS,
         },
       });
       renderCasePanel();
@@ -2987,6 +3317,7 @@ describe('ProjectRequestPanel', () => {
           productIds: [],
           unmatchedTagLabels: [],
           unmatchedProductLabels: [],
+          briefFacts: NO_BRIEF_FACTS,
         },
       });
       mockSubmit.mockResolvedValue({ success: true, projectRequestId: 'req-1' });
@@ -3156,6 +3487,7 @@ describe('ProjectRequestPanel', () => {
         productIds: ['33333333-3333-3333-3333-333333333333'],
         unmatchedTagLabels: [],
         unmatchedProductLabels: [],
+        briefFacts: NO_BRIEF_FACTS,
         promptVersion: 'v6',
       };
       const UPLOAD_ARGS = {

@@ -1,5 +1,5 @@
 import { Pencil, Sparkles, type LucideIcon } from 'lucide-react';
-import { MAX_TEXT_DOCUMENT_LABEL } from '@balo/shared/project-requests';
+import { MAX_TEXT_DOCUMENT_LABEL, type QuickQuestionFactKey } from '@balo/shared/project-requests';
 import { MAX_DOCUMENTS } from '@/components/balo/document-uploader/upload-file';
 
 /**
@@ -44,6 +44,16 @@ export const PROJECT_PATHS: readonly ProjectPath[] = [
 export const PROJECT_STEPS_CLIENT = [
   { key: 'describe', label: 'Describe' },
   { key: 'review', label: 'Review' },
+] as const;
+
+/**
+ * BAL-725 — a client's own AI draft: `describe` leads to a `refine` step (the editable brief and
+ * its quick questions) and then a `send` check, in place of `review`.
+ */
+export const PROJECT_STEPS_CLIENT_AI = [
+  { key: 'describe', label: 'Describe' },
+  { key: 'refine', label: 'Refine' },
+  { key: 'send', label: 'Send' },
 ] as const;
 
 /** The staff raise stepper — the `done` state replaces the stepper with a plain title. */
@@ -114,7 +124,7 @@ export const DESCRIBE_COPY = {
   addFiles: 'Add files',
   draft: 'Draft my brief',
   useForm: 'Use the form instead',
-  backToReview: 'Back to review',
+  backToReview: 'Back to your brief',
   readingText: 'Reading what you told us…',
   generatingSubline: 'Drafting a short brief you can check over and edit.',
   questionHeading: 'Tell us a little more first',
@@ -127,4 +137,89 @@ export const DESCRIBE_COPY = {
   removeAnswerLabel: 'Remove your answer',
   freeTextLabel: 'Anything else that would help?',
   freeTextPlaceholder: 'For example: how many people use it, or when you need to move.',
+} as const;
+
+/** The timeline text a client picks for "no deadline". Doubles as the saved `timeline`. */
+export const NO_FIXED_DATE_TEXT = 'No fixed date';
+
+/** The `refine` step's copy. Wording pending sign-off. */
+export const REFINE_COPY = {
+  heading: "Here's your draft brief",
+  subline:
+    "Change anything that isn't right. A quick answer or two makes your request easier to scope.",
+  questionEyebrow: 'One quick question',
+  questions: {
+    deadline: 'When do you need this done?',
+    user_count: 'Roughly how many people will use Salesforce?',
+    records_to_move: 'Roughly how many records need to move?',
+  } satisfies Record<QuickQuestionFactKey, string>,
+  skip: 'Skip',
+  doneHeading: "That's all we need",
+  doneBody: 'Your brief below is up to date.',
+  notAnswered: 'Not given yet',
+  staleNote: 'Your description may still mention the old answer.',
+  edit: 'Edit',
+  editTitleAndDescription: 'Edit title and description',
+  change: 'Change',
+  add: 'Add',
+  close: 'Close',
+  noFixedDate: NO_FIXED_DATE_TEXT,
+  typeYourOwn: 'Type your own',
+  customDeadlineLabel: 'Your deadline',
+  save: 'Save',
+  budgetLabel: 'Budget',
+  budgetMin: 'Min budget (A$)',
+  budgetMax: 'Max budget (A$)',
+  workHeading: 'Type of work and products',
+  workSuggested: 'Suggested from your description',
+  workNone: 'Nothing picked yet',
+  addWork: 'Add type of work',
+  closeWork: 'Close type of work',
+  cta: 'Review and send',
+} as const;
+
+/**
+ * Who a request is going to. A direct request never names Balo; `firstName` is `null` while the
+ * expert cannot take it, so the copy turns neutral instead of naming them.
+ */
+export type SendRecipient = { kind: 'match' } | { kind: 'direct'; firstName: string | null };
+
+/** The `send` step's copy. Wording pending sign-off. */
+export const SEND_COPY = {
+  heading: (to: SendRecipient): string => {
+    if (to.kind === 'match') return 'Ready to send to Balo?';
+    if (to.firstName === null) return 'Ready to send your request?';
+    return `Ready to send to ${to.firstName}?`;
+  },
+  subline: (to: SendRecipient): string => {
+    const reader = to.kind === 'match' ? 'our team' : (to.firstName ?? 'your expert');
+    return `This is exactly what ${reader} will read.`;
+  },
+  cta: (to: SendRecipient): string => {
+    if (to.kind === 'match') return 'Send to Balo';
+    if (to.firstName === null) return 'Send request';
+    return `Send to ${to.firstName}`;
+  },
+  deadlineNote: (quote: string, date: string): string =>
+    `We read '${quote}' as ${date}. Is that right?`,
+  nextHeading: 'What happens next',
+  nextSteps: (to: SendRecipient): readonly string[] => {
+    if (to.kind === 'match') {
+      return [
+        'Balo reviews your brief.',
+        'We introduce you to a matched expert, usually within one business day.',
+      ];
+    }
+    if (to.firstName === null) {
+      return [
+        'Your expert reads your brief.',
+        "If it's a fit, they reply with a scoped proposal for you to review.",
+      ];
+    }
+    return [
+      `${to.firstName} reads your brief.`,
+      `If it's a fit, ${to.firstName} replies with a scoped proposal for you to review.`,
+    ];
+  },
+  editBrief: 'Edit brief',
 } as const;

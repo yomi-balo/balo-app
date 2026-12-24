@@ -1072,6 +1072,13 @@
       "when": 1798005449689,
       "tag": "0152_bal724_brief_text_and_follow_up",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1798082475743,
+      "tag": "0153_bal725_project_request_brief_facts",
+      "breakpoints": true
     }
   ]
 }

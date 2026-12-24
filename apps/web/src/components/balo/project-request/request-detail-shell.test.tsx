@@ -203,6 +203,8 @@ function view(overrides: Partial<RequestDetailView> = {}): RequestDetailView {
     budget: null,
     baloFeeBps: 2500,
     timeline: null,
+    timelineAssumed: false,
+    facts: [],
     relationships: [],
     viewerEoi: null,
     viewerRelationshipStatus: null,

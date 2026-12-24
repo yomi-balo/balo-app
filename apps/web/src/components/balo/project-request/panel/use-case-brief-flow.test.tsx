@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { track, CASE_BRIEF_EVENTS } from '@/lib/analytics';
 import type { ProjectBriefDraftPatch } from '@/lib/project-request/actions/get-project-brief-parse';
+import type { ProjectBriefParseFacts } from '@balo/shared/project-requests';
 import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
 
 vi.mock('server-only', () => ({}));
@@ -79,7 +80,10 @@ const DRAFT: ProjectDraft = {
   caseBriefSnapshot: null,
   source: 'manual',
   seededFrom: null,
+  briefRefine: null,
 };
+
+const NO_BRIEF_FACTS: ProjectBriefParseFacts = { facts: {}, deadline: null, quickQuestions: [] };
 
 const PATCH: ProjectBriefDraftPatch = {
   title: 'Drafted from case',
@@ -89,6 +93,7 @@ const PATCH: ProjectBriefDraftPatch = {
   unmatchedTagLabels: [],
   unmatchedProductLabels: [],
   promptVersion: 'v2',
+  briefFacts: NO_BRIEF_FACTS,
 };
 
 interface FlowProps {

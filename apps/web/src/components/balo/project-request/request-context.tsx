@@ -1,6 +1,7 @@
 import { Building2, Clock, FileText, Paperclip, User } from 'lucide-react';
 import type { RequestDetailView } from '@/lib/project-request/request-detail-view';
 import { RequestCard } from './request-card';
+import { AssumedBadge } from './assumed-badge';
 import { RichText } from './rich-text';
 import { DocumentList } from './document-list';
 import { RequestFilesCard } from './files/request-files-card';
@@ -46,23 +47,34 @@ function ProductChips({ products }: Readonly<{ products: { name: string }[] }>):
 function DetailRow({
   label,
   value,
-}: Readonly<{ label: string; value: string }>): React.JSX.Element {
+  assumed = false,
+}: Readonly<{ label: string; value: string; assumed?: boolean }>): React.JSX.Element {
   return (
     <div className="flex items-center justify-between gap-3 text-sm">
       <span className="text-muted-foreground">{label}</span>
-      <span className="text-foreground text-right font-medium">{value}</span>
+      <span className="text-foreground flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-right font-medium break-words">
+        {value}
+        {assumed && <AssumedBadge />}
+      </span>
     </div>
   );
 }
 
 /** Boxed stat (Phase-1 hero Budget / Timeline). */
-function HeroStat({ label, value }: Readonly<{ label: string; value: string }>): React.JSX.Element {
+function HeroStat({
+  label,
+  value,
+  assumed = false,
+}: Readonly<{ label: string; value: string; assumed?: boolean }>): React.JSX.Element {
   return (
     <div className="bg-muted rounded-xl px-3.5 py-2.5">
       <p className="text-muted-foreground text-[11px] font-semibold tracking-wide uppercase">
         {label}
       </p>
-      <p className="text-foreground mt-1 text-sm font-semibold">{value}</p>
+      <p className="text-foreground mt-1 flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+        {value}
+        {assumed && <AssumedBadge />}
+      </p>
     </div>
   );
 }
@@ -91,7 +103,12 @@ function CompactRequestContext({ view }: Readonly<{ view: RequestDetailView }>):
         <SectionLabel icon={Building2}>Details</SectionLabel>
         <div className="flex flex-col gap-2.5">
           {view.budget !== null && <DetailRow label="Budget" value={view.budget} />}
-          {view.timeline !== null && <DetailRow label="Timeline" value={view.timeline} />}
+          {view.timeline !== null && (
+            <DetailRow label="Timeline" value={view.timeline} assumed={view.timelineAssumed} />
+          )}
+          {view.facts.map((f) => (
+            <DetailRow key={f.key} label={f.label} value={f.value} assumed={f.assumed} />
+          ))}
           {view.contact !== null && <DetailRow label="Contact" value={view.contact.name} />}
           <DetailRow label="Posted" value={`Posted ${view.postedRelative}`} />
         </div>
@@ -116,7 +133,7 @@ function CompactRequestContext({ view }: Readonly<{ view: RequestDetailView }>):
 }
 
 function FullRequestContext({ view }: Readonly<{ view: RequestDetailView }>): React.JSX.Element {
-  const hasStats = view.budget !== null || view.timeline !== null;
+  const hasStats = view.budget !== null || view.timeline !== null || view.facts.length > 0;
 
   return (
     <RequestCard className="p-6">
@@ -164,7 +181,12 @@ function FullRequestContext({ view }: Readonly<{ view: RequestDetailView }>): Re
       {hasStats && (
         <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {view.budget !== null && <HeroStat label="Budget" value={view.budget} />}
-          {view.timeline !== null && <HeroStat label="Timeline" value={view.timeline} />}
+          {view.timeline !== null && (
+            <HeroStat label="Timeline" value={view.timeline} assumed={view.timelineAssumed} />
+          )}
+          {view.facts.map((f) => (
+            <HeroStat key={f.key} label={f.label} value={f.value} assumed={f.assumed} />
+          ))}
         </div>
       )}
 

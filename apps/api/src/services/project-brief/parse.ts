@@ -1,5 +1,10 @@
 import { APICallError, NoObjectGeneratedError, TypeValidationError } from 'ai';
-import { projectBriefParsesRepository, referenceDataRepository } from '@balo/db';
+import {
+  companiesRepository,
+  companyBillingRepository,
+  projectBriefParsesRepository,
+  referenceDataRepository,
+} from '@balo/db';
 import {
   isSessionOwnedProjectDocumentKey,
   MAX_PARSE_DOCUMENT_BYTES,
@@ -9,6 +14,7 @@ import {
   MAX_BRIEF_PRODUCT_SLUGS,
   MAX_FOLLOW_UP_ANSWER_LENGTH,
   MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
+  narrowModelBriefFacts,
   narrowProjectBriefFollowUp,
   PROJECT_DOCUMENT_CONTENT_TYPES,
   isTextProjectDocumentContentType,
@@ -16,6 +22,7 @@ import {
   type ProjectDocumentContentType,
 } from '@balo/shared/project-requests';
 import { createLogger } from '@balo/shared/logging';
+import { effectiveCompanyCountry } from '@balo/shared/tax';
 import { orderAiInjectionSignals } from '@balo/shared/project-requests';
 import type { AiInjectionAnalytics } from '@balo/analytics/events';
 import { getR2ObjectBytes, headR2Object } from '../../lib/storage/r2.js';
@@ -86,6 +93,8 @@ export { ProjectBriefParseError };
 
 export interface ParseDeps {
   readonly ai: AiClient;
+  /** The clock, so a test can pin "today" for the deadline reading. Defaults to the real one. */
+  readonly now?: () => Date;
 }
 
 /** The persisted row this worker operates on. */
@@ -276,6 +285,10 @@ interface ParseSource {
   readonly alertFileNames: readonly string[];
   /** BAL-724 — true only for a requester's first draft, the one draft that may ask a question. */
   readonly allowFollowUp: boolean;
+  /** BAL-725 — true only for a requester arm; the case arm stores no facts. */
+  readonly factsAllowed: boolean;
+  /** BAL-725 — the client's own typed words, the only text a deadline quote may come from. */
+  readonly typedTexts: readonly (string | null)[];
 }
 
 /**
@@ -292,6 +305,31 @@ function assertTypedInputWithinCaps(row: ParseRow): void {
 }
 
 /**
+ * BAL-725 — the client's country for the deadline anchor: billing details win over the company's
+ * own (ADR-1066). A read failure, or no country held, is `null`: the client's words stay as typed.
+ */
+async function loadClientCountry(row: ParseRow, parseId: string): Promise<string | null> {
+  try {
+    const [company, billing] = await Promise.all([
+      companiesRepository.findById(row.companyId),
+      companyBillingRepository.findByCompanyId(row.companyId),
+    ]);
+    return effectiveCompanyCountry(billing?.countryCode, company?.countryCode);
+  } catch (error) {
+    log.warn(
+      { parseId, error: error instanceof Error ? error.message : String(error) },
+      'Project brief parse — client country unavailable for the deadline'
+    );
+    return null;
+  }
+}
+
+/** Today's date, ISO `YYYY-MM-DD`, from the clock the deps carry. */
+function todayIso(now: () => Date): string {
+  return now().toISOString().slice(0, 10);
+}
+
+/**
  * The requester arm (BAL-254, BAL-724): the typed-input caps, Gate 3, the byte cap, the real
  * read (nothing to read for a text-only row), the follow-up round, then the requester prompt.
  */
@@ -299,7 +337,8 @@ async function loadRequesterSource(
   row: ParseRow,
   parseId: string,
   tagChoices: readonly TaxonomyChoice[],
-  productChoices: readonly TaxonomyChoice[]
+  productChoices: readonly TaxonomyChoice[],
+  today: string
 ): Promise<ParseSource> {
   assertTypedInputWithinCaps(row);
   assertOwnerScopedKeys(row, parseId);
@@ -316,6 +355,7 @@ async function loadRequesterSource(
   };
   const followUp = await loadFollowUpContext(row, parseId);
   const allowFollowUp = row.followUpAnswer === null;
+  const countryCode = await loadClientCountry(row, parseId);
   return {
     prompt: briefParsePrompt({
       tagChoices,
@@ -324,12 +364,16 @@ async function loadRequesterSource(
       clientText: row.sourceText,
       followUp,
       allowFollowUp,
+      today,
+      countryCode,
     }),
     files,
     noopFallback: () => projectBriefNoopResult(fileNames),
     hiddenText,
     alertFileNames: fileNames.map(sanitizePromptFileName),
     allowFollowUp,
+    factsAllowed: true,
+    typedTexts: [row.sourceText, row.followUpAnswer],
   };
 }
 
@@ -356,6 +400,8 @@ async function loadCaseParseSource(
     hiddenText: { signals: [] },
     alertFileNames: [],
     allowFollowUp: false,
+    factsAllowed: false,
+    typedTexts: [],
   };
 }
 
@@ -369,10 +415,11 @@ async function loadParseSource(
   row: ParseRow,
   parseId: string,
   tagChoices: readonly TaxonomyChoice[],
-  productChoices: readonly TaxonomyChoice[]
+  productChoices: readonly TaxonomyChoice[],
+  today: string
 ): Promise<ParseSource> {
   if (row.sourceEngagementId === null) {
-    return loadRequesterSource(row, parseId, tagChoices, productChoices);
+    return loadRequesterSource(row, parseId, tagChoices, productChoices, today);
   }
   return loadCaseParseSource(row, parseId, tagChoices, productChoices);
 }
@@ -526,8 +573,10 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
   const productChoices = buildProductChoices(productCats);
   const productLabelIndex = buildProductLabelIndex(productChoices);
 
+  const today = todayIso(deps.now ?? (() => new Date()));
+
   // ── The parse source — the requester's input or a case, never both (CHECK) ──────
-  const source = await loadParseSource(row, parseId, tagChoices, productChoices);
+  const source = await loadParseSource(row, parseId, tagChoices, productChoices, today);
 
   // ── The model call ────────────────────────────────────────────────────────────────────────
   // ⚠⚠ BAL-254 W8 — LAST CHANCE TO NOT SPEND AN OPUS CALL. The row was claimable when this job
@@ -580,6 +629,9 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
     injection: injection.analytics,
     outputFlagged: injection.outputFlagged,
     allowFollowUp: source.allowFollowUp,
+    factsAllowed: source.factsAllowed,
+    typedTexts: source.typedTexts,
+    today,
   });
 }
 
@@ -593,6 +645,9 @@ interface ModelAnswer {
   readonly productChoices: readonly TaxonomyChoice[];
   readonly productLabelIndex: ReturnType<typeof buildProductLabelIndex>;
   readonly injection: AiInjectionAnalytics;
+  readonly factsAllowed: boolean;
+  readonly typedTexts: readonly (string | null)[];
+  readonly today: string;
 }
 
 /**
@@ -619,7 +674,9 @@ async function persistOutcome(
     });
     return;
   }
-  await persistDraftedBrief(input);
+  // A flagged draft keeps no facts, like a withheld question: they came from the same output.
+  const flagged = input.value.suspectedInjection || input.outputFlagged;
+  await persistDraftedBrief({ ...input, factsAllowed: input.factsAllowed && !flagged });
 }
 
 /**
@@ -647,6 +704,8 @@ async function assessBriefOutput(input: {
       ...value.unmatchedProductLabels,
       value.followUp.question,
       ...value.followUp.options,
+      ...value.facts.flatMap((fact) => [fact.key, fact.value, fact.basis, fact.quote]),
+      ...value.quickQuestions,
     ].map(decodeHtmlEntities),
   });
   const signals = orderAiInjectionSignals([...outputSignals, ...source.hiddenText.signals]);
@@ -744,8 +803,19 @@ async function persistNoProjectContent(
 
 /** The drafted outcome: floor check, slug mapping and the terminal write. */
 async function persistDraftedBrief(input: ModelAnswer): Promise<void> {
-  const { parseId, value, audit, usage, tagChoices, productChoices, productLabelIndex, injection } =
-    input;
+  const {
+    parseId,
+    value,
+    audit,
+    usage,
+    tagChoices,
+    productChoices,
+    productLabelIndex,
+    injection,
+    factsAllowed,
+    typedTexts,
+    today,
+  } = input;
   const title = decodeHtmlEntities(value.title);
   const descriptionMarkdown = decodeHtmlEntities(value.descriptionMarkdown);
 
@@ -789,6 +859,22 @@ async function persistDraftedBrief(input: ModelAnswer): Promise<void> {
     resolution.unresolvedLabels
   );
 
+  // BAL-725 — requester drafts only; the case arm stores none. The values are decoded first so
+  // the quote is compared with the client's own characters.
+  const briefFacts = factsAllowed
+    ? narrowModelBriefFacts(
+        {
+          facts: value.facts.map((fact) => ({
+            ...fact,
+            value: decodeHtmlEntities(fact.value),
+            quote: decodeHtmlEntities(fact.quote),
+          })),
+          quickQuestions: value.quickQuestions,
+        },
+        { typedTexts, today }
+      )
+    : undefined;
+
   const succeeded = await projectBriefParsesRepository.markSucceeded({
     parseId,
     result: {
@@ -798,6 +884,7 @@ async function persistDraftedBrief(input: ModelAnswer): Promise<void> {
       productIds,
       unmatchedTagLabels,
       unmatchedProductLabels,
+      ...(briefFacts === undefined ? {} : { briefFacts }),
     },
     audit,
     usage,
@@ -814,6 +901,13 @@ async function persistDraftedBrief(input: ModelAnswer): Promise<void> {
       outputTokens: usage.outputTokens,
       aliasResolvedCount: resolution.resolvedCount,
       unmatchedProductCount: unmatchedProductLabels.length,
+      ...(briefFacts === undefined
+        ? {}
+        : {
+            factCount: Object.keys(briefFacts.facts).length,
+            quickQuestionCount: briefFacts.quickQuestions.length,
+            hasDeadlineQuote: briefFacts.deadline?.quote != null,
+          }),
       promptVersion: audit.promptVersion,
     },
     'Project brief parse succeeded'

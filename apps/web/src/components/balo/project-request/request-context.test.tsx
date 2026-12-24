@@ -45,6 +45,8 @@ function view(overrides: Partial<RequestDetailView> = {}): RequestDetailView {
     budget: 'A$45,000 – A$70,000',
     baloFeeBps: null,
     timeline: 'Target go-live: end of Q3',
+    timelineAssumed: false,
+    facts: [],
     relationships: [],
     viewerEoi: null,
     viewerRelationshipStatus: null,
@@ -189,5 +191,27 @@ describe('RequestContext — Files card (BAL-617)', () => {
     render(<RequestContext view={view()} variant="full" />);
     expect(screen.getByText('Attached documents')).toBeInTheDocument();
     expect(screen.queryByText('Files')).not.toBeInTheDocument();
+  });
+});
+
+describe('RequestContext brief facts', () => {
+  const facts = [
+    { key: 'salesforce_status', label: 'Salesforce today', value: 'Already in use', assumed: true },
+    { key: 'user_count', label: 'People using it', value: '10 to 50', assumed: false },
+  ] as const;
+
+  it.each(['full', 'compact'] as const)('%s: renders facts and Assumed badges', (variant) => {
+    render(
+      <RequestContext view={view({ facts: [...facts], timelineAssumed: true })} variant={variant} />
+    );
+    expect(screen.getByText('Salesforce today')).toBeInTheDocument();
+    expect(screen.getByText('Already in use')).toBeInTheDocument();
+    expect(screen.getByText('10 to 50')).toBeInTheDocument();
+    expect(screen.getAllByText('Assumed')).toHaveLength(2);
+  });
+
+  it.each(['full', 'compact'] as const)('%s: no badge when nothing is assumed', (variant) => {
+    render(<RequestContext view={view()} variant={variant} />);
+    expect(screen.queryByText('Assumed')).not.toBeInTheDocument();
   });
 });

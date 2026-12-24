@@ -29,6 +29,10 @@ export * from './brief-parse';
 // the single narrowing the worker (write) and the poll action (read) share.
 export * from './brief-follow-up';
 
+// BAL-725 — the four checkable facts of an AI-drafted brief (Stated / Assumed / Confirmed), their
+// vocabulary, the model-output narrowing, the tolerant read, and the submit schema.
+export * from './brief-facts';
+
 // BAL-611 — the AI-drafted proposal's contract (caps, polling budget, the closed failure
 // vocabulary, and the persisted output shape). Its own file for the same three-consumer reason
 // as `brief-parse`: `@balo/db` imports it type-only, `apps/api` and `apps/web` for values.

@@ -12,13 +12,18 @@ import {
   MAX_FOLLOW_UP_OPTIONS,
   MAX_FOLLOW_UP_QUESTION_LENGTH,
   MIN_FOLLOW_UP_OPTIONS,
+  PROJECT_BRIEF_FACT_CHOICES,
+  PROJECT_BRIEF_FACT_LABELS,
+  PROJECT_BRIEF_FACT_KEYS,
   PROJECT_BRIEF_FOLLOW_UP_TOPICS,
+  QUICK_QUESTION_FACT_KEYS,
+  MAX_QUICK_QUESTIONS,
 } from '@balo/shared/project-requests';
 import { injectionGuardClause, PROJECT_BRIEF_CANARY } from '../ai/injection-signals.js';
 import { renderTaxonomyChoices, type TaxonomyChoice } from './taxonomy-mapping.js';
 
 export const PROJECT_BRIEF_PROMPT_ID = 'project-brief.parse' as const;
-export const PROMPT_VERSION = 'v7' as const;
+export const PROMPT_VERSION = 'v8' as const;
 
 /** BAL-589 — the case→project brief prompt id. Shares {@link briefParseOutputSchema}. */
 export const PROJECT_BRIEF_FROM_CASE_PROMPT_ID = 'project-brief.from-case' as const;
@@ -36,8 +41,9 @@ export const DESCRIPTION_LENGTH_CLAUSE =
   `${MAX_PROJECT_DESCRIPTION_TEXT_LENGTH.toLocaleString('en-US')} — formatting marks do not ` +
   'count, but every word does. Summarise; do not copy long passages. Prefer short bullet points ' +
   'over long paragraphs, and keep only what an expert needs to understand and scope the work. ' +
-  'State any deadline, budget or other hard constraint early, in the opening lines, never only ' +
-  'at the end.';
+  'State any deadline the client stated, and any budget or other hard constraint, early, in the ' +
+  'opening lines, never only at the end. Never put an assumption, or a date you ' +
+  'worked out yourself, into the description.';
 
 /**
  * BAL-708 — the model decides `outcome` first (it is the schema's first key, so it is generated
@@ -54,16 +60,17 @@ export function outcomeClause(
   const thinSource =
     followUp === 'allowed'
       ? 'If there is a project but too little to scope it, set outcome to "needs_detail", fill ' +
-        'followUp and leave the title, the description and every list empty. Otherwise set ' +
-        'outcome to "drafted" and leave followUp empty: an empty topic and question, no options ' +
-        'and allowMultiple false.'
+        'followUp and leave the title, the description and every list, facts and ' +
+        'quickQuestions empty. Otherwise set outcome to "drafted" and leave followUp empty: an ' +
+        'empty topic and question, no options and allowMultiple false.'
       : 'Never set outcome to "needs_detail": if there is a project, draft it from what is ' +
         'there, even if it is short, and set outcome to "drafted". Always leave followUp empty: ' +
         'an empty topic and question, no options and allowMultiple false.';
   return (
     ` Set outcome first. If there is no work an expert could scope in the ${sourceNoun} ` +
     '(for example a photo, a receipt, unrelated material or small talk), set outcome to ' +
-    '"insufficient_content" and leave the title, the description and every list empty. ' +
+    '"insufficient_content" and leave the title, the description and every list, facts and ' +
+    'quickQuestions empty. ' +
     thinSource
   );
 }
@@ -196,6 +203,27 @@ function renderAttachedDocuments(fileNames: readonly string[]): string {
   return fileNames.map((name) => `<document>${sanitizePromptFileName(name)}</document>`).join('\n');
 }
 
+/**
+ * BAL-725 — the four checkable facts and the quick questions. Requester prompt only. The model
+ * states what the client said; the one thing it may assume is a deadline. Everything else it
+ * leaves out, and the quick questions point at the gaps.
+ */
+export const BRIEF_FACTS_CLAUSE =
+  ' Also fill facts and quickQuestions from the keys in <brief-facts>. Add a fact only when ' +
+  'the client stated it: set basis to "stated" and value to one of its allowed values, never ' +
+  'guess Salesforce status, people or records. Add records_to_move only when the work moves ' +
+  'data from another system. For deadline, set value to an ISO date (YYYY-MM-DD, on or after ' +
+  '<today>), or "no_fixed_date" when the client says there is no deadline, or "" when no date ' +
+  'can be given. When the client gives a relative phrase (for example "end of the quarter") ' +
+  'and <client-country> names a country, work out the date for that country, set basis to ' +
+  '"assumed" and set quote to the exact words the client typed. With no country, do not turn ' +
+  'a relative phrase into a date: set value to "", basis to "stated" and quote to the client\'s ' +
+  "words. A quote must be copied verbatim from the client's typed text or follow-up answer, " +
+  'never from a file. Use basis "assumed" for a deadline only. Leave quote empty when it does ' +
+  `not apply. In quickQuestions list, most useful first, at most ${MAX_QUICK_QUESTIONS} of ` +
+  `${QUICK_QUESTION_FACT_KEYS.join(', ')} that would help an expert scope the work. Never ask ` +
+  'about anything already covered, including in the follow-up answer.';
+
 /** The system prompt for a requester source: typed text, documents or both. */
 function requesterSystemPrompt(allowFollowUp: boolean): string {
   return (
@@ -215,6 +243,7 @@ function requesterSystemPrompt(allowFollowUp: boolean): string {
     TAXONOMY_GROUNDING_CLAUSE +
     outcomeClause('material', allowFollowUp ? 'allowed' : 'not_allowed') +
     (allowFollowUp ? FOLLOW_UP_CLAUSE : '') +
+    BRIEF_FACTS_CLAUSE +
     WORK_ONLY_CLAUSE +
     NO_PEOPLE_CLAUSE +
     UNTRUSTED_DOCUMENT_CLAUSE +
@@ -240,6 +269,16 @@ function renderFollowUpTopics(): string {
   return PROJECT_BRIEF_FOLLOW_UP_TOPICS.map((topic) => `${topic.key}: ${topic.promptLabel}`).join(
     '\n'
   );
+}
+
+/** The facts the model may report: key, label and the values it may choose from. */
+function renderBriefFacts(): string {
+  return PROJECT_BRIEF_FACT_KEYS.map((key) => {
+    const label = PROJECT_BRIEF_FACT_LABELS[key];
+    if (key === 'deadline') return `${key}: ${label} (ISO date, no_fixed_date or empty)`;
+    const values = PROJECT_BRIEF_FACT_CHOICES[key].map((choice) => choice.value).join(', ');
+    return `${key}: ${label} (${values})`;
+  }).join('\n');
 }
 
 /** "a", "a and b" or "a, b and c". */
@@ -289,6 +328,8 @@ export function briefParsePrompt(input: {
   clientText: string | null;
   followUp: { question: string | null; answer: string } | null;
   allowFollowUp: boolean;
+  today: string;
+  countryCode: string | null;
 }): RenderedBriefPrompt {
   const { blocks, names } = requesterInputBlocks(input);
   const user = [
@@ -297,6 +338,9 @@ export function briefParsePrompt(input: {
     ...(input.allowFollowUp
       ? [`<follow-up-topics>\n${renderFollowUpTopics()}\n</follow-up-topics>`]
       : []),
+    `<brief-facts>\n${renderBriefFacts()}\n</brief-facts>`,
+    `<today>${input.today}</today>`,
+    `<client-country>${input.countryCode ?? 'none given'}</client-country>`,
     ...blocks,
     `Extract a project brief from ${joinSourceNames(names)}, selecting only from the taxonomy ` +
       'lists above.',
@@ -350,7 +394,8 @@ const FROM_CASE_SYSTEM_PROMPT =
   'human label for any project type you recognised in the history but could not match to a ' +
   'supplied slug, and for any product the product rules below say to report as unmatched. ' +
   "Write in the client's own words where possible. Never invent scope the " +
-  'history does not support. Return an empty list rather than a guess.' +
+  'history does not support. Return an empty list rather than a guess. Always leave facts and ' +
+  'quickQuestions empty.' +
   DESCRIPTION_LENGTH_CLAUSE +
   TAXONOMY_GROUNDING_CLAUSE +
   outcomeClause('case history', 'not_allowed') +
@@ -415,6 +460,19 @@ export const briefParseOutputSchema = z.object({
   unmatchedProductLabels: z
     .array(z.string().max(MAX_UNMATCHED_LABEL_LENGTH))
     .max(MAX_UNMATCHED_LABELS),
+  // BAL-725 — loose on purpose, like `followUp`: `narrowModelBriefFacts` holds the real rules, so
+  // a bad fact is dropped rather than costing an invalid-output retry.
+  facts: z
+    .array(
+      z.object({
+        key: z.string().max(40),
+        value: z.string().max(40),
+        basis: z.string().max(20),
+        quote: z.string().max(200),
+      })
+    )
+    .max(8),
+  quickQuestions: z.array(z.string().max(40)).max(4),
 });
 
 export type BriefParseOutput = z.infer<typeof briefParseOutputSchema>;
@@ -425,4 +483,10 @@ export const EMPTY_FOLLOW_UP: BriefParseOutput['followUp'] = {
   question: '',
   options: [],
   allowMultiple: false,
+};
+
+/** The `facts` and `quickQuestions` of every output that reports none. */
+export const EMPTY_BRIEF_FACTS_OUTPUT: Pick<BriefParseOutput, 'facts' | 'quickQuestions'> = {
+  facts: [],
+  quickQuestions: [],
 };

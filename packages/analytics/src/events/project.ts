@@ -11,6 +11,9 @@ import type {
   ProjectRequestEntryPoint,
   ProposalClauseKind,
   AiInjectionSignal,
+  ProjectBriefFactBasis,
+  ProjectBriefFactKey,
+  QuickQuestionFactKey,
   RequestRiskSignal,
 } from '@balo/shared/project-requests';
 import type { NoRuleReason } from '@balo/shared/tax';
@@ -147,6 +150,13 @@ export const PROJECT_EVENTS = {
   // a terms block; PDF_DOWNLOADED when they open or download a frozen PDF of a published version.
   PROJECT_TERMS_OPENED: 'project_terms_opened',
   PROJECT_TERMS_PDF_DOWNLOADED: 'project_terms_pdf_downloaded',
+  // BAL-725 — the refine step for an AI draft. FACT_CHANGED fires when the client picks or types
+  // a fact answer; the quick-question trio tracks the question card's own lifecycle. Fact names
+  // and counts only, never a value, a quoted phrase or brief text.
+  PROJECT_BRIEF_FACT_CHANGED: 'project_brief_fact_changed',
+  PROJECT_QUICK_QUESTION_SHOWN: 'project_quick_question_shown',
+  PROJECT_QUICK_QUESTION_ANSWERED: 'project_quick_question_answered',
+  PROJECT_QUICK_QUESTION_SKIPPED: 'project_quick_question_skipped',
 } as const;
 
 /** Viewer lens on a terms link. `anonymous` is a signed-out viewer (shared page, public page). */
@@ -171,7 +181,16 @@ export type InternalNoteEntityType = 'project_request';
 export type ProjectEntryMethod = 'manual' | 'ai';
 // `'describe'` is the client mount's single input step (BAL-724). `'start'` and `'upload'` are the
 // staff raise mount's entry choice and document step.
-export type ProjectStep = 'start' | 'upload' | 'describe' | 'manual' | 'review' | 'done';
+// BAL-725: `'refine'` and `'send'` replace `'review'` for an AI draft in the client's own flow.
+export type ProjectStep =
+  | 'start'
+  | 'upload'
+  | 'describe'
+  | 'manual'
+  | 'review'
+  | 'refine'
+  | 'send'
+  | 'done';
 /** BAL-254 — which of the four AI-owned fields diverged from the last generated snapshot. */
 export type ProjectAiField = 'title' | 'description' | 'tags' | 'products';
 export type ProjectActor = 'client' | 'expert' | 'admin';
@@ -238,6 +257,13 @@ export interface ProjectEventMap {
     products_added?: number;
     products_removed?: number;
     brief_prompt_version?: string;
+    /**
+     * BAL-725 — present only on a refine/send submit. Counts of the four brief facts by how they
+     * stand at submit; `missing_count` is facts with no value. Never the values themselves.
+     */
+    assumed_count?: number;
+    confirmed_count?: number;
+    missing_count?: number;
   };
   [PROJECT_EVENTS.PROJECT_REQUEST_CREATED]: {
     request_id: string;
@@ -531,6 +557,15 @@ export interface ProjectEventMap {
     entry_point: ProjectRequestEntryPoint;
     trigger: 'profile_data' | 'submit_rejected';
   };
+  // BAL-725 — refine-step events; fact names and bases only.
+  [PROJECT_EVENTS.PROJECT_BRIEF_FACT_CHANGED]: {
+    fact: ProjectBriefFactKey;
+    previous_basis: ProjectBriefFactBasis | 'missing';
+    same_value: boolean;
+  };
+  [PROJECT_EVENTS.PROJECT_QUICK_QUESTION_SHOWN]: { fact: QuickQuestionFactKey };
+  [PROJECT_EVENTS.PROJECT_QUICK_QUESTION_ANSWERED]: { fact: QuickQuestionFactKey };
+  [PROJECT_EVENTS.PROJECT_QUICK_QUESTION_SKIPPED]: { fact: QuickQuestionFactKey };
   // Fires once per arrival on review with a blocker, and again only if the blocker changes.
   [PROJECT_EVENTS.PROJECT_REVIEW_BLOCKED]: {
     expert_id?: string;

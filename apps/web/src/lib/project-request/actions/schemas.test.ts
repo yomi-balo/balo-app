@@ -315,6 +315,75 @@ describe('projectRequestInputSchema', () => {
     });
   });
 
+  describe('briefFacts', () => {
+    const facts = {
+      deadline: { basis: 'assumed' },
+      salesforce_status: { value: 'in_use', basis: 'assumed' },
+      user_count: { value: '10_to_50', basis: 'confirmed' },
+    };
+
+    it('defaults to null and accepts valid facts when a timeline is given', () => {
+      const none = projectRequestInputSchema.safeParse(directInput());
+      expect(none.success && none.data.briefFacts).toBeNull();
+      const result = projectRequestInputSchema.safeParse(
+        directInput({ briefFacts: facts, timeline: '2027-03-31', source: 'ai' })
+      );
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.data.briefFacts).toEqual(facts);
+    });
+
+    it('refuses an unknown key, an unknown value and an assumed user_count', () => {
+      for (const briefFacts of [
+        { team_size: { value: 'x', basis: 'stated' } },
+        { user_count: { value: '11_to_20', basis: 'stated' } },
+        { user_count: { value: '10_to_50', basis: 'assumed' } },
+        { records_to_move: { value: 'under_10k', basis: 'assumed' } },
+      ]) {
+        expect(
+          projectRequestInputSchema.safeParse(directInput({ briefFacts, source: 'ai' })).success
+        ).toBe(false);
+      }
+    });
+
+    it('requires a timeline when a deadline fact is sent, on both branches', () => {
+      const briefFacts = { deadline: { basis: 'confirmed' } };
+      expect(
+        projectRequestInputSchema.safeParse(directInput({ briefFacts, source: 'ai' })).success
+      ).toBe(false);
+      expect(
+        projectRequestInputSchema.safeParse(matchInput({ briefFacts, source: 'ai' })).success
+      ).toBe(false);
+      expect(
+        projectRequestInputSchema.safeParse(
+          matchInput({ briefFacts, timeline: 'End of Q3', source: 'ai' })
+        ).success
+      ).toBe(true);
+    });
+  });
+
+  describe('briefFacts only on the client AI draft', () => {
+    const briefFacts = { user_count: { value: 'under_10', basis: 'confirmed' } };
+    const caseId = '77777777-7777-4777-8777-777777777777';
+
+    it('refuses facts on a manual, quickstart or case-conversion submit', () => {
+      for (const extra of [
+        { source: 'manual' },
+        { source: 'quickstart' },
+        { source: 'ai', sourceCaseId: caseId },
+      ]) {
+        expect(
+          projectRequestInputSchema.safeParse(directInput({ briefFacts, ...extra })).success
+        ).toBe(false);
+      }
+    });
+
+    it('accepts them on an AI draft with no source case', () => {
+      expect(
+        projectRequestInputSchema.safeParse(directInput({ briefFacts, source: 'ai' })).success
+      ).toBe(true);
+    });
+  });
+
   describe('source', () => {
     it('accepts manual, ai, and quickstart', () => {
       for (const source of ['manual', 'ai', 'quickstart'] as const) {

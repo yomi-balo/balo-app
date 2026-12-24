@@ -1827,14 +1827,14 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "projects"
     },
     "order": 1,
-    "updated": "2026-12-21",
+    "updated": "2026-12-24",
     "related": [
       "pausing-new-work"
     ],
     "intro": [
       {
         "kind": "html",
-        "html": "<p>When a request started life as a case, the new-request notification names the case it came\nfrom, so you know there's message history and consultation records behind it before you reply.\nSometimes Balo invites you to send a proposal straight away. You'll get one email, and the request\nopens at the proposal step.</p>\n<p>If you haven't answered an invitation or a direct request yet, we'll send you up to two short\nreminder emails: the first a day or two after it arrived and the second a day or more after\nthat, each on a weekday morning your time. They stop once you've expressed interest or passed (on a\ndirect request, once you've replied or shared your availability), or the request closes.</p>",
+        "html": "<p>When a request started life as a case, the new-request notification names the case it came\nfrom, so you know there's message history and consultation records behind it before you reply.\nA detail tagged <strong>Assumed</strong> on a request is Balo's best guess, which the client didn't confirm, so check it with them before you scope or quote.\nSometimes Balo invites you to send a proposal straight away. You'll get one email, and the request\nopens at the proposal step.</p>\n<p>If you haven't answered an invitation or a direct request yet, we'll send you up to two short\nreminder emails: the first a day or two after it arrived and the second a day or more after\nthat, each on a weekday morning your time. They stop once you've expressed interest or passed (on a\ndirect request, once you've replied or shared your availability), or the request closes.</p>",
         "id": "intro-b0"
       }
     ],
@@ -2279,7 +2279,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Experts can pause new work for a while. When they do, their profile says they aren't taking on\nnew work right now and offers <strong>Find a similar expert</strong> or <strong>Get matched for a project</strong>, which\nopens your request ready for our team to match.</p>\n<p>If you open their request form another way, you'll see a note saying they aren't taking on new\nwork right now. The note is on the form (choose <strong>Use the form instead</strong> on the opening screen) and\non the review step, not on the opening screen itself. If they pause while you're writing, it\nappears when you send. Either way, choose <strong>Get matched instead</strong> and we'll find someone with\nsimilar experience, keeping your brief as you wrote it.</p>",
+            "html": "<p>Experts can pause new work for a while. When they do, their profile says they aren't taking on\nnew work right now and offers <strong>Find a similar expert</strong> or <strong>Get matched for a project</strong>, which\nopens your request ready for our team to match.</p>\n<p>If you open their request form another way, you'll see a note saying they aren't taking on new\nwork right now. The note is on the form (choose <strong>Use the form instead</strong> on the opening screen) and\non the screen where you check your brief (the review step on the form, or your draft brief and the last screen if we drafted it), not on the opening screen itself. If they pause while you're writing, it\nappears when you send. Either way, choose <strong>Get matched instead</strong> and we'll find someone with\nsimilar experience, keeping your brief as you wrote it.</p>",
             "id": "s3-b0"
           }
         ],
@@ -2323,12 +2323,24 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       },
       {
         "n": 6,
+        "title": "Checking your brief before you send it",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>After <strong>Draft my brief</strong>, you land on your draft brief, ready to check. Choose <strong>Edit</strong> to change the title and description, or <strong>Change</strong> (or <strong>Add</strong>, if a detail is missing) next to a detail to set it. Changes are saved straight away, so there's no new draft to wait for. Choose <strong>Add</strong> or <strong>Change</strong> on the budget too, though a budget is optional.</p>\n<p>Details such as your deadline, whether you already use Salesforce, how many people will use it and how many records need to move appear when they're relevant. Anything we worked out for ourselves, rather than reading it in your words, is tagged <strong>Assumed</strong>. That's our best guess, so change it if it's off. Once you've set a detail yourself, the tag goes away.</p>\n<p>We may also ask up to two quick questions, one at a time, to fill gaps. You can answer or choose <strong>Skip</strong>; either way your request still goes through.</p>\n<p>When you're happy, choose <strong>Review and send</strong>. The last screen shows exactly what will be sent and names who receives it: Balo, or the expert you chose. Choose <strong>Back</strong> to return to your draft brief, or the send button to finish. If something stops the request from sending, <strong>Edit brief</strong> takes you to the detail to fix.</p>",
+            "id": "s6-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 7,
         "title": "After you send your request",
         "blocks": [
           {
             "kind": "html",
             "html": "<p>The screen you land on confirms who has your brief and what happens next. Choose <strong>Go to\nproject</strong> to open your request.</p>\n<p>If you manage your team and your company has a verified domain, you can also invite colleagues\nfrom that screen. Once they join your company on Balo, they can open the project too.</p>\n<p>Your project page shows five steps: <strong>Brief sent</strong>, <strong>Under review</strong>, <strong>Meet your experts</strong>,\n<strong>Proposals</strong> and <strong>Project starts</strong>. A request sent straight to an expert shows four: <strong>Brief\nsent</strong>, the expert's name followed by <strong>is reviewing</strong>, <strong>Proposal</strong> and <strong>Project starts</strong>. If\nthe expert passes and our team takes over, it switches to the five steps.</p>",
-            "id": "s6-b0"
+            "id": "s7-b0"
           }
         ],
         "screenshot": null

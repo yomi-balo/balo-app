@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { track, PROJECT_EVENTS, type ProjectStep } from '@/lib/analytics';
 import type { ProjectBriefDraftPatch } from '@/lib/project-request/actions/get-project-brief-parse';
-import type { ProjectRequestEntryPoint } from '@balo/shared/project-requests';
+import type {
+  ProjectBriefParseFacts,
+  ProjectRequestEntryPoint,
+} from '@balo/shared/project-requests';
 import { isDescriptionEmpty } from '@/components/balo/rich-text/plain-text';
 import {
   useProjectBriefGeneration,
@@ -19,7 +22,8 @@ import {
 } from './describe-follow-up';
 import { descriptionTextToHtml, type PanelMode } from './project-seed';
 import { projectFunnelDimensions } from './funnel-dimensions';
-import type { ProjectDraft } from './use-project-draft';
+import type { ProjectDraft, SetProjectDraftField } from './use-project-draft';
+import { mergeOnGenerate } from './brief-refine';
 import type { AiProductSuggestion } from './ai-product-metrics';
 
 /**
@@ -71,7 +75,7 @@ export interface UseAiBriefFlowOptions {
   /** BAL-582 (D2) — threaded into `PROJECT_ENTRY_SELECTED`'s `entry_point` dimension. */
   entryPoint: ProjectRequestEntryPoint;
   draft: ProjectDraft;
-  setField: <K extends keyof ProjectDraft>(key: K, value: ProjectDraft[K]) => void;
+  setField: SetProjectDraftField;
   setStep: (step: ProjectStep) => void;
   /**
    * ⚠⚠ THE ABANDONED-FLOW GUARD (fix round F5). False once the drawer is closed or the request
@@ -284,6 +288,19 @@ export function useAiBriefFlow({
     forgetFollowUp();
   }, [forgetFollowUp]);
 
+  // A client's own draft lands on `refine`, with its facts folded into what the client has already
+  // confirmed; every other flow keeps `review` and carries no facts.
+  const stepAfterGeneration = useCallback(
+    (facts: ProjectBriefParseFacts): ProjectStep => {
+      if (mode !== 'client') return 'review';
+      const merged = mergeOnGenerate(draft.briefRefine, facts, draft.timeline);
+      setField('briefRefine', merged.briefRefine);
+      setField('timeline', merged.timeline);
+      return 'refine';
+    },
+    [mode, draft.briefRefine, draft.timeline, setField]
+  );
+
   const handleGenerationSucceeded = useCallback(
     (patch: ProjectBriefDraftPatch) => {
       // ⚠⚠ FIX ROUND F5 — A LATE SUCCESS MUST NOT RESURRECT A FINISHED FLOW. The user may have
@@ -326,9 +343,9 @@ export function useAiBriefFlow({
         unmatched_product_count: patch.unmatchedProductLabels.length,
         duration_ms: durationMs,
       });
-      setStep('review');
+      setStep(stepAfterGeneration(patch.briefFacts));
     },
-    [draft.documents.length, retireQuestion, setField, setStep]
+    [draft.documents.length, retireQuestion, setField, setStep, stepAfterGeneration]
   );
 
   const handleNeedsDetail = useCallback(

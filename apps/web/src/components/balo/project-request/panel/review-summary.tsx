@@ -91,10 +91,17 @@ function SkeletonBar({ className }: Readonly<{ className: string }>): React.JSX.
 interface SummaryBlockProps {
   label: string;
   onEdit: () => void;
+  /** Names the Edit button for assistive tech where the block alone is not enough. */
+  editLabel?: string;
   children: React.ReactNode;
 }
 
-function SummaryBlock({ label, onEdit, children }: Readonly<SummaryBlockProps>): React.JSX.Element {
+function SummaryBlock({
+  label,
+  onEdit,
+  editLabel,
+  children,
+}: Readonly<SummaryBlockProps>): React.JSX.Element {
   return (
     <div className="border-border bg-card rounded-xl border p-4">
       <div className="mb-2 flex items-center justify-between">
@@ -104,7 +111,8 @@ function SummaryBlock({ label, onEdit, children }: Readonly<SummaryBlockProps>):
         <button
           type="button"
           onClick={onEdit}
-          className="text-primary hover:text-primary/80 focus-visible:ring-ring inline-flex items-center gap-1 rounded-md text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none"
+          aria-label={editLabel}
+          className="text-primary hover:text-primary/80 focus-visible:ring-ring inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none"
         >
           <Pencil className="h-3 w-3" aria-hidden="true" /> Edit
         </button>
@@ -135,6 +143,110 @@ function ReadOnlyChips({
   );
 }
 
+/** The hint under a chip list for concepts the draft mentioned that are not in the live list. */
+export function UnmatchedLabelsNote({
+  labels,
+}: Readonly<{ labels: readonly string[] }>): React.JSX.Element {
+  return (
+    <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
+      Also mentioned but not in our list: {labels.join(', ')}. Add these in the brief text if they
+      matter, or pick the closest match above.
+    </p>
+  );
+}
+
+/** Who the request goes to: the named expert (Direct) or "we'll match you" (everything else). */
+export function RecipientBlock({
+  expertName,
+  expertInitials,
+  expertAvatarKey,
+  routing,
+  onEdit,
+}: Readonly<{
+  expertName?: string;
+  expertInitials?: string;
+  expertAvatarKey?: string | null;
+  routing: ProjectDraft['routing'];
+  onEdit: () => void;
+}>): React.JSX.Element {
+  // Direct routing only resolves to a named expert when one is bound; every other draft reads as
+  // a match.
+  const directToNamedExpert = routing === 'direct' && expertName !== undefined;
+  const routingLabel = directToNamedExpert
+    ? `Going to ${expertName}`
+    : "We'll match you with an expert";
+  return (
+    <div className="border-primary/30 bg-primary/[0.04] flex items-center gap-3 rounded-xl border p-4">
+      {directToNamedExpert ? (
+        <ExpertAvatarMedia avatarKey={expertAvatarKey} initials={expertInitials ?? ''} />
+      ) : (
+        <MatchMedia />
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="text-foreground text-sm font-semibold">{routingLabel}</p>
+      </div>
+      <button
+        type="button"
+        onClick={onEdit}
+        aria-label="Edit recipient"
+        className="text-primary hover:text-primary/80 focus-visible:ring-ring inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none"
+      >
+        <Pencil className="h-3 w-3" aria-hidden="true" /> Edit
+      </button>
+    </div>
+  );
+}
+
+/** The request's files with, in raise mode, who can open each one. */
+export function DocumentsBlock({
+  draft,
+  documentSharing,
+  onEdit,
+}: Readonly<{
+  draft: Pick<ProjectDraft, 'documents' | 'caseFileSelections'>;
+  documentSharing?: DocumentSharing;
+  onEdit: () => void;
+}>): React.JSX.Element {
+  // ⚠ Every document the request carries: the uploader's own PLUS every
+  // case-file copy, which `draft.documents` alone never holds.
+  const documents = allDraftDocuments(draft);
+  const privateLine =
+    documentSharing === undefined ? null : joinedPrivateLines(documents, documentSharing);
+  return (
+    <SummaryBlock label="Documents" onEdit={onEdit} editLabel="Edit files">
+      {documents.length === 0 ? (
+        <p className="text-muted-foreground text-sm">None</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {documents.map((doc) => {
+            const Glyph = doc.contentType.startsWith('image/') ? ImageIcon : FileText;
+            return (
+              <li key={doc.r2Key} className="flex items-center gap-2 text-sm">
+                <Glyph className="text-muted-foreground h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="text-foreground truncate">{doc.fileName}</span>
+                <span className="text-muted-foreground ml-auto font-mono text-xs tabular-nums">
+                  {formatBytes(doc.sizeBytes)}
+                </span>
+                {documentSharing && (
+                  <DocumentShareTag
+                    shared={documentSharing.isShared(doc.r2Key)}
+                    readByBrief={
+                      documentSharing.isReadByBrief?.(doc.r2Key) ?? documentSharing.readByBrief
+                    }
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {privateLine !== null && (
+        <p className="text-muted-foreground mt-2 text-xs leading-relaxed">{privateLine}</p>
+      )}
+    </SummaryBlock>
+  );
+}
+
 /**
  * Read-only review of the brief (design §3 review step). Renders each editable
  * field as a summary block with an "Edit" link back to `manual`. The description
@@ -156,39 +268,16 @@ export function ReviewSummary({
   skeleton = false,
   documentSharing,
 }: Readonly<ReviewSummaryProps>): React.JSX.Element {
-  // Direct routing only resolves to a named expert when one is bound; every other draft reads as
-  // a match.
-  const directToNamedExpert = draft.routing === 'direct' && expertName !== undefined;
-  const routingLabel = directToNamedExpert
-    ? `Going to ${expertName}`
-    : "We'll match you with an expert";
-  // ⚠ Every document the request carries: the uploader's own PLUS every
-  // case-file copy, which `draft.documents` alone never holds.
-  const documents = allDraftDocuments(draft);
-  const privateLine =
-    documentSharing === undefined ? null : joinedPrivateLines(documents, documentSharing);
-
   return (
     <div className="space-y-3">
       {aiBanner}
-      {/* Routing block (emphasised) */}
-      <div className="border-primary/30 bg-primary/[0.04] flex items-center gap-3 rounded-xl border p-4">
-        {directToNamedExpert ? (
-          <ExpertAvatarMedia avatarKey={expertAvatarKey} initials={expertInitials ?? ''} />
-        ) : (
-          <MatchMedia />
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="text-foreground text-sm font-semibold">{routingLabel}</p>
-        </div>
-        <button
-          type="button"
-          onClick={onEdit}
-          className="text-primary hover:text-primary/80 focus-visible:ring-ring inline-flex items-center gap-1 rounded-md text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none"
-        >
-          <Pencil className="h-3 w-3" aria-hidden="true" /> Edit
-        </button>
-      </div>
+      <RecipientBlock
+        expertName={expertName}
+        expertInitials={expertInitials}
+        expertAvatarKey={expertAvatarKey}
+        routing={draft.routing}
+        onEdit={onEdit}
+      />
 
       <SummaryBlock label="Project title" onEdit={onEdit}>
         {skeleton ? (
@@ -220,10 +309,7 @@ export function ReviewSummary({
           <ReadOnlyChips ids={draft.tagIds} nameMap={tagNameMap} />
         )}
         {!skeleton && unmatchedTagLabels !== undefined && unmatchedTagLabels.length > 0 && (
-          <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
-            Also mentioned but not in our list: {unmatchedTagLabels.join(', ')}. Add these in the
-            brief text if they matter, or pick the closest match above.
-          </p>
+          <UnmatchedLabelsNote labels={unmatchedTagLabels} />
         )}
       </SummaryBlock>
 
@@ -237,10 +323,7 @@ export function ReviewSummary({
           <ReadOnlyChips ids={draft.productIds} nameMap={productNameMap} />
         )}
         {!skeleton && unmatchedProductLabels !== undefined && unmatchedProductLabels.length > 0 && (
-          <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
-            Also mentioned but not in our list: {unmatchedProductLabels.join(', ')}. Add these in
-            the brief text if they matter, or pick the closest match above.
-          </p>
+          <UnmatchedLabelsNote labels={unmatchedProductLabels} />
         )}
       </SummaryBlock>
 
@@ -262,37 +345,7 @@ export function ReviewSummary({
         </dl>
       </SummaryBlock>
 
-      <SummaryBlock label="Documents" onEdit={onEdit}>
-        {documents.length === 0 ? (
-          <p className="text-muted-foreground text-sm">None</p>
-        ) : (
-          <ul className="space-y-1.5">
-            {documents.map((doc) => {
-              const Glyph = doc.contentType.startsWith('image/') ? ImageIcon : FileText;
-              return (
-                <li key={doc.r2Key} className="flex items-center gap-2 text-sm">
-                  <Glyph className="text-muted-foreground h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="text-foreground truncate">{doc.fileName}</span>
-                  <span className="text-muted-foreground ml-auto font-mono text-xs tabular-nums">
-                    {formatBytes(doc.sizeBytes)}
-                  </span>
-                  {documentSharing && (
-                    <DocumentShareTag
-                      shared={documentSharing.isShared(doc.r2Key)}
-                      readByBrief={
-                        documentSharing.isReadByBrief?.(doc.r2Key) ?? documentSharing.readByBrief
-                      }
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {privateLine !== null && (
-          <p className="text-muted-foreground mt-2 text-xs leading-relaxed">{privateLine}</p>
-        )}
-      </SummaryBlock>
+      <DocumentsBlock draft={draft} documentSharing={documentSharing} onEdit={onEdit} />
 
       {sourceCaseTitle !== undefined && (
         <p className="text-muted-foreground flex items-center gap-1.5 text-xs">

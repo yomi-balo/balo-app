@@ -649,6 +649,35 @@ describe('submitProjectRequestAction', () => {
     });
   });
 
+  describe('brief facts', () => {
+    it('persists valid facts on the request', async () => {
+      const briefFacts = { user_count: { value: 'under_10', basis: 'confirmed' } } as const;
+      await submitProjectRequestAction(directInput({ briefFacts, source: 'ai' }));
+      expect(mockCreateProjectRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ request: expect.objectContaining({ briefFacts }) })
+      );
+    });
+
+    it('persists null when none are sent', async () => {
+      await submitProjectRequestAction(directInput());
+      expect(mockCreateProjectRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ request: expect.objectContaining({ briefFacts: null }) })
+      );
+    });
+
+    it('returns the generic error and writes nothing for an unknown fact value', async () => {
+      const result = await submitProjectRequestAction(
+        directInput({
+          source: 'ai',
+          briefFacts: { user_count: { value: 'lots', basis: 'confirmed' } } as unknown as null,
+        })
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Something went wrong sending your request. Please try again.');
+      expect(mockCreateProjectRequest).not.toHaveBeenCalled();
+    });
+  });
+
   describe('error handling', () => {
     it('returns a generic error and logs when the repository throws', async () => {
       mockCreateProjectRequest.mockRejectedValue(new Error('DB connection failed'));

@@ -84,6 +84,66 @@ describe('useProjectDraft — hydration narrowing', () => {
   });
 });
 
+describe('useProjectDraft — the refine state (BAL-725)', () => {
+  const REFINE = {
+    facts: { user_count: { value: '10_to_50', basis: 'confirmed' } },
+    deadline: null,
+    questions: ['records_to_move'],
+    skipped: ['deadline'],
+    staleStated: [],
+  };
+
+  beforeEach(() => {
+    globalThis.localStorage.clear();
+  });
+
+  it('reads as null when nothing is persisted, or when it is malformed', () => {
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.briefRefine).toBeNull();
+
+    seed({ briefRefine: 'nonsense' });
+    const { result: malformed } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(malformed.current.draft.briefRefine).toBeNull();
+  });
+
+  it('round-trips an answer through setField and a reload', async () => {
+    const { result, unmount } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    act(() =>
+      result.current.setField('briefRefine', {
+        facts: { user_count: { value: '10_to_50', basis: 'confirmed' } },
+        deadline: null,
+        questions: ['records_to_move'],
+        skipped: ['deadline'],
+        staleStated: [],
+        questionsShown: 1,
+      })
+    );
+    await waitFor(() => expect(globalThis.localStorage.getItem(KEY)).toContain('"10_to_50"'));
+    unmount();
+
+    const { result: reloaded } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(reloaded.current.draft.briefRefine?.facts.user_count).toEqual({
+      value: '10_to_50',
+      basis: 'confirmed',
+    });
+    expect(reloaded.current.draft.briefRefine?.skipped).toEqual(['deadline']);
+  });
+
+  it('drops an unknown question or fact on read', () => {
+    seed({ briefRefine: { ...REFINE, questions: ['records_to_move', 'bogus'], skipped: ['x'] } });
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.briefRefine?.questions).toEqual(['records_to_move']);
+    expect(result.current.draft.briefRefine?.skipped).toEqual([]);
+  });
+
+  it('is cleared with the draft', () => {
+    seed({ briefRefine: REFINE });
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    act(() => result.current.clearDraft());
+    expect(result.current.draft.briefRefine).toBeNull();
+  });
+});
+
 describe('useProjectDraft — default routing + autosave key', () => {
   beforeEach(() => {
     globalThis.localStorage.clear();
@@ -292,6 +352,7 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
       caseBriefSnapshot: null,
       source: 'manual',
       seededFrom: null,
+      briefRefine: null,
     });
   });
 
