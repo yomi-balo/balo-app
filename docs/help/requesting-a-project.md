@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 2
 published: true
-updated: 2026-12-23
+updated: 2026-12-24
 related: [turning-a-case-into-a-project, booking-a-consultation]
 ---
 
@@ -20,7 +20,7 @@ on your Projects page, or from **Start your next project** once a project wraps 
 Describe what you need and our team reviews your brief, then introduces a matched expert with the
 right experience.
 
-![The Start a project panel on the Describe step, with Find me an expert under Send request to highlighted.](01)
+![The Start a project panel's form, with Find me an expert under Send request to highlighted.](01)
 
 ## From an expert's profile
 
@@ -28,9 +28,10 @@ Choose **Request a quote** on an expert's profile, or on their card in the exper
 request goes straight to that expert. They review your brief and reply with a proposal: their
 quote for the work.
 
-If you'd rather we find the right fit, choose **Get matched with someone else instead**. Our team
-then reviews your brief and introduces a matched expert. Everything you've written stays exactly
-as it is, so you can switch back and forth without starting over.
+If you'd rather we find the right fit, choose **Use the form instead** on the opening screen, then
+**Get matched with someone else instead**. Our team then reviews your brief and introduces a
+matched expert. Everything you've written stays exactly as it is, so you can switch back and forth
+without starting over.
 
 ![The Request a quote panel opened from Priya Raman's profile, with Get matched with someone else instead highlighted under Priya's card.](02)
 
@@ -41,9 +42,10 @@ new work right now and offers **Find a similar expert** or **Get matched for a p
 opens your request ready for our team to match.
 
 If you open their request form another way, you'll see a note saying they aren't taking on new
-work right now. If they pause while you're writing, the note appears when you send. Either way,
-choose **Get matched instead** and we'll find someone with similar experience, keeping your brief
-as you wrote it.
+work right now. The note is on the form (choose **Use the form instead** on the opening screen) and
+on the review step, not on the opening screen itself. If they pause while you're writing, it
+appears when you send. Either way, choose **Get matched instead** and we'll find someone with
+similar experience, keeping your brief as you wrote it.
 
 ![The Request a quote panel for an expert who has paused new work, with the note saying Priya isn't taking on new work right now and the Get matched instead button highlighted.](03)
 

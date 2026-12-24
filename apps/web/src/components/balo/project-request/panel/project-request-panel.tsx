@@ -58,7 +58,7 @@ import {
   PROJECT_STEPS_CASE,
   PROJECT_STEPS_CLIENT,
 } from './constants';
-import { DescribeStep } from './describe-step';
+import { DescribeStep, useFileDropTarget } from './describe-step';
 import { FieldLabel } from './field-label';
 import { PathCard } from './path-card';
 import {
@@ -814,6 +814,8 @@ export function ProjectRequestPanel({
     firstStepFor(open, { seed, resumeDraft: resumeDraftBool, draft, mode: panelMode })
   );
   useWindowFileDropGuard(open);
+  // Bound to the whole panel, header included; only `describe` takes the files.
+  const fileDrop = useFileDropTarget();
   // The step this open resolved to (`initialStepFor`'s answer), read by the `step_viewed` effect
   // so a lazily-mounted already-open panel — or a reopen onto a fresh `initialStepFor` result —
   // fires exactly one STEP_VIEWED, for the OPENING step, never a stale render-time step.
@@ -1031,6 +1033,8 @@ export function ProjectRequestPanel({
     hasBriefForCurrentSource,
     pendingFollowUp,
     submittedAnswer,
+    keptAnswer,
+    handleRemoveAnswer,
     confirmReplacesHandWritten,
     handleDraftFromDescribe,
     handleAnswerFollowUp,
@@ -1411,6 +1415,7 @@ export function ProjectRequestPanel({
     <ManualStepFields
       notice={newRequestNotice}
       onBack={() => setStep(entryStepFor(panelMode))}
+      backDisabled={uploading}
       manualHeading={copy.manualHeading}
       formDescription={copy.formDescription}
       budgetHint={directBlocked ? MATCH_COPY.budgetHint : copy.budgetHint}
@@ -1504,7 +1509,7 @@ export function ProjectRequestPanel({
       title={panelTitle}
       widthClassName="sm:max-w-[560px]"
     >
-      <div className="flex h-full flex-col">
+      <div className="flex h-full flex-col" {...fileDrop.handlers}>
         <DrawerHeader onClose={handleClose}>
           {step === 'done' ? (
             <h2 className="text-foreground text-base font-semibold">{doneTitleFor(raiseFor)}</h2>
@@ -1532,6 +1537,7 @@ export function ProjectRequestPanel({
         {step === 'describe' ? (
           <DescribeStep
             key={revision}
+            fileDrop={fileDrop}
             notice={newRequestNotice}
             quoteHeading={quoteHeading}
             describeText={draft.describeText}
@@ -1548,6 +1554,8 @@ export function ProjectRequestPanel({
             startError={briefGeneration.startError}
             pendingFollowUp={pendingFollowUp}
             submittedAnswer={submittedAnswer}
+            keptAnswer={keptAnswer}
+            onRemoveAnswer={handleRemoveAnswer}
             onDraft={handleDraftFromDescribe}
             onAnswer={handleAnswerFollowUp}
             onEditAnswer={handleEditFollowUp}
@@ -2089,7 +2097,7 @@ function ProjectRequestDrawerFooter({
   if (step === 'manual') {
     return (
       <DrawerFooter className={isCaseMount ? 'justify-end' : undefined}>
-        {!isCaseMount && <BackButton onClick={onBackToStart} />}
+        {!isCaseMount && <BackButton onClick={onBackToStart} disabled={uploading} />}
         <PrimaryButton onClick={onGoReview} disabled={caseBriefWorking}>
           Review <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </PrimaryButton>
@@ -2170,6 +2178,8 @@ interface ManualStepFieldsProps {
   /** Shown above everything else on the step — the new-request Undo (`NewRequestNotice`). */
   notice?: React.ReactNode;
   onBack: () => void;
+  /** An upload is in flight: leaving the form now would lose its row. */
+  backDisabled: boolean;
   manualHeading: string | null;
   formDescription: string;
   budgetHint: string;
@@ -2231,6 +2241,7 @@ interface ManualStepFieldsProps {
 function ManualStepFields({
   notice,
   onBack,
+  backDisabled,
   manualHeading,
   formDescription,
   budgetHint,
@@ -2293,7 +2304,8 @@ function ManualStepFields({
         <button
           type="button"
           onClick={onBack}
-          className="text-primary focus-visible:ring-ring inline-flex items-center gap-1 rounded-md text-[13px] font-semibold focus-visible:ring-2 focus-visible:outline-none"
+          disabled={backDisabled}
+          className="text-primary focus-visible:ring-ring inline-flex items-center gap-1 rounded-md text-[13px] font-semibold focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         >
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /> Change entry method
         </button>

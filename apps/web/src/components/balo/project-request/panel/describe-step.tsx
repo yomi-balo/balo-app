@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { ChevronLeft, Upload } from 'lucide-react';
 import {
   MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
@@ -36,25 +36,38 @@ function generatingHeading(headingIndex: 0 | 1 | 2, documentCount: number): stri
   return GENERATING_HEADINGS[headingIndex];
 }
 
-/** A file drag over the step: shows the overlay and hands a drop to `onFiles`. */
-function useFileDropTarget(
-  active: boolean,
-  onFiles: (files: File[]) => void
-): {
+/** What a drop on the panel hands its files to. */
+export interface FileDropReceiver {
+  addDroppedFiles: (files: File[]) => void;
+}
+
+export interface FileDropTarget {
+  /** A file drag is over the target. */
   dragging: boolean;
+  /** Filled by the step that takes files; empty, a drag over the target is ignored. */
+  receiverRef: React.RefObject<FileDropReceiver | null>;
+  reset: () => void;
   handlers: {
     onDragEnter: (event: React.DragEvent) => void;
     onDragOver: (event: React.DragEvent) => void;
     onDragLeave: (event: React.DragEvent) => void;
     onDrop: (event: React.DragEvent) => void;
   };
-} {
+}
+
+/** A file drag over an element: tracks it for the overlay and hands a drop to the receiver. */
+export function useFileDropTarget(): FileDropTarget {
   const [dragging, setDragging] = useState(false);
+  const receiverRef = useRef<FileDropReceiver>(null);
   // Enter and leave fire for every child crossed, so only the outermost pair closes the overlay.
   const depthRef = useRef(0);
 
+  const reset = useCallback(() => {
+    depthRef.current = 0;
+    setDragging(false);
+  }, []);
   const onDragEnter = useCallback((event: React.DragEvent) => {
-    if (!hasDraggedFiles(event.dataTransfer)) return;
+    if (receiverRef.current === null || !hasDraggedFiles(event.dataTransfer)) return;
     depthRef.current += 1;
     setDragging(true);
   }, []);
@@ -70,15 +83,16 @@ function useFileDropTarget(
     (event: React.DragEvent) => {
       if (!hasDraggedFiles(event.dataTransfer)) return;
       event.preventDefault();
-      depthRef.current = 0;
-      setDragging(false);
-      if (active) onFiles(Array.from(event.dataTransfer.files));
+      reset();
+      receiverRef.current?.addDroppedFiles(Array.from(event.dataTransfer.files));
     },
-    [active, onFiles]
+    [reset]
   );
 
   return {
-    dragging: active && dragging,
+    dragging,
+    receiverRef,
+    reset,
     handlers: { onDragEnter, onDragOver, onDragLeave, onDrop },
   };
 }
@@ -99,6 +113,8 @@ function FailureBanner(
 }
 
 export interface DescribeStepProps {
+  /** The panel's drop target, which this step takes files from while its text box shows. */
+  fileDrop: FileDropTarget;
   /** Shown above the heading — the new-request Undo. */
   notice?: React.ReactNode;
   /** Names the expert above the heading; only set while the request goes Direct to them. */
@@ -120,6 +136,9 @@ export interface DescribeStepProps {
   pendingFollowUp: ProjectBriefQuestion | null;
   /** What was last sent to the question, restored when that draft failed. */
   submittedAnswer?: FollowUpAnswer | null;
+  /** The answer later drafts still send; empty when there is none. */
+  keptAnswer: string;
+  onRemoveAnswer: () => void;
   onDraft: () => void;
   onAnswer: (answer: FollowUpAnswer) => void;
   onEditAnswer: () => void;
@@ -133,9 +152,10 @@ export interface DescribeStepProps {
 
 /**
  * A client mount's single input step: a text box with files by button or drop, the wait state, and
- * the one follow-up question. Renders the drawer's body and footer so a drop on either counts.
+ * the one follow-up question. Renders the drawer's body and footer.
  */
 export function DescribeStep({
+  fileDrop,
   notice,
   quoteHeading,
   describeText,
@@ -152,6 +172,8 @@ export function DescribeStep({
   startError,
   pendingFollowUp,
   submittedAnswer,
+  keptAnswer,
+  onRemoveAnswer,
   onDraft,
   onAnswer,
   onEditAnswer,
@@ -186,7 +208,18 @@ export function DescribeStep({
     },
     [addFiles, onRequireAuth]
   );
-  const { dragging, handlers } = useFileDropTarget(view === 'compose', handleFilesDropped);
+  const { dragging, receiverRef, reset: resetDrag } = fileDrop;
+  useImperativeHandle(
+    receiverRef,
+    () => ({
+      addDroppedFiles: (files: File[]) => {
+        if (view === 'compose') handleFilesDropped(files);
+      },
+    }),
+    [view, handleFilesDropped]
+  );
+  // A drag cut off by this step leaving must not be waiting when it comes back.
+  useEffect(() => resetDrag, [resetDrag]);
 
   const handleTextChange = useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>) => onDescribeTextChange(event.target.value),
@@ -199,6 +232,12 @@ export function DescribeStep({
     },
     [onDescribeTextChange]
   );
+
+  // Focus moves to the text box, as the row holding the button goes away.
+  const handleRemoveAnswer = useCallback(() => {
+    onRemoveAnswer();
+    textRef.current?.focus();
+  }, [onRemoveAnswer]);
 
   // Click handlers get an event, which must not pass for an answer.
   const handleUseForm = useCallback(() => onUseForm(), [onUseForm]);
@@ -217,7 +256,7 @@ export function DescribeStep({
     ) : null;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col" {...handlers}>
+    <div className="relative flex min-h-0 flex-1 flex-col">
       {view === 'question' && pendingFollowUp !== null ? (
         <FollowUpQuestion
           key={pendingFollowUp.parseId}
@@ -293,6 +332,23 @@ export function DescribeStep({
                 </Button>
               </DescribeAttachments>
             </BaloCard>
+            {keptAnswer !== '' && (
+              <BaloCard className="ph-no-capture flex items-center justify-between gap-4 rounded-[10px] py-2 pr-2 pl-5">
+                <p className="text-foreground min-w-0 text-sm break-words whitespace-pre-line">
+                  <span className="text-muted-foreground">{DESCRIBE_COPY.yourAnswer}: </span>
+                  {keptAnswer}
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={handleRemoveAnswer}
+                  aria-label={DESCRIBE_COPY.removeAnswerLabel}
+                  className="min-h-11 shrink-0"
+                >
+                  {DESCRIBE_COPY.removeAnswer}
+                </Button>
+              </BaloCard>
+            )}
             <p className="text-muted-foreground text-xs leading-relaxed">
               {DESCRIBE_COPY.dragHint}
             </p>
@@ -350,7 +406,7 @@ export function DescribeStep({
         </DrawerFooter>
       )}
 
-      {dragging && (
+      {dragging && view === 'compose' && (
         <div className="bg-background/95 pointer-events-none absolute inset-0 z-10 p-4">
           <div className="border-primary bg-primary/[0.06] flex h-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed p-8 text-center">
             <Upload className="text-primary h-10 w-10" strokeWidth={1.5} aria-hidden="true" />

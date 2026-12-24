@@ -2224,7 +2224,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "cases-projects"
     },
     "order": 2,
-    "updated": "2026-12-23",
+    "updated": "2026-12-24",
     "related": [
       "turning-a-case-into-a-project",
       "booking-a-consultation"
@@ -2248,7 +2248,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           }
         ],
         "screenshot": {
-          "alt": "The Start a project panel on the Describe step, with Find me an expert under Send request to highlighted.",
+          "alt": "The Start a project panel's form, with Find me an expert under Send request to highlighted.",
           "lightSrc": "/help/requesting-a-project/01-light.png",
           "darkSrc": "/help/requesting-a-project/01-dark.png",
           "width": 1120,
@@ -2261,7 +2261,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Choose <strong>Request a quote</strong> on an expert's profile, or on their card in the expert search, and the\nrequest goes straight to that expert. They review your brief and reply with a proposal: their\nquote for the work.</p>\n<p>If you'd rather we find the right fit, choose <strong>Get matched with someone else instead</strong>. Our team\nthen reviews your brief and introduces a matched expert. Everything you've written stays exactly\nas it is, so you can switch back and forth without starting over.</p>",
+            "html": "<p>Choose <strong>Request a quote</strong> on an expert's profile, or on their card in the expert search, and the\nrequest goes straight to that expert. They review your brief and reply with a proposal: their\nquote for the work.</p>\n<p>If you'd rather we find the right fit, choose <strong>Use the form instead</strong> on the opening screen, then\n<strong>Get matched with someone else instead</strong>. Our team then reviews your brief and introduces a\nmatched expert. Everything you've written stays exactly as it is, so you can switch back and forth\nwithout starting over.</p>",
             "id": "s2-b0"
           }
         ],
@@ -2279,7 +2279,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Experts can pause new work for a while. When they do, their profile says they aren't taking on\nnew work right now and offers <strong>Find a similar expert</strong> or <strong>Get matched for a project</strong>, which\nopens your request ready for our team to match.</p>\n<p>If you open their request form another way, you'll see a note saying they aren't taking on new\nwork right now. If they pause while you're writing, the note appears when you send. Either way,\nchoose <strong>Get matched instead</strong> and we'll find someone with similar experience, keeping your brief\nas you wrote it.</p>",
+            "html": "<p>Experts can pause new work for a while. When they do, their profile says they aren't taking on\nnew work right now and offers <strong>Find a similar expert</strong> or <strong>Get matched for a project</strong>, which\nopens your request ready for our team to match.</p>\n<p>If you open their request form another way, you'll see a note saying they aren't taking on new\nwork right now. The note is on the form (choose <strong>Use the form instead</strong> on the opening screen) and\non the review step, not on the opening screen itself. If they pause while you're writing, it\nappears when you send. Either way, choose <strong>Get matched instead</strong> and we'll find someone with\nsimilar experience, keeping your brief as you wrote it.</p>",
             "id": "s3-b0"
           }
         ],

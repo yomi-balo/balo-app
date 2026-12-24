@@ -117,6 +117,10 @@ export interface UseAiBriefFlowResult {
   pendingFollowUp: ProjectBriefQuestion | null;
   /** What was last submitted to {@link UseAiBriefFlowResult.pendingFollowUp}, else `null`. */
   submittedAnswer: FollowUpAnswer | null;
+  /** The answer every later draft still sends; empty when there is none. */
+  keptAnswer: string;
+  /** Drops {@link UseAiBriefFlowResult.keptAnswer}; the question is still not asked again. */
+  handleRemoveAnswer: () => void;
   /** True when the confirm would replace a form filled in by hand, not edits to a brief. */
   confirmReplacesHandWritten: boolean;
   /**
@@ -203,8 +207,10 @@ export function useAiBriefFlow({
   const [pendingFollowUp, setPendingFollowUp] = useState<ProjectBriefQuestion | null>(null);
   // The parse that asked. While set, every requester draft carries it, so none can ask again.
   const askedFollowUpParseIdRef = useRef<string | null>(null);
-  // What the client answered, re-sent by every later draft until Edit or a fresh request drops it.
+  // What the client answered, re-sent by every later draft until Edit, Remove or a fresh request
+  // drops it. The ref is what a draft reads; the state is what `describe` shows.
   const followUpAnswerRef = useRef('');
+  const [keptAnswer, setKeptAnswer] = useState('');
   // The server would not take the answer against its question; later drafts carry it in the text.
   const isFollowUpRefusedRef = useRef(false);
   const [submittedAnswer, setSubmittedAnswer] = useState<FollowUpAnswer | null>(null);
@@ -255,12 +261,19 @@ export function useAiBriefFlow({
     setSubmittedAnswer(null);
   }, []);
 
+  const keepAnswer = useCallback((answer: string) => {
+    followUpAnswerRef.current = answer;
+    setKeptAnswer(answer);
+  }, []);
+
+  const handleRemoveAnswer = useCallback(() => keepAnswer(''), [keepAnswer]);
+
   const forgetFollowUp = useCallback(() => {
     retireQuestion();
     askedFollowUpParseIdRef.current = null;
-    followUpAnswerRef.current = '';
+    keepAnswer('');
     isFollowUpRefusedRef.current = false;
-  }, [retireQuestion]);
+  }, [retireQuestion, keepAnswer]);
 
   const clearAiState = useCallback(() => {
     setLastGeneratedSnapshot(null);
@@ -595,18 +608,18 @@ export function useAiBriefFlow({
         selected_count: answer.selected.length,
         has_text: answer.text.trim() !== '',
       });
-      followUpAnswerRef.current = composeFollowUpAnswer(answer);
+      keepAnswer(composeFollowUpAnswer(answer));
       setSubmittedAnswer(answer);
       // Any confirm for replacing edits was given when the asking draft started.
       startGeneration(isRegenerateRef.current);
     },
-    [startGeneration]
+    [keepAnswer, startGeneration]
   );
 
   const handleEditFollowUp = useCallback(() => {
-    followUpAnswerRef.current = '';
+    keepAnswer('');
     setPendingFollowUp(null);
-  }, []);
+  }, [keepAnswer]);
 
   return {
     briefGeneration,
@@ -621,6 +634,8 @@ export function useAiBriefFlow({
     hasBriefForCurrentSource,
     pendingFollowUp,
     submittedAnswer,
+    keptAnswer,
+    handleRemoveAnswer,
     confirmReplacesHandWritten: lastGeneratedSnapshot === null,
     handleDraftFromDescribe,
     handleAnswerFollowUp,

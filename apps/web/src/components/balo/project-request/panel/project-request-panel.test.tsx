@@ -95,8 +95,9 @@ interface MockDoc {
 }
 // Every `onDocumentsChange` the stand-in was rendered with, in order — so a test can play the part
 // of an upload that finishes AFTER its uploader was replaced (it keeps its last-rendered props).
-const { mockUploaderHandlers } = vi.hoisted(() => ({
+const { mockUploaderHandlers, mockUploadingHandlers } = vi.hoisted(() => ({
   mockUploaderHandlers: [] as Array<(docs: MockDoc[]) => void>,
+  mockUploadingHandlers: [] as Array<(uploading: boolean) => void>,
 }));
 vi.mock('@/components/balo/document-uploader', async () => {
   const { useState } = await import('react');
@@ -106,6 +107,7 @@ vi.mock('@/components/balo/document-uploader', async () => {
     DocumentUploader: function MockDocumentUploader({
       initialDocuments,
       onDocumentsChange,
+      onUploadingChange,
       onRequireAuth,
       maxDocuments,
       documentSharing,
@@ -113,6 +115,7 @@ vi.mock('@/components/balo/document-uploader', async () => {
       documentSharing?: DocumentSharing;
       initialDocuments?: readonly MockDoc[];
       onDocumentsChange: (docs: MockDoc[]) => void;
+      onUploadingChange?: (uploading: boolean) => void;
       onRequireAuth?: () => void;
       /** BAL-589 — captured so a panel-level test can assert the WIRING (the value
        *  the panel computes and passes down); the cap it ENFORCES is `document-uploader.test.tsx`'s
@@ -123,6 +126,7 @@ vi.mock('@/components/balo/document-uploader', async () => {
       // sees a replaced draft's files here if the panel actually REMOUNTED the uploader.
       const [rows, setRows] = useState<MockDoc[]>(() => [...(initialDocuments ?? [])]);
       mockUploaderHandlers.push(onDocumentsChange);
+      if (onUploadingChange) mockUploadingHandlers.push(onUploadingChange);
       return (
         <div>
           <p>{`seeded: ${rows.length}`}</p>
@@ -1628,6 +1632,71 @@ describe('ProjectRequestPanel', () => {
       await findQuestion();
       return user;
     }
+
+    it.each([
+      ['"Change entry method"', /change entry method/i],
+      ['the footer Back', /^back$/i],
+    ])('on the form, %s is disabled while a file uploads', async (_label, name) => {
+      const user = userEvent.setup();
+      renderPanel();
+      await switchToForm(user);
+      const back = screen.getByRole('button', { name });
+      expect(back).toBeEnabled();
+
+      act(() => mockUploadingHandlers.at(-1)?.(true));
+      expect(back).toBeDisabled();
+
+      act(() => mockUploadingHandlers.at(-1)?.(false));
+      expect(back).toBeEnabled();
+    });
+
+    const headerDrag = (): { dataTransfer: { types: string[]; files: File[] } } => ({
+      dataTransfer: { types: ['Files'], files: [pdf('rfp.pdf')] },
+    });
+    const header = (): HTMLElement => screen.getByRole('button', { name: 'Close' });
+
+    it('a file dropped on the panel header is added on describe', async () => {
+      renderPanel();
+
+      fireEvent.dragEnter(header(), headerDrag());
+      expect(screen.getByText(DESCRIBE_COPY.overlayTitle)).toBeInTheDocument();
+      fireEvent.drop(header(), headerDrag());
+
+      expect(screen.queryByText(DESCRIBE_COPY.overlayTitle)).not.toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Remove rfp.pdf' })).toBeInTheDocument();
+      expect(mockPresignUpload).toHaveBeenCalledTimes(1);
+    });
+
+    it('a header drop on the form adds nothing', async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      await switchToForm(user);
+
+      fireEvent.drop(header(), headerDrag());
+
+      expect(mockPresignUpload).not.toHaveBeenCalled();
+    });
+
+    it('a removed follow-up answer is no longer shown or sent', async () => {
+      const user = await askedQuestion();
+      await user.click(screen.getByRole('button', { name: 'Sales' }));
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.draft }));
+      await findClientAiBanner();
+      await user.click(screen.getByRole('button', { name: 'Change what you told us' }));
+      expect(screen.getByText(DESCRIBE_COPY.yourAnswer, { exact: false })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.removeAnswerLabel }));
+      expect(
+        screen.queryByText(DESCRIBE_COPY.yourAnswer, { exact: false })
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.draft }));
+
+      expect(mockStartBrief).toHaveBeenLastCalledWith({
+        documents: [],
+        text: 'Move off HubSpot',
+        followUp: { parentParseId: 'parse-1', answer: '' },
+      });
+    }, 16000);
 
     it('shows two stepper dots, Describe and Review', () => {
       renderPanel();

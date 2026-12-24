@@ -87,7 +87,7 @@ export const GENERATING_HEADINGS = [
 export const DESCRIBE_STARTERS = [
   {
     label: 'Move from HubSpot',
-    text: "We're moving our sales team of 25 off HubSpot and onto Salesforce before the new financial year. We need our contacts, deals and email history brought across, and our quoting spreadsheet replaced.",
+    text: "We're moving off HubSpot and onto Salesforce. The data we need to bring across is ",
   },
   {
     label: 'Fix or tidy our org',
@@ -122,6 +122,9 @@ export const DESCRIBE_COPY = {
   chooseMany: 'Choose all that apply.',
   chooseOne: 'Choose one.',
   edit: 'Edit',
+  yourAnswer: 'Your answer',
+  removeAnswer: 'Remove',
+  removeAnswerLabel: 'Remove your answer',
   freeTextLabel: 'Anything else that would help?',
   freeTextPlaceholder: 'For example: how many people use it, or when you need to move.',
 } as const;

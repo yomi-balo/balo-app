@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { axe } from '@/test/axe';
 import { DESCRIBE_COPY, DESCRIBE_STARTERS } from './constants';
-import { DescribeStep, type DescribeStepProps } from './describe-step';
+import { DescribeStep, useFileDropTarget, type DescribeStepProps } from './describe-step';
 import { BRIEF_RATE_LIMITED_ERROR } from '@/lib/project-request/brief-start-errors';
 
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
@@ -47,9 +47,10 @@ const HANDLERS = {
   onUseForm: vi.fn(),
   onRetry: vi.fn(),
   onBackToReview: vi.fn(),
+  onRemoveAnswer: vi.fn(),
 };
 
-const BASE: Omit<DescribeStepProps, 'describeText' | 'onDescribeTextChange'> = {
+const BASE: Omit<DescribeStepProps, 'describeText' | 'onDescribeTextChange' | 'fileDrop'> = {
   ...HANDLERS,
   documents: [],
   uploading: false,
@@ -58,16 +59,28 @@ const BASE: Omit<DescribeStepProps, 'describeText' | 'onDescribeTextChange'> = {
   isFailed: false,
   failureReason: null,
   pendingFollowUp: null,
+  keptAnswer: '',
   canReturnToReview: false,
 };
 
-/** The step with its text held in state, as the draft holds it in the panel. */
+/** The step with its text and drop target held outside it, as the panel holds them. */
 function Harness({
   initialText = '',
   ...props
 }: Readonly<Partial<DescribeStepProps> & { initialText?: string }>): React.JSX.Element {
   const [text, setText] = useState(initialText);
-  return <DescribeStep {...BASE} {...props} describeText={text} onDescribeTextChange={setText} />;
+  const fileDrop = useFileDropTarget();
+  return (
+    <div {...fileDrop.handlers}>
+      <DescribeStep
+        {...BASE}
+        {...props}
+        fileDrop={props.fileDrop ?? fileDrop}
+        describeText={text}
+        onDescribeTextChange={setText}
+      />
+    </div>
+  );
 }
 
 const box = (): HTMLElement => screen.getByLabelText(DESCRIBE_COPY.heading);
@@ -157,6 +170,23 @@ describe('DescribeStep', () => {
     fireEvent.drop(box(), fileDrag([pdf('rfp.pdf')]));
     expect(overlay()).not.toBeInTheDocument();
     await waitFor(() => expect(HANDLERS.onDocumentsChange).toHaveBeenCalledWith([DOCUMENT]));
+  });
+
+  it('shows the kept answer with a way to remove it, and keeps it out of replays', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness keptAnswer="Sales; Marketing" />);
+    const answer = screen.getByText('Sales; Marketing', { exact: false });
+    expect(answer).toHaveTextContent(`${DESCRIBE_COPY.yourAnswer}: Sales; Marketing`);
+    expect(answer.closest('.ph-no-capture')).not.toBeNull();
+
+    await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.removeAnswerLabel }));
+    expect(HANDLERS.onRemoveAnswer).toHaveBeenCalledTimes(1);
+    expect(box()).toHaveFocus();
+
+    rerender(<Harness />);
+    expect(
+      screen.queryByRole('button', { name: DESCRIBE_COPY.removeAnswerLabel })
+    ).not.toBeInTheDocument();
   });
 
   it('ignores a text drag', () => {
