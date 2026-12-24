@@ -67,6 +67,9 @@ import {
  *     `require-billing-config-manager.test.ts` (pins the live-revoked case and the
  *     super_admin-only token) and by the five tax-and-billing actions' tests, which pin
  *     deny-before-parse.
+ *   · `admin/config/starters/_actions/_shared/require-request-starters-manager.ts` — covered by
+ *     `require-request-starters-manager.test.ts` (pins the live-revoked case) and by the five
+ *     starter-suggestion actions' tests, which pin deny-before-parse.
  * Passing THIS invariant is NOT evidence those actions are live-gated — their own coverage is.
  *
  * ⚠ RENDER-TIME LOADERS OUTSIDE `_actions`/`'use server'` (pages, `_lib`) are OUT OF SCOPE by
@@ -184,6 +187,7 @@ describe('invariant: every session-gated platform capability check is ALSO live-
       'app/(dashboard)/admin/ownership/_actions/_shared/require-party-ownership-transferrer.ts',
       'app/(dashboard)/admin/expert-identity/_actions/_shared/require-expert-identity-manager.ts',
       'app/(dashboard)/admin/config/tax/_actions/_shared/require-billing-config-manager.ts',
+      'app/(dashboard)/admin/config/starters/_actions/_shared/require-request-starters-manager.ts',
     ];
     for (const rel of sharedHelperRels) {
       const file = scanned.find((candidate) => candidate.rel === rel);

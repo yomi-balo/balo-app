@@ -333,6 +333,34 @@ export {
   type ActivateBillingEntityInput,
   type ActivateBillingEntityResult,
 } from './billing-config';
+// BAL-726 — the ONLY access path to `request_starters` and `request_starter_matches`. Every
+// write serialises on the vertical; staff writes record a `request_starter.*` audit row.
+export {
+  requestStartersRepository,
+  type RequestStarterRow,
+  type RequestStarterMatchCounts,
+  type RequestStarterMatchedRequest,
+  type RequestStarterMatchDecision,
+  type RecordRequestStarterMatchInput,
+  type RecordRequestStarterMatchResult,
+  type CreateRequestStarterInput,
+  type CreateRequestStarterResult,
+  type UpdateRequestStarterInput,
+  type UpdateRequestStarterResult,
+  type RequestStarterStatusAction,
+  type SetRequestStarterStatusInput,
+  type SetRequestStarterStatusResult,
+  type MergeRequestStarterInput,
+  type MergeRequestStarterResult,
+  type MoveRequestStarterInput,
+  type MoveRequestStarterResult,
+} from './request-starters';
+export type {
+  RequestStarter,
+  NewRequestStarter,
+  RequestStarterMatch,
+  NewRequestStarterMatch,
+} from '../schema';
 export {
   RELATIONSHIP_STATUS_TRANSITIONS,
   isAllowedRelationshipTransition,

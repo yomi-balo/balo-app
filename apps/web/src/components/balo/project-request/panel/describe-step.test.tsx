@@ -3,7 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@/test/utils';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { axe } from '@/test/axe';
-import { DESCRIBE_COPY, DESCRIBE_STARTERS } from './constants';
+import { track, PROJECT_EVENTS } from '@/lib/analytics';
+import type { DescribeStarter } from '@/lib/project-request/describe-starters';
+import { DESCRIBE_COPY } from './constants';
 import { DescribeStep, useFileDropTarget, type DescribeStepProps } from './describe-step';
 import { BRIEF_RATE_LIMITED_ERROR } from '@/lib/project-request/brief-start-errors';
 
@@ -30,6 +32,21 @@ vi.mock('@/components/balo/document-uploader/upload-file', async () => ({
   )),
   putWithProgress: mockPut,
 }));
+
+const { mockStarters } = vi.hoisted(() => ({ mockStarters: vi.fn() }));
+vi.mock('./use-describe-starters', () => ({ useDescribeStarters: () => mockStarters() }));
+
+const STARTERS: [DescribeStarter, DescribeStarter, DescribeStarter, DescribeStarter] = [
+  { id: 's1', label: 'Move from HubSpot', text: 'We are moving off HubSpot', isPinned: true },
+  { id: 's2', label: 'Fix or tidy our org', text: 'Our org is hard to use', isPinned: false },
+  {
+    id: 's3',
+    label: 'Connect another system',
+    text: 'We need Salesforce to talk to',
+    isPinned: false,
+  },
+  { id: 's4', label: 'Automate manual work', text: 'We do this by hand', isPinned: false },
+];
 
 const DOCUMENT = {
   r2Key: 'project-documents/c/u/k0',
@@ -98,6 +115,7 @@ describe('DescribeStep', () => {
     mockPut.mockResolvedValue(undefined);
     mockConfirm.mockResolvedValue({ success: true, document: DOCUMENT });
     mockRemove.mockResolvedValue({ success: true });
+    mockStarters.mockReturnValue({ status: 'ready', starters: STARTERS });
   });
 
   it('names the expert above the heading only when the request is bound to one', () => {
@@ -133,16 +151,51 @@ describe('DescribeStep', () => {
     expect(draftButton()).toBeDisabled();
   });
 
-  it('fills the box from a starter and then hides the starters', async () => {
+  it('fills the box from a starter with one trailing space, and then hides the starters', async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    const [starter] = DESCRIBE_STARTERS;
+    const [starter] = STARTERS;
 
     await user.click(screen.getByRole('button', { name: starter.label }));
 
-    expect(box()).toHaveValue(starter.text);
+    expect(box()).toHaveValue(`${starter.text} `);
     expect(box()).toHaveFocus();
     expect(screen.queryByText(DESCRIBE_COPY.startersHeading)).not.toBeInTheDocument();
+  });
+
+  it('tracks the selected starter with its id, position and pin state', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: STARTERS[2].label }));
+
+    expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.STARTER_SELECTED, {
+      starter_id: 's3',
+      position: 3,
+      is_pinned: false,
+    });
+  });
+
+  it('tracks a pinned starter as pinned', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: STARTERS[0].label }));
+
+    expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.STARTER_SELECTED, {
+      starter_id: 's1',
+      position: 1,
+      is_pinned: true,
+    });
+  });
+
+  it('shows four hidden placeholder tiles, and no starter buttons, while loading', () => {
+    mockStarters.mockReturnValue({ status: 'loading', starters: [] });
+    const { container } = render(<Harness />);
+
+    expect(screen.queryByRole('button', { name: STARTERS[0].label })).not.toBeInTheDocument();
+    const tiles = container.querySelectorAll('[aria-hidden="true"].min-h-12');
+    expect(tiles).toHaveLength(4);
   });
 
   it('shows the character count only near the cap', () => {

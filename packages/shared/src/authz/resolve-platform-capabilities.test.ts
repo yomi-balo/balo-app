@@ -63,6 +63,7 @@ const ADMIN_BUNDLE: readonly PlatformCapability[] = [
   'send_proposal_to_client',
   'view_request_email_replies',
   'manage_home_featured_experts',
+  'manage_request_starters',
 ];
 
 /** The seven role-differentiated tokens, in the order the role map spreads them. */
@@ -77,7 +78,7 @@ const SUPER_ADMIN_BUNDLE: readonly PlatformCapability[] = [
   'manage_billing_config',
 ];
 
-/** The whole axis — the largest override expressible (D10: 17 after BAL-560, 20 after BAL-594, 22 after BAL-693, 23 after BAL-694, 24 after BAL-697, 25 after BAL-691, 26 after BAL-692, 27 after home featuring, 28 after BAL-711 billing config). */
+/** The whole axis — the largest override expressible (D10: 17 after BAL-560, 20 after BAL-594, 22 after BAL-693, 23 after BAL-694, 24 after BAL-697, 25 after BAL-691, 26 after BAL-692, 27 after home featuring, 28 after BAL-711 billing config, 29 after BAL-726 starters). */
 const FULL_AXIS: readonly PlatformCapability[] = Object.values(PLATFORM_CAPABILITIES);
 
 /** A strict subset — "an admin, minus everything but fees and the admin surface". */
@@ -178,9 +179,9 @@ const MATRIX: readonly MatrixCell[] = [
 
 describe('resolvePlatformCapabilities — the D3 role × override matrix', () => {
   it('the matrix fixtures are the sizes claimed (non-vacuity for every cell below)', () => {
-    expect(ADMIN_BUNDLE).toHaveLength(21);
-    expect(SUPER_ADMIN_BUNDLE).toHaveLength(28);
-    expect(FULL_AXIS).toHaveLength(28);
+    expect(ADMIN_BUNDLE).toHaveLength(22);
+    expect(SUPER_ADMIN_BUNDLE).toHaveLength(29);
+    expect(FULL_AXIS).toHaveLength(29);
     expect(SUBSET).toHaveLength(2);
     expect(MATRIX).toHaveLength(9);
     expect(NON_STAFF_ROLES).toHaveLength(7);
@@ -226,8 +227,8 @@ describe('platformActorHasCapability — a NULL override is byte-identical to to
   it('a NULL override resolves byte-identically to platformRoleHasCapability for EVERY role × EVERY token', () => {
     // ⚠ The two length assertions are not decoration. Without them a future refactor that
     // emptied `PLATFORM_CAPABILITIES` would make this loop run zero times and pass.
-    expect(EVERY_TOKEN).toHaveLength(28);
-    expect(EVERY_ROLE.length * EVERY_TOKEN.length).toBe(252);
+    expect(EVERY_TOKEN).toHaveLength(29);
+    expect(EVERY_ROLE.length * EVERY_TOKEN.length).toBe(261);
 
     for (const role of EVERY_ROLE) {
       for (const token of EVERY_TOKEN) {
@@ -312,14 +313,14 @@ describe('PLATFORM_ROLE_CAPABILITIES — the exact-set pins (D3)', () => {
    * fails CI by name. This is the hermetic delivery of the ticket's "every real staff account"
    * AC — see this file's header.
    */
-  it('admin holds exactly the 21-token staff bundle, in order', () => {
+  it('admin holds exactly the 22-token staff bundle, in order', () => {
     expect(PLATFORM_ROLE_CAPABILITIES.admin).toEqual([...ADMIN_BUNDLE]);
-    expect(PLATFORM_ROLE_CAPABILITIES.admin).toHaveLength(21);
+    expect(PLATFORM_ROLE_CAPABILITIES.admin).toHaveLength(22);
   });
 
-  it('super_admin holds exactly those 21 plus the seven role-differentiated tokens, in order', () => {
+  it('super_admin holds exactly those 22 plus the seven role-differentiated tokens, in order', () => {
     expect(PLATFORM_ROLE_CAPABILITIES.super_admin).toEqual([...SUPER_ADMIN_BUNDLE]);
-    expect(PLATFORM_ROLE_CAPABILITIES.super_admin).toHaveLength(28);
+    expect(PLATFORM_ROLE_CAPABILITIES.super_admin).toHaveLength(29);
   });
 
   it('user has no entry at all — a plain user holds nothing', () => {
@@ -330,7 +331,7 @@ describe('PLATFORM_ROLE_CAPABILITIES — the exact-set pins (D3)', () => {
 
 describe('isPlatformCapability', () => {
   it('accepts every token on the axis', () => {
-    expect(FULL_AXIS).toHaveLength(28);
+    expect(FULL_AXIS).toHaveLength(29);
     for (const token of FULL_AXIS) {
       expect(isPlatformCapability(token), token).toBe(true);
     }
@@ -377,11 +378,11 @@ describe('platformActorHasCapability === resolvePlatformCapabilities(...).includ
     { label: 'a non-array scalar', stored: 'x' },
   ];
 
-  it('agrees for every role × stored-override shape × token (4 × 6 × 28 = 672 checks)', () => {
+  it('agrees for every role × stored-override shape × token (4 × 6 × 29 = 696 checks)', () => {
     // Non-vacuity: the fixture sizes are what the product below assumes, not a shrunken stand-in.
     expect(ROLES).toHaveLength(4);
     expect(STORED_OVERRIDES).toHaveLength(6);
-    expect(EVERY_TOKEN).toHaveLength(28);
+    expect(EVERY_TOKEN).toHaveLength(29);
 
     let iterations = 0;
     for (const role of ROLES) {
@@ -399,6 +400,6 @@ describe('platformActorHasCapability === resolvePlatformCapabilities(...).includ
 
     // The loop actually ran the claimed number of times — not zero, not a partial sweep.
     expect(iterations).toBe(ROLES.length * STORED_OVERRIDES.length * EVERY_TOKEN.length);
-    expect(iterations).toBe(672);
+    expect(iterations).toBe(696);
   });
 });

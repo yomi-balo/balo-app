@@ -413,6 +413,12 @@ export const LIVE_CHECK_EXEMPT_ALLOWLIST: readonly {
     proof: 'loadProjectRequestTaxonomies()',
   },
   {
+    rel: 'lib/project-request/actions/get-describe-starters.ts',
+    reason:
+      'Public reference data shown on the Describe step, which signed-out visitors also see (BAL-726: they get the same four starters). It resolves no actor, writes nothing, never returns a suggested, hidden or merged starter, and degrades to the hardcoded list on any error.',
+    proof: 'loadDescribeStarters()',
+  },
+  {
     rel: 'app/shared/proposals/[token]/_actions/switch-contact-account.ts',
     reason:
       'Only DESTROYS the caller\'s own session, so the standing screen can offer "sign out and switch account". It resolves no actor, reads no users row and writes nothing: a suspended or deleted account must be able to leave exactly as it can through logout, and the destination (the shared page for the same action) is built from the validated token and action alone, never from the session.',

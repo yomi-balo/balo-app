@@ -157,6 +157,9 @@ export const PROJECT_EVENTS = {
   PROJECT_QUICK_QUESTION_SHOWN: 'project_quick_question_shown',
   PROJECT_QUICK_QUESTION_ANSWERED: 'project_quick_question_answered',
   PROJECT_QUICK_QUESTION_SKIPPED: 'project_quick_question_skipped',
+  // BAL-726 — a client clicked one of the starter tiles in the Describe step. The starter's id,
+  // its 1-based slot and whether a staff pin put it there: never its label or text.
+  STARTER_SELECTED: 'project_starter_selected',
 } as const;
 
 /** Viewer lens on a terms link. `anonymous` is a signed-out viewer (shared page, public page). */
@@ -205,6 +208,11 @@ export type ProjectRequestArchetype = 'participant' | 'observer';
 export type ProjectRequestPhase = 'phase1' | 'phase2' | 'closed';
 
 export interface ProjectEventMap {
+  [PROJECT_EVENTS.STARTER_SELECTED]: {
+    starter_id: string;
+    position: 1 | 2 | 3 | 4;
+    is_pinned: boolean;
+  };
   [PROJECT_EVENTS.PROJECT_TERMS_OPENED]: {
     surface: ProjectTermsOpenSurface;
     lens: ProjectTermsLens;
@@ -640,6 +648,10 @@ export const PROJECT_SERVER_EVENTS = {
   // SERVER-SIDE, from the web action once the handover has committed. `distinct_id` is the
   // acting user. Counts, ids and a status only: never a name, a title or a client detail.
   PROPOSAL_EXPERT_REASSIGNED: 'project_proposal_expert_reassigned',
+  // BAL-726: the starter-match job reached a terminal outcome for one submitted request.
+  // SERVER-SIDE, from the worker. `distinct_id` is a system actor. Never request text, a label or
+  // a title.
+  REQUEST_STARTER_MATCHED: 'project_request_starter_matched',
 } as const;
 
 /** Why a would-be participant was denied. Extend as more terminal-negative
@@ -838,6 +850,13 @@ export interface ProjectServerEventMap {
     assigned_to_self: boolean;
     cancelled_call_count: number;
     direct_request: boolean;
+    distinct_id: string;
+  };
+  // BAL-726: `latency_ms` is the job's run time, not its time in the queue.
+  [PROJECT_SERVER_EVENTS.REQUEST_STARTER_MATCHED]: {
+    /** `withheld` = a suggestion the safety checks refused. */
+    outcome: 'matched' | 'suggested' | 'withheld' | 'failed';
+    latency_ms: number;
     distinct_id: string;
   };
 }

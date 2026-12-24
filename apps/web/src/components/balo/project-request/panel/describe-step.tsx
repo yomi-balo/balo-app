@@ -10,18 +10,24 @@ import { DrawerBody, DrawerFooter } from '@/components/flow';
 import { BaloCard, baloCardClassName } from '@/components/balo/card/balo-card';
 import { useDocumentUploads } from '@/components/balo/document-uploader/use-document-uploads';
 import { Button } from '@/components/ui/button';
+import { track, PROJECT_EVENTS } from '@/lib/analytics';
 import type { ProjectDocumentRef } from '@/lib/project-request/actions/schemas';
+import type { DescribeStarter } from '@/lib/project-request/describe-starters';
 import { cn } from '@/lib/utils';
-import { DESCRIBE_COPY, DESCRIBE_STARTERS, GENERATING_HEADINGS } from './constants';
+import { DESCRIBE_COPY, GENERATING_HEADINGS } from './constants';
 import { DescribeAttachments } from './describe-attachments';
 import type { FollowUpAnswer } from './describe-follow-up';
 import { FollowUpQuestion } from './follow-up-question';
 import { GenerationErrorBanner, type GenerationErrorBannerProps } from './generation-error-banner';
 import type { ProjectBriefQuestion } from './use-project-brief-generation';
+import { useDescribeStarters } from './use-describe-starters';
 import { hasDraggedFiles } from './use-window-file-drop-guard';
 
 /** The character count appears from here up. */
 const COUNT_VISIBLE_FROM = 3600;
+
+/** One placeholder tile per starter slot while the starters load, so the grid does not jump. */
+const STARTER_PLACEHOLDER_KEYS = ['a', 'b', 'c', 'd'] as const;
 
 type DescribeView = 'compose' | 'generating' | 'question';
 
@@ -225,9 +231,16 @@ export function DescribeStep({
     (event: React.ChangeEvent<HTMLTextAreaElement>) => onDescribeTextChange(event.target.value),
     [onDescribeTextChange]
   );
+  const { status: startersStatus, starters } = useDescribeStarters();
+  // The DB text is stored trimmed, so the box gets the one trailing space the writer types after.
   const handleStarter = useCallback(
-    (text: string) => {
-      onDescribeTextChange(text);
+    (starter: DescribeStarter, index: number) => {
+      track(PROJECT_EVENTS.STARTER_SELECTED, {
+        starter_id: starter.id,
+        position: (index + 1) as 1 | 2 | 3 | 4,
+        is_pinned: starter.isPinned,
+      });
+      onDescribeTextChange(`${starter.text} `);
       textRef.current?.focus();
     },
     [onDescribeTextChange]
@@ -360,19 +373,27 @@ export function DescribeStep({
                 {DESCRIBE_COPY.startersHeading}
               </h3>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {DESCRIBE_STARTERS.map((starter) => (
-                  <button
-                    key={starter.label}
-                    type="button"
-                    onClick={() => handleStarter(starter.text)}
-                    className={cn(
-                      baloCardClassName(),
-                      'hover:border-primary/40 focus-visible:ring-ring min-h-12 rounded-[10px] px-4 py-3 text-left text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none'
-                    )}
-                  >
-                    {starter.label}
-                  </button>
-                ))}
+                {startersStatus === 'loading'
+                  ? STARTER_PLACEHOLDER_KEYS.map((key) => (
+                      <div
+                        key={key}
+                        aria-hidden="true"
+                        className="bg-muted min-h-12 rounded-[10px] motion-safe:animate-pulse"
+                      />
+                    ))
+                  : starters.map((starter, index) => (
+                      <button
+                        key={starter.id}
+                        type="button"
+                        onClick={() => handleStarter(starter, index)}
+                        className={cn(
+                          baloCardClassName(),
+                          'hover:border-primary/40 focus-visible:ring-ring min-h-12 rounded-[10px] px-4 py-3 text-left text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none'
+                        )}
+                      >
+                        {starter.label}
+                      </button>
+                    ))}
               </div>
             </div>
           )}

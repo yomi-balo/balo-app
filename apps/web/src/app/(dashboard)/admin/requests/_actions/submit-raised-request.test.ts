@@ -50,6 +50,10 @@ vi.mock('@/lib/project-request/submit-request-core', () => ({
   SUBMIT_GENERIC_ERROR: 'Something went wrong sending your request. Please try again.',
   prepareProjectRequestSubmission: (...a: unknown[]) => mockPrepare(...a),
 }));
+const { mockQueueMatch } = vi.hoisted(() => ({ mockQueueMatch: vi.fn() }));
+vi.mock('@/lib/project-request/request-starter-match', () => ({
+  queueRequestStarterMatch: (...a: unknown[]) => mockQueueMatch(...a),
+}));
 const { mockFlagRisky } = vi.hoisted(() => ({ mockFlagRisky: vi.fn() }));
 vi.mock('@/lib/project-request/flag-risky-project-request', () => ({
   flagRiskyProjectRequest: (...a: unknown[]) => mockFlagRisky(...a),
@@ -523,6 +527,18 @@ describe('submitRaisedProjectRequestAction', () => {
     expect(mockFanout).not.toHaveBeenCalled();
   });
 
+  it('always enqueues the starter match for the created request, whoever raised it (BAL-726)', async () => {
+    await run();
+    expect(mockQueueMatch).toHaveBeenCalledTimes(1);
+    expect(mockQueueMatch).toHaveBeenCalledWith(CREATED.projectRequestId);
+  });
+
+  it('does not enqueue the starter match when nothing was provisioned (BAL-726)', async () => {
+    mockProvision.mockRejectedValue(new Error('tx failed'));
+    await run();
+    expect(mockQueueMatch).not.toHaveBeenCalled();
+  });
+
   it('never runs the client-submit risk check on a staff-raised request', async () => {
     mockPrepare.mockResolvedValue({
       ok: true,
@@ -574,6 +590,7 @@ describe('submitRaisedProjectRequestAction', () => {
     );
     expect(mockTrack).not.toHaveBeenCalled();
     expect(mockFanout).not.toHaveBeenCalled();
+    expect(mockQueueMatch).not.toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 

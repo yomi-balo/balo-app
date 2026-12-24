@@ -9,13 +9,14 @@ import { ADMIN_CATALOGUE_ROWS, resolveCatalogueRows } from './admin-catalogue';
 const FULL_STAFF_SET: readonly PlatformCapability[] = Object.values(PLATFORM_CAPABILITIES);
 
 describe('ADMIN_CATALOGUE_ROWS (D9)', () => {
-  it('is the eight pinned rows, in order, with the design reference’s statuses and tones', () => {
+  it('is the nine pinned rows, in order, with the design reference’s statuses and tones', () => {
     // BAL-551 fix round F14 — the catalogue indexes "the admin surfaces that already exist",
     // and Lookup now exists.
     expect(ADMIN_CATALOGUE_ROWS.map((r) => [r.title, r.href, r.status, r.tone])).toEqual([
       ['Projects', '/projects?lens=admin', 'Shipped', 'success'],
       ['Platform config', '/admin/config', 'Not on main yet', 'warning'],
       ['Tax and billing', '/admin/config/tax', 'Shipped', 'success'],
+      ['Starter suggestions', '/admin/config/starters', 'Shipped', 'success'],
       ['Promo codes', '/promo-codes', 'Shipped', 'success'],
       ['Engagements', '/engagements', 'Shipped', 'success'],
       ['Lookup', '/admin/lookup', 'Shipped', 'success'],
@@ -53,6 +54,20 @@ describe('resolveCatalogueRows (D10)', () => {
     expect(resolved.find((r) => r.key === 'tax_and_billing')?.linkHref).toBe('/admin/config/tax');
   });
 
+  it('the Starter suggestions row is gated on MANAGE_REQUEST_STARTERS and opens the starters page (BAL-726)', () => {
+    const row = ADMIN_CATALOGUE_ROWS.find((r) => r.key === 'request_starters');
+    expect(row).toMatchObject({
+      href: '/admin/config/starters',
+      requiredCapability: PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS,
+      isShipped: true,
+    });
+    const withoutIt = FULL_STAFF_SET.filter(
+      (c) => c !== PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS
+    );
+    const resolved = resolveCatalogueRows(ADMIN_CATALOGUE_ROWS, withoutIt);
+    expect(resolved.filter((r) => r.isViewOnly).map((r) => r.key)).toEqual(['request_starters']);
+  });
+
   it('SYNTHETIC HELD SET omitting MANAGE_PROMO_CODES makes exactly the Promo codes row view-only', () => {
     // ⚠ The D5 bundle split is what makes this reachable in production. Until then this
     // synthetic set is the ONLY way the branch is exercised — which is precisely why it is here
@@ -76,6 +91,7 @@ describe('resolveCatalogueRows (D10)', () => {
     // the branch is exercised at all (mirrors the SYNTHETIC HELD SET test above).
     expect(resolved.filter((r) => r.isViewOnly).map((r) => r.key)).toEqual([
       'tax_and_billing',
+      'request_starters',
       'promo_codes',
       'engagements',
       'lookup',
@@ -90,6 +106,7 @@ describe('resolveCatalogueRows (D10)', () => {
     expect(resolved.filter((r) => r.linkHref !== null).map((r) => r.key)).toEqual([
       'projects',
       'tax_and_billing',
+      'request_starters',
       'promo_codes',
       'engagements',
       'lookup',

@@ -57,6 +57,7 @@ const mockStartAdminAlertSweep = vi.fn();
 const mockRegisterAdminAlertSweepCron = vi.fn().mockResolvedValue(undefined);
 const mockStartProjectBriefParse = vi.fn();
 const mockStartProposalDraftGenerate = vi.fn();
+const mockStartRequestStarterMatch = vi.fn();
 const mockStartCallNowRingExpiry = vi.fn();
 const mockStartCallNowRingReping = vi.fn();
 const mockStartMeetingVenueRepairSweep = vi.fn();
@@ -257,6 +258,11 @@ vi.mock('./project-brief-parse.js', () => ({
 vi.mock('./proposal-draft-generate.js', () => ({
   startProposalDraftGenerateWorker: () => mockStartProposalDraftGenerate(),
 }));
+// BAL-726: mocking this is MANDATORY for the same reason — the real module constructs a Worker on
+// a live Redis connection and hangs the REDIS_URL-set test. Same commit as the registration.
+vi.mock('./request-starter-match.js', () => ({
+  startRequestStarterMatchWorker: () => mockStartRequestStarterMatch(),
+}));
 // BAL-649: mocking this is MANDATORY — otherwise the REDIS_URL-set test loads the real module,
 // which constructs a Worker on a live Redis connection and HANGS at the 5s CI timeout. Must land
 // in the SAME COMMIT as the `worker.ts` registration.
@@ -331,6 +337,7 @@ describe('startWorkers', () => {
     expect(mockRegisterAdminAlertSweepCron).not.toHaveBeenCalled();
     expect(mockStartProjectBriefParse).not.toHaveBeenCalled();
     expect(mockStartProposalDraftGenerate).not.toHaveBeenCalled();
+    expect(mockStartRequestStarterMatch).not.toHaveBeenCalled();
     expect(mockStartCallNowRingExpiry).not.toHaveBeenCalled();
     expect(mockStartCallNowRingReping).not.toHaveBeenCalled();
     expect(mockStartReminderSequenceSweep).not.toHaveBeenCalled();
@@ -404,6 +411,7 @@ describe('startWorkers', () => {
     expect(mockRegisterAdminAlertSweepCron).toHaveBeenCalled();
     expect(mockStartProjectBriefParse).toHaveBeenCalled();
     expect(mockStartProposalDraftGenerate).toHaveBeenCalled();
+    expect(mockStartRequestStarterMatch).toHaveBeenCalled();
     expect(mockStartCallNowRingExpiry).toHaveBeenCalled();
     expect(mockStartCallNowRingReping).toHaveBeenCalled();
     expect(mockStartMeetingVenueRepairSweep).toHaveBeenCalled();

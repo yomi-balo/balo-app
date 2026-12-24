@@ -1,4 +1,5 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
+import { REQUEST_STARTER_ORIGINS, REQUEST_STARTER_STATUSES } from '@balo/shared/project-requests';
 
 export const userModeEnum = pgEnum('user_mode', ['client', 'expert']);
 export const userStatusEnum = pgEnum('user_status', ['active', 'inactive', 'suspended']);
@@ -1710,3 +1711,17 @@ export const taxIdConditionEnum = pgEnum('tax_id_condition', [
 
 /** The legal document a taxed top-up carries (`tax_documents.kind`, `tax_document_sequences.kind`). */
 export const taxDocumentKindEnum = pgEnum('tax_document_kind', ['tax_invoice', 'adjustment_note']);
+
+// ── BAL-726 — starter suggestions ────────────────────────────────────────────────────────
+//
+// Built FROM `@balo/shared/project-requests`' tuples rather than restating them: the shared side
+// is the source (a client island needs the vocabulary and cannot import `@balo/db`), so there is
+// one list and nothing to drift. Both are standalone `CREATE TYPE`s, so their literals are safe
+// in the same migration's CHECKs. APPEND-ONLY: a later label arrives by `ALTER TYPE … ADD VALUE`
+// and must not be used in the migration that adds it (55P04).
+
+/** `request_starters.status` and `.previous_status`. */
+export const requestStarterStatusEnum = pgEnum('request_starter_status', REQUEST_STARTER_STATUSES);
+
+/** `request_starters.origin`: who first wrote the starter. */
+export const requestStarterOriginEnum = pgEnum('request_starter_origin', REQUEST_STARTER_ORIGINS);

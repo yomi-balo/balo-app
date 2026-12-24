@@ -80,6 +80,21 @@ vi.mock('@/lib/project-request/flag-risky-project-request', () => ({
   flagRiskyProjectRequest: (...args: unknown[]) => mockFlagRisky(...args),
 }));
 
+const mockRunAfter = vi.fn();
+vi.mock('@/lib/after-response', () => ({
+  runAfterResponse: (...args: unknown[]) => mockRunAfter(...args),
+}));
+
+const mockInternalFetch = vi.fn();
+vi.mock('@/lib/api/internal-api', () => ({
+  internalApiFetch: (...args: unknown[]) => mockInternalFetch(...args),
+}));
+
+vi.mock('@/lib/authz/platform', () => ({
+  PLATFORM_CAPABILITIES: { VIEW_PLATFORM_ADMIN: 'view_platform_admin' },
+  hasPlatformCapability: (user: { platformRole?: string }) => user.platformRole === 'admin',
+}));
+
 import { submitProjectRequestAction } from './submit-project-request';
 
 // ── Helpers ──────────────────────────────────────────────────────
@@ -142,6 +157,8 @@ describe('submitProjectRequestAction', () => {
       },
     };
     mockPublish.mockResolvedValue(undefined);
+    mockRunAfter.mockImplementation((_label: string, work: () => Promise<void>) => work());
+    mockInternalFetch.mockResolvedValue({ enqueued: true });
     mockSanitize.mockImplementation((html: string) => html);
     mockGetVertical.mockResolvedValue({ id: 'vert-sf', slug: 'salesforce' });
     mockGetTags.mockResolvedValue([
@@ -637,6 +654,45 @@ describe('submitProjectRequestAction', () => {
       mockPublish.mockRejectedValue(new Error('publish failed'));
       const result = await submitProjectRequestAction(directInput());
       expect(result).toEqual({ success: true, projectRequestId: CREATED_ID });
+    });
+  });
+
+  describe('starter matching (BAL-726)', () => {
+    it('enqueues the match for the created request after publishing', async () => {
+      await submitProjectRequestAction(directInput());
+      expect(mockInternalFetch).toHaveBeenCalledWith(
+        '/request-starters/match',
+        { method: 'POST', body: JSON.stringify({ projectRequestId: CREATED_ID }) },
+        'request-starter-match'
+      );
+      expect(mockPublish.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
+        mockRunAfter.mock.invocationCallOrder[0] ?? 0
+      );
+    });
+
+    it('skips the match when the submitter is Balo staff', async () => {
+      mockSessionObj = {
+        user: { ...(mockSessionObj.user as object), platformRole: 'admin' },
+      };
+      const result = await submitProjectRequestAction(directInput());
+      expect(result.success).toBe(true);
+      expect(mockInternalFetch).not.toHaveBeenCalled();
+    });
+
+    it('still succeeds, with the notification published, when the enqueue rejects', async () => {
+      mockInternalFetch.mockRejectedValue(new Error('api down'));
+      const result = await submitProjectRequestAction(directInput());
+      expect(result).toEqual({ success: true, projectRequestId: CREATED_ID });
+      expect(mockPublish).toHaveBeenCalledWith('project.request_submitted', expect.anything());
+    });
+
+    it('still succeeds when scheduling the deferred work throws', async () => {
+      mockRunAfter.mockImplementation(() => {
+        throw new Error('no request scope');
+      });
+      const result = await submitProjectRequestAction(directInput());
+      expect(result).toEqual({ success: true, projectRequestId: CREATED_ID });
+      expect(mockPublish).toHaveBeenCalledWith('project.request_submitted', expect.anything());
     });
   });
 
