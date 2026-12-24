@@ -1027,6 +1027,7 @@ describe('useAiBriefFlow — the describe step and its one question (BAL-724)', 
     const { view } = renderDescribe({
       draft: {
         ...TYPED,
+        source: 'manual',
         title: 'Edited before the reload',
         briefRefine: initialBriefRefine({ facts: {}, deadline: null, quickQuestions: [] }),
       },
@@ -1039,6 +1040,10 @@ describe('useAiBriefFlow — the describe step and its one question (BAL-724)', 
     expect(view.result.current.flow.confirmReplacesHandWritten).toBe(false);
 
     act(() => view.result.current.flow.handleConfirmRegenerate());
+
+    expect(view.result.current.draft.source).toBe('ai');
+
+    expect(view.result.current.draft.source).toBe('ai');
 
     expect(mockStart).toHaveBeenCalledTimes(1);
     expect(track).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_AI_GENERATE_STARTED, {

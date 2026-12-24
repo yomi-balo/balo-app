@@ -178,13 +178,17 @@ function verbatimQuote(raw: unknown, typedTexts: readonly (string | null)[]): st
   return found ? quote : null;
 }
 
+/** No country, no anchor for a date: keep the client's own words as a stated deadline with none. */
+function wordsWithoutDate(quote: string | null): ProjectBriefDeadlineReading | null {
+  return quote === null ? null : { date: null, noFixedDate: false, quote, basis: 'stated' };
+}
+
 function readDeadline(
   entry: Record<string, unknown>,
   ctx: { typedTexts: readonly (string | null)[]; today: string; countryCode: string | null }
 ): ProjectBriefDeadlineReading | null {
   const { basis, value } = entry;
   if (basis !== 'stated' && basis !== 'assumed') return null;
-  if (basis === 'assumed' && ctx.countryCode === null) return null;
   if (typeof value !== 'string') return null;
   const quote = verbatimQuote(entry.quote, ctx.typedTexts);
   if (value === NO_FIXED_DATE) {
@@ -196,6 +200,7 @@ function readDeadline(
       : null;
   }
   if (!isRealIsoDate(value)) return null;
+  if (basis === 'assumed' && ctx.countryCode === null) return wordsWithoutDate(quote);
   if (value < ctx.today || value > addYears(ctx.today, MAX_DEADLINE_YEARS_AHEAD)) return null;
   return { date: value, noFixedDate: false, quote, basis };
 }

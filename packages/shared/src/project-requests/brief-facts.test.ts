@@ -35,15 +35,23 @@ function deadlineFact(
 }
 
 describe('narrowModelBriefFacts', () => {
-  it('drops a guessed deadline when the client has no country, and keeps a stated one', () => {
+  it('with no country keeps the quote as a stated deadline with no date', () => {
+    const result = narrow(
+      [deadlineFact('2027-03-31', 'assumed', 'end of March')],
+      [],
+      [SOURCE, null],
+      null
+    );
+    expect(result.deadline).toEqual({
+      date: null,
+      noFixedDate: false,
+      quote: 'end of March',
+      basis: 'stated',
+    });
+    expect(result.facts.deadline).toEqual({ basis: 'stated' });
     expect(
-      narrow([deadlineFact('2027-03-31', 'assumed', 'end of March')], [], [SOURCE, null], null)
-        .deadline
+      narrow([deadlineFact('2027-03-31', 'assumed', '')], [], [SOURCE, null], null).deadline
     ).toBeNull();
-    expect(
-      narrow([deadlineFact('2027-03-31', 'stated', 'end of March')], [], [SOURCE, null], null)
-        .deadline?.date
-    ).toBe('2027-03-31');
   });
 
   it('keeps a stated choice fact and never adds the Salesforce default', () => {

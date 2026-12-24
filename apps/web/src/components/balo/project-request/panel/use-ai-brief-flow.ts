@@ -600,10 +600,11 @@ export function useAiBriefFlow({
 
   const handleConfirmRegenerate = useCallback(() => {
     setRegenerateConfirmOpen(false);
+    // Both branches are the AI path: a draft that went to the form and back must not stay manual.
+    chooseAiPath();
     // With no brief yet there is nothing to regenerate: this is the first draft. A reopened draft
     // (no snapshot, but a Refine working copy) is a regenerate.
     if (lastGeneratedSnapshot === null && draft.briefRefine === null) {
-      chooseAiPath();
       startGeneration(false);
       return;
     }
