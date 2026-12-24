@@ -187,6 +187,13 @@ export const PROJECT_BRIEF_FAILURE_REASONS = [
   'no_case_history',
   /** The model found no work an expert could scope in the source (prompt v4+). Stored. */
   'no_project_content',
+  /**
+   * BAL-724 — the source names a project but is too thin to scope, so the model asked ONE
+   * follow-up question. Stored, and carries `follow_up` (NULL ⇒ the panel asks the fallback
+   * question). ⚠ NOT a nothing-to-draft failure: the answer starts a second draft. Never written
+   * for a case source or for a second draft (a row with a `follow_up_answer`).
+   */
+  'needs_detail',
   /** ⚠ DERIVED at read from `created_at`; never stored. */
   'timed_out',
   /** ⚠ DERIVED at read; never stored. Also the answer for a cross-tenant `parseId` (Gate 4). */

@@ -44,7 +44,7 @@ describe('HeroBriefForm — markup', () => {
 });
 
 describe('HeroBriefForm — submit seeds the shared panel', () => {
-  it('seeds the title from a query of 120 characters or fewer', async () => {
+  it('seeds the describe text from a short query', async () => {
     const user = userEvent.setup();
     render(<HeroBriefForm />);
     const query = 'a'.repeat(120);
@@ -52,18 +52,18 @@ describe('HeroBriefForm — submit seeds the shared panel', () => {
     await user.click(screen.getByRole('button', { name: /Get proposals/ }));
 
     expect(mockOpen).toHaveBeenCalledTimes(1);
-    expect(mockOpen).toHaveBeenCalledWith({ title: query });
+    expect(mockOpen).toHaveBeenCalledWith({ describeText: query });
     expect(mockTrack).toHaveBeenCalledWith(MARKETING_HOME_EVENTS.HERO_PROJECT_CTA_CLICKED, {
       query_length: 120,
       product_count: 0,
       signed_in: false,
-      seeded_into: 'title',
+      seeded_into: 'describe',
       source: 'submit',
       home_version: 'v4',
     });
   });
 
-  it('seeds the description from a longer query', async () => {
+  it('seeds the describe text from a longer query too', async () => {
     const user = userEvent.setup();
     render(<HeroBriefForm />);
     const query = 'b'.repeat(121);
@@ -71,10 +71,10 @@ describe('HeroBriefForm — submit seeds the shared panel', () => {
     await user.paste(query);
     await user.click(screen.getByRole('button', { name: /Get proposals/ }));
 
-    expect(mockOpen).toHaveBeenCalledWith({ descriptionText: query });
+    expect(mockOpen).toHaveBeenCalledWith({ describeText: query });
     expect(mockTrack).toHaveBeenCalledWith(
       MARKETING_HOME_EVENTS.HERO_PROJECT_CTA_CLICKED,
-      expect.objectContaining({ query_length: 121, seeded_into: 'description' })
+      expect.objectContaining({ query_length: 121, seeded_into: 'describe' })
     );
   });
 
@@ -116,7 +116,7 @@ describe('HeroBriefForm — submit seeds the shared panel', () => {
     render(<HeroBriefForm />);
     await user.type(screen.getByLabelText(LABEL), 'Get Agentforce live{Enter}');
 
-    expect(mockOpen).toHaveBeenCalledWith({ title: 'Get Agentforce live' });
+    expect(mockOpen).toHaveBeenCalledWith({ describeText: 'Get Agentforce live' });
   });
 });
 

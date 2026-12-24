@@ -6,7 +6,7 @@ category:
   client: cases-projects
 order: 2
 published: true
-updated: 2026-12-23
+updated: 2026-12-24
 related: [turning-a-case-into-a-project, booking-a-consultation]
 ---
 
@@ -20,7 +20,7 @@ on your Projects page, or from **Start your next project** once a project wraps 
 Describe what you need and our team reviews your brief, then introduces a matched expert with the
 right experience.
 
-![The Start a project panel on the Describe step, with Find me an expert under Send request to highlighted.](01)
+![The Start a project panel's form, with Find me an expert under Send request to highlighted.](01)
 
 ## From an expert's profile
 
@@ -28,9 +28,10 @@ Choose **Request a quote** on an expert's profile, or on their card in the exper
 request goes straight to that expert. They review your brief and reply with a proposal: their
 quote for the work.
 
-If you'd rather we find the right fit, choose **Get matched with someone else instead**. Our team
-then reviews your brief and introduces a matched expert. Everything you've written stays exactly
-as it is, so you can switch back and forth without starting over.
+If you'd rather we find the right fit, choose **Use the form instead** on the opening screen, then
+**Get matched with someone else instead**. Our team then reviews your brief and introduces a
+matched expert. Everything you've written stays exactly as it is, so you can switch back and forth
+without starting over.
 
 ![The Request a quote panel opened from Priya Raman's profile, with Get matched with someone else instead highlighted under Priya's card.](02)
 
@@ -41,9 +42,10 @@ new work right now and offers **Find a similar expert** or **Get matched for a p
 opens your request ready for our team to match.
 
 If you open their request form another way, you'll see a note saying they aren't taking on new
-work right now. If they pause while you're writing, the note appears when you send. Either way,
-choose **Get matched instead** and we'll find someone with similar experience, keeping your brief
-as you wrote it.
+work right now. The note is on the form (choose **Use the form instead** on the opening screen) and
+on the review step, not on the opening screen itself. If they pause while you're writing, it
+appears when you send. Either way, choose **Get matched instead** and we'll find someone with
+similar experience, keeping your brief as you wrote it.
 
 ![The Request a quote panel for an expert who has paused new work, with the note saying Priya isn't taking on new work right now and the Get matched instead button highlighted.](03)
 
@@ -70,6 +72,28 @@ you can book the new one, and any link you shared to the proposal stops working,
 again from the proposal page. If the Balo team emailed you a link, the team can send you a new one.
 
 ![A project request's conversation with Priya Raman, with Book a call in the conversation header highlighted.](04)
+
+## Describing what you need
+
+Your request opens on one question: **What do you need done in Salesforce?** Write it however you
+like, then choose **Draft my brief**. We turn what you wrote into a short brief that you can check
+over and edit, and nothing is sent until you approve it. If you're not sure how to begin, pick one
+of the starting points under the box and change the words to suit you. If you started with a search
+on the home page, your words are already in the box.
+
+If you'd rather fill in each field yourself, choose **Use the form instead**. What you've typed
+comes with you into the description, unless you've already written one there.
+
+You can add files for more context, with or without writing anything. Choose **Add files**, or drag
+them anywhere onto the panel. We take PDF, PNG, JPEG, WEBP, TXT and VTT files: up to 4 files of 5 MB
+each, with TXT and VTT files up to 500 KB each. To draft a brief from them, keep the total to 10 MB
+or less, and TXT and VTT files to 600 KB between them. You need to be signed in to add files, and
+what you've typed is kept while you sign in.
+
+If there isn't quite enough to draft from, we ask you one follow-up question. Pick from the options,
+or add the detail in your own words (do that if you choose **Something else**), then choose
+**Draft my brief** again. We only ask once. We don't need passwords or logins, so please leave them
+out.
 
 ## After you send your request
 

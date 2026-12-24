@@ -75,6 +75,7 @@ const DRAFT: ProjectDraft = {
   budgetMaxCents: null,
   timeline: null,
   caseFileSelections: {},
+  describeText: '',
   caseBriefSnapshot: null,
   source: 'manual',
   seededFrom: null,

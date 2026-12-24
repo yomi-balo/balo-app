@@ -123,6 +123,11 @@ export const PROJECT_EVENTS = {
   PROJECT_AI_GENERATE_FAILED: 'project_ai_generate_failed',
   PROJECT_AI_REGENERATE_CLICKED: 'project_ai_regenerate_clicked',
   PROJECT_AI_FIELDS_EDITED: 'project_ai_fields_edited',
+  // BAL-724: the one follow-up question a first draft can come back with. SHOWN fires when the
+  // question view first renders for a parse, ANSWERED when the client asks for the second draft
+  // from it. Counts and flags only: never the question, an option or the typed answer.
+  PROJECT_AI_FOLLOW_UP_SHOWN: 'project_ai_follow_up_shown',
+  PROJECT_AI_FOLLOW_UP_ANSWERED: 'project_ai_follow_up_answered',
   // BAL-582 — a new hero search set an existing draft aside; the in-drawer notice's own
   // lifecycle. Evidence for whether "a new search takes precedence" is the right call: how often
   // visitors undo it vs. let it stand.
@@ -164,10 +169,9 @@ export type ProjectTermsPdfSurface = 'page' | 'proposal' | 'shared' | 'delivery'
 export type InternalNoteEntityType = 'project_request';
 
 export type ProjectEntryMethod = 'manual' | 'ai';
-// BAL-254 — WIDENED, not replaced: `'upload'` added for the AI branch's new step. Every
-// existing manual-path event/test keeps its exact `'start' | 'manual' | 'review' | 'done'`
-// meaning; `step_viewed` on the AI path additionally fires with `step: 'upload'`.
-export type ProjectStep = 'start' | 'upload' | 'manual' | 'review' | 'done';
+// `'describe'` is the client mount's single input step (BAL-724). `'start'` and `'upload'` are the
+// staff raise mount's entry choice and document step.
+export type ProjectStep = 'start' | 'upload' | 'describe' | 'manual' | 'review' | 'done';
 /** BAL-254 — which of the four AI-owned fields diverged from the last generated snapshot. */
 export type ProjectAiField = 'title' | 'description' | 'tags' | 'products';
 export type ProjectActor = 'client' | 'expert' | 'admin';
@@ -491,6 +495,16 @@ export interface ProjectEventMap {
   };
   [PROJECT_EVENTS.PROJECT_AI_REGENERATE_CLICKED]: { had_edits: boolean };
   [PROJECT_EVENTS.PROJECT_AI_FIELDS_EDITED]: { field: ProjectAiField };
+  [PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_SHOWN]: {
+    /** Options the model wrote; 0 on the fallback question. */
+    option_count: number;
+    used_fallback: boolean;
+  };
+  [PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_ANSWERED]: {
+    /** Toggled options, "Something else" included. */
+    selected_count: number;
+    has_text: boolean;
+  };
   [PROJECT_EVENTS.PROJECT_NEW_REQUEST_NOTICE_SHOWN]: {
     expert_id?: string;
     entry_point: ProjectRequestEntryPoint;
@@ -741,7 +755,9 @@ export interface ProjectServerEventMap {
   [PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED]: {
     status: 'succeeded' | 'failed';
     failure_reason: ProjectBriefFailureReason | null;
-    source: 'documents' | 'case';
+    source: 'documents' | 'text' | 'text_and_documents' | 'case';
+    /** Characters of typed description; 0 when there is none. Never the text itself. */
+    text_length: number;
     document_count: number;
     text_document_count: number;
     tag_count: number;

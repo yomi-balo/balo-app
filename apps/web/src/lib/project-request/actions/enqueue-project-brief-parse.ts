@@ -9,6 +9,7 @@ import { buildProjectBriefParseCompletedProperties } from '@balo/analytics/event
 import { PROJECT_SERVER_EVENTS, trackServerAndFlush } from '@/lib/analytics/server';
 import { postBaloApiJson } from '@/lib/api/balo-api-client';
 import { log } from '@/lib/logging';
+import { BRIEF_RATE_LIMITED_ERROR } from '../brief-start-errors';
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
@@ -23,11 +24,17 @@ export interface StartProjectBriefParseResult {
  * i.e. exactly its discriminated `source` arm, restated rather than `Omit<>`'d off
  * `CreateProjectBriefParseInput`: `Omit` over an intersection-with-a-union collapses to the
  * two arms' COMMON keys (there are none), erasing the discriminant entirely. Both start
- * actions resolve this themselves (the documents arm after key validation + the byte cap, the
- * case arm after case authorization) and hand it to {@link enqueueProjectBriefParse} unchanged.
+ * actions resolve this themselves (the requester arm after key validation, the byte cap and the
+ * follow-up's parent check, the case arm after case authorization) and hand it to
+ * {@link enqueueProjectBriefParse} unchanged.
  */
 export type EnqueueProjectBriefParseSource =
-  | { source: 'documents'; sourceDocuments: readonly ProjectBriefParseSourceDocument[] }
+  | {
+      source: 'requester';
+      sourceDocuments: readonly ProjectBriefParseSourceDocument[];
+      sourceText: string | null;
+      followUp: { parentParseId: string | null; answer: string } | null;
+    }
   | { source: 'case'; sourceEngagementId: string };
 
 export interface EnqueueProjectBriefParseInput {
@@ -48,13 +55,14 @@ function parseEnqueueResponse(parsed: Record<string, unknown>): { enqueued: true
 /**
  * BAL-254 / BAL-589 — the shared tail of every brief-parse start: the hourly rate limit, the
  * `project_brief_parses` row, the api enqueue hop, and the failure/success logs. Neither start
- * action's SOURCE-SPECIFIC gate lives here — the documents arm's key validation
- * (`isSessionOwnedProjectDocumentKey`) and byte cap stay in `start-project-brief-parse.ts`, and
+ * action's SOURCE-SPECIFIC gate lives here — the requester arm's key validation
+ * (`isSessionOwnedProjectDocumentKey`), byte cap and follow-up parent check stay in
+ * `start-project-brief-parse.ts`, and
  * the case arm's `authorizeClientCaseMutation` + company check stay in
  * `cases/[engagementId]/_actions/start-case-brief-parse.ts` — because each gate's authority is
  * specific to its own source and this module has no session or case to check either against.
  *
- * A case source shares the same {@link MAX_PARSES_PER_HOUR} budget as a documents source —
+ * A case source shares the same {@link MAX_PARSES_PER_HOUR} budget as a requester source —
  * one counter, keyed by `requestedByUserId` alone, regardless of which arm created the row.
  */
 export async function enqueueProjectBriefParse(
@@ -70,25 +78,15 @@ export async function enqueueProjectBriefParse(
   if (recentCount >= MAX_PARSES_PER_HOUR) {
     return {
       success: false,
-      error:
-        "You've generated a lot of briefs in the last hour — give it a few minutes and try again.",
+      error: BRIEF_RATE_LIMITED_ERROR,
     };
   }
 
-  const row =
-    source.source === 'documents'
-      ? await projectBriefParsesRepository.create({
-          companyId,
-          requestedByUserId: userId,
-          source: 'documents',
-          sourceDocuments: source.sourceDocuments,
-        })
-      : await projectBriefParsesRepository.create({
-          companyId,
-          requestedByUserId: userId,
-          source: 'case',
-          sourceEngagementId: source.sourceEngagementId,
-        });
+  const row = await projectBriefParsesRepository.create({
+    companyId,
+    requestedByUserId: userId,
+    ...source,
+  });
 
   const result = await postBaloApiJson(
     '/project-briefs/parse',

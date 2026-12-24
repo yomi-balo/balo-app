@@ -51,16 +51,14 @@ async function drawerTop(page: Page): Promise<Box> {
   };
 }
 
-/** Opens the drawer with `open`, then the Describe step, and leaves no field focused. */
+/** Opens the drawer with `open`, then the form, and leaves no field focused. */
 async function openDescribeStep(page: Page, open: Locator): Promise<void> {
   await page.route('**/cdn-cgi/image/**/brand/balo-icon.png', (route) =>
     route.fulfill({ path: FIXTURE_AVATAR, contentType: 'image/png' })
   );
   await settle(page);
   await open.click();
-  await drawer(page)
-    .getByRole('button', { name: /^Describe it yourself/ })
-    .click();
+  await drawer(page).getByRole('button', { name: 'Use the form instead' }).click();
   await sendToGroup(page).waitFor();
   await page.evaluate(() => {
     const active = document.activeElement;

@@ -25,6 +25,10 @@
 // the failure vocabulary — three consumers with nothing to do with the lifecycle unions below.
 export * from './brief-parse';
 
+// BAL-724 — the brief parse's one follow-up question: its topic list, caps, persisted shape and
+// the single narrowing the worker (write) and the poll action (read) share.
+export * from './brief-follow-up';
+
 // BAL-611 — the AI-drafted proposal's contract (caps, polling budget, the closed failure
 // vocabulary, and the persisted output shape). Its own file for the same three-consumer reason
 // as `brief-parse`: `@balo/db` imports it type-only, `apps/api` and `apps/web` for values.

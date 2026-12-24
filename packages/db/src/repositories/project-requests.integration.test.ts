@@ -780,7 +780,9 @@ describe('projectRequestsRepository.findStoredDocumentKeys', () => {
     await projectBriefParsesRepository.create({
       companyId: company.id,
       requestedByUserId: user.id,
-      source: 'documents',
+      source: 'requester',
+      sourceText: null,
+      followUp: null,
       sourceDocuments: [
         { r2Key: shared, fileName: 'brief.pdf', contentType: 'application/pdf', sizeBytes: 1024 },
         { r2Key: privateKey, fileName: 'call.vtt', contentType: 'text/vtt', sizeBytes: 2048 },

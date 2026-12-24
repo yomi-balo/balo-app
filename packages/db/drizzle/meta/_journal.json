@@ -1065,6 +1065,13 @@
       "when": 1797858962114,
       "tag": "0151_bal702_handover_marker_discovery_pin",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1798005449689,
+      "tag": "0152_bal724_brief_text_and_follow_up",
+      "breakpoints": true
     }
   ]
 }

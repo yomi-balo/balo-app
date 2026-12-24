@@ -143,8 +143,7 @@ export function useProjectSeed({
     }
 
     const patch = seedTextPatch(draft, seed);
-    if (patch.title !== undefined) setField('title', patch.title);
-    if (patch.descriptionHtml !== undefined) setField('descriptionHtml', patch.descriptionHtml);
+    if (patch.describeText !== undefined) setField('describeText', patch.describeText);
     if (seedProductsChanged(draft, seed)) {
       pendingProductsRef.current = seedIds.length > 0 ? { ids: seedIds, base: null } : null;
       setField('seededFrom', {

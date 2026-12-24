@@ -44,7 +44,7 @@ function Host({ isLoggedIn, onResume }: Readonly<{ isLoggedIn: boolean; onResume
   const { open, panel } = useHomeProjectPanel({ isLoggedIn, onResume });
   return (
     <>
-      <button type="button" onClick={() => open({ title: 'Migrate to Sales Cloud' })}>
+      <button type="button" onClick={() => open({ describeText: 'Migrate to Sales Cloud' })}>
         open seeded
       </button>
       <button type="button" onClick={() => open()}>
@@ -71,7 +71,7 @@ describe('useHomeProjectPanel — open and close', () => {
     expect(stub).toHaveAttribute('data-resume-draft', 'false');
     expect(stub).toHaveAttribute('data-is-logged-in', 'false');
     expect(JSON.parse(stub.getAttribute('data-seed') ?? 'null')).toEqual({
-      title: 'Migrate to Sales Cloud',
+      describeText: 'Migrate to Sales Cloud',
     });
   });
 

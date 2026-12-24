@@ -8,8 +8,10 @@ import {
   MAX_BRIEF_DESCRIPTION_HTML_LENGTH,
   MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
   PARSE_DEADLINE_MS,
+  narrowProjectBriefFollowUp,
   narrowToProjectBriefFailureReason,
   type ProjectBriefFailureReason,
+  type ProjectBriefFollowUp,
 } from '@balo/shared/project-requests';
 import { loadProjectRequestTaxonomies } from '@/lib/project-request/load-project-taxonomy';
 import { fitBriefDescription } from '@/lib/project-request/fit-brief-description';
@@ -34,7 +36,34 @@ export interface ProjectBriefDraftPatch {
 export type ProjectBriefParsePollResult =
   | { status: 'pending' }
   | { status: 'failed'; failureReason: ProjectBriefFailureReason }
+  /** One follow-up question before drafting; `followUp: null` ⇒ ask the fallback question. */
+  | { status: 'needs_detail'; parseId: string; followUp: ProjectBriefFollowUp | null }
   | { status: 'succeeded'; draft: ProjectBriefDraftPatch };
+
+/** A row with no outcome yet: pending until the deadline, then timed out. */
+function unfinishedPollResult(createdAt: Date): ProjectBriefParsePollResult {
+  if (Date.now() - createdAt.getTime() > PARSE_DEADLINE_MS) {
+    // ⚠ DERIVED — never written (D3).
+    return { status: 'failed', failureReason: 'timed_out' };
+  }
+  return { status: 'pending' };
+}
+
+/** A stored failure. `needs_detail` is its own arm, because it carries the question to ask. */
+function storedFailurePollResult(
+  storedReason: string,
+  row: { id: string; followUp: unknown }
+): ProjectBriefParsePollResult {
+  const failureReason = narrowToProjectBriefFailureReason(storedReason) ?? 'unknown';
+  if (failureReason === 'needs_detail') {
+    return {
+      status: 'needs_detail',
+      parseId: row.id,
+      followUp: narrowProjectBriefFollowUp(row.followUp),
+    };
+  }
+  return { status: 'failed', failureReason };
+}
 
 /**
  * BAL-254 — poll a `project_brief_parses` row. ⚠⚠ §12 Gate 4: `findForOwner` puts BOTH
@@ -60,19 +89,11 @@ export const getProjectBriefParseAction = withAuth(
     const state = toProjectBriefParseState(row);
 
     if (state.state === 'pending') {
-      const isPastDeadline = Date.now() - row.createdAt.getTime() > PARSE_DEADLINE_MS;
-      if (isPastDeadline) {
-        // ⚠ DERIVED — never written (D3).
-        return { status: 'failed', failureReason: 'timed_out' };
-      }
-      return { status: 'pending' };
+      return unfinishedPollResult(row.createdAt);
     }
 
     if (state.state === 'failed') {
-      return {
-        status: 'failed',
-        failureReason: narrowToProjectBriefFailureReason(state.failureReason) ?? 'unknown',
-      };
+      return storedFailurePollResult(state.failureReason, row);
     }
 
     // ── succeeded ──────────────────────────────────────────────────────────────────────────

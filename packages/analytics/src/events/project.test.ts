@@ -49,6 +49,28 @@ describe('PROJECT_EVENTS AI brief path (BAL-254)', () => {
   });
 });
 
+describe('PROJECT_EVENTS follow-up question (BAL-724)', () => {
+  it('maps to the feature-prefixed snake_case event names', () => {
+    expect(PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_SHOWN).toBe('project_ai_follow_up_shown');
+    expect(PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_ANSWERED).toBe('project_ai_follow_up_answered');
+  });
+
+  it('carries counts and flags only, never the question or the answer', () => {
+    expectTypeOf<
+      ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_SHOWN]
+    >().toEqualTypeOf<{ option_count: number; used_fallback: boolean }>();
+    expectTypeOf<
+      ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_ANSWERED]
+    >().toEqualTypeOf<{ selected_count: number; has_text: boolean }>();
+  });
+
+  it('includes the describe step', () => {
+    expectTypeOf<'describe'>().toExtend<
+      ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_STEP_VIEWED]['step']
+    >();
+  });
+});
+
 describe('PROJECT_EVENTS new-request notice (BAL-582)', () => {
   it('maps to the feature-prefixed snake_case event names', () => {
     expect(PROJECT_EVENTS.PROJECT_NEW_REQUEST_NOTICE_SHOWN).toBe(
@@ -222,7 +244,8 @@ describe('PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED (BAL-708)', () => {
     >().toEqualTypeOf<{
       status: 'succeeded' | 'failed';
       failure_reason: ProjectBriefFailureReason | null;
-      source: 'documents' | 'case';
+      source: 'documents' | 'text' | 'text_and_documents' | 'case';
+      text_length: number;
       document_count: number;
       text_document_count: number;
       tag_count: number;

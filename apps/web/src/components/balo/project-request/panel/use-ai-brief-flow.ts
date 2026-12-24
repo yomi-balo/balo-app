@@ -4,10 +4,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { track, PROJECT_EVENTS, type ProjectStep } from '@/lib/analytics';
 import type { ProjectBriefDraftPatch } from '@/lib/project-request/actions/get-project-brief-parse';
 import type { ProjectRequestEntryPoint } from '@balo/shared/project-requests';
+import { isDescriptionEmpty } from '@/components/balo/rich-text/plain-text';
 import {
   useProjectBriefGeneration,
   reportUnexpectedBriefError,
+  type ProjectBriefQuestion,
 } from './use-project-brief-generation';
+import { BRIEF_FOLLOW_UP_REJECTED_ERROR } from '@/lib/project-request/brief-start-errors';
+import {
+  composeFollowUpAnswer,
+  requesterSourceKey,
+  textWithAnswer,
+  type FollowUpAnswer,
+} from './describe-follow-up';
+import { descriptionTextToHtml, type PanelMode } from './project-seed';
 import { projectFunnelDimensions } from './funnel-dimensions';
 import type { ProjectDraft } from './use-project-draft';
 import type { AiProductSuggestion } from './ai-product-metrics';
@@ -36,14 +46,6 @@ export function snapshotsDiffer(a: AiFieldSnapshot, b: AiFieldSnapshot): boolean
 
 const NO_UNMATCHED: { tags: string[]; products: string[] } = { tags: [], products: [] };
 
-/** Order-insensitive identity of a document set — "were these the files the brief came from?" */
-function documentSetKey(documents: ProjectDraft['documents']): string {
-  return documents
-    .map((doc) => doc.r2Key)
-    .sort((a, b) => a.localeCompare(b))
-    .join('\n');
-}
-
 /**
  * Everything an AI generation leaves behind that must survive a "set aside, then Undo" cycle
  * together: the snapshot `hasEditsSinceGenerate` compares against, the unmatched-label hints,
@@ -58,10 +60,10 @@ export interface AiGeneratedState {
   /** BAL-592 — the prompt version of the generation that produced `snapshot`. */
   promptVersion: string | null;
   /**
-   * The {@link documentSetKey} of the documents `snapshot` was generated from — `null` when that
-   * is unknown, which never matches, so an unknown origin always routes back through `upload`.
+   * The {@link requesterSourceKey} of what `snapshot` was generated from — `null` when that is
+   * unknown, which never matches.
    */
-  documentsKey: string | null;
+  sourceKey: string | null;
 }
 
 export interface UseAiBriefFlowOptions {
@@ -81,6 +83,10 @@ export interface UseAiBriefFlowOptions {
    * confirmation screen. The panel owns the facts; this hook only has to be told.
    */
   isFlowActive: boolean;
+  /** Only a `client` mount has a `describe` step, so only it can be asked a follow-up question. */
+  mode: PanelMode;
+  /** Present means the visitor is signed out: drafting from `describe` calls this instead. */
+  onAuthRequired?: () => void;
 }
 
 export interface UseAiBriefFlowResult {
@@ -100,10 +106,36 @@ export interface UseAiBriefFlowResult {
    */
   handleSelectAi: () => void;
   /**
-   * True when the draft holds a brief generated from exactly its current documents — the case in
-   * which leaving the `upload` step back to `review` loses nothing.
+   * True when the draft holds a brief generated from exactly its current documents and typed text
+   * — the case in which going back to `review` loses nothing.
    */
-  hasBriefForCurrentDocuments: boolean;
+  hasBriefForCurrentSource: boolean;
+  /**
+   * The question on the `describe` step, else `null`. It stays while its answer is being drafted
+   * from, so a draft that fails comes back to it; a brief landing retires it.
+   */
+  pendingFollowUp: ProjectBriefQuestion | null;
+  /** What was last submitted to {@link UseAiBriefFlowResult.pendingFollowUp}, else `null`. */
+  submittedAnswer: FollowUpAnswer | null;
+  /** The answer every later draft still sends; empty when there is none. */
+  keptAnswer: string;
+  /** Drops {@link UseAiBriefFlowResult.keptAnswer}; the question is still not asked again. */
+  handleRemoveAnswer: () => void;
+  /** True when the confirm would replace a form filled in by hand, not edits to a brief. */
+  confirmReplacesHandWritten: boolean;
+  /**
+   * "Draft my brief" on the `describe` step: asks a signed-out visitor to sign in, otherwise
+   * drafts from the typed text and documents (confirming first if that would replace anything
+   * the client wrote).
+   */
+  handleDraftFromDescribe: () => void;
+  /** "Draft my brief" on the question view: the second draft, which can never ask again. */
+  handleAnswerFollowUp: (answer: FollowUpAnswer) => void;
+  /**
+   * "Edit" on the question view: back to the text box, with no answer and the question not asked
+   * again.
+   */
+  handleEditFollowUp: () => void;
   /**
    * ⚠ BAL-254 W2 — ABANDON any in-flight generation. The panel calls this from
    * `handleSelectManual` ("I'll write it myself" on the start step); this hook calls it itself
@@ -113,7 +145,8 @@ export interface UseAiBriefFlowResult {
   cancelGeneration: () => void;
   handleGenerateClick: () => void;
   handleRetryGenerate: () => void;
-  handleWriteItMyself: () => void;
+  /** `answer`: what stood on the follow-up question, carried over with the typed text. */
+  handleWriteItMyself: (answer?: string) => void;
   handleRegenerateClick: () => void;
   handleConfirmRegenerate: () => void;
   /**
@@ -151,8 +184,10 @@ export function useAiBriefFlow({
   setField,
   setStep,
   isFlowActive,
+  mode,
+  onAuthRequired,
 }: UseAiBriefFlowOptions): UseAiBriefFlowResult {
-  const { title, descriptionHtml, tagIds, productIds } = draft;
+  const { title, descriptionHtml, tagIds, productIds, describeText, seededFrom } = draft;
   const trimmedTitle = title.trim();
 
   // Read inside a callback that must NOT re-create itself on every open/step change.
@@ -165,19 +200,29 @@ export function useAiBriefFlow({
     NO_UNMATCHED
   );
   const [lastPromptVersion, setLastPromptVersion] = useState<string | null>(null);
-  const [lastGeneratedDocumentsKey, setLastGeneratedDocumentsKey] = useState<string | null>(null);
-  // The documents the IN-FLIGHT generation was started from — read on success, since the user
+  const [lastGeneratedSourceKey, setLastGeneratedSourceKey] = useState<string | null>(null);
+  // The source the IN-FLIGHT generation was started from — read on success, since the user
   // can add or remove a file between starting a generate and it landing.
-  const generatingDocumentsKeyRef = useRef<string | null>(null);
+  const generatingSourceKeyRef = useRef<string | null>(null);
+  const [pendingFollowUp, setPendingFollowUp] = useState<ProjectBriefQuestion | null>(null);
+  // The parse that asked. While set, every requester draft carries it, so none can ask again.
+  const askedFollowUpParseIdRef = useRef<string | null>(null);
+  // What the client answered, re-sent by every later draft until Edit, Remove or a fresh request
+  // drops it. The ref is what a draft reads; the state is what `describe` shows.
+  const followUpAnswerRef = useRef('');
+  const [keptAnswer, setKeptAnswer] = useState('');
+  // The server would not take the answer against its question; later drafts carry it in the text.
+  const isFollowUpRefusedRef = useRef(false);
+  const [submittedAnswer, setSubmittedAnswer] = useState<FollowUpAnswer | null>(null);
   const [regenerateConfirmOpen, setRegenerateConfirmOpen] = useState(false);
   const isRegenerateRef = useRef(false);
   const generateStartedAtRef = useRef<number | null>(null);
   const failureTrackedRef = useRef(false);
   const editedFieldsFiredRef = useRef<Set<string>>(new Set());
 
-  const currentDocumentsKey = documentSetKey(draft.documents);
-  const hasBriefForCurrentDocuments =
-    lastGeneratedSnapshot !== null && lastGeneratedDocumentsKey === currentDocumentsKey;
+  const hasBriefForCurrentSource =
+    lastGeneratedSnapshot !== null &&
+    lastGeneratedSourceKey === requesterSourceKey(draft.documents, describeText);
 
   const handleSelectAi = useCallback(() => {
     track(PROJECT_EVENTS.PROJECT_ENTRY_SELECTED, {
@@ -185,8 +230,8 @@ export function useAiBriefFlow({
       method: 'ai',
     });
     setField('source', 'ai');
-    setStep(hasBriefForCurrentDocuments ? 'review' : 'upload');
-  }, [expertProfileId, entryPoint, setField, setStep, hasBriefForCurrentDocuments]);
+    setStep(hasBriefForCurrentSource ? 'review' : 'upload');
+  }, [expertProfileId, entryPoint, setField, setStep, hasBriefForCurrentSource]);
 
   const currentAiSnapshot: AiFieldSnapshot = useMemo(
     () => ({ title: trimmedTitle, descriptionHtml, tagIds, productIds }),
@@ -203,7 +248,7 @@ export function useAiBriefFlow({
           unmatchedLabels,
           editedFields: [...editedFieldsFiredRef.current],
           promptVersion: lastPromptVersion,
-          documentsKey: lastGeneratedDocumentsKey,
+          sourceKey: lastGeneratedSourceKey,
         };
 
   const aiProductSuggestion: AiProductSuggestion | null =
@@ -211,29 +256,33 @@ export function useAiBriefFlow({
       ? null
       : { productIds: lastGeneratedSnapshot.productIds, promptVersion: lastPromptVersion };
 
+  const retireQuestion = useCallback(() => {
+    setPendingFollowUp(null);
+    setSubmittedAnswer(null);
+  }, []);
+
+  const keepAnswer = useCallback((answer: string) => {
+    followUpAnswerRef.current = answer;
+    setKeptAnswer(answer);
+  }, []);
+
+  const handleRemoveAnswer = useCallback(() => keepAnswer(''), [keepAnswer]);
+
+  const forgetFollowUp = useCallback(() => {
+    retireQuestion();
+    askedFollowUpParseIdRef.current = null;
+    keepAnswer('');
+    isFollowUpRefusedRef.current = false;
+  }, [retireQuestion, keepAnswer]);
+
   const clearAiState = useCallback(() => {
     setLastGeneratedSnapshot(null);
     setLastPromptVersion(null);
-    setLastGeneratedDocumentsKey(null);
+    setLastGeneratedSourceKey(null);
     setUnmatchedLabels(NO_UNMATCHED);
     editedFieldsFiredRef.current = new Set();
-  }, []);
-
-  const restoreAiState = useCallback((state: AiGeneratedState | null) => {
-    if (state === null) {
-      setLastGeneratedSnapshot(null);
-      setLastPromptVersion(null);
-      setLastGeneratedDocumentsKey(null);
-      setUnmatchedLabels(NO_UNMATCHED);
-      editedFieldsFiredRef.current = new Set();
-      return;
-    }
-    setLastGeneratedSnapshot(state.snapshot);
-    setLastPromptVersion(state.promptVersion);
-    setLastGeneratedDocumentsKey(state.documentsKey);
-    setUnmatchedLabels(state.unmatchedLabels);
-    editedFieldsFiredRef.current = new Set(state.editedFields);
-  }, []);
+    forgetFollowUp();
+  }, [forgetFollowUp]);
 
   const handleGenerationSucceeded = useCallback(
     (patch: ProjectBriefDraftPatch) => {
@@ -243,6 +292,7 @@ export function useAiBriefFlow({
       // repopulate a cleared draft and bounce them off the confirmation screen.
       if (!isFlowActiveRef.current) return;
 
+      retireQuestion();
       setField('title', patch.title);
       setField('descriptionHtml', patch.descriptionHtml);
       setField('tagIds', patch.tagIds);
@@ -262,7 +312,7 @@ export function useAiBriefFlow({
         productIds: patch.productIds,
       });
       setLastPromptVersion(patch.promptVersion);
-      setLastGeneratedDocumentsKey(generatingDocumentsKeyRef.current);
+      setLastGeneratedSourceKey(generatingSourceKeyRef.current);
       editedFieldsFiredRef.current = new Set();
 
       const durationMs =
@@ -278,12 +328,58 @@ export function useAiBriefFlow({
       });
       setStep('review');
     },
-    [draft.documents.length, setField, setStep]
+    [draft.documents.length, retireQuestion, setField, setStep]
   );
 
-  const briefGeneration = useProjectBriefGeneration({ onSucceeded: handleGenerationSucceeded });
+  const handleNeedsDetail = useCallback(
+    (question: ProjectBriefQuestion) => {
+      // Same abandoned-flow guard as a success: a closed or submitted flow is asked nothing.
+      if (!isFlowActiveRef.current) return;
+      askedFollowUpParseIdRef.current = question.parseId;
+      setSubmittedAnswer(null);
+      setPendingFollowUp(question);
+      // Only `describe` can ask it, and a regenerate from `review` may be what raised it.
+      setStep('describe');
+      track(PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_SHOWN, {
+        option_count: question.followUp?.options.length ?? 0,
+        used_fallback: question.followUp === null,
+      });
+    },
+    [setStep]
+  );
 
-  const { cancel: cancelBriefGeneration } = briefGeneration;
+  const briefGeneration = useProjectBriefGeneration({
+    onSucceeded: handleGenerationSucceeded,
+    onNeedsDetail: mode === 'client' ? handleNeedsDetail : undefined,
+  });
+
+  const { cancel: cancelBriefGeneration, startError } = briefGeneration;
+
+  // A refused parent is never sent again, and no other question is asked in its place.
+  useEffect(() => {
+    if (startError !== BRIEF_FOLLOW_UP_REJECTED_ERROR) return;
+    askedFollowUpParseIdRef.current = null;
+    isFollowUpRefusedRef.current = true;
+  }, [startError]);
+
+  // Undo swaps in an earlier draft, so whatever the replaced one was generating or asking is
+  // abandoned with it.
+  const restoreAiState = useCallback(
+    (state: AiGeneratedState | null) => {
+      cancelBriefGeneration();
+      if (state === null) {
+        clearAiState();
+        return;
+      }
+      forgetFollowUp();
+      setLastGeneratedSnapshot(state.snapshot);
+      setLastPromptVersion(state.promptVersion);
+      setLastGeneratedSourceKey(state.sourceKey);
+      setUnmatchedLabels(state.unmatchedLabels);
+      editedFieldsFiredRef.current = new Set(state.editedFields);
+    },
+    [cancelBriefGeneration, clearAiState, forgetFollowUp]
+  );
 
   /**
    * ⚠⚠ ABANDONING THE FLOW CLEARS ITS FAILURE, not just its success.
@@ -302,20 +398,25 @@ export function useAiBriefFlow({
   }, [isFlowActive, cancelBriefGeneration]);
 
   /**
-   * ⚠ The banner's copy asserts "Your files are still attached" — false once the last one is
-   * removed, which is exactly what a user does to recover from a failure. Removing the final
-   * document retires the failure with it; `documentCount > 0` is left alone so removing one of
-   * several keeps the banner (its copy is still true, and Try again still has input).
+   * ⚠ The banner's copy asserts that what the client added is still here — false once there are no
+   * files and no typed text, which is what a user does to recover from a failure. Removing the
+   * last of both retires the failure with it; while either remains the banner stays and Try again
+   * still has input.
    */
-  const documentCount = draft.documents.length;
+  const hasSource = draft.documents.length > 0 || describeText.trim() !== '';
   useEffect(() => {
-    if (documentCount > 0) return;
+    if (hasSource) return;
     cancelBriefGeneration();
-  }, [documentCount, cancelBriefGeneration]);
+  }, [hasSource, cancelBriefGeneration]);
 
   // `PROJECT_AI_GENERATE_FAILED` fires once per failure occurrence (never once per re-render).
   useEffect(() => {
-    if (briefGeneration.phase === 'failed' && briefGeneration.failureReason !== null) {
+    // A question is not a failure, so `needs_detail` is never reported as one.
+    if (
+      briefGeneration.phase === 'failed' &&
+      briefGeneration.failureReason !== null &&
+      briefGeneration.failureReason !== 'needs_detail'
+    ) {
       if (!failureTrackedRef.current) {
         failureTrackedRef.current = true;
         track(PROJECT_EVENTS.PROJECT_AI_GENERATE_FAILED, {
@@ -351,24 +452,35 @@ export function useAiBriefFlow({
     }
   }, [trimmedTitle, descriptionHtml, tagIds, productIds, lastGeneratedSnapshot, draft.source]);
 
-  // Every generate — first, retry or regenerate — starts here, so the analytics and the
-  // documents the result is recorded against cannot drift between paths.
+  // Every generate — first, retry, regenerate or answer — starts here, so the analytics and the
+  // source the result is recorded against cannot drift between paths.
   const startGeneration = useCallback(
     (isRegenerate: boolean) => {
       isRegenerateRef.current = isRegenerate;
       generateStartedAtRef.current = Date.now();
-      generatingDocumentsKeyRef.current = documentSetKey(draft.documents);
+      generatingSourceKeyRef.current = requesterSourceKey(draft.documents, describeText);
       track(PROJECT_EVENTS.PROJECT_AI_GENERATE_STARTED, {
         document_count: draft.documents.length,
         is_regenerate: isRegenerate,
       });
       // ⚠ `start` handles every EXPECTED failure itself and always resolves on a
       // TERMINAL phase; this `.catch` only reports a bug that let a rejection escape that handling.
+      const parentParseId = askedFollowUpParseIdRef.current;
+      const answer = followUpAnswerRef.current;
+      const isRefused = isFollowUpRefusedRef.current;
+      // Staff raise drafts from files alone: its `upload` step has no text box, and no question view.
+      const typed = mode === 'raise' ? '' : describeText.trim();
       briefGeneration
-        .start({ kind: 'documents', documents: draft.documents })
+        .start({
+          kind: 'requester',
+          documents: draft.documents,
+          text: isRefused ? textWithAnswer(typed, answer) : typed,
+          followUp: parentParseId === null ? null : { parentParseId, answer },
+          askFollowUp: mode === 'raise' || isRefused ? false : undefined,
+        })
         .catch(reportUnexpectedBriefError);
     },
-    [draft.documents, briefGeneration]
+    [draft.documents, describeText, mode, briefGeneration]
   );
 
   // Retrying re-runs the attempt that failed as it was: no second confirm for a regenerate the
@@ -385,11 +497,36 @@ export function useAiBriefFlow({
     briefGeneration.cancel();
   }, [briefGeneration]);
 
-  const handleWriteItMyself = useCallback(() => {
-    briefGeneration.cancel();
-    setField('source', 'manual');
-    setStep('manual');
-  }, [briefGeneration, setField, setStep]);
+  const handleWriteItMyself = useCallback(
+    (answer: string = '') => {
+      briefGeneration.cancel();
+      retireQuestion();
+      // The typed text and any answer become the description, never over one already written.
+      const typed = textWithAnswer(describeText.trim(), answer);
+      if (typed !== '' && isDescriptionEmpty(descriptionHtml)) {
+        setField('descriptionHtml', descriptionTextToHtml(typed));
+      }
+      if (mode === 'client') {
+        track(PROJECT_EVENTS.PROJECT_ENTRY_SELECTED, {
+          ...projectFunnelDimensions(expertProfileId, entryPoint),
+          method: 'manual',
+        });
+      }
+      setField('source', 'manual');
+      setStep('manual');
+    },
+    [
+      briefGeneration,
+      describeText,
+      descriptionHtml,
+      mode,
+      expertProfileId,
+      entryPoint,
+      retireQuestion,
+      setField,
+      setStep,
+    ]
+  );
 
   const runRegenerate = useCallback(() => {
     // ⚠ Fired ONLY here — after any confirm dialog is ACCEPTED — so a cancelled confirm never
@@ -417,10 +554,72 @@ export function useAiBriefFlow({
     startGeneration(false);
   }, [lastGeneratedSnapshot, handleRegenerateClick, startGeneration]);
 
+  const chooseAiPath = useCallback(() => {
+    if (draft.source !== 'ai') {
+      track(PROJECT_EVENTS.PROJECT_ENTRY_SELECTED, {
+        ...projectFunnelDimensions(expertProfileId, entryPoint),
+        method: 'ai',
+      });
+    }
+    setField('source', 'ai');
+  }, [draft.source, expertProfileId, entryPoint, setField]);
+
+  // Form content no brief of this session produced: the client's own, or a brief resumed from an
+  // earlier visit and perhaps edited since. The hero's product chips and a description that is
+  // just the typed text lose nothing by being replaced.
+  const seededProductIds = seededFrom?.productIds ?? [];
+  const holdsOwnDescription =
+    !isDescriptionEmpty(descriptionHtml) &&
+    descriptionHtml !== descriptionTextToHtml(describeText.trim());
+  const holdsHandWrittenForm =
+    lastGeneratedSnapshot === null &&
+    (trimmedTitle !== '' ||
+      holdsOwnDescription ||
+      tagIds.length > 0 ||
+      productIds.some((id) => !seededProductIds.includes(id)));
+
   const handleConfirmRegenerate = useCallback(() => {
     setRegenerateConfirmOpen(false);
+    // With no brief yet there is nothing to regenerate: this is the first draft.
+    if (lastGeneratedSnapshot === null) {
+      chooseAiPath();
+      startGeneration(false);
+      return;
+    }
     runRegenerate();
-  }, [runRegenerate]);
+  }, [lastGeneratedSnapshot, chooseAiPath, startGeneration, runRegenerate]);
+
+  const handleDraftFromDescribe = useCallback(() => {
+    if (onAuthRequired !== undefined) {
+      onAuthRequired();
+      return;
+    }
+    if (holdsHandWrittenForm) {
+      setRegenerateConfirmOpen(true);
+      return;
+    }
+    chooseAiPath();
+    handleGenerateClick();
+  }, [onAuthRequired, holdsHandWrittenForm, chooseAiPath, handleGenerateClick]);
+
+  const handleAnswerFollowUp = useCallback(
+    (answer: FollowUpAnswer) => {
+      track(PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_ANSWERED, {
+        selected_count: answer.selected.length,
+        has_text: answer.text.trim() !== '',
+      });
+      keepAnswer(composeFollowUpAnswer(answer));
+      setSubmittedAnswer(answer);
+      // Any confirm for replacing edits was given when the asking draft started.
+      startGeneration(isRegenerateRef.current);
+    },
+    [keepAnswer, startGeneration]
+  );
+
+  const handleEditFollowUp = useCallback(() => {
+    keepAnswer('');
+    setPendingFollowUp(null);
+  }, [keepAnswer]);
 
   return {
     briefGeneration,
@@ -432,7 +631,15 @@ export function useAiBriefFlow({
     regenerateConfirmOpen,
     setRegenerateConfirmOpen,
     handleSelectAi,
-    hasBriefForCurrentDocuments,
+    hasBriefForCurrentSource,
+    pendingFollowUp,
+    submittedAnswer,
+    keptAnswer,
+    handleRemoveAnswer,
+    confirmReplacesHandWritten: lastGeneratedSnapshot === null,
+    handleDraftFromDescribe,
+    handleAnswerFollowUp,
+    handleEditFollowUp,
     cancelGeneration,
     handleGenerateClick,
     handleRetryGenerate,

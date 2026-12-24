@@ -1,8 +1,10 @@
 import { Pencil, Sparkles, type LucideIcon } from 'lucide-react';
+import { MAX_TEXT_DOCUMENT_LABEL } from '@balo/shared/project-requests';
+import { MAX_DOCUMENTS } from '@/components/balo/document-uploader/upload-file';
 
 /**
- * Entry paths shown on the `start` step. Both are wired (clickable) — BAL-254 un-disables `ai`:
- * it routes to the new `upload` step instead of the shared `manual` fields screen.
+ * Entry paths shown on the `start` step (staff raise mode only). `manual` opens the shared
+ * fields screen; `ai` routes to the `upload` step.
  */
 export interface ProjectPath {
   readonly key: 'manual' | 'ai';
@@ -35,7 +37,16 @@ export const PROJECT_PATHS: readonly ProjectPath[] = [
   },
 ] as const;
 
-/** Stepper steps — the `done` state replaces the stepper with a plain title. */
+/**
+ * A client mount's stepper: it opens on `describe`, and the hand-filled form (`manual`) lights the
+ * same dot.
+ */
+export const PROJECT_STEPS_CLIENT = [
+  { key: 'describe', label: 'Describe' },
+  { key: 'review', label: 'Review' },
+] as const;
+
+/** The staff raise stepper — the `done` state replaces the stepper with a plain title. */
 export const PROJECT_STEPS = [
   { key: 'start', label: 'Start' },
   { key: 'manual', label: 'Describe' },
@@ -63,3 +74,57 @@ export const PROJECT_STEPS_CASE = [
   { key: 'manual', label: 'Describe' },
   { key: 'review', label: 'Review' },
 ] as const;
+
+/** The progressive wait-state heading, indexed by `useProjectBriefGeneration`'s `headingIndex`
+ *  (0s / 5s / 15s). Caps at the last message past 15s. */
+export const GENERATING_HEADINGS = [
+  'Reading your documents…',
+  'Drafting your brief…',
+  'Almost there…',
+] as const;
+
+/** Prompts on the `describe` step: choosing one fills the text box. */
+export const DESCRIBE_STARTERS = [
+  {
+    label: 'Move from HubSpot',
+    text: "We're moving off HubSpot and onto Salesforce. The data we need to bring across is ",
+  },
+  {
+    label: 'Fix or tidy our org',
+    text: 'Our Salesforce org has become hard to use. The main problems are ',
+  },
+  { label: 'Connect another system', text: 'We need Salesforce to share data with ' },
+  {
+    label: 'I have an RFP or notes',
+    text: "I'm adding a document that explains what we need. The most important part is ",
+  },
+] as const;
+
+/** The `describe` step's copy, including its follow-up question view. */
+export const DESCRIBE_COPY = {
+  heading: 'What do you need done in Salesforce?',
+  intro: "Write it however you like. We'll turn it into a brief for you to check.",
+  placeholder:
+    "For example: what's not working today, who it affects, and when you need it sorted.",
+  footerNote: 'Nothing is sent until you approve it.',
+  dragHint: 'You can also drag files anywhere onto this panel for more context.',
+  overlayTitle: 'Drop files to add them',
+  dropLimits: `PDF, PNG, JPEG, WEBP, TXT or VTT · up to ${MAX_DOCUMENTS} files · 5 MB each; TXT and VTT files up to ${MAX_TEXT_DOCUMENT_LABEL}`,
+  startersHeading: 'Or start from one of these',
+  addFiles: 'Add files',
+  draft: 'Draft my brief',
+  useForm: 'Use the form instead',
+  backToReview: 'Back to review',
+  readingText: 'Reading what you told us…',
+  generatingSubline: 'Drafting a short brief you can check over and edit.',
+  questionHeading: 'Tell us a little more first',
+  questionIntro: 'One detail is enough for a first draft.',
+  chooseMany: 'Choose all that apply.',
+  chooseOne: 'Choose one.',
+  edit: 'Edit',
+  yourAnswer: 'Your answer',
+  removeAnswer: 'Remove',
+  removeAnswerLabel: 'Remove your answer',
+  freeTextLabel: 'Anything else that would help?',
+  freeTextPlaceholder: 'For example: how many people use it, or when you need to move.',
+} as const;

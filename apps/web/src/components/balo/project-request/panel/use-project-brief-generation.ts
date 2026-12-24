@@ -10,19 +10,31 @@ import { startCaseBriefParseAction } from '@/app/(dashboard)/cases/[engagementId
 import {
   getProjectBriefParseAction,
   type ProjectBriefDraftPatch,
+  type ProjectBriefParsePollResult,
 } from '@/lib/project-request/actions/get-project-brief-parse';
-import type { ProjectBriefFailureReason } from '@balo/shared/project-requests';
+import type {
+  ProjectBriefFailureReason,
+  ProjectBriefFollowUp,
+} from '@balo/shared/project-requests';
 import type { ProjectDocumentRef } from '@/lib/project-request/actions/schemas';
 
 /**
- * BAL-589 — the two things this hook can poll a generation FOR. The documents arm is BAL-254's
- * original upload path; the case arm is the "Convert to project" case-history path
+ * BAL-589 — the two things this hook can poll a generation FOR. The requester arm drafts from the
+ * client's typed text, their documents or both; `followUp` is set on the draft that answers a
+ * follow-up question. The case arm is the "Convert to project" case-history path
  * (`useCaseBriefFlow`). Both start actions resolve to the SAME {@link StartProjectBriefParseResult}
  * shape, so everything past `start()` — the polling, the terminal phases, the failure mapping —
  * is identical regardless of source.
  */
 export type BriefSource =
-  | { kind: 'documents'; documents: ProjectDocumentRef[] }
+  | {
+      kind: 'requester';
+      documents: ProjectDocumentRef[];
+      text: string;
+      followUp: { parentParseId: string; answer: string } | null;
+      /** `false` for a draft that must never ask a question; omitted means it may. */
+      askFollowUp?: boolean;
+    }
   | { kind: 'case'; caseId: string };
 
 const POLL_INTERVAL_MS = 2_000;
@@ -44,8 +56,19 @@ export function reportUnexpectedBriefError(error: unknown): void {
   Sentry.captureException(error);
 }
 
+/** The one follow-up question a parse came back with; `followUp: null` ⇒ ask the fallback. */
+export interface ProjectBriefQuestion {
+  parseId: string;
+  followUp: ProjectBriefFollowUp | null;
+}
+
 export interface UseProjectBriefGenerationOptions {
   onSucceeded: (draft: ProjectBriefDraftPatch) => void;
+  /**
+   * Called when a parse asks a question instead of drafting; the hook returns to `idle`. A caller
+   * with no question view omits it and gets `failed` with reason `needs_detail`.
+   */
+  onNeedsDetail?: (question: ProjectBriefQuestion) => void;
 }
 
 export interface UseProjectBriefGenerationResult {
@@ -55,8 +78,8 @@ export interface UseProjectBriefGenerationResult {
   /**
    * BAL-589 fix round 4 (X4c) — the `error` string the start action returned alongside
    * `success: false` (the hourly rate limit, the wrong-workspace check), or `null` for every
-   * other failure path (a thrown action, a poll failure) where there is no such message. A
-   * case-mount caller shows this in place of its generic failure copy when it is non-null.
+   * other failure path (a thrown action, a poll failure) where there is no such message. The
+   * case mount and the `describe` step show this in place of their generic failure copy.
    */
   startError: string | null;
   start: (source: BriefSource) => Promise<void>;
@@ -100,6 +123,8 @@ export function useProjectBriefGeneration(
 
   const onSucceededRef = useRef(options.onSucceeded);
   onSucceededRef.current = options.onSucceeded;
+  const onNeedsDetailRef = useRef(options.onNeedsDetail);
+  onNeedsDetailRef.current = options.onNeedsDetail;
 
   const parseIdRef = useRef<string | null>(null);
   const pollCountRef = useRef(0);
@@ -148,6 +173,25 @@ export function useProjectBriefGeneration(
     setHeadingIndex(0);
   }, [clearPolling]);
 
+  /** Applies a poll that reached an outcome. Reads refs and state setters only. */
+  const applyOutcome = useCallback(
+    (poll: Exclude<ProjectBriefParsePollResult, { status: 'pending' }>) => {
+      if (poll.status === 'succeeded') {
+        setPhase('idle');
+        onSucceededRef.current(poll.draft);
+        return;
+      }
+      if (poll.status === 'needs_detail' && onNeedsDetailRef.current !== undefined) {
+        setPhase('idle');
+        onNeedsDetailRef.current({ parseId: poll.parseId, followUp: poll.followUp });
+        return;
+      }
+      setPhase('failed');
+      setFailureReason(poll.status === 'failed' ? poll.failureReason : 'needs_detail');
+    },
+    []
+  );
+
   const start = useCallback(
     async (source: BriefSource) => {
       // ⚠ THE RUN TOKEN, captured at issue time. See the ref's own docblock.
@@ -165,8 +209,13 @@ export function useProjectBriefGeneration(
       let result: StartProjectBriefParseResult;
       try {
         result =
-          source.kind === 'documents'
-            ? await startProjectBriefParseAction({ documents: source.documents })
+          source.kind === 'requester'
+            ? await startProjectBriefParseAction({
+                documents: source.documents,
+                text: source.text,
+                followUp: source.followUp ?? undefined,
+                askFollowUp: source.askFollowUp,
+              })
             : await startCaseBriefParseAction({ caseId: source.caseId });
       } catch (error) {
         // ⚠ A `cancel()` or a NEWER `start()` superseded this run while the action
@@ -234,13 +283,7 @@ export function useProjectBriefGeneration(
             if (poll.status === 'pending') return;
             clearPolling();
             parseIdRef.current = null;
-            if (poll.status === 'succeeded') {
-              setPhase('idle');
-              onSucceededRef.current(poll.draft);
-              return;
-            }
-            setPhase('failed');
-            setFailureReason(poll.failureReason);
+            applyOutcome(poll);
           })
           .catch((error: unknown) => {
             if (!isCurrentGeneration()) return;
@@ -252,7 +295,7 @@ export function useProjectBriefGeneration(
           });
       }, POLL_INTERVAL_MS);
     },
-    [clearPolling]
+    [clearPolling, applyOutcome]
   );
 
   return { phase, headingIndex, failureReason, startError, start, dismissFailure, cancel };

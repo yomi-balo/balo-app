@@ -274,10 +274,11 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
       source: 'ai',
     });
     const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
-    act(() => result.current.resetDraft({ title: 'New search' }));
+    act(() => result.current.resetDraft({ describeText: 'New search' }));
     expect(result.current.draft).toEqual({
       routing: 'direct',
-      title: 'New search',
+      describeText: 'New search',
+      title: '',
       descriptionHtml: '',
       tagIds: [],
       productIds: [],
@@ -298,7 +299,7 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
     const { result, unmount } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
     act(() =>
       result.current.resetDraft({
-        title: 'Migrate CPQ',
+        describeText: 'Migrate CPQ',
         seededFrom: { text: 'Migrate CPQ', productIds: ['p1'] },
       })
     );
@@ -328,7 +329,7 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
     const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
     act(() => result.current.setField('title', 'Earlier draft'));
     const snapshot = result.current.draft;
-    act(() => result.current.resetDraft({ title: 'New search' }));
+    act(() => result.current.resetDraft({ describeText: 'New search' }));
     await waitFor(() => expect(globalThis.localStorage.getItem(KEY)).toContain('New search'));
 
     act(() => result.current.replaceDraft(snapshot));
@@ -341,7 +342,7 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
     expect(result.current.revision).toBe(0);
     act(() => result.current.setField('title', 'x'));
     expect(result.current.revision).toBe(0);
-    act(() => result.current.resetDraft({ title: 'y' }));
+    act(() => result.current.resetDraft({ describeText: 'y' }));
     expect(result.current.revision).toBe(1);
     act(() => result.current.replaceDraft(result.current.draft));
     expect(result.current.revision).toBe(2);
@@ -352,8 +353,38 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
   it('a draft reset right after clearDraft is autosaved again (the clear latch is lifted)', async () => {
     const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
     act(() => result.current.clearDraft());
-    act(() => result.current.resetDraft({ title: 'After submit' }));
+    act(() => result.current.resetDraft({ describeText: 'After submit' }));
     await waitFor(() => expect(globalThis.localStorage.getItem(KEY)).toContain('After submit'));
+  });
+});
+
+describe('useProjectDraft — describeText (BAL-724)', () => {
+  beforeEach(() => globalThis.localStorage.clear());
+
+  it('round-trips the typed text through autosave and reload', async () => {
+    const { result, unmount } = renderHook(() => useProjectDraft(undefined, 'home'));
+    act(() => result.current.setField('describeText', 'Move us off HubSpot'));
+    await waitFor(() =>
+      expect(globalThis.localStorage.getItem('balo:project-draft:entry:home')).toContain(
+        'Move us off HubSpot'
+      )
+    );
+    unmount();
+
+    const { result: reloaded } = renderHook(() => useProjectDraft(undefined, 'home'));
+    expect(reloaded.current.draft.describeText).toBe('Move us off HubSpot');
+  });
+
+  it('reads a non-string as empty and slices an over-long value to 4,000', () => {
+    seed({ describeText: 42 });
+    expect(
+      renderHook(() => useProjectDraft(EXPERT_ID, ENTRY)).result.current.draft.describeText
+    ).toBe('');
+
+    seed({ describeText: 'a'.repeat(4001) });
+    expect(
+      renderHook(() => useProjectDraft(EXPERT_ID, ENTRY)).result.current.draft.describeText
+    ).toHaveLength(4000);
   });
 });
 
