@@ -10,7 +10,6 @@ import {
   MAX_QUICK_QUESTIONS,
   PROJECT_BRIEF_FACT_CHOICES,
   QUICK_QUESTION_FACT_KEYS,
-  projectBriefFactsSchema,
   briefFactChoiceLabel,
   narrowStoredBriefParseFacts,
   isMigrationBrief,
@@ -22,6 +21,7 @@ import {
   type ProjectBriefParseFacts,
   type QuickQuestionFactKey,
 } from '@balo/shared/project-requests';
+import { projectBriefFactsSchema } from '@/lib/project-request/brief-facts-schema';
 import { NO_FIXED_DATE_TEXT } from './constants';
 
 export interface FactOption {

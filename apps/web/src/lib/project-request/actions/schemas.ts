@@ -3,9 +3,10 @@ import {
   MAX_BRIEF_DESCRIPTION_HTML_LENGTH,
   MAX_PARSE_DOCUMENT_BYTES,
   PROJECT_DOCUMENT_CONTENT_TYPES,
-  projectBriefFactsSchema,
   type ProjectDocumentContentType,
 } from '@balo/shared/project-requests';
+
+import { projectBriefFactsSchema } from '../brief-facts-schema';
 
 /**
  * Canonical project-request contract.

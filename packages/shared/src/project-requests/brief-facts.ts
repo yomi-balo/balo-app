@@ -20,8 +20,6 @@
  *
  * PURE. No I/O, no clock (the caller passes `today`), no `server-only`.
  */
-import { z } from 'zod';
-
 // ── Vocabulary ─────────────────────────────────────────────────────────────────────────
 
 export const PROJECT_BRIEF_FACT_KEYS = [
@@ -317,39 +315,6 @@ export function narrowStoredBriefParseFacts(value: unknown): ProjectBriefParseFa
     : [];
   return { facts, deadline, quickQuestions: dropCoveredQuestions(rawQuestions, facts) };
 }
-
-// ── The submit boundary ────────────────────────────────────────────────────────────────
-
-function choiceValues<K extends ProjectBriefChoiceFactKey>(key: K): z.ZodLiteral<ChoiceValue<K>> {
-  return z.literal(PROJECT_BRIEF_FACT_CHOICES[key].map((choice) => choice.value));
-}
-
-/**
- * The strict schema the submit action parses `briefFacts` with. Refuses an unknown key, an
- * unknown value, and an `assumed` basis on user_count or records_to_move (only the deadline
- * and Salesforce status may be assumed).
- */
-export const projectBriefFactsSchema = z.strictObject({
-  deadline: z.strictObject({ basis: z.enum(['stated', 'assumed', 'confirmed']) }).optional(),
-  salesforce_status: z
-    .strictObject({
-      value: choiceValues('salesforce_status'),
-      basis: z.enum(['stated', 'assumed', 'confirmed']),
-    })
-    .optional(),
-  user_count: z
-    .strictObject({
-      value: choiceValues('user_count'),
-      basis: z.enum(['stated', 'confirmed']),
-    })
-    .optional(),
-  records_to_move: z
-    .strictObject({
-      value: choiceValues('records_to_move'),
-      basis: z.enum(['stated', 'confirmed']),
-    })
-    .optional(),
-});
 
 // ── Records to move ────────────────────────────────────────────────────────────────────
 
