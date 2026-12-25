@@ -134,7 +134,7 @@ const ID_MAP_DDL = [
  * writes. drizzle-kit reads `src/schema/index.ts` alone, so declaring it here keeps it out of
  * every migration. Keep it in step with `ID_MAP_DDL`.
  */
-const idMap = pgSchema('bubble_migration').table('id_map', {
+export const idMap = pgSchema('bubble_migration').table('id_map', {
   entity: text('entity').notNull(),
   bubbleId: text('bubble_id').notNull(),
   baloId: uuid('balo_id').notNull(),
@@ -183,9 +183,18 @@ const COMPANY_UPDATED_COLUMNS = [companies.name, companies.isPersonal] as const;
 const MEMBER_UPDATED_COLUMNS = [companyMembers.role, companyMembers.joinMethod] as const;
 
 /** The Balo id mapped to a Bubble id, minted and recorded on first sight. Locks the map row. */
-async function resolveMappedId(
+export async function resolveMappedId(
   tx: DbExecutor,
-  entity: MigratedCompanyInput['entity'],
+  entity:
+    | MigratedCompanyInput['entity']
+    | 'expert_profile'
+    | 'expert_competency'
+    | 'expert_certification'
+    | 'expert_language'
+    | 'expert_industry'
+    | 'availability_rule'
+    | 'solo_agency'
+    | 'work_history',
   bubbleId: string
 ): Promise<string> {
   const [minted] = await tx

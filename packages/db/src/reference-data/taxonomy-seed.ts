@@ -1,3 +1,4 @@
+import { slugify } from './expert-taxonomy';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../client';
 import * as schema from '../schema';
@@ -10,15 +11,7 @@ import type { ProductAliasSeed } from './salesforce-taxonomy';
  * through rather than opening its own connection.
  */
 
-export function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replaceAll(/[()]/g, '')
-    .replaceAll(/[&/]/g, '-')
-    .replaceAll(/\s+/g, '-')
-    .replaceAll(/-+/g, '-')
-    .replaceAll(/^-|-$/g, '');
-}
+export { slugify };
 
 /**
  * Seed categories → products → support types for ONE vertical. Used for BOTH

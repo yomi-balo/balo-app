@@ -14,6 +14,8 @@
     "text-census": "tsx src/cli.ts text-census",
     "test": "vitest run",
     "typecheck": "tsc --noEmit --moduleResolution bundler --module esnext",
+    "plan-cases": "node --import tsx src/cases/cli.ts",
+    "load-experts": "LOG_LEVEL=info node --import tsx src/experts/cli.ts",
     "load-accounts": "LOG_LEVEL=info tsx src/cli.ts load-accounts"
   },
   "devDependencies": {

@@ -36,7 +36,9 @@ function toRunRow(row: RunDbRow): RunRow {
 }
 
 /** Opens the raw landing store. `prepare: false` keeps it safe behind a transaction pooler. */
-export function openLandingStore(url: string): LandingStore {
+export function openLandingStore(url: string): LandingStore & {
+  getRun(runId: string): Promise<RunRow | undefined>;
+} {
   const sql = postgres(url, { max: 2, prepare: false, onnotice: () => undefined });
 
   return {
@@ -49,6 +51,13 @@ export function openLandingStore(url: string): LandingStore {
           'MIGRATION_LANDING_DATABASE_URL points at a database that has the application schema'
         );
       }
+    },
+
+    async getRun(runId: string): Promise<RunRow | undefined> {
+      const [row] = await sql<RunDbRow[]>`
+        SELECT id, started_at, status, snapshot_hash, type_counts
+        FROM bubble_raw.runs WHERE id = ${runId}`;
+      return row && toRunRow(row);
     },
 
     async bootstrap(): Promise<void> {
