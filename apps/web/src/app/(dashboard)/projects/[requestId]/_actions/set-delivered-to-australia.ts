@@ -12,13 +12,12 @@ import {
 import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { log } from '@/lib/logging';
 import {
-  REASON_REQUIRED_ERROR,
+  MAX_REASON_LENGTH,
   SAVE_FAILED_ERROR,
+  reasonFieldError,
 } from '@/app/(dashboard)/admin/_lib/staff-action-copy';
 import type { TaxConfigActionResult } from '@/app/(dashboard)/admin/config/tax/_lib/tax-config-types';
 import { requireRequestStaffCapability } from './_shared/require-request-staff-capability';
-
-const MAX_REASON_LENGTH = 500;
 
 const inputSchema = z.object({
   requestId: z.uuid(),
@@ -33,24 +32,6 @@ const STALE = 'This request is no longer awaiting kickoff.';
 const ALREADY_LOCKED = "The tax has already locked, so this can't change now.";
 const APPLIED = 'GST applied: team in Australia.';
 const REMOVED = 'Team in Australia removed.';
-
-/** Why the input failed validation: a missing reason is the one field the panel can mark. */
-function invalidInputResult(input: unknown): TaxConfigActionResult {
-  const reason =
-    typeof input === 'object' && input !== null && 'reason' in input ? input.reason : undefined;
-  const reasonBlank = typeof reason !== 'string' || reason.trim().length === 0;
-  if (reasonBlank) {
-    return { success: false, error: REASON_REQUIRED_ERROR, field: 'reason' };
-  }
-  if (reason.trim().length > MAX_REASON_LENGTH) {
-    return {
-      success: false,
-      error: `Keep the reason under ${MAX_REASON_LENGTH} characters.`,
-      field: 'reason',
-    };
-  }
-  return { success: false, error: INVALID_REQUEST };
-}
 
 /**
  * Staff mark an overseas client's work as delivered to a team in Australia (or take the mark
@@ -72,7 +53,7 @@ export async function setDeliveredToAustraliaAction(
 
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) {
-    return invalidInputResult(input);
+    return reasonFieldError(input) ?? { success: false, error: INVALID_REQUEST };
   }
   const { requestId, deliveredToAustralia, reason } = parsed.data;
 

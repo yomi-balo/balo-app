@@ -255,7 +255,25 @@ describe('loadAdminKickoffBilling', () => {
         state: 'preview',
         basis: { state: 'applies', countryCode: 'US', label: 'GST', rateBps: 1000 },
         deliveredToAustralia: true,
+        requestDeliveredToAustralia: true,
+        companyId: 'company-1',
+        companyFlagCompanyId: null,
         canFlag: true,
+      });
+    });
+
+    it('applies the company-wide flag when the request’s own flag is off', async () => {
+      mocks.findCompany.mockResolvedValue({ countryCode: 'US', deliveredToAustralia: true });
+
+      const view = await load(request());
+
+      expect(mocks.resolveBasis).toHaveBeenCalledWith('company-1', { deliveredToAustralia: true });
+      expect(view.tax).toMatchObject({
+        state: 'preview',
+        deliveredToAustralia: true,
+        requestDeliveredToAustralia: false,
+        companyId: 'company-1',
+        companyFlagCompanyId: 'company-1',
       });
     });
 
@@ -302,6 +320,9 @@ describe('loadAdminKickoffBilling', () => {
         ruleGap: true,
         ruleAppliesNow: false,
         deliveredToAustralia: false,
+        requestDeliveredToAustralia: false,
+        companyId: 'company-1',
+        companyFlagCompanyId: null,
         canFlag: false,
         canRetry: true,
       });
@@ -328,8 +349,40 @@ describe('loadAdminKickoffBilling', () => {
         ruleGap: true,
         ruleAppliesNow: true,
         deliveredToAustralia: true,
+        requestDeliveredToAustralia: true,
+        companyId: 'company-1',
+        companyFlagCompanyId: null,
         canFlag: true,
         canRetry: true,
+      });
+    });
+
+    it('resolves a held lock with the company-wide flag', async () => {
+      mocks.findCompany.mockResolvedValue({ countryCode: 'US', deliveredToAustralia: true });
+      mocks.findBilling.mockResolvedValue(billing('US'));
+      mocks.resolveForClient.mockResolvedValue({
+        outcome: 'rule',
+        billingEntityCode: 'AU',
+        clientScope: 'domestic',
+        ruleId: 'r',
+        label: 'GST',
+        rateBps: 1000,
+        note: null,
+        taxabilityReason: 'standard_rated',
+      });
+
+      const view = await load(held());
+
+      expect(mocks.resolveForClient).toHaveBeenCalledWith(
+        expect.objectContaining({ deliveredToAustralia: true })
+      );
+      expect(view.tax).toMatchObject({
+        state: 'held',
+        ruleAppliesNow: true,
+        deliveredToAustralia: true,
+        requestDeliveredToAustralia: false,
+        companyId: 'company-1',
+        companyFlagCompanyId: 'company-1',
       });
     });
 

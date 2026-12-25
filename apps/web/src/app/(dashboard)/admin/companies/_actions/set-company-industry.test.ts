@@ -12,7 +12,7 @@ vi.mock('@balo/db', () => ({
   companiesRepository: { setIndustry: (...a: unknown[]) => mockSetIndustry(...a) },
 }));
 vi.mock('./_shared/require-company-details-manager', () => ({
-  requireCompanyDetailsManager: () => mockRequireManager(),
+  requireCompanyDetailsManager: (...a: unknown[]) => mockRequireManager(...a),
 }));
 vi.mock('@/lib/logging', () => ({ log: { info: vi.fn(), error: vi.fn(), warn: vi.fn() } }));
 vi.mock('./_shared/company-details-action', async (importOriginal) => {
@@ -21,6 +21,7 @@ vi.mock('./_shared/company-details-action', async (importOriginal) => {
 });
 
 import { setCompanyIndustryAction } from './set-company-industry';
+import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { log } from '@/lib/logging';
 
 const COMPANY_ID = '11111111-1111-4111-8111-111111111111';
@@ -47,6 +48,7 @@ describe('setCompanyIndustryAction', () => {
       code: 'denied',
     });
     expect(mockSetIndustry).not.toHaveBeenCalled();
+    expect(mockRequireManager).toHaveBeenCalledWith(PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS);
   });
 
   it.each([

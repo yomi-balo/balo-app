@@ -51,7 +51,9 @@ beforeEach(() => {
 describe('requireCompanyDetailsManager', () => {
   it('denies a signed-out caller with the generic denial', async () => {
     mockGetCurrentUser.mockResolvedValue(null);
-    expect(await requireCompanyDetailsManager()).toEqual({
+    expect(
+      await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS)
+    ).toEqual({
       ok: false,
       error: COMPANY_DETAILS_DENIED,
     });
@@ -60,7 +62,9 @@ describe('requireCompanyDetailsManager', () => {
 
   it('refuses an impersonated session before either capability read', async () => {
     mockGetCurrentUser.mockResolvedValue({ ...ADMIN, isImpersonating: true });
-    expect(await requireCompanyDetailsManager()).toEqual({
+    expect(
+      await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS)
+    ).toEqual({
       ok: false,
       error: COMPANY_DETAILS_DENIED,
     });
@@ -70,7 +74,9 @@ describe('requireCompanyDetailsManager', () => {
 
   it('denies a plain user with the SAME string, before the live read', async () => {
     mockGetCurrentUser.mockResolvedValue(PLAIN_USER);
-    expect(await requireCompanyDetailsManager()).toEqual({
+    expect(
+      await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS)
+    ).toEqual({
       ok: false,
       error: COMPANY_DETAILS_DENIED,
     });
@@ -81,7 +87,9 @@ describe('requireCompanyDetailsManager', () => {
     mockGetCurrentUser.mockResolvedValue(ADMIN);
     mockActorHoldsLive.mockResolvedValueOnce(false);
 
-    expect(await requireCompanyDetailsManager()).toEqual({
+    expect(
+      await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS)
+    ).toEqual({
       ok: false,
       error: COMPANY_DETAILS_DENIED,
     });
@@ -90,15 +98,19 @@ describe('requireCompanyDetailsManager', () => {
 
   it('grants admin and super_admin', async () => {
     mockGetCurrentUser.mockResolvedValue(ADMIN);
-    expect(await requireCompanyDetailsManager()).toEqual({ ok: true, user: ADMIN });
+    expect(
+      await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS)
+    ).toEqual({ ok: true, user: ADMIN });
     mockGetCurrentUser.mockResolvedValue(SUPER_ADMIN);
-    expect(await requireCompanyDetailsManager()).toEqual({ ok: true, user: SUPER_ADMIN });
+    expect(
+      await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS)
+    ).toEqual({ ok: true, user: SUPER_ADMIN });
   });
 
-  it('resolves MANAGE_COMPANY_DETAILS itself, not the layout gate token', async () => {
+  it('resolves the token it is given, not the layout gate token', async () => {
     mockGetCurrentUser.mockResolvedValue(ADMIN);
 
-    await requireCompanyDetailsManager();
+    await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS);
 
     expect(mockHasPlatformCapability).toHaveBeenCalledWith(
       ADMIN,
@@ -110,10 +122,51 @@ describe('requireCompanyDetailsManager', () => {
     );
   });
 
+  it('checks the tax token when asked, on both the session and the live read', async () => {
+    mockGetCurrentUser.mockResolvedValue(ADMIN);
+
+    expect(
+      await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE)
+    ).toEqual({ ok: true, user: ADMIN });
+
+    expect(mockHasPlatformCapability).toHaveBeenCalledWith(
+      ADMIN,
+      PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE
+    );
+    expect(mockActorHoldsLive).toHaveBeenCalledWith(
+      ADMIN.id,
+      PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE
+    );
+    expect(mockHasPlatformCapability).not.toHaveBeenCalledWith(
+      ADMIN,
+      PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS
+    );
+  });
+
+  it('denies the tax token when the live row has revoked it though the session grants', async () => {
+    mockGetCurrentUser.mockResolvedValue(ADMIN);
+    mockActorHoldsLive.mockResolvedValueOnce(false);
+
+    expect(
+      await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE)
+    ).toEqual({ ok: false, error: COMPANY_DETAILS_DENIED });
+  });
+
+  it('refuses an impersonated session asking for the tax token', async () => {
+    mockGetCurrentUser.mockResolvedValue({ ...ADMIN, isImpersonating: true });
+
+    expect(
+      await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE)
+    ).toEqual({ ok: false, error: COMPANY_DETAILS_DENIED });
+    expect(mockActorHoldsLive).not.toHaveBeenCalled();
+  });
+
   it('denies the moment the capability seam says no', async () => {
     mockGetCurrentUser.mockResolvedValue(ADMIN);
     mockHasPlatformCapability.mockReturnValue(false);
-    expect(await requireCompanyDetailsManager()).toEqual({
+    expect(
+      await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS)
+    ).toEqual({
       ok: false,
       error: COMPANY_DETAILS_DENIED,
     });

@@ -18,6 +18,9 @@ vi.mock('../_actions/set-company-industry', () => ({
 vi.mock('../_actions/set-company-review-name-hidden', () => ({
   setCompanyReviewNameHiddenAction: (...a: unknown[]) => mockSetHidden(...a),
 }));
+vi.mock('../_actions/set-company-delivered-to-australia', () => ({
+  setCompanyDeliveredToAustraliaAction: vi.fn(),
+}));
 vi.mock('sonner', () => ({
   toast: {
     success: (...a: unknown[]) => mockToastSuccess(...a),
@@ -37,6 +40,8 @@ const COMPANY: CompanyDetailsDto = {
   industryName: 'Logistics',
   industryIsActive: true,
   reviewNameHiddenAt: null,
+  deliveredToAustralia: false,
+  deliveredToAustraliaSetAt: null,
 };
 const INDUSTRIES: IndustryOptionDto[] = [
   { id: 'ind-1', name: 'Logistics' },
@@ -47,7 +52,9 @@ beforeEach(() => vi.clearAllMocks());
 
 describe('CompanyDetailsWorkspace', () => {
   it('renders the header, back link, current industry and an on switch for a manager', () => {
-    render(<CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage />);
+    render(
+      <CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage canManageTax />
+    );
 
     expect(screen.getByRole('heading', { level: 1, name: 'Acme details' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /back to lookup/i })).toHaveAttribute(
@@ -68,18 +75,40 @@ describe('CompanyDetailsWorkspace', () => {
         company={{ ...COMPANY, reviewNameHiddenAt: '2026-10-03T08:00:00.000Z' }}
         industries={INDUSTRIES}
         canManage
+        canManageTax
       />
     );
     expect(screen.getByRole('switch', { name: /show this company/i })).not.toBeChecked();
   });
 
   it('disables every control and explains why without the capability', () => {
-    render(<CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage={false} />);
+    render(
+      <CompanyDetailsWorkspace
+        company={COMPANY}
+        industries={INDUSTRIES}
+        canManage={false}
+        canManageTax={false}
+      />
+    );
 
     expect(screen.getByRole('combobox', { name: 'Industry' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Clear industry' })).toBeDisabled();
     expect(screen.getByRole('switch', { name: /show this company/i })).toBeDisabled();
     expect(screen.getByText(/needs the Edit company details permission/i)).toBeInTheDocument();
+  });
+
+  it('gates the tax switch on canManageTax alone', () => {
+    render(
+      <CompanyDetailsWorkspace
+        company={COMPANY}
+        industries={INDUSTRIES}
+        canManage
+        canManageTax={false}
+      />
+    );
+
+    expect(screen.getByRole('switch', { name: /team in australia/i })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: /show this company/i })).toBeEnabled();
   });
 
   it('disables the switch and explains it for a personal workspace, leaving industry editable', () => {
@@ -88,6 +117,7 @@ describe('CompanyDetailsWorkspace', () => {
         company={{ ...COMPANY, isPersonal: true }}
         industries={INDUSTRIES}
         canManage
+        canManageTax
       />
     );
 
@@ -102,13 +132,14 @@ describe('CompanyDetailsWorkspace', () => {
         company={{ ...COMPANY, industryId: null, industryName: null, industryIsActive: null }}
         industries={INDUSTRIES}
         canManage
+        canManageTax
       />
     );
     expect(screen.queryByRole('button', { name: 'Clear industry' })).not.toBeInTheDocument();
   });
 
   it('shows the industry error state, with a retry that refreshes', () => {
-    render(<CompanyDetailsWorkspace company={COMPANY} industries={null} canManage />);
+    render(<CompanyDetailsWorkspace company={COMPANY} industries={null} canManage canManageTax />);
 
     expect(screen.getByText(/couldn't load the industries/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
@@ -118,7 +149,9 @@ describe('CompanyDetailsWorkspace', () => {
 
   it('clears the industry, toasts the message and refreshes', async () => {
     mockSetIndustry.mockResolvedValue({ success: true, message: "Acme's industry was cleared." });
-    render(<CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage />);
+    render(
+      <CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage canManageTax />
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear industry' }));
 
@@ -134,7 +167,9 @@ describe('CompanyDetailsWorkspace', () => {
 
   it('turns the name off through the action and toasts', async () => {
     mockSetHidden.mockResolvedValue({ success: true, message: 'Done.' });
-    render(<CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage />);
+    render(
+      <CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage canManageTax />
+    );
 
     fireEvent.click(screen.getByRole('switch', { name: /show this company/i }));
 
@@ -148,7 +183,9 @@ describe('CompanyDetailsWorkspace', () => {
   it('toasts the error and keeps the switch where it was on a failed save', async () => {
     mockSetHidden.mockResolvedValue({ success: false, error: 'Nope.', code: 'denied' });
     mockRefresh.mockClear();
-    render(<CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage />);
+    render(
+      <CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage canManageTax />
+    );
 
     fireEvent.click(screen.getByRole('switch', { name: /show this company/i }));
 
@@ -162,7 +199,9 @@ describe('CompanyDetailsWorkspace', () => {
 
   it('toasts a generic error when the action throws, refreshes, and re-enables the control', async () => {
     mockSetHidden.mockRejectedValue(new Error('network'));
-    render(<CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage />);
+    render(
+      <CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage canManageTax />
+    );
     mockRefresh.mockClear();
 
     fireEvent.click(screen.getByRole('switch', { name: /show this company/i }));
@@ -181,7 +220,7 @@ describe('CompanyDetailsWorkspace', () => {
 
   it('moves the Switch and the Select when new company props arrive', () => {
     const { rerender } = render(
-      <CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage />
+      <CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage canManageTax />
     );
 
     rerender(
@@ -194,6 +233,7 @@ describe('CompanyDetailsWorkspace', () => {
         }}
         industries={INDUSTRIES}
         canManage
+        canManageTax
       />
     );
 
@@ -212,6 +252,7 @@ describe('CompanyDetailsWorkspace', () => {
         }}
         industries={INDUSTRIES}
         canManage
+        canManageTax
       />
     );
 
@@ -222,7 +263,9 @@ describe('CompanyDetailsWorkspace', () => {
   });
 
   it('wires the helper text to the controls and labels Clear', () => {
-    render(<CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage />);
+    render(
+      <CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage canManageTax />
+    );
 
     expect(screen.getByRole('combobox', { name: 'Industry' })).toHaveAccessibleDescription(
       /shown on a review/i
@@ -234,7 +277,7 @@ describe('CompanyDetailsWorkspace', () => {
 
   it('has no accessibility violations', async () => {
     const { container } = render(
-      <CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage />
+      <CompanyDetailsWorkspace company={COMPANY} industries={INDUSTRIES} canManage canManageTax />
     );
     expect(await axe(container)).toHaveNoViolations();
   });

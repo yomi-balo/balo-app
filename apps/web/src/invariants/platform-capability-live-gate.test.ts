@@ -54,7 +54,7 @@ import {
  *     `require-party-domains-manager.test.ts` (pins the live-revoked case) and by the three
  *     staff domain actions' tests, which pin deny-before-parse.
  *   · `admin/companies/_actions/_shared/require-company-details-manager.ts` — covered by
- *     `require-company-details-manager.test.ts` (pins the live-revoked case) and by the two
+ *     `require-company-details-manager.test.ts` (pins the live-revoked case) and by the three
  *     company-details actions' tests, which pin deny-before-parse.
  *   · `admin/ownership/_actions/_shared/require-party-ownership-transferrer.ts` — covered by
  *     `require-party-ownership-transferrer.test.ts` (pins the live-revoked case and the

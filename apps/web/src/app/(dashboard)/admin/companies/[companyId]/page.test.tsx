@@ -69,6 +69,8 @@ const COMPANY = {
   industryName: 'Logistics',
   industryIsActive: true,
   reviewNameHiddenAt: new Date('2026-10-03T08:00:00.000Z'),
+  deliveredToAustralia: true,
+  deliveredToAustraliaSetAt: new Date('2026-11-04T08:00:00.000Z'),
 };
 
 const renderPage = async (companyId = COMPANY_ID): Promise<void> => {
@@ -132,12 +134,36 @@ describe('AdminCompanyDetailsPage', () => {
         industryName: 'Logistics',
         industryIsActive: true,
         reviewNameHiddenAt: '2026-10-03T08:00:00.000Z',
+        deliveredToAustralia: true,
+        deliveredToAustraliaSetAt: '2026-11-04T08:00:00.000Z',
       },
       industries: [
         { id: 'ind-1', name: 'Logistics' },
         { id: 'ind-2', name: 'Retail' },
       ],
       canManage: true,
+      canManageTax: true,
+    });
+  });
+
+  it('takes canManageTax from MANAGE_ANY_KICKOFF_GATE, not the company-details token', async () => {
+    mockHasPlatformCapability.mockImplementation(
+      (_user: unknown, capability: string) =>
+        capability !== PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE
+    );
+    await renderPage();
+    expect(workspaceProps.last).toMatchObject({ canManage: true, canManageTax: false });
+  });
+
+  it('maps a never-changed team-in-Australia flag to a null timestamp', async () => {
+    mockFindDetails.mockResolvedValue({
+      ...COMPANY,
+      deliveredToAustralia: false,
+      deliveredToAustraliaSetAt: null,
+    });
+    await renderPage();
+    expect(workspaceProps.last).toMatchObject({
+      company: { deliveredToAustralia: false, deliveredToAustraliaSetAt: null },
     });
   });
 

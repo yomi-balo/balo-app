@@ -182,7 +182,14 @@ describe('AdminKickoffTaxSection', () => {
   });
 
   describe('preview', () => {
-    const PREVIEW_BASE = { state: 'preview', deliveredToAustralia: false, canFlag: false } as const;
+    const PREVIEW_BASE = {
+      state: 'preview',
+      deliveredToAustralia: false,
+      requestDeliveredToAustralia: false,
+      companyId: 'co-1',
+      companyFlagCompanyId: null,
+      canFlag: false,
+    } as const;
 
     it.each([
       [{ state: 'applies', countryCode: 'AU', label: 'GST', rateBps: 1000 } as const, 'GST 10%'],
@@ -203,6 +210,15 @@ describe('AdminKickoffTaxSection', () => {
         basis: { state: 'applies', countryCode: 'US', label: 'GST', rateBps: 1000 },
       });
       expect(screen.getByText('GST 10% (team in Australia)')).toBeInTheDocument();
+    });
+
+    it('leaves an Australian client’s GST unmarked, flagged or not', () => {
+      renderSection({
+        ...PREVIEW_BASE,
+        deliveredToAustralia: true,
+        basis: { state: 'applies', countryCode: 'AU', label: 'GST', rateBps: 1000 },
+      });
+      expect(screen.getByText('GST 10%')).toBeInTheDocument();
     });
 
     it('links to the tax rules and warns about the hold when no rule matches', () => {
@@ -228,6 +244,22 @@ describe('AdminKickoffTaxSection', () => {
       ).toBeInTheDocument();
     });
 
+    it('locks the flag box on a company-wide flag and links to the company page', () => {
+      renderSection({
+        ...PREVIEW_BASE,
+        basis: { state: 'applies', countryCode: 'US', label: 'GST', rateBps: 1000 },
+        deliveredToAustralia: true,
+        companyFlagCompanyId: 'co-1',
+        canFlag: true,
+      });
+      expect(screen.getByText('GST 10% (team in Australia)')).toBeInTheDocument();
+      expect(screen.getByRole('checkbox')).toBeDisabled();
+      expect(screen.getByRole('link', { name: 'Change it on the company page' })).toHaveAttribute(
+        'href',
+        '/admin/companies/co-1'
+      );
+    });
+
     it('hides the flag box when the viewer cannot flag', () => {
       renderSection({ ...PREVIEW_BASE, basis: { state: 'no_rule' } });
       expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
@@ -241,6 +273,9 @@ describe('AdminKickoffTaxSection', () => {
       ruleGap: true,
       ruleAppliesNow: false,
       deliveredToAustralia: false,
+      requestDeliveredToAustralia: false,
+      companyId: 'co-1',
+      companyFlagCompanyId: null,
       canFlag: false,
       canRetry: true,
     };
@@ -313,6 +348,9 @@ describe('AdminKickoffTaxSection', () => {
         ruleGap: false,
         ruleAppliesNow: false,
         deliveredToAustralia: false,
+        requestDeliveredToAustralia: false,
+        companyId: 'co-1',
+        companyFlagCompanyId: null,
         canFlag: false,
         canRetry: false,
       });
@@ -338,13 +376,24 @@ describe('AdminKickoffTaxSection', () => {
         ruleGap: false,
         ruleAppliesNow: false,
         deliveredToAustralia: false,
+        requestDeliveredToAustralia: false,
+        companyId: 'co-1',
+        companyFlagCompanyId: null,
         canFlag: true,
         canRetry: true,
       },
     ],
     [
       'preview',
-      { state: 'preview', basis: { state: 'unknown' }, deliveredToAustralia: false, canFlag: true },
+      {
+        state: 'preview',
+        basis: { state: 'unknown' },
+        deliveredToAustralia: false,
+        requestDeliveredToAustralia: false,
+        companyId: 'co-1',
+        companyFlagCompanyId: null,
+        canFlag: true,
+      },
     ],
   ])('has no accessibility violations (%s)', async (_name, tax) => {
     const { container } = renderSection(tax);

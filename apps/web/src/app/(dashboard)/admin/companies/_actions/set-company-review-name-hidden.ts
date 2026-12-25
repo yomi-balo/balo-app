@@ -3,6 +3,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { companiesRepository } from '@balo/db';
+import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import type { CompanyDetailsActionResult } from '../_lib/company-details-types';
 import { requireCompanyDetailsManager } from './_shared/require-company-details-manager';
 import {
@@ -30,7 +31,7 @@ const inputSchema = z
 export async function setCompanyReviewNameHiddenAction(
   input: z.infer<typeof inputSchema>
 ): Promise<CompanyDetailsActionResult> {
-  const auth = await requireCompanyDetailsManager();
+  const auth = await requireCompanyDetailsManager(PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS);
   if (!auth.ok) return denied(auth.error);
 
   const parsed = inputSchema.safeParse(input);

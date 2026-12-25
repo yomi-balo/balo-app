@@ -35,7 +35,10 @@ function previewHeadline(basis: CompanyTaxBasis, deliveredToAustralia: boolean):
   switch (basis.state) {
     case 'applies': {
       const base = `${basis.label} ${formatRatePercent(basis.rateBps)}`;
-      return deliveredToAustralia ? `${base}${TEAM_IN_AU_SUFFIX}` : base;
+      // The flag changes nothing for an Australian client, so only an overseas one is marked.
+      return deliveredToAustralia && basis.countryCode !== 'AU'
+        ? `${base}${TEAM_IN_AU_SUFFIX}`
+        : base;
     }
     case 'none':
       return basis.note ?? basis.label;
@@ -196,7 +199,9 @@ function PreviewTaxBody({
       {tax.canFlag && (
         <TeamInAustraliaFlag
           requestId={requestId}
-          deliveredToAustralia={tax.deliveredToAustralia}
+          companyId={tax.companyId}
+          deliveredToAustralia={tax.requestDeliveredToAustralia}
+          companyFlagCompanyId={tax.companyFlagCompanyId}
         />
       )}
     </div>
@@ -258,7 +263,9 @@ function HeldTaxBody({
       {tax.canFlag && (
         <TeamInAustraliaFlag
           requestId={requestId}
-          deliveredToAustralia={tax.deliveredToAustralia}
+          companyId={tax.companyId}
+          deliveredToAustralia={tax.requestDeliveredToAustralia}
+          companyFlagCompanyId={tax.companyFlagCompanyId}
         />
       )}
     </div>

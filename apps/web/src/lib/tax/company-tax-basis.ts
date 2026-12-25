@@ -1,7 +1,11 @@
 import 'server-only';
 
 import { companiesRepository, companyBillingRepository } from '@balo/db';
-import { normalizeCountryCode, taxIdStateFor } from '@balo/shared/tax';
+import {
+  effectiveDeliveredToAustralia,
+  normalizeCountryCode,
+  taxIdStateFor,
+} from '@balo/shared/tax';
 import { log } from '@/lib/logging';
 import { taxService } from './tax-service';
 import type { CompanyTaxBasis } from './proposal-tax-preview';
@@ -11,8 +15,8 @@ import type { CompanyTaxBasis } from './proposal-tax-preview';
  *
  * Country = the billing-details country when present, else the company's own country; neither
  * → `unknown` and the service is never called (a blank country must never read as foreign or
- * GST-free). `deliveredToAustralia` is `false` unless the caller passes staff's BAL-713 flag, so
- * the client-facing previews stay unchanged and only the staff panel honours it.
+ * GST-free). The company's "team in Australia" flag (BAL-719) always applies. Only the staff panel
+ * passes `deliveredToAustralia`, to add the request's own flag; client-facing previews do not.
  *
  * Never throws: a preview must not fail a page, the PDF or an email. A repository or service
  * error is logged and degrades to `no_rule`, which shows no tax line.
@@ -37,10 +41,14 @@ export async function resolveCompanyTaxBasis(
       return { state: 'unknown' };
     }
 
+    const { deliveredToAustralia } = effectiveDeliveredToAustralia({
+      request: options.deliveredToAustralia ?? false,
+      company: company?.deliveredToAustralia ?? false,
+    });
     const resolution = await taxService.resolveForClient({
       clientCountry: countryCode,
       taxIdState: taxIdStateFor(billing?.taxId),
-      deliveredToAustralia: options.deliveredToAustralia ?? false,
+      deliveredToAustralia,
     });
 
     if (resolution.outcome === 'no_rule') {
@@ -49,11 +57,17 @@ export async function resolveCompanyTaxBasis(
     if (resolution.rateBps === 0) {
       return { state: 'none', countryCode, label: resolution.label, note: resolution.note };
     }
+    // Balo AU treats an overseas client as domestic only when the team is in Australia.
+    const teamInAustralia =
+      countryCode !== 'AU' &&
+      resolution.billingEntityCode === 'AU' &&
+      resolution.clientScope === 'domestic';
     return {
       state: 'applies',
       countryCode,
       label: resolution.label,
       rateBps: resolution.rateBps,
+      ...(teamInAustralia ? { teamInAustralia } : {}),
     };
   } catch (error) {
     log.error('Tax preview could not be resolved', {

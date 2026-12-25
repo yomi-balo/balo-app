@@ -412,6 +412,17 @@ describe('describeAuditEvent — mapped actions', () => {
       expected: 'Team in Australia flag removed — "Entered by mistake"',
     },
     {
+      action: 'company.delivered_to_australia_set',
+      metadata: { from: false, to: true, reason: 'All work is for the Sydney team' },
+      expected:
+        'Marked as delivered to a team in Australia for every project — "All work is for the Sydney team"',
+    },
+    {
+      action: 'company.delivered_to_australia_set',
+      metadata: { from: true, to: false, reason: 'The team moved' },
+      expected: 'Company-wide team in Australia flag removed — "The team moved"',
+    },
+    {
       action: 'project_request.closed',
       metadata: {
         reason: 'won',

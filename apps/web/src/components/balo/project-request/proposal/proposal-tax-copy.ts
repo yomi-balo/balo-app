@@ -73,8 +73,12 @@ export function withTax(
 }
 
 function finePrint(doc: TaxDoc, countryCode: string): string {
-  const base = `Worked out for a company in ${billingCountryName(countryCode)}. Confirmed when you add billing details.`;
   const preview = doc.taxPreview;
+  const why =
+    preview?.state === 'applies' && preview.teamInAustralia === true
+      ? ` ${preview.label} applies because the team is in Australia.`
+      : '';
+  const base = `Worked out for a company in ${billingCountryName(countryCode)}.${why} Confirmed when you add billing details.`;
   if (doc.pricingMethod === 'tm' && preview?.state === 'applies') {
     return `${base} ${preview.label} is added to each invoice.`;
   }

@@ -6,6 +6,7 @@ describe('ADMIN_COMPANY_SERVER_EVENTS', () => {
     expect(Object.keys(ADMIN_COMPANY_SERVER_EVENTS)).toEqual([
       'INDUSTRY_SET',
       'REVIEW_NAME_TOGGLED',
+      'TEAM_IN_AUSTRALIA_SET',
     ]);
   });
 
@@ -13,6 +14,9 @@ describe('ADMIN_COMPANY_SERVER_EVENTS', () => {
     expect(ADMIN_COMPANY_SERVER_EVENTS.INDUSTRY_SET).toBe('admin_company_industry_set');
     expect(ADMIN_COMPANY_SERVER_EVENTS.REVIEW_NAME_TOGGLED).toBe(
       'admin_company_review_name_toggled'
+    );
+    expect(ADMIN_COMPANY_SERVER_EVENTS.TEAM_IN_AUSTRALIA_SET).toBe(
+      'admin_company_team_in_australia_set'
     );
   });
 

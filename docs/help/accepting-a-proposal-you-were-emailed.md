@@ -92,6 +92,8 @@ If you open a proposal that was emailed to a colleague, sign in with your own wo
 
 Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The
 proposal shows it as **+ GST** beside the price, with the GST amount and the total underneath.
+An overseas company buying for an Australian team may be billed GST when Balo staff have marked the
+team as being in Australia.
 That is a preview, worked out for your company's country. It's confirmed when you add your billing
 details. If the proposal doesn't know your company's country yet, ask an admin of your company to
 add it. If your billing country differs from your company's, the first invoice shows the updated total.

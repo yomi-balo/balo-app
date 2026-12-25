@@ -9,6 +9,10 @@ export interface CompanyDetailsDto {
   industryIsActive: boolean | null;
   /** ISO timestamp, or `null` when the company's name may show on reviews. */
   reviewNameHiddenAt: string | null;
+  /** The company-wide "team in Australia" tax flag. */
+  deliveredToAustralia: boolean;
+  /** ISO timestamp of the flag's latest change, or `null` when it has never been changed. */
+  deliveredToAustraliaSetAt: string | null;
 }
 
 export interface IndustryOptionDto {

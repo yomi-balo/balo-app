@@ -1509,6 +1509,8 @@ describe('companiesRepository.findAdminDetailsById — the STAFF read (BAL-630)'
       industryName: 'Logistics',
       industryIsActive: true,
       reviewNameHiddenAt: null,
+      deliveredToAustralia: false,
+      deliveredToAustraliaSetAt: null,
     });
     expect(JSON.stringify(row)).not.toContain('northwind.test');
   });
@@ -1838,6 +1840,143 @@ describe('companiesRepository.setReviewNameHidden (BAL-630)', () => {
     await expect(companyAuditRows(company.id, 'company.review_name_hidden')).resolves.toHaveLength(
       0
     );
+  });
+});
+
+// ── BAL-719: company-wide "team in Australia" flag ───────────────────
+
+const TEAM_IN_AUSTRALIA_AUDIT = 'company.delivered_to_australia_set';
+
+async function teamInAustraliaColumnsOf(companyId: string): Promise<{
+  deliveredToAustralia: boolean;
+  setByUserId: string | null;
+  setAt: Date | null;
+  updatedAt: Date;
+}> {
+  const [row] = await db
+    .select({
+      deliveredToAustralia: companies.deliveredToAustralia,
+      setByUserId: companies.deliveredToAustraliaSetByUserId,
+      setAt: companies.deliveredToAustraliaSetAt,
+      updatedAt: companies.updatedAt,
+    })
+    .from(companies)
+    .where(eq(companies.id, companyId));
+  if (row === undefined) throw new Error(`company ${companyId} not found`);
+  return row;
+}
+
+describe('companiesRepository.setDeliveredToAustralia (BAL-719)', () => {
+  it('writes the flag, actor and time with exactly one audit row', async () => {
+    const actor = await userFactory();
+    const company = await companyFactory({ name: 'Northwind', updatedAt: SEEDED_UPDATED_AT });
+
+    const result = await companiesRepository.setDeliveredToAustralia({
+      companyId: company.id,
+      deliveredToAustralia: true,
+      actorUserId: actor.id,
+      reason: 'All work is for the Sydney team',
+    });
+
+    expect(result).toEqual({
+      outcome: 'changed',
+      companyName: 'Northwind',
+      deliveredToAustralia: true,
+    });
+    const stored = await teamInAustraliaColumnsOf(company.id);
+    expect(stored.deliveredToAustralia).toBe(true);
+    expect(stored.setByUserId).toBe(actor.id);
+    expect(stored.setAt).toBeInstanceOf(Date);
+    expect(stored.updatedAt.getTime()).toBeGreaterThan(SEEDED_UPDATED_AT.getTime());
+
+    const audits = await companyAuditRows(company.id, TEAM_IN_AUSTRALIA_AUDIT);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.actorUserId).toBe(actor.id);
+    expect(audits[0]?.metadata).toEqual({
+      from: false,
+      to: true,
+      reason: 'All work is for the Sydney team',
+    });
+  });
+
+  it('records the clearing actor and time on a clear', async () => {
+    const setter = await userFactory();
+    const clearer = await userFactory();
+    const company = await companyFactory({
+      deliveredToAustralia: true,
+      deliveredToAustraliaSetByUserId: setter.id,
+      deliveredToAustraliaSetAt: SEEDED_UPDATED_AT,
+    });
+
+    await companiesRepository.setDeliveredToAustralia({
+      companyId: company.id,
+      deliveredToAustralia: false,
+      actorUserId: clearer.id,
+      reason: 'The team moved',
+    });
+
+    const stored = await teamInAustraliaColumnsOf(company.id);
+    expect(stored.deliveredToAustralia).toBe(false);
+    expect(stored.setByUserId).toBe(clearer.id);
+    expect(stored.setAt?.getTime()).toBeGreaterThan(SEEDED_UPDATED_AT.getTime());
+    const audits = await companyAuditRows(company.id, TEAM_IN_AUSTRALIA_AUDIT);
+    expect(audits[0]?.metadata).toEqual({ from: true, to: false, reason: 'The team moved' });
+  });
+
+  it('returns unchanged with no write and no audit row when the value already matches', async () => {
+    const actor = await userFactory();
+    const company = await companyFactory({ name: 'Northwind', updatedAt: SEEDED_UPDATED_AT });
+
+    const result = await companiesRepository.setDeliveredToAustralia({
+      companyId: company.id,
+      deliveredToAustralia: false,
+      actorUserId: actor.id,
+      reason: 'No change',
+    });
+
+    expect(result).toEqual({
+      outcome: 'unchanged',
+      companyName: 'Northwind',
+      deliveredToAustralia: false,
+    });
+    const stored = await teamInAustraliaColumnsOf(company.id);
+    expect(stored.setByUserId).toBeNull();
+    expect(stored.updatedAt.toISOString()).toBe(SEEDED_UPDATED_AT.toISOString());
+    await expect(companyAuditRows(company.id, TEAM_IN_AUSTRALIA_AUDIT)).resolves.toHaveLength(0);
+  });
+
+  it('returns company_not_found for an unknown company', async () => {
+    const actor = await userFactory();
+    await expect(
+      companiesRepository.setDeliveredToAustralia({
+        companyId: randomUUID(),
+        deliveredToAustralia: true,
+        actorUserId: actor.id,
+        reason: 'x',
+      })
+    ).resolves.toEqual({ outcome: 'company_not_found' });
+  });
+
+  it('rolls the flag back when the audit insert throws (atomicity)', async () => {
+    const actor = await userFactory();
+    const company = await companyFactory();
+    const spy = vi
+      .spyOn(auditEventsRepository, 'record')
+      .mockRejectedValueOnce(new Error('audit boom'));
+
+    await expect(
+      companiesRepository.setDeliveredToAustralia({
+        companyId: company.id,
+        deliveredToAustralia: true,
+        actorUserId: actor.id,
+        reason: 'x',
+      })
+    ).rejects.toThrow('audit boom');
+    spy.mockRestore();
+
+    const stored = await teamInAustraliaColumnsOf(company.id);
+    expect(stored.deliveredToAustralia).toBe(false);
+    expect(stored.setByUserId).toBeNull();
   });
 });
 

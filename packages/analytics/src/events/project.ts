@@ -16,7 +16,7 @@ import type {
   QuickQuestionFactKey,
   RequestRiskSignal,
 } from '@balo/shared/project-requests';
-import type { NoRuleReason } from '@balo/shared/tax';
+import type { DeliveredToAustraliaSource, NoRuleReason } from '@balo/shared/tax';
 
 export const PROJECT_EVENTS = {
   PROJECT_DRAWER_OPENED: 'project_drawer_opened',
@@ -634,6 +634,8 @@ export const PROJECT_SERVER_EVENTS = {
   // rule applies. SERVER-SIDE, from the web layer once the gate or "Try again" has committed.
   // `distinct_id` is the acting user, or a `system:` id when the board's auto-skip confirmed the
   // gate. Rate and billing company only: never a tax number, address or company name.
+  // `delivered_to_australia` is the effective value (the request's flag OR the company's);
+  // `delivered_to_australia_source` says which one supplied it.
   PROJECT_TAX_LOCKED: 'project_tax_locked',
   PROJECT_TAX_LOCK_BLOCKED: 'project_tax_lock_blocked',
   // BAL-702: an agency owner/admin handed a departed expert's open proposal to a teammate.
@@ -819,6 +821,7 @@ export interface ProjectServerEventMap {
     rate_bps: number;
     preview_differed: boolean;
     delivered_to_australia: boolean;
+    delivered_to_australia_source: DeliveredToAustraliaSource;
     /** Whether the client's own billing confirmation locked it, or staff used "Try again". */
     source: 'billing_confirmed' | 'staff_retry';
     distinct_id: string;

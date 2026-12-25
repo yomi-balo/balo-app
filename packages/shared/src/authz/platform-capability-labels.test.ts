@@ -59,13 +59,20 @@ describe('PLATFORM_CAPABILITY_LABELS', () => {
     }
   });
 
-  it('FAST_FORWARD_REQUEST has a note, and it is the only entry with one', () => {
-    const withNotes = Object.entries(PLATFORM_CAPABILITY_LABELS).filter(
-      ([, label]) => label.note !== undefined
+  it('only the kickoff gate and FAST_FORWARD_REQUEST carry a note', () => {
+    const withNotes = Object.entries(PLATFORM_CAPABILITY_LABELS)
+      .filter(([, label]) => label.note !== undefined)
+      .map(([key]) => key);
+    expect(withNotes).toHaveLength(2);
+    expect(withNotes).toEqual(
+      expect.arrayContaining([
+        PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE,
+        PLATFORM_CAPABILITIES.FAST_FORWARD_REQUEST,
+      ])
     );
-    expect(withNotes).toHaveLength(1);
-    const [[key]] = withNotes;
-    expect(key).toBe(PLATFORM_CAPABILITIES.FAST_FORWARD_REQUEST);
+    expect(PLATFORM_CAPABILITY_LABELS[PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE].note).toBe(
+      'Also sets the team in Australia tax flag, for one project or a whole company.'
+    );
     expect(PLATFORM_CAPABILITY_LABELS[PLATFORM_CAPABILITIES.FAST_FORWARD_REQUEST].note).toBe(
       'Only works in development. Does nothing in production.'
     );

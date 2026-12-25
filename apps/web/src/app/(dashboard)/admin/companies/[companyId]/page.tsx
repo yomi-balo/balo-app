@@ -10,13 +10,14 @@ import { CompanyDetailsWorkspace } from '../_components/company-details-workspac
 import type { IndustryOptionDto } from '../_lib/company-details-types';
 
 /**
- * The Balo-staff details page for one company: its industry and whether its name may show on
- * reviews.
+ * The Balo-staff details page for one company: its industry, whether its name may show on
+ * reviews, and whether its work is delivered to a team in Australia (tax).
  *
  * Reachability is gated on `VIEW_PLATFORM_ADMIN` (same as Lookup, which links here); anyone else
- * gets a 404. The controls are disabled for anyone without `MANAGE_COMPANY_DETAILS`, and every
- * Server Action re-checks that capability against the live row, so this render-time read is
- * cosmetic.
+ * gets a 404. The industry and reviews controls are disabled for anyone without
+ * `MANAGE_COMPANY_DETAILS`, and the tax switch for anyone without `MANAGE_ANY_KICKOFF_GATE`.
+ * Every Server Action re-checks its capability against the live row, so these render-time reads
+ * are cosmetic.
  *
  * The browser receives a projected `CompanyDetailsDto` (ISO dates), never the repository row.
  */
@@ -68,6 +69,7 @@ export default async function AdminCompanyDetailsPage({
 
   const industries = await loadIndustries(company.id);
   const canManage = hasPlatformCapability(user, PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS);
+  const canManageTax = hasPlatformCapability(user, PLATFORM_CAPABILITIES.MANAGE_ANY_KICKOFF_GATE);
 
   return (
     <>
@@ -81,9 +83,12 @@ export default async function AdminCompanyDetailsPage({
           industryName: company.industryName,
           industryIsActive: company.industryIsActive,
           reviewNameHiddenAt: company.reviewNameHiddenAt?.toISOString() ?? null,
+          deliveredToAustralia: company.deliveredToAustralia,
+          deliveredToAustraliaSetAt: company.deliveredToAustraliaSetAt?.toISOString() ?? null,
         }}
         industries={industries}
         canManage={canManage}
+        canManageTax={canManageTax}
       />
     </>
   );

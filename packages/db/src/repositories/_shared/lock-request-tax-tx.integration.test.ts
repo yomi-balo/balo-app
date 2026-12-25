@@ -83,6 +83,17 @@ async function seedRequest(input: {
   return request;
 }
 
+/** Turns the company's flag on; `setAt` is when staff did it, null when no time is recorded. */
+async function setCompanyDeliveredToAustralia(
+  companyId: string,
+  setAt: Date | null = null
+): Promise<void> {
+  await db
+    .update(companies)
+    .set({ deliveredToAustralia: true, deliveredToAustraliaSetAt: setAt })
+    .where(eq(companies.id, companyId));
+}
+
 /** Records the proposal the client accepted on `request`, at `acceptedAt`. */
 async function acceptProposal(request: ProjectRequest, acceptedAt: Date): Promise<void> {
   if (request.expertProfileId === null) throw new Error('seeded request has no expert');
@@ -180,6 +191,7 @@ describe('lockRequestTaxTx — a rule applies', () => {
       label: 'GST',
       previewDiffered: false,
       deliveredToAustralia: false,
+      deliveredToAustraliaSource: 'none',
     });
     const reloaded = await reload(request.id);
     expect(locked).toEqual(reloaded);
@@ -208,6 +220,7 @@ describe('lockRequestTaxTx — a rule applies', () => {
       preview_differed: false,
       preview_rate_bps: 1000,
       delivered_to_australia: false,
+      delivered_to_australia_source: 'none',
       source: 'staff_retry',
     });
   });
@@ -236,9 +249,42 @@ describe('lockRequestTaxTx — a rule applies', () => {
       rateBps: 1000,
       label: 'GST',
       deliveredToAustralia: true,
+      deliveredToAustraliaSource: 'request',
     });
     const [audit] = await taxLockedAudits(request.id);
     expect(audit?.metadata).toMatchObject({ country_code: 'US', delivered_to_australia: true });
+  });
+
+  it('bills GST from the company’s flag, leaving the request’s own flag off', async () => {
+    const request = await seedRequest({ billingCountry: 'US' });
+    await setCompanyDeliveredToAustralia(request.companyId);
+
+    const { taxLock } = await lockOnTx(request.id);
+
+    expect(taxLock).toMatchObject({
+      outcome: 'locked',
+      ruleId: await auRuleId('domestic'),
+      rateBps: 1000,
+      deliveredToAustralia: true,
+      deliveredToAustraliaSource: 'company',
+    });
+    expect((await reload(request.id)).deliveredToAustralia).toBe(false);
+    const [audit] = await taxLockedAudits(request.id);
+    expect(audit?.metadata).toMatchObject({
+      delivered_to_australia: true,
+      delivered_to_australia_source: 'company',
+    });
+  });
+
+  it('names the request as the source when both flags are on', async () => {
+    const request = await seedRequest({ billingCountry: 'US', deliveredToAustralia: true });
+    await setCompanyDeliveredToAustralia(request.companyId);
+
+    const { taxLock } = await lockOnTx(request.id);
+
+    expect(taxLock).toMatchObject({ outcome: 'locked', deliveredToAustraliaSource: 'request' });
+    const [audit] = await taxLockedAudits(request.id);
+    expect(audit?.metadata).toMatchObject({ delivered_to_australia_source: 'request' });
   });
 
   it('reads the tax config on the caller’s transaction, never the base client', async () => {
@@ -351,6 +397,48 @@ describe('lockRequestTaxTx — preview comparison for a repeat company', () => {
     expect((await reload(request.id)).taxPreviewRateBps).toBe(0);
   });
 
+  it.each([
+    { when: 'before', setDaysAgo: 2, previewDiffered: false, previewRateBps: 1000 },
+    { when: 'after', setDaysAgo: 0, previewDiffered: true, previewRateBps: 0 },
+  ])(
+    'counts the company’s flag in the preview only when it was set before acceptance: $when',
+    async ({ setDaysAgo, previewDiffered, previewRateBps }) => {
+      const request = await seedRequest({
+        billingCountry: 'US',
+        billingUpdatedAt: new Date(Date.now() - 3 * DAY_MS),
+      });
+      await setCompanyDeliveredToAustralia(
+        request.companyId,
+        new Date(Date.now() - setDaysAgo * DAY_MS)
+      );
+      await acceptProposal(request, new Date(Date.now() - DAY_MS));
+
+      const { taxLock } = await lockOnTx(request.id);
+
+      expect(taxLock).toMatchObject({ outcome: 'locked', rateBps: 1000, previewDiffered });
+      expect((await reload(request.id)).taxPreviewRateBps).toBe(previewRateBps);
+      const [audit] = await taxLockedAudits(request.id);
+      expect(audit?.metadata).toMatchObject({
+        preview_differed: previewDiffered,
+        preview_rate_bps: previewRateBps,
+      });
+    }
+  );
+
+  it('counts a company flag with no recorded set time as seen by the client', async () => {
+    const request = await seedRequest({
+      billingCountry: 'US',
+      billingUpdatedAt: new Date(Date.now() - 2 * DAY_MS),
+    });
+    await setCompanyDeliveredToAustralia(request.companyId);
+    await acceptProposal(request, new Date(Date.now() - DAY_MS));
+
+    const { taxLock } = await lockOnTx(request.id);
+
+    expect(taxLock).toMatchObject({ outcome: 'locked', rateBps: 1000, previewDiffered: false });
+    expect((await reload(request.id)).taxPreviewRateBps).toBe(1000);
+  });
+
   it('falls back to the company country when billing was edited after acceptance', async () => {
     const request = await seedRequest({ billingCountry: 'NZ', companyCountry: 'AU' });
     await acceptProposal(request, new Date(Date.now() - DAY_MS));
@@ -399,6 +487,19 @@ describe('lockRequestTaxTx — nothing is written', () => {
     expect(returned).toEqual(first);
     expect(await reload(request.id)).toEqual(first);
     expect(await taxLockedAudits(request.id)).toHaveLength(1);
+  });
+
+  it('never rewrites a lock when the company is flagged afterwards', async () => {
+    const request = await seedRequest({ billingCountry: 'US' });
+    await lockOnTx(request.id);
+    const first = await reload(request.id);
+    await setCompanyDeliveredToAustralia(request.companyId);
+
+    const { taxLock } = await lockOnTx(request.id);
+
+    expect(taxLock).toEqual({ outcome: 'already_locked' });
+    expect(await reload(request.id)).toEqual(first);
+    expect(first.taxRateBps).toBe(0);
   });
 
   it('fails closed with no_billing_details when the company has no billing row', async () => {

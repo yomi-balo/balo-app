@@ -1,9 +1,11 @@
 import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import {
+  effectiveDeliveredToAustralia,
   normalizeCountryCode,
   resolveClientTax,
   taxIdStateFor,
   type BillingEntityCode,
+  type DeliveredToAustraliaSource,
   type NoRuleReason,
   type TaxIdState,
 } from '@balo/shared/tax';
@@ -31,6 +33,7 @@ export type KickoffTaxLockOutcome =
       label: string;
       previewDiffered: boolean;
       deliveredToAustralia: boolean;
+      deliveredToAustraliaSource: DeliveredToAustraliaSource;
     }
   | { outcome: 'already_locked' }
   | { outcome: 'no_rule'; reason: KickoffTaxNoRuleReason };
@@ -50,13 +53,18 @@ interface TaxPreview {
 interface PreviewBasis {
   countryCode: string | null;
   taxIdState: TaxIdState;
+  /**
+   * The company's flag, only if it was on before the client accepted. Staff set the request's
+   * after acceptance, so no preview had that one.
+   */
+  deliveredToAustralia: boolean;
 }
 
 /**
  * What the client saw before the lock, rebuilt from `basis`. It differs from the lock when the
  * preview had a country and its rate is not the locked rate, or the preview had no rule. With no
  * preview country the client saw no tax line, so it is treated as a 0% preview and the lock
- * differs whenever it charges tax. Never delivered to Australia: the client-facing preview ignores staff's flag.
+ * differs whenever it charges tax.
  */
 function previewFor(
   snapshot: BillingConfigSnapshot,
@@ -73,7 +81,7 @@ function previewFor(
     rules: snapshot.rules,
     clientCountry: country,
     taxIdState: basis.taxIdState,
-    deliveredToAustralia: false,
+    deliveredToAustralia: basis.deliveredToAustralia,
   });
   if (preview.outcome === 'no_rule') {
     return { differed: true, rateBps: null };
@@ -97,6 +105,15 @@ function previewFor(
  * - A billing country that is not ISO alpha-2 → `no_rule` / `unknown_country`, nothing written.
  * - The resolver finds no rule → `no_rule` with its reason, nothing written.
  * - Otherwise → the lock columns, the preview comparison and the audit row.
+ *
+ * "Delivered to a team in Australia" is the request's flag OR the company's
+ * (`effectiveDeliveredToAustralia`). The company row is read, not locked, so a later toggle
+ * affects later locks only. The request's own flag is never written here; the audit row
+ * records the effective value and which flag supplied it.
+ *
+ * The preview comparison counts the company's flag only if the client could have seen it: the
+ * flag is on and either has no set time or was set before the accepted proposal's `acceptedAt`.
+ * A flag set at or after acceptance therefore records `preview_differed` when it adds tax.
  *
  * Rules, routing and billing companies are read on `tx`, so the lock sees the same config the
  * transaction does. The upfront tax amount is never stored here: it is derived from the client
@@ -128,6 +145,21 @@ export async function lockRequestTaxTx(
     return { request: current, taxLock: { outcome: 'no_rule', reason: 'unknown_country' } };
   }
 
+  // Read once, before the snapshot: supplies the company flag and the preview's country fallback.
+  const [company] = await tx
+    .select({
+      countryCode: companies.countryCode,
+      deliveredToAustralia: companies.deliveredToAustralia,
+      deliveredToAustraliaSetAt: companies.deliveredToAustraliaSetAt,
+    })
+    .from(companies)
+    .where(eq(companies.id, current.companyId));
+  const companyDeliveredToAustralia = company?.deliveredToAustralia ?? false;
+  const delivered = effectiveDeliveredToAustralia({
+    request: current.deliveredToAustralia,
+    company: companyDeliveredToAustralia,
+  });
+
   const snapshot = await billingConfigRepository.loadConfig(tx);
   const resolution = resolveClientTax({
     routing: snapshot.routing,
@@ -135,7 +167,7 @@ export async function lockRequestTaxTx(
     rules: snapshot.rules,
     clientCountry: countryCode,
     taxIdState: taxIdStateFor(billing.taxId),
-    deliveredToAustralia: current.deliveredToAustralia,
+    deliveredToAustralia: delivered.deliveredToAustralia,
   });
   if (resolution.outcome === 'no_rule') {
     return { request: current, taxLock: { outcome: 'no_rule', reason: resolution.reason } };
@@ -166,17 +198,23 @@ export async function lockRequestTaxTx(
     .orderBy(desc(proposals.acceptedAt))
     .limit(1);
   const acceptedAt = accepted?.acceptedAt ?? null;
-  let previewBasis: PreviewBasis;
+  let previewBasis: Omit<PreviewBasis, 'deliveredToAustralia'>;
   if (acceptedAt !== null && billing.updatedAt < acceptedAt) {
     previewBasis = { countryCode, taxIdState: taxIdStateFor(billing.taxId) };
   } else {
-    const [company] = await tx
-      .select({ countryCode: companies.countryCode })
-      .from(companies)
-      .where(eq(companies.id, current.companyId));
     previewBasis = { countryCode: company?.countryCode ?? null, taxIdState: 'missing' };
   }
-  const preview = previewFor(snapshot, previewBasis, resolution.rateBps);
+  const flagSetAt = company?.deliveredToAustraliaSetAt ?? null;
+  const flagPredatesAcceptance =
+    flagSetAt === null || (acceptedAt !== null && flagSetAt < acceptedAt);
+  const preview = previewFor(
+    snapshot,
+    {
+      ...previewBasis,
+      deliveredToAustralia: companyDeliveredToAustralia && flagPredatesAcceptance,
+    },
+    resolution.rateBps
+  );
 
   const [updated] = await tx
     .update(projectRequests)
@@ -216,7 +254,8 @@ export async function lockRequestTaxTx(
         country_code: countryCode,
         preview_differed: preview.differed,
         preview_rate_bps: preview.rateBps,
-        delivered_to_australia: current.deliveredToAustralia,
+        delivered_to_australia: delivered.deliveredToAustralia,
+        delivered_to_australia_source: delivered.source,
         source: input.source,
       },
     },
@@ -232,7 +271,8 @@ export async function lockRequestTaxTx(
       rateBps: resolution.rateBps,
       label: resolution.label,
       previewDiffered: preview.differed,
-      deliveredToAustralia: current.deliveredToAustralia,
+      deliveredToAustralia: delivered.deliveredToAustralia,
+      deliveredToAustraliaSource: delivered.source,
     },
   };
 }

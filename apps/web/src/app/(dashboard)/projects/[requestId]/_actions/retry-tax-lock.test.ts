@@ -52,6 +52,7 @@ function lockedOutcome(rateBps: number, label: string): Record<string, unknown> 
     label,
     previewDiffered: false,
     deliveredToAustralia: false,
+    deliveredToAustraliaSource: 'none',
   };
 }
 
