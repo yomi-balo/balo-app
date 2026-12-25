@@ -68,6 +68,15 @@ export function assertLandingTarget(landingUrl?: string, appUrl?: string): strin
   return landingUrl;
 }
 
+/**
+ * The Supabase project ref `DATABASE_URL` reaches, or `unknown` for a URL that names none (a
+ * local database). Never echoes the URL.
+ */
+export function describeTargetRef(appUrl: string | undefined): string {
+  if (appUrl === undefined || appUrl === '') throw new ExtractError(`${APP_VAR} is required`);
+  return projectRef(parsePostgresUrl(appUrl, APP_VAR)) ?? 'unknown';
+}
+
 /** The Supabase project behind the deployed apps' database; a load is never applied to it. */
 export const BALO_DEV_PROJECT_REF = 'xlzontjpdlfndlmmwvgx';
 

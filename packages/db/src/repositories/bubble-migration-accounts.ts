@@ -379,6 +379,28 @@ export const bubbleMigrationAccountsRepository = {
   },
 
   /**
+   * The Balo company id each of these Bubble company ids landed as. Read-only: it never creates
+   * the table, so a target that has not been loaded yet answers with an empty map. An `id_map`
+   * row means the company landed, because `resolveMappedId` writes it in the same transaction as
+   * the company row. Only `company` entries are read; a `personal_workspace` entry sharing a
+   * Bubble id is never returned.
+   */
+  readCompanyIdMap: async (bubbleIds: readonly string[]): Promise<Map<string, string>> => {
+    const map = new Map<string, string>();
+    if (bubbleIds.length === 0) return map;
+    const [present] = await db.execute<{ present: boolean }>(
+      sql`SELECT to_regclass('bubble_migration.id_map') IS NOT NULL AS present`
+    );
+    if (present?.present !== true) return map;
+    const rows = await db
+      .select({ bubbleId: idMap.bubbleId, baloId: idMap.baloId })
+      .from(idMap)
+      .where(and(eq(idMap.entity, 'company'), inArray(idMap.bubbleId, [...bubbleIds])));
+    for (const row of rows) map.set(row.bubbleId, row.baloId);
+    return map;
+  },
+
+  /**
    * The `workos_id` of one live user, or `undefined` when the target has none: a row loaded from
    * Bubble first, then the oldest. The loader checks this id exists in the WorkOS environment its
    * key points at before writing anything.

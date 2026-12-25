@@ -67,7 +67,7 @@ function parseArgs(args: readonly string[]): LoadAccountsArgs | undefined {
   return { runId, apply: { targetRef: ref, workosEnv } };
 }
 
-async function readComplete(
+export async function readComplete(
   store: ReturnType<CommandDeps['openLandingStore']>,
   runId: string,
   typeKey: string

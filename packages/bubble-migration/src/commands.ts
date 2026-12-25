@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { openAccountTarget, type AccountTargetHandle } from './accounts/account-target';
+import { openBalanceTarget, type BalanceTargetHandle } from './balances/opening-balance-target';
 import { createWorkosUsers, type WorkosUsers } from './accounts/workos-users';
 import { USAGE, UUID_PATTERN } from './cli-usage';
 import { fetchMeta } from './client';
@@ -12,6 +13,7 @@ import { runExtraction } from './extract';
 import { assertLandingTarget } from './landing-guard';
 import { openLandingStore } from './landing-store';
 import { runLoadAccounts } from './load-accounts-command';
+import { runLoadOpeningBalances } from './load-opening-balances-command';
 import { runTextCensus } from './text-census-command';
 import { runStripeBalanceReport, writeReportFilesUnder } from './stripe-balance-command';
 import { readMetaFile, readSnapshot, snapshotHash, writeSnapshot, type BubbleMeta } from './meta';
@@ -46,6 +48,8 @@ export interface CommandDeps {
   readExcludedEmails(): Promise<string>;
   /** Loads `@balo/db` and connects: called only once every apply guard has passed. */
   openAccountTarget(): Promise<AccountTargetHandle>;
+  /** Loads `@balo/db` and connects: the dry run calls it too, because it reads `id_map`. */
+  openBalanceTarget(): Promise<BalanceTargetHandle>;
   createWorkosUsers(apiKey: string): Promise<WorkosUsers>;
 }
 
@@ -171,6 +175,7 @@ export async function runCommand(argv: readonly string[], deps: CommandDeps): Pr
     if (command === 'stripe-balance-report') return await runStripeBalanceReport(args, deps);
     if (command === 'text-census') return await runTextCensus(args, deps);
     if (command === 'load-accounts') return await runLoadAccounts(args, deps);
+    if (command === 'load-opening-balances') return await runLoadOpeningBalances(args, deps);
     deps.err(USAGE);
     return 2;
   } catch (error) {
@@ -217,6 +222,7 @@ export function defaultDeps(): CommandDeps {
     writeReportFiles: (dirName, files) => writeReportFilesUnder(OUT_DIR, dirName, files),
     readExcludedEmails: () => readExcludedEmailsFile(),
     openAccountTarget: () => openAccountTarget(),
+    openBalanceTarget: () => openBalanceTarget(),
     createWorkosUsers: (apiKey) => createWorkosUsers(apiKey, sleepFor),
   };
 }
