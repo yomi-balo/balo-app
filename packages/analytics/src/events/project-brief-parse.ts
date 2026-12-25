@@ -15,6 +15,7 @@ export interface ProjectBriefParseCompletionRow {
   requestedByUserId: string;
   sourceEngagementId: string | null;
   sourceDocuments: readonly unknown[];
+  sourceText: string | null;
   result: Pick<ProjectBriefParseResult, 'tagIds' | 'productIds'> | null;
   failureReason: string | null;
   modelId: string | null;
@@ -46,19 +47,34 @@ function isTextSourceDocument(document: unknown): boolean {
   return isTextProjectDocumentContentType((document as { contentType?: unknown }).contentType);
 }
 
+type CompletionProperties =
+  ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED];
+
+/** What the draft was made from: a case, or the requester's documents, typed text or both. */
+function completionSource(
+  row: ProjectBriefParseCompletionRow,
+  textLength: number
+): CompletionProperties['source'] {
+  if (row.sourceEngagementId !== null) return 'case';
+  if (textLength === 0) return 'documents';
+  return row.sourceDocuments.length === 0 ? 'text' : 'text_and_documents';
+}
+
 /**
  * The ONE place `project_brief_parse_completed`'s properties are built, so the api success, the
  * api failure handler and the web enqueue-failed write never fork the mapping. Counts, ids and
- * model metadata only: never a title, description, file name or label.
+ * model metadata only: never a title, description, typed text, file name or label.
  */
 export function buildProjectBriefParseCompletedProperties(
   row: ProjectBriefParseCompletionRow,
   injection: AiInjectionAnalytics = NO_INJECTION_ANALYTICS
-): ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED] {
+): CompletionProperties {
+  const textLength = row.sourceText?.length ?? 0;
   return {
     status: row.result === null ? 'failed' : 'succeeded',
     failure_reason: narrowToProjectBriefFailureReason(row.failureReason),
-    source: row.sourceEngagementId === null ? 'documents' : 'case',
+    source: completionSource(row, textLength),
+    text_length: textLength,
     document_count: row.sourceDocuments.length,
     text_document_count: row.sourceDocuments.filter(isTextSourceDocument).length,
     tag_count: row.result?.tagIds.length ?? 0,

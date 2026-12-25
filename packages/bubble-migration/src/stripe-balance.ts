@@ -86,10 +86,7 @@ export interface MismatchRow {
   invoiceCreditBalanceMinor: number;
 }
 
-export interface DuplicateRef {
-  stripeCustomerId: string;
-  bubbleId: string;
-}
+export type DuplicateRef = CustomerRef;
 
 export interface JoinResult {
   runId: string;
@@ -153,7 +150,7 @@ export function parseCustomer(
   }
   const currency = typeof rawCurrency === 'string' ? rawCurrency.toLowerCase() : null;
   if (balance !== 0 && currency === null) {
-    throw new ExtractError(`Stripe customer ${id} has a balance but no currency`);
+    throw new ExtractError(`Stripe ${path} has a balance but no currency`);
   }
   return {
     id,
@@ -233,7 +230,7 @@ function rowsForCustomer(customer: CustomerBalance): CustomerRows {
   return { rows, mismatch };
 }
 
-function compareStrings(a: string, b: string): number {
+export function compareStrings(a: string, b: string): number {
   if (a < b) return -1;
   return a > b ? 1 : 0;
 }
@@ -280,6 +277,31 @@ function totalsFor(
   });
 }
 
+export interface CustomerRef {
+  stripeCustomerId: string;
+  bubbleId: string;
+}
+
+export interface CustomerRefs {
+  refs: CustomerRef[];
+  /** Bubble ids of companies whose caption value is blank. */
+  withoutId: string[];
+}
+
+/** One entry per company, in order; a blank or missing caption value gives an empty customer id. */
+function trimmedRefs(values: readonly CaptionValue[]): CustomerRef[] {
+  return values.map(({ bubbleId, value }) => ({ bubbleId, stripeCustomerId: value?.trim() ?? '' }));
+}
+
+/** Pairs each company with the Stripe customer id its caption names, trimmed; a blank value has none. */
+export function customerRefsOf(values: readonly CaptionValue[]): CustomerRefs {
+  const all = trimmedRefs(values);
+  return {
+    refs: all.filter((ref) => ref.stripeCustomerId !== ''),
+    withoutId: all.filter((ref) => ref.stripeCustomerId === '').map((ref) => ref.bubbleId),
+  };
+}
+
 function buildJoin(
   runId: string,
   values: readonly CaptionValue[],
@@ -289,13 +311,13 @@ function buildJoin(
   const companiesWithoutCustomer: CompanyWithoutCustomer[] = [];
   const refCounts = new Map<string, number>();
   const refs: DuplicateRef[] = [];
-  for (const { bubbleId, value } of values) {
-    const stripeCustomerId = value?.trim() ?? '';
+  for (const ref of trimmedRefs(values)) {
+    const { bubbleId, stripeCustomerId } = ref;
     if (stripeCustomerId === '') {
       companiesWithoutCustomer.push({ bubbleId, stripeCustomerId, reason: 'no_customer_id' });
       continue;
     }
-    refs.push({ stripeCustomerId, bubbleId });
+    refs.push(ref);
     refCounts.set(stripeCustomerId, (refCounts.get(stripeCustomerId) ?? 0) + 1);
     if (!customerIds.has(stripeCustomerId)) {
       companiesWithoutCustomer.push({ bubbleId, stripeCustomerId, reason: 'not_in_stripe' });
@@ -362,7 +384,7 @@ export function formatMajor(minor: number, currency: string): string {
   return `${minor < 0 ? '-' : ''}${whole}.${fraction}`;
 }
 
-function money(minor: number, currency: string): string {
+export function money(minor: number, currency: string): string {
   return `${minor} minor (${formatMajor(minor, currency)})`;
 }
 

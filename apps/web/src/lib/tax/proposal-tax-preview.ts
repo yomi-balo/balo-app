@@ -9,13 +9,20 @@ import { taxMinorFor } from '@balo/shared/tax';
  * preview is recomputed on every read, and it exists only on the client arm of a proposal doc
  * (the expert never sees it).
  *
- * - `applies`  — a rule with a positive rate; GST-style tax is added.
+ * - `applies`  — a rule with a positive rate; GST-style tax is added. `teamInAustralia` marks an
+ *                overseas company that is taxed only because its team is in Australia.
  * - `none`     — a rule with a zero rate (e.g. GST-free); `note` is the rule's invoice note.
  * - `unknown`  — the company has no country yet, so nothing can be worked out.
  * - `no_rule`  — a country is known but no rule applies (or the lookup failed); no tax line.
  */
 export type CompanyTaxBasis =
-  | { state: 'applies'; countryCode: string; label: string; rateBps: number }
+  | {
+      state: 'applies';
+      countryCode: string;
+      label: string;
+      rateBps: number;
+      teamInAustralia?: boolean;
+    }
   | { state: 'none'; countryCode: string; label: string; note: string | null }
   | { state: 'unknown' }
   | { state: 'no_rule' };

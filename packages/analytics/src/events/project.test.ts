@@ -1,5 +1,11 @@
 import { describe, it, expect, expectTypeOf } from 'vitest';
-import type { AiInjectionSignal, ProjectBriefFailureReason } from '@balo/shared/project-requests';
+import type {
+  AiInjectionSignal,
+  ProjectBriefFactBasis,
+  ProjectBriefFactKey,
+  ProjectBriefFailureReason,
+  QuickQuestionFactKey,
+} from '@balo/shared/project-requests';
 import {
   PROJECT_EVENTS,
   PROJECT_SERVER_EVENTS,
@@ -46,6 +52,28 @@ describe('PROJECT_EVENTS AI brief path (BAL-254)', () => {
     expect(PROJECT_EVENTS.PROJECT_AI_GENERATE_FAILED).toMatch(/^project_[a-z]+(_[a-z]+)*$/);
     expect(PROJECT_EVENTS.PROJECT_AI_REGENERATE_CLICKED).toMatch(/^project_[a-z]+(_[a-z]+)*$/);
     expect(PROJECT_EVENTS.PROJECT_AI_FIELDS_EDITED).toMatch(/^project_[a-z]+(_[a-z]+)*$/);
+  });
+});
+
+describe('PROJECT_EVENTS follow-up question (BAL-724)', () => {
+  it('maps to the feature-prefixed snake_case event names', () => {
+    expect(PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_SHOWN).toBe('project_ai_follow_up_shown');
+    expect(PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_ANSWERED).toBe('project_ai_follow_up_answered');
+  });
+
+  it('carries counts and flags only, never the question or the answer', () => {
+    expectTypeOf<
+      ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_SHOWN]
+    >().toEqualTypeOf<{ option_count: number; used_fallback: boolean }>();
+    expectTypeOf<
+      ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_ANSWERED]
+    >().toEqualTypeOf<{ selected_count: number; has_text: boolean }>();
+  });
+
+  it('includes the describe step', () => {
+    expectTypeOf<'describe'>().toExtend<
+      ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_STEP_VIEWED]['step']
+    >();
   });
 });
 
@@ -222,7 +250,8 @@ describe('PROJECT_SERVER_EVENTS.BRIEF_PARSE_COMPLETED (BAL-708)', () => {
     >().toEqualTypeOf<{
       status: 'succeeded' | 'failed';
       failure_reason: ProjectBriefFailureReason | null;
-      source: 'documents' | 'case';
+      source: 'documents' | 'text' | 'text_and_documents' | 'case';
+      text_length: number;
       document_count: number;
       text_document_count: number;
       tag_count: number;
@@ -398,5 +427,53 @@ describe('PROJECT_EVENTS terms events (BAL-662)', () => {
     expectTypeOf<
       ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.PROJECT_PROPOSAL_ACCEPTED]['terms_version']
     >().toEqualTypeOf<string>();
+  });
+});
+
+describe('PROJECT_EVENTS brief refine step (BAL-725)', () => {
+  it('maps to the feature-prefixed snake_case event names', () => {
+    expect(PROJECT_EVENTS.PROJECT_BRIEF_FACT_CHANGED).toBe('project_brief_fact_changed');
+    expect(PROJECT_EVENTS.PROJECT_QUICK_QUESTION_SHOWN).toBe('project_quick_question_shown');
+    expect(PROJECT_EVENTS.PROJECT_QUICK_QUESTION_ANSWERED).toBe('project_quick_question_answered');
+    expect(PROJECT_EVENTS.PROJECT_QUICK_QUESTION_SKIPPED).toBe('project_quick_question_skipped');
+  });
+
+  it('pins the refine event key set so a new constant is a deliberate change', () => {
+    expect(
+      Object.keys(PROJECT_EVENTS)
+        .filter(
+          (key) => key.startsWith('PROJECT_QUICK_QUESTION_') || key === 'PROJECT_BRIEF_FACT_CHANGED'
+        )
+        .sort((a, b) => a.localeCompare(b))
+    ).toEqual([
+      'PROJECT_BRIEF_FACT_CHANGED',
+      'PROJECT_QUICK_QUESTION_ANSWERED',
+      'PROJECT_QUICK_QUESTION_SHOWN',
+      'PROJECT_QUICK_QUESTION_SKIPPED',
+    ]);
+  });
+
+  it('carries fact names, bases and flags only, never a value or quote', () => {
+    expectTypeOf<
+      ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_BRIEF_FACT_CHANGED]
+    >().toEqualTypeOf<{
+      fact: ProjectBriefFactKey;
+      previous_basis: ProjectBriefFactBasis | 'missing';
+      same_value: boolean;
+    }>();
+    expectTypeOf<
+      ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_QUICK_QUESTION_SHOWN]
+    >().toEqualTypeOf<{
+      fact: QuickQuestionFactKey;
+    }>();
+  });
+
+  it('adds the refine and send steps and the submit counts', () => {
+    expectTypeOf<'refine' | 'send'>().toExtend<
+      ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_STEP_VIEWED]['step']
+    >();
+    expectTypeOf<ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_REQUEST_SUBMITTED]>().toHaveProperty(
+      'assumed_count'
+    );
   });
 });

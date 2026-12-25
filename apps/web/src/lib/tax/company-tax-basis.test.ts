@@ -75,6 +75,35 @@ describe('resolveCompanyTaxBasis', () => {
     );
   });
 
+  it('applies the company’s team-in-Australia flag when the caller passes none (BAL-719)', async () => {
+    findById.mockResolvedValue({ id: COMPANY_ID, countryCode: 'NZ', deliveredToAustralia: true });
+    await expect(resolveCompanyTaxBasis(COMPANY_ID)).resolves.toEqual({
+      state: 'applies',
+      countryCode: 'NZ',
+      label: 'GST',
+      rateBps: 1000,
+      teamInAustralia: true,
+    });
+    expect(resolveForClient).toHaveBeenCalledWith(
+      expect.objectContaining({ deliveredToAustralia: true })
+    );
+  });
+
+  it('keeps the company’s flag when the caller passes a false request flag', async () => {
+    findById.mockResolvedValue({ id: COMPANY_ID, countryCode: 'NZ', deliveredToAustralia: true });
+    await resolveCompanyTaxBasis(COMPANY_ID, { deliveredToAustralia: false });
+    expect(resolveForClient).toHaveBeenCalledWith(
+      expect.objectContaining({ deliveredToAustralia: true })
+    );
+  });
+
+  it('does not mark an overseas company billed by its own country’s entity', async () => {
+    findById.mockResolvedValue({ id: COMPANY_ID, countryCode: 'NZ', deliveredToAustralia: true });
+    resolveForClient.mockResolvedValue({ ...RULE_10, billingEntityCode: 'NZ' });
+    const basis = await resolveCompanyTaxBasis(COMPANY_ID);
+    expect(basis).not.toHaveProperty('teamInAustralia');
+  });
+
   it('prefers the billing country over the company country', async () => {
     findByCompanyId.mockResolvedValue({ countryCode: 'NZ', taxId: null });
     await resolveCompanyTaxBasis(COMPANY_ID);

@@ -13,8 +13,8 @@ import type { Metadata } from 'next';
  * `openGraph.siteName` / `type` / `locale`) — this module never sets `openGraph` explicitly.
  */
 export const MARKETING_HOME_METADATA: Metadata = {
-  // TODO(MJ): confirm the v4 title and description.
-  title: 'Make your Salesforce investment pay off — Balo',
+  // The title matches the live production site (balo.expert). The description is still to be confirmed.
+  title: 'Balo | Top 1% Salesforce Experts On-Demand',
   description:
     'Senior, vetted Salesforce experts. Proposals in about 2 days. Pay for outcomes, not meetings about meetings.',
   alternates: { canonical: '/' },

@@ -43,7 +43,7 @@ describe('enqueueProjectBriefParse', () => {
     const result = await enqueueProjectBriefParse({
       companyId: COMPANY_ID,
       userId: USER_ID,
-      source: { source: 'documents', sourceDocuments: [] },
+      source: { source: 'requester', sourceDocuments: [], sourceText: 'x', followUp: null },
       logContext: {},
     });
 
@@ -66,7 +66,7 @@ describe('enqueueProjectBriefParse', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it('creates a documents-source row with the discriminant and the document list', async () => {
+  it('creates a requester-source row with the documents, text and follow-up', async () => {
     mockCreate.mockResolvedValue({ id: 'parse-1' });
     mockPostBaloApiJson.mockResolvedValue({ ok: true, data: { enqueued: true } });
 
@@ -74,10 +74,12 @@ describe('enqueueProjectBriefParse', () => {
       companyId: COMPANY_ID,
       userId: USER_ID,
       source: {
-        source: 'documents',
+        source: 'requester',
         sourceDocuments: [
           { r2Key: 'k', fileName: 'f.pdf', contentType: 'application/pdf', sizeBytes: 10 },
         ],
+        sourceText: 'We need Service Cloud',
+        followUp: { parentParseId: 'parse-0', answer: 'Spreadsheets' },
       },
       logContext: { documentCount: 1 },
     });
@@ -85,10 +87,12 @@ describe('enqueueProjectBriefParse', () => {
     expect(mockCreate).toHaveBeenCalledWith({
       companyId: COMPANY_ID,
       requestedByUserId: USER_ID,
-      source: 'documents',
+      source: 'requester',
       sourceDocuments: [
         { r2Key: 'k', fileName: 'f.pdf', contentType: 'application/pdf', sizeBytes: 10 },
       ],
+      sourceText: 'We need Service Cloud',
+      followUp: { parentParseId: 'parse-0', answer: 'Spreadsheets' },
     });
   });
 
@@ -138,6 +142,7 @@ describe('enqueueProjectBriefParse', () => {
       requestedByUserId: USER_ID,
       sourceEngagementId: null,
       sourceDocuments: [],
+      sourceText: null,
       result: null,
       failureReason: 'enqueue_failed',
       modelId: null,
@@ -159,7 +164,7 @@ describe('enqueueProjectBriefParse', () => {
       await enqueueProjectBriefParse({
         companyId: COMPANY_ID,
         userId: USER_ID,
-        source: { source: 'documents', sourceDocuments: [] },
+        source: { source: 'requester', sourceDocuments: [], sourceText: null, followUp: null },
         logContext: {},
       });
 
@@ -170,6 +175,7 @@ describe('enqueueProjectBriefParse', () => {
         source: 'documents',
         document_count: 2,
         text_document_count: 0,
+        text_length: 0,
         tag_count: 0,
         product_count: 0,
         model_id: null,

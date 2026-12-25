@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { PARTY_INVITE_EVENTS, PARTY_INVITE_SERVER_EVENTS } from './party-invites';
+import {
+  PARTY_INVITE_EVENTS,
+  PARTY_INVITE_SERVER_EVENTS,
+  PARTY_INVITE_SURFACES,
+} from './party-invites';
+
+describe('PARTY_INVITE_SURFACES', () => {
+  it('lists the team page and the request-sent screen', () => {
+    expect([...PARTY_INVITE_SURFACES]).toEqual(['team', 'request_sent']);
+  });
+});
 
 describe('PARTY_INVITE_EVENTS', () => {
   it('exposes exactly the BAL-689 client event', () => {

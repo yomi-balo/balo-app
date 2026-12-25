@@ -5,6 +5,7 @@ import {
   assertApplyTarget,
   assertLandingTarget,
   assertWorkosKeyEnvironment,
+  describeTargetRef,
   projectRef,
 } from './landing-guard';
 
@@ -281,5 +282,28 @@ describe('assertWorkosKeyEnvironment', () => {
     const message = messageOf(key, env);
     expect(message).toBe(`WORKOS_API_KEY is not a ${env} key`);
     expect(message).not.toContain('abc');
+  });
+});
+
+describe('describeTargetRef', () => {
+  it('names the project ref behind a pooler URL or a direct URL', () => {
+    expect(
+      describeTargetRef(`postgresql://postgres.AbCd:${PASSWORD}@p.pooler.supabase.com/postgres`)
+    ).toBe('abcd');
+    expect(
+      describeTargetRef(`postgresql://postgres:${PASSWORD}@db.wxyz.supabase.co/postgres`)
+    ).toBe('wxyz');
+  });
+
+  it('answers unknown for a URL that names no project, and never echoes the URL', () => {
+    const ref = describeTargetRef(`postgresql://u:${PASSWORD}@localhost:5432/app`);
+    expect(ref).toBe('unknown');
+    expect(ref).not.toContain(PASSWORD);
+  });
+
+  it('requires a URL and rejects a malformed one', () => {
+    expect(() => describeTargetRef(undefined)).toThrow('DATABASE_URL is required');
+    expect(() => describeTargetRef('')).toThrow('DATABASE_URL is required');
+    expect(() => describeTargetRef('not a url')).toThrow(ExtractError);
   });
 });

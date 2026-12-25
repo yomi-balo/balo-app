@@ -16,7 +16,7 @@ export interface NewRequestNoticeProps {
 }
 
 /**
- * Shown at the top of the `manual` step when a new hero search started a fresh request over a
+ * Shown at the top of the `describe` and `manual` steps when a new hero search started a fresh request over a
  * draft the visitor had added to (`useProjectSeed`). It lives INSIDE the drawer: the drawer is a
  * modal, so a toast's Undo behind it could be neither clicked nor reached by keyboard or screen
  * reader. Styled after `AiProvenanceBanner` — the panel's other in-flow notice.

@@ -259,7 +259,7 @@ export function BookingCard({
                     Get matched for a project
                   </span>
                   <span className="text-muted-foreground/70 block text-xs">
-                    Our team introduces a matched expert, usually within a day.
+                    Our team introduces a matched expert, usually within one business day.
                   </span>
                 </span>
                 <ChevronRight className="text-muted-foreground/70 h-4 w-4" />

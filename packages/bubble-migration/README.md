@@ -12,6 +12,7 @@ pnpm --filter @balo/bubble-migration extract [-- --run=<uuid>]
 pnpm --filter @balo/bubble-migration stripe-balance-report [-- --join-landing=<uuid>]
 pnpm --filter @balo/bubble-migration text-census -- --run=<uuid>
 pnpm --filter @balo/bubble-migration load-accounts -- --run=<uuid> [--apply --target-ref=<ref> --workos-env=live|test]
+pnpm --filter @balo/bubble-migration load-opening-balances -- --run=<uuid> [--apply --target-ref=<ref> --confirm-total=<minor units>]
 ```
 
 ## Extract
@@ -196,9 +197,38 @@ first apply.
 | `DATABASE_URL`                   | The target database; checked against `--target-ref` on apply                                             |
 | `WORKOS_API_KEY`                 | WorkOS API key of the target's environment (apply only); `sk_live_`/`sk_test_` must match `--workos-env` |
 
+## Load opening balances
+
+`load-opening-balances --run=<uuid>` turns each loaded company's Stripe credit into one opening
+`adjustment` entry on its credit wallet. It reads Stripe with the same read-only key as
+`stripe-balance-report`, pairs each customer with the landed companies whose
+`🤑 Stripe: Customer ID` names it, and reads `bubble_migration.id_map` on the target to know which
+companies landed. It needs `DATABASE_URL`, `MIGRATION_LANDING_DATABASE_URL` and
+`STRIPE_MIGRATION_READ_KEY`; `load-accounts` must have run against the target.
+
+**Dry run (the default).** Writes nothing: no wallet, no ledger entry, no `id_map`. It prints the
+target project ref parsed from `DATABASE_URL`, then counts and totals only (never a customer id,
+Bubble id, email or name): customers with a balance, balance mismatches (reported, not blocking),
+the loaded customers and their total, those left behind, those refused, shared customers, and open
+invoices.
+
+- **Left behind** (not loaded, not a refusal): no company points at the customer, the company is
+  excluded (test accounts), the company has no member, or the company is not in `id_map`.
+- **Refused.** Any of these stops `--apply`: a matched customer owes money; any open invoice exists
+  in Stripe; a matched customer has a non-AUD balance, credit balance or open invoice; or one
+  customer is named by two or more companies that would load.
+
+**Apply.** `--apply --target-ref=<supabase project ref> --confirm-total=<minor units>` are required
+together. `--target-ref` is checked against `DATABASE_URL` exactly as for `load-accounts`, before
+anything is read. `--confirm-total` must equal the dry run's total, so the run posts only the figure
+that was reviewed. Each wallet is one transaction: the wallet is created if missing, then one
+`adjustment` entry is posted with key `adjustment:bubble-opening:<bubble company id>`. A re-run
+reports those as `deduped` and changes nothing; a wallet already opened with a different amount is
+a `conflict`, left as it is, and the run exits 1.
+
 ## Tests
 
 ```bash
 pnpm --filter @balo/bubble-migration test   # unit tests
-pnpm test:integration                       # includes landing-store.integration.test.ts (Docker)
+pnpm test:integration                       # includes landing-store and load-opening-balances integration tests (Docker)
 ```

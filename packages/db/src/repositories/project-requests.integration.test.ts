@@ -176,6 +176,45 @@ describe('projectRequestsRepository.createProjectRequest', () => {
     expect(row.baloFeeBps).toBe(2500);
   });
 
+  it('round-trips briefFacts through findByIdWithRelations, and reads null without them', async () => {
+    const { companyId, expertProfileId, createdByUserId } = await seedActors();
+    const base = {
+      companyId,
+      expertProfileId,
+      createdByUserId,
+      title: 'Lead routing rebuild',
+      description: '<p>Rebuild lead routing in Flow with proper assignment rules.</p>',
+    };
+
+    const withFacts = await projectRequestsRepository.createProjectRequest({
+      request: {
+        ...base,
+        briefFacts: {
+          deadline: { basis: 'assumed' },
+          user_count: { value: '10_to_50', basis: 'confirmed' },
+        },
+      },
+      tagIds: [],
+      productIds: [],
+      documents: [],
+    });
+    const without = await projectRequestsRepository.createProjectRequest({
+      request: base,
+      tagIds: [],
+      productIds: [],
+      documents: [],
+    });
+
+    const foundWith = await projectRequestsRepository.findByIdWithRelations(withFacts.id);
+    const foundWithout = await projectRequestsRepository.findByIdWithRelations(without.id);
+
+    expect(foundWith?.briefFacts).toEqual({
+      deadline: { basis: 'assumed' },
+      user_count: { value: '10_to_50', basis: 'confirmed' },
+    });
+    expect(foundWithout?.briefFacts).toBeNull();
+  });
+
   it('invites the direct expert with an automatic EOI but seeds no message (BAL-212: nothing auto-posts)', async () => {
     const { companyId, expertProfileId, createdByUserId } = await seedActors();
 
@@ -780,7 +819,9 @@ describe('projectRequestsRepository.findStoredDocumentKeys', () => {
     await projectBriefParsesRepository.create({
       companyId: company.id,
       requestedByUserId: user.id,
-      source: 'documents',
+      source: 'requester',
+      sourceText: null,
+      followUp: null,
       sourceDocuments: [
         { r2Key: shared, fileName: 'brief.pdf', contentType: 'application/pdf', sizeBytes: 1024 },
         { r2Key: privateKey, fileName: 'call.vtt', contentType: 'text/vtt', sizeBytes: 2048 },

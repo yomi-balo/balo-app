@@ -125,6 +125,13 @@ describe('taxStripView', () => {
     });
   });
 
+  it('says why an overseas company with a team in Australia is taxed', () => {
+    const view = taxStripView(doc({ ...APPLIES, countryCode: 'NZ', teamInAustralia: true }));
+    expect(view).toMatchObject({
+      fine: 'Worked out for a company in New Zealand. GST applies because the team is in Australia. Confirmed when you add billing details.',
+    });
+  });
+
   it('asks for a country when it is unknown', () => {
     expect(taxStripView(doc({ state: 'unknown' }))).toEqual({ kind: 'ask' });
   });

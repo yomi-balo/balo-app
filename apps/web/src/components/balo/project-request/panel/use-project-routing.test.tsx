@@ -159,6 +159,14 @@ describe('useProjectRouting — expert unavailable event', () => {
   });
 
   it.each<[string, Partial<HookProps>]>([
+    ['on the refine step of an AI draft', { expertAvailableForWork: false, step: 'refine' }],
+    ['on the send step of an AI draft', { expertAvailableForWork: false, step: 'send' }],
+  ])('fires %s too', (_label, overrides) => {
+    setup(overrides);
+    expect(unavailableCalls()).toHaveLength(1);
+  });
+
+  it.each<[string, Partial<HookProps>]>([
     ['on the start step', { expertAvailableForWork: false, step: 'start' }],
     ['when the panel is closed', { expertAvailableForWork: false, open: false }],
     ['when the expert is available', { expertAvailableForWork: true }],

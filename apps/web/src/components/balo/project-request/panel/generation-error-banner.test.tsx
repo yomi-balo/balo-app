@@ -45,7 +45,74 @@ describe('GenerationErrorBanner', () => {
       ).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: /write it myself instead/i }));
-      expect(onWriteItMyself).toHaveBeenCalled();
+      // No click event: the handler takes an optional answer.
+      expect(onWriteItMyself.mock.calls).toEqual([[]]);
+    });
+  });
+
+  describe('describe variant', () => {
+    it.each([
+      [
+        'no_project_content',
+        "We couldn't find a project in what you added.",
+        'Tell us in a sentence or two what you need done, or add a brief, RFP or scoping notes.',
+        false,
+      ],
+      [
+        'unreadable',
+        "We couldn't read enough to draft a brief.",
+        'Add a few words about what you need, or try different files.',
+        true,
+      ],
+      [
+        'empty_extraction',
+        "We couldn't read enough to draft a brief.",
+        'Add a few words about what you need, or try different files.',
+        true,
+      ],
+      [
+        'too_large',
+        'These files are a bit much to read in one go.',
+        'Try again with fewer or smaller documents.',
+        true,
+      ],
+      ['timed_out', 'This is taking longer than expected.', 'What you added is still here.', true],
+      [
+        'enqueue_failed',
+        'Something went wrong drafting your brief.',
+        'What you added is still here.',
+        true,
+      ],
+    ] as const)('words %s for text or files', (reason, headline, clause, retryable) => {
+      render(<GenerationErrorBanner reason={reason} variant="describe" />);
+      expect(screen.getByText(headline)).toBeInTheDocument();
+      expect(screen.getByText(clause)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /try again/i }) !== null).toBe(retryable);
+    });
+
+    it('wires Try again and "Use the form instead"', async () => {
+      const onRetry = vi.fn();
+      const onWriteItMyself = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <GenerationErrorBanner
+          reason="unknown"
+          variant="describe"
+          onRetry={onRetry}
+          onWriteItMyself={onWriteItMyself}
+        />
+      );
+      await user.click(screen.getByRole('button', { name: /try again/i }));
+      await user.click(screen.getByRole('button', { name: 'Use the form instead' }));
+      expect(onRetry).toHaveBeenCalledTimes(1);
+      expect(onWriteItMyself).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('upload variant, needs_detail', () => {
+    it('asks for a little more detail, since that step has nowhere to ask a question', () => {
+      render(<GenerationErrorBanner reason="needs_detail" variant="upload" />);
+      expect(screen.getByText('We need a little more detail to draft this.')).toBeInTheDocument();
     });
   });
 

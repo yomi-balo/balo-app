@@ -117,6 +117,7 @@ function MembersComposer({
       domains={invites.domains}
       members={people}
       waitingEmails={waitingEmails}
+      surface="team"
       bare={bare}
       autoFocus={autoFocus}
       onCancel={onCancel}

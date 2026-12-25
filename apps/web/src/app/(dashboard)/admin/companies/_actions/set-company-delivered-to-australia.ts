@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { companiesRepository } from '@balo/db';
 import { PLATFORM_CAPABILITIES } from '@/lib/authz/platform';
 import { log } from '@/lib/logging';
-import { REASON_REQUIRED_ERROR } from '../../_lib/staff-action-copy';
+import { MAX_REASON_LENGTH, reasonFieldError } from '../../_lib/staff-action-copy';
 import type { TaxConfigActionResult } from '../../config/tax/_lib/tax-config-types';
 import { requireCompanyDetailsManager } from './_shared/require-company-details-manager';
 import {
@@ -14,8 +14,6 @@ import {
   SAVE_FAILED_ERROR,
   afterCompanyDetailsChange,
 } from './_shared/company-details-action';
-
-const MAX_REASON_LENGTH = 500;
 
 const inputSchema = z
   .object({
@@ -41,9 +39,7 @@ export async function setCompanyDeliveredToAustraliaAction(
 
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) {
-    return parsed.error.issues.some((issue) => issue.path[0] === 'reason')
-      ? { success: false, error: REASON_REQUIRED_ERROR, field: 'reason' }
-      : { success: false, error: INVALID_REQUEST };
+    return reasonFieldError(input) ?? { success: false, error: INVALID_REQUEST };
   }
   const { companyId, deliveredToAustralia, reason } = parsed.data;
 

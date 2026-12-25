@@ -109,11 +109,12 @@ export type MarketingHomeHeroMode = 'consultation' | 'project';
 export type MarketingHomeHeroModeSource = 'phrase' | 'tail' | 'nudge' | 'url';
 
 /**
- * BAL-582 — the hero's INTENDED seed target, computed from the typed query's length alone. Not
- * applied provenance: a search that continues the draft (the same search reopened) skips a field
- * the draft already holds, so this records what the hero meant to seed, not what actually landed.
+ * BAL-582 — the hero's INTENDED seed target, computed from the typed query alone: any non-blank
+ * query seeds the panel's describe box. Not applied provenance: a search that continues the draft
+ * (the same search reopened) skips what the draft already holds, so this records what the hero
+ * meant to seed, not what actually landed.
  */
-export type MarketingHomeProjectSeedTarget = 'title' | 'description' | 'none';
+export type MarketingHomeProjectSeedTarget = 'describe' | 'none';
 
 /** BAL-582 — which hero surface fired `HERO_PROJECT_CTA_CLICKED`: the
  * project-mode search form's own submit, or the intent nudge's CTA. */

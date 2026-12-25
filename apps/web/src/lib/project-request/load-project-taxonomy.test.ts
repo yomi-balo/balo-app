@@ -43,7 +43,11 @@ describe('loadProjectRequestTaxonomies', () => {
     const result = await loadProjectRequestTaxonomies();
 
     expect(result.tags.groups).toEqual([
-      { id: 'grp-1', name: 'Foundational', items: [{ id: 'tag-1', name: 'New Implementation' }] },
+      {
+        id: 'grp-1',
+        name: 'Foundational',
+        items: [{ id: 'tag-1', name: 'New Implementation', slug: 'new' }],
+      },
     ]);
     expect(result.products.groups).toEqual([
       { id: 'cat-1', name: 'AI', items: [{ id: 'prod-1', name: 'Agentforce' }] },

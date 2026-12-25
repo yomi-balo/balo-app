@@ -17,10 +17,15 @@ export const PARTY_INVITE_SERVER_EVENTS = {
 type PartyInvitePartyType = 'company' | 'agency';
 type PartyInviteJoinMode = 'auto' | 'request' | 'off';
 
+/** Where the invite composer was shown: the Team page/tab, or the request-sent screen. */
+export const PARTY_INVITE_SURFACES = ['team', 'request_sent'] as const;
+export type PartyInviteSurface = (typeof PARTY_INVITE_SURFACES)[number];
+
 export interface PartyInviteEventMap {
   [PARTY_INVITE_EVENTS.REJECTED_INLINE]: {
     party_type: PartyInvitePartyType;
     reason: 'malformed' | 'outside_domain' | 'already_member' | 'already_invited';
+    surface: PartyInviteSurface;
   };
 }
 
@@ -30,6 +35,7 @@ export interface PartyInviteServerEventMap {
     invite_count: number;
     join_mode: PartyInviteJoinMode | null;
     member_count: number;
+    surface: PartyInviteSurface;
     distinct_id: string;
   };
   [PARTY_INVITE_SERVER_EVENTS.RESENT]: {

@@ -272,8 +272,27 @@ describe('sendPartyInvites — a send', () => {
       inviteCount: 2,
       joinMode: 'request',
       memberCount: 2,
+      surface: 'team',
       actorUserId: ACTOR_ID,
     });
+  });
+
+  it('carries the request_sent surface into the analytics event', async () => {
+    await sendPartyInvites({ ...input(), surface: 'request_sent' });
+
+    expect(mocks.emitSent).toHaveBeenCalledWith(
+      expect.objectContaining({ surface: 'request_sent' })
+    );
+  });
+
+  it('refuses an unknown surface', async () => {
+    const result = await sendPartyInvites({
+      ...input(),
+      surface: 'elsewhere',
+    } as unknown as Parameters<typeof sendPartyInvites>[0]);
+
+    expect(result).toEqual({ success: false, error: 'Invalid request.' });
+    expect(mocks.createMany).not.toHaveBeenCalled();
   });
 
   it('counts an agency send with a null join mode and names the agency', async () => {

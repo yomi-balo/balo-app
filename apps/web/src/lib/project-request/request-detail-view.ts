@@ -1,5 +1,11 @@
 import type { ProjectRequestWithRelations } from '@balo/db';
-import { relationshipIsOpened } from '@balo/shared/project-requests';
+import {
+  PROJECT_BRIEF_FACT_LABELS,
+  briefFactChoiceLabel,
+  narrowStoredBriefFacts,
+  relationshipIsOpened,
+  type ProjectBriefChoiceFactKey,
+} from '@balo/shared/project-requests';
 import { formatBudgetRange } from '@/lib/utils/currency';
 import type { RequestViewerContext, ProjectRequestStatus } from './resolve-request-lens';
 import type { RelationshipStatus } from './conversation-view-types';
@@ -97,6 +103,40 @@ export interface RequestRelationshipView {
   declinable: boolean;
 }
 
+/** One confirmed-or-guessed fact shown beside Budget / Timeline on the request. */
+export interface RequestFactView {
+  key: ProjectBriefChoiceFactKey;
+  label: string;
+  value: string;
+  /** True when Balo's best guess was never confirmed by the client. */
+  assumed: boolean;
+}
+
+const DETAIL_FACT_ORDER: readonly ProjectBriefChoiceFactKey[] = [
+  'salesforce_status',
+  'user_count',
+  'records_to_move',
+];
+
+/** Facts with a value, in display order, from the stored `brief_facts` (tolerant read). */
+function deriveFacts(stored: unknown): RequestFactView[] {
+  const facts = narrowStoredBriefFacts(stored);
+  const views: RequestFactView[] = [];
+  for (const key of DETAIL_FACT_ORDER) {
+    const entry = facts[key];
+    if (entry === undefined) continue;
+    const value = briefFactChoiceLabel(key, entry.value);
+    if (value === null) continue;
+    views.push({
+      key,
+      label: PROJECT_BRIEF_FACT_LABELS[key],
+      value,
+      assumed: entry.basis === 'assumed',
+    });
+  }
+  return views;
+}
+
 export interface RequestDetailView {
   id: string;
   title: string;
@@ -121,6 +161,10 @@ export interface RequestDetailView {
   baloFeeBps: number | null;
   /** Free-text timeline, or `null`. */
   timeline: string | null;
+  /** The timeline is Balo's guess the client did not confirm (`brief_facts.deadline`). */
+  timelineAssumed: boolean;
+  /** Brief facts with a value, in display order. Empty for requests without `brief_facts`. */
+  facts: RequestFactView[];
   /** Live relationships — populated ONLY for the observer (admin) lens. */
   relationships: RequestRelationshipView[];
   /**
@@ -145,6 +189,18 @@ export interface RequestDetailView {
    * either), for the admin lens, and for every `match` request. Drives nudge copy only.
    */
   onDirectLeg: boolean;
+  /**
+   * The chosen expert's first name for the client's progress steps — client lens only, and
+   * non-null exactly when {@link RequestDetailView.onDirectLeg} is true (`null` otherwise).
+   * Falls back to "Your expert" when the expert has no first name.
+   */
+  directExpertFirstName: string | null;
+  /**
+   * At least one expert's track is not declined, whether or not it has opened to the client.
+   * `false` once every expert has passed or been removed, which can leave `status` ahead of
+   * reality. Drives the client's progress steps only.
+   */
+  hasLiveExpert: boolean;
   /**
    * Kickoff-board gate state — populated for the client + admin lenses when the
    * request is at `accepted`/`kickoff_approved` and an accepted relationship
@@ -302,6 +358,34 @@ function deriveViewerRelationshipStatus(
   return relationship?.status ?? null;
 }
 
+/**
+ * The chosen expert's live (non-declined) relationship on a direct request, or `undefined` for a
+ * `match` request or once that expert declined or was removed. `relationships` already excludes
+ * soft-deleted (removed) rows.
+ */
+function liveDirectRelationship(
+  request: ProjectRequestWithRelations
+): ProjectRequestWithRelations['relationships'][number] | undefined {
+  if (request.sendTo !== 'direct') return undefined;
+  return request.relationships.find(
+    (r) => r.expertProfileId === request.expertProfileId && r.status !== 'declined'
+  );
+}
+
+const DIRECT_EXPERT_NAME_FALLBACK = 'Your expert';
+
+/** See {@link RequestDetailView.directExpertFirstName}. */
+function deriveDirectExpertFirstName(
+  request: ProjectRequestWithRelations,
+  ctx: RequestViewerContext
+): string | null {
+  if (ctx.lens !== 'client') return null;
+  const relationship = liveDirectRelationship(request);
+  if (relationship === undefined) return null;
+  const firstName = relationship.expertProfile.user.firstName?.trim();
+  return firstName ? firstName : DIRECT_EXPERT_NAME_FALLBACK;
+}
+
 /** See {@link RequestDetailView.onDirectLeg}. */
 function deriveOnDirectLeg(
   request: ProjectRequestWithRelations,
@@ -309,10 +393,7 @@ function deriveOnDirectLeg(
 ): boolean {
   if (request.sendTo !== 'direct') return false;
   if (ctx.lens === 'client') {
-    // `relationships` already excludes soft-deleted (removed) rows.
-    return request.relationships.some(
-      (r) => r.expertProfileId === request.expertProfileId && r.status !== 'declined'
-    );
+    return liveDirectRelationship(request) !== undefined;
   }
   if (ctx.lens !== 'expert' || ctx.relationshipId === null) return false;
   const relationship = request.relationships.find((r) => r.id === ctx.relationshipId);
@@ -443,6 +524,8 @@ export function mapRequestToDetailView(
     // Audience boundary: only the observer (admin) lens carries the raw fee.
     baloFeeBps: ctx.archetype === 'observer' ? request.baloFeeBps : null,
     timeline: request.timeline,
+    timelineAssumed: narrowStoredBriefFacts(request.briefFacts).deadline?.basis === 'assumed',
+    facts: deriveFacts(request.briefFacts),
     relationships:
       ctx.archetype === 'observer'
         ? request.relationships.map((r) => deriveRelationshipView(r, now))
@@ -450,6 +533,8 @@ export function mapRequestToDetailView(
     viewerEoi: deriveViewerEoi(request, ctx),
     viewerRelationshipStatus: deriveViewerRelationshipStatus(request, ctx),
     onDirectLeg: deriveOnDirectLeg(request, ctx),
+    directExpertFirstName: deriveDirectExpertFirstName(request, ctx),
+    hasLiveExpert: request.relationships.some((r) => r.status !== 'declined'),
     kickoff: deriveKickoffView(request, ctx),
     liveTracksForClose: deriveLiveTracksForClose(visible, ctx),
     closed: deriveClosedSummary(

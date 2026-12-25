@@ -236,7 +236,10 @@ describe('MarketingHomeV4 — one shared project panel', () => {
     const panel = await screen.findByTestId('home-project-panel-stub');
     expect(panel).toHaveAttribute('data-open', 'true');
     expect(panel).toHaveAttribute('data-is-logged-in', 'false');
-    expect(panel).toHaveAttribute('data-seed', JSON.stringify({ title: 'Get Agentforce live' }));
+    expect(panel).toHaveAttribute(
+      'data-seed',
+      JSON.stringify({ describeText: 'Get Agentforce live' })
+    );
 
     await user.click(
       within(document.querySelector<HTMLElement>('#final') as HTMLElement).getByRole('button', {

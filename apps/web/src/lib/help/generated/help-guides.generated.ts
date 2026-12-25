@@ -115,7 +115,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The\nproposal shows it as <strong>+ GST</strong> beside the price, with the GST amount and the total underneath.\nThat is a preview, worked out for your company's country. It's confirmed when you add your billing\ndetails. If the proposal doesn't know your company's country yet, ask an admin of your company to\nadd it. If your billing country differs from your company's, the first invoice shows the updated total.</p>",
+            "html": "<p>Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The\nproposal shows it as <strong>+ GST</strong> beside the price, with the GST amount and the total underneath.\nAn overseas company buying for an Australian team may be billed GST when Balo staff have marked the\nteam as being in Australia.\nThat is a preview, worked out for your company's country. It's confirmed when you add your billing\ndetails. If the proposal doesn't know your company's country yet, ask an admin of your company to\nadd it. If your billing country differs from your company's, the first invoice shows the updated total.</p>",
             "id": "s8-b0"
           }
         ],
@@ -1827,14 +1827,14 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "projects"
     },
     "order": 1,
-    "updated": "2026-12-21",
+    "updated": "2026-12-24",
     "related": [
       "pausing-new-work"
     ],
     "intro": [
       {
         "kind": "html",
-        "html": "<p>When a request started life as a case, the new-request notification names the case it came\nfrom, so you know there's message history and consultation records behind it before you reply.\nSometimes Balo invites you to send a proposal straight away. You'll get one email, and the request\nopens at the proposal step.</p>\n<p>If you haven't answered an invitation or a direct request yet, we'll send you up to two short\nreminder emails: the first a day or two after it arrived and the second a day or more after\nthat, each on a weekday morning your time. They stop once you've expressed interest or passed (on a\ndirect request, once you've replied or shared your availability), or the request closes.</p>",
+        "html": "<p>When a request started life as a case, the new-request notification names the case it came\nfrom, so you know there's message history and consultation records behind it before you reply.\nA detail tagged <strong>Assumed</strong> on a request is Balo's best guess, which the client didn't confirm, so check it with them before you scope or quote.\nSometimes Balo invites you to send a proposal straight away. You'll get one email, and the request\nopens at the proposal step.</p>\n<p>If you haven't answered an invitation or a direct request yet, we'll send you up to two short\nreminder emails: the first a day or two after it arrived and the second a day or more after\nthat, each on a weekday morning your time. They stop once you've expressed interest or passed (on a\ndirect request, once you've replied or shared your availability), or the request closes.</p>",
         "id": "intro-b0"
       }
     ],
@@ -2224,7 +2224,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "client": "cases-projects"
     },
     "order": 2,
-    "updated": "2026-12-22",
+    "updated": "2026-12-24",
     "related": [
       "turning-a-case-into-a-project",
       "booking-a-consultation"
@@ -2248,7 +2248,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           }
         ],
         "screenshot": {
-          "alt": "The Start a project panel on the Describe step, with Find me an expert under Send request to highlighted.",
+          "alt": "The Start a project panel's form, with Find me an expert under Send request to highlighted.",
           "lightSrc": "/help/requesting-a-project/01-light.png",
           "darkSrc": "/help/requesting-a-project/01-dark.png",
           "width": 1120,
@@ -2261,7 +2261,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Choose <strong>Request a quote</strong> on an expert's profile, or on their card in the expert search, and the\nrequest goes straight to that expert. They review your brief and reply with a proposal: their\nquote for the work.</p>\n<p>If you'd rather we find the right fit, choose <strong>Get matched with someone else instead</strong>. Our team\nthen reviews your brief and introduces a matched expert. Everything you've written stays exactly\nas it is, so you can switch back and forth without starting over.</p>",
+            "html": "<p>Choose <strong>Request a quote</strong> on an expert's profile, or on their card in the expert search, and the\nrequest goes straight to that expert. They review your brief and reply with a proposal: their\nquote for the work.</p>\n<p>If you'd rather we find the right fit, choose <strong>Use the form instead</strong> on the opening screen, then\n<strong>Get matched with someone else instead</strong>. Our team then reviews your brief and introduces a\nmatched expert. Everything you've written stays exactly as it is, so you can switch back and forth\nwithout starting over.</p>",
             "id": "s2-b0"
           }
         ],
@@ -2279,7 +2279,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Experts can pause new work for a while. When they do, their profile says they aren't taking on\nnew work right now and offers <strong>Find a similar expert</strong> or <strong>Get matched for a project</strong>, which\nopens your request ready for our team to match.</p>\n<p>If you open their request form another way, you'll see a note saying they aren't taking on new\nwork right now. If they pause while you're writing, the note appears when you send. Either way,\nchoose <strong>Get matched instead</strong> and we'll find someone with similar experience, keeping your brief\nas you wrote it.</p>",
+            "html": "<p>Experts can pause new work for a while. When they do, their profile says they aren't taking on\nnew work right now and offers <strong>Find a similar expert</strong> or <strong>Get matched for a project</strong>, which\nopens your request ready for our team to match.</p>\n<p>If you open their request form another way, you'll see a note saying they aren't taking on new\nwork right now. The note is on the form (choose <strong>Use the form instead</strong> on the opening screen) and\non the screen where you check your brief (the review step on the form, or your draft brief and the last screen if we drafted it), not on the opening screen itself. If they pause while you're writing, it\nappears when you send. Either way, choose <strong>Get matched instead</strong> and we'll find someone with\nsimilar experience, keeping your brief as you wrote it.</p>",
             "id": "s3-b0"
           }
         ],
@@ -2308,6 +2308,42 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           "width": 1228,
           "height": 480
         }
+      },
+      {
+        "n": 5,
+        "title": "Describing what you need",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Your request opens on one question: <strong>What do you need done in Salesforce?</strong> Write it however you\nlike, then choose <strong>Draft my brief</strong>. We turn what you wrote into a short brief that you can check\nover and edit, and nothing is sent until you approve it. If you're not sure how to begin, pick one\nof the starting points under the box and change the words to suit you. If you started with a search\non the home page, your words are already in the box.</p>\n<p>If you'd rather fill in each field yourself, choose <strong>Use the form instead</strong>. What you've typed\ncomes with you into the description, unless you've already written one there.</p>\n<p>You can add files for more context, with or without writing anything. Choose <strong>Add files</strong>, or drag\nthem anywhere onto the panel. We take PDF, PNG, JPEG, WEBP, TXT and VTT files: up to 4 files of 5 MB\neach, with TXT and VTT files up to 500 KB each. To draft a brief from them, keep the total to 10 MB\nor less, and TXT and VTT files to 600 KB between them. You need to be signed in to add files, and\nwhat you've typed is kept while you sign in.</p>\n<p>If there isn't quite enough to draft from, we ask you one follow-up question. Pick from the options,\nor add the detail in your own words (do that if you choose <strong>Something else</strong>), then choose\n<strong>Draft my brief</strong> again. We only ask once. We don't need passwords or logins, so please leave them\nout.</p>",
+            "id": "s5-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 6,
+        "title": "Checking your brief before you send it",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>After <strong>Draft my brief</strong>, you land on your draft brief, ready to check. Choose <strong>Edit</strong> to change the title and description, or <strong>Change</strong> (or <strong>Add</strong>, if a detail is missing) next to a detail to set it. Changes are saved straight away, so there's no new draft to wait for. Choose <strong>Add</strong> or <strong>Change</strong> on the budget too, though a budget is optional.</p>\n<p>Details such as your deadline, whether you already use Salesforce, how many people will use it and how many records need to move appear when they're relevant. Anything we worked out for ourselves, rather than reading it in your words, is tagged <strong>Assumed</strong>. That's our best guess, so change it if it's off. Once you've set a detail yourself, the tag goes away.</p>\n<p>We may also ask up to two quick questions, one at a time, to fill gaps. You can answer or choose <strong>Skip</strong>; either way your request still goes through.</p>\n<p>When you're happy, choose <strong>Review and send</strong>. The last screen shows exactly what will be sent and names who receives it: Balo, or the expert you chose. Choose <strong>Back</strong> to return to your draft brief, or the send button to finish. If something stops the request from sending, <strong>Edit brief</strong> takes you to the detail to fix.</p>",
+            "id": "s6-b0"
+          }
+        ],
+        "screenshot": null
+      },
+      {
+        "n": 7,
+        "title": "After you send your request",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>The screen you land on confirms who has your brief and what happens next. Choose <strong>Go to\nproject</strong> to open your request.</p>\n<p>If you manage your team and your company has a verified domain, you can also invite colleagues\nfrom that screen. Once they join your company on Balo, they can open the project too.</p>\n<p>Your project page shows five steps: <strong>Brief sent</strong>, <strong>Under review</strong>, <strong>Meet your experts</strong>,\n<strong>Proposals</strong> and <strong>Project starts</strong>. A request sent straight to an expert shows four: <strong>Brief\nsent</strong>, the expert's name followed by <strong>is reviewing</strong>, <strong>Proposal</strong> and <strong>Project starts</strong>. If\nthe expert passes and our team takes over, it switches to the five steps.</p>",
+            "id": "s7-b0"
+          }
+        ],
+        "screenshot": null
       }
     ]
   },
@@ -2412,7 +2448,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
         "blocks": [
           {
             "kind": "html",
-            "html": "<p>Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The\nproposal shows it as <strong>+ GST</strong> beside the price, with the GST amount and the total underneath.\nThat is a preview, worked out for your company's country. It's confirmed when you add your billing\ndetails. If the proposal asks for your company's country, an owner or admin can add it right there. If your billing country differs from your company's, the first invoice shows the updated total.</p>",
+            "html": "<p>Prices on a proposal are before tax. If your company is in Australia, GST is added on top. The\nproposal shows it as <strong>+ GST</strong> beside the price, with the GST amount and the total underneath.\nAn overseas company buying for an Australian team may be billed GST when Balo staff have marked the\nteam as being in Australia.\nThat is a preview, worked out for your company's country. It's confirmed when you add your billing\ndetails. If the proposal asks for your company's country, an owner or admin can add it right there. If your billing country differs from your company's, the first invoice shows the updated total.</p>",
             "id": "s5-b0"
           }
         ],

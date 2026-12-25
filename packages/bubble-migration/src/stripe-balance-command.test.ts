@@ -114,6 +114,9 @@ function harness(
     createWorkosUsers: async () => {
       throw new Error('createWorkosUsers must not be called');
     },
+    openBalanceTarget: async () => {
+      throw new Error('openBalanceTarget must not be called');
+    },
   };
   return { deps, out, err, written, requests, opened };
 }

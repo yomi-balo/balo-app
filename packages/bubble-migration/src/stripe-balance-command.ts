@@ -19,14 +19,14 @@ import { stripeList } from './stripe-read';
 
 const JOIN_FLAG = '--join-landing=';
 
-type StripeMode = 'live' | 'test';
+export type StripeMode = 'live' | 'test';
 
 /**
  * Only a restricted key is accepted; the prefix cannot prove it lacks write scopes. Read-only is
  * enforced by stripe-read.ts (GET literal, path allowlist, fixed host, no redirects). The reason
  * never echoes the key.
  */
-function modeFromKey(key: string | undefined): StripeMode {
+export function modeFromKey(key: string | undefined): StripeMode {
   if (key === undefined || key === '') {
     throw new ExtractError('STRIPE_MIGRATION_READ_KEY is required');
   }
@@ -65,6 +65,24 @@ function parseAll<T>(
   });
 }
 
+export interface StripeBalances {
+  customers: CustomerBalance[];
+  invoices: OpenInvoice[];
+}
+
+/** Reads every customer and every open invoice from Stripe; GET-only through `stripeList`. */
+export async function readStripeBalances(key: string, deps: CommandDeps): Promise<StripeBalances> {
+  const read = { key, fetchImpl: deps.fetchImpl, sleep: deps.sleep };
+  const rawCustomers = await stripeList(read, '/v1/customers', {
+    'expand[]': 'data.invoice_credit_balance',
+  });
+  const rawInvoices = await stripeList(read, '/v1/invoices', { status: 'open' });
+  return {
+    customers: parseAll(rawCustomers, parseCustomer),
+    invoices: parseAll(rawInvoices, parseOpenInvoice),
+  };
+}
+
 async function runReport(
   joinRunId: string | undefined,
   mode: StripeMode,
@@ -72,13 +90,7 @@ async function runReport(
   deps: CommandDeps
 ): Promise<void> {
   const values = joinRunId === undefined ? undefined : await readCompanyCaptions(joinRunId, deps);
-  const read = { key, fetchImpl: deps.fetchImpl, sleep: deps.sleep };
-  const rawCustomers = await stripeList(read, '/v1/customers', {
-    'expand[]': 'data.invoice_credit_balance',
-  });
-  const rawInvoices = await stripeList(read, '/v1/invoices', { status: 'open' });
-  const customers: CustomerBalance[] = parseAll(rawCustomers, parseCustomer);
-  const invoices: OpenInvoice[] = parseAll(rawInvoices, parseOpenInvoice);
+  const { customers, invoices } = await readStripeBalances(key, deps);
   const report = buildReport({
     mode,
     customers,

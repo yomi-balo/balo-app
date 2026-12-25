@@ -570,7 +570,7 @@ describe('HeroSearch — BAL-582 project submit and panel seeding', () => {
     );
   });
 
-  it('fires hero_project_cta_clicked with the exact payload and opens the panel with a title seed', async () => {
+  it('fires hero_project_cta_clicked with the exact payload and opens the panel with a describe seed', async () => {
     renderHeroSearch({ isLoggedIn: false });
     const user = await switchToProjectMode();
     const query = 'migrate us from HubSpot to Sales Cloud';
@@ -586,7 +586,7 @@ describe('HeroSearch — BAL-582 project submit and panel seeding', () => {
       query_length: query.length,
       product_count: 0,
       signed_in: false,
-      seeded_into: 'title',
+      seeded_into: 'describe',
       source: 'submit',
       home_version: 'v3',
     });
@@ -594,7 +594,7 @@ describe('HeroSearch — BAL-582 project submit and panel seeding', () => {
     const stub = await screen.findByTestId('home-project-panel-stub');
     expect(stub).toHaveAttribute('data-open', 'true');
     expect(stub).toHaveAttribute('data-is-logged-in', 'false');
-    expect(JSON.parse(stub.getAttribute('data-seed') ?? 'null')).toEqual({ title: query });
+    expect(JSON.parse(stub.getAttribute('data-seed') ?? 'null')).toEqual({ describeText: query });
   });
 
   it('open → close → CHANGED search → reopen hands the panel the NEW search, never the first', async () => {
@@ -608,7 +608,9 @@ describe('HeroSearch — BAL-582 project submit and panel seeding', () => {
     await user.type(input, 'first search');
     await user.click(submit);
     const stub = await screen.findByTestId('home-project-panel-stub');
-    expect(JSON.parse(stub.getAttribute('data-seed') ?? 'null')).toEqual({ title: 'first search' });
+    expect(JSON.parse(stub.getAttribute('data-seed') ?? 'null')).toEqual({
+      describeText: 'first search',
+    });
 
     await user.click(screen.getByRole('button', { name: 'close-panel-stub' }));
     expect(stub).toHaveAttribute('data-open', 'false');
@@ -618,11 +620,11 @@ describe('HeroSearch — BAL-582 project submit and panel seeding', () => {
     await user.click(submit);
     expect(stub).toHaveAttribute('data-open', 'true');
     expect(JSON.parse(stub.getAttribute('data-seed') ?? 'null')).toEqual({
-      title: 'a different search',
+      describeText: 'a different search',
     });
   });
 
-  it('a query over 120 characters seeds descriptionText instead of title', async () => {
+  it('a long query seeds the same describe text', async () => {
     renderHeroSearch();
     const user = await switchToProjectMode();
     const query = 'a'.repeat(121);
@@ -635,11 +637,11 @@ describe('HeroSearch — BAL-582 project submit and panel seeding', () => {
 
     const stub = await screen.findByTestId('home-project-panel-stub');
     expect(JSON.parse(stub.getAttribute('data-seed') ?? 'null')).toEqual({
-      descriptionText: query,
+      describeText: query,
     });
     expect(mockTrack).toHaveBeenCalledWith(
       MARKETING_HOME_EVENTS.HERO_PROJECT_CTA_CLICKED,
-      expect.objectContaining({ seeded_into: 'description' })
+      expect.objectContaining({ seeded_into: 'describe' })
     );
   });
 
@@ -805,7 +807,7 @@ describe('HeroSearch — BAL-582 intent nudge', () => {
     expect(stub).toHaveAttribute('data-open', 'true');
     expect(stub).toHaveAttribute('data-is-logged-in', 'false');
     expect(JSON.parse(stub.getAttribute('data-seed') ?? 'null')).toEqual({
-      title: ELIGIBLE_QUERY,
+      describeText: ELIGIBLE_QUERY,
     });
   });
 

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import type {
+  ProjectBriefFollowUp,
   ProjectBriefParseResult,
   ProjectBriefParseSourceDocument,
 } from '@balo/shared/project-requests';
@@ -13,6 +14,7 @@ import { expectConstraintViolation } from '../test/helpers/expect-check-violatio
 import {
   projectBriefParsesRepository,
   toProjectBriefParseState,
+  type CreateProjectBriefParseInput,
   type ProjectBriefParseAudit,
   type ProjectBriefParseUsage,
 } from './project-brief-parses';
@@ -80,6 +82,25 @@ function sourceDocuments(): ProjectBriefParseSourceDocument[] {
   ];
 }
 
+type RequesterSource = Omit<
+  Extract<CreateProjectBriefParseInput, { source: 'requester' }>,
+  'companyId' | 'requestedByUserId'
+>;
+
+/** The requester arm of `create` with documents only — the pre-BAL-724 shape. */
+function documentsSource(
+  documents: readonly ProjectBriefParseSourceDocument[] = sourceDocuments()
+): RequesterSource {
+  return { source: 'requester', sourceDocuments: documents, sourceText: null, followUp: null };
+}
+
+const FOLLOW_UP: ProjectBriefFollowUp = {
+  topic: 'current_tools',
+  question: 'What do you use to track customers today?',
+  options: ['Spreadsheets', 'Another CRM'],
+  allowMultiple: true,
+};
+
 function parseResult(overrides: Partial<ProjectBriefParseResult> = {}): ProjectBriefParseResult {
   return {
     title: 'Migrate Sales Cloud reporting to CRM Analytics',
@@ -107,8 +128,7 @@ async function seedPendingParse(): Promise<{
   const row = await projectBriefParsesRepository.create({
     companyId: company.id,
     requestedByUserId: user.id,
-    source: 'documents',
-    sourceDocuments: sourceDocuments(),
+    ...documentsSource(),
   });
   return { user, company, parseId: row.id };
 }
@@ -120,8 +140,7 @@ describe('projectBriefParsesRepository.create / findById', () => {
     const created = await projectBriefParsesRepository.create({
       companyId: company.id,
       requestedByUserId: user.id,
-      source: 'documents',
-      sourceDocuments: sourceDocuments(),
+      ...documentsSource(),
     });
 
     expect(created.completedAt).toBeNull();
@@ -140,16 +159,153 @@ describe('projectBriefParsesRepository.create / findById', () => {
     const created = await projectBriefParsesRepository.create({
       companyId: company.id,
       requestedByUserId: user.id,
-      source: 'documents',
-      sourceDocuments: documents,
+      ...documentsSource(documents),
     });
     const read = await projectBriefParsesRepository.findById(created.id);
 
     expect(read?.sourceDocuments).toEqual(documents);
+    expect(read?.sourceText).toBeNull();
+    expect(read?.parentParseId).toBeNull();
+    expect(read?.followUpAnswer).toBeNull();
+    expect(read?.followUp).toBeNull();
   });
 
   it('findById returns undefined for an unknown id', async () => {
     expect(await projectBriefParsesRepository.findById(randomUUID())).toBeUndefined();
+  });
+});
+
+describe('projectBriefParsesRepository.create — requester source (BAL-724)', () => {
+  it('opens a text-only row with EMPTY source_documents and no follow-up', async () => {
+    const { user, company } = await seedOwner();
+
+    const created = await projectBriefParsesRepository.create({
+      companyId: company.id,
+      requestedByUserId: user.id,
+      source: 'requester',
+      sourceDocuments: [],
+      sourceText: 'We need Salesforce set up for a 12-person sales team.',
+      followUp: null,
+    });
+    const read = await projectBriefParsesRepository.findById(created.id);
+
+    expect(read?.sourceDocuments).toEqual([]);
+    expect(read?.sourceText).toBe('We need Salesforce set up for a 12-person sales team.');
+    expect(read?.sourceEngagementId).toBeNull();
+    expect(read?.parentParseId).toBeNull();
+    expect(read?.followUpAnswer).toBeNull();
+    expect(read === undefined ? undefined : toProjectBriefParseState(read).state).toBe('pending');
+  });
+
+  it('writes typed text AND documents into one row', async () => {
+    const { user, company } = await seedOwner();
+    const documents = sourceDocuments();
+
+    const created = await projectBriefParsesRepository.create({
+      companyId: company.id,
+      requestedByUserId: user.id,
+      source: 'requester',
+      sourceDocuments: documents,
+      sourceText: 'The attached RFP, plus a phone-support line.',
+      followUp: null,
+    });
+
+    expect(created.sourceDocuments).toEqual(documents);
+    expect(created.sourceText).toBe('The attached RFP, plus a phone-support line.');
+  });
+
+  it('a second draft records its parent and the answer', async () => {
+    const { user, company, parseId: parentParseId } = await seedPendingParse();
+    await projectBriefParsesRepository.markFailed({
+      parseId: parentParseId,
+      failureReason: 'needs_detail',
+      followUp: FOLLOW_UP,
+    });
+
+    const child = await projectBriefParsesRepository.create({
+      companyId: company.id,
+      requestedByUserId: user.id,
+      source: 'requester',
+      sourceDocuments: [],
+      sourceText: 'A CRM for our sales team.',
+      followUp: { parentParseId, answer: 'Spreadsheets; about 2,000 contacts' },
+    });
+    const read = await projectBriefParsesRepository.findById(child.id);
+
+    expect(read?.parentParseId).toBe(parentParseId);
+    expect(read?.followUpAnswer).toBe('Spreadsheets; about 2,000 contacts');
+    expect(read?.followUp).toBeNull();
+  });
+
+  /** An answer the client skipped (Edit, then Draft) is still a second draft — `''`, not NULL. */
+  it("keeps an EMPTY answer as '' so the row still reads as a second draft", async () => {
+    const { user, company, parseId: parentParseId } = await seedPendingParse();
+
+    const child = await projectBriefParsesRepository.create({
+      companyId: company.id,
+      requestedByUserId: user.id,
+      source: 'requester',
+      sourceDocuments: [],
+      sourceText: 'A CRM for our sales team, about 12 people.',
+      followUp: { parentParseId, answer: '' },
+    });
+
+    expect(child.followUpAnswer).toBe('');
+    expect(child.parentParseId).toBe(parentParseId);
+  });
+
+  it("stores '' with no parent for a draft that never asks", async () => {
+    const { user, company } = await seedOwner();
+
+    const row = await projectBriefParsesRepository.create({
+      companyId: company.id,
+      requestedByUserId: user.id,
+      source: 'requester',
+      sourceDocuments: sourceDocuments(),
+      sourceText: null,
+      followUp: { parentParseId: null, answer: '' },
+    });
+    const read = await projectBriefParsesRepository.findById(row.id);
+
+    expect(read?.parentParseId).toBeNull();
+    expect(read?.followUpAnswer).toBe('');
+  });
+
+  it('rejects an unknown parent_parse_id (FK)', async () => {
+    const { user, company } = await seedOwner();
+
+    await expectConstraintViolation(
+      '23503',
+      (tx) =>
+        tx.insert(projectBriefParses).values({
+          companyId: company.id,
+          requestedByUserId: user.id,
+          sourceDocuments: [],
+          sourceText: 'A CRM for our sales team.',
+          parentParseId: randomUUID(),
+          followUpAnswer: 'Spreadsheets',
+        }),
+      'project_brief_parses_parent_parse_fk'
+    );
+  });
+
+  /** Retention can remove the parent first; the second draft survives with its link cleared. */
+  it('hard-deleting the parent sets the child parent_parse_id to NULL and keeps the answer', async () => {
+    const { user, company, parseId: parentParseId } = await seedPendingParse();
+    const child = await projectBriefParsesRepository.create({
+      companyId: company.id,
+      requestedByUserId: user.id,
+      source: 'requester',
+      sourceDocuments: [],
+      sourceText: 'A CRM for our sales team.',
+      followUp: { parentParseId, answer: 'Spreadsheets' },
+    });
+
+    await db.delete(projectBriefParses).where(eq(projectBriefParses.id, parentParseId));
+
+    const read = await projectBriefParsesRepository.findById(child.id);
+    expect(read?.parentParseId).toBeNull();
+    expect(read?.followUpAnswer).toBe('Spreadsheets');
   });
 });
 
@@ -168,10 +324,13 @@ describe('projectBriefParsesRepository.create — case source', () => {
 
     expect(read?.sourceEngagementId).toBe(engagement.id);
     expect(read?.sourceDocuments).toEqual([]);
+    expect(read?.sourceText).toBeNull();
+    expect(read?.parentParseId).toBeNull();
+    expect(read?.followUpAnswer).toBeNull();
     expect(read === undefined ? undefined : toProjectBriefParseState(read).state).toBe('pending');
   });
 
-  it('leaves source_engagement_id NULL for a documents source', async () => {
+  it('leaves source_engagement_id NULL for a requester source', async () => {
     const { parseId } = await seedPendingParse();
 
     const read = await projectBriefParsesRepository.findById(parseId);
@@ -387,6 +546,39 @@ describe('projectBriefParsesRepository.markFailed', () => {
     expect(updated?.failureReason).toBe('truncated');
     expect(updated?.modelId).toBe(AUDIT.modelId);
     expect(updated?.outputTokens).toBe(USAGE.outputTokens);
+    expect(updated?.followUp).toBeNull();
+  });
+
+  it('persists the follow-up question with a needs_detail failure (BAL-724)', async () => {
+    const { parseId } = await seedPendingParse();
+
+    await projectBriefParsesRepository.markFailed({
+      parseId,
+      failureReason: 'needs_detail',
+      followUp: FOLLOW_UP,
+      audit: AUDIT,
+      usage: USAGE,
+    });
+
+    const read = await projectBriefParsesRepository.findById(parseId);
+    expect(read?.failureReason).toBe('needs_detail');
+    expect(read?.followUp).toEqual(FOLLOW_UP);
+    expect(read?.result).toBeNull();
+    expect(read === undefined ? undefined : toProjectBriefParseState(read).state).toBe('failed');
+  });
+
+  /** A question that failed the narrowing is stored as NULL — the panel then asks the fallback. */
+  it('stores follow_up NULL for a needs_detail failure with no valid question', async () => {
+    const { parseId } = await seedPendingParse();
+
+    const updated = await projectBriefParsesRepository.markFailed({
+      parseId,
+      failureReason: 'needs_detail',
+      followUp: null,
+    });
+
+    expect(updated?.failureReason).toBe('needs_detail');
+    expect(updated?.followUp).toBeNull();
   });
 
   /** Terminal is terminal in BOTH directions: a late failure cannot un-succeed a parse. */
@@ -419,21 +611,18 @@ describe('projectBriefParsesRepository.countCreatedSince', () => {
     const first = await projectBriefParsesRepository.create({
       companyId: company.id,
       requestedByUserId: user.id,
-      source: 'documents',
-      sourceDocuments: sourceDocuments(),
+      ...documentsSource(),
     });
     await projectBriefParsesRepository.create({
       companyId: company.id,
       requestedByUserId: user.id,
-      source: 'documents',
-      sourceDocuments: sourceDocuments(),
+      ...documentsSource(),
     });
     // Another user's parse, in the same company — must not count toward this user's budget.
     await projectBriefParsesRepository.create({
       companyId: company.id,
       requestedByUserId: otherUser.id,
-      source: 'documents',
-      sourceDocuments: sourceDocuments(),
+      ...documentsSource(),
     });
     // This user's parse from BEFORE the window. `created_at` is set explicitly because the
     // column defaults to the TRANSACTION timestamp, which every row in this test shares.
@@ -552,8 +741,16 @@ describe('project_brief_parses CHECK constraints', () => {
         .where(eq(projectBriefParses.id, parseId))
     );
   });
+});
 
-  it('rejects a row with BOTH documents and a case (exactly_one_source)', async () => {
+/**
+ * AC10 — `project_brief_parses_requester_or_case_source`: the requester's own input (documents,
+ * typed text, or both) XOR a case. Raw inserts, so the typed `create` arms cannot hide a shape.
+ */
+describe('project_brief_parses_requester_or_case_source CHECK (BAL-724)', () => {
+  const TEXT = 'We need Salesforce set up for a 12-person sales team.';
+
+  it('rejects a row with BOTH documents and a case', async () => {
     const { user, company } = await seedOwner();
     const { engagement } = await caseEngagementFactory({ companyId: company.id });
 
@@ -566,11 +763,29 @@ describe('project_brief_parses CHECK constraints', () => {
           sourceDocuments: sourceDocuments(),
           sourceEngagementId: engagement.id,
         }),
-      'project_brief_parses_exactly_one_source'
+      'project_brief_parses_requester_or_case_source'
     );
   });
 
-  it('rejects a row with NEITHER documents nor a case (exactly_one_source)', async () => {
+  it('rejects a row with typed text AND a case', async () => {
+    const { user, company } = await seedOwner();
+    const { engagement } = await caseEngagementFactory({ companyId: company.id });
+
+    await expectConstraintViolation(
+      '23514',
+      (tx) =>
+        tx.insert(projectBriefParses).values({
+          companyId: company.id,
+          requestedByUserId: user.id,
+          sourceDocuments: [],
+          sourceText: TEXT,
+          sourceEngagementId: engagement.id,
+        }),
+      'project_brief_parses_requester_or_case_source'
+    );
+  });
+
+  it('rejects a row with NO source — no documents, no text, no case', async () => {
     const { user, company } = await seedOwner();
 
     await expectConstraintViolation(
@@ -581,8 +796,26 @@ describe('project_brief_parses CHECK constraints', () => {
           requestedByUserId: user.id,
           sourceDocuments: [],
         }),
-      'project_brief_parses_exactly_one_source'
+      'project_brief_parses_requester_or_case_source'
     );
+  });
+
+  it('accepts text only, text with documents, documents only, and a case only', async () => {
+    const { user, company } = await seedOwner();
+    const { engagement } = await caseEngagementFactory({ companyId: company.id });
+    const owner = { companyId: company.id, requestedByUserId: user.id };
+
+    const rows = await db
+      .insert(projectBriefParses)
+      .values([
+        { ...owner, sourceDocuments: [], sourceText: TEXT },
+        { ...owner, sourceDocuments: sourceDocuments(), sourceText: TEXT },
+        { ...owner, sourceDocuments: sourceDocuments() },
+        { ...owner, sourceDocuments: [], sourceEngagementId: engagement.id },
+      ])
+      .returning({ id: projectBriefParses.id });
+
+    expect(rows).toHaveLength(4);
   });
 });
 

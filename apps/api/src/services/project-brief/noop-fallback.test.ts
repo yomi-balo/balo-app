@@ -4,6 +4,7 @@ import {
   projectBriefCaseNoopResult,
   PROJECT_BRIEF_NOOP_TITLE,
   PROJECT_BRIEF_NOOP_DISCLAIMER,
+  PROJECT_BRIEF_NOOP_TEXT_DISCLAIMER,
 } from './noop-fallback.js';
 import { briefParseOutputSchema } from './prompts.js';
 import { PROJECT_BRIEF_CANARY, scanAiOutput } from '../ai/injection-signals.js';
@@ -60,6 +61,31 @@ describe('projectBriefNoopResult', () => {
     const result = projectBriefNoopResult(['rfp.pdf', 'notes.png']);
     expect(result.descriptionMarkdown).toContain('- rfp.pdf');
     expect(result.descriptionMarkdown).toContain('- notes.png');
+  });
+
+  it('with no files it says the typed description was not read, and mentions no documents', () => {
+    const markdown = projectBriefNoopResult([]).descriptionMarkdown;
+    expect(PROJECT_BRIEF_NOOP_TEXT_DISCLAIMER).toBe(
+      'Development placeholder — no model was called, so the typed description was not read.'
+    );
+    expect(markdown).toBe(
+      'Development placeholder — no model was called, so the typed description was not read.\n\n(typed description)'
+    );
+  });
+
+  it('reports no facts and no quick questions', () => {
+    for (const result of [
+      projectBriefNoopResult(['rfp.pdf']),
+      projectBriefCaseNoopResult('Case'),
+    ]) {
+      expect(result.facts).toEqual([]);
+      expect(result.quickQuestions).toEqual([]);
+    }
+  });
+
+  it('never asks a question', () => {
+    expect(projectBriefNoopResult(['rfp.pdf']).followUp.question).toBe('');
+    expect(projectBriefCaseNoopResult('Case').followUp.options).toEqual([]);
   });
 
   it('⚠ emits NO taxonomy signal — a stub must never populate slugs or unmatched labels', () => {

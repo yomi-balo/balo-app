@@ -14,7 +14,8 @@
     "text-census": "tsx src/cli.ts text-census",
     "test": "vitest run",
     "typecheck": "tsc --noEmit --moduleResolution bundler --module esnext",
-    "load-accounts": "LOG_LEVEL=info tsx src/cli.ts load-accounts"
+    "load-accounts": "LOG_LEVEL=info tsx src/cli.ts load-accounts",
+    "load-opening-balances": "LOG_LEVEL=info tsx src/cli.ts load-opening-balances"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",

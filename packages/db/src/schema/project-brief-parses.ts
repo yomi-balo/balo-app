@@ -14,6 +14,7 @@ import { sql } from 'drizzle-orm';
 // component that value-imports `@balo/db` drags the `postgres` driver into the browser bundle),
 // which is why the contract lives on the shared side — the `admin-alerts.ts` posture exactly.
 import type {
+  ProjectBriefFollowUp,
   ProjectBriefParseResult,
   ProjectBriefParseSourceDocument,
 } from '@balo/shared/project-requests';
@@ -24,10 +25,16 @@ import { timestamps, softDelete } from './helpers';
 
 /**
  * project_brief_parses (BAL-254 / ADR-1022 amendment) — ONE ROW PER "draft the brief" attempt,
- * from EXACTLY ONE source: the requester's uploaded documents, or (BAL-589) one case's history
- * (`source_engagement_id`). It is the async handoff between the web Server Action that
- * validates the source, the BullMQ worker that reads it and calls the model, and the panel
- * that polls for the answer. `project_brief_parses_exactly_one_source` makes the source total.
+ * from EXACTLY ONE source: the requester's own input — uploaded documents, typed text
+ * (BAL-724 `source_text`), or both — or (BAL-589) one case's history (`source_engagement_id`).
+ * It is the async handoff between the web Server Action that validates the source, the BullMQ
+ * worker that reads it and calls the model, and the panel that polls for the answer.
+ * `project_brief_parses_requester_or_case_source` makes the source total.
+ *
+ * BAL-724 — a first draft may end `needs_detail` with ONE follow-up question (`follow_up`). The
+ * client's answer opens a NEW row that points back at it (`parent_parse_id`) and carries the
+ * answer (`follow_up_answer`); a row with an answer can never end `needs_detail`, so a client is
+ * asked at most once.
  *
  * Rows are EPHEMERAL WORKING DATA, not a record of anything. Nothing downstream reads them
  * after the draft is populated; a submitted `project_requests` row carries no reference back.
@@ -47,14 +54,20 @@ import { timestamps, softDelete } from './helpers';
  * The repository still hands callers a discriminated union, so nothing above the DB notices.
  *
  * ── (2) ⚠⚠ `source_documents` IS THE SECURITY-RELEVANT COLUMN (Ruling A) ──────────────
- * It is populated by the VALIDATED WRITE PATH AND NOTHING ELSE: both start actions (documents
- * and case) write it once, through `enqueueProjectBriefParse`. The documents action writes it
+ * It is populated by the VALIDATED WRITE PATH AND NOTHING ELSE: both start actions (requester
+ * and case) write it once, through `enqueueProjectBriefParse`. The requester action writes it
  * only after every `r2Key` has been re-derived against
- * `project-documents/{session.companyId}/{session.userId}/`; the case action writes `[]`, which
- * it holds IF AND ONLY IF the source is a case. THE WORKER READS THE KEYS FROM HERE, NEVER FROM
- * A JOB PAYLOAD — which is precisely why the payload is `{ parseId }` alone and why no R2 key
- * ever crosses the wire. A writer that bypasses `enqueueProjectBriefParse` would silently undo
- * the whole gate; there must not be one.
+ * `project-documents/{session.companyId}/{session.userId}/`, and writes `[]` for a text-only
+ * source; the case action writes `[]` too. THE WORKER READS THE KEYS FROM HERE, NEVER FROM A JOB
+ * PAYLOAD — which is precisely why the payload is `{ parseId }` alone and why no R2 key ever
+ * crosses the wire. A writer that bypasses `enqueueProjectBriefParse` would silently undo the
+ * whole gate; there must not be one. `parent_parse_id` is the same kind of column: the requester
+ * action writes it only after `findForOwner` proved the parent is this requester's own
+ * `needs_detail` row, so the question the worker repeats is always server-written.
+ *
+ * ⚠ `source_text`, `follow_up_answer` AND `follow_up` ARE CLIENT- OR MODEL-WRITTEN TEXT. They
+ * reach the model only inside their own untrusted delimiters with every `<` escaped, reach a
+ * client only as inert React text, and are NEVER LOGGED.
  *
  * ── (3) BOTH FKs CASCADE — `requested_by_user_id` DELIBERATELY SO ─────────────────────
  * A departure from this schema's dominant `users` reference (36 restrict / 6 cascade / 3 set
@@ -101,10 +114,10 @@ export const projectBriefParses = pgTable(
 
     /**
      * ⚠⚠ THE SECURITY-RELEVANT COLUMN (Ruling A) — see (2) in the table docblock. Written
-     * ONCE, through `enqueueProjectBriefParse`: by the documents action only after every
-     * `r2Key` has been validated against `project-documents/{session.companyId}/{session.userId}/`,
-     * and as `[]` by the case action (`[]` ⇔ a case source, by CHECK). The worker reads its
-     * keys from HERE, never from a job payload.
+     * ONCE, through `enqueueProjectBriefParse`: by the requester action only after every
+     * `r2Key` has been validated against `project-documents/{session.companyId}/{session.userId}/`
+     * (`[]` for a text-only source), and as `[]` by the case action. The worker reads its keys
+     * from HERE, never from a job payload.
      *
      * ⚠ HOLDS NO DATES, AND MUST NOT ACQUIRE ONE (memory `reference_jsonb_date_type_lie`: a
      * `Date` written into jsonb reads back as an ISO STRING while still typed `Date`).
@@ -112,12 +125,39 @@ export const projectBriefParses = pgTable(
     sourceDocuments: jsonb('source_documents').$type<ProjectBriefParseSourceDocument[]>().notNull(),
 
     /**
-     * The case whose history is the source (BAL-589). NULL ⇔ a documents source. The worker's
+     * BAL-724 — the requester's typed description, trimmed, at most
+     * `MAX_PROJECT_DESCRIPTION_TEXT_LENGTH` characters (the start action rejects longer, the
+     * worker refuses longer as `too_large`). NULL ⇔ none was typed. Never set on a case source
+     * (CHECK). ⚠ NEVER LOGGED — see (2).
+     */
+    sourceText: text('source_text'),
+
+    /**
+     * The case whose history is the source (BAL-589). NULL ⇔ a requester source. The worker's
      * case gate re-checks that the case is live, is a `case`, and belongs to `company_id`.
      * The FK lives in the table extras with an explicit name (Drizzle's default would exceed
      * Postgres' 63-char identifier limit); CASCADE, because the row is ephemeral working data.
      */
     sourceEngagementId: uuid('source_engagement_id'),
+
+    /**
+     * BAL-724 — the needs_detail row this second draft answers. Written only by the requester
+     * action, after `findForOwner` proved the parent is this requester's own `needs_detail` row.
+     * The worker reads the question from the parent, never from the client. The FK lives in the
+     * table extras: SET NULL, because retention can hard-delete the parent before the child.
+     * ⚠ NO CHECK ties it to `follow_up_answer` — SET NULL would violate one — so "second draft"
+     * is read from `follow_up_answer` alone. An empty answer with no parent marks a draft that never
+     * asks (staff raise), so the worker cannot return `needs_detail` for it either.
+     */
+    parentParseId: uuid('parent_parse_id'),
+
+    /**
+     * BAL-724 — the client's answer to the parent's question, trimmed, at most
+     * `MAX_FOLLOW_UP_ANSWER_LENGTH` characters. ⚠ NON-NULL ⇔ A SECOND DRAFT, which can never end
+     * `needs_detail`. It may be `''`: an answer the client skipped is still a second draft.
+     * ⚠ NEVER LOGGED — see (2).
+     */
+    followUpAnswer: text('follow_up_answer'),
 
     /**
      * The parse's answer. NULL ⇒ not succeeded (either still running or failed).
@@ -132,6 +172,14 @@ export const projectBriefParses = pgTable(
      * Never holds `'timed_out'` or `'not_found'`: those two are derived at read.
      */
     failureReason: text('failure_reason'),
+
+    /**
+     * BAL-724 — the one follow-up question, set only alongside `failure_reason = 'needs_detail'`
+     * and only when it passed `narrowProjectBriefFollowUp`. NULL on a `needs_detail` row ⇒ the
+     * panel asks `PROJECT_BRIEF_FALLBACK_FOLLOW_UP_QUESTION`. Model-written — every read narrows
+     * it again. ⚠ HOLDS NO DATES either.
+     */
+    followUp: jsonb('follow_up').$type<ProjectBriefFollowUp>(),
 
     /**
      * ⚠ THE STATE COLUMN. NULL ⇒ pending. Both `mark*` writes are CAS-guarded on
@@ -183,12 +231,26 @@ export const projectBriefParses = pgTable(
     }).onDelete('cascade'),
 
     /**
-     * ⚠ EXACTLY ONE SOURCE: non-empty documents XOR a case. An inequality of two boolean tests
-     * (neither side can be NULL — `source_documents` is NOT NULL), so it is total.
+     * BAL-724 — the self-FK's delete-time scan (a parent hard-delete sets its children's link to
+     * NULL). NOT PARTIAL, for the same reason as the two FK indexes above.
+     */
+    index('project_brief_parses_parent_parse_idx').on(t.parentParseId),
+
+    /** SET NULL, not CASCADE: a second draft outlives its parent when retention removes it first. */
+    foreignKey({
+      columns: [t.parentParseId],
+      foreignColumns: [t.id],
+      name: 'project_brief_parses_parent_parse_fk',
+    }).onDelete('set null'),
+
+    /**
+     * ⚠ EXACTLY ONE SOURCE: the requester's own input (non-empty documents, typed text, or both)
+     * XOR a case. An inequality of two boolean tests, neither of which can be NULL
+     * (`source_documents` is NOT NULL; `IS NOT NULL` is never NULL), so it is total.
      */
     check(
-      'project_brief_parses_exactly_one_source',
-      sql`(jsonb_array_length(${t.sourceDocuments}) > 0) <> (${t.sourceEngagementId} IS NOT NULL)`
+      'project_brief_parses_requester_or_case_source',
+      sql`((jsonb_array_length(${t.sourceDocuments}) > 0) OR (${t.sourceText} IS NOT NULL)) <> (${t.sourceEngagementId} IS NOT NULL)`
     ),
 
     /**

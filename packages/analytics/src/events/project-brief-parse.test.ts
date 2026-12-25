@@ -15,6 +15,7 @@ function makeRow(
     requestedByUserId: 'user-1',
     sourceEngagementId: null,
     sourceDocuments: [{ name: 'a' }, { name: 'b' }],
+    sourceText: null,
     result: { tagIds: ['t1', 't2', 't3'], productIds: ['p1'] },
     failureReason: null,
     modelId: 'model-x',
@@ -33,6 +34,7 @@ describe('buildProjectBriefParseCompletedProperties (BAL-708)', () => {
       status: 'succeeded',
       failure_reason: null,
       source: 'documents',
+      text_length: 0,
       document_count: 2,
       text_document_count: 0,
       tag_count: 3,
@@ -62,11 +64,37 @@ describe('buildProjectBriefParseCompletedProperties (BAL-708)', () => {
       status: 'failed',
       failure_reason: 'no_project_content',
       source: 'case',
+      text_length: 0,
       document_count: 0,
       text_document_count: 0,
       tag_count: 0,
       product_count: 0,
     });
+  });
+
+  it('reports a typed description with no documents as text, by length', () => {
+    const props = buildProjectBriefParseCompletedProperties(
+      makeRow({ sourceDocuments: [], sourceText: 'Move our pipeline' })
+    );
+    expect(props).toMatchObject({ source: 'text', text_length: 17, document_count: 0 });
+  });
+
+  it('reports a typed description alongside documents as text_and_documents', () => {
+    const props = buildProjectBriefParseCompletedProperties(
+      makeRow({ sourceText: 'Move our pipeline' })
+    );
+    expect(props).toMatchObject({
+      source: 'text_and_documents',
+      text_length: 17,
+      document_count: 2,
+    });
+  });
+
+  it('never carries the typed description itself', () => {
+    const props = buildProjectBriefParseCompletedProperties(
+      makeRow({ sourceText: 'Move our pipeline' })
+    );
+    expect(JSON.stringify(props)).not.toContain('Move our pipeline');
   });
 
   it('counts text/plain and text/vtt documents, ignoring PDFs and malformed entries', () => {

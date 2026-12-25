@@ -84,6 +84,66 @@ describe('useProjectDraft — hydration narrowing', () => {
   });
 });
 
+describe('useProjectDraft — the refine state (BAL-725)', () => {
+  const REFINE = {
+    facts: { user_count: { value: '10_to_50', basis: 'confirmed' } },
+    deadline: null,
+    questions: ['records_to_move'],
+    skipped: ['deadline'],
+    staleStated: [],
+  };
+
+  beforeEach(() => {
+    globalThis.localStorage.clear();
+  });
+
+  it('reads as null when nothing is persisted, or when it is malformed', () => {
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.briefRefine).toBeNull();
+
+    seed({ briefRefine: 'nonsense' });
+    const { result: malformed } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(malformed.current.draft.briefRefine).toBeNull();
+  });
+
+  it('round-trips an answer through setField and a reload', async () => {
+    const { result, unmount } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    act(() =>
+      result.current.setField('briefRefine', {
+        facts: { user_count: { value: '10_to_50', basis: 'confirmed' } },
+        deadline: null,
+        questions: ['records_to_move'],
+        skipped: ['deadline'],
+        staleStated: [],
+        questionsShown: 1,
+      })
+    );
+    await waitFor(() => expect(globalThis.localStorage.getItem(KEY)).toContain('"10_to_50"'));
+    unmount();
+
+    const { result: reloaded } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(reloaded.current.draft.briefRefine?.facts.user_count).toEqual({
+      value: '10_to_50',
+      basis: 'confirmed',
+    });
+    expect(reloaded.current.draft.briefRefine?.skipped).toEqual(['deadline']);
+  });
+
+  it('drops an unknown question or fact on read', () => {
+    seed({ briefRefine: { ...REFINE, questions: ['records_to_move', 'bogus'], skipped: ['x'] } });
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    expect(result.current.draft.briefRefine?.questions).toEqual(['records_to_move']);
+    expect(result.current.draft.briefRefine?.skipped).toEqual([]);
+  });
+
+  it('is cleared with the draft', () => {
+    seed({ briefRefine: REFINE });
+    const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
+    act(() => result.current.clearDraft());
+    expect(result.current.draft.briefRefine).toBeNull();
+  });
+});
+
 describe('useProjectDraft — default routing + autosave key', () => {
   beforeEach(() => {
     globalThis.localStorage.clear();
@@ -274,10 +334,11 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
       source: 'ai',
     });
     const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
-    act(() => result.current.resetDraft({ title: 'New search' }));
+    act(() => result.current.resetDraft({ describeText: 'New search' }));
     expect(result.current.draft).toEqual({
       routing: 'direct',
-      title: 'New search',
+      describeText: 'New search',
+      title: '',
       descriptionHtml: '',
       tagIds: [],
       productIds: [],
@@ -291,6 +352,7 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
       caseBriefSnapshot: null,
       source: 'manual',
       seededFrom: null,
+      briefRefine: null,
     });
   });
 
@@ -298,7 +360,7 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
     const { result, unmount } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
     act(() =>
       result.current.resetDraft({
-        title: 'Migrate CPQ',
+        describeText: 'Migrate CPQ',
         seededFrom: { text: 'Migrate CPQ', productIds: ['p1'] },
       })
     );
@@ -328,7 +390,7 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
     const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
     act(() => result.current.setField('title', 'Earlier draft'));
     const snapshot = result.current.draft;
-    act(() => result.current.resetDraft({ title: 'New search' }));
+    act(() => result.current.resetDraft({ describeText: 'New search' }));
     await waitFor(() => expect(globalThis.localStorage.getItem(KEY)).toContain('New search'));
 
     act(() => result.current.replaceDraft(snapshot));
@@ -341,7 +403,7 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
     expect(result.current.revision).toBe(0);
     act(() => result.current.setField('title', 'x'));
     expect(result.current.revision).toBe(0);
-    act(() => result.current.resetDraft({ title: 'y' }));
+    act(() => result.current.resetDraft({ describeText: 'y' }));
     expect(result.current.revision).toBe(1);
     act(() => result.current.replaceDraft(result.current.draft));
     expect(result.current.revision).toBe(2);
@@ -352,8 +414,38 @@ describe('useProjectDraft — resetDraft / replaceDraft (a new hero search and i
   it('a draft reset right after clearDraft is autosaved again (the clear latch is lifted)', async () => {
     const { result } = renderHook(() => useProjectDraft(EXPERT_ID, ENTRY));
     act(() => result.current.clearDraft());
-    act(() => result.current.resetDraft({ title: 'After submit' }));
+    act(() => result.current.resetDraft({ describeText: 'After submit' }));
     await waitFor(() => expect(globalThis.localStorage.getItem(KEY)).toContain('After submit'));
+  });
+});
+
+describe('useProjectDraft — describeText (BAL-724)', () => {
+  beforeEach(() => globalThis.localStorage.clear());
+
+  it('round-trips the typed text through autosave and reload', async () => {
+    const { result, unmount } = renderHook(() => useProjectDraft(undefined, 'home'));
+    act(() => result.current.setField('describeText', 'Move us off HubSpot'));
+    await waitFor(() =>
+      expect(globalThis.localStorage.getItem('balo:project-draft:entry:home')).toContain(
+        'Move us off HubSpot'
+      )
+    );
+    unmount();
+
+    const { result: reloaded } = renderHook(() => useProjectDraft(undefined, 'home'));
+    expect(reloaded.current.draft.describeText).toBe('Move us off HubSpot');
+  });
+
+  it('reads a non-string as empty and slices an over-long value to 4,000', () => {
+    seed({ describeText: 42 });
+    expect(
+      renderHook(() => useProjectDraft(EXPERT_ID, ENTRY)).result.current.draft.describeText
+    ).toBe('');
+
+    seed({ describeText: 'a'.repeat(4001) });
+    expect(
+      renderHook(() => useProjectDraft(EXPERT_ID, ENTRY)).result.current.draft.describeText
+    ).toHaveLength(4000);
   });
 });
 

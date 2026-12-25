@@ -49,7 +49,20 @@ import { refetchProjectTaxonomiesAction } from '@/lib/project-request/actions/re
 import { submitRaisedProjectRequestAction } from '@/app/(dashboard)/admin/requests/_actions/submit-raised-request';
 import type { ClientSetupInput } from '@/lib/client-setup/schema';
 import type { CaseFileRowView } from '@/lib/cases/case-view-types';
-import { PROJECT_PATHS, PROJECT_STEPS, PROJECT_STEPS_AI, PROJECT_STEPS_CASE } from './constants';
+import type { InviteComposerData } from '@/lib/team-members/types';
+import {
+  GENERATING_HEADINGS,
+  PROJECT_PATHS,
+  PROJECT_STEPS,
+  PROJECT_STEPS_AI,
+  PROJECT_STEPS_CASE,
+  PROJECT_STEPS_CLIENT,
+  PROJECT_STEPS_CLIENT_AI,
+  REFINE_COPY,
+  SEND_COPY,
+  type SendRecipient,
+} from './constants';
+import { DescribeStep, useFileDropTarget } from './describe-step';
 import { FieldLabel } from './field-label';
 import { PathCard } from './path-card';
 import {
@@ -59,6 +72,17 @@ import {
   type ProjectRouting,
 } from './send-to-selector';
 import { ReviewSummary } from './review-summary';
+import { RefineStep, type RefineTaxonomyPickers } from './refine-step';
+import { SendStep } from './send-step';
+import { useBriefRefine } from './use-brief-refine';
+import {
+  submittedBriefFacts,
+  type BriefFactCounts,
+  type BriefRefineDraft,
+  type SubmittedBriefFacts,
+} from './brief-refine';
+import { RequestSentStep } from './request-sent-step';
+import { useCompanyInviteComposer } from './use-company-invite-composer';
 import { sharedKeysToSubmit, useDocumentSharing } from './use-document-sharing';
 import { useProjectRouting } from './use-project-routing';
 import { useExpertUnavailableOverride } from './use-expert-unavailable-override';
@@ -71,11 +95,18 @@ import {
   type UseCaseBriefFlowResult,
 } from './use-case-brief-flow';
 import { CaseFilePicker } from './case-file-picker';
-import { initialStepFor, type ProjectRequestSeed } from './project-seed';
-import { useProjectSeed } from './use-project-seed';
+import {
+  entryStepFor,
+  initialStepFor,
+  panelModeFor,
+  type PanelMode,
+  type ProjectRequestSeed,
+} from './project-seed';
+import { useProjectSeed, type NewRequestUndo } from './use-project-seed';
 import { NewRequestNotice } from './new-request-notice';
 import { RaiseForBanner } from './raise-for-banner';
 import { projectFunnelDimensions } from './funnel-dimensions';
+import { useWindowFileDropGuard } from './use-window-file-drop-guard';
 import {
   useProjectDraft,
   allDraftDocuments,
@@ -164,8 +195,8 @@ export interface ProjectRequestPanelProps {
   seed?: ProjectRequestSeed;
   /**
    * BAL-582 (D1 return path, home mount only) — true when this open is the post-sign-up-and-
-   * onboarding return to a saved draft. Opens at `manual` (or `upload` for an `'ai'`-sourced
-   * draft, which was gated at upload) instead of `start`.
+   * onboarding return to a saved draft. A client mount reopens at `manual` for a form filled in
+   * by hand, else at `describe`; see `initialStepFor`.
    */
   resumeDraft?: boolean;
   /**
@@ -218,14 +249,13 @@ const STEPPER_STEPS = PROJECT_STEPS.map((s) => ({ key: s.key, label: s.label }))
 const STEPPER_STEPS_AI = PROJECT_STEPS_AI.map((s) => ({ key: s.key, label: s.label }));
 /** BAL-589 — the case mount's two-dot stepper (no `start`, no `upload`), same mutability fix. */
 const STEPPER_STEPS_CASE = PROJECT_STEPS_CASE.map((s) => ({ key: s.key, label: s.label }));
-
-/** BAL-254 — the progressive wait-state heading, indexed by `useProjectBriefGeneration`'s
- *  `headingIndex` (0s / 5s / 15s). Caps at the last message past 15s. */
-const GENERATING_HEADINGS = [
-  'Reading your documents…',
-  'Drafting your brief…',
-  'Almost there…',
-] as const;
+/** A client mount's two-dot stepper, same mutability fix. */
+const STEPPER_STEPS_CLIENT = PROJECT_STEPS_CLIENT.map((s) => ({ key: s.key, label: s.label }));
+/** BAL-725 — a client's own AI draft: Describe, Refine, Send. */
+const STEPPER_STEPS_CLIENT_AI = PROJECT_STEPS_CLIENT_AI.map((s) => ({
+  key: s.key,
+  label: s.label,
+}));
 
 const DESCRIPTION_PLACEHOLDER_SUFFIX = ' later.';
 
@@ -325,16 +355,6 @@ function notifyRaiseRefused(
   onRaiseRefused?.(refusalAsksForRecheck(result));
 }
 
-/** BAL-693 — the done step's copy: the client's routing copy, or the neutral raise copy. */
-function doneCopyFor(
-  raiseFor: RaiseFor | undefined,
-  routing: ProjectRouting,
-  expertFirstName: string | undefined
-): { doneHeading: string; doneBody: string } {
-  if (raiseFor === undefined) return getRoutingCopy(routing, expertFirstName);
-  return raiseDoneCopy(raiseFor);
-}
-
 /** BAL-693 — the done step's header title. */
 function doneTitleFor(raiseFor: RaiseFor | undefined): string {
   return raiseFor === undefined ? 'Request sent' : 'Request raised';
@@ -362,6 +382,8 @@ function startCopyFor(quoteExpert: ProjectRequestExpert | undefined): {
   panelTitle: string;
   startHeading: string;
   startBody: string;
+  /** The `describe` step's line naming the expert; absent on a match. */
+  quoteHeading?: string;
 } {
   if (quoteExpert === undefined) {
     return {
@@ -371,9 +393,11 @@ function startCopyFor(quoteExpert: ProjectRequestExpert | undefined): {
         "Tell us what you need and we'll match you with the right expert. Pick how you'd like to begin — it only takes a minute or two.",
     };
   }
+  const quoteHeading = `Request a quote from ${quoteExpert.name}`;
   return {
     panelTitle: 'Request a quote',
-    startHeading: `Request a quote from ${quoteExpert.name}`,
+    quoteHeading,
+    startHeading: quoteHeading,
     startBody: `Tell us what you need and ${quoteExpert.firstName} replies with a scoped proposal. Pick how you'd like to begin — it only takes a minute or two.`,
   };
 }
@@ -480,22 +504,17 @@ interface RoutingCopy {
   /** The hint under the optional budget fields. */
   budgetHint: string;
   successDescription: string;
-  doneHeading: string;
-  doneBody: string;
   reviewReassurance: string;
 }
 
 const MATCH_COPY: RoutingCopy = {
   manualHeading: "Tell us what you need and we'll match you with the right expert.",
   formDescription:
-    'Our team reviews your brief and introduces a matched expert, usually within a day.',
+    'Our team reviews your brief and introduces a matched expert, usually within one business day.',
   budgetHint: 'Helps your expert scope and price the work.',
   successDescription: "We'll introduce a matched expert soon.",
-  doneHeading: "Request sent — we're finding your expert",
-  doneBody:
-    "Our team will review your brief and introduce a matched expert, usually within a day. We'll email you and notify you in-app.",
   reviewReassurance:
-    'Our team reviews briefs within a day and introduces a matched expert. No charge to send.',
+    'Our team reviews briefs within one business day and introduces a matched expert. No charge to send.',
 };
 
 /**
@@ -510,9 +529,7 @@ function getRoutingCopy(routing: ProjectRouting, firstName: string | undefined):
       formDescription: `${firstName} will review your brief and reply with a proposal.`,
       budgetHint: `Helps ${firstName} scope and price the work.`,
       successDescription: `${firstName} will reply with a proposal.`,
-      doneHeading: `Request sent to ${firstName}`,
-      doneBody: `${firstName} will review your brief and reply with a scoped proposal, usually within a day. We'll email you and notify you in-app.`,
-      reviewReassurance: `${firstName} usually replies within a day. You won't be charged anything to send this.`,
+      reviewReassurance: `${firstName} usually replies within one business day. You won't be charged anything to send this.`,
     };
   }
   return MATCH_COPY;
@@ -606,8 +623,11 @@ function resolveRegenerateDialog(
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onConfirm: () => void;
-    /** False when the documents changed since the brief was generated (upload-step Generate). */
-    sameDocuments: boolean;
+    /** False when what the brief was drafted from has changed since. */
+    sameSource: boolean;
+    mode: PanelMode;
+    /** True when the confirm guards a form filled in by hand rather than an edited brief. */
+    replacesHandWritten: boolean;
   }
 ): RegenerateDialogConfig {
   if (isCaseMount) {
@@ -620,16 +640,185 @@ function resolveRegenerateDialog(
       onConfirm: caseBriefFlow.handleConfirmRedraft,
     };
   }
+  if (aiRegenerate.replacesHandWritten) {
+    return {
+      open: aiRegenerate.open,
+      onOpenChange: aiRegenerate.onOpenChange,
+      title: 'Replace what you wrote?',
+      body: "Drafting a brief replaces what's in the form. What you wrote there won't be recoverable.",
+      confirmLabel: 'Replace with a draft',
+      onConfirm: aiRegenerate.onConfirm,
+    };
+  }
+  const sourceNoun = aiRegenerate.mode === 'raise' ? 'documents' : 'details';
+  const source = aiRegenerate.sameSource ? `the same ${sourceNoun}` : `your updated ${sourceNoun}`;
+  if (aiRegenerate.mode === 'client') {
+    return {
+      open: aiRegenerate.open,
+      onOpenChange: aiRegenerate.onOpenChange,
+      title: 'Regenerate the brief?',
+      body: `This replaces your title, description, type of work and products with a new draft from ${source}. The answers you've picked carry over.`,
+      confirmLabel: 'Regenerate',
+      onConfirm: aiRegenerate.onConfirm,
+    };
+  }
   return {
     open: aiRegenerate.open,
     onOpenChange: aiRegenerate.onOpenChange,
     title: 'Regenerate the brief?',
-    body: aiRegenerate.sameDocuments
-      ? "This replaces your edits with a new draft from the same documents. Your edits won't be recoverable."
-      : "This replaces your edits with a new draft from your updated documents. Your edits won't be recoverable.",
+    body: `This replaces your edits with a new draft from ${source}. Your edits won't be recoverable.`,
     confirmLabel: 'Regenerate',
     onConfirm: aiRegenerate.onConfirm,
   };
+}
+
+/** The steps that end in the submit button: today's `review`, and an AI draft's `send`. */
+function isSubmitStep(step: ProjectStep): boolean {
+  return step === 'review' || step === 'send';
+}
+
+/** Who Send addresses: Balo for a match, the expert for a direct request, neutral while they can't take it. */
+function recipientFor(
+  routing: ProjectRouting,
+  directBlocked: boolean,
+  firstName: string | undefined
+): SendRecipient {
+  if (routing !== 'direct') return { kind: 'match' };
+  return { kind: 'direct', firstName: directBlocked ? null : (firstName ?? null) };
+}
+
+function isRefineActive(isClientAiFlow: boolean, step: ProjectStep): boolean {
+  return isClientAiFlow && step === 'refine';
+}
+
+function blockerMessage(blocker: { message: string } | null | undefined): string | null {
+  return blocker?.message ?? null;
+}
+
+/** A client's own AI draft is the one flow that refines and sends; every other mode reviews. */
+function isClientAiFlowFor(panelMode: PanelMode, isAiPath: boolean): boolean {
+  return panelMode === 'client' && isAiPath;
+}
+
+function reviewStepFor(isClientAiFlow: boolean): ProjectStep {
+  return isClientAiFlow ? 'refine' : 'review';
+}
+
+/** The facts sent with the request; only the client's own AI flow has any. */
+function briefFactsFor(
+  isClientAiFlow: boolean,
+  refine: BriefRefineDraft,
+  timeline: string | null
+): SubmittedBriefFacts | null {
+  return isClientAiFlow ? submittedBriefFacts(refine, timeline) : null;
+}
+
+/** Typing the timeline: the AI flow also marks the deadline answer as confirmed. */
+function typeTimeline(
+  isClientAiFlow: boolean,
+  raw: string,
+  setField: SetProjectDraftField,
+  onTimelineTyped: (raw: string) => void
+): void {
+  if (isClientAiFlow) onTimelineTyped(raw);
+  else setField('timeline', raw.length === 0 ? null : raw);
+}
+
+/** The submit analytics' fact counts: an AI draft in the client's own flow only. */
+function briefFactCountProps(
+  isClientAiFlow: boolean,
+  counts: BriefFactCounts
+): { assumed_count?: number; confirmed_count?: number; missing_count?: number } {
+  if (!isClientAiFlow) return {};
+  return {
+    assumed_count: counts.assumed,
+    confirmed_count: counts.confirmed,
+    missing_count: counts.missing,
+  };
+}
+
+/** The tag and product pickers `RefineStep` reuses, wired exactly as the hand-written form's. */
+function refinePickersFor(input: {
+  taxonomies: ProjectRequestTaxonomies;
+  tagIdSet: ReadonlySet<string>;
+  productIdSet: ReadonlySet<string>;
+  tagNameMap: Record<string, string>;
+  productNameMap: Record<string, string>;
+  toggleTag: (id: string) => void;
+  toggleProduct: (id: string) => void;
+  setField: SetProjectDraftField;
+  retrying: boolean;
+  tagsError: boolean;
+  productsError: boolean;
+  onRetry: () => void;
+}): RefineTaxonomyPickers {
+  const { taxonomies, retrying, setField } = input;
+  return {
+    taxonomies,
+    tagIdSet: input.tagIdSet,
+    productIdSet: input.productIdSet,
+    tagNameMap: input.tagNameMap,
+    productNameMap: input.productNameMap,
+    onToggleTag: input.toggleTag,
+    onToggleProduct: input.toggleProduct,
+    onClearTags: () => setField('tagIds', []),
+    onClearProducts: () => setField('productIds', []),
+    tagsLoading: retrying && taxonomies.tags.groups.length === 0,
+    tagsError: input.tagsError,
+    productsLoading: retrying && taxonomies.products.groups.length === 0,
+    productsError: input.productsError,
+    onRetry: input.onRetry,
+  };
+}
+
+/** The failed-regenerate banner shown above the refined brief, or nothing. */
+function refineFailureBanner(
+  isUploadFailed: boolean,
+  failureReason: ProjectBriefFailureReason | null,
+  onDismiss: () => void
+): React.ReactNode {
+  if (!isUploadFailed) return undefined;
+  return (
+    <GenerationErrorBanner
+      reason={failureReason ?? 'unknown'}
+      variant="review"
+      onDismiss={onDismiss}
+    />
+  );
+}
+
+const JUMPABLE_STEPS: ReadonlySet<string> = new Set([
+  'start',
+  'upload',
+  'manual',
+  'review',
+  'refine',
+  'send',
+]);
+
+/**
+ * Where a stepper dot leads. A client's Describe dot returns to whichever way they described it;
+ * the other dots map to their own step, and anything else goes nowhere.
+ */
+function jumpTargetFor(key: string, mode: PanelMode, isAiPath: boolean): ProjectStep | null {
+  if (key === 'describe') return sourceStepFor(mode, isAiPath);
+  return isJumpableStep(key) ? key : null;
+}
+
+function isJumpableStep(key: string): key is ProjectStep {
+  return JUMPABLE_STEPS.has(key);
+}
+
+/** The "undo" notice a reopened panel shows, or nothing when there is nothing to undo. */
+function newRequestNoticeFor(
+  undo: React.ComponentProps<typeof NewRequestNotice> | null
+): React.ReactNode {
+  return undo === null ? undefined : <NewRequestNotice {...undo} />;
+}
+
+/** The step a mount starts on: the resolved opening step when open, else the mode's entry step. */
+function firstStepFor(open: boolean, args: Parameters<typeof initialStepFor>[0]): ProjectStep {
+  return open ? initialStepFor(args) : entryStepFor(args.mode);
 }
 
 /** The expert id a mount routes to — defined only when the display data for that expert is too. */
@@ -654,26 +843,67 @@ function unavailableNoticeFor(
 }
 
 /**
- * BAL-254 — the AI branch's stepper: same three dots, middle one relabelled + rekeyed. While on
- * `manual` WITH `source === 'ai'` (arrived via an Edit link), keep the AI array but report
- * `upload` as current so the middle dot stays lit.
- *
- * ⚠ EXTRACTED so the decision lives in ONE place rather than as scattered conditionals inside the
- * panel.
+ * The stepper for a mount. A client mount has two dots, with the hand-filled form lit as
+ * Describe. A raise mount's AI branch keeps three, middle one relabelled: while on `manual` WITH
+ * `source === 'ai'` (arrived via an Edit link), report `upload` as current so that dot stays lit.
  */
 function resolveStepper(
-  isCaseMount: boolean,
+  mode: PanelMode,
   isAiPath: boolean,
   step: ProjectStep
 ): { steps: { key: string; label: string }[]; current: ProjectStep } {
-  if (isCaseMount) return { steps: STEPPER_STEPS_CASE, current: step };
+  if (mode === 'case') return { steps: STEPPER_STEPS_CASE, current: step };
+  if (mode === 'client') {
+    // BAL-725 — an AI draft in the client's own flow leads to Refine and Send; the hand-filled form
+    // keeps today's two dots.
+    if (isAiPath || step === 'describe') {
+      return { steps: STEPPER_STEPS_CLIENT_AI, current: step === 'manual' ? 'refine' : step };
+    }
+    return { steps: STEPPER_STEPS_CLIENT, current: step === 'manual' ? 'describe' : step };
+  }
   if (!isAiPath) return { steps: STEPPER_STEPS, current: step };
   return { steps: STEPPER_STEPS_AI, current: step === 'manual' ? 'upload' : step };
 }
 
+/** Where the brief on screen was written or drafted from: where `review` goes back to. */
+function sourceStepFor(mode: PanelMode, isAiPath: boolean): ProjectStep {
+  if (!isAiPath) return 'manual';
+  return mode === 'raise' ? 'upload' : 'describe';
+}
+
 /**
- * Top-level project-request panel. State machine: `start → manual → review →
- * done` (the AI path renders as a disabled card only). Built on the shared
+ * A client's Undo can restore a draft they were filling in by hand, which `describe` shows nothing
+ * of. After an Undo the panel reopens where that draft would resume.
+ */
+function useReopenAfterUndo(
+  undo: NewRequestUndo | null,
+  draft: ProjectDraft,
+  mode: PanelMode,
+  setStep: (step: ProjectStep) => void
+): NewRequestUndo | null {
+  const undoneRef = useRef(false);
+
+  useEffect(() => {
+    if (!undoneRef.current) return;
+    undoneRef.current = false;
+    setStep(initialStepFor({ seed: undefined, resumeDraft: true, draft, mode }));
+  }, [draft, mode, setStep]);
+
+  if (undo === null) return null;
+  return {
+    onDismiss: undo.onDismiss,
+    onUndo: () => {
+      undoneRef.current = true;
+      undo.onUndo();
+    },
+  };
+}
+
+/**
+ * Top-level project-request panel. State machine: a client mount runs `describe →
+ * review → done`, with `manual` as the hand-filled alternative to `describe`; a
+ * staff raise mount runs `start → manual | upload → review → done`; a case mount
+ * runs `manual → review → done`. Built on the shared
  * `Drawer` / `FlowStepper` flow primitives. Field set (BAL-259): routing
  * (Direct/Match) → title → rich-text brief → optional tags → optional products →
  * optional documents. Routing colours the heading, review summary, the submit
@@ -711,6 +941,7 @@ export function ProjectRequestPanel({
   // BAL-589 — true only for a "Convert to project" mount. Read before everything else: the
   // draft key, the opening step and the stepper all branch on it.
   const isCaseMount = sourceCase !== undefined;
+  const panelMode = panelModeFor(isCaseMount, raiseFor !== undefined);
   // A mount is expert-bound only when it has both the id and the display data, so the draft key,
   // the routing and the submit all agree on whether a recipient card is on screen.
   const boundExpertProfileId = boundExpertId(expertProfileId, expert);
@@ -735,8 +966,11 @@ export function ProjectRequestPanel({
 
   const resumeDraftBool = resumeDraft === true;
   const [step, setStep] = useState<ProjectStep>(() =>
-    open ? initialStepFor(seed, resumeDraftBool, draft.source, isCaseMount) : 'start'
+    firstStepFor(open, { seed, resumeDraft: resumeDraftBool, draft, mode: panelMode })
   );
+  useWindowFileDropGuard(open);
+  // Bound to the whole panel, header included; only `describe` takes the files.
+  const fileDrop = useFileDropTarget();
   // The step this open resolved to (`initialStepFor`'s answer), read by the `step_viewed` effect
   // so a lazily-mounted already-open panel — or a reopen onto a fresh `initialStepFor` result —
   // fires exactly one STEP_VIEWED, for the OPENING step, never a stale render-time step.
@@ -830,8 +1064,17 @@ export function ProjectRequestPanel({
 
   const expertFirstName = expert?.firstName;
   const copy = getRoutingCopy(routing, expertFirstName);
-  // Done screen uses the snapshot (draft is cleared on success).
-  const doneCopy = doneCopyFor(raiseFor, submittedRouting, expertFirstName);
+  // Loaded only on reaching the client's done step, never on mount and never for a raise.
+  const { invites, markSent } = useCompanyInviteComposer(step === 'done' && raiseFor === undefined);
+  // Done screen uses the routing snapshot (draft is cleared on success).
+  const doneContent = doneContentFor({
+    raiseFor,
+    submittedRouting,
+    expertFirstName,
+    invites,
+    markSent,
+    sourceCase,
+  });
 
   const { effectiveExpert, unavailableTrigger, markUnavailable, resetOverride } =
     useExpertUnavailableOverride(expert);
@@ -867,7 +1110,12 @@ export function ProjectRequestPanel({
     }
     if (openFiredRef.current) return;
     openFiredRef.current = true;
-    const openStep = initialStepFor(seed, resumeDraftBool, draft.source, isCaseMount);
+    const openStep = initialStepFor({
+      seed,
+      resumeDraft: resumeDraftBool,
+      draft,
+      mode: panelMode,
+    });
     openingStepRef.current = openStep;
     setStep(openStep);
     setError(null);
@@ -892,8 +1140,8 @@ export function ProjectRequestPanel({
     open,
     seed,
     resumeDraftBool,
-    draft.source,
-    isCaseMount,
+    draft,
+    panelMode,
     expertProfileId,
     entryPoint,
     projectTaxonomies,
@@ -937,7 +1185,15 @@ export function ProjectRequestPanel({
     regenerateConfirmOpen,
     setRegenerateConfirmOpen,
     handleSelectAi,
-    hasBriefForCurrentDocuments,
+    hasBriefForCurrentSource,
+    pendingFollowUp,
+    submittedAnswer,
+    keptAnswer,
+    handleRemoveAnswer,
+    confirmReplacesHandWritten,
+    handleDraftFromDescribe,
+    handleAnswerFollowUp,
+    handleEditFollowUp,
     cancelGeneration,
     handleGenerateClick,
     handleRetryGenerate,
@@ -954,6 +1210,8 @@ export function ProjectRequestPanel({
     setField,
     setStep,
     isFlowActive,
+    mode: panelMode,
+    onAuthRequired,
   });
 
   // BAL-589 — the case-history sibling of the AI flow above. INERT when `sourceCase` is
@@ -970,7 +1228,7 @@ export function ProjectRequestPanel({
   // BAL-582 (§3b) — applies the hero seed to the draft once per open (never sets `step`). Threads
   // the AI flow's capture/clear/restore trio so a fresh start (and its Undo) carries the AI
   // generation along with the draft fields — see `AiGeneratedState`'s docblock.
-  const newRequestUndo = useProjectSeed({
+  const seedUndo = useProjectSeed({
     open,
     seed,
     draft,
@@ -984,10 +1242,12 @@ export function ProjectRequestPanel({
     expertProfileId,
     entryPoint,
   });
+  const newRequestUndo = useReopenAfterUndo(seedUndo, draft, panelMode, setStep);
+  const newRequestNotice = newRequestNoticeFor(newRequestUndo);
 
   // Clear any stale submit error once the user leaves the review step.
   useEffect(() => {
-    if (step !== 'review') setError(null);
+    if (!isSubmitStep(step)) setError(null);
   }, [step]);
 
   // Focus the title field when (and only when) the manual step becomes active — INCLUDING when
@@ -1032,19 +1292,33 @@ export function ProjectRequestPanel({
   // `upload` → `review` without regenerating, offered only while the existing brief still matches
   // the documents. A failed regenerate is set aside too: the brief it failed to replace is intact.
   const { dismissFailure: dismissBriefFailure } = briefGeneration;
+  const isAiPath = draft.source === 'ai';
+  // BAL-725 — a client's own AI draft is checked on `refine` and `send`, where every other flow
+  // uses `review`.
+  const isClientAiFlow = isClientAiFlowFor(panelMode, isAiPath);
+  const reviewStep = reviewStepFor(isClientAiFlow);
+  const briefRefine = useBriefRefine({
+    draft,
+    setField,
+    tagTaxonomy: taxonomies.tags,
+    active: isRefineActive(isClientAiFlow, step),
+  });
   const handleBackToReview = useCallback(() => {
     dismissBriefFailure();
-    setStep('review');
-  }, [dismissBriefFailure]);
-
-  const handleJump = useCallback((key: string) => {
-    if (key === 'start' || key === 'upload' || key === 'manual' || key === 'review') setStep(key);
-  }, []);
+    setStep(reviewStep);
+  }, [dismissBriefFailure, reviewStep]);
+  const handleJump = useCallback(
+    (key: string) => {
+      const target = jumpTargetFor(key, panelMode, isAiPath);
+      if (target !== null) setStep(target);
+    },
+    [panelMode, isAiPath]
+  );
 
   const handleGoReview = useCallback(() => {
     setShowValidation(true);
-    if (reviewValid) setStep('review');
-  }, [reviewValid]);
+    if (reviewValid) setStep(reviewStep);
+  }, [reviewValid, reviewStep]);
 
   const uploadHandlers = useMemo(
     () => ({
@@ -1089,9 +1363,10 @@ export function ProjectRequestPanel({
     [setField]
   );
 
+  const { onTimelineTyped } = briefRefine;
   const handleTimelineChange = useCallback(
-    (raw: string) => setField('timeline', raw.length === 0 ? null : raw),
-    [setField]
+    (raw: string) => typeTimeline(isClientAiFlow, raw, setField, onTimelineTyped),
+    [setField, isClientAiFlow, onTimelineTyped]
   );
 
   /** Cents → whole-dollar string for the controlled input (empty when null). */
@@ -1148,6 +1423,7 @@ export function ProjectRequestPanel({
       budgetMinCents: draft.budgetMinCents,
       budgetMaxCents: draft.budgetMaxCents,
       timeline: draft.timeline,
+      briefFacts: briefFactsFor(isClientAiFlow, briefRefine.refine, draft.timeline),
     };
     // Guard: only emit `direct` for an expert-bound mount. Routing already follows the entry
     // point, so a missing binding (never `direct` in practice) falls back to `match`.
@@ -1194,6 +1470,7 @@ export function ProjectRequestPanel({
         draft.source,
         aiHasEditsSinceGenerate
       ),
+      ...briefFactCountProps(isClientAiFlow, briefRefine.counts),
       ...aiProductSubmitProperties(
         resolveAiProductSuggestion(
           isCaseMount,
@@ -1209,6 +1486,8 @@ export function ProjectRequestPanel({
     setSubmittedRouting(effectiveRouting);
     setSubmittedRequestId(result.projectRequestId ?? null);
     clearDraft();
+    // The next request starts with nothing generated or asked, so it can be asked a question.
+    clearAiState();
     announceSubmitted(raiseFor, getRoutingCopy(effectiveRouting, expertFirstName));
     setStep('done');
     if (result.projectRequestId !== undefined) onSubmitted?.(result.projectRequestId);
@@ -1230,6 +1509,9 @@ export function ProjectRequestPanel({
     draft.budgetMaxCents,
     draft.timeline,
     draft.source,
+    isClientAiFlow,
+    briefRefine.refine,
+    briefRefine.counts,
     isCaseMount,
     sourceCase?.id,
     caseBriefFlow.hasAiDraft,
@@ -1238,6 +1520,7 @@ export function ProjectRequestPanel({
     aiProductSuggestion,
     caseBriefFlow.aiProductSuggestion,
     clearDraft,
+    clearAiState,
     onSubmitted,
     onAuthRequired,
     raiseFor,
@@ -1252,7 +1535,7 @@ export function ProjectRequestPanel({
     budgetRangeInvalid,
     generating: draft.source === 'ai' && isGenerating,
   });
-  const reviewBlockReason = step === 'review' ? reviewBlocker?.reason : undefined;
+  const reviewBlockReason = isSubmitStep(step) ? reviewBlocker?.reason : undefined;
   const draftSource = draft.source;
   useEffect(() => {
     if (!open || reviewBlockReason === undefined) return;
@@ -1270,11 +1553,17 @@ export function ProjectRequestPanel({
 
   // The blocker's own "Edit brief": unlike the summary's Edit link, it arrives on `manual` with
   // the inline errors already showing and the cursor in the field at fault.
+  const { requestArrivalFact } = briefRefine;
   const handleFixReviewBlocker = useCallback(() => {
+    if (isClientAiFlow && reviewBlockReason === 'budget_range') {
+      requestArrivalFact('budget');
+      setStep('refine');
+      return;
+    }
     setShowValidation(true);
     setEditFocus(editFocusFor(reviewBlockReason));
     setStep('manual');
-  }, [reviewBlockReason]);
+  }, [reviewBlockReason, isClientAiFlow, requestArrivalFact]);
 
   // ⚠ `isGenerating` (fix round F5). Submitting mid-REGENERATE reached `done`, and then the
   // still-running poll's success handler repopulated the just-cleared draft and pulled the user
@@ -1286,7 +1575,7 @@ export function ProjectRequestPanel({
   // Sent Direct, the request goes to the bound expert (profile, case), who replies with a scoped
   // proposal: a quote. Sent to Match (no expert, or the paused card's "Get matched"), Balo picks
   // the expert, so it is not a quote from anyone yet.
-  const { panelTitle, startHeading, startBody } = startCopyFor(
+  const { panelTitle, startHeading, startBody, quoteHeading } = startCopyFor(
     routing === 'direct' ? expert : undefined
   );
 
@@ -1300,8 +1589,9 @@ export function ProjectRequestPanel({
 
   const manualBody = (
     <ManualStepFields
-      notice={newRequestUndo === null ? undefined : <NewRequestNotice {...newRequestUndo} />}
-      onBack={() => setStep('start')}
+      notice={newRequestNotice}
+      onBack={() => setStep(entryStepFor(panelMode))}
+      backDisabled={uploading}
       manualHeading={copy.manualHeading}
       formDescription={copy.formDescription}
       budgetHint={directBlocked ? MATCH_COPY.budgetHint : copy.budgetHint}
@@ -1350,9 +1640,8 @@ export function ProjectRequestPanel({
     />
   );
 
-  const isAiPath = draft.source === 'ai';
   const { steps: stepperSteps, current: stepperCurrent } = resolveStepper(
-    isCaseMount,
+    panelMode,
     isAiPath,
     step
   );
@@ -1364,8 +1653,9 @@ export function ProjectRequestPanel({
     isAiPath && !isUploadFailed ? (
       <AiProvenanceBanner
         isGenerating={isGenerating}
+        mode={panelMode}
         onRegenerate={handleRegenerateClick}
-        onChangeSourceDocuments={() => setStep('upload')}
+        onChangeSource={() => setStep(sourceStepFor(panelMode, true))}
       />
     ) : undefined;
 
@@ -1381,8 +1671,91 @@ export function ProjectRequestPanel({
     open: regenerateConfirmOpen,
     onOpenChange: setRegenerateConfirmOpen,
     onConfirm: handleConfirmRegenerate,
-    sameDocuments: hasBriefForCurrentDocuments,
+    sameSource: hasBriefForCurrentSource,
+    mode: panelMode,
+    replacesHandWritten: confirmReplacesHandWritten,
   });
+
+  // BAL-725 — the client AI flow's `refine` and `send` bodies. Built here, rendered by
+  // `ProjectRequestDrawerBody` only on their own step.
+  const recipient = recipientFor(routing, directBlocked, expertFirstName);
+  const unmatched = unmatchedLabelsFor(draft.source, unmatchedLabels);
+  const unavailableNotice = unavailableNoticeFor(
+    directBlocked,
+    expertFirstName,
+    matchInsteadFromReview
+  );
+  const refineBody = (
+    <RefineStep
+      draft={draft}
+      refine={briefRefine.refine}
+      recordsVisible={briefRefine.recordsVisible}
+      question={briefRefine.question}
+      questionsDone={briefRefine.questionsDone}
+      onPickFact={briefRefine.onPickFact}
+      onSetDeadline={briefRefine.onSetDeadline}
+      onAnswerQuestion={briefRefine.onAnswerQuestion}
+      onSkipQuestion={briefRefine.onSkipQuestion}
+      initialOpenFact={briefRefine.arrivalFact}
+      onEditBrief={() => setStep('manual')}
+      aiBanner={aiBanner}
+      generationError={refineFailureBanner(
+        isUploadFailed,
+        briefGeneration.failureReason,
+        briefGeneration.dismissFailure
+      )}
+      isGenerating={isGenerating}
+      pickers={refinePickersFor({
+        taxonomies,
+        tagIdSet,
+        productIdSet,
+        tagNameMap,
+        productNameMap,
+        toggleTag,
+        toggleProduct,
+        setField,
+        retrying,
+        tagsError,
+        productsError,
+        onRetry: handleRetryTaxonomies,
+      })}
+      unmatchedTagLabels={unmatched.tags}
+      unmatchedProductLabels={unmatched.products}
+      budget={{
+        budgetDollarsValue,
+        onBudgetChange: handleBudgetChange,
+        rangeInvalid: budgetRangeInvalid,
+      }}
+      documentSharing={documentSharing}
+      expertName={effectiveExpert?.name}
+      expertInitials={effectiveExpert?.initials}
+      expertAvatarKey={effectiveExpert?.avatarKey}
+      unavailableNotice={unavailableNotice}
+      uploading={uploading}
+      error={error}
+    />
+  );
+  const sendBody = (
+    <SendStep
+      draft={draft}
+      refine={briefRefine.refine}
+      recordsVisible={briefRefine.recordsVisible}
+      recipient={recipient}
+      tagNameMap={tagNameMap}
+      productNameMap={productNameMap}
+      onChangeDeadline={() => {
+        briefRefine.requestArrivalFact('deadline');
+        setStep('refine');
+      }}
+      onEditBrief={() => setStep('manual')}
+      onFixBlocker={handleFixReviewBlocker}
+      documentSharing={documentSharing}
+      blocker={blockerMessage(reviewBlocker)}
+      unavailableNotice={unavailableNotice}
+      uploading={uploading}
+      error={error}
+    />
+  );
 
   return (
     <Drawer
@@ -1393,7 +1766,7 @@ export function ProjectRequestPanel({
       title={panelTitle}
       widthClassName="sm:max-w-[560px]"
     >
-      <div className="flex h-full flex-col">
+      <div className="flex h-full flex-col" {...fileDrop.handlers}>
         <DrawerHeader onClose={handleClose}>
           {step === 'done' ? (
             <h2 className="text-foreground text-base font-semibold">{doneTitleFor(raiseFor)}</h2>
@@ -1418,72 +1791,121 @@ export function ProjectRequestPanel({
             anyway — so this stays a section-wide key rather than one scoped to just the uploaders,
             but say so here explicitly: narrowing it is a real option if that transient-state reset
             is ever unwanted, not an oversight that this comment used to imply didn't exist. */}
-        <ProjectRequestDrawerBody
-          key={revision}
-          step={step}
-          startHeading={startHeading}
-          startBody={startBody}
-          onSelectManual={handleSelectManual}
-          onSelectAi={handleSelectAi}
-          onBackToUploadEntry={() => setStep('start')}
-          manualBody={manualBody}
-          isGenerating={isGenerating}
-          isUploadFailed={isUploadFailed}
-          headingIndex={briefGeneration.headingIndex}
-          failureReason={briefGeneration.failureReason}
-          onDocumentsChange={uploadHandlers.onDocumentsChange}
-          onUploadingChange={uploadHandlers.onUploadingChange}
-          onRequireAuth={onAuthRequired}
-          onRetryGenerate={handleRetryGenerate}
-          onWriteItMyself={handleWriteItMyself}
-          draft={draft}
-          documentSharing={documentSharing}
-          expert={effectiveExpert}
-          tagNameMap={tagNameMap}
-          productNameMap={productNameMap}
-          onEditReview={() => setStep('manual')}
-          aiBanner={aiBanner}
-          unmatchedLabels={unmatchedLabelsFor(draft.source, unmatchedLabels)}
-          isAiPath={isAiPath}
-          onDismissRegenerateFailure={briefGeneration.dismissFailure}
-          reviewReassurance={copy.reviewReassurance}
-          reviewBlocker={reviewBlocker?.message ?? null}
-          onFixReviewBlocker={handleFixReviewBlocker}
-          unavailableNotice={unavailableNoticeFor(
-            directBlocked,
-            expertFirstName,
-            matchInsteadFromReview
-          )}
-          uploading={uploading}
-          error={error}
-          submittedRouting={submittedRouting}
-          doneHeading={doneCopy.doneHeading}
-          doneBody={doneCopy.doneBody}
-          sourceCase={sourceCase}
-        />
+        {step === 'describe' ? (
+          <DescribeStep
+            key={revision}
+            fileDrop={fileDrop}
+            notice={newRequestNotice}
+            quoteHeading={quoteHeading}
+            describeText={draft.describeText}
+            onDescribeTextChange={(text) => setField('describeText', text)}
+            documents={draft.documents}
+            onDocumentsChange={uploadHandlers.onDocumentsChange}
+            onUploadingChange={uploadHandlers.onUploadingChange}
+            uploading={uploading}
+            onRequireAuth={onAuthRequired}
+            isGenerating={isGenerating}
+            headingIndex={briefGeneration.headingIndex}
+            isFailed={isUploadFailed}
+            failureReason={briefGeneration.failureReason}
+            startError={briefGeneration.startError}
+            pendingFollowUp={pendingFollowUp}
+            submittedAnswer={submittedAnswer}
+            keptAnswer={keptAnswer}
+            onRemoveAnswer={handleRemoveAnswer}
+            onDraft={handleDraftFromDescribe}
+            onAnswer={handleAnswerFollowUp}
+            onEditAnswer={handleEditFollowUp}
+            onUseForm={handleWriteItMyself}
+            onRetry={handleRetryGenerate}
+            canReturnToReview={hasBriefForCurrentSource}
+            onBackToReview={handleBackToReview}
+          />
+        ) : (
+          <>
+            <ProjectRequestDrawerBody
+              key={revision}
+              step={step}
+              startHeading={startHeading}
+              startBody={startBody}
+              onSelectManual={handleSelectManual}
+              onSelectAi={handleSelectAi}
+              onBackToUploadEntry={() => setStep('start')}
+              manualBody={manualBody}
+              isGenerating={isGenerating}
+              isUploadFailed={isUploadFailed}
+              headingIndex={briefGeneration.headingIndex}
+              failureReason={briefGeneration.failureReason}
+              onDocumentsChange={uploadHandlers.onDocumentsChange}
+              onUploadingChange={uploadHandlers.onUploadingChange}
+              onRequireAuth={onAuthRequired}
+              onRetryGenerate={handleRetryGenerate}
+              onWriteItMyself={handleWriteItMyself}
+              draft={draft}
+              documentSharing={documentSharing}
+              expert={effectiveExpert}
+              tagNameMap={tagNameMap}
+              productNameMap={productNameMap}
+              onEditReview={() => setStep('manual')}
+              aiBanner={aiBanner}
+              unmatchedLabels={unmatchedLabelsFor(draft.source, unmatchedLabels)}
+              isAiPath={isAiPath}
+              onDismissRegenerateFailure={briefGeneration.dismissFailure}
+              reviewReassurance={copy.reviewReassurance}
+              reviewBlocker={reviewBlocker?.message ?? null}
+              onFixReviewBlocker={handleFixReviewBlocker}
+              unavailableNotice={unavailableNoticeFor(
+                directBlocked,
+                expertFirstName,
+                matchInsteadFromReview
+              )}
+              uploading={uploading}
+              error={error}
+              doneContent={doneContent}
+              sourceCase={sourceCase}
+              refineBody={refineBody}
+              sendBody={sendBody}
+            />
 
-        <ProjectRequestDrawerFooter
-          step={step}
-          onBackToStart={() => setStep('start')}
-          canReturnToReview={hasBriefForCurrentDocuments}
-          onBackToReview={handleBackToReview}
-          onGoReview={handleGoReview}
-          isGenerating={isGenerating}
-          documentCount={draft.documents.length}
-          uploading={uploading}
-          onGenerateClick={handleGenerateClick}
-          onBackFromReview={() => setStep(isAiPath ? 'upload' : 'manual')}
-          submitting={submitting}
-          onSubmit={handleSubmit}
-          submitDisabled={submitDisabled}
-          submitButtonRef={submitButtonRef}
-          routing={routing}
-          submitCta={SUBMIT_CTA}
-          onDone={handleClose}
-          submittedRequestId={submittedRequestId}
-          isCaseMount={isCaseMount}
-          caseBriefWorking={caseBriefWorking}
-        />
+            <ClientAiFooter
+              step={step}
+              onBackFromRefine={() => setStep(sourceStepFor(panelMode, true))}
+              onGoSend={() => setStep('send')}
+              goSendDisabled={isGenerating || uploading || budgetRangeInvalid}
+              onBackFromSend={() => setStep('refine')}
+              onSubmit={handleSubmit}
+              submitDisabled={submitDisabled}
+              submitting={submitting}
+              submitButtonRef={submitButtonRef}
+              routing={routing}
+              sendCta={SEND_COPY.cta(recipient)}
+            />
+
+            <ProjectRequestDrawerFooter
+              step={step}
+              onBackToStart={() => setStep(entryStepFor(panelMode))}
+              canReturnToReview={hasBriefForCurrentSource}
+              onBackToReview={handleBackToReview}
+              onGoReview={handleGoReview}
+              isGenerating={isGenerating}
+              documentCount={draft.documents.length}
+              uploading={uploading}
+              onGenerateClick={handleGenerateClick}
+              onBackFromReview={() => setStep(sourceStepFor(panelMode, isAiPath))}
+              submitting={submitting}
+              onSubmit={handleSubmit}
+              submitDisabled={submitDisabled}
+              submitButtonRef={submitButtonRef}
+              routing={routing}
+              submitCta={SUBMIT_CTA}
+              onDone={handleClose}
+              submittedRequestId={submittedRequestId}
+              isRaise={raiseFor !== undefined}
+              isCaseMount={isCaseMount}
+              caseBriefWorking={caseBriefWorking}
+            />
+          </>
+        )}
       </div>
 
       <Dialog open={regenerateDialog.open} onOpenChange={regenerateDialog.onOpenChange}>
@@ -1542,11 +1964,13 @@ interface ProjectRequestDrawerBodyProps {
   unavailableNotice?: React.ReactNode;
   uploading: boolean;
   error: string | null;
-  submittedRouting: ProjectRouting;
-  doneHeading: string;
-  doneBody: string;
-  /** BAL-589 — present only on a case mount; drives the review/done steps' "Linked to case" copy. */
+  /** The done step's content: the request-sent screen, or the neutral raise copy. */
+  doneContent: React.ReactNode;
+  /** BAL-589 — present only on a case mount; drives the review step's "Linked to case" copy. */
   sourceCase?: ProjectRequestSourceCase;
+  /** BAL-725 — the client AI flow's `refine` and `send` bodies. */
+  refineBody: React.ReactNode;
+  sendBody: React.ReactNode;
 }
 
 /**
@@ -1586,10 +2010,10 @@ function ProjectRequestDrawerBody({
   unavailableNotice,
   uploading,
   error,
-  submittedRouting,
-  doneHeading,
-  doneBody,
+  doneContent,
   sourceCase,
+  refineBody,
+  sendBody,
 }: Readonly<ProjectRequestDrawerBodyProps>): React.JSX.Element {
   return (
     <DrawerBody>
@@ -1688,33 +2112,59 @@ function ProjectRequestDrawerBody({
         </div>
       )}
 
-      {step === 'done' && (
-        <div className="px-8 py-12 text-center">
-          <span className="from-primary mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br to-violet-600 text-white shadow-[0_8px_28px_rgba(99,102,241,0.35)] dark:to-violet-500">
-            {submittedRouting === 'match' ? (
-              <Sparkles className="h-7 w-7" aria-hidden="true" />
-            ) : (
-              <Send className="h-7 w-7" aria-hidden="true" />
-            )}
-          </span>
-          <h2 className="text-foreground text-xl font-semibold">{doneHeading}</h2>
-          <p className="text-muted-foreground mx-auto mt-2.5 max-w-[340px] text-sm leading-relaxed">
-            {doneBody}
-          </p>
-          {sourceCase !== undefined && (
-            <p className="mt-4 text-sm">
-              <Link
-                href={`/cases/${sourceCase.id}`}
-                className="text-primary hover:text-primary/80 focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-md font-semibold focus-visible:ring-2 focus-visible:outline-none"
-              >
-                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                Linked to case: {sourceCase.title}
-              </Link>
-            </p>
-          )}
-        </div>
-      )}
+      {step === 'refine' && refineBody}
+      {step === 'send' && sendBody}
+
+      {step === 'done' && doneContent}
     </DrawerBody>
+  );
+}
+
+/** A raise mount's done step: neutral staff copy; the page navigates to the request on its own. */
+function RaiseDoneBody({
+  doneHeading,
+  doneBody,
+}: Readonly<{ doneHeading: string; doneBody: string }>): React.JSX.Element {
+  return (
+    <div className="px-8 py-12 text-center">
+      <span className="from-primary mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br to-violet-600 text-white shadow-[0_8px_28px_rgba(99,102,241,0.35)] dark:to-violet-500">
+        <Sparkles className="h-7 w-7" aria-hidden="true" />
+      </span>
+      <h2 className="text-foreground text-xl font-semibold">{doneHeading}</h2>
+      <p className="text-muted-foreground mx-auto mt-2.5 max-w-[340px] text-sm leading-relaxed">
+        {doneBody}
+      </p>
+    </div>
+  );
+}
+
+interface DoneContentInput {
+  raiseFor: RaiseFor | undefined;
+  submittedRouting: ProjectRouting;
+  expertFirstName: string | undefined;
+  invites: InviteComposerData | null;
+  markSent: (emails: readonly string[]) => void;
+  sourceCase: ProjectRequestSourceCase | undefined;
+}
+
+/** The done step's content: the neutral raise copy, or the client's request-sent screen. */
+function doneContentFor({
+  raiseFor,
+  submittedRouting,
+  expertFirstName,
+  invites,
+  markSent,
+  sourceCase,
+}: DoneContentInput): React.JSX.Element {
+  if (raiseFor !== undefined) return <RaiseDoneBody {...raiseDoneCopy(raiseFor)} />;
+  return (
+    <RequestSentStep
+      routing={submittedRouting}
+      expertFirstName={expertFirstName}
+      invites={invites}
+      onInvitesSent={markSent}
+      sourceCase={sourceCase}
+    />
   );
 }
 
@@ -1850,6 +2300,8 @@ interface ProjectRequestDrawerFooterProps {
   onDone: () => void;
   /** The created request — the done step links to it; `null` shows only "Done". */
   submittedRequestId: string | null;
+  /** A raise mount keeps "Done" plus "View request" on its done step. */
+  isRaise: boolean;
   /** BAL-589 — a case mount's `manual` step has no `start` step to go back to. */
   isCaseMount: boolean;
   /** BAL-589 — true while the case brief is drafting or revealing; disables "Review". */
@@ -1919,13 +2371,14 @@ function ProjectRequestDrawerFooter({
   submitCta,
   onDone,
   submittedRequestId,
+  isRaise,
   isCaseMount,
   caseBriefWorking,
 }: Readonly<ProjectRequestDrawerFooterProps>): React.JSX.Element | null {
   if (step === 'manual') {
     return (
       <DrawerFooter className={isCaseMount ? 'justify-end' : undefined}>
-        {!isCaseMount && <BackButton onClick={onBackToStart} />}
+        {!isCaseMount && <BackButton onClick={onBackToStart} disabled={uploading} />}
         <PrimaryButton onClick={onGoReview} disabled={caseBriefWorking}>
           Review <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </PrimaryButton>
@@ -1965,20 +2418,7 @@ function ProjectRequestDrawerFooter({
   if (step === 'done') {
     return (
       <DrawerFooter className="justify-end">
-        {submittedRequestId === null ? (
-          <PrimaryButton onClick={onDone}>Done</PrimaryButton>
-        ) : (
-          <>
-            <SecondaryButton onClick={onDone}>Done</SecondaryButton>
-            <Link
-              href={`/projects/${submittedRequestId}`}
-              onClick={onDone}
-              className={cn(PRIMARY_BUTTON_CLASS, 'hover:shadow-md')}
-            >
-              View request <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          </>
-        )}
+        <DoneFooter isRaise={isRaise} submittedRequestId={submittedRequestId} onDone={onDone} />
       </DrawerFooter>
     );
   }
@@ -1986,10 +2426,92 @@ function ProjectRequestDrawerFooter({
   return null;
 }
 
+interface ClientAiFooterProps {
+  step: ProjectStep;
+  onBackFromRefine: () => void;
+  onGoSend: () => void;
+  goSendDisabled: boolean;
+  onBackFromSend: () => void;
+  onSubmit: () => void;
+  submitDisabled: boolean;
+  submitting: boolean;
+  submitButtonRef: React.Ref<HTMLButtonElement>;
+  routing: ProjectRouting;
+  sendCta: string;
+}
+
+/** BAL-725 — the footer of an AI draft's `refine` and `send` steps; nothing on any other step. */
+function ClientAiFooter({
+  step,
+  onBackFromRefine,
+  onGoSend,
+  goSendDisabled,
+  onBackFromSend,
+  onSubmit,
+  submitDisabled,
+  submitting,
+  submitButtonRef,
+  routing,
+  sendCta,
+}: Readonly<ClientAiFooterProps>): React.JSX.Element | null {
+  if (step === 'refine') {
+    return (
+      <DrawerFooter>
+        <BackButton onClick={onBackFromRefine} />
+        <PrimaryButton onClick={onGoSend} disabled={goSendDisabled}>
+          {REFINE_COPY.cta} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </PrimaryButton>
+      </DrawerFooter>
+    );
+  }
+  if (step === 'send') {
+    return (
+      <DrawerFooter>
+        <BackButton onClick={onBackFromSend} disabled={submitting} />
+        <PrimaryButton onClick={onSubmit} disabled={submitDisabled} buttonRef={submitButtonRef}>
+          <SubmitLabel submitting={submitting} routing={routing} submitCta={sendCta} />
+        </PrimaryButton>
+      </DrawerFooter>
+    );
+  }
+  return null;
+}
+
+/** The done step's actions: a client gets one "Go to project" link; a raise keeps "Done" + "View request". */
+function DoneFooter({
+  isRaise,
+  submittedRequestId,
+  onDone,
+}: Readonly<{
+  isRaise: boolean;
+  submittedRequestId: string | null;
+  onDone: () => void;
+}>): React.JSX.Element {
+  if (submittedRequestId === null) return <PrimaryButton onClick={onDone}>Done</PrimaryButton>;
+  const href = `/projects/${submittedRequestId}`;
+  if (isRaise) {
+    return (
+      <>
+        <SecondaryButton onClick={onDone}>Done</SecondaryButton>
+        <Link href={href} onClick={onDone} className={cn(PRIMARY_BUTTON_CLASS, 'hover:shadow-md')}>
+          View request <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
+      </>
+    );
+  }
+  return (
+    <Link href={href} onClick={onDone} className={cn(PRIMARY_BUTTON_CLASS, 'hover:shadow-md')}>
+      Go to project <ArrowRight className="h-4 w-4" aria-hidden="true" />
+    </Link>
+  );
+}
+
 interface ManualStepFieldsProps {
   /** Shown above everything else on the step — the new-request Undo (`NewRequestNotice`). */
   notice?: React.ReactNode;
   onBack: () => void;
+  /** An upload is in flight: leaving the form now would lose its row. */
+  backDisabled: boolean;
   manualHeading: string | null;
   formDescription: string;
   budgetHint: string;
@@ -2051,6 +2573,7 @@ interface ManualStepFieldsProps {
 function ManualStepFields({
   notice,
   onBack,
+  backDisabled,
   manualHeading,
   formDescription,
   budgetHint,
@@ -2113,7 +2636,8 @@ function ManualStepFields({
         <button
           type="button"
           onClick={onBack}
-          className="text-primary focus-visible:ring-ring inline-flex items-center gap-1 rounded-md text-[13px] font-semibold focus-visible:ring-2 focus-visible:outline-none"
+          disabled={backDisabled}
+          className="text-primary focus-visible:ring-ring inline-flex items-center gap-1 rounded-md text-[13px] font-semibold focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         >
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /> Change entry method
         </button>
@@ -2457,16 +2981,31 @@ function CaseBriefField({
   );
 }
 
+const AI_PROVENANCE_COPY = {
+  client: {
+    drafted: 'AI-drafted from what you told us — check over everything below.',
+    change: 'Change what you told us',
+  },
+  raise: {
+    drafted: 'AI-drafted from your documents — check over everything below.',
+    change: 'Change source documents',
+  },
+} as const;
+
 /** BAL-254 — the `review` step's AI provenance banner (extracted for the panel's own complexity). */
 function AiProvenanceBanner({
   isGenerating,
+  mode,
   onRegenerate,
-  onChangeSourceDocuments,
+  onChangeSource,
 }: Readonly<{
   isGenerating: boolean;
+  /** A raise drafts from documents alone; a client from what they typed, attached or both. */
+  mode: PanelMode;
   onRegenerate: () => void;
-  onChangeSourceDocuments: () => void;
+  onChangeSource: () => void;
 }>): React.JSX.Element {
+  const sourceCopy = AI_PROVENANCE_COPY[mode === 'raise' ? 'raise' : 'client'];
   return (
     <div className="border-primary/30 bg-primary/[0.04] flex items-start gap-3 rounded-xl border p-4">
       {isGenerating ? (
@@ -2479,9 +3018,7 @@ function AiProvenanceBanner({
       )}
       <div className="min-w-0 flex-1">
         <p className="text-foreground text-sm font-medium">
-          {isGenerating
-            ? 'Regenerating your brief…'
-            : 'AI-drafted from your documents — check over everything below.'}
+          {isGenerating ? 'Regenerating your brief…' : sourceCopy.drafted}
         </p>
         {/*
           ⚠ 44px MINIMUM HIT AREA + A VISIBLE FOCUS RING ON BOTH CONTROLS (BAL-254): this is a
@@ -2500,10 +3037,10 @@ function AiProvenanceBanner({
             </button>
             <button
               type="button"
-              onClick={onChangeSourceDocuments}
+              onClick={onChangeSource}
               className="text-primary hover:text-primary/80 focus-visible:ring-ring inline-flex min-h-11 items-center rounded-md px-1 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none"
             >
-              Change source documents
+              {sourceCopy.change}
             </button>
           </div>
         )}
@@ -2545,7 +3082,7 @@ function BackButton({
   );
 }
 
-/** Shared by {@link PrimaryButton} and the done step's "View request" link. */
+/** Shared by {@link PrimaryButton} and the done step's "Go to project" / "View request" links. */
 const PRIMARY_BUTTON_CLASS =
   'bg-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-[11px] px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-all focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none hover:bg-primary/90';
 

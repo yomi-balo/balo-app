@@ -81,12 +81,18 @@ describe('mapProjectTagsByGroupToTaxonomy', () => {
         {
           id: 'grp-found',
           name: 'Foundational',
-          items: [{ id: 'tag-impl', name: 'New Salesforce Implementation' }],
+          items: [
+            {
+              id: 'tag-impl',
+              name: 'New Salesforce Implementation',
+              slug: 'New Salesforce Implementation',
+            },
+          ],
         },
         {
           id: 'grp-opt',
           name: 'Optimization',
-          items: [{ id: 'tag-auto', name: 'Automation Setup' }],
+          items: [{ id: 'tag-auto', name: 'Automation Setup', slug: 'Automation Setup' }],
         },
       ],
     });
@@ -104,6 +110,13 @@ describe('mapProjectTagsByGroupToTaxonomy', () => {
       ]),
     ]);
     expect(buildProductNameMap(taxonomy)).toEqual({ t1: 'Tag One', t2: 'Tag Two' });
+  });
+
+  it('carries each project tag slug so a caller can recognise it', () => {
+    const result = mapProjectTagsByGroupToTaxonomy([
+      group('g', 'G', [{ id: 't1', name: 'Tag One' }]),
+    ]);
+    expect(result.groups[0]?.items[0]?.slug).toBe('Tag One');
   });
 });
 

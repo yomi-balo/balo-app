@@ -46,6 +46,7 @@ function setup(
     readExcludedEmails: fail('readExcludedEmails'),
     openAccountTarget: fail('openAccountTarget'),
     createWorkosUsers: fail('createWorkosUsers'),
+    openBalanceTarget: fail('openBalanceTarget'),
   };
   return { deps, out, err, opened };
 }

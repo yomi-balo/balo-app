@@ -54,11 +54,12 @@ describe('setCompanyDeliveredToAustraliaAction', () => {
   });
 
   it.each([
-    ['a blank reason', '   '],
-    ['an over-long reason', 'x'.repeat(501)],
-  ])('marks the reason field for %s', async (_label, reason) => {
-    expect(await setCompanyDeliveredToAustraliaAction(input({ reason }))).toMatchObject({
+    ['a blank reason', '   ', 'Add a reason so the audit log shows why this changed.'],
+    ['an over-long reason', 'x'.repeat(501), 'Keep the reason under 500 characters.'],
+  ])('marks the reason field for %s', async (_label, reason, error) => {
+    expect(await setCompanyDeliveredToAustraliaAction(input({ reason }))).toEqual({
       success: false,
+      error,
       field: 'reason',
     });
     expect(mockSetFlag).not.toHaveBeenCalled();
