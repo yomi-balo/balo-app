@@ -6,6 +6,7 @@ const {
   mockSoftDeleteByMeetingAndParty,
   mockListConnectionsByExpertProfileId,
   mockUpdateConsultationEvent,
+  mockStampProjectedWindow,
   ApirocErrorStub,
   mockAdd,
 } = vi.hoisted(() => {
@@ -25,6 +26,7 @@ const {
     mockSoftDeleteByMeetingAndParty: vi.fn(),
     mockListConnectionsByExpertProfileId: vi.fn(),
     mockUpdateConsultationEvent: vi.fn(),
+    mockStampProjectedWindow: vi.fn(),
     ApirocErrorStub: ApirocErrorStubImpl,
     mockAdd: vi.fn().mockResolvedValue(undefined),
   };
@@ -47,6 +49,7 @@ vi.mock('@balo/db', () => ({
   meetingCalendarEventsRepository: {
     findLiveExpertProviderEvent: mockFindLiveExpertProviderEvent,
     softDeleteByMeetingAndParty: mockSoftDeleteByMeetingAndParty,
+    stampProjectedWindow: mockStampProjectedWindow,
   },
   calendarRepository: { listConnectionsByExpertProfileId: mockListConnectionsByExpertProfileId },
 }));
@@ -97,6 +100,7 @@ function meetingRow(overrides: Record<string, unknown> = {}) {
 
 function calendarEventRow(overrides: Record<string, unknown> = {}) {
   return {
+    id: 'row-1',
     meetingId: MEETING_ID,
     connectionId: 'conn-1',
     calendarId: 'cal-primary',
@@ -113,6 +117,7 @@ beforeEach(() => {
     { id: 'conn-1', endUserAccountId: 'eua-1' },
   ]);
   mockUpdateConsultationEvent.mockResolvedValue(undefined);
+  mockStampProjectedWindow.mockResolvedValue(true);
 });
 
 describe('processMeetingCalendarAmend — T-JOB (BAL-409 §4)', () => {
@@ -173,6 +178,41 @@ describe('processMeetingCalendarAmend — T-JOB (BAL-409 §4)', () => {
       startAt: new Date('2026-09-05T14:00:00.000Z'),
       endAt: new Date('2026-09-05T14:30:00.000Z'),
     });
+  });
+
+  it('stamps the projected window to the fresh meeting window after the vendor write lands', async () => {
+    mockFindById.mockResolvedValue(
+      meetingRow({
+        scheduledStart: new Date('2026-09-05T14:00:00.000Z'),
+        scheduledEnd: new Date('2026-09-05T14:30:00.000Z'),
+      })
+    );
+
+    await processMeetingCalendarAmend(fakeJob());
+
+    expect(mockStampProjectedWindow).toHaveBeenCalledWith({
+      id: 'row-1',
+      meetingId: MEETING_ID,
+      projectedStart: new Date('2026-09-05T14:00:00.000Z'),
+      projectedEnd: new Date('2026-09-05T14:30:00.000Z'),
+    });
+    expect(mockUpdateConsultationEvent.mock.invocationCallOrder[0]).toBeLessThan(
+      mockStampProjectedWindow.mock.invocationCallOrder[0] ?? 0
+    );
+  });
+
+  it('a failed vendor write never stamps the projected window', async () => {
+    mockUpdateConsultationEvent.mockRejectedValue(new ApirocErrorStub('server_error', 'req-1'));
+
+    await expect(processMeetingCalendarAmend(fakeJob())).rejects.toThrow();
+
+    expect(mockStampProjectedWindow).not.toHaveBeenCalled();
+  });
+
+  it('a stamp failure after a landed write rethrows so the idempotent update retries', async () => {
+    mockStampProjectedWindow.mockRejectedValue(new Error('db down'));
+
+    await expect(processMeetingCalendarAmend(fakeJob())).rejects.toThrow('db down');
   });
 
   it('uses the STORED calendarId, never the current target_calendar_id', async () => {

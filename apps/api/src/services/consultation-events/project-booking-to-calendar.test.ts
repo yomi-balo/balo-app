@@ -54,6 +54,7 @@ const BASE_INPUT = {
   startAt: new Date('2026-09-01T04:00:00.000Z'),
   endAt: new Date('2026-09-01T04:30:00.000Z'),
   joinUrl: 'https://balo.expert/meetings/meeting-1/call',
+  manageUrl: 'https://balo.expert/cases/case-1',
 };
 
 function connection(overrides: Partial<Record<string, unknown>> = {}) {
@@ -113,8 +114,24 @@ describe('projectBookingToExpertCalendar (BAL-400 D2)', () => {
     expect(writeInput.meetingId).toBe('meeting-1');
     expect(writeInput.baloBookingId).toBe('meeting-1');
     expect(writeInput.event.title).toBe('Consultation with Northwind Industrial');
-    expect(writeInput.event.description).toBe(`Salesforce CPQ rollout\n\n${BASE_INPUT.joinUrl}`);
+    expect(writeInput.event.description).toBe(
+      `Salesforce CPQ rollout\n\n${BASE_INPUT.joinUrl}\n\nManage this call in Balo: ${BASE_INPUT.manageUrl}`
+    );
     expect(writeInput.event.privateExtendedProperties).toEqual({ baloBookingId: 'meeting-1' });
+  });
+
+  it('stores the booked window as the projected window on the write', async () => {
+    mockListConnections.mockResolvedValue([connection()]);
+    mockWriteConsultationEvent.mockResolvedValue({});
+
+    await projectBookingToExpertCalendar(BASE_INPUT, fakeLog());
+
+    expect(mockWriteConsultationEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectedStart: BASE_INPUT.startAt,
+        projectedEnd: BASE_INPUT.endAt,
+      })
+    );
   });
 
   it("the writable path reports 'provider_event' and records NO ics row", async () => {
@@ -311,6 +328,8 @@ describe('projectBookingToExpertCalendar — F17: ambiguous vendor-create outcom
       calendarId: 'calendar-1',
       vendorEventId: 'vendor-evt-reconciled',
       baloBookingId: 'meeting-1',
+      projectedStart: BASE_INPUT.startAt,
+      projectedEnd: BASE_INPUT.endAt,
     });
     expect(mockRecordIcsDelivery).not.toHaveBeenCalled();
   });
@@ -524,7 +543,9 @@ describe('projectBookingToExpertCalendar — the event label (BAL-283)', () => {
     expect(event.title).toBe('Intro call with Northwind Industrial');
     // The subject stays the request's own title, ABOVE the join URL — the label replaces the
     // headline noun only, never the description.
-    expect(event.description).toBe(`Salesforce CPQ rollout\n\n${BASE_INPUT.joinUrl}`);
+    expect(event.description).toBe(
+      `Salesforce CPQ rollout\n\n${BASE_INPUT.joinUrl}\n\nManage this call in Balo: ${BASE_INPUT.manageUrl}`
+    );
   });
 
   it('⚠ carries NO attendees and NO generateMeetingUrlProvider on the labelled path either', async () => {

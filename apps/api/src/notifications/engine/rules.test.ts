@@ -582,6 +582,19 @@ describe('notificationRules', () => {
     expect(rules!.some((r) => r.channel !== 'in-app')).toBe(false);
   });
 
+  it('calendar.drift_reverted emails and notifies in-app the calendar owner (BAL-656)', () => {
+    const rules = notificationRules['calendar.drift_reverted'];
+    expect(rules).toHaveLength(2);
+    expect(rules!.map((r) => r.channel).sort()).toEqual(['email', 'in-app']);
+    for (const rule of rules!) {
+      expect(rule).toMatchObject({
+        recipient: 'self',
+        template: 'calendar-drift-reverted',
+        timing: 'immediate',
+      });
+    }
+  });
+
   it('calendar.subscription_lapse notifies admins in-app only (BAL-468)', () => {
     const rules = notificationRules['calendar.subscription_lapse'];
     expect(rules).toBeDefined();

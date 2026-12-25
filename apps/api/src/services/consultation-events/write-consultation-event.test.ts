@@ -24,6 +24,9 @@ const BASE_EVENT = {
   privateExtendedProperties: { baloBookingId: 'booking-1' },
 };
 
+const START = new Date('2026-09-01T04:00:00.000Z');
+const END = new Date('2026-09-01T04:30:00.000Z');
+
 describe('writeConsultationEvent (BAL-396 §5/§10.6)', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -38,6 +41,8 @@ describe('writeConsultationEvent (BAL-396 §5/§10.6)', () => {
       calendarId: 'cal-primary',
       baloBookingId: 'booking-1',
       event: BASE_EVENT,
+      projectedStart: START,
+      projectedEnd: END,
     });
 
     expect(mockEventsCreate).toHaveBeenCalledWith('eua-1', 'cal-primary', BASE_EVENT);
@@ -50,6 +55,8 @@ describe('writeConsultationEvent (BAL-396 §5/§10.6)', () => {
       calendarId: 'cal-primary',
       vendorEventId: 'vendor-event-id-abc',
       baloBookingId: 'booking-1',
+      projectedStart: START,
+      projectedEnd: END,
     });
     expect(result).toEqual({ id: 'row-1' });
   });
@@ -66,6 +73,8 @@ describe('writeConsultationEvent (BAL-396 §5/§10.6)', () => {
         calendarId: 'cal-primary',
         baloBookingId: 'booking-1',
         event: { ...BASE_EVENT, id: 'bal393spikecustomid001' },
+        projectedStart: START,
+        projectedEnd: END,
       })
     ).rejects.toThrow(/different event id/i);
 
@@ -83,6 +92,8 @@ describe('writeConsultationEvent (BAL-396 §5/§10.6)', () => {
       calendarId: 'cal-primary',
       baloBookingId: 'booking-1',
       event: { ...BASE_EVENT, id: 'same-id' },
+      projectedStart: START,
+      projectedEnd: END,
     });
 
     expect(mockRecordProviderEvent).toHaveBeenCalledWith(

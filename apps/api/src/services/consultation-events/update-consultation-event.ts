@@ -39,8 +39,7 @@ export interface UpdateConsultationEventInput {
  * `dateTime`/timezone/description string compare — Google rewrites offsets, Microsoft
  * flattens newlines, both diverge on write-response echoes in ways a caller cannot safely
  * infer meaning from. "Verify by querying, never by reading a tag off a write response"
- * (§M3) — Slice A performs NO verification read at all; that belongs to the drift/
- * reconciliation ticket (Slice B).
+ * (§M3). The verification read is `read-calendar-drift.ts`'s, by tag query.
  *
  * ⚠ NO `id` IS EVER SENT (§M1) — Microsoft silently substitutes its own id on a caller-supplied
  * one, so a derived id is not a portable idempotency lever. This function never constructs one.

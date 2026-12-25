@@ -1,6 +1,7 @@
 import { meetingCalendarEventsRepository, type CreatedMeeting, type Meeting } from '@balo/db';
 import type { FastifyBaseLogger } from 'fastify';
 import type { CalendarProjectedContextType } from './calendar-context-registry.js';
+import { manageCallUrl } from './consultation-event-content.js';
 import { memberCallUrl } from './member-call-url.js';
 import {
   projectBookingToExpertCalendar,
@@ -97,6 +98,7 @@ async function runExpertCalendarProjection(
       // `/engagements/[id]` 404s a case id, and a calendar entry outlives the meeting — a
       // dead link inside one is worse than no link.
       joinUrl: memberCallUrl(created.meeting.id),
+      manageUrl: manageCallUrl(facts.managePath),
     },
     log
   );

@@ -953,7 +953,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
       "expert": "getting-booked"
     },
     "order": 0,
-    "updated": "2026-12-14",
+    "updated": "2026-12-22",
     "related": [
       "weekly-schedule",
       "pausing-new-work"
@@ -1073,6 +1073,18 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
           "width": 1752,
           "height": 724
         }
+      },
+      {
+        "n": 7,
+        "title": "If you move or delete a Balo call in your calendar",
+        "blocks": [
+          {
+            "kind": "html",
+            "html": "<p>Balo puts it back and emails you, because the call is still booked for the client. To change a\ncase call, open the case in Balo and propose a new time. For any other call, Balo keeps the booked\ntime, so get in touch through the conversation or with Balo if a different time is needed.</p>",
+            "id": "s7-b0"
+          }
+        ],
+        "screenshot": null
       }
     ]
   },

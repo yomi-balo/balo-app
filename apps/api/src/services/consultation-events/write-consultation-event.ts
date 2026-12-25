@@ -12,6 +12,9 @@ export interface WriteConsultationEventInput {
   readonly calendarId: string;
   readonly baloBookingId: string;
   readonly event: CreateEventInput;
+  /** The window Balo is writing to the vendor; stored so drift can be judged against it. */
+  readonly projectedStart: Date;
+  readonly projectedEnd: Date;
 }
 
 /**
@@ -61,5 +64,7 @@ export async function writeConsultationEvent(
     calendarId: input.calendarId,
     vendorEventId: created.id,
     baloBookingId: input.baloBookingId,
+    projectedStart: input.projectedStart,
+    projectedEnd: input.projectedEnd,
   });
 }

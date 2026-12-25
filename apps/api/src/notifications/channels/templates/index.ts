@@ -147,6 +147,10 @@ import { AgencyPayoutDetailsNeededEmail } from './agency-payout-details-needed.j
 import { agencyPayeeNames } from './in-app-templates.js';
 import { OnboardingReminderEmail } from './onboarding-reminder.js';
 import { CalendarReconnectRequiredEmail } from './calendar-reconnect-required.js';
+import {
+  CalendarDriftRevertedEmail,
+  buildDriftRevertedSubject,
+} from './calendar-drift-reverted.js';
 import { CreditDormancyReminderEmail } from './credit-dormancy-reminder.js';
 import { CreditBalanceExpiredEmail } from './credit-balance-expired.js';
 import { CreditAutoTopupExecutedEmail } from './credit-auto-topup-executed.js';
@@ -2261,6 +2265,25 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
       baseUrl: BASE_URL,
     }),
     subject: 'Reconnect your calendar so clients can book you again',
+  }),
+
+  // BAL-656 — the drift check put a call back after the expert moved or deleted its calendar
+  // event. Recipient is the calendar owner (`recipient: 'self'` via `payload.userId`). The call
+  // time renders in the recipient's own zone; `change` picks the body wording.
+  'calendar-drift-reverted': (data) => ({
+    component: React.createElement(CalendarDriftRevertedEmail, {
+      firstName: (data.recipientName as string) ?? 'there',
+      change: data.change === 'deleted' ? 'deleted' : 'moved',
+      canProposeNewTime: data.canProposeNewTime === true,
+      scheduledStartIso: (data.scheduledStartIso as string) ?? '',
+      recipientTimezone: readRecipientTimezone(data.recipientTimezone),
+      ctaUrl: `${BASE_URL}${(data.managePath as string) ?? ''}`,
+      baseUrl: BASE_URL,
+    }),
+    subject: buildDriftRevertedSubject(
+      (data.scheduledStartIso as string) ?? '',
+      readRecipientTimezone(data.recipientTimezone)
+    ),
   }),
 
   // BAL-414 (D1/D2) — the de-list after the profile or rate item regresses (ADR-1065: the only

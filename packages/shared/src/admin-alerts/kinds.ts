@@ -3,13 +3,13 @@ import type { AdminAlertDetail } from './detail';
 import type { AdminAlertGroup, AdminAlertCadence } from './groups';
 
 /**
- * BAL-548 / ADR-1055 — the kind registry: THE twenty-eight-row table (twenty-eight registered kinds,
- * thirteen of which — the eleven event-driven kinds plus the `sweep.failed` and
+ * BAL-548 / ADR-1055 — the kind registry: THE twenty-nine-row table (twenty-nine registered kinds,
+ * fourteen of which — the twelve event-driven kinds plus the `sweep.failed` and
  * `scheduled_notification.failed` sentinels — have no finder) that a `packages/db` invariant
  * (`admin-alert-kinds-have-exactly-one-writer.test.ts`) value-imports to prove every kind has
  * EXACTLY one writer: a finder XOR a `raise()` call site.
  *
- * ⚠ FIFTEEN FINDER KINDS, ELEVEN EVENT-DRIVEN, PLUS TWO NO-FINDER SENTINELS (`sweep.failed`,
+ * ⚠ FIFTEEN FINDER KINDS, TWELVE EVENT-DRIVEN, PLUS TWO NO-FINDER SENTINELS (`sweep.failed`,
  * `scheduled_notification.failed`).
  * `calendar.subscription_lapse` is ONE kind consuming THREE finder reads;
  * `session.presence_stuck` is ONE kind consuming TWO (overrunning and unsettled).
@@ -43,6 +43,7 @@ export const ADMIN_ALERT_KIND_KEYS = [
   'project.request_flagged',
   'billing.no_tax_rule',
   'topup.no_tax_rule',
+  'calendar.drift_near_start',
 ] as const;
 
 export type AdminAlertKind = (typeof ADMIN_ALERT_KIND_KEYS)[number];
@@ -400,6 +401,14 @@ export const ADMIN_ALERT_KINDS: Readonly<Record<AdminAlertKind, AdminAlertKindMe
     closes:
       'No row to re-check — closes with a note once the tax rule is fixed and staff have followed up on the charge.',
     target: targetCompany,
+  },
+  'calendar.drift_near_start': {
+    group: 'meetings',
+    finder: null,
+    cadence: null,
+    closes:
+      'No row to re-check — closes with a note once ops has confirmed the expert knows the call is still on',
+    target: targetMeeting,
   },
 };
 

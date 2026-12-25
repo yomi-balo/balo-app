@@ -62,6 +62,7 @@ describe('CALENDAR_SERVER_EVENTS', () => {
       'AVAILABILITY_CACHE_REBUILT',
       'CREDENTIALS_REVOKED',
       'DISCONNECTED',
+      'DRIFT_DETECTED',
       'OAUTH_COMPLETED',
       'OAUTH_FAILED',
       'RECONNECT_RESOLVED',
@@ -74,6 +75,10 @@ describe('CALENDAR_SERVER_EVENTS', () => {
     expect(CALENDAR_SERVER_EVENTS.SUBSCRIPTION_LAPSE_DETECTED).toBe(
       'calendar_subscription_lapse_detected'
     );
+  });
+
+  it('maps DRIFT_DETECTED to its exact event name (BAL-656)', () => {
+    expect(CALENDAR_SERVER_EVENTS.DRIFT_DETECTED).toBe('calendar_drift_detected');
   });
 
   // The BAL-235 date-override events MOVED to `AVAILABILITY_SERVER_EVENTS` (BAL-416) — their

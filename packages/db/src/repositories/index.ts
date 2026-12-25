@@ -211,6 +211,8 @@ export type { CalendarSubscription, NewCalendarSubscription } from '../schema';
 export { meetingCalendarEventsRepository } from './meeting-calendar-events';
 export type {
   RecordProviderEventInput,
+  StampProjectedWindowInput,
+  DriftCheckCandidate,
   RecordIcsDeliveryInput,
   MeetingCalendarEventParty,
   MeetingCalendarProviderEvent,

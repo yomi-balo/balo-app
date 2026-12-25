@@ -1,4 +1,13 @@
-import { pgTable, uuid, text, integer, index, uniqueIndex, check } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  uuid,
+  text,
+  integer,
+  timestamp,
+  index,
+  uniqueIndex,
+  check,
+} from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import { meetingCalendarDeliveryModeEnum, meetingParticipantPartyEnum } from './enums';
 import { meetings } from './meetings';
@@ -167,6 +176,25 @@ export const meetingCalendarEvents = pgTable(
      */
     sequence: integer('sequence').notNull().default(0),
 
+    /**
+     * BAL-656 — THE PROJECTED WINDOW: the start and end Balo last wrote to the vendor event.
+     * The calendar drift check compares the event it reads back by tag against this pair, so
+     * an expert's move, resize or delete is told apart from Balo's own writes.
+     *
+     * ⚠ TWO WRITERS ONLY: `recordProviderEvent` (create / adopt) and `stampProjectedWindow`
+     * (after a vendor update succeeded). A failed vendor call never stamps — the column must
+     * keep describing what is actually at the vendor. Pinned by
+     * `invariants/meeting-calendar-projected-window-writers.test.ts`.
+     *
+     * ⚠ NULLABLE ON A `provider_event` ROW, DELIBERATELY. A build older than BAL-656 inserts
+     * provider rows without it during a deploy; the drift check skips such a row as
+     * `unprojected` rather than guessing. 0152 backfilled every live row from its meeting.
+     * An `ics` row must leave both NULL (the `meeting_calendar_event_delivery_payload` CHECK):
+     * it was never written to a vendor, so it has no projected window.
+     */
+    projectedStart: timestamp('projected_start', { withTimezone: true }),
+    projectedEnd: timestamp('projected_end', { withTimezone: true }),
+
     ...timestamps,
     ...softDelete,
   },
@@ -218,10 +246,24 @@ export const meetingCalendarEvents = pgTable(
      * append-only and adding a label is already a deliberate migration; this makes forgetting
      * to widen the CHECK a 23514 rather than a silent hole. The integration suite proves both
      * directions plus the partial-payload case.
+     *
+     * BAL-656 — the `ics` arm also requires the projected window to be absent. The
+     * `provider_event` arm leaves it free: a build older than BAL-656 still inserts provider
+     * rows without it (expand/contract), so requiring it there is a later PR's tightening.
      */
     deliveryPayload: check(
       'meeting_calendar_event_delivery_payload',
-      sql`(${table.deliveryMode} = 'provider_event' AND ${table.connectionId} IS NOT NULL AND ${table.calendarId} IS NOT NULL AND ${table.vendorEventId} IS NOT NULL AND ${table.baloBookingId} IS NOT NULL) OR (${table.deliveryMode} = 'ics' AND ${table.connectionId} IS NULL AND ${table.calendarId} IS NULL AND ${table.vendorEventId} IS NULL AND ${table.baloBookingId} IS NULL)`
+      sql`(${table.deliveryMode} = 'provider_event' AND ${table.connectionId} IS NOT NULL AND ${table.calendarId} IS NOT NULL AND ${table.vendorEventId} IS NOT NULL AND ${table.baloBookingId} IS NOT NULL) OR (${table.deliveryMode} = 'ics' AND ${table.connectionId} IS NULL AND ${table.calendarId} IS NULL AND ${table.vendorEventId} IS NULL AND ${table.baloBookingId} IS NULL AND ${table.projectedStart} IS NULL AND ${table.projectedEnd} IS NULL)`
+    ),
+
+    /**
+     * BAL-656 — the projected window is both-or-neither, and a real interval when present.
+     * 3VL-safe: the first conjunct compares two `IS NULL` predicates (never NULL), and the
+     * second is TRUE whenever the start is NULL — which, by the first, means both are.
+     */
+    projectedWindow: check(
+      'meeting_calendar_event_projected_window',
+      sql`(${table.projectedStart} IS NULL) = (${table.projectedEnd} IS NULL) AND (${table.projectedStart} IS NULL OR ${table.projectedStart} < ${table.projectedEnd})`
     ),
 
     /**

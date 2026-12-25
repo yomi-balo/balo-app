@@ -6,7 +6,7 @@ category:
   expert: getting-booked
 order: 0
 published: true
-updated: 2026-12-14
+updated: 2026-12-22
 related: [weekly-schedule, pausing-new-work]
 ---
 
@@ -90,3 +90,9 @@ Apple calendars can't be connected yet. Your weekly hours still work on their ow
 book you as normal.
 
 ![The foot of the Calendars card, with the line about reading event times highlighted.](06)
+
+## If you move or delete a Balo call in your calendar
+
+Balo puts it back and emails you, because the call is still booked for the client. To change a
+case call, open the case in Balo and propose a new time. For any other call, Balo keeps the booked
+time, so get in touch through the conversation or with Balo if a different time is needed.

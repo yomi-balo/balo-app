@@ -33,6 +33,7 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     { startCalendarSubscriptionReconcileWorker },
     { startCalendarSubscriptionMonitorWorker, registerCalendarSubscriptionMonitorCron },
     { startMeetingCalendarAmendWorker },
+    { startCalendarDriftCheckWorker },
     { startBookingCalendarProjectionWorker },
     { startMeetingCalendarHandoverWorker },
     { startCalendarDisconnectAllWorker },
@@ -77,6 +78,7 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     import('./calendar-subscription-reconcile.js'),
     import('./calendar-subscription-monitor.js'),
     import('./meeting-calendar-amend.js'),
+    import('./calendar-drift-check.js'),
     import('./booking-calendar-projection-job.js'),
     import('./meeting-calendar-handover.js'),
     import('./calendar-disconnect-all.js'),
@@ -177,6 +179,8 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
   // BAL-409 — the retrying, converging Apiroc calendar amend for a client-initiated reschedule.
   // Trigger-driven (enqueued from `rescheduleMeeting`'s post-commit block), no cron of its own.
   startMeetingCalendarAmendWorker();
+  // BAL-656: the per-expert drift check — restores a call the expert moved or deleted in their calendar.
+  startCalendarDriftCheckWorker();
   // BAL-607: the booking calendar projection, moved off the `POST /meetings` request path.
   // Enqueued from `bookAndProvisionMeeting` on a fresh create only, no cron.
   startBookingCalendarProjectionWorker();

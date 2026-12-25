@@ -1513,6 +1513,9 @@ export const notificationRules: Record<string, NotificationRule[]> = {
   // its only effect. This is the missing rule, not a new event. `recipient: 'expert'` resolves
   // via `payload.expertProfileId` (resolver.ts) — the connection's own expert, email + in-app.
   'calendar.auth_error': emailAndInApp('expert', 'calendar-reconnect-required'),
+  // BAL-656 — the drift check put a call back after the expert moved or deleted its calendar
+  // event. `self` resolves to `payload.userId`, the calendar owner. Email + in-app.
+  'calendar.drift_reverted': emailAndInApp('self', 'calendar-drift-reverted'),
   // BAL-468 — the daily calendar-subscription monitor's non-zero-arm alert. IN-APP ONLY,
   // matching `billing.details_confirmed`'s shape: this is an ops signal for Balo staff, not a
   // time-critical email — the `log.error('apiroc_subscription_expiry_alert')` in the sweep

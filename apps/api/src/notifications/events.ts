@@ -139,6 +139,25 @@ export interface CalendarAuthErrorPayload {
 }
 
 /**
+ * BAL-656 — the calendar-drift check put a call back after the expert moved or deleted its
+ * calendar event. SERVER-ONLY and declared INLINE, like `CalendarAuthErrorPayload` above.
+ * `correlationId` is `calendar_drift_reverted:${meetingId}:${change}:${firstPingAt}`, keyed per
+ * meeting, change and burst of pings (`firstPingAt` is epoch ms).
+ * `userId` is the calendar owner's user id (rule recipient `self`); `managePath` is the in-app
+ * path of the call. `canProposeNewTime` is true only for a case call, the one surface where the
+ * expert can propose a new time.
+ */
+export interface CalendarDriftRevertedPayload {
+  correlationId: string;
+  userId: string;
+  meetingId: string;
+  change: 'moved' | 'deleted';
+  scheduledStartIso: string;
+  managePath: string;
+  canProposeNewTime: boolean;
+}
+
+/**
  * BAL-468 §15 — the daily calendar-subscription monitor's non-zero-arm alert. SERVER-ONLY,
  * declared INLINE in this file — deliberately, and the exception TO
  * `reference_notification_event_dup_shared_home`, not a violation of it: the web mirror
@@ -667,6 +686,8 @@ export type NotificationEvent =
   | 'expert.application_edited'
   | 'expert.referral_invited'
   | 'calendar.auth_error'
+  // BAL-656 — the calendar-drift check restored a call the expert moved or deleted. SERVER-ONLY.
+  | 'calendar.drift_reverted'
   // BAL-468 — the daily calendar-subscription monitor's non-zero-arm alert. SERVER-ONLY.
   | 'calendar.subscription_lapse'
   | 'project.request_submitted'
@@ -933,6 +954,8 @@ export type NotificationEvent =
  */
 export type ServerOnlyNotificationEvent =
   | 'calendar.auth_error'
+  // BAL-656: published exclusively by the API's `calendar-drift-check` job.
+  | 'calendar.drift_reverted'
   // BAL-468: published exclusively by the API's daily `calendar-subscription-monitor` sweep —
   // never from apps/web, so it has no `publishBodySchema` arm; adding one would be a
   // `StraySchemaArm` and fail `tsc`.
@@ -1139,6 +1162,7 @@ export interface EventPayloadMap {
   'expert.application_edited': ExpertApplicationEditedPayload;
   'expert.referral_invited': ExpertReferralInvitedPayload;
   'calendar.auth_error': CalendarAuthErrorPayload;
+  'calendar.drift_reverted': CalendarDriftRevertedPayload;
   'calendar.subscription_lapse': CalendarSubscriptionLapsePayload;
   'project.request_submitted': ProjectRequestSubmittedPayload;
   'project.match_requested': ProjectMatchRequestedPayload;

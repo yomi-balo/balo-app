@@ -8,6 +8,7 @@ const {
   mockStampDelivery,
   mockCheckRateLimit,
   mockTryEnqueue,
+  mockTryEnqueueDrift,
   mockFindConnectionById,
   mockWarn,
   mockErrorLog,
@@ -20,6 +21,7 @@ const {
   mockStampDelivery: vi.fn(),
   mockCheckRateLimit: vi.fn(),
   mockTryEnqueue: vi.fn(),
+  mockTryEnqueueDrift: vi.fn(),
   mockFindConnectionById: vi.fn(),
   mockWarn: vi.fn(),
   mockErrorLog: vi.fn(),
@@ -51,6 +53,9 @@ vi.mock('../../lib/rate-limiter.js', async (importOriginal) => ({
 vi.mock('../../lib/redis.js', () => ({ getRedis: () => ({}) }));
 vi.mock('../../jobs/availability-cache.js', () => ({
   tryEnqueueAvailabilityCacheRebuild: mockTryEnqueue,
+}));
+vi.mock('../../jobs/calendar-drift-check.js', () => ({
+  tryEnqueueCalendarDriftCheck: mockTryEnqueueDrift,
 }));
 // ⚠ `svix` and `../../lib/calendar-encryption.js` are DELIBERATELY NOT MOCKED. The REAL
 // verifier is what the 400 rows below mean, and the real cipher is what proves the secret
@@ -127,6 +132,7 @@ describe('POST /webhooks/apiroc/calendar/:calendarSubscriptionId (BAL-468 §9)',
     mockStampDelivery.mockResolvedValue(undefined);
     mockFindConnectionById.mockResolvedValue({ expertProfileId: 'expert-1' });
     mockTryEnqueue.mockResolvedValue(true);
+    mockTryEnqueueDrift.mockResolvedValue(true);
   });
 
   async function call(opts: InjectOptions): Promise<LightMyRequestResponse> {
@@ -140,8 +146,20 @@ describe('POST /webhooks/apiroc/calendar/:calendarSubscriptionId (BAL-468 §9)',
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ received: true });
     expect(mockTryEnqueue).toHaveBeenCalledWith('expert-1', expect.anything());
+    expect(mockTryEnqueueDrift).toHaveBeenCalledWith('expert-1', expect.anything());
     expect(mockStampDelivery).toHaveBeenCalled();
     expect(mockMarkProcessed).toHaveBeenCalled();
+  });
+
+  it('a failed drift enqueue answers 503 and stamps nothing', async () => {
+    mockTryEnqueueDrift.mockResolvedValue(false);
+    const payload = body();
+    const res = await call({ method: 'POST', url: PATH, payload, headers: signedHeaders(payload) });
+
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'enqueue_failed' });
+    expect(mockStampDelivery).not.toHaveBeenCalled();
+    expect(mockMarkProcessed).not.toHaveBeenCalled();
   });
 
   it('404 when the path param is not a uuid', async () => {
