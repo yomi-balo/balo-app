@@ -13,6 +13,7 @@ function clean(html: string): string {
 const props = (over: Record<string, unknown> = {}) => ({
   firstName: 'Dana',
   change: 'moved' as const,
+  canProposeNewTime: true,
   scheduledStartIso: START,
   recipientTimezone: 'Australia/Melbourne',
   ctaUrl: `${BASE}/cases/c1`,
@@ -29,6 +30,18 @@ describe('CalendarDriftRevertedEmail (BAL-656)', () => {
     expect(html).toContain('propose a new time in Balo');
     expect(html).toContain('Open in Balo');
     expect(html).toContain(`${BASE}/cases/c1`);
+  });
+
+  it('a call that cannot be re-proposed points to the conversation or Balo', async () => {
+    for (const change of ['moved', 'deleted'] as const) {
+      const html = clean(
+        await render(CalendarDriftRevertedEmail(props({ change, canProposeNewTime: false })))
+      );
+      expect(html).toContain(
+        'To change it, get in touch through the conversation for this call or with Balo.'
+      );
+      expect(html).not.toContain('propose a new time');
+    }
   });
 
   it('deleted: says it was removed and added back', async () => {

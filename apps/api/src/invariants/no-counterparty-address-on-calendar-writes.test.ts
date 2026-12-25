@@ -284,7 +284,7 @@ describe('Layer 2 — the vendor event payload has an exactly-pinned key set', (
     ]);
   });
 
-  it('the amend payload is exactly start, end and description — no eighth key of any name', async () => {
+  it('the amend payload is exactly start and end — no third key of any name', async () => {
     mockEventsUpdate.mockResolvedValue({});
 
     await updateConsultationEvent({
@@ -294,14 +294,13 @@ describe('Layer 2 — the vendor event payload has an exactly-pinned key set', (
       vendorEventId: 'vendor-1',
       startAt: new Date('2026-09-01T04:00:00.000Z'),
       endAt: new Date('2026-09-01T04:30:00.000Z'),
-      description: 'https://balo.expert/meetings/meeting-1/call',
     });
 
     const [, , , payload] = mockEventsUpdate.mock.calls[0] as [string, string, string, object];
     expect(
       Object.keys(payload).sort((a, b) => a.localeCompare(b)),
       REMEDY
-    ).toEqual(['description', 'end', 'start']);
+    ).toEqual(['end', 'start']);
   });
 
   it("the only identifier the payload carries is Balo's own booking tag", () => {

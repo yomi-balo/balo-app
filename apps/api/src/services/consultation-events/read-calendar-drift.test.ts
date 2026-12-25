@@ -46,11 +46,27 @@ describe('classifyCalendarDrift', () => {
     ).toEqual({ kind: 'in_sync' });
   });
 
-  it('an event under a different id is ambiguous (id_mismatch)', () => {
+  it('one live event under a different id reads id_changed with its observed times', () => {
     expect(classifyCalendarDrift([event({ id: 'other' })], ROW, START, END)).toEqual({
-      kind: 'ambiguous',
-      reason: 'id_mismatch',
+      kind: 'id_changed',
+      vendorEventId: 'other',
+      observedStart: START,
+      observedEnd: END,
     });
+  });
+
+  it('a foreign-id event that is all-day or unreadable stays ambiguous', () => {
+    expect(
+      classifyCalendarDrift([event({ id: 'other', isAllDay: true })], ROW, START, END)
+    ).toEqual({ kind: 'ambiguous', reason: 'unreadable' });
+    expect(
+      classifyCalendarDrift(
+        [event({ id: 'other', start: { dateTime: '2026-09-01T10:00:00' } })],
+        ROW,
+        START,
+        END
+      )
+    ).toEqual({ kind: 'ambiguous', reason: 'unreadable' });
   });
 
   it('an all-day event is ambiguous (unreadable)', () => {

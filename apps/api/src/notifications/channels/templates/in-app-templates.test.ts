@@ -1238,7 +1238,11 @@ describe('getInAppTemplate', () => {
   describe('calendar-drift-reverted (BAL-656)', () => {
     it('words the moved variant and links to the call', () => {
       expect(
-        getInAppTemplate('calendar-drift-reverted', { change: 'moved', managePath: '/cases/c1' })
+        getInAppTemplate('calendar-drift-reverted', {
+          change: 'moved',
+          managePath: '/cases/c1',
+          canProposeNewTime: true,
+        })
       ).toEqual({
         title: 'This call is still booked',
         body: "You moved this call in your calendar, so we've put it back. To change it, propose a new time in Balo.",
@@ -1250,9 +1254,10 @@ describe('getInAppTemplate', () => {
       const result = getInAppTemplate('calendar-drift-reverted', {
         change: 'deleted',
         managePath: '/meetings/m1',
+        canProposeNewTime: false,
       });
-      expect(result.body).toContain(
-        "You removed this call from your calendar, so we've added it back."
+      expect(result.body).toBe(
+        "You removed this call from your calendar, so we've added it back. To change it, get in touch through the conversation for this call or with Balo."
       );
       expect(result.actionUrl).toBe('/meetings/m1');
     });

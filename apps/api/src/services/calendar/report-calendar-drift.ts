@@ -57,10 +57,44 @@ async function resolveUserId(expertProfileId: string): Promise<string | null> {
   }
 }
 
+export interface NearStartDriftAlertInput {
+  readonly expertProfileId: string;
+  readonly meetingId: string;
+  readonly action: CalendarDriftAction;
+  readonly scheduledStart: Date;
+  readonly now: Date;
+}
+
 /**
- * The three side effects of one acted-on calendar drift: an analytics event, an ops alert when the
- * call is close to starting, and the email to the expert. Each is caught and logged, never thrown,
- * so a reporting failure cannot fail the restore run that produced it.
+ * Raises the ops alert for a moved or deleted event on a call starting inside two hours. Called
+ * when the drift is detected, before any restore attempt, so a vendor outage cannot lose it. The
+ * alert upserts on its open kind and meeting, so a retried run adds an occurrence, not a row.
+ */
+export async function raiseNearStartDriftAlert(input: NearStartDriftAlertInput): Promise<void> {
+  const { expertProfileId, meetingId, action, scheduledStart, now } = input;
+  if (action === 'resized' || scheduledStart.getTime() - now.getTime() >= NEAR_START_MS) return;
+  await raiseAdminAlert({
+    kind: 'calendar.drift_near_start',
+    entityType: 'meeting',
+    entityId: meetingId,
+    detail: {
+      title: 'An expert moved or deleted a call close to its start',
+      entityLabel: `Meeting ${meetingId}`,
+      evidence: `The call starts ${scheduledStart.toISOString()} and its calendar event was ${action} in the expert's calendar.`,
+      facts: [
+        ['Meeting', meetingId],
+        ['Expert profile', expertProfileId],
+        ['Change', action],
+        ['Starts', scheduledStart.toISOString()],
+      ],
+    },
+  });
+}
+
+/**
+ * The reporting side effects of one acted-on calendar drift: an analytics event and the email to
+ * the expert. Each is caught and logged, never thrown, so a reporting failure cannot fail the
+ * restore run that produced it. The near-start ops alert is raised separately, on detection.
  */
 export async function reportCalendarDrift(input: ReportCalendarDriftInput): Promise<void> {
   const { expertProfileId, meetingId, action, outcome, scheduledStart, now } = input;
@@ -80,26 +114,6 @@ export async function reportCalendarDrift(input: ReportCalendarDriftInput): Prom
     log.error({ meetingId, error: errorMessage(error) }, 'Drift analytics event failed');
   }
 
-  if (action !== 'resized' && msUntilStart < NEAR_START_MS) {
-    await raiseAdminAlert({
-      kind: 'calendar.drift_near_start',
-      entityType: 'meeting',
-      entityId: meetingId,
-      detail: {
-        title: 'An expert moved or deleted a call close to its start',
-        entityLabel: `Meeting ${meetingId}`,
-        evidence: `The call starts ${scheduledStart.toISOString()} and its calendar event was ${action} in the expert's calendar.`,
-        facts: [
-          ['Meeting', meetingId],
-          ['Expert profile', expertProfileId],
-          ['Change', action],
-          ['Restore', outcome],
-          ['Starts', scheduledStart.toISOString()],
-        ],
-      },
-    });
-  }
-
   const recipientUserId =
     outcome === 'restored' && action !== 'resized'
       ? await resolveRecipientUserId(meetingId, expertProfileId)
@@ -113,6 +127,7 @@ export async function reportCalendarDrift(input: ReportCalendarDriftInput): Prom
         change: action,
         scheduledStartIso: scheduledStart.toISOString(),
         managePath: input.managePath,
+        canProposeNewTime: input.contextType === 'case',
       });
     } catch (error: unknown) {
       log.error({ meetingId, error: errorMessage(error) }, 'Drift notification publish failed');

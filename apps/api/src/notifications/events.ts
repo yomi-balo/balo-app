@@ -144,7 +144,8 @@ export interface CalendarAuthErrorPayload {
  * `correlationId` is `calendar_drift_reverted:${meetingId}:${change}:${firstPingAt}`, keyed per
  * meeting, change and burst of pings (`firstPingAt` is epoch ms).
  * `userId` is the calendar owner's user id (rule recipient `self`); `managePath` is the in-app
- * path of the call.
+ * path of the call. `canProposeNewTime` is true only for a case call, the one surface where the
+ * expert can propose a new time.
  */
 export interface CalendarDriftRevertedPayload {
   correlationId: string;
@@ -153,6 +154,7 @@ export interface CalendarDriftRevertedPayload {
   change: 'moved' | 'deleted';
   scheduledStartIso: string;
   managePath: string;
+  canProposeNewTime: boolean;
 }
 
 /**

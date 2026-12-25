@@ -1278,14 +1278,21 @@ const templates: Record<string, (data: Record<string, unknown>) => InAppOutput> 
 
   // BAL-656 — the drift check put a call back. The body carries no time: an in-app entry has no
   // recipient zone to render it in, and the email carries it. Straight to the call.
-  'calendar-drift-reverted': (data) => ({
-    title: 'This call is still booked',
-    body:
+  'calendar-drift-reverted': (data) => {
+    const advice =
+      data.canProposeNewTime === true
+        ? 'To change it, propose a new time in Balo.'
+        : 'To change it, get in touch through the conversation for this call or with Balo.';
+    const lead =
       data.change === 'deleted'
-        ? "You removed this call from your calendar, so we've added it back. To change it, propose a new time in Balo."
-        : "You moved this call in your calendar, so we've put it back. To change it, propose a new time in Balo.",
-    actionUrl: typeof data.managePath === 'string' ? data.managePath : '/',
-  }),
+        ? "You removed this call from your calendar, so we've added it back."
+        : "You moved this call in your calendar, so we've put it back.";
+    return {
+      title: 'This call is still booked',
+      body: `${lead} ${advice}`,
+      actionUrl: typeof data.managePath === 'string' ? data.managePath : '/',
+    };
+  },
 
   // BAL-414 (D1/D2) — the NON-calendar de-list. Recipient is the delivering expert. Straight
   // into settings — the whole point of the nudge.

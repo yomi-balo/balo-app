@@ -11,6 +11,7 @@ const {
   mockResolveContent,
   mockFindProjection,
   mockEnqueueAmend,
+  mockRecordProviderEvent,
 } = vi.hoisted(() => ({
   mockFindMeeting: vi.fn(),
   mockFindLive: vi.fn(),
@@ -22,6 +23,7 @@ const {
   mockResolveContent: vi.fn(),
   mockFindProjection: vi.fn(),
   mockEnqueueAmend: vi.fn(),
+  mockRecordProviderEvent: vi.fn(),
 }));
 
 vi.mock('../../jobs/meeting-calendar-amend.js', () => ({
@@ -33,6 +35,7 @@ vi.mock('@balo/db', () => ({
   meetingCalendarEventsRepository: {
     findLiveExpertProviderEvent: mockFindLive,
     stampProjectedWindow: mockStamp,
+    recordProviderEvent: mockRecordProviderEvent,
   },
 }));
 vi.mock('./update-consultation-event.js', () => ({ updateConsultationEvent: mockUpdate }));
@@ -77,11 +80,8 @@ const MOVED = { kind: 'moved', observedStart: START, observedEnd: END } as const
 const DELETED = { kind: 'deleted' } as const;
 
 function run(
-  reading:
-    | typeof MOVED
-    | typeof DELETED
-    | { kind: 'resized'; observedStart: Date; observedEnd: Date }
-) {
+  reading: Parameters<typeof restoreCalendarDrift>[0]['reading']
+): ReturnType<typeof restoreCalendarDrift> {
   return restoreCalendarDrift({
     reading,
     row: ROW,
@@ -108,6 +108,7 @@ beforeEach(() => {
   mockDelete.mockResolvedValue(undefined);
   mockFindProjection.mockResolvedValue({ expertProfileId: 'expert-1' });
   mockEnqueueAmend.mockResolvedValue(undefined);
+  mockRecordProviderEvent.mockResolvedValue({ id: 'row-1' });
 });
 
 describe('restoreCalendarDrift — guards', () => {
@@ -179,7 +180,7 @@ describe('restoreCalendarDrift — guards', () => {
 
 describe('restoreCalendarDrift — moved and resized', () => {
   it.each([MOVED, { kind: 'resized', observedStart: START, observedEnd: END } as const])(
-    'amends %j back to the projected window, with the description, then stamps',
+    'amends %j back to the projected window, then stamps',
     async (reading) => {
       await expect(run(reading)).resolves.toBe('restored');
 
@@ -190,7 +191,6 @@ describe('restoreCalendarDrift — moved and resized', () => {
         vendorEventId: 'evt-1',
         startAt: START,
         endAt: END,
-        description: 'desc',
       });
       expect(mockStamp).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -203,13 +203,6 @@ describe('restoreCalendarDrift — moved and resized', () => {
       expect(mockWrite).not.toHaveBeenCalled();
     }
   );
-
-  it('still moves the time when the content cannot be resolved', async () => {
-    mockResolveContent.mockResolvedValue(undefined);
-
-    await expect(run(MOVED)).resolves.toBe('restored');
-    expect(mockUpdate.mock.calls[0]?.[0]).not.toHaveProperty('description');
-  });
 
   it('stamps compare-and-set against the row window it read', async () => {
     await run(MOVED);
@@ -354,5 +347,220 @@ describe('restoreCalendarDrift — deleted', () => {
     );
 
     await expect(run(DELETED)).rejects.toBeInstanceOf(ApirocError);
+  });
+});
+
+describe('restoreCalendarDrift — a recreate that half-succeeded', () => {
+  function landedEvent(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id: 'evt-new',
+      title: 'Call',
+      start: { dateTime: START.toISOString(), timeZone: 'UTC' },
+      end: { dateTime: END.toISOString(), timeZone: 'UTC' },
+      ...overrides,
+    };
+  }
+
+  const FAILURES: ReadonlyArray<readonly [string, () => Error]> = [
+    [
+      'the create response was lost',
+      () => new ApirocError({ kind: 'server_error', operation: 'events.create' }),
+    ],
+    ['recording the vendor id failed after the create', () => new Error('db down')],
+  ];
+
+  it.each(FAILURES)(
+    '%s: the landed event is adopted with the projected window',
+    async (_n, fail) => {
+      mockWrite.mockRejectedValue(fail());
+      mockReconcile.mockResolvedValueOnce([]).mockResolvedValueOnce([landedEvent()]);
+
+      await expect(run(DELETED)).resolves.toBe('restored');
+
+      expect(mockRecordProviderEvent).toHaveBeenCalledWith({
+        meetingId: 'meeting-1',
+        party: 'expert',
+        connectionId: 'conn-1',
+        calendarId: 'cal-1',
+        vendorEventId: 'evt-new',
+        baloBookingId: 'meeting-1',
+        projectedStart: START,
+        projectedEnd: END,
+      });
+      expect(mockUpdate).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(FAILURES)(
+    '%s: an adopted event at the wrong time is put back, CAS-stamped',
+    async (_n, fail) => {
+      mockWrite.mockRejectedValue(fail());
+      mockReconcile.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        landedEvent({
+          start: { dateTime: new Date(START.getTime() + 3600_000).toISOString(), timeZone: 'UTC' },
+          end: { dateTime: new Date(END.getTime() + 3600_000).toISOString(), timeZone: 'UTC' },
+        }),
+      ]);
+
+      await expect(run(DELETED)).resolves.toBe('restored');
+
+      expect(mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ vendorEventId: 'evt-new', startAt: START, endAt: END })
+      );
+      expect(mockUpdate.mock.calls[0]?.[0]).not.toHaveProperty('description');
+      expect(mockStamp).toHaveBeenCalledWith(
+        expect.objectContaining({ expectedProjectedStart: START, expectedProjectedEnd: END })
+      );
+    }
+  );
+
+  it('no event after an ambiguous vendor failure rethrows it for the retry classifier', async () => {
+    mockWrite.mockRejectedValue(new ApirocError({ kind: 'network', operation: 'events.create' }));
+    mockReconcile.mockResolvedValue([]);
+
+    await expect(run(DELETED)).rejects.toBeInstanceOf(ApirocError);
+    expect(mockRecordProviderEvent).not.toHaveBeenCalled();
+  });
+
+  it('no event after a plain failure is restore_failed', async () => {
+    mockWrite.mockRejectedValue(new Error('db down'));
+    mockReconcile.mockResolvedValue([]);
+
+    await expect(run(DELETED)).resolves.toBe('restore_failed');
+    expect(LOG.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('several tagged events are ambiguous: warned, nothing recorded', async () => {
+    mockWrite.mockRejectedValue(new Error('db down'));
+    mockReconcile
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([landedEvent(), landedEvent({ id: 'evt-other' })]);
+
+    await expect(run(DELETED)).resolves.toBe('skipped');
+    expect(mockRecordProviderEvent).not.toHaveBeenCalled();
+    expect(LOG.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cancelled tombstone is not adopted', async () => {
+    mockWrite.mockRejectedValue(new Error('db down'));
+    mockReconcile
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([landedEvent({ isCancelled: true })]);
+
+    await expect(run(DELETED)).resolves.toBe('restore_failed');
+  });
+
+  it('a definitive refusal propagates without a second look', async () => {
+    mockWrite.mockRejectedValue(
+      new ApirocError({ kind: 'rate_limited', operation: 'events.create' })
+    );
+
+    await expect(run(DELETED)).rejects.toBeInstanceOf(ApirocError);
+    expect(mockReconcile).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed adopt record is restore_failed', async () => {
+    mockWrite.mockRejectedValue(new Error('db down'));
+    mockReconcile.mockResolvedValueOnce([]).mockResolvedValueOnce([landedEvent()]);
+    mockRecordProviderEvent.mockRejectedValue(new Error('still down'));
+
+    await expect(run(DELETED)).resolves.toBe('restore_failed');
+  });
+});
+
+describe('restoreCalendarDrift — id_changed (a landed recreate found on a later read)', () => {
+  const idChanged = (start: Date, end: Date) =>
+    ({
+      kind: 'id_changed',
+      vendorEventId: 'evt-new',
+      observedStart: start,
+      observedEnd: end,
+    }) as const;
+
+  it('adopts the id with the projected window and tells nobody when the times are right', async () => {
+    await expect(run(idChanged(START, END))).resolves.toBe('adopted');
+
+    expect(mockRecordProviderEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vendorEventId: 'evt-new',
+        projectedStart: START,
+        projectedEnd: END,
+      })
+    );
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('adopts, then puts moved times back with the CAS stamp, and answers restored', async () => {
+    const later = new Date(START.getTime() + 3600_000);
+
+    await expect(run(idChanged(later, new Date(END.getTime() + 3600_000)))).resolves.toBe(
+      'restored'
+    );
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ vendorEventId: 'evt-new', startAt: START, endAt: END })
+    );
+    expect(mockStamp).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedProjectedStart: START })
+    );
+  });
+
+  it('honours the same guards: a handed-over meeting adopts nothing', async () => {
+    mockFindProjection.mockResolvedValue({ expertProfileId: 'expert-2' });
+
+    await expect(run(idChanged(START, END))).resolves.toBe('skipped');
+    expect(mockRecordProviderEvent).not.toHaveBeenCalled();
+  });
+
+  it('a failed record is restore_failed; a vendor error on the correction propagates', async () => {
+    mockRecordProviderEvent.mockRejectedValueOnce(new Error('db down'));
+    await expect(run(idChanged(START, END))).resolves.toBe('restore_failed');
+
+    mockUpdate.mockRejectedValue(
+      new ApirocError({ kind: 'server_error', operation: 'events.update' })
+    );
+    await expect(run(idChanged(new Date(START.getTime() + 3600_000), END))).rejects.toBeInstanceOf(
+      ApirocError
+    );
+  });
+
+  it('a cancel landing during an id_changed adoption is withdrawn', async () => {
+    mockFindMeeting
+      .mockResolvedValueOnce({ status: 'scheduled', scheduledStart: START, scheduledEnd: END })
+      .mockResolvedValueOnce({ status: 'cancelled', scheduledStart: START, scheduledEnd: END });
+
+    await expect(run(idChanged(START, END))).resolves.toBe('withdrawn');
+    expect(mockDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reschedule landing during an id_changed adoption re-amends and skips', async () => {
+    mockFindMeeting
+      .mockResolvedValueOnce({ status: 'scheduled', scheduledStart: START, scheduledEnd: END })
+      .mockResolvedValueOnce({
+        status: 'scheduled',
+        scheduledStart: new Date(START.getTime() + 3600_000),
+        scheduledEnd: new Date(END.getTime() + 3600_000),
+      });
+
+    await expect(run(idChanged(START, END))).resolves.toBe('skipped');
+    expect(mockEnqueueAmend).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a failed recreate write, an adopted event still settles the meeting: a cancel is withdrawn', async () => {
+    mockWrite.mockRejectedValue(new Error('db down'));
+    mockReconcile.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        id: 'evt-new',
+        title: 'Call',
+        start: { dateTime: START.toISOString(), timeZone: 'UTC' },
+        end: { dateTime: END.toISOString(), timeZone: 'UTC' },
+      },
+    ]);
+    mockFindMeeting
+      .mockResolvedValueOnce({ status: 'scheduled', scheduledStart: START, scheduledEnd: END })
+      .mockResolvedValueOnce({ status: 'cancelled', scheduledStart: START, scheduledEnd: END });
+
+    await expect(run(DELETED)).resolves.toBe('withdrawn');
+    expect(mockDelete).toHaveBeenCalledTimes(1);
   });
 });

@@ -7,7 +7,6 @@ const {
   mockListConnectionsByExpertProfileId,
   mockUpdateConsultationEvent,
   mockStampProjectedWindow,
-  mockResolveContent,
   ApirocErrorStub,
   mockAdd,
 } = vi.hoisted(() => {
@@ -28,7 +27,6 @@ const {
     mockListConnectionsByExpertProfileId: vi.fn(),
     mockUpdateConsultationEvent: vi.fn(),
     mockStampProjectedWindow: vi.fn(),
-    mockResolveContent: vi.fn(),
     ApirocErrorStub: ApirocErrorStubImpl,
     mockAdd: vi.fn().mockResolvedValue(undefined),
   };
@@ -58,7 +56,6 @@ vi.mock('@balo/db', () => ({
 
 vi.mock('../services/consultation-events/index.js', () => ({
   updateConsultationEvent: mockUpdateConsultationEvent,
-  resolveConsultationEventContent: mockResolveContent,
 }));
 
 vi.mock('../lib/apiroc/errors.js', () => ({
@@ -121,7 +118,6 @@ beforeEach(() => {
   ]);
   mockUpdateConsultationEvent.mockResolvedValue(undefined);
   mockStampProjectedWindow.mockResolvedValue(true);
-  mockResolveContent.mockResolvedValue({ description: 'Join\n\nManage this call in Balo: u' });
 });
 
 describe('processMeetingCalendarAmend — T-JOB (BAL-409 §4)', () => {
@@ -181,18 +177,7 @@ describe('processMeetingCalendarAmend — T-JOB (BAL-409 §4)', () => {
       vendorEventId: 'vendor-event-1',
       startAt: new Date('2026-09-05T14:00:00.000Z'),
       endAt: new Date('2026-09-05T14:30:00.000Z'),
-      description: 'Join\n\nManage this call in Balo: u',
     });
-  });
-
-  it('a content miss still moves the time, with no description key', async () => {
-    mockResolveContent.mockResolvedValue(undefined);
-
-    await processMeetingCalendarAmend(fakeJob());
-
-    const [input] = mockUpdateConsultationEvent.mock.calls[0] as [object];
-    expect(input).not.toHaveProperty('description');
-    expect(mockStampProjectedWindow).toHaveBeenCalledTimes(1);
   });
 
   it('stamps the projected window to the fresh meeting window after the vendor write lands', async () => {

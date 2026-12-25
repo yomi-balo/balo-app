@@ -5,16 +5,9 @@ import { createRedisConnection } from '../lib/redis.js';
 import { buildJobId, getQueue } from '../lib/queue.js';
 import { ApirocError } from '../lib/apiroc/errors.js';
 import { classifyRetry } from '../lib/apiroc/retry.js';
-import type { FastifyBaseLogger } from 'fastify';
-import {
-  resolveConsultationEventContent,
-  updateConsultationEvent,
-} from '../services/consultation-events/index.js';
+import { updateConsultationEvent } from '../services/consultation-events/index.js';
 
 const log = createLogger('meeting-calendar-amend-worker');
-
-/** A `FastifyBaseLogger`-shaped adapter, as the other calendar jobs use. */
-const contentLogger = log as unknown as FastifyBaseLogger;
 
 export const MEETING_CALENDAR_AMEND_QUEUE = 'meeting-calendar-amend';
 
@@ -162,10 +155,9 @@ export async function processMeetingCalendarAmend(
     return;
   }
 
-  // 5. The amend itself — the window comes from the FRESH meeting row. The description is
-  //    refreshed alongside it when it can be resolved; a miss still moves the time.
+  // 5. The amend itself — the window comes from the FRESH meeting row. Only
+  //    the time moves: the expert's own description is never overwritten.
   try {
-    const content = await resolveConsultationEventContent(meetingId, contentLogger);
     await updateConsultationEvent({
       meetingId,
       endUserAccountId: connection.endUserAccountId,
@@ -173,7 +165,6 @@ export async function processMeetingCalendarAmend(
       vendorEventId: row.vendorEventId,
       startAt: meeting.scheduledStart,
       endAt: meeting.scheduledEnd,
-      ...(content === undefined ? {} : { description: content.description }),
     });
     await stampAmendedWindow(row.id, meeting);
     await job.log(`Meeting ${meetingId} calendar event amended to the current window`);

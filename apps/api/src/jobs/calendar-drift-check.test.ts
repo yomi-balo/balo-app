@@ -11,6 +11,7 @@ const {
   mockResolveContent,
   mockHandleMove,
   mockReport,
+  mockRaiseAlert,
   mockLogError,
   mockLogWarn,
 } = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ const {
   mockResolveContent: vi.fn(),
   mockHandleMove: vi.fn(),
   mockReport: vi.fn(),
+  mockRaiseAlert: vi.fn(),
   mockLogError: vi.fn(),
   mockLogWarn: vi.fn(),
 }));
@@ -53,6 +55,7 @@ vi.mock('../services/meetings/handle-expert-calendar-move.js', () => ({
 }));
 vi.mock('../services/calendar/report-calendar-drift.js', () => ({
   reportCalendarDrift: mockReport,
+  raiseNearStartDriftAlert: mockRaiseAlert,
 }));
 
 import { buildJobId } from '../lib/queue.js';
@@ -63,9 +66,12 @@ const NOW = new Date('2026-12-22T00:10:00.000Z');
 const START = new Date('2026-12-22T05:00:00.000Z');
 const END = new Date('2026-12-22T05:30:00.000Z');
 
-function fakeJob(data: Record<string, unknown> = {}) {
+function fakeJob(data: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
   return {
     data: { expertProfileId: 'expert-1', firstPingAt: NOW.getTime() - 40_000, ...data },
+    attemptsMade: 0,
+    opts: { attempts: 3 },
+    ...extra,
     moveToDelayed: vi.fn().mockResolvedValue(undefined),
     updateData: vi.fn().mockResolvedValue(undefined),
   };
@@ -117,6 +123,7 @@ describe('processCalendarDriftCheck', () => {
     });
     mockHandleMove.mockResolvedValue({ kind: 'not_requestable' });
     mockReport.mockResolvedValue(undefined);
+    mockRaiseAlert.mockResolvedValue(undefined);
   });
 
   describe('quiet period', () => {
@@ -335,12 +342,11 @@ describe('processCalendarDriftCheck', () => {
 
         await run(fakeJob());
         expect(mockRestore).toHaveBeenCalledTimes(2);
-        expect(mockReport).toHaveBeenNthCalledWith(
-          1,
+        expect(mockReport).toHaveBeenCalledTimes(2);
+        expect(mockReport).toHaveBeenCalledWith(
           expect.objectContaining({ meetingId: 'meeting-1', outcome: 'restore_failed' })
         );
-        expect(mockReport).toHaveBeenNthCalledWith(
-          2,
+        expect(mockReport).toHaveBeenCalledWith(
           expect.objectContaining({ meetingId: 'meeting-2', outcome: 'restored' })
         );
       }
@@ -374,6 +380,224 @@ describe('processCalendarDriftCheck', () => {
           managePath: '/meetings/meeting-1',
         })
       );
+    });
+
+    it('raises the near-start alert on detection, before the restore is attempted', async () => {
+      mockReadDrift.mockResolvedValue({ kind: 'deleted' });
+      mockRestore.mockRejectedValue(vendorError('server_error'));
+
+      await expect(run(fakeJob())).rejects.toBeInstanceOf(ApirocError);
+      expect(mockRaiseAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ meetingId: 'meeting-1', action: 'deleted' })
+      );
+      expect(mockRaiseAlert.mock.invocationCallOrder[0]).toBeLessThan(
+        mockRestore.mock.invocationCallOrder[0] as number
+      );
+    });
+
+    it('does not alert for an in-sync or resized event', async () => {
+      await run(fakeJob());
+      mockReadDrift.mockResolvedValue({
+        kind: 'resized',
+        observedStart: START,
+        observedEnd: END,
+      });
+      await run(fakeJob());
+      expect(mockRaiseAlert).not.toHaveBeenCalled();
+    });
+
+    it('an outage on every attempt still alerts and reports restore_failed on the last one', async () => {
+      mockReadDrift.mockResolvedValue({ kind: 'deleted' });
+      mockRestore.mockRejectedValue(vendorError('server_error'));
+
+      const first = fakeJob();
+      await expect(run(first)).rejects.toBeInstanceOf(ApirocError);
+      expect(mockReport).not.toHaveBeenCalled();
+      expect(first.updateData).toHaveBeenCalledWith(
+        expect.objectContaining({
+          restoreAttempts: [expect.objectContaining({ meetingId: 'meeting-1', action: 'deleted' })],
+        })
+      );
+
+      const last = fakeJob({}, { attemptsMade: 2 });
+      await expect(run(last)).rejects.toBeInstanceOf(ApirocError);
+      expect(mockRaiseAlert).toHaveBeenCalledTimes(2);
+      expect(mockReport).toHaveBeenCalledTimes(1);
+      expect(mockReport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          meetingId: 'meeting-1',
+          action: 'deleted',
+          outcome: 'restore_failed',
+        })
+      );
+    });
+
+    it('reports a restore whose response was lost once the retry reads it in sync', async () => {
+      const job = fakeJob({
+        restoreAttempts: [
+          { meetingId: 'meeting-1', action: 'moved', scheduledStartMs: START.getTime() },
+        ],
+      });
+      mockReadDrift.mockResolvedValue({ kind: 'in_sync' });
+
+      await run(job);
+      expect(mockReport).toHaveBeenCalledWith(
+        expect.objectContaining({ meetingId: 'meeting-1', action: 'moved', outcome: 'restored' })
+      );
+      expect((job.data as { restoreAttempts?: unknown }).restoreAttempts).toEqual([]);
+      expect(mockRestore).not.toHaveBeenCalled();
+    });
+
+    it('one failing row does not stop later rows or connections', async () => {
+      mockListConnections.mockResolvedValue([
+        { id: 'conn-1', endUserAccountId: 'eua-1', credentialStatus: 'ACTIVE' },
+        { id: 'conn-2', endUserAccountId: 'eua-2', credentialStatus: 'ACTIVE' },
+      ]);
+      mockListCandidates
+        .mockResolvedValueOnce([candidate('1'), candidate('2')])
+        .mockResolvedValueOnce([candidate('3')]);
+      mockReadDrift
+        .mockRejectedValueOnce(vendorError('server_error'))
+        .mockResolvedValueOnce({ kind: 'deleted' })
+        .mockResolvedValueOnce({ kind: 'deleted' });
+
+      await expect(run(fakeJob())).rejects.toBeInstanceOf(ApirocError);
+      expect(mockReadDrift).toHaveBeenCalledTimes(3);
+      expect(mockRestore).toHaveBeenCalledTimes(2);
+      expect(mockReport).toHaveBeenCalledTimes(2);
+    });
+
+    it('reports an earlier failed restore once when later attempts only fail to read', async () => {
+      const job = fakeJob(
+        {
+          restoreAttempts: [
+            { meetingId: 'meeting-1', action: 'deleted', scheduledStartMs: START.getTime() },
+          ],
+        },
+        { attemptsMade: 2 }
+      );
+      mockReadDrift.mockRejectedValue(vendorError('server_error'));
+
+      await expect(run(job)).rejects.toBeInstanceOf(ApirocError);
+      expect(mockReport).toHaveBeenCalledTimes(1);
+      expect(mockReport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          meetingId: 'meeting-1',
+          action: 'deleted',
+          outcome: 'restore_failed',
+        })
+      );
+    });
+
+    it('drops a stale attempt without a report when the meeting was rescheduled', async () => {
+      const job = fakeJob({
+        restoreAttempts: [
+          {
+            meetingId: 'meeting-1',
+            action: 'moved',
+            scheduledStartMs: START.getTime() - 3_600_000,
+          },
+        ],
+      });
+      mockReadDrift.mockResolvedValue({ kind: 'in_sync' });
+
+      await run(job);
+      expect(mockReport).not.toHaveBeenCalled();
+      expect((job.data as { restoreAttempts?: unknown }).restoreAttempts).toEqual([]);
+    });
+
+    it('does not re-report a permanently failing row on a retry caused by another row', async () => {
+      mockListCandidates.mockResolvedValue([candidate('1'), candidate('2')]);
+      mockReadDrift
+        .mockResolvedValueOnce({ kind: 'deleted' })
+        .mockRejectedValueOnce(vendorError('server_error'));
+      mockRestore.mockRejectedValueOnce(vendorError('validation'));
+
+      await expect(run(fakeJob())).rejects.toBeInstanceOf(ApirocError);
+      expect(mockReport).not.toHaveBeenCalled();
+    });
+
+    it('records an adopted id without reporting, alerting or tracking', async () => {
+      mockReadDrift.mockResolvedValue({
+        kind: 'id_changed',
+        vendorEventId: 'new-id',
+        observedStart: START,
+        observedEnd: END,
+      });
+      mockRestore.mockResolvedValue('adopted');
+
+      await run(fakeJob());
+      expect(mockRestore).toHaveBeenCalledTimes(1);
+      expect(mockReport).not.toHaveBeenCalled();
+      expect(mockRaiseAlert).not.toHaveBeenCalled();
+    });
+
+    it('reports a remembered attempt as restored when the retry adopts the recreated event', async () => {
+      const job = fakeJob({
+        restoreAttempts: [
+          { meetingId: 'meeting-1', action: 'deleted', scheduledStartMs: START.getTime() },
+        ],
+      });
+      mockReadDrift.mockResolvedValue({
+        kind: 'id_changed',
+        vendorEventId: 'new-id',
+        observedStart: START,
+        observedEnd: END,
+      });
+      mockRestore.mockResolvedValue('adopted');
+
+      await run(job);
+      expect(mockReport).toHaveBeenCalledTimes(1);
+      expect(mockReport).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'deleted', outcome: 'restored' })
+      );
+      expect((job.data as { restoreAttempts?: unknown }).restoreAttempts).toEqual([]);
+    });
+
+    it('an id_changed event with the same start but a new end is a resize: no alert, no move', async () => {
+      mockReadDrift.mockResolvedValue({
+        kind: 'id_changed',
+        vendorEventId: 'new-id',
+        observedStart: START,
+        observedEnd: new Date(END.getTime() + 600_000),
+      });
+      mockRestore.mockResolvedValue('restored');
+
+      await run(fakeJob());
+      expect(mockRaiseAlert).not.toHaveBeenCalled();
+      expect(mockHandleMove).not.toHaveBeenCalled();
+      expect(mockReport).toHaveBeenCalledWith(expect.objectContaining({ action: 'resized' }));
+    });
+
+    it('raises the alert at detection for an id_changed move even if the restore then fails', async () => {
+      mockReadDrift.mockResolvedValue({
+        kind: 'id_changed',
+        vendorEventId: 'new-id',
+        observedStart: new Date(START.getTime() + 3_600_000),
+        observedEnd: new Date(END.getTime() + 3_600_000),
+      });
+      mockRestore.mockRejectedValue(vendorError('server_error'));
+
+      await expect(run(fakeJob())).rejects.toBeInstanceOf(ApirocError);
+      expect(mockRaiseAlert).toHaveBeenCalledWith(expect.objectContaining({ action: 'moved' }));
+    });
+
+    it('reports an id_changed restore that corrected the times as a move', async () => {
+      const observedStart = new Date(START.getTime() + 3_600_000);
+      mockReadDrift.mockResolvedValue({
+        kind: 'id_changed',
+        vendorEventId: 'new-id',
+        observedStart,
+        observedEnd: new Date(END.getTime() + 3_600_000),
+      });
+      mockRestore.mockResolvedValue('restored');
+
+      await run(fakeJob());
+      expect(mockHandleMove).toHaveBeenCalledWith(expect.objectContaining({ observedStart }));
+      expect(mockReport).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'moved', outcome: 'restored' })
+      );
+      expect(mockRaiseAlert).toHaveBeenCalledWith(expect.objectContaining({ action: 'moved' }));
     });
 
     it('rethrows an unrecognised error', async () => {

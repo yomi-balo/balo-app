@@ -299,7 +299,9 @@ async function processVerifiedApirocWebhook(
   }
 
   // ⚠ Both enqueues are idempotent and coalesced on per-expert jobIds, so a duplicate delivery
-  // collapses and no branch on `wonInsertRace` is needed. A failed drift enqueue answers 503
+  // collapses and no branch on `wonInsertRace` is needed. ACCEPTED GAP: the enqueue runs before the
+  // delivery is stamped, so a ping that lands as a drift job finishes can be missed until the next
+  // ping or the BAL-658 reminder backstop. A failed drift enqueue answers 503
   // BEFORE the stamp: the drift job's quiet period reads that stamp, and must not run on a
   // delivery it was never queued for.
   const driftEnqueued = await tryEnqueueCalendarDriftCheck(expertProfileId, requestLog);

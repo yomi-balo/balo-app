@@ -25,7 +25,11 @@ vi.mock('../../notifications/publisher.js', () => ({
   notificationEvents: { publish: mockPublish },
 }));
 
-import { reportCalendarDrift, type ReportCalendarDriftInput } from './report-calendar-drift.js';
+import {
+  raiseNearStartDriftAlert,
+  reportCalendarDrift,
+  type ReportCalendarDriftInput,
+} from './report-calendar-drift.js';
 
 const NOW = new Date('2026-12-22T00:00:00.000Z');
 const FIRST_PING = NOW.getTime() - 45_000;
@@ -78,13 +82,38 @@ describe('reportCalendarDrift', () => {
     expect(mockPublish).not.toHaveBeenCalled();
   });
 
-  it('raises the one alert only inside two hours of start', async () => {
-    await reportCalendarDrift(input());
-    expect(mockRaise).not.toHaveBeenCalled();
-
+  it('never raises the alert from the report; detection owns it', async () => {
     await reportCalendarDrift(
       input({ action: 'deleted', scheduledStart: new Date(NOW.getTime() + 90 * 60_000) })
     );
+    expect(mockRaise).not.toHaveBeenCalled();
+  });
+
+  it('raises the one alert on detection only inside two hours of start', async () => {
+    const base = {
+      expertProfileId: 'expert-1',
+      meetingId: 'meeting-1',
+      now: NOW,
+    };
+    await raiseNearStartDriftAlert({
+      ...base,
+      action: 'moved',
+      scheduledStart: new Date(NOW.getTime() + 5 * 3_600_000),
+    });
+    expect(mockRaise).not.toHaveBeenCalled();
+
+    await raiseNearStartDriftAlert({
+      ...base,
+      action: 'resized',
+      scheduledStart: new Date(NOW.getTime() + 30 * 60_000),
+    });
+    expect(mockRaise).not.toHaveBeenCalled();
+
+    await raiseNearStartDriftAlert({
+      ...base,
+      action: 'deleted',
+      scheduledStart: new Date(NOW.getTime() + 90 * 60_000),
+    });
     expect(mockRaise).toHaveBeenCalledTimes(1);
     expect(mockRaise.mock.calls[0]?.[0]).toMatchObject({
       kind: 'calendar.drift_near_start',
@@ -111,6 +140,7 @@ describe('reportCalendarDrift', () => {
       change: 'deleted',
       scheduledStartIso: new Date(NOW.getTime() + 5 * 3_600_000).toISOString(),
       managePath: '/cases/case-1',
+      canProposeNewTime: true,
     });
 
     mockPublish.mockClear();
@@ -129,6 +159,13 @@ describe('reportCalendarDrift', () => {
     await reportCalendarDrift(input());
     expect(mockUserId).toHaveBeenLastCalledWith('expert-1');
     expect(mockPublish).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks a non-case call as unable to propose a new time', async () => {
+    await reportCalendarDrift(
+      input({ contextType: 'package_session', managePath: '/meetings/m1' })
+    );
+    expect(mockPublish.mock.calls[0]?.[1]).toMatchObject({ canProposeNewTime: false });
   });
 
   it('swallows a failing side effect and still runs the others', async () => {

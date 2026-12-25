@@ -2274,6 +2274,7 @@ const templates: Record<string, (data: Record<string, unknown>) => TemplateOutpu
     component: React.createElement(CalendarDriftRevertedEmail, {
       firstName: (data.recipientName as string) ?? 'there',
       change: data.change === 'deleted' ? 'deleted' : 'moved',
+      canProposeNewTime: data.canProposeNewTime === true,
       scheduledStartIso: (data.scheduledStartIso as string) ?? '',
       recipientTimezone: readRecipientTimezone(data.recipientTimezone),
       ctaUrl: `${BASE_URL}${(data.managePath as string) ?? ''}`,

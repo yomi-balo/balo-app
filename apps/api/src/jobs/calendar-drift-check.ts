@@ -21,7 +21,10 @@ import {
   restoreCalendarDrift,
   type CalendarDriftRestoreOutcome,
 } from '../services/consultation-events/restore-calendar-drift.js';
-import { reportCalendarDrift } from '../services/calendar/report-calendar-drift.js';
+import {
+  raiseNearStartDriftAlert,
+  reportCalendarDrift,
+} from '../services/calendar/report-calendar-drift.js';
 import { handleExpertCalendarMove } from '../services/meetings/handle-expert-calendar-move.js';
 
 const log = createLogger('calendar-drift-check-worker');
@@ -46,6 +49,28 @@ export interface CalendarDriftCheckJobData {
   firstPingAt: number;
   rounds?: number;
   rateLimitDeferrals?: number;
+  /**
+   * Restores that failed with a retryable error and may nevertheless have landed (a lost
+   * response). A retry that reads such a meeting in sync reports it as restored instead of
+   * mistaking it for an event that never drifted.
+   */
+  restoreAttempts?: RestoreAttempt[];
+}
+
+export interface RestoreAttempt {
+  meetingId: string;
+  action: 'moved' | 'resized' | 'deleted';
+  scheduledStartMs: number;
+}
+
+/** A restore that failed with a retryable error, kept to be reported on the last attempt. */
+interface FailedRestore {
+  candidate: DriftCheckCandidate;
+  reading: ActionableCalendarDriftReading;
+}
+
+interface RunState {
+  readonly failedRestores: Map<string, FailedRestore>;
 }
 
 /**
@@ -117,6 +142,7 @@ interface RunCounts {
   resized: number;
   deleted: number;
   restored: number;
+  adopted: number;
   restore_failed: number;
   withdrawn: number;
   skipped: number;
@@ -134,6 +160,7 @@ function emptyCounts(): RunCounts {
     resized: 0,
     deleted: 0,
     restored: 0,
+    adopted: 0,
     restore_failed: 0,
     withdrawn: 0,
     skipped: 0,
@@ -192,28 +219,34 @@ async function classifyFailure(
 function isActionable(
   reading: Awaited<ReturnType<typeof readCalendarDrift>>
 ): reading is ActionableCalendarDriftReading {
-  return reading.kind === 'moved' || reading.kind === 'resized' || reading.kind === 'deleted';
+  return (
+    reading.kind === 'moved' ||
+    reading.kind === 'resized' ||
+    reading.kind === 'deleted' ||
+    reading.kind === 'id_changed'
+  );
 }
 
 async function reportRestore(input: {
   job: Job<CalendarDriftCheckJobData>;
-  candidate: DriftCheckCandidate;
-  reading: ActionableCalendarDriftReading;
+  meetingId: string;
+  scheduledStart: Date;
+  action: RestoreAttempt['action'];
   outcome: 'restored' | 'restore_failed';
-  expertProfileId: string;
+  observed?: { start: Date; end: Date };
 }): Promise<void> {
-  const { candidate, reading, outcome, expertProfileId, job } = input;
-  const { meetingId } = candidate.row;
+  const { meetingId, action, outcome, observed, job } = input;
+  const { expertProfileId } = job.data;
 
   // A failure after a successful restore must not skip reporting or fail the job.
   let moveVerdict: string | undefined;
-  if (reading.kind === 'moved') {
+  if (action === 'moved' && observed !== undefined) {
     try {
       const verdict = await handleExpertCalendarMove({
         meetingId,
         expertProfileId,
-        observedStart: reading.observedStart,
-        observedEnd: reading.observedEnd,
+        observedStart: observed.start,
+        observedEnd: observed.end,
       });
       moveVerdict = verdict.kind;
     } catch (error: unknown) {
@@ -233,17 +266,192 @@ async function reportRestore(input: {
       'Calendar drift content lookup failed'
     );
   }
-  log.info({ meetingId, change: reading.kind, outcome, moveVerdict }, 'Calendar drift acted on');
+  log.info({ meetingId, change: action, outcome, moveVerdict }, 'Calendar drift acted on');
   await reportCalendarDrift({
     expertProfileId,
     meetingId,
-    action: reading.kind,
+    action,
     outcome,
     contextType: content?.subject.contextType ?? 'unknown',
-    scheduledStart: candidate.scheduledStart,
+    scheduledStart: input.scheduledStart,
     firstPingAt: job.data.firstPingAt,
     managePath: content?.facts.managePath ?? `/meetings/${meetingId}`,
     now: new Date(),
+  });
+}
+
+function forgetAttempt(job: Job<CalendarDriftCheckJobData>, meetingId: string): void {
+  job.data.restoreAttempts = (job.data.restoreAttempts ?? []).filter(
+    (attempt) => attempt.meetingId !== meetingId
+  );
+}
+
+function rememberAttempt(job: Job<CalendarDriftCheckJobData>, attempt: RestoreAttempt): void {
+  forgetAttempt(job, attempt.meetingId);
+  job.data.restoreAttempts = [...(job.data.restoreAttempts ?? []), attempt];
+}
+
+/**
+ * An earlier attempt's restore response was lost but the event is back on its window: report it
+ * as restored. Returns whether it did.
+ */
+async function reportLostResponseRestore(
+  job: Job<CalendarDriftCheckJobData>,
+  candidate: DriftCheckCandidate
+): Promise<boolean> {
+  const { meetingId } = candidate.row;
+  const attempt = (job.data.restoreAttempts ?? []).find((entry) => entry.meetingId === meetingId);
+  if (attempt === undefined) return false;
+  forgetAttempt(job, meetingId);
+  // A reschedule since the attempt means the in-sync event is the NEW window, not a restore.
+  if (wholeSeconds(candidate.scheduledStart) !== Math.floor(attempt.scheduledStartMs / 1000)) {
+    return false;
+  }
+  await reportRestore({
+    job,
+    meetingId,
+    scheduledStart: candidate.scheduledStart,
+    action: attempt.action,
+    outcome: 'restored',
+  });
+  return true;
+}
+
+/**
+ * Restores one drifted row. A retryable failure is remembered (it may have landed, and it is
+ * reported on the last attempt) and rethrown; a credential or permanent failure is an outcome.
+ */
+async function restoreRow(input: {
+  job: Job<CalendarDriftCheckJobData>;
+  token: string | undefined;
+  connection: CalendarConnection;
+  candidate: DriftCheckCandidate;
+  reading: ActionableCalendarDriftReading;
+  state: RunState;
+}): Promise<{ outcome: CalendarDriftRestoreOutcome; scope: FailureScope | null }> {
+  const { job, token, connection, candidate, reading, state } = input;
+  const { row } = candidate;
+  try {
+    const outcome = await restoreCalendarDrift({
+      reading,
+      row,
+      endUserAccountId: connection.endUserAccountId,
+      expertProfileId: job.data.expertProfileId,
+      log: contentLogger,
+    });
+    return { outcome, scope: null };
+  } catch (error: unknown) {
+    try {
+      const scope = await classifyFailure(job, token, error, {
+        meetingId: row.meetingId,
+        connectionId: connection.id,
+      });
+      return { outcome: 'restore_failed', scope };
+    } catch (error_: unknown) {
+      if (error_ instanceof DelayedError) throw error_;
+      rememberAttempt(job, {
+        meetingId: row.meetingId,
+        action: actionOf(reading, row),
+        scheduledStartMs: candidate.scheduledStart.getTime(),
+      });
+      state.failedRestores.set(row.meetingId, { candidate, reading });
+      throw error_;
+    }
+  }
+}
+
+/**
+ * The change a reading reports as. An event under a new id was moved when its start differs from
+ * the projected start, and otherwise resized.
+ */
+function actionOf(
+  reading: ActionableCalendarDriftReading,
+  row: DriftCheckCandidate['row']
+): RestoreAttempt['action'] {
+  if (reading.kind !== 'id_changed') return reading.kind;
+  const startMoved =
+    row.projectedStart === null ||
+    wholeSeconds(reading.observedStart) !== wholeSeconds(row.projectedStart);
+  return startMoved ? 'moved' : 'resized';
+}
+
+function observedOf(
+  reading: ActionableCalendarDriftReading
+): { start: Date; end: Date } | undefined {
+  return reading.kind === 'deleted'
+    ? undefined
+    : { start: reading.observedStart, end: reading.observedEnd };
+}
+
+/**
+ * Acts on a finished restore. `restored` and `restore_failed` are never reported here: a failed
+ * one is held for the end of the run, so a retry caused by another row cannot report it twice.
+ * `adopted` (an id recorded, times already right) tells nobody anything.
+ */
+async function settleRestore(input: {
+  job: Job<CalendarDriftCheckJobData>;
+  candidate: DriftCheckCandidate;
+  reading: ActionableCalendarDriftReading;
+  outcome: CalendarDriftRestoreOutcome;
+  state: RunState;
+}): Promise<void> {
+  const { job, candidate, reading, outcome, state } = input;
+  const { meetingId } = candidate.row;
+  if (outcome === 'restore_failed') {
+    state.failedRestores.set(meetingId, { candidate, reading });
+    return;
+  }
+  if (outcome === 'adopted') {
+    // An earlier attempt may have recreated the event and lost the response: tell the expert.
+    await reportLostResponseRestore(job, candidate);
+    return;
+  }
+  forgetAttempt(job, meetingId);
+  if (outcome !== 'restored') return;
+  const action = actionOf(reading, candidate.row);
+  await reportRestore({
+    job,
+    meetingId,
+    scheduledStart: candidate.scheduledStart,
+    action,
+    outcome,
+    observed: observedOf(reading),
+  });
+}
+
+/**
+ * Reports every restore that never succeeded: those held by this run, and any earlier attempt
+ * left in the job data (a restore that failed, then reads that failed). One report per meeting.
+ */
+async function reportUnresolvedRestores(
+  job: Job<CalendarDriftCheckJobData>,
+  state: RunState,
+  includeEarlierAttempts: boolean
+): Promise<void> {
+  const unresolved = new Map<string, { scheduledStart: Date; action: RestoreAttempt['action'] }>();
+  if (includeEarlierAttempts) {
+    for (const attempt of job.data.restoreAttempts ?? []) {
+      unresolved.set(attempt.meetingId, {
+        scheduledStart: new Date(attempt.scheduledStartMs),
+        action: attempt.action,
+      });
+    }
+  }
+  for (const [meetingId, failed] of state.failedRestores) {
+    unresolved.set(meetingId, {
+      scheduledStart: failed.candidate.scheduledStart,
+      action: actionOf(failed.reading, failed.candidate.row),
+    });
+  }
+  await mapWithConcurrency([...unresolved], 1, async ([meetingId, entry]) => {
+    forgetAttempt(job, meetingId);
+    await reportRestore({
+      job,
+      meetingId,
+      scheduledStart: entry.scheduledStart,
+      action: entry.action,
+      outcome: 'restore_failed',
+    });
   });
 }
 
@@ -254,8 +462,9 @@ async function checkRow(input: {
   connection: CalendarConnection;
   candidate: DriftCheckCandidate;
   counts: RunCounts;
+  state: RunState;
 }): Promise<FailureScope | null> {
-  const { job, token, connection, candidate, counts } = input;
+  const { job, token, connection, candidate, counts, state } = input;
   const { row } = candidate;
   const context = { meetingId: row.meetingId, connectionId: connection.id };
   counts.rows += 1;
@@ -277,6 +486,7 @@ async function checkRow(input: {
 
   if (reading.kind === 'in_sync') {
     counts.in_sync += 1;
+    if (await reportLostResponseRestore(job, candidate)) counts.restored += 1;
     return null;
   }
   if (!isActionable(reading)) {
@@ -287,33 +497,31 @@ async function checkRow(input: {
     );
     return null;
   }
-  counts[reading.kind] += 1;
+  counts[actionOf(reading, row)] += 1;
 
-  let outcome: CalendarDriftRestoreOutcome;
-  let scope: FailureScope | null = null;
-  try {
-    outcome = await restoreCalendarDrift({
-      reading,
-      row,
-      endUserAccountId: connection.endUserAccountId,
+  // Raised on detection, before the restore: a vendor outage must not lose the alert. An event
+  // found under a new id has drifted only when its start differs (a moved call).
+  const detected = actionOf(reading, row);
+  if (detected !== 'resized') {
+    await raiseNearStartDriftAlert({
       expertProfileId: job.data.expertProfileId,
-      log: contentLogger,
+      meetingId: row.meetingId,
+      action: detected,
+      scheduledStart: candidate.scheduledStart,
+      now: new Date(),
     });
-  } catch (error: unknown) {
-    scope = await classifyFailure(job, token, error, context);
-    outcome = 'restore_failed';
   }
+
+  const { outcome, scope } = await restoreRow({
+    job,
+    token,
+    connection,
+    candidate,
+    reading,
+    state,
+  });
   counts[outcome] += 1;
-
-  if (outcome === 'restored' || outcome === 'restore_failed') {
-    await reportRestore({
-      job,
-      candidate,
-      reading,
-      outcome,
-      expertProfileId: job.data.expertProfileId,
-    });
-  }
+  await settleRestore({ job, candidate, reading, outcome, state });
   return scope === 'connection' ? scope : null;
 }
 
@@ -322,9 +530,10 @@ async function checkRow(input: {
  * event back by tag and restores one the expert moved, resized or deleted, to the window Balo last
  * wrote. A row an amend still owns is skipped; an ambiguous read is never acted on.
  *
- * Credential failures are left to the health probe: this job stops reading that connection's
- * remaining rows and raises no credential alert. A credential failure on the restore path is still
- * reported as `restore_failed`, and that report may raise the near-start alert.
+ * The near-start alert is raised when a drift is detected, before its restore. Credential
+ * failures are left to the health probe: this job stops reading that connection's remaining rows
+ * and raises no credential alert. A restore that fails for good is reported as `restore_failed`
+ * once, when the run is final.
  */
 export async function processCalendarDriftCheck(
   job: Job<CalendarDriftCheckJobData>,
@@ -355,22 +564,54 @@ export async function processCalendarDriftCheck(
   const activeConnections = connections.filter(
     (connection) => connection.credentialStatus === 'ACTIVE'
   );
+  const state: RunState = { failedRestores: new Map() };
+  let firstError: unknown;
+  let hasError = false;
+  const remember = (error: unknown): void => {
+    if (error instanceof DelayedError) throw error;
+    if (!hasError) {
+      hasError = true;
+      firstError = error;
+    }
+  };
+
+  // Every connection and row is attempted even when one throws; the first error is rethrown
+  // after the loop, once the run knows whether another attempt remains.
   await mapWithConcurrency(activeConnections, 1, async (connection) => {
-    const candidates = await meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId(
-      connection.id,
-      new Date()
-    );
+    let candidates: DriftCheckCandidate[];
+    try {
+      candidates = await meetingCalendarEventsRepository.listDriftCheckCandidatesByConnectionId(
+        connection.id,
+        new Date()
+      );
+    } catch (error: unknown) {
+      remember(error);
+      return;
+    }
     // One row at a time keeps the check inside the vendor's rate limit; a credential failure
     // turns the rest of this connection's rows into no-ops.
     let connectionStopped = false;
     await mapWithConcurrency(candidates, 1, async (candidate) => {
       if (connectionStopped) return;
-      const stop = await checkRow({ job, token, connection, candidate, counts });
-      connectionStopped = stop === 'connection';
+      try {
+        const stop = await checkRow({ job, token, connection, candidate, counts, state });
+        connectionStopped = stop === 'connection';
+      } catch (error: unknown) {
+        remember(error);
+      }
     });
   });
 
   log.info({ expertProfileId, ...counts }, 'Calendar drift check complete');
+
+  const lastAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+  if (hasError && !lastAttempt) {
+    await job.updateData({ ...job.data });
+    throw firstError;
+  }
+  // The run is final: nothing is retried, so what could not be restored is reported now, once.
+  await reportUnresolvedRestores(job, state, hasError);
+  if (hasError) throw firstError;
 
   const rounds = job.data.rounds ?? 0;
   const newest =
