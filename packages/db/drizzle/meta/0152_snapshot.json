@@ -1,5 +1,5 @@
 {
-  "id": "cc49f320-60df-4de8-b358-e17eedc63947",
+  "id": "3991bc02-3d83-46f6-9657-e711db91e432",
   "prevId": "83125f0b-7355-4ce9-83fa-28e2ad963b27",
   "version": "7",
   "dialect": "postgresql",
@@ -5111,18 +5111,6 @@
           "notNull": true,
           "default": 0
         },
-        "projected_start": {
-          "name": "projected_start",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "projected_end": {
-          "name": "projected_end",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5243,11 +5231,7 @@
         },
         "meeting_calendar_event_delivery_payload": {
           "name": "meeting_calendar_event_delivery_payload",
-          "value": "(\"meeting_calendar_events\".\"delivery_mode\" = 'provider_event' AND \"meeting_calendar_events\".\"connection_id\" IS NOT NULL AND \"meeting_calendar_events\".\"calendar_id\" IS NOT NULL AND \"meeting_calendar_events\".\"vendor_event_id\" IS NOT NULL AND \"meeting_calendar_events\".\"balo_booking_id\" IS NOT NULL) OR (\"meeting_calendar_events\".\"delivery_mode\" = 'ics' AND \"meeting_calendar_events\".\"connection_id\" IS NULL AND \"meeting_calendar_events\".\"calendar_id\" IS NULL AND \"meeting_calendar_events\".\"vendor_event_id\" IS NULL AND \"meeting_calendar_events\".\"balo_booking_id\" IS NULL AND \"meeting_calendar_events\".\"projected_start\" IS NULL AND \"meeting_calendar_events\".\"projected_end\" IS NULL)"
-        },
-        "meeting_calendar_event_projected_window": {
-          "name": "meeting_calendar_event_projected_window",
-          "value": "(\"meeting_calendar_events\".\"projected_start\" IS NULL) = (\"meeting_calendar_events\".\"projected_end\" IS NULL) AND (\"meeting_calendar_events\".\"projected_start\" IS NULL OR \"meeting_calendar_events\".\"projected_start\" < \"meeting_calendar_events\".\"projected_end\")"
+          "value": "(\"meeting_calendar_events\".\"delivery_mode\" = 'provider_event' AND \"meeting_calendar_events\".\"connection_id\" IS NOT NULL AND \"meeting_calendar_events\".\"calendar_id\" IS NOT NULL AND \"meeting_calendar_events\".\"vendor_event_id\" IS NOT NULL AND \"meeting_calendar_events\".\"balo_booking_id\" IS NOT NULL) OR (\"meeting_calendar_events\".\"delivery_mode\" = 'ics' AND \"meeting_calendar_events\".\"connection_id\" IS NULL AND \"meeting_calendar_events\".\"calendar_id\" IS NULL AND \"meeting_calendar_events\".\"vendor_event_id\" IS NULL AND \"meeting_calendar_events\".\"balo_booking_id\" IS NULL)"
         },
         "meeting_calendar_event_sequence_non_negative": {
           "name": "meeting_calendar_event_sequence_non_negative",
@@ -19345,9 +19329,27 @@
           "primaryKey": false,
           "notNull": true
         },
+        "source_text": {
+          "name": "source_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "source_engagement_id": {
           "name": "source_engagement_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "parent_parse_id": {
+          "name": "parent_parse_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "follow_up_answer": {
+          "name": "follow_up_answer",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -19360,6 +19362,12 @@
         "failure_reason": {
           "name": "failure_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "follow_up": {
+          "name": "follow_up",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -19478,6 +19486,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "project_brief_parses_parent_parse_idx": {
+          "name": "project_brief_parses_parent_parse_idx",
+          "columns": [
+            {
+              "expression": "parent_parse_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -19507,15 +19530,24 @@
           "columnsTo": ["engagement_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "project_brief_parses_parent_parse_fk": {
+          "name": "project_brief_parses_parent_parse_fk",
+          "tableFrom": "project_brief_parses",
+          "tableTo": "project_brief_parses",
+          "columnsFrom": ["parent_parse_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "project_brief_parses_exactly_one_source": {
-          "name": "project_brief_parses_exactly_one_source",
-          "value": "(jsonb_array_length(\"project_brief_parses\".\"source_documents\") > 0) <> (\"project_brief_parses\".\"source_engagement_id\" IS NOT NULL)"
+        "project_brief_parses_requester_or_case_source": {
+          "name": "project_brief_parses_requester_or_case_source",
+          "value": "((jsonb_array_length(\"project_brief_parses\".\"source_documents\") > 0) OR (\"project_brief_parses\".\"source_text\" IS NOT NULL)) <> (\"project_brief_parses\".\"source_engagement_id\" IS NOT NULL)"
         },
         "project_brief_parses_single_outcome": {
           "name": "project_brief_parses_single_outcome",

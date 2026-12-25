@@ -30,6 +30,7 @@ import {
 const DOCS = [
   { r2Key: 'k', fileName: 'a.pdf', contentType: 'application/pdf' as const, sizeBytes: 10 },
 ];
+const REQUESTER = { kind: 'requester' as const, documents: DOCS, text: '', followUp: null };
 
 describe('useProjectBriefGeneration', () => {
   beforeEach(() => {
@@ -48,7 +49,7 @@ describe('useProjectBriefGeneration', () => {
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
 
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     expect(result.current.phase).toBe('generating');
 
@@ -63,7 +64,7 @@ describe('useProjectBriefGeneration', () => {
 
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
 
     expect(result.current.phase).toBe('failed');
@@ -76,7 +77,7 @@ describe('useProjectBriefGeneration', () => {
 
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
 
     expect(result.current.startError).toBe('nope');
@@ -88,14 +89,14 @@ describe('useProjectBriefGeneration', () => {
 
     mockStart.mockResolvedValue({ success: false, error: 'nope' });
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     expect(result.current.startError).toBe('nope');
 
     mockStart.mockResolvedValue({ success: true, parseId: 'p1' });
     mockPoll.mockResolvedValue({ status: 'pending' });
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     expect(result.current.startError).toBeNull();
   });
@@ -115,7 +116,7 @@ describe('useProjectBriefGeneration', () => {
 
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded }));
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
@@ -137,7 +138,7 @@ describe('useProjectBriefGeneration', () => {
 
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
@@ -153,7 +154,7 @@ describe('useProjectBriefGeneration', () => {
 
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
 
     await act(async () => {
@@ -172,7 +173,7 @@ describe('useProjectBriefGeneration', () => {
       useProjectBriefGeneration({ onSucceeded: vi.fn() })
     );
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     unmount();
     mockPoll.mockClear();
@@ -192,7 +193,7 @@ describe('useProjectBriefGeneration', () => {
 
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
 
     expect(result.current.phase).toBe('failed');
@@ -204,7 +205,7 @@ describe('useProjectBriefGeneration', () => {
     mockStart.mockRejectedValue(new Error('boom'));
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000 * 61);
@@ -243,7 +244,7 @@ describe('useProjectBriefGeneration', () => {
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded }));
 
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
@@ -252,7 +253,7 @@ describe('useProjectBriefGeneration', () => {
 
     // Retry / regenerate — generation 2 starts while generation 1's poll is still in flight.
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
 
     // …and NOW the old promise resolves, successfully, with the old draft.
@@ -290,13 +291,13 @@ describe('useProjectBriefGeneration', () => {
 
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     await act(async () => {
       rejectStalePoll(new Error('stale network error'));
@@ -318,7 +319,7 @@ describe('useProjectBriefGeneration', () => {
       mockStart.mockResolvedValue({ success: true, parseId: 'p1' });
       const rendered = renderHook(() => useProjectBriefGeneration({ onSucceeded }));
       await act(async () => {
-        await rendered.result.current.start({ kind: 'documents', documents: DOCS });
+        await rendered.result.current.start(REQUESTER);
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000);
@@ -398,7 +399,7 @@ describe('useProjectBriefGeneration', () => {
     let firstStartSettled = false;
     act(() => {
       result.current
-        .start({ kind: 'documents', documents: DOCS })
+        .start(REQUESTER)
         .then(() => {
           firstStartSettled = true;
         })
@@ -410,7 +411,7 @@ describe('useProjectBriefGeneration', () => {
 
     // Reopen: start again — resolves immediately with a DIFFERENT parseId.
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     expect(mockPoll).not.toHaveBeenCalled();
 
@@ -445,7 +446,7 @@ describe('useProjectBriefGeneration', () => {
     mockStart.mockResolvedValue({ success: false, error: 'nope' });
     const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
     await act(async () => {
-      await result.current.start({ kind: 'documents', documents: DOCS });
+      await result.current.start(REQUESTER);
     });
     expect(result.current.phase).toBe('failed');
 
@@ -537,5 +538,89 @@ describe('useProjectBriefGeneration', () => {
       reportUnexpectedBriefError(error);
       expect(mockCaptureException).toHaveBeenCalledWith(error);
     });
+  });
+});
+
+describe('useProjectBriefGeneration — the requester source and needs_detail (BAL-724)', () => {
+  const FOLLOW_UP = {
+    topic: 'deadline' as const,
+    question: 'When do you need it?',
+    options: ['This month', 'This quarter'],
+    allowMultiple: false,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    mockStart.mockResolvedValue({ success: true, parseId: 'p1' });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('sends the documents, text and follow-up to the start action', async () => {
+    mockPoll.mockResolvedValue({ status: 'pending' });
+    const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
+    const followUp = { parentParseId: 'p0', answer: 'This month' };
+
+    await act(async () => {
+      await result.current.start({ ...REQUESTER, text: 'Move us', followUp });
+    });
+    expect(mockStart).toHaveBeenLastCalledWith({ documents: DOCS, text: 'Move us', followUp });
+
+    await act(async () => {
+      await result.current.start({ ...REQUESTER, documents: [], text: 'Move us' });
+    });
+    expect(mockStart).toHaveBeenLastCalledWith({
+      documents: [],
+      text: 'Move us',
+      followUp: undefined,
+    });
+  });
+
+  it('passes askFollowUp: false through for a draft that must not ask', async () => {
+    mockPoll.mockResolvedValue({ status: 'pending' });
+    const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
+
+    await act(async () => {
+      await result.current.start({ ...REQUESTER, askFollowUp: false });
+    });
+
+    expect(mockStart).toHaveBeenLastCalledWith(expect.objectContaining({ askFollowUp: false }));
+  });
+
+  it('hands the question to onNeedsDetail, returns to idle and stops polling', async () => {
+    mockPoll.mockResolvedValue({ status: 'needs_detail', parseId: 'p1', followUp: FOLLOW_UP });
+    const onNeedsDetail = vi.fn();
+    const onSucceeded = vi.fn();
+    const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded, onNeedsDetail }));
+
+    await act(async () => {
+      await result.current.start(REQUESTER);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+
+    expect(onNeedsDetail).toHaveBeenCalledWith({ parseId: 'p1', followUp: FOLLOW_UP });
+    expect(onSucceeded).not.toHaveBeenCalled();
+    expect(result.current.phase).toBe('idle');
+    expect(mockPoll).toHaveBeenCalledTimes(1);
+  });
+
+  it('with no onNeedsDetail, a question is a `needs_detail` failure', async () => {
+    mockPoll.mockResolvedValue({ status: 'needs_detail', parseId: 'p1', followUp: null });
+    const { result } = renderHook(() => useProjectBriefGeneration({ onSucceeded: vi.fn() }));
+
+    await act(async () => {
+      await result.current.start(REQUESTER);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(result.current.phase).toBe('failed');
+    expect(result.current.failureReason).toBe('needs_detail');
   });
 });

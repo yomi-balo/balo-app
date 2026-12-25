@@ -48,6 +48,9 @@ function harness(over: Partial<CommandDeps> = {}): Harness {
     createWorkosUsers: async () => {
       throw new Error('createWorkosUsers must not be called');
     },
+    openBalanceTarget: async () => {
+      throw new Error('openBalanceTarget must not be called');
+    },
     ...over,
   };
   return { deps, out, err, written };

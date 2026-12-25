@@ -32,7 +32,7 @@ export const AI_INJECTION_SIGNAL_LABELS: Readonly<
   output_phrase_alert: 'the draft used instruction-following wording',
   hidden_text_tiny: 'a PDF holds text under 2pt',
   hidden_text_offpage: 'a PDF holds text outside the page',
-  hidden_text_chars: 'a text file holds invisible characters',
+  hidden_text_chars: 'a text file or typed text holds invisible characters',
 };
 
 /** De-duplicated, in vocabulary order, so the same hits always read and log the same way. */

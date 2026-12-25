@@ -56,6 +56,20 @@ export interface TeamInvitesDto {
   waiting: PartyInviteView[] | null;
 }
 
+/**
+ * Everything the invite composer needs outside the Team page (the request-sent screen), loaded by
+ * `loadCompanyInviteComposer`. It lives here because a `'use server'` file may export only async
+ * functions.
+ */
+export interface InviteComposerData {
+  partyId: string;
+  partyName: string;
+  joinMode: TeamMembersDto['joinMode'];
+  domains: readonly string[];
+  members: readonly { email: string; name: string }[];
+  waitingEmails: readonly string[];
+}
+
 export type AgencyWorkKind = 'case' | 'project' | 'proposal';
 
 /** One live work item an agency member delivers, as the departure confirm and band list it. */

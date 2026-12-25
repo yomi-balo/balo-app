@@ -66,6 +66,23 @@ export function holdsHiddenCharacters(text: string): boolean {
 }
 
 /**
+ * The same check for the text the client typed (the description and the follow-up answer), each
+ * held to the threshold on its own as one file is. Logs the signal name only, never the text.
+ */
+export function scanTypedTextHiddenChars(
+  texts: readonly (string | null)[],
+  parseId: string
+): TextHiddenCharsScan {
+  const found = texts.some((text) => text !== null && holdsHiddenCharacters(text));
+  if (!found) return { signals: [] };
+  log.warn(
+    { parseId, signals: ['hidden_text_chars'] },
+    'Project brief typed text holds hidden characters'
+  );
+  return { signals: ['hidden_text_chars'] };
+}
+
+/**
  * Flag text a reader cannot see in the plain-text documents (`.txt`, `.vtt`): Unicode Tag
  * characters, supplementary variation selectors and bidi embeddings/overrides on the first
  * occurrence, and zero-width/format characters and bidi isolates (not ZWNJ or ZWJ) once a file holds

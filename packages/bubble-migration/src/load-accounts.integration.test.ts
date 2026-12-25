@@ -204,6 +204,9 @@ async function load(workos: FakeWorkos, extra: string[] = []): Promise<Run> {
     readExcludedEmails: async () => '',
     openAccountTarget,
     createWorkosUsers: async () => workos,
+    openBalanceTarget: async () => {
+      throw new Error('openBalanceTarget must not be called');
+    },
   };
   const code = await runCommand(['load-accounts', `--run=${RUN}`, ...extra], deps);
   return { code, out: out.join(''), err: err.join(''), openAccountTarget };

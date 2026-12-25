@@ -11,6 +11,7 @@ import {
   unique,
   check,
   foreignKey,
+  jsonb,
 } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import {
@@ -91,6 +92,11 @@ export const projectRequests = pgTable(
     // Optional free-text timeline — genuinely unstructured business input
     // ("Target go-live: end of Q3"), not a date. NULLABLE.
     timeline: text('timeline'),
+
+    // The client's answers to the AI refine step (BAL-725): confirmed or assumed choices
+    // for the brief's quick questions. The deadline holds its basis only (the date and the
+    // client's words live in `timeline`). NULL for every pre-BAL-725 and non-AI request.
+    briefFacts: jsonb('brief_facts').$type<ProjectBriefFacts>(),
 
     // Reserved cap — per-request max number of proposals. NULL = no cap.
     // Enforcement intentionally deferred (column only, no logic anywhere yet).
@@ -493,7 +499,10 @@ export type ProjectRequestCloseReason = (typeof projectRequestCloseReasonEnum.en
 // so the client-safe restatement in `packages/shared/src/project-requests/index.ts` cannot
 // import this union. This makes a drift between the two a TYPE ERROR. `never` is a build
 // failure — the assignment below is what gives `tsc` a reason to evaluate the alias at all.
-import type { ProjectRequestCloseReason as SharedProjectRequestCloseReason } from '@balo/shared/project-requests';
+import type {
+  ProjectBriefFacts,
+  ProjectRequestCloseReason as SharedProjectRequestCloseReason,
+} from '@balo/shared/project-requests';
 
 type ExactCloseReason<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 

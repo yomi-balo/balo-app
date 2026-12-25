@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { TaxResolution } from './resolve-tax';
 import {
   computeTopupTax,
+  effectiveCompanyCountry,
   expectedTaxMinorFor,
   parseTopupTaxMetadata,
   splitTopupRefund,
@@ -58,6 +59,23 @@ describe('topupTaxCountry', () => {
 
   it('treats a malformed billing country as absent', () => {
     expect(topupTaxCountry('Australia', 'NZ')).toBe('NZ');
+  });
+});
+
+describe('effectiveCompanyCountry', () => {
+  it('is null when neither country is held', () => {
+    expect(effectiveCompanyCountry(null, null)).toBeNull();
+    expect(effectiveCompanyCountry(undefined, '')).toBeNull();
+  });
+
+  it('prefers the billing country over the company country', () => {
+    expect(effectiveCompanyCountry('fr', 'AU')).toBe('FR');
+    expect(effectiveCompanyCountry(null, ' de ')).toBe('DE');
+  });
+
+  it('treats a malformed value as absent', () => {
+    expect(effectiveCompanyCountry('Australia', 'NZ')).toBe('NZ');
+    expect(effectiveCompanyCountry('Australia', 'Oz1')).toBeNull();
   });
 });
 

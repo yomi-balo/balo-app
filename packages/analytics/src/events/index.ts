@@ -198,6 +198,8 @@ export {
 export {
   PARTY_INVITE_EVENTS,
   PARTY_INVITE_SERVER_EVENTS,
+  PARTY_INVITE_SURFACES,
+  type PartyInviteSurface,
   type PartyInviteEventMap,
   type PartyInviteServerEventMap,
 } from './party-invites';

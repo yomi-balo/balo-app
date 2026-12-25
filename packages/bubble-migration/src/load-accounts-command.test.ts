@@ -144,6 +144,9 @@ function setup(store: MemoryStore, options: Options = {}) {
     readExcludedEmails: async () => options.excluded ?? '',
     openAccountTarget,
     createWorkosUsers,
+    openBalanceTarget: async () => {
+      throw new Error('openBalanceTarget must not be called');
+    },
   };
   return { deps, out, err, written, target, workos, close, openAccountTarget, createWorkosUsers };
 }

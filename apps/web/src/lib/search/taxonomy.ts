@@ -20,6 +20,8 @@ export interface TaxonomyItem {
   /** Product UUID — written into `SearchFilters.products[]`. */
   id: string;
   name: string;
+  /** Project tags only — lets a caller recognise a tag by its stable slug. */
+  slug?: string;
 }
 
 export interface TaxonomyGroup {
@@ -61,7 +63,7 @@ export function mapProjectTagsByGroupToTaxonomy(groups: ProjectTagsByGroup[]): P
     groups: groups.map((g) => ({
       id: g.group.id,
       name: g.group.name,
-      items: g.tags.map((t) => ({ id: t.id, name: t.name })),
+      items: g.tags.map((t) => ({ id: t.id, name: t.name, slug: t.slug })),
     })),
   };
 }

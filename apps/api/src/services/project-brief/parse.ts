@@ -1,5 +1,10 @@
 import { APICallError, NoObjectGeneratedError, TypeValidationError } from 'ai';
-import { projectBriefParsesRepository, referenceDataRepository } from '@balo/db';
+import {
+  companiesRepository,
+  companyBillingRepository,
+  projectBriefParsesRepository,
+  referenceDataRepository,
+} from '@balo/db';
 import {
   isSessionOwnedProjectDocumentKey,
   MAX_PARSE_DOCUMENT_BYTES,
@@ -7,12 +12,17 @@ import {
   MAX_TEXT_DOCUMENT_BYTES,
   MAX_TEXT_DOCUMENTS_TOTAL_BYTES,
   MAX_BRIEF_PRODUCT_SLUGS,
+  MAX_FOLLOW_UP_ANSWER_LENGTH,
+  MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
+  narrowModelBriefFacts,
+  narrowProjectBriefFollowUp,
   PROJECT_DOCUMENT_CONTENT_TYPES,
   isTextProjectDocumentContentType,
   type AiInjectionSignal,
   type ProjectDocumentContentType,
 } from '@balo/shared/project-requests';
 import { createLogger } from '@balo/shared/logging';
+import { effectiveCompanyCountry } from '@balo/shared/tax';
 import { orderAiInjectionSignals } from '@balo/shared/project-requests';
 import type { AiInjectionAnalytics } from '@balo/analytics/events';
 import { getR2ObjectBytes, headR2Object } from '../../lib/storage/r2.js';
@@ -56,9 +66,10 @@ import {
 } from './taxonomy-mapping.js';
 import { projectBriefNoopResult, projectBriefCaseNoopResult } from './noop-fallback.js';
 import { loadCaseSource } from './case-source.js';
+import { loadFollowUpContext, resolveBriefOutcome } from './follow-up.js';
 import { ProjectBriefParseError } from './errors.js';
 import { scanPdfHiddenText } from './pdf-hidden-text.js';
-import { scanTextHiddenChars } from './text-hidden-chars.js';
+import { scanTextHiddenChars, scanTypedTextHiddenChars } from './text-hidden-chars.js';
 import { trackProjectBriefParseCompleted } from './completion-event.js';
 import { decodeHtmlEntities } from './decode-entities.js';
 
@@ -82,6 +93,8 @@ export { ProjectBriefParseError };
 
 export interface ParseDeps {
   readonly ai: AiClient;
+  /** The clock, so a test can pin "today" for the deadline reading. Defaults to the real one. */
+  readonly now?: () => Date;
 }
 
 /** The persisted row this worker operates on. */
@@ -266,36 +279,104 @@ interface ParseSource {
   readonly prompt: RenderedBriefPrompt;
   readonly files: readonly ParseFilePart[];
   readonly noopFallback: () => BriefParseOutput;
-  /** Hidden-text findings from the documents' PDFs and text files; empty for the case arm. */
+  /** Hidden-text findings from the documents and the typed text; empty for the case arm. */
   readonly hiddenText: { readonly signals: readonly AiInjectionSignal[] };
   /** Sanitised file names for the admin alert; empty for the case arm. */
   readonly alertFileNames: readonly string[];
+  /** BAL-724 — true only for a requester's first draft, the one draft that may ask a question. */
+  readonly allowFollowUp: boolean;
+  /** BAL-725 — true only for a requester arm; the case arm stores no facts. */
+  readonly factsAllowed: boolean;
+  /** BAL-725 — the client's own typed words, the only text a deadline quote may come from. */
+  readonly typedTexts: readonly (string | null)[];
+  /** BAL-725 — the client's country, or null; with none, a guessed deadline is never stored. */
+  readonly countryCode: string | null;
 }
 
 /**
- * The documents arm (BAL-254, unchanged): Gate 3, the byte cap, the real read, then the
- * documents prompt.
+ * BAL-724 — the start action caps the typed text and the follow-up answer; a row holding more is
+ * refused here, before any R2 read or model call.
  */
-async function loadDocumentsSource(
+function assertTypedInputWithinCaps(row: ParseRow): void {
+  if ((row.sourceText?.length ?? 0) > MAX_PROJECT_DESCRIPTION_TEXT_LENGTH) {
+    throw new ProjectBriefParseError('too_large', 'Typed description exceeds the text cap');
+  }
+  if ((row.followUpAnswer?.length ?? 0) > MAX_FOLLOW_UP_ANSWER_LENGTH) {
+    throw new ProjectBriefParseError('too_large', 'Follow-up answer exceeds the answer cap');
+  }
+}
+
+/**
+ * BAL-725 — the client's country for the deadline anchor: billing details win over the company's
+ * own (ADR-1066). A read failure, or no country held, is `null`: the client's words stay as typed.
+ */
+async function loadClientCountry(row: ParseRow, parseId: string): Promise<string | null> {
+  try {
+    const [company, billing] = await Promise.all([
+      companiesRepository.findById(row.companyId),
+      companyBillingRepository.findByCompanyId(row.companyId),
+    ]);
+    return effectiveCompanyCountry(billing?.countryCode, company?.countryCode);
+  } catch (error) {
+    log.warn(
+      { parseId, error: error instanceof Error ? error.message : String(error) },
+      'Project brief parse — client country unavailable for the deadline'
+    );
+    return null;
+  }
+}
+
+/** Today's date, ISO `YYYY-MM-DD`, from the clock the deps carry. */
+function todayIso(now: () => Date): string {
+  return now().toISOString().slice(0, 10);
+}
+
+/**
+ * The requester arm (BAL-254, BAL-724): the typed-input caps, Gate 3, the byte cap, the real
+ * read (nothing to read for a text-only row), the follow-up round, then the requester prompt.
+ */
+async function loadRequesterSource(
   row: ParseRow,
   parseId: string,
   tagChoices: readonly TaxonomyChoice[],
-  productChoices: readonly TaxonomyChoice[]
+  productChoices: readonly TaxonomyChoice[],
+  today: string
 ): Promise<ParseSource> {
+  assertTypedInputWithinCaps(row);
   assertOwnerScopedKeys(row, parseId);
   const contentTypes = await statSourceDocuments(row, parseId);
   const files = await readSourceDocuments(row, parseId, contentTypes);
   const fileNames = files.map((f) => f.filename);
   const pdfScan = await scanPdfHiddenText(files, parseId);
   const hiddenText = {
-    signals: [...pdfScan.signals, ...scanTextHiddenChars(files, parseId).signals],
+    signals: [
+      ...pdfScan.signals,
+      ...scanTextHiddenChars(files, parseId).signals,
+      ...scanTypedTextHiddenChars([row.sourceText, row.followUpAnswer], parseId).signals,
+    ],
   };
+  const followUp = await loadFollowUpContext(row, parseId);
+  const allowFollowUp = row.followUpAnswer === null;
+  const countryCode = await loadClientCountry(row, parseId);
   return {
-    prompt: briefParsePrompt({ tagChoices, productChoices, fileNames }),
+    prompt: briefParsePrompt({
+      tagChoices,
+      productChoices,
+      fileNames,
+      clientText: row.sourceText,
+      followUp,
+      allowFollowUp,
+      today,
+      countryCode,
+    }),
     files,
     noopFallback: () => projectBriefNoopResult(fileNames),
     hiddenText,
     alertFileNames: fileNames.map(sanitizePromptFileName),
+    allowFollowUp,
+    factsAllowed: true,
+    typedTexts: [row.sourceText, row.followUpAnswer],
+    countryCode,
   };
 }
 
@@ -321,22 +402,28 @@ async function loadCaseParseSource(
     noopFallback: () => projectBriefCaseNoopResult(caseSource.caseTitle),
     hiddenText: { signals: [] },
     alertFileNames: [],
+    allowFollowUp: false,
+    factsAllowed: false,
+    typedTexts: [],
+    countryCode: null,
   };
 }
 
 /**
  * Dispatch on the row's source: a case source (`source_engagement_id` set) takes the
- * case arm; otherwise the documents arm. The CHECK `project_brief_parses_exactly_one_source`
- * guarantees these are exhaustive and mutually exclusive.
+ * case arm; otherwise the requester arm. The CHECK
+ * `project_brief_parses_requester_or_case_source` guarantees these are exhaustive and mutually
+ * exclusive.
  */
 async function loadParseSource(
   row: ParseRow,
   parseId: string,
   tagChoices: readonly TaxonomyChoice[],
-  productChoices: readonly TaxonomyChoice[]
+  productChoices: readonly TaxonomyChoice[],
+  today: string
 ): Promise<ParseSource> {
   if (row.sourceEngagementId === null) {
-    return loadDocumentsSource(row, parseId, tagChoices, productChoices);
+    return loadRequesterSource(row, parseId, tagChoices, productChoices, today);
   }
   return loadCaseParseSource(row, parseId, tagChoices, productChoices);
 }
@@ -454,11 +541,12 @@ async function isStillClaimable(parseId: string): Promise<boolean> {
  * BAL-254 / BAL-589 — the worker's orchestration. Steps, in order:
  *  1. Load the row (idempotent no-op if already terminal).
  *  2. Load the live taxonomy (needed to render either arm's prompt).
- *  3. Load the parse source — the documents arm (Gate 3, the byte cap, the real read) or the
+ *  3. Load the parse source — the requester arm (Gate 3, the byte cap, the real read) or the
  *     case arm (the case gate + the history build), dispatched on `source_engagement_id`.
  *  4. Re-check the row is still claimable (W8 — never spend a paid call on a settled row).
- *  5. Call the model (multimodal for documents, text-only for a case; schema-bound either way).
- *  5a. Outcome: `insufficient_content` stores `no_project_content` and returns (BAL-708).
+ *  5. Call the model (multimodal for documents, text-only otherwise; schema-bound either way).
+ *  5a. Outcome: `insufficient_content` stores `no_project_content` and returns (BAL-708);
+ *      `needs_detail` stores the follow-up question and returns (BAL-724).
  *  6. Usable-output floor.
  *  7. Slug → id mapping + the unmatched-label footnote.
  *  8. Persist the outcome.
@@ -489,8 +577,10 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
   const productChoices = buildProductChoices(productCats);
   const productLabelIndex = buildProductLabelIndex(productChoices);
 
-  // ── The parse source — documents or a case, never both (CHECK) ──────────────────
-  const source = await loadParseSource(row, parseId, tagChoices, productChoices);
+  const today = todayIso(deps.now ?? (() => new Date()));
+
+  // ── The parse source — the requester's input or a case, never both (CHECK) ──────
+  const source = await loadParseSource(row, parseId, tagChoices, productChoices, today);
 
   // ── The model call ────────────────────────────────────────────────────────────────────────
   // ⚠⚠ BAL-254 W8 — LAST CHANCE TO NOT SPEND AN OPUS CALL. The row was claimable when this job
@@ -532,16 +622,7 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
     );
   }
 
-  // ── Outcome (BAL-708) ───────────────────────────────────────────────────────────────────
-  // The model found no work to scope. ⚠ NOT a throw: a `ProjectBriefParseError` becomes an
-  // `UnrecoverableError`, and the failed handler records neither the model nor the usage. The
-  // outcome wins even if the model also filled the text fields — that text is never persisted.
-  if (value.outcome === 'insufficient_content') {
-    await persistNoProjectContent({ parseId, audit, usage, injection: injection.analytics });
-    return;
-  }
-
-  await persistDraftedBrief({
+  await persistOutcome({
     parseId,
     value,
     audit,
@@ -550,12 +631,64 @@ export async function runProjectBriefParse(parseId: string, deps: ParseDeps): Pr
     productChoices,
     productLabelIndex,
     injection: injection.analytics,
+    outputFlagged: injection.outputFlagged,
+    allowFollowUp: source.allowFollowUp,
+    factsAllowed: source.factsAllowed,
+    typedTexts: source.typedTexts,
+    countryCode: source.countryCode,
+    today,
   });
+}
+
+/** Everything the terminal write of a model answer needs. */
+interface ModelAnswer {
+  readonly parseId: string;
+  readonly value: BriefParseOutput;
+  readonly audit: BriefGeneration['audit'];
+  readonly usage: BriefGeneration['usage'];
+  readonly tagChoices: readonly TaxonomyChoice[];
+  readonly productChoices: readonly TaxonomyChoice[];
+  readonly productLabelIndex: ReturnType<typeof buildProductLabelIndex>;
+  readonly injection: AiInjectionAnalytics;
+  readonly factsAllowed: boolean;
+  readonly typedTexts: readonly (string | null)[];
+  readonly countryCode: string | null;
+  readonly today: string;
+}
+
+/**
+ * The outcome branch (BAL-708, BAL-724). ⚠ NEITHER NON-DRAFT OUTCOME IS A THROW: a
+ * `ProjectBriefParseError` becomes an `UnrecoverableError`, and the failed handler records
+ * neither the model nor the usage. The outcome wins even if the model also filled the text
+ * fields — that text is never persisted.
+ */
+async function persistOutcome(
+  input: ModelAnswer & { allowFollowUp: boolean; outputFlagged: boolean }
+): Promise<void> {
+  const outcome = resolveBriefOutcome(input.value.outcome, input.allowFollowUp);
+  if (outcome === 'needs_detail') {
+    await persistNeedsDetail({
+      ...input,
+      withholdQuestion: input.value.suspectedInjection || input.outputFlagged,
+    });
+    return;
+  }
+  if (outcome === 'insufficient_content') {
+    await persistNoProjectContent({
+      ...input,
+      coercedFromNeedsDetail: input.value.outcome === 'needs_detail',
+    });
+    return;
+  }
+  // A flagged draft keeps no facts, like a withheld question: they came from the same output.
+  const flagged = input.value.suspectedInjection || input.outputFlagged;
+  await persistDraftedBrief({ ...input, factsAllowed: input.factsAllowed && !flagged });
 }
 
 /**
  * Scan the model's output (and merge in the PDF hidden-text findings), then raise the one admin
- * alert for this job. Returns what the completion events carry and whether the canary leaked.
+ * alert for this job. Returns what the completion events carry, whether the output scan fired
+ * and whether the canary leaked.
  * Logs and alerts carry signal names only, never the output.
  */
 async function assessBriefOutput(input: {
@@ -564,7 +697,7 @@ async function assessBriefOutput(input: {
   value: BriefParseOutput;
   audit: BriefGeneration['audit'];
   source: ParseSource;
-}): Promise<{ analytics: AiInjectionAnalytics; canaryHit: boolean }> {
+}): Promise<{ analytics: AiInjectionAnalytics; outputFlagged: boolean; canaryHit: boolean }> {
   const { row, parseId, value, audit, source } = input;
   const outputSignals = scanAiOutput({
     canary: PROJECT_BRIEF_CANARY,
@@ -575,6 +708,10 @@ async function assessBriefOutput(input: {
       ...value.productSlugs,
       ...value.unmatchedTagLabels,
       ...value.unmatchedProductLabels,
+      value.followUp.question,
+      ...value.followUp.options,
+      ...value.facts.flatMap((fact) => [fact.key, fact.value, fact.basis, fact.quote]),
+      ...value.quickQuestions,
     ].map(decodeHtmlEntities),
   });
   const signals = orderAiInjectionSignals([...outputSignals, ...source.hiddenText.signals]);
@@ -588,6 +725,7 @@ async function assessBriefOutput(input: {
   });
   return {
     analytics: toInjectionAnalytics(signals, value.suspectedInjection),
+    outputFlagged: outputSignals.length > 0,
     canaryHit: signals.includes('canary'),
   };
 }
@@ -602,14 +740,52 @@ function warnIfOverInputBudget(parseId: string, usage: BriefGeneration['usage'])
   }
 }
 
-/** The model's `insufficient_content` outcome: a stored, non-retried failure that keeps the audit. */
-async function persistNoProjectContent(input: {
-  parseId: string;
-  audit: BriefGeneration['audit'];
-  usage: BriefGeneration['usage'];
-  injection: AiInjectionAnalytics;
-}): Promise<void> {
-  const { parseId, audit, usage, injection } = input;
+/**
+ * The model's `needs_detail` outcome (BAL-724): a stored, non-retried failure carrying the
+ * question. A question that breaks a limit, or comes from an output suspected of following
+ * injected instructions, is stored as NULL, and the panel asks the fallback.
+ */
+async function persistNeedsDetail(
+  input: ModelAnswer & { withholdQuestion: boolean }
+): Promise<void> {
+  const { parseId, value, audit, usage, injection, withholdQuestion } = input;
+  const followUp = withholdQuestion
+    ? null
+    : narrowProjectBriefFollowUp({
+        ...value.followUp,
+        question: decodeHtmlEntities(value.followUp.question),
+        options: value.followUp.options.map(decodeHtmlEntities),
+      });
+  const row = await projectBriefParsesRepository.markFailed({
+    parseId,
+    failureReason: 'needs_detail',
+    followUp,
+    audit,
+    usage,
+  });
+  trackProjectBriefParseCompleted(row, injection);
+  if (row === undefined) return;
+  log.info(
+    {
+      parseId,
+      modelId: audit.modelId,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      promptVersion: audit.promptVersion,
+      usedFallback: followUp === null,
+    },
+    'Project brief parse needs detail'
+  );
+}
+
+/**
+ * The model's `insufficient_content` outcome: a stored, non-retried failure that keeps the audit.
+ * A `needs_detail` answer to a draft that may not ask lands here too.
+ */
+async function persistNoProjectContent(
+  input: ModelAnswer & { coercedFromNeedsDetail: boolean }
+): Promise<void> {
+  const { parseId, audit, usage, injection, coercedFromNeedsDetail } = input;
   const row = await projectBriefParsesRepository.markFailed({
     parseId,
     failureReason: 'no_project_content',
@@ -625,24 +801,28 @@ async function persistNoProjectContent(input: {
       inputTokens: usage.inputTokens,
       outputTokens: usage.outputTokens,
       promptVersion: audit.promptVersion,
+      ...(coercedFromNeedsDetail ? { coercedFromNeedsDetail } : {}),
     },
     'Project brief parse found no project content'
   );
 }
 
 /** The drafted outcome: floor check, slug mapping and the terminal write. */
-async function persistDraftedBrief(input: {
-  parseId: string;
-  value: BriefParseOutput;
-  audit: BriefGeneration['audit'];
-  usage: BriefGeneration['usage'];
-  tagChoices: readonly TaxonomyChoice[];
-  productChoices: readonly TaxonomyChoice[];
-  productLabelIndex: ReturnType<typeof buildProductLabelIndex>;
-  injection: AiInjectionAnalytics;
-}): Promise<void> {
-  const { parseId, value, audit, usage, tagChoices, productChoices, productLabelIndex, injection } =
-    input;
+async function persistDraftedBrief(input: ModelAnswer): Promise<void> {
+  const {
+    parseId,
+    value,
+    audit,
+    usage,
+    tagChoices,
+    productChoices,
+    productLabelIndex,
+    injection,
+    factsAllowed,
+    typedTexts,
+    countryCode,
+    today,
+  } = input;
   const title = decodeHtmlEntities(value.title);
   const descriptionMarkdown = decodeHtmlEntities(value.descriptionMarkdown);
 
@@ -686,6 +866,22 @@ async function persistDraftedBrief(input: {
     resolution.unresolvedLabels
   );
 
+  // BAL-725 — requester drafts only; the case arm stores none. The values are decoded first so
+  // the quote is compared with the client's own characters.
+  const briefFacts = factsAllowed
+    ? narrowModelBriefFacts(
+        {
+          facts: value.facts.map((fact) => ({
+            ...fact,
+            value: decodeHtmlEntities(fact.value),
+            quote: decodeHtmlEntities(fact.quote),
+          })),
+          quickQuestions: value.quickQuestions,
+        },
+        { typedTexts, today, countryCode }
+      )
+    : undefined;
+
   const succeeded = await projectBriefParsesRepository.markSucceeded({
     parseId,
     result: {
@@ -695,6 +891,7 @@ async function persistDraftedBrief(input: {
       productIds,
       unmatchedTagLabels,
       unmatchedProductLabels,
+      ...(briefFacts === undefined ? {} : { briefFacts }),
     },
     audit,
     usage,
@@ -711,6 +908,13 @@ async function persistDraftedBrief(input: {
       outputTokens: usage.outputTokens,
       aliasResolvedCount: resolution.resolvedCount,
       unmatchedProductCount: unmatchedProductLabels.length,
+      ...(briefFacts === undefined
+        ? {}
+        : {
+            factCount: Object.keys(briefFacts.facts).length,
+            quickQuestionCount: briefFacts.quickQuestions.length,
+            hasDeadlineQuote: briefFacts.deadline?.quote != null,
+          }),
       promptVersion: audit.promptVersion,
     },
     'Project brief parse succeeded'

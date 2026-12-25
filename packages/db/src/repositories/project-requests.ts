@@ -678,6 +678,7 @@ export const projectRequestsRepository = {
         budgetCurrency: true,
         baloFeeBps: true,
         timeline: true,
+        briefFacts: true,
         clientBillingConfirmedAt: true,
         upfrontInvoiceRaisedAt: true,
         createdAt: true,

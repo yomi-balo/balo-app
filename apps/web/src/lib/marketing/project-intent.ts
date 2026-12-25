@@ -1,3 +1,4 @@
+import { MAX_PROJECT_DESCRIPTION_TEXT_LENGTH } from '@balo/shared/project-requests';
 import type { MarketingHomeProjectSeedTarget } from '@/lib/analytics';
 import type { ProjectRequestSeed } from '@/components/balo/project-request/panel';
 import { isSeedEmpty } from '@/components/balo/project-request/panel/project-seed';
@@ -47,14 +48,13 @@ export function projectScore(query: string, productCount: number): number {
 }
 
 /**
- * BAL-582 §3c — the seed rule lives in the HERO, not the panel: a one-liner of 120 characters or
- * fewer becomes the seeded `title`; anything longer becomes `descriptionText`. Hero product
- * selections become `productIds`. An empty (post-trim) query with no selected products yields
- * `seed: undefined` (so the panel opens at `start`, per `initialStepFor`); an empty query with
- * products still yields a non-empty `{ productIds }` seed.
+ * BAL-582 §3c — the seed rule lives in the HERO, not the panel: the query becomes the panel's
+ * `describeText`, held to the length the brief action accepts. Hero product selections become
+ * `productIds`. An empty (post-trim) query with no selected products yields `seed: undefined`; an
+ * empty query with products still yields a non-empty `{ productIds }` seed.
  *
  * `seededInto` reflects the hero's INTENDED target computed from the query alone — reopening the
- * panel with the same search continues the draft and skips a field it already holds
+ * panel with the same search continues the draft and skips text it already holds
  * (`useProjectSeed`), so this is not applied provenance.
  */
 export function seedFromHeroQuery(
@@ -66,13 +66,8 @@ export function seedFromHeroQuery(
   let seededInto: MarketingHomeProjectSeedTarget = 'none';
 
   if (t.length > 0) {
-    if (t.length <= 120) {
-      patch.title = t;
-      seededInto = 'title';
-    } else {
-      patch.descriptionText = t;
-      seededInto = 'description';
-    }
+    patch.describeText = t.slice(0, MAX_PROJECT_DESCRIPTION_TEXT_LENGTH);
+    seededInto = 'describe';
   }
   if (productIds.length > 0) {
     patch.productIds = [...productIds];

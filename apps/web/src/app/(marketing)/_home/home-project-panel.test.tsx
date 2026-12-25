@@ -158,7 +158,7 @@ describe('HomeProjectPanel — marker cleared/kept on modal close', () => {
 
 describe('HomeProjectPanel — pass-through props', () => {
   it('passes entryPoint "home", the seed and resumeDraft through unchanged, and mounts the panel with no taxonomies prop so it self-loads (D4)', () => {
-    const seed = { title: 'Migrate us from HubSpot to Sales Cloud' };
+    const seed = { describeText: 'Migrate us from HubSpot to Sales Cloud' };
 
     render(<HomeProjectPanel open onClose={vi.fn()} seed={seed} resumeDraft isLoggedIn />);
 

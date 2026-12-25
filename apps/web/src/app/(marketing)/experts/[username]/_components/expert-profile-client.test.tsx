@@ -397,13 +397,9 @@ describe('ExpertProfileClient — sparse profile', () => {
       renderPaused();
       await user.click(screen.getByRole('button', { name: /get matched for a project/i }));
 
-      // Matched, not a quote from Anil: the panel opens under the generic heading.
-      expect(
-        (await screen.findAllByRole('heading', { name: /^start a project$/i })).length
-      ).toBeGreaterThan(0);
-      expect(
-        screen.queryByRole('heading', { name: /request a quote from/i })
-      ).not.toBeInTheDocument();
+      // Matched, not a quote from Anil: the panel takes the generic title and names no expert.
+      const panel = await screen.findByRole('dialog', { name: 'Start a project' });
+      expect(within(panel).queryByText(/request a quote from/i)).not.toBeInTheDocument();
       expect(mockTrack).toHaveBeenCalledWith(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, {
         expert_id: 'expert-1',
         cta: 'match_project',
@@ -697,20 +693,17 @@ describe('ExpertProfileClient — CTA handlers', () => {
       />
     );
 
-    // The drawer is closed initially — its start-step heading is absent.
-    expect(
-      screen.queryByRole('heading', { name: /request a quote from anil pilania/i })
-    ).not.toBeInTheDocument();
+    // The drawer is closed initially.
+    expect(screen.queryByRole('dialog', { name: 'Request a quote' })).not.toBeInTheDocument();
 
     // "Request a quote" appears in both the BookingCard and the QuickStarts
     // empty-state — both route through the same `project` handler.
     const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
 
-    // Drawer opened — start-step heading visible.
-    expect(
-      await screen.findByRole('heading', { name: /request a quote from anil pilania/i })
-    ).toBeInTheDocument();
+    // Drawer opened on Describe, naming the expert the request goes to.
+    const panel = await screen.findByRole('dialog', { name: 'Request a quote' });
+    expect(within(panel).getByText('Request a quote from Anil Pilania')).toBeInTheDocument();
 
     // Profile-level CTA event still fired with cta:'project'.
     expect(mockTrack).toHaveBeenCalledWith(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, {
@@ -734,7 +727,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
     );
     const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
-    await user.click(await screen.findByRole('button', { name: /describe it yourself/i }));
+    await user.click(await screen.findByRole('button', { name: 'Use the form instead' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Salesforce Solution Architect')).toBeInTheDocument();
@@ -753,7 +746,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
     );
     const [startProject] = screen.getAllByRole('button', { name: /request a quote/i });
     if (startProject) await user.click(startProject);
-    await user.click(await screen.findByRole('button', { name: /describe it yourself/i }));
+    await user.click(await screen.findByRole('button', { name: 'Use the form instead' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/isn't taking on new work right now/i)).toBeInTheDocument();
@@ -768,7 +761,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
    * 15-line clone between these two cases and a 12-line clone against the Book equivalent
    * above — enough new duplicated lines on its own to fail SonarCloud's 3% new-code gate.
    */
-  const PANEL_HEADING = /request a quote from anil pilania/i;
+  const PANEL = { name: 'Request a quote' };
 
   function renderProfile(isLoggedIn: boolean) {
     return render(
@@ -811,7 +804,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
       expect.objectContaining({ onSuccess: expect.any(Function) })
     );
     // The panel stayed shut — no action behind it can fire.
-    expect(screen.queryByRole('heading', { name: PANEL_HEADING })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', PANEL)).not.toBeInTheDocument();
     // The click itself is still measured.
     expect(mockTrack).toHaveBeenCalledWith(EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED, {
       expert_id: 'expert-1',
@@ -835,7 +828,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
       />
     );
 
-    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', PANEL)).toBeInTheDocument();
     // The card click was counted on search; the arrival is not a second, profile-level click.
     expect(mockTrack).not.toHaveBeenCalledWith(
       EXPERT_PROFILE_EVENTS.PROFILE_CTA_CLICKED,
@@ -853,7 +846,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
 
     await clickStartProject(user);
 
-    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', PANEL)).toBeInTheDocument();
     expect(mockTrack).toHaveBeenCalledWith(
       PROJECT_EVENTS.PROJECT_DRAWER_OPENED,
       expect.objectContaining({ expert_id: 'expert-1', entry_point: 'profile' })
@@ -870,7 +863,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
 
     await clickStartProject(user);
 
-    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', PANEL)).toBeInTheDocument();
     await waitFor(() => {
       const saved = globalThis.localStorage.getItem('balo:project-draft:expert-1') ?? '';
       expect(saved).toContain('"routing":"direct"');
@@ -892,7 +885,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
       />
     );
 
-    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', PANEL)).toBeInTheDocument();
     // A reload, or Back to this page, does not reopen the panel; unrelated parameters stay.
     expect(globalThis.location.pathname).toBe('/experts/anil');
     expect(globalThis.location.search).toBe('?ref=x');
@@ -931,7 +924,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
       />
     );
 
-    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', PANEL)).toBeInTheDocument();
     expect(globalThis.location.search).toBe('');
     globalThis.history.replaceState(null, '', '/');
   });
@@ -1008,7 +1001,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
     );
 
     expect(mockAuthModalOpen).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('heading', { name: PANEL_HEADING })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', PANEL)).not.toBeInTheDocument();
 
     rerender(
       <ExpertProfileClient
@@ -1021,7 +1014,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
       />
     );
 
-    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', PANEL)).toBeInTheDocument();
     // One open, not one per render: the refresh after auth does not fire the deep link again.
     expect(mockAuthModalOpen).toHaveBeenCalledOnce();
   });
@@ -1031,11 +1024,11 @@ describe('ExpertProfileClient — CTA handlers', () => {
     const { rerender } = renderProfile(false);
 
     await clickStartProject(user);
-    expect(screen.queryByRole('heading', { name: PANEL_HEADING })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', PANEL)).not.toBeInTheDocument();
 
     rerenderSignedIn(rerender);
 
-    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', PANEL)).toBeInTheDocument();
   });
 
   /**
@@ -1058,7 +1051,7 @@ describe('ExpertProfileClient — CTA handlers', () => {
     rerenderSignedIn(rerender);
 
     // The panel opened...
-    expect(await screen.findByRole('heading', { name: PANEL_HEADING })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', PANEL)).toBeInTheDocument();
     // ...and the booking wrapper did NOT open underneath it.
     expect(screen.queryByText('Book a consultation with Anil Pilania')).not.toBeInTheDocument();
   });

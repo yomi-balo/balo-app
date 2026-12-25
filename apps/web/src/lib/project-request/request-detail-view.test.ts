@@ -504,6 +504,87 @@ describe('mapRequestToDetailView — onDirectLeg', () => {
   });
 });
 
+describe('mapRequestToDetailView — directExpertFirstName', () => {
+  const direct = (relationships = [rel()]) =>
+    request({ sendTo: 'direct', expertProfileId: 'expert-1', relationships });
+  const clientCtx = ctx({ lens: 'client', relationshipId: null });
+
+  it('is the chosen expert first name on the client lens of a live direct request', () => {
+    const view = mapRequestToDetailView(direct(), clientCtx, NOW);
+    expect(view.directExpertFirstName).toBe('Priya');
+    expect(view.onDirectLeg).toBe(true);
+  });
+
+  it('is null once the chosen expert declined, and on a match request', () => {
+    expect(
+      mapRequestToDetailView(direct([rel({ status: 'declined' })]), clientCtx, NOW)
+        .directExpertFirstName
+    ).toBeNull();
+    expect(mapRequestToDetailView(request(), clientCtx, NOW).directExpertFirstName).toBeNull();
+  });
+
+  it('is null for the expert and admin lenses', () => {
+    expect(
+      mapRequestToDetailView(direct(), ctx({ lens: 'expert', relationshipId: 'rel-1' }), NOW)
+        .directExpertFirstName
+    ).toBeNull();
+    expect(
+      mapRequestToDetailView(
+        direct(),
+        ctx({ lens: 'admin', archetype: 'observer', relationshipId: null }),
+        NOW
+      ).directExpertFirstName
+    ).toBeNull();
+  });
+
+  it.each([[null], ['   '], ['']])('falls back to "Your expert" for first name %j', (firstName) => {
+    const noName = rel({
+      expertProfile: {
+        id: 'expert-1',
+        user: { id: 'user-expert', firstName, lastName: 'Nair' },
+      } as Relationship['expertProfile'],
+    });
+    const view = mapRequestToDetailView(direct([noName]), clientCtx, NOW);
+    expect(view.directExpertFirstName).toBe('Your expert');
+  });
+
+  it('trims the first name', () => {
+    const padded = rel({
+      expertProfile: {
+        id: 'expert-1',
+        user: { id: 'user-expert', firstName: '  Priya ', lastName: 'Nair' },
+      } as Relationship['expertProfile'],
+    });
+    expect(mapRequestToDetailView(direct([padded]), clientCtx, NOW).directExpertFirstName).toBe(
+      'Priya'
+    );
+  });
+});
+
+describe('mapRequestToDetailView — hasLiveExpert', () => {
+  const clientCtx = ctx({ lens: 'client', relationshipId: null });
+  const direct = (relationships = [rel()]) =>
+    request({ sendTo: 'direct', expertProfileId: 'expert-1', relationships });
+
+  it('is false once the direct expert declined', () => {
+    const view = mapRequestToDetailView(direct([rel({ status: 'declined' })]), clientCtx, NOW);
+    expect(view.hasLiveExpert).toBe(false);
+  });
+
+  it('is true while an expert track is live', () => {
+    expect(mapRequestToDetailView(direct(), clientCtx, NOW).hasLiveExpert).toBe(true);
+  });
+
+  it('counts a live track the client cannot see yet', () => {
+    const view = mapRequestToDetailView(
+      request({ relationships: [rel({ status: 'invited' })] }),
+      clientCtx,
+      NOW
+    );
+    expect(view.hasLiveExpert).toBe(true);
+  });
+});
+
 describe('mapRequestToDetailView — per-expert derived state (observer lens)', () => {
   const observerCtx = ctx({ lens: 'admin', archetype: 'observer' });
 
@@ -981,5 +1062,44 @@ describe('formatPostedRelative', () => {
   });
   it('returns years for spans over a year', () => {
     expect(formatPostedRelative(new Date('2023-06-10T06:00:00Z'), base)).toBe('2 years ago');
+  });
+});
+
+describe('mapRequestToDetailView brief facts', () => {
+  const briefFacts = {
+    deadline: { basis: 'assumed' },
+    user_count: { value: '10_to_50', basis: 'confirmed' },
+    salesforce_status: { value: 'in_use', basis: 'assumed' },
+  };
+
+  it.each(['client', 'expert', 'admin'] as const)(
+    '%s lens: ordered facts and assumed flags',
+    (lens) => {
+      const view = mapRequestToDetailView(
+        request({ briefFacts } as Partial<ProjectRequestWithRelations>),
+        ctx({ lens }),
+        NOW
+      );
+      expect(view.timelineAssumed).toBe(true);
+      expect(view.facts).toEqual([
+        {
+          key: 'salesforce_status',
+          label: 'Salesforce today',
+          value: 'Already in use',
+          assumed: true,
+        },
+        { key: 'user_count', label: 'People using it', value: '10 to 50', assumed: false },
+      ]);
+    }
+  );
+
+  it('null brief_facts gives no facts and no assumed timeline', () => {
+    const view = mapRequestToDetailView(
+      request({ briefFacts: null } as Partial<ProjectRequestWithRelations>),
+      ctx(),
+      NOW
+    );
+    expect(view.facts).toEqual([]);
+    expect(view.timelineAssumed).toBe(false);
   });
 });

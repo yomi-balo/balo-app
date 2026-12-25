@@ -3,9 +3,8 @@
  * typed in the marketing home hero. No React, no storage, no analytics — trivially unit-testable
  * and safe to import from a pure module.
  *
- * The seed RULE itself (title vs description, the 120-char cutoff) lives in the HERO
- * (`lib/marketing/project-intent.ts`'s `seedFromHeroQuery`), not here — this module only APPLIES
- * an already-decided seed to a draft.
+ * The seed RULE itself lives in the HERO (`lib/marketing/project-intent.ts`'s
+ * `seedFromHeroQuery`), not here — this module only APPLIES an already-decided seed to a draft.
  */
 
 import type { ProjectStep } from '@/lib/analytics';
@@ -14,8 +13,8 @@ import type { ProjectDraft } from './use-project-draft';
 
 /** What the hero hands the panel. Every field is optional — an empty query seeds nothing. */
 export interface ProjectRequestSeed {
-  title?: string;
-  descriptionText?: string;
+  /** The hero query, seeded into the `describe` step's text box. */
+  describeText?: string;
   productIds?: string[];
 }
 
@@ -29,46 +28,101 @@ function escapeText(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-/** A seed with no title, no description text and no product ids is no seed at all. */
+/** A seed with no text and no product ids is no seed at all. */
 export function isSeedEmpty(seed: ProjectRequestSeed | undefined): boolean {
   if (seed === undefined) return true;
-  const hasTitle = seed.title !== undefined && seed.title.length > 0;
-  const hasDescription = seed.descriptionText !== undefined && seed.descriptionText.length > 0;
+  const hasText = seed.describeText !== undefined && seed.describeText.length > 0;
   const hasProducts = seed.productIds !== undefined && seed.productIds.length > 0;
-  return !hasTitle && !hasDescription && !hasProducts;
+  return !hasText && !hasProducts;
+}
+
+/** Who the panel is for: a client's own request, a staff raise, or a case conversion. */
+export type PanelMode = 'client' | 'raise' | 'case';
+
+/** A case mount wins over raise: it is bound to a case, whoever opened it. */
+export function panelModeFor(isCaseMount: boolean, isRaise: boolean): PanelMode {
+  if (isCaseMount) return 'case';
+  return isRaise ? 'raise' : 'client';
 }
 
 /**
- * The step a mount should OPEN on (BAL-582 §3b, BAL-589). A case mount (`isCaseMount`) wins
- * over everything else, including resume: it never has a `start` or `upload` step (BAL-589
- * constants `PROJECT_STEPS_CASE`), so even a resumed `'ai'`-sourced case draft opens at
- * `manual` — the `upload` step simply does not exist on this stepper. Short of that, resume
- * takes priority over a fresh seed — a resumed 'ai' draft was gated at `upload` (that's where
- * the auth wall sat), everything else resumes at `manual`. A non-empty seed (no resume) skips
- * straight to `manual`; otherwise the mount opens at `start`, exactly as every existing
- * (unseeded) mount does today.
+ * The first step of a mode's stepper, and where `manual`'s Back returns to. A case stepper
+ * (`PROJECT_STEPS_CASE`) starts at `manual`.
  */
-export function initialStepFor(
+export function entryStepFor(mode: PanelMode): ProjectStep {
+  if (mode === 'case') return 'manual';
+  return mode === 'raise' ? 'start' : 'describe';
+}
+
+/** The parts of a draft that decide where a resumed mount reopens. */
+type ResumableDraft = Pick<ProjectDraft, 'source' | 'title' | 'descriptionHtml' | 'briefRefine'>;
+
+/**
+ * Staff raise keeps `start`/`upload`: a resumed `'ai'` draft reopens at `upload`, any other resume
+ * or a non-empty seed at `manual`.
+ */
+function raiseStepFor(
   seed: ProjectRequestSeed | undefined,
   resumeDraft: boolean,
-  draftSource: ProjectDraft['source'],
-  isCaseMount = false
+  draft: ResumableDraft
 ): ProjectStep {
-  if (isCaseMount) return 'manual';
-  if (resumeDraft) return draftSource === 'ai' ? 'upload' : 'manual';
-  if (!isSeedEmpty(seed)) return 'manual';
-  return 'start';
+  if (resumeDraft) return draft.source === 'ai' ? 'upload' : 'manual';
+  return isSeedEmpty(seed) ? 'start' : 'manual';
 }
 
-/** Plain seed text → the escaped `<p>` HTML the rich-text editor and `validateDescription` both
- *  accept. Matches `markdown-to-project-html.ts`'s D4 output alphabet (a single `<p>` tag). */
+/**
+ * A client mount reopens at `manual` to resume a form they were filling in by hand, and at
+ * `refine` to resume an AI draft they had begun checking (a hero search starts a new request at
+ * `describe` instead). Everything else — a fresh open, a hero seed — opens at `describe`.
+ */
+function clientStepFor(
+  seed: ProjectRequestSeed | undefined,
+  resumeDraft: boolean,
+  draft: ResumableDraft
+): ProjectStep {
+  const hasFormText = draft.title.trim() !== '' || !isDescriptionEmpty(draft.descriptionHtml);
+  if (isSeedEmpty(seed) && draft.source === 'ai' && draft.briefRefine !== null && hasFormText) {
+    return 'refine';
+  }
+  return resumeDraft && draft.source === 'manual' && hasFormText ? 'manual' : 'describe';
+}
+
+/** The step a mount should OPEN on. A case mount always opens at `manual`, its only form step. */
+export function initialStepFor({
+  seed,
+  resumeDraft,
+  draft,
+  mode,
+}: Readonly<{
+  seed: ProjectRequestSeed | undefined;
+  resumeDraft: boolean;
+  draft: ResumableDraft;
+  mode: PanelMode;
+}>): ProjectStep {
+  if (mode === 'case') return 'manual';
+  if (mode === 'raise') return raiseStepFor(seed, resumeDraft, draft);
+  return clientStepFor(seed, resumeDraft, draft);
+}
+
+/**
+ * Typed text → the escaped HTML the rich-text editor and `validateDescription` both accept: a blank
+ * line starts a new `<p>`, a single newline is a `<br>`.
+ */
 export function descriptionTextToHtml(text: string): string {
-  return `<p>${escapeText(text)}</p>`;
+  const paragraphs: string[][] = [[]];
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') paragraphs.push([]);
+    else paragraphs.at(-1)?.push(escapeText(line.trimEnd()));
+  }
+  return paragraphs
+    .filter((lines) => lines.length > 0)
+    .map((lines) => `<p>${lines.join('<br>')}</p>`)
+    .join('');
 }
 
-/** The search text a seed carries — its title, or a long search's description — else `null`. */
+/** The search text a seed carries, else `null`. */
 export function seedSearchText(seed: ProjectRequestSeed): string | null {
-  return seed.title ?? seed.descriptionText ?? null;
+  return seed.describeText ?? null;
 }
 
 /** Same ids, in any order. */
@@ -81,33 +135,30 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 /**
  * Is this seed a NEW search — one that starts a fresh request instead of continuing the draft?
  * What the visitor typed in the hero search bar takes precedence over the autosaved draft, so a
- * title saved on an earlier visit can never pin every later search to it.
+ * description saved on an earlier visit can never pin every later search to it.
  *
  * Only a seed carrying search text can be new (an empty search bar with product chips continues
  * the draft). It continues the draft — is NOT new — when:
  * - the draft was started from this very search (`seededFrom.text`, persisted), whatever has been
  *   edited in the panel since, on this visit or an earlier one; or
- * - the draft already holds exactly this text (a draft no search started, titled the same).
+ * - the draft already holds exactly this text (a draft no search started, typed the same).
  */
 export function isNewSearch(
-  draft: Pick<ProjectDraft, 'title' | 'descriptionHtml' | 'seededFrom'>,
+  draft: Pick<ProjectDraft, 'describeText' | 'seededFrom'>,
   seed: ProjectRequestSeed
 ): boolean {
   const text = seedSearchText(seed);
   if (text === null) return false;
   if (draft.seededFrom?.text === text) return false;
-  if (seed.title !== undefined) return seed.title !== draft.title.trim();
-  return descriptionTextToHtml(text) !== draft.descriptionHtml;
+  return text !== draft.describeText.trim();
 }
 
 /** A new search's fresh draft: the seed's text, and a record of the search that started it. */
 export function freshDraftFields(
   seed: ProjectRequestSeed
-): Pick<ProjectDraft, 'title' | 'descriptionHtml' | 'seededFrom'> {
+): Pick<ProjectDraft, 'describeText' | 'seededFrom'> {
   return {
-    title: seed.title ?? '',
-    descriptionHtml:
-      seed.descriptionText === undefined ? '' : descriptionTextToHtml(seed.descriptionText),
+    describeText: seed.describeText ?? '',
     seededFrom: { text: seedSearchText(seed), productIds: [...(seed.productIds ?? [])] },
   };
 }
@@ -129,14 +180,12 @@ export function seedProductsChanged(
 export function hasOwnContent(draft: ProjectDraft): boolean {
   const seededText = draft.seededFrom?.text ?? null;
   const seededIds = new Set(draft.seededFrom?.productIds ?? []);
-  const title = draft.title.trim();
-  const ownTitle = title !== '' && title !== seededText;
-  const ownDescription =
-    !isDescriptionEmpty(draft.descriptionHtml) &&
-    (seededText === null || draft.descriptionHtml !== descriptionTextToHtml(seededText));
+  const describeText = draft.describeText.trim();
+  const ownDescribeText = describeText !== '' && describeText !== seededText;
   return (
-    ownTitle ||
-    ownDescription ||
+    ownDescribeText ||
+    draft.title.trim() !== '' ||
+    !isDescriptionEmpty(draft.descriptionHtml) ||
     draft.productIds.some((id) => !seededIds.has(id)) ||
     draft.tagIds.length > 0 ||
     draft.documents.length > 0 ||
@@ -147,25 +196,16 @@ export function hasOwnContent(draft: ProjectDraft): boolean {
 }
 
 /**
- * The patch to apply to the draft's TEXT fields when the seed CONTINUES the draft (not
- * `isNewSearch`). It only fills a blank field, so an edit made in the panel always survives a
- * reopen: title when the draft's is blank; description when the editor has no meaningful text
- * (`isDescriptionEmpty` reads plain-text length, so a cleared editor's autosaved `<p></p>` still
- * counts as empty). A field the seed doesn't carry, or that the draft already holds, is simply
- * absent from the returned patch — never an explicit `undefined` value.
+ * The patch to apply to the draft's text when the seed CONTINUES the draft (not `isNewSearch`). It
+ * only fills a blank box, so an edit made in the panel always survives a reopen. A seed with no
+ * text, or a draft that already holds some, gives an empty patch — never an explicit `undefined`.
  */
 export function seedTextPatch(
-  draft: Pick<ProjectDraft, 'title' | 'descriptionHtml'>,
+  draft: Pick<ProjectDraft, 'describeText'>,
   seed: ProjectRequestSeed
-): Partial<Pick<ProjectDraft, 'title' | 'descriptionHtml'>> {
-  const patch: Partial<Pick<ProjectDraft, 'title' | 'descriptionHtml'>> = {};
-  if (seed.title !== undefined && draft.title.trim() === '') {
-    patch.title = seed.title;
-  }
-  if (seed.descriptionText !== undefined && isDescriptionEmpty(draft.descriptionHtml)) {
-    patch.descriptionHtml = descriptionTextToHtml(seed.descriptionText);
-  }
-  return patch;
+): Partial<Pick<ProjectDraft, 'describeText'>> {
+  if (seed.describeText === undefined || draft.describeText.trim() !== '') return {};
+  return { describeText: seed.describeText };
 }
 
 /**

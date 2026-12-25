@@ -4,10 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectRouting } from './send-to-selector';
 import type { ProjectDocumentRef } from '@/lib/project-request/actions/schemas';
 import {
+  MAX_PROJECT_DESCRIPTION_TEXT_LENGTH,
   PROJECT_DOCUMENT_CONTENT_TYPES,
   type ProjectRequestEntryPoint,
 } from '@balo/shared/project-requests';
 import type { AiFieldSnapshot } from './use-ai-brief-flow';
+import { readBriefRefine, type BriefRefineDraft } from './brief-refine';
 
 /**
  * Defined once in `@balo/shared/project-requests` and re-exported here so every existing import
@@ -17,6 +19,8 @@ export type { ProjectRequestEntryPoint };
 
 export interface ProjectDraft {
   routing: ProjectRouting;
+  /** What the client typed on the `describe` step, as plain text. Empty on every other mount. */
+  describeText: string;
   title: string;
   /** Sanitisable TipTap HTML for the brief. */
   descriptionHtml: string;
@@ -88,6 +92,12 @@ export interface ProjectDraft {
    * its title was edited in the panel, while a different search starts a fresh one.
    */
   seededFrom: DraftSeedOrigin | null;
+  /**
+   * BAL-725 — the `refine` step's working copy of an AI draft's facts: which are guessed, which
+   * the client confirmed, and the quick questions left. `null` until an AI draft lands in the
+   * client's own flow. Persisted with the rest of the draft, so a reopen keeps every answer.
+   */
+  briefRefine: BriefRefineDraft | null;
 }
 
 /** What a hero search seeded into a draft: its text (if any) and its product chips. */
@@ -100,6 +110,7 @@ export interface DraftSeedOrigin {
 type DraftWithoutRouting = Omit<ProjectDraft, 'routing'>;
 
 const EMPTY_DRAFT_WITHOUT_ROUTING: DraftWithoutRouting = {
+  describeText: '',
   title: '',
   descriptionHtml: '',
   tagIds: [],
@@ -114,6 +125,7 @@ const EMPTY_DRAFT_WITHOUT_ROUTING: DraftWithoutRouting = {
   caseBriefSnapshot: null,
   source: 'manual',
   seededFrom: null,
+  briefRefine: null,
 };
 
 /**
@@ -163,6 +175,11 @@ function draftKey(
 function readStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((v): v is string => typeof v === 'string');
+}
+
+/** Narrow persisted `describeText`, held to the cap the brief action accepts. */
+function readDescribeText(value: unknown): string {
+  return typeof value === 'string' ? value.slice(0, MAX_PROJECT_DESCRIPTION_TEXT_LENGTH) : '';
 }
 
 /** Narrow an unknown to a non-negative integer, else null. */
@@ -323,6 +340,7 @@ function readDraft(
     }
     return {
       routing: readRouting(record.routing, defaultRouting),
+      describeText: readDescribeText(record.describeText),
       title: typeof record.title === 'string' ? record.title : '',
       descriptionHtml: typeof record.descriptionHtml === 'string' ? record.descriptionHtml : '',
       tagIds: readStringArray(record.tagIds),
@@ -337,6 +355,7 @@ function readDraft(
       caseBriefSnapshot: readCaseBriefSnapshot(record.caseBriefSnapshot),
       source: readSource(record.source),
       seededFrom: readSeededFrom(record.seededFrom),
+      briefRefine: readBriefRefine(record.briefRefine),
     };
   } catch {
     // Corrupt or inaccessible storage — start fresh.
@@ -364,9 +383,7 @@ export function clearEntryPointDraft(entryPoint: ProjectRequestEntryPoint): void
 }
 
 /** The fields a fresh request can be started with. */
-export type FreshDraftFields = Partial<
-  Pick<ProjectDraft, 'title' | 'descriptionHtml' | 'seededFrom'>
->;
+export type FreshDraftFields = Partial<Pick<ProjectDraft, 'describeText' | 'seededFrom'>>;
 
 /**
  * BAL-589 — `setField` also accepts an UPDATER, exactly like React's own `setState`

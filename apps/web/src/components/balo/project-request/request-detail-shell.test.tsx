@@ -203,10 +203,14 @@ function view(overrides: Partial<RequestDetailView> = {}): RequestDetailView {
     budget: null,
     baloFeeBps: 2500,
     timeline: null,
+    timelineAssumed: false,
+    facts: [],
     relationships: [],
     viewerEoi: null,
     viewerRelationshipStatus: null,
     onDirectLeg: false,
+    directExpertFirstName: null,
+    hasLiveExpert: true,
     kickoff: null,
     liveTracksForClose: [],
     closed: null,
@@ -724,20 +728,52 @@ describe('RequestDetailShell — Lens × Status matrix', () => {
     expect(screen.queryByText(/Phase \d/)).not.toBeInTheDocument();
   });
 
-  it('mounts the status stepper marking the current step for every lens', () => {
-    // Client participant.
-    const { rerender } = render(
+  it('shows the client five plain steps, marking the current one', () => {
+    render(
       <RequestDetailShell
         viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'eoi_submitted' })}
         ctx={ctx()}
       />
     );
-    expect(screen.getByRole('list', { name: /Request progress/i })).toBeInTheDocument();
-    expect(screen.getByText('EOIs in').closest('[aria-current="step"]')).not.toBeNull();
+    const list = screen.getByRole('list', { name: 'Project progress' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(5);
+    expect(screen.queryByRole('list', { name: /Request progress/i })).not.toBeInTheDocument();
+    expect(screen.getByText('Meet your experts').closest('[aria-current="step"]')).not.toBeNull();
+  });
 
-    // Admin observer — stepper still present.
-    rerender(
+  it('shows a direct request four steps naming the expert, with no mention of Balo', () => {
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'requested', onDirectLeg: true, directExpertFirstName: 'Priya' })}
+        ctx={ctx()}
+      />
+    );
+    const list = screen.getByRole('list', { name: 'Project progress' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(list).getByText('Priya is reviewing')).toBeInTheDocument();
+    expect(list).not.toHaveTextContent(/Balo/);
+  });
+
+  it('shows a passed direct request as under review, on the five-step list', () => {
+    render(
+      <RequestDetailShell
+        viewerUserId={VIEWER_USER_ID}
+        view={view({ status: 'eoi_submitted', hasLiveExpert: false })}
+        ctx={ctx()}
+      />
+    );
+    const list = screen.getByRole('list', { name: 'Project progress' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(list).getByText('Under review').closest('li')).toHaveAttribute(
+      'aria-current',
+      'step'
+    );
+  });
+
+  it('mounts the eight-step stepper marking the current step for the admin and expert lenses', () => {
+    const { rerender } = render(
       <RequestDetailShell
         viewerUserId={VIEWER_USER_ID}
         view={view({ status: 'proposal_submitted' })}

@@ -2,27 +2,31 @@ import { describe, it, expect } from 'vitest';
 import { validateDescription } from '@/components/balo/rich-text/plain-text';
 import {
   descriptionTextToHtml,
+  entryStepFor,
   freshDraftFields,
   hasOwnContent,
   initialStepFor,
   isNewSearch,
   isSeedEmpty,
   mergeSeedProductIds,
+  panelModeFor,
   seedProductsChanged,
   seedSearchText,
   seedTextPatch,
+  type PanelMode,
   type ProjectRequestSeed,
 } from './project-seed';
 import type { ProjectDraft } from './use-project-draft';
 
-const EMPTY_TEXT_DRAFT: Pick<ProjectDraft, 'title' | 'descriptionHtml'> = {
-  title: '',
-  descriptionHtml: '',
-};
-
 describe('descriptionTextToHtml', () => {
   it('escapes &, < and > and wraps a single <p>', () => {
     expect(descriptionTextToHtml('<b>&"x')).toBe('<p>&lt;b&gt;&amp;"x</p>');
+  });
+
+  it('splits on blank lines into paragraphs and keeps single newlines as breaks', () => {
+    expect(descriptionTextToHtml('One\r\nTwo\n \n\n<Three>\n')).toBe(
+      '<p>One<br>Two</p><p>&lt;Three&gt;</p>'
+    );
   });
 
   it('passes validateDescription once the plain text is long enough', () => {
@@ -36,48 +40,28 @@ describe('descriptionTextToHtml', () => {
 });
 
 describe('seedTextPatch (a seed that CONTINUES the draft — fills blanks only)', () => {
-  it('fills an empty title', () => {
-    const patch = seedTextPatch(EMPTY_TEXT_DRAFT, { title: 'Migrate to Sales Cloud' });
-    expect(patch.title).toBe('Migrate to Sales Cloud');
+  it.each(['', '   '])('fills a blank text box (%j)', (describeText) => {
+    expect(seedTextPatch({ describeText }, { describeText: 'Migrate us' })).toEqual({
+      describeText: 'Migrate us',
+    });
   });
 
-  it('fills a whitespace-only title', () => {
-    const patch = seedTextPatch({ ...EMPTY_TEXT_DRAFT, title: '   ' }, { title: 'A real title' });
-    expect(patch.title).toBe('A real title');
-  });
-
-  it('keeps an existing title (an edit made in the panel)', () => {
+  it('keeps existing text (an edit made in the panel)', () => {
     const patch = seedTextPatch(
-      { ...EMPTY_TEXT_DRAFT, title: 'Edited in the panel' },
-      { title: 'Seeded title' }
+      { describeText: 'Edited in the panel' },
+      { describeText: 'Seeded' }
     );
-    expect(patch.title).toBeUndefined();
-  });
-
-  it('treats a cleared editor\'s "<p></p>" as empty and fills the description', () => {
-    const patch = seedTextPatch(
-      { ...EMPTY_TEXT_DRAFT, descriptionHtml: '<p></p>' },
-      { descriptionText: 'We need help scoping this.' }
-    );
-    expect(patch.descriptionHtml).toBe('<p>We need help scoping this.</p>');
-  });
-
-  it('keeps an existing description', () => {
-    const patch = seedTextPatch(
-      { ...EMPTY_TEXT_DRAFT, descriptionHtml: '<p>Edited in the panel</p>' },
-      { descriptionText: 'Seeded description' }
-    );
-    expect(patch.descriptionHtml).toBeUndefined();
+    expect(patch).toEqual({});
   });
 
   it('returns an empty patch for a seed with no text', () => {
-    const patch = seedTextPatch(EMPTY_TEXT_DRAFT, { productIds: ['p1'] });
-    expect(patch).toEqual({});
+    expect(seedTextPatch({ describeText: '' }, { productIds: ['p1'] })).toEqual({});
   });
 });
 
 const EMPTY_DRAFT: ProjectDraft = {
   routing: 'match',
+  describeText: '',
   title: '',
   descriptionHtml: '',
   tagIds: [],
@@ -92,12 +76,12 @@ const EMPTY_DRAFT: ProjectDraft = {
   caseBriefSnapshot: null,
   source: 'manual',
   seededFrom: null,
+  briefRefine: null,
 };
 
 describe('seedSearchText', () => {
   it.each<[ProjectRequestSeed, string | null]>([
-    [{ title: 'short' }, 'short'],
-    [{ descriptionText: 'long' }, 'long'],
+    [{ describeText: 'Migrate' }, 'Migrate'],
     [{ productIds: ['p1'] }, null],
     [{}, null],
   ])('%j -> %j', (seed, expected) => {
@@ -106,71 +90,53 @@ describe('seedSearchText', () => {
 });
 
 describe('isNewSearch', () => {
-  const titled = { ...EMPTY_DRAFT, title: 'Old project title' };
+  const typed = { ...EMPTY_DRAFT, describeText: 'Old project' };
 
-  it('a search that differs from a title saved on an earlier visit is NEW', () => {
-    expect(isNewSearch(titled, { title: 'Migrate from Tableau' })).toBe(true);
+  it('a search that differs from text saved on an earlier visit is NEW', () => {
+    expect(isNewSearch(typed, { describeText: 'Migrate from Tableau' })).toBe(true);
   });
 
-  it('a LONG search (description seed) is new against a saved draft too', () => {
-    expect(isNewSearch(titled, { descriptionText: 'A long brief' })).toBe(true);
-  });
-
-  it('the search that STARTED the draft continues it — even after its title was edited', () => {
+  it('the search that STARTED the draft continues it — even after its text was edited', () => {
     const edited = {
       ...EMPTY_DRAFT,
-      title: 'Edited in the panel',
+      describeText: 'Edited in the panel',
       seededFrom: { text: 'Migrate CPQ', productIds: [] },
     };
-    expect(isNewSearch(edited, { title: 'Migrate CPQ' })).toBe(false);
-  });
-
-  it('the long search that started the draft continues it — even after its brief was edited', () => {
-    const edited = {
-      ...EMPTY_DRAFT,
-      descriptionHtml: '<p>Edited brief</p>',
-      seededFrom: { text: 'Same long search', productIds: [] },
-    };
-    expect(isNewSearch(edited, { descriptionText: 'Same long search' })).toBe(false);
+    expect(isNewSearch(edited, { describeText: 'Migrate CPQ' })).toBe(false);
   });
 
   it('a different search is new even though a search started the draft', () => {
     const seeded = {
       ...EMPTY_DRAFT,
-      title: 'First search',
+      describeText: 'First search',
       seededFrom: { text: 'First search', productIds: [] },
     };
-    expect(isNewSearch(seeded, { title: 'Another search' })).toBe(true);
+    expect(isNewSearch(seeded, { describeText: 'Another search' })).toBe(true);
   });
 
-  it('a draft no search started, already titled with this search (trimmed), continues', () => {
-    expect(isNewSearch({ ...EMPTY_DRAFT, title: '  Same  ' }, { title: 'Same' })).toBe(false);
-  });
-
-  it('a draft no search started, already holding this long search as its brief, continues', () => {
-    const draft = { ...EMPTY_DRAFT, descriptionHtml: '<p>A long brief</p>' };
-    expect(isNewSearch(draft, { descriptionText: 'A long brief' })).toBe(false);
+  it('a draft no search started, already holding this text (trimmed), continues', () => {
+    expect(
+      isNewSearch({ ...EMPTY_DRAFT, describeText: '  Same  ' }, { describeText: 'Same' })
+    ).toBe(false);
   });
 
   it('a seed with no text (products from chips alone) is never new', () => {
-    expect(isNewSearch(titled, { productIds: ['p1'] })).toBe(false);
+    expect(isNewSearch(typed, { productIds: ['p1'] })).toBe(false);
   });
 });
 
 describe('freshDraftFields', () => {
-  it('a short search is the title, with an empty brief, and records its search + chips', () => {
-    expect(freshDraftFields({ title: 'Migrate', productIds: ['p1'] })).toEqual({
-      title: 'Migrate',
-      descriptionHtml: '',
+  it('seeds the text box and records its search + chips', () => {
+    expect(freshDraftFields({ describeText: 'Migrate', productIds: ['p1'] })).toEqual({
+      describeText: 'Migrate',
       seededFrom: { text: 'Migrate', productIds: ['p1'] },
     });
   });
 
-  it('a long search is the escaped brief, with an EMPTY title (never a stale one)', () => {
-    expect(freshDraftFields({ descriptionText: 'Move <all> reports' })).toEqual({
-      title: '',
-      descriptionHtml: '<p>Move &lt;all&gt; reports</p>',
-      seededFrom: { text: 'Move <all> reports', productIds: [] },
+  it('a chips-only seed starts with an empty box', () => {
+    expect(freshDraftFields({ productIds: ['p1'] })).toEqual({
+      describeText: '',
+      seededFrom: { text: null, productIds: ['p1'] },
     });
   });
 });
@@ -207,27 +173,20 @@ describe('hasOwnContent', () => {
     ).toBe(false);
   });
 
-  it('what the search seeded is not the visitor’s own: its title, brief and chip products', () => {
-    const origin = { text: 'Migrate CPQ', productIds: ['p1'] };
+  it('what the search seeded is not the visitor’s own: its text and chip products', () => {
     expect(
       hasOwnContent({
         ...EMPTY_DRAFT,
-        title: 'Migrate CPQ',
+        describeText: 'Migrate CPQ',
         productIds: ['p1'],
-        seededFrom: origin,
-      })
-    ).toBe(false);
-    expect(
-      hasOwnContent({
-        ...EMPTY_DRAFT,
-        descriptionHtml: '<p>A long search</p>',
-        seededFrom: { text: 'A long search', productIds: [] },
+        seededFrom: { text: 'Migrate CPQ', productIds: ['p1'] },
       })
     ).toBe(false);
   });
 
   it.each<[string, Partial<ProjectDraft>]>([
-    ['an edited title', { title: 'Edited' }],
+    ['edited search text', { describeText: 'Migrate CPQ and billing' }],
+    ['a title', { title: 'Edited' }],
     ['a written brief', { descriptionHtml: '<p>My own brief</p>' }],
     ['a product beyond the chips', { productIds: ['p1', 'p2'] }],
     ['tags', { tagIds: ['t1'] }],
@@ -245,7 +204,7 @@ describe('hasOwnContent', () => {
   ])('counts %s', (_label, patch) => {
     const seeded = {
       ...EMPTY_DRAFT,
-      title: 'Migrate CPQ',
+      describeText: 'Migrate CPQ',
       productIds: ['p1'],
       seededFrom: { text: 'Migrate CPQ', productIds: ['p1'] },
     };
@@ -290,12 +249,8 @@ describe('isSeedEmpty', () => {
     expect(isSeedEmpty({})).toBe(true);
   });
 
-  it('is false when a title is present', () => {
-    expect(isSeedEmpty({ title: 'x' })).toBe(false);
-  });
-
-  it('is false when a description is present', () => {
-    expect(isSeedEmpty({ descriptionText: 'x' })).toBe(false);
+  it('is false when text is present', () => {
+    expect(isSeedEmpty({ describeText: 'x' })).toBe(false);
   });
 
   it('is false when product ids are present', () => {
@@ -307,77 +262,83 @@ describe('isSeedEmpty', () => {
   });
 });
 
+describe('panelModeFor / entryStepFor', () => {
+  it.each<[boolean, boolean, PanelMode, string]>([
+    [false, false, 'client', 'describe'],
+    [false, true, 'raise', 'start'],
+    [true, false, 'case', 'manual'],
+    [true, true, 'case', 'manual'],
+  ])('case=%s raise=%s -> %s, opening at %s', (isCase, isRaise, mode, step) => {
+    expect(panelModeFor(isCase, isRaise)).toBe(mode);
+    expect(entryStepFor(mode)).toBe(step);
+  });
+});
+
 describe('initialStepFor', () => {
-  const cases: Array<{
-    label: string;
-    seed: ProjectRequestSeed | undefined;
-    resumeDraft: boolean;
-    draftSource: ProjectDraft['source'];
-    step: 'start' | 'manual' | 'upload';
-  }> = [
-    {
-      label: 'no seed, no resume',
-      seed: undefined,
-      resumeDraft: false,
-      draftSource: 'manual',
-      step: 'start',
-    },
-    {
-      label: 'a text seed opens at manual',
-      seed: { title: 'Migrate us' },
-      resumeDraft: false,
-      draftSource: 'manual',
-      step: 'manual',
-    },
-    {
-      label: 'a products-only seed opens at manual',
-      seed: { productIds: ['p1'] },
-      resumeDraft: false,
-      draftSource: 'manual',
-      step: 'manual',
-    },
-    {
-      label: 'resume + manual-source draft opens at manual',
-      seed: undefined,
-      resumeDraft: true,
-      draftSource: 'manual',
-      step: 'manual',
-    },
-    {
-      label: 'resume + ai-source draft opens at upload (gated there)',
-      seed: undefined,
-      resumeDraft: true,
-      draftSource: 'ai',
-      step: 'upload',
-    },
-    {
-      label: 'resume wins over an empty seed either way',
-      seed: {},
-      resumeDraft: true,
-      draftSource: 'manual',
-      step: 'manual',
-    },
-  ];
+  const manualDraft = {
+    source: 'manual',
+    title: '',
+    descriptionHtml: '',
+    briefRefine: null,
+  } as const;
+  const titled = { ...manualDraft, title: 'Typed by hand' };
+  const described = { ...manualDraft, descriptionHtml: '<p>Typed by hand</p>' };
+  const aiDraft = { ...titled, source: 'ai' } as const;
+  const refineState = {
+    facts: {},
+    deadline: null,
+    questions: [],
+    skipped: [],
+    staleStated: [],
+    questionsShown: 0,
+  };
+  const checkedDraft = { ...aiDraft, briefRefine: refineState };
+  const seed: ProjectRequestSeed = { describeText: 'Migrate us' };
 
-  it.each(cases)('$label', ({ seed, resumeDraft, draftSource, step }) => {
-    expect(initialStepFor(seed, resumeDraft, draftSource)).toBe(step);
-  });
-
-  // BAL-589 — a case mount has no `start`/`upload` step, so it always opens at `manual`,
-  // even over a resumed 'ai'-sourced draft (which, off a case mount, would gate at `upload`).
-  it('a case mount with an "ai" resume still opens at manual', () => {
-    expect(initialStepFor(undefined, true, 'ai', true)).toBe('manual');
-  });
-
-  it('a case mount with no seed and no resume still opens at manual', () => {
-    expect(initialStepFor(undefined, false, 'manual', true)).toBe('manual');
-  });
-
-  it('a case mount ignores a non-empty seed too — manual wins outright', () => {
-    expect(initialStepFor({ title: 'Ignored seed' }, false, 'manual', true)).toBe('manual');
-  });
-
-  it('isCaseMount defaults to false, so every existing call site is unaffected', () => {
-    expect(initialStepFor(undefined, false, 'manual')).toBe('start');
+  it.each<
+    [
+      string,
+      PanelMode,
+      ProjectRequestSeed | undefined,
+      boolean,
+      Pick<ProjectDraft, 'source' | 'title' | 'descriptionHtml' | 'briefRefine'>,
+      string,
+    ]
+  >([
+    ['a fresh client mount', 'client', undefined, false, manualDraft, 'describe'],
+    ['a seeded client mount', 'client', seed, false, manualDraft, 'describe'],
+    ['a chips-only seed', 'client', { productIds: ['p1'] }, false, manualDraft, 'describe'],
+    ['a resume with a title', 'client', undefined, true, titled, 'manual'],
+    ['a resume with a description', 'client', undefined, true, described, 'manual'],
+    ['a resume with no form content', 'client', undefined, true, manualDraft, 'describe'],
+    [
+      'a resume with only a cleared editor',
+      'client',
+      undefined,
+      true,
+      { ...manualDraft, descriptionHtml: '<p></p>' },
+      'describe',
+    ],
+    ['a resumed AI draft', 'client', undefined, true, aiDraft, 'describe'],
+    ['an AI draft with facts to check', 'client', undefined, false, checkedDraft, 'refine'],
+    ['an AI draft with facts and a hero seed', 'client', seed, false, checkedDraft, 'describe'],
+    [
+      'an AI draft with facts, empty of form text',
+      'client',
+      undefined,
+      false,
+      { ...checkedDraft, title: '' },
+      'describe',
+    ],
+    ['a staff raise over an AI draft with facts', 'raise', undefined, true, checkedDraft, 'upload'],
+    ['form content without a resume', 'client', undefined, false, titled, 'describe'],
+    ['a fresh raise mount', 'raise', undefined, false, manualDraft, 'start'],
+    ['a seeded raise mount', 'raise', seed, false, manualDraft, 'manual'],
+    ['a resumed raise mount', 'raise', undefined, true, manualDraft, 'manual'],
+    ['a resumed AI raise draft', 'raise', undefined, true, aiDraft, 'upload'],
+    ['a case mount over an AI resume', 'case', undefined, true, aiDraft, 'manual'],
+    ['a case mount with a seed', 'case', seed, false, manualDraft, 'manual'],
+  ])('%s (%s) opens at the right step', (_label, mode, stepSeed, resumeDraft, draft, step) => {
+    expect(initialStepFor({ seed: stepSeed, resumeDraft, draft, mode })).toBe(step);
   });
 });

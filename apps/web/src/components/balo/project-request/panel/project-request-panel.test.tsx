@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@/test/utils';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@/test/utils';
 import userEvent from '@testing-library/user-event';
 import { axe } from '@/test/axe';
 import { track, PROJECT_EVENTS } from '@/lib/analytics';
 import { toast } from 'sonner';
 import type { ProjectRequestTaxonomies } from '@/lib/project-request/load-project-taxonomy';
+import type { ProjectBriefParseFacts } from '@balo/shared/project-requests';
 
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
@@ -27,11 +28,28 @@ vi.mock('@/app/(dashboard)/admin/requests/_actions/submit-raised-request', () =>
 vi.mock('@/lib/project-request/actions/refetch-project-taxonomies', () => ({
   refetchProjectTaxonomiesAction: mockRefetch,
 }));
+// The `describe` step runs the real upload hook, so its pipeline is faked at the network edges.
+const { mockPresignUpload, mockConfirmUpload, mockPutWithProgress } = vi.hoisted(() => ({
+  mockPresignUpload: vi.fn(),
+  mockConfirmUpload: vi.fn(),
+  mockPutWithProgress: vi.fn(),
+}));
+// BAL-723 — the request-sent step loads the invite card's data on reaching `done`.
+const { mockLoadInvites } = vi.hoisted(() => ({ mockLoadInvites: vi.fn() }));
+vi.mock('@/lib/actions/team-members/load-company-invite-composer', () => ({
+  loadCompanyInviteComposer: mockLoadInvites,
+}));
 vi.mock('@/lib/project-request/actions/request-project-document-upload', () => ({
-  requestProjectDocumentUploadAction: vi.fn(),
+  requestProjectDocumentUploadAction: mockPresignUpload,
 }));
 vi.mock('@/lib/project-request/actions/confirm-project-document-upload', () => ({
-  confirmProjectDocumentUploadAction: vi.fn(),
+  confirmProjectDocumentUploadAction: mockConfirmUpload,
+}));
+vi.mock('@/components/balo/document-uploader/upload-file', async () => ({
+  ...(await vi.importActual<typeof import('@/components/balo/document-uploader/upload-file')>(
+    '@/components/balo/document-uploader/upload-file'
+  )),
+  putWithProgress: mockPutWithProgress,
 }));
 vi.mock('@/lib/project-request/actions/remove-project-document', () => ({
   removeProjectDocumentAction: vi.fn(),
@@ -78,8 +96,9 @@ interface MockDoc {
 }
 // Every `onDocumentsChange` the stand-in was rendered with, in order — so a test can play the part
 // of an upload that finishes AFTER its uploader was replaced (it keeps its last-rendered props).
-const { mockUploaderHandlers } = vi.hoisted(() => ({
+const { mockUploaderHandlers, mockUploadingHandlers } = vi.hoisted(() => ({
   mockUploaderHandlers: [] as Array<(docs: MockDoc[]) => void>,
+  mockUploadingHandlers: [] as Array<(uploading: boolean) => void>,
 }));
 vi.mock('@/components/balo/document-uploader', async () => {
   const { useState } = await import('react');
@@ -89,6 +108,7 @@ vi.mock('@/components/balo/document-uploader', async () => {
     DocumentUploader: function MockDocumentUploader({
       initialDocuments,
       onDocumentsChange,
+      onUploadingChange,
       onRequireAuth,
       maxDocuments,
       documentSharing,
@@ -96,6 +116,7 @@ vi.mock('@/components/balo/document-uploader', async () => {
       documentSharing?: DocumentSharing;
       initialDocuments?: readonly MockDoc[];
       onDocumentsChange: (docs: MockDoc[]) => void;
+      onUploadingChange?: (uploading: boolean) => void;
       onRequireAuth?: () => void;
       /** BAL-589 — captured so a panel-level test can assert the WIRING (the value
        *  the panel computes and passes down); the cap it ENFORCES is `document-uploader.test.tsx`'s
@@ -106,6 +127,7 @@ vi.mock('@/components/balo/document-uploader', async () => {
       // sees a replaced draft's files here if the panel actually REMOUNTED the uploader.
       const [rows, setRows] = useState<MockDoc[]>(() => [...(initialDocuments ?? [])]);
       mockUploaderHandlers.push(onDocumentsChange);
+      if (onUploadingChange) mockUploadingHandlers.push(onUploadingChange);
       return (
         <div>
           <p>{`seeded: ${rows.length}`}</p>
@@ -202,6 +224,13 @@ import type { DocumentSharing } from '@/components/balo/document-uploader/docume
 import { ProjectRequestPanel } from './project-request-panel';
 import type { ProjectRequestSeed } from './project-seed';
 import { NEW_REQUEST_NOTICE_COPY } from './new-request-notice';
+import { DESCRIBE_COPY, REFINE_COPY } from './constants';
+
+const NO_BRIEF_FACTS: ProjectBriefParseFacts = {
+  facts: { salesforce_status: { value: 'in_use', basis: 'assumed' } },
+  deadline: null,
+  quickQuestions: [],
+};
 
 const mockTrack = vi.mocked(track);
 const mockToast = vi.mocked(toast);
@@ -301,11 +330,81 @@ function nthCheckbox(index: number): HTMLElement {
   return checkbox;
 }
 
-/** start → manual → fill required fields → review. */
+const RAISE_FOR = {
+  setup: {
+    companyName: 'Northwind',
+    contactFirstName: 'Dana',
+    contactLastName: 'Reyes',
+    contactJobTitle: '',
+    contactEmail: 'dana@northwind.com',
+    baloOwnerUserId: null,
+  },
+  companyName: 'Northwind',
+  contactName: 'Dana Reyes',
+};
+
+/** The `describe` step's text box. */
+function describeBox(): HTMLElement {
+  return screen.getByLabelText(DESCRIBE_COPY.heading);
+}
+
+/** "Use the form instead": `describe` → the hand-filled `manual` step. */
+async function switchToForm(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.useForm }));
+}
+
+/** Type on `describe` and press "Draft my brief" (no waiting — the caller decides). */
+async function draftFromText(
+  user: ReturnType<typeof userEvent.setup>,
+  text = 'We need our lead routing rebuilt.'
+): Promise<void> {
+  await user.type(describeBox(), text);
+  await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.draft }));
+}
+
+/** Waits for the client `review` step's AI banner. */
+async function findClientAiBanner(): Promise<HTMLElement> {
+  return screen.findByText(/ai-drafted from what you told us/i, {}, { timeout: 4000 });
+}
+
+/** Makes the real upload hook succeed for every file it is given. */
+function mockUploadPipeline(): void {
+  let uploaded = 0;
+  mockPresignUpload.mockImplementation(async () => {
+    const key = `project-documents/c/u/d${uploaded}`;
+    uploaded += 1;
+    return { success: true, presignedUrl: 'https://r2.test/put', key };
+  });
+  mockPutWithProgress.mockResolvedValue(undefined);
+  mockConfirmUpload.mockImplementation(
+    async (input: { key: string; fileName: string; contentType: string; sizeBytes: number }) => ({
+      success: true,
+      document: {
+        r2Key: input.key,
+        fileName: input.fileName,
+        contentType: input.contentType,
+        sizeBytes: input.sizeBytes,
+      },
+    })
+  );
+}
+
+/** The `describe` step's hidden file input (the drawer is portaled, so search the document). */
+function describeFileInput(): HTMLInputElement {
+  const input = globalThis.document.querySelector<HTMLInputElement>('input[type="file"]');
+  if (input === null) throw new Error('expected the describe step to carry a file input');
+  return input;
+}
+
+function pdf(name: string): File {
+  return new File(['brief'], name, { type: 'application/pdf' });
+}
+
+/** form → fill required fields → review. */
 async function advanceToReview(): Promise<ReturnType<typeof userEvent.setup>> {
   const user = userEvent.setup();
   renderPanel();
-  await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+  await switchToForm(user);
   await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
   await user.type(
     screen.getByLabelText(/project description/i),
@@ -321,20 +420,23 @@ describe('ProjectRequestPanel', () => {
     globalThis.localStorage.clear();
     mockSubmit.mockResolvedValue({ success: true, projectRequestId: 'pr-1' });
     mockRefetch.mockResolvedValue(TAXONOMIES);
+    mockLoadInvites.mockResolvedValue(null);
   });
 
-  it('opens to the start step with both path cards', () => {
+  it('opens a client mount on the describe step, with no path cards', () => {
     renderPanel();
-    expect(
-      screen.getByRole('heading', { name: /request a quote from priya sharma/i })
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /describe it yourself/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /upload docs/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: DESCRIBE_COPY.heading })).toBeInTheDocument();
+    expect(describeBox()).toHaveValue('');
+    expect(screen.getByRole('button', { name: DESCRIBE_COPY.addFiles })).toBeEnabled();
+    expect(screen.getByRole('button', { name: DESCRIBE_COPY.draft })).toBeDisabled();
+    expect(screen.getByText(DESCRIBE_COPY.footerNote)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /upload docs/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /describe it yourself/i })).not.toBeInTheDocument();
   });
 
-  it('the AI card is enabled and routes to the upload step, firing PROJECT_ENTRY_SELECTED', async () => {
+  it('the raise AI card routes to the upload step, firing PROJECT_ENTRY_SELECTED', async () => {
     const user = userEvent.setup();
-    renderPanel();
+    renderPanel({ raiseFor: RAISE_FOR });
     const aiCard = screen.getByRole('button', { name: /upload docs/i });
     expect(aiCard).not.toBeDisabled();
 
@@ -348,10 +450,10 @@ describe('ProjectRequestPanel', () => {
     });
   });
 
-  it('advances to the form and fires PROJECT_ENTRY_SELECTED on selecting manual', async () => {
+  it('"Use the form instead" advances to the form and fires PROJECT_ENTRY_SELECTED', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
 
     expect(screen.getByLabelText(/project title/i)).toBeInTheDocument();
     expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_ENTRY_SELECTED, {
@@ -364,7 +466,7 @@ describe('ProjectRequestPanel', () => {
   it('defaults routing to Direct: pinned expert card, Direct helper, no radios', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
 
     expect(screen.getByText('Priya Sharma')).toBeInTheDocument();
     expect(screen.getByText('Salesforce Solution Architect')).toBeInTheDocument();
@@ -380,7 +482,7 @@ describe('ProjectRequestPanel', () => {
   it('switches all routing-aware copy when toggled to Match, and back to Direct', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
 
     // Direct (default) shows no routing-aware manual heading.
     expect(
@@ -406,7 +508,7 @@ describe('ProjectRequestPanel', () => {
   it('keeps every typed field when toggling to Match and back, while the budget hint flips', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
     await user.type(screen.getByLabelText(/project description/i), 'Rebuild lead routing.');
     await user.type(screen.getByLabelText(/min budget/i), '1500');
@@ -429,7 +531,7 @@ describe('ProjectRequestPanel', () => {
   it('tracks PROJECT_ROUTING_SWITCHED when the toggle changes routing', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.click(screen.getByRole('button', { name: 'Get matched with someone else instead' }));
 
     expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_ROUTING_SWITCHED, {
@@ -443,7 +545,7 @@ describe('ProjectRequestPanel', () => {
   it('describes the Timeline field with the example hint and leaves no clipping placeholder', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
 
     const timeline = screen.getByLabelText(/^timeline/i);
     expect(timeline).toHaveAccessibleDescription('e.g. Go-live by end of Q3');
@@ -454,7 +556,7 @@ describe('ProjectRequestPanel', () => {
     it('shows the notice on the form with no toggle, and tracks it once', async () => {
       const user = userEvent.setup();
       renderPanel({ expert: UNAVAILABLE_EXPERT });
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
 
       expect(screen.getByText("Priya isn't taking on new work right now.")).toBeInTheDocument();
       expect(
@@ -470,7 +572,7 @@ describe('ProjectRequestPanel', () => {
     it('drops the Direct helper line and uses the Match budget hint while blocked', async () => {
       const user = userEvent.setup();
       renderPanel({ expert: UNAVAILABLE_EXPERT });
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
 
       expect(screen.queryByText(/will review your brief and reply with a proposal/i)).toBeNull();
       expect(screen.queryByText('Helps Priya scope and price the work.')).toBeNull();
@@ -480,7 +582,7 @@ describe('ProjectRequestPanel', () => {
     it('moves focus to the "Send to Priya instead" toggle after "Get matched instead" on the form', async () => {
       const user = userEvent.setup();
       renderPanel({ expert: UNAVAILABLE_EXPERT });
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
       await user.click(screen.getByRole('button', { name: 'Get matched instead' }));
 
       expect(screen.getByRole('button', { name: 'Send to Priya instead' })).toHaveFocus();
@@ -489,7 +591,7 @@ describe('ProjectRequestPanel', () => {
     it('shows the notice again on review, disables the Direct submit, and "Get matched instead" unblocks it', async () => {
       const user = userEvent.setup();
       renderPanel({ expert: UNAVAILABLE_EXPERT });
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
       await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
       await user.type(
         screen.getByLabelText(/project description/i),
@@ -521,7 +623,7 @@ describe('ProjectRequestPanel', () => {
     it('shows no notice when an unavailable expert is toggled to Match, and offers the way back', async () => {
       const user = userEvent.setup();
       renderPanel({ expert: UNAVAILABLE_EXPERT });
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
       await user.click(screen.getByRole('button', { name: 'Get matched instead' }));
 
       expect(screen.queryByText(/isn't taking on new work/i)).not.toBeInTheDocument();
@@ -533,7 +635,7 @@ describe('ProjectRequestPanel', () => {
   it('blocks Review with an inline message until title + description are valid', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
 
     // Empty → clicking Review surfaces validation and stays on manual.
     await user.click(screen.getByRole('button', { name: /^review/i }));
@@ -552,7 +654,7 @@ describe('ProjectRequestPanel', () => {
   it('submits a Direct request with the discriminated-union payload + analytics', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
     await user.type(
       screen.getByLabelText(/project description/i),
@@ -595,7 +697,7 @@ describe('ProjectRequestPanel', () => {
       source_case_id: undefined,
       brief_edited: false,
     });
-    expect(await screen.findByText(/request sent to priya/i)).toBeInTheDocument();
+    expect(await screen.findByText('Your brief is with Priya')).toBeInTheDocument();
     expect(mockToast.success).toHaveBeenCalledWith('Request sent', expect.objectContaining({}));
   });
 
@@ -605,7 +707,7 @@ describe('ProjectRequestPanel', () => {
     render(
       <ProjectRequestPanel open onClose={vi.fn()} {...BASE_PROPS} onSubmitted={onSubmitted} />
     );
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
     await user.type(
       screen.getByLabelText(/project description/i),
@@ -617,11 +719,11 @@ describe('ProjectRequestPanel', () => {
     await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith('pr-1'));
   });
 
-  it('links the done step to the created request, closing the drawer on click', async () => {
+  it('links the done step to the created request with one "Go to project", closing the drawer on click', async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(<ProjectRequestPanel open onClose={onClose} {...BASE_PROPS} />);
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
     await user.type(
       screen.getByLabelText(/project description/i),
@@ -630,18 +732,66 @@ describe('ProjectRequestPanel', () => {
     await user.click(screen.getByRole('button', { name: /^review/i }));
     await user.click(screen.getByRole('button', { name: 'Submit request' }));
 
-    const viewRequest = await screen.findByRole('link', { name: /view request/i });
-    expect(viewRequest).toHaveAttribute('href', '/projects/pr-1');
-    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-    await user.click(viewRequest);
+    const goToProject = await screen.findByRole('link', { name: /go to project/i });
+    expect(goToProject).toHaveAttribute('href', '/projects/pr-1');
+    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /view request/i })).not.toBeInTheDocument();
+    await user.click(goToProject);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves focus to the request-sent banner after submit', async () => {
+    const user = userEvent.setup();
+    renderPanel({ initialRouting: 'match' });
+    await user.click(screen.getByRole('button', { name: /use the form instead/i }));
+    await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
+    await user.type(
+      screen.getByLabelText(/project description/i),
+      'Rebuild our lead routing in Flow.'
+    );
+    await user.click(screen.getByRole('button', { name: /^review/i }));
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+    const banner = await screen.findByLabelText('Your brief is with Balo');
+    expect(banner).toHaveFocus();
+  });
+
+  it('loads the invite card data once on reaching done and shows the card when it returns data', async () => {
+    mockLoadInvites.mockResolvedValue({
+      partyId: 'co-1',
+      partyName: 'Northwind',
+      joinMode: 'request',
+      domains: ['northwind.example'],
+      members: [],
+      waitingEmails: [],
+    });
+    const user = await advanceToReview();
+    expect(mockLoadInvites).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Invite colleagues to follow this project' })
+    ).toBeInTheDocument();
+    expect(mockLoadInvites).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits the invite card when the viewer cannot invite', async () => {
+    const user = await advanceToReview();
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+    await screen.findByRole('link', { name: /go to project/i });
+    await waitFor(() => expect(mockLoadInvites).toHaveBeenCalledTimes(1));
+    expect(
+      screen.queryByRole('heading', { name: 'Invite colleagues to follow this project' })
+    ).not.toBeInTheDocument();
   });
 
   it('shows only "Done" when the submit returns no request id', async () => {
     mockSubmit.mockResolvedValue({ success: true });
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
     await user.type(
       screen.getByLabelText(/project description/i),
@@ -652,12 +802,13 @@ describe('ProjectRequestPanel', () => {
 
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /view request/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /go to project/i })).not.toBeInTheDocument();
   });
 
   it('captures budget (whole dollars → cents) and timeline into the submit payload', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/project title/i), 'Budgeted build');
     await user.type(
       screen.getByLabelText(/project description/i),
@@ -686,7 +837,7 @@ describe('ProjectRequestPanel', () => {
   it('clears budget back to null when the input is emptied or invalid', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/project title/i), 'Budget edge cases');
     await user.type(
       screen.getByLabelText(/project description/i),
@@ -713,7 +864,7 @@ describe('ProjectRequestPanel', () => {
   it('shows the budget-range alert when max is below min', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/min budget/i), '9000');
     await user.type(screen.getByLabelText(/max budget/i), '1000');
 
@@ -723,7 +874,7 @@ describe('ProjectRequestPanel', () => {
   it('coerces budget input to whole-dollar cents (tolerates commas, ignores decimals)', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/project title/i), 'Whole-dollar budget');
     await user.type(
       screen.getByLabelText(/project description/i),
@@ -754,7 +905,7 @@ describe('ProjectRequestPanel', () => {
   it('omits expertProfileId and uses Match copy when routing is Match', async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.click(screen.getByRole('button', { name: 'Get matched with someone else instead' }));
     await user.type(screen.getByLabelText(/project title/i), 'Match me up');
     await user.type(screen.getByLabelText(/project description/i), 'We need help scoping work.');
@@ -778,13 +929,13 @@ describe('ProjectRequestPanel', () => {
         expert_id: EXPERT_PROFILE_ID,
       })
     );
-    expect(await screen.findByText(/we're finding your expert/i)).toBeInTheDocument();
+    expect(await screen.findByText('Your brief is with Balo')).toBeInTheDocument();
   });
 
   it('treats an expertProfileId without expert data as context-free: no toggle, submits match', async () => {
     const user = userEvent.setup();
     renderPanel({ expert: undefined });
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
 
     expect(screen.getByText('Find me an expert')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /instead/i })).not.toBeInTheDocument();
@@ -809,7 +960,7 @@ describe('ProjectRequestPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong.');
     expect(mockToast.error).toHaveBeenCalledWith('Something went wrong.');
     expect(screen.getByRole('button', { name: 'Submit request' })).toBeInTheDocument();
-    expect(screen.queryByText(/request sent to priya/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Your brief is with Priya')).not.toBeInTheDocument();
   });
 
   describe('a Direct submit refused because the expert became unavailable (BAL-591)', () => {
@@ -847,7 +998,7 @@ describe('ProjectRequestPanel', () => {
 
       await waitFor(() => expect(mockSubmit).toHaveBeenCalledTimes(2));
       expect(mockSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ sendTo: 'match' }));
-      expect(await screen.findByText(/we're finding your expert/i)).toBeInTheDocument();
+      expect(await screen.findByText('Your brief is with Balo')).toBeInTheDocument();
     });
   });
 
@@ -855,7 +1006,7 @@ describe('ProjectRequestPanel', () => {
     it('opens an expert-bound panel on Match without a routing-switched event', async () => {
       const user = userEvent.setup();
       renderPanel({ initialRouting: 'match' });
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
 
       expect(screen.getByText('Find me an expert')).toBeInTheDocument();
       expect(mockTrack).not.toHaveBeenCalledWith(
@@ -867,33 +1018,25 @@ describe('ProjectRequestPanel', () => {
     it('defaults to Direct when omitted', async () => {
       const user = userEvent.setup();
       renderPanel();
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
       expect(screen.getByText('Priya Sharma')).toBeInTheDocument();
     });
 
     it('titles a Direct expert-bound panel "Request a quote", naming the expert', () => {
       renderPanel();
       expect(screen.getByRole('dialog', { name: 'Request a quote' })).toBeInTheDocument();
-      expect(
-        screen.getByRole('heading', { name: 'Request a quote from Priya Sharma' })
-      ).toBeInTheDocument();
-      expect(screen.getByText(/Priya replies with a scoped proposal/)).toBeInTheDocument();
     });
 
     it('titles an expert-bound panel opened on Match "Start a project": Balo picks the expert', () => {
       renderPanel({ initialRouting: 'match' });
       expect(screen.getByRole('dialog', { name: 'Start a project' })).toBeInTheDocument();
-      expect(screen.getAllByRole('heading', { name: /^start a project$/i }).length).toBeGreaterThan(
-        0
-      );
       expect(screen.queryByRole('heading', { name: /request a quote/i })).not.toBeInTheDocument();
-      expect(screen.getByText(/we'll match you with the right expert/)).toBeInTheDocument();
     });
 
     it('is ignored on a context-free mount', async () => {
       const user = userEvent.setup();
       renderPanel({ expert: undefined, expertProfileId: undefined, initialRouting: 'direct' });
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
       expect(screen.getByText('Find me an expert')).toBeInTheDocument();
     });
   });
@@ -917,10 +1060,10 @@ describe('ProjectRequestPanel', () => {
 
   // BAL-582 (R3) — a reopen fires exactly one STEP_VIEWED, for the OPENING step, never the step
   // the panel happened to be showing when it was closed.
-  it('a panel closed on review and reopened fires one step:"start" STEP_VIEWED, never "review"', async () => {
+  it('a panel closed on review and reopened fires one step:"describe" STEP_VIEWED, never "review"', async () => {
     const user = userEvent.setup();
     const { rerender } = renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
     await user.type(
       screen.getByLabelText(/project description/i),
@@ -937,7 +1080,7 @@ describe('ProjectRequestPanel', () => {
       ([event]) => event === PROJECT_EVENTS.PROJECT_STEP_VIEWED
     );
     expect(stepViewedCalls).toHaveLength(1);
-    expect(stepViewedCalls[0]?.[1]).toMatchObject({ step: 'start' });
+    expect(stepViewedCalls[0]?.[1]).toMatchObject({ step: 'describe' });
     expect(
       stepViewedCalls.some(([, payload]) => (payload as { step: string }).step === 'review')
     ).toBe(false);
@@ -946,7 +1089,7 @@ describe('ProjectRequestPanel', () => {
   it('persists the draft to localStorage and hydrates it on remount', async () => {
     const user = userEvent.setup();
     const { unmount } = renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     await user.type(screen.getByLabelText(/project title/i), 'Persisted title');
 
     await waitFor(() => {
@@ -956,7 +1099,7 @@ describe('ProjectRequestPanel', () => {
 
     unmount();
     renderPanel();
-    await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+    await switchToForm(user);
     expect(screen.getByLabelText(/project title/i)).toHaveValue('Persisted title');
   });
 
@@ -993,17 +1136,14 @@ describe('ProjectRequestPanel', () => {
       productIds: ['33333333-3333-3333-3333-333333333333'],
       unmatchedTagLabels: ['sandbox refresh'],
       unmatchedProductLabels: [],
+      briefFacts: NO_BRIEF_FACTS,
       promptVersion: 'v2',
     };
 
-    /**
-     * start → the AI card → the `upload` step. Extracted so the BAL-254 W1/W2 tests below do not
-     * add a fourth and fifth verbatim copy of this preamble (SonarCloud's new-code duplication
-     * gate is <3%, and this block was already repeated across the existing AI tests).
-     */
+    /** A raise mount's start → the AI card → the `upload` step, which only raise still has. */
     async function openAiUploadStep(): Promise<ReturnType<typeof userEvent.setup>> {
       const user = userEvent.setup();
-      renderPanel();
+      renderPanel({ raiseFor: RAISE_FOR });
       await user.click(screen.getByRole('button', { name: /upload docs/i }));
       return user;
     }
@@ -1020,44 +1160,58 @@ describe('ProjectRequestPanel', () => {
       await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
     }
 
-    it('the Generate brief CTA is disabled with 0 files', async () => {
+    /** A client mount drafted from typed text, now on `review`. */
+    async function draftToReview(): Promise<ReturnType<typeof userEvent.setup>> {
       const user = userEvent.setup();
       renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
+      await draftFromText(user);
+      await findClientAiBanner();
+      return user;
+    }
+
+    /** …and on through Refine to the `send` check. */
+    async function draftToSend(): Promise<ReturnType<typeof userEvent.setup>> {
+      const user = await draftToReview();
+      await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+      await screen.findByRole('heading', { name: /ready to send to/i });
+      return user;
+    }
+
+    /** The mocks every successful draft needs. */
+    function succeedWith(draft: typeof AI_DRAFT): void {
+      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+      mockGetBrief.mockResolvedValue({ status: 'succeeded', draft });
+    }
+
+    const OVER_LIMIT_DRAFT = { ...AI_DRAFT, descriptionHtml: `<p>${'x'.repeat(4001)}</p>` };
+
+    it('the raise Generate brief CTA is disabled with 0 files', async () => {
+      await openAiUploadStep();
       expect(screen.getByRole('button', { name: /generate brief/i })).toBeDisabled();
       expect(screen.getByText(/add at least one file to generate a brief/i)).toBeInTheDocument();
     });
 
-    it('a successful generate prefills all four fields and lands on review with the AI banner', async () => {
-      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-      mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
-
+    it('typed text alone drafts a brief that prefills all four fields and lands on review', async () => {
+      succeedWith(AI_DRAFT);
       const user = userEvent.setup();
       renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
+      await draftFromText(user, '  Rebuild our lead routing.  ');
 
-      expect(
-        await screen.findByText(
-          /ai-drafted from your documents — check over everything below/i,
-          {},
-          { timeout: 4000 }
-        )
-      ).toBeInTheDocument();
+      expect(mockStartBrief).toHaveBeenCalledWith({
+        documents: [],
+        text: 'Rebuild our lead routing.',
+      });
+      expect(await findClientAiBanner()).toBeInTheDocument();
       expect(await screen.findByTestId('rt-viewer')).toHaveTextContent('AI-drafted description');
       expect(screen.getByText(/sandbox refresh/i)).toBeInTheDocument();
     }, 8000);
 
-    it('a failed generate shows the failure banner with Try again / Write it myself instead', async () => {
+    it('a failed raise generate shows the banner with Try again / Write it myself instead', async () => {
       mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
       mockGetBrief.mockResolvedValue({ status: 'failed', failureReason: 'unreadable' });
 
-      const user = userEvent.setup();
-      renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
+      const user = await openAiUploadStep();
+      await attachAndClickGenerate(user);
 
       expect(
         await screen.findByText(
@@ -1067,24 +1221,31 @@ describe('ProjectRequestPanel', () => {
         )
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
-      const writeItMyself = screen.getByRole('button', { name: /write it myself instead/i });
-      expect(writeItMyself).toBeInTheDocument();
-
-      await user.click(writeItMyself);
+      await user.click(screen.getByRole('button', { name: /write it myself instead/i }));
       // Advances to the manual (fields) screen with documents untouched.
       expect(screen.getByLabelText(/project title/i)).toBeInTheDocument();
     }, 8000);
 
-    it('Regenerate without edits runs immediately (no confirm dialog)', async () => {
+    it('a failed describe draft keeps the text and offers Try again or the form', async () => {
       mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-      mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
-
+      mockGetBrief.mockResolvedValue({ status: 'failed', failureReason: 'model_unavailable' });
       const user = userEvent.setup();
       renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
-      await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+      await draftFromText(user, 'Rebuild our lead routing.');
+
+      expect(
+        await screen.findByText('Something went wrong drafting your brief.', {}, { timeout: 4000 })
+      ).toBeInTheDocument();
+      expect(describeBox()).toHaveValue('Rebuild our lead routing.');
+
+      mockStartBrief.mockClear();
+      await user.click(screen.getByRole('button', { name: /try again/i }));
+      expect(mockStartBrief).toHaveBeenCalledTimes(1);
+    }, 8000);
+
+    it('Regenerate without edits runs immediately (no confirm dialog)', async () => {
+      succeedWith(AI_DRAFT);
+      const user = await draftToReview();
 
       mockStartBrief.mockClear();
       await user.click(screen.getByRole('button', { name: /regenerate/i }));
@@ -1094,18 +1255,11 @@ describe('ProjectRequestPanel', () => {
     }, 8000);
 
     it('Regenerate with edits opens the confirm dialog, and confirming re-runs it', async () => {
-      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-      mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
+      succeedWith(AI_DRAFT);
+      const user = await draftToReview();
 
-      const user = userEvent.setup();
-      renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
-      await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
-
-      // Edit the title via the shared fields screen, then come back to review.
-      await user.click(screen.getAllByRole('button', { name: /^edit$/i })[0] as HTMLElement);
+      // Edit the title via the shared fields screen, then come back to the brief.
+      await user.click(screen.getByRole('button', { name: 'Edit title and description' }));
       await user.clear(screen.getByLabelText(/project title/i));
       await user.type(screen.getByLabelText(/project title/i), 'A human-edited title');
       await user.click(screen.getByRole('button', { name: /^review/i }));
@@ -1114,6 +1268,7 @@ describe('ProjectRequestPanel', () => {
       await user.click(screen.getByRole('button', { name: /regenerate/i }));
 
       expect(screen.getByText(/regenerate the brief\?/i)).toBeInTheDocument();
+      expect(screen.getByText(/a new draft from the same details/i)).toBeInTheDocument();
       expect(mockStartBrief).not.toHaveBeenCalled();
 
       await user.click(screen.getByRole('button', { name: /^regenerate$/i }));
@@ -1126,9 +1281,7 @@ describe('ProjectRequestPanel', () => {
       user: ReturnType<typeof userEvent.setup>
     ): Promise<void> {
       await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
-      await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+      await attachAndGenerate(user);
       await user.click(screen.getByRole('button', { name: /change source documents/i }));
     }
 
@@ -1136,7 +1289,7 @@ describe('ProjectRequestPanel', () => {
       mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
       mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
       const user = userEvent.setup();
-      renderPanel();
+      renderPanel({ raiseFor: RAISE_FOR });
       await user.click(screen.getByRole('button', { name: /upload docs/i }));
       await user.click(screen.getByRole('button', { name: /attach test file/i }));
       await user.click(screen.getByRole('button', { name: /generate brief/i }));
@@ -1171,7 +1324,7 @@ describe('ProjectRequestPanel', () => {
       mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
       mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
       const user = userEvent.setup();
-      renderPanel();
+      renderPanel({ raiseFor: RAISE_FOR });
       await generateThenChangeSourceDocuments(user);
 
       mockGetBrief.mockResolvedValue({ status: 'failed', failureReason: 'unreadable' });
@@ -1189,7 +1342,7 @@ describe('ProjectRequestPanel', () => {
       mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
       mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
       const user = userEvent.setup();
-      renderPanel();
+      renderPanel({ raiseFor: RAISE_FOR });
       await generateThenChangeSourceDocuments(user);
       expect(screen.getByRole('button', { name: /back to review/i })).toBeEnabled();
 
@@ -1203,7 +1356,7 @@ describe('ProjectRequestPanel', () => {
       mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
       mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
       const user = userEvent.setup();
-      renderPanel();
+      renderPanel({ raiseFor: RAISE_FOR });
       await generateThenChangeSourceDocuments(user);
 
       await user.click(screen.getByRole('button', { name: /attach test file/i }));
@@ -1213,17 +1366,10 @@ describe('ProjectRequestPanel', () => {
     }, 12000);
 
     it('submit sends source: "ai" for a request generated via the AI path', async () => {
-      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-      mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
+      succeedWith(AI_DRAFT);
+      const user = await draftToSend();
 
-      const user = userEvent.setup();
-      renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
-      await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
-
-      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+      await user.click(screen.getByRole('button', { name: 'Send to Priya' }));
 
       await waitFor(() => {
         expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ source: 'ai' }));
@@ -1231,17 +1377,10 @@ describe('ProjectRequestPanel', () => {
     }, 8000);
 
     it('an AI-generated submit carries the AI product counts and the prompt version', async () => {
-      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-      mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
+      succeedWith(AI_DRAFT);
+      const user = await draftToSend();
 
-      const user = userEvent.setup();
-      renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
-      await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
-
-      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+      await user.click(screen.getByRole('button', { name: 'Send to Priya' }));
 
       await waitFor(() => {
         expect(mockTrack).toHaveBeenCalledWith(
@@ -1260,27 +1399,19 @@ describe('ProjectRequestPanel', () => {
 
     // ── F14 — `source` must follow the path the user ACTUALLY took ────────────────────────
     it('⚠ trying the AI path and then writing it by hand submits source: "manual"', async () => {
+      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+      mockGetBrief.mockResolvedValue({ status: 'pending' });
       const user = userEvent.setup();
       renderPanel();
 
       // Into the AI path…
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      expect(
-        screen.getByRole('heading', { name: /upload your project docs/i })
-      ).toBeInTheDocument();
-
-      // …then back out and write it by hand. `handleSelectManual` used to leave `source` at
-      // 'ai', so this draft was recorded as AI-generated and rendered the AI provenance banner.
-      await user.click(screen.getByRole('button', { name: /^back$/i }));
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await draftFromText(user);
+      // …then out to the form while it drafts.
+      await switchToForm(user);
       await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
-      await user.type(
-        screen.getByLabelText(/project description/i),
-        'Rebuild our lead routing in Flow.'
-      );
       await user.click(screen.getByRole('button', { name: /^review/i }));
 
-      expect(screen.queryByText(/ai-drafted from your documents/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/ai-drafted from/i)).not.toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Submit request' }));
       await waitFor(() => {
@@ -1293,11 +1424,8 @@ describe('ProjectRequestPanel', () => {
       mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
       mockGetBrief.mockResolvedValue({ status: 'pending' });
 
-      const user = userEvent.setup();
-      renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
+      const user = await openAiUploadStep();
+      await attachAndClickGenerate(user);
 
       // The wait state is showing…
       expect(
@@ -1340,6 +1468,8 @@ describe('ProjectRequestPanel', () => {
             expect.objectContaining({ r2Key: 'project-documents/c/u/k0' }),
             expect.objectContaining({ r2Key: 'project-documents/c/u/k1' }),
           ],
+          text: '',
+          askFollowUp: false,
         })
       );
     }, 12000);
@@ -1369,14 +1499,14 @@ describe('ProjectRequestPanel', () => {
       mockGetBrief.mockReturnValueOnce(pending);
       mockGetBrief.mockResolvedValue({ status: 'pending' });
 
-      const user = await openAiUploadStep();
-      await attachAndClickGenerate(user);
-      await screen.findByText(/reading your documents/i, {}, { timeout: 4000 });
+      const user = userEvent.setup();
+      renderPanel();
+      await draftFromText(user);
+      await screen.findByText(DESCRIBE_COPY.readingText, {}, { timeout: 4000 });
       await waitFor(() => expect(mockGetBrief).toHaveBeenCalled(), { timeout: 4000 });
 
-      // Leave the AI path: back to `start`, then "I'll write it myself".
-      await user.click(screen.getByRole('button', { name: /change entry method/i }));
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      // Leave the AI path for the form.
+      await switchToForm(user);
       await user.type(screen.getByLabelText(/project title/i), 'My own title');
 
       // …and only NOW does the parse land.
@@ -1386,52 +1516,35 @@ describe('ProjectRequestPanel', () => {
       // Still on `manual`, still the hand-typed draft, no forced navigation to `review`.
       expect(screen.getByLabelText(/project title/i)).toHaveValue('My own title');
       expect(screen.queryByTestId('rt-viewer')).not.toBeInTheDocument();
-      expect(screen.queryByText(/ai-drafted from your documents/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/ai-drafted from/i)).not.toBeInTheDocument();
     }, 12000);
 
     // ── F5 — submit is not live while a regenerate is rewriting the draft ─────────────────
-    it('⚠ Submit is disabled during a regenerate', async () => {
-      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-      mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
+    it('⚠ Review and send is disabled during a regenerate, so nothing can be sent mid-rewrite', async () => {
+      succeedWith(AI_DRAFT);
+      const user = await draftToReview();
 
-      const user = userEvent.setup();
-      renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
-      await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
-
-      expect(screen.getByRole('button', { name: 'Submit request' })).not.toBeDisabled();
+      expect(screen.getByRole('button', { name: REFINE_COPY.cta })).toBeEnabled();
 
       // Regenerate, and keep the second parse pending.
       mockGetBrief.mockResolvedValue({ status: 'pending' });
       await user.click(screen.getByRole('button', { name: /regenerate/i }));
 
       // Submitting here used to reach `done`, and the late success then repopulated the
-      // just-cleared draft and dragged the user back to `review`.
+      // just-cleared draft and dragged the user back to the brief.
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Submit request' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: REFINE_COPY.cta })).toBeDisabled();
       });
       expect(mockSubmit).not.toHaveBeenCalled();
     }, 12000);
 
     // An AI draft lands on `review` directly, where there are no inline field errors — a
     // disabled Submit must say why and offer the way out.
-    it('⚠ an over-limit AI draft disables Submit WITH the reason, and "Edit brief" opens the editor', async () => {
-      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-      mockGetBrief.mockResolvedValue({
-        status: 'succeeded',
-        draft: { ...AI_DRAFT, descriptionHtml: `<p>${'x'.repeat(4001)}</p>` },
-      });
+    it('⚠ an over-limit AI draft disables Send WITH the reason, and "Edit brief" opens the editor', async () => {
+      succeedWith(OVER_LIMIT_DRAFT);
+      const user = await draftToSend();
 
-      const user = userEvent.setup();
-      renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
-      await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
-
-      expect(screen.getByRole('button', { name: 'Submit request' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Send to Priya' })).toBeDisabled();
       expect(screen.getByText(/Keep your brief under 4,000 characters\./)).toBeInTheDocument();
       expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_REVIEW_BLOCKED, {
         expert_id: EXPERT_PROFILE_ID,
@@ -1450,17 +1563,10 @@ describe('ProjectRequestPanel', () => {
     }, 12000);
 
     it('a submittable AI draft shows no blocker', async () => {
-      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-      mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_DRAFT });
+      succeedWith(AI_DRAFT);
+      await draftToSend();
 
-      const user = userEvent.setup();
-      renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
-      await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
-
-      expect(screen.getByRole('button', { name: 'Submit request' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Send to Priya' })).toBeEnabled();
       expect(screen.queryByRole('button', { name: 'Edit brief' })).not.toBeInTheDocument();
       expect(mockTrack).not.toHaveBeenCalledWith(
         PROJECT_EVENTS.PROJECT_REVIEW_BLOCKED,
@@ -1470,19 +1576,14 @@ describe('ProjectRequestPanel', () => {
 
     // Closing does not unmount the panel, so a reopen renders once with the pre-close `review`
     // step before the open effect redirects — the event must not fire for that stale render.
-    it('⚠ a blocked review closed and reopened fires PROJECT_REVIEW_BLOCKED exactly once', async () => {
-      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-      mockGetBrief.mockResolvedValue({
-        status: 'succeeded',
-        draft: { ...AI_DRAFT, descriptionHtml: `<p>${'x'.repeat(4001)}</p>` },
-      });
-
-      const user = userEvent.setup();
+    it('⚠ a blocked send closed and reopened fires PROJECT_REVIEW_BLOCKED exactly once', async () => {
+      succeedWith(OVER_LIMIT_DRAFT);
       const { rerender } = renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
-      await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
+      const user = userEvent.setup();
+      await draftFromText(user);
+      await findClientAiBanner();
+      await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+      await screen.findByRole('heading', { name: /ready to send to/i });
 
       rerender(<ProjectRequestPanel open={false} onClose={vi.fn()} {...BASE_PROPS} />);
       rerender(<ProjectRequestPanel open onClose={vi.fn()} {...BASE_PROPS} />);
@@ -1493,30 +1594,622 @@ describe('ProjectRequestPanel', () => {
       expect(blocked).toHaveLength(1);
     }, 12000);
 
-    it("the summary's own Edit link still opens the editor with focus on the title", async () => {
-      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-      mockGetBrief.mockResolvedValue({
-        status: 'succeeded',
-        draft: { ...AI_DRAFT, descriptionHtml: `<p>${'x'.repeat(4001)}</p>` },
-      });
+    it("the files' own Edit link still opens the editor with focus on the title", async () => {
+      succeedWith(OVER_LIMIT_DRAFT);
+      const user = await draftToSend();
 
-      const user = userEvent.setup();
-      renderPanel();
-      await user.click(screen.getByRole('button', { name: /upload docs/i }));
-      await user.click(screen.getByRole('button', { name: /attach test file/i }));
-      await user.click(screen.getByRole('button', { name: /generate brief/i }));
-      await screen.findByText(/ai-drafted from your documents/i, {}, { timeout: 4000 });
-
-      // Fix via the blocker, return to review, then use the summary's Edit link: the
+      // Fix via the blocker, return to the brief, then use the files' Edit link: the
       // description-focus request must not leak into this second visit.
       await user.click(screen.getByRole('button', { name: 'Edit brief' }));
       expect(screen.getByLabelText('Project description')).toHaveFocus();
       await user.clear(screen.getByLabelText('Project description'));
       await user.type(screen.getByLabelText('Project description'), 'A short brief that fits.');
       await user.click(screen.getByRole('button', { name: /^review/i }));
-      await user.click(screen.getAllByRole('button', { name: /^edit$/i })[0] as HTMLElement);
+      await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+      await user.click(screen.getByRole('button', { name: 'Edit files' }));
 
       expect(screen.getByLabelText(/project title/i)).toHaveFocus();
+    }, 12000);
+
+    // ── BAL-725: Refine and Send ────────────────────────────────────────────────────────
+    describe('refine and send (BAL-725)', () => {
+      const FACTS_DRAFT = {
+        ...AI_DRAFT,
+        briefFacts: {
+          facts: {
+            salesforce_status: { value: 'in_use', basis: 'assumed' },
+            deadline: { basis: 'assumed' },
+          },
+          deadline: {
+            date: '2027-07-01',
+            noFixedDate: false,
+            quote: 'new financial year',
+            basis: 'assumed',
+          },
+          quickQuestions: ['user_count'],
+        } satisfies ProjectBriefParseFacts,
+      };
+
+      function storedHomeDraft(): Record<string, unknown> {
+        return JSON.parse(
+          globalThis.localStorage.getItem(`balo:project-draft:${EXPERT_PROFILE_ID}`) ?? '{}'
+        );
+      }
+
+      it('lands an AI draft on Refine, with the heading, the facts and one quick question', async () => {
+        succeedWith(FACTS_DRAFT);
+        await draftToReview();
+
+        expect(screen.getByRole('heading', { name: REFINE_COPY.heading })).toBeInTheDocument();
+        expect(screen.getByText('Already in use')).toBeInTheDocument();
+        expect(screen.getByText('Before 1 July 2027')).toBeInTheDocument();
+        expect(screen.getAllByText('Assumed')).toHaveLength(2);
+        expect(
+          screen.getByRole('heading', { name: REFINE_COPY.questions.user_count })
+        ).toBeInTheDocument();
+        expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_STEP_VIEWED, {
+          expert_id: EXPERT_PROFILE_ID,
+          entry_point: 'profile',
+          step: 'refine',
+        });
+        expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_QUICK_QUESTION_SHOWN, {
+          fact: 'user_count',
+        });
+      }, 12000);
+
+      it('saves a changed answer straight away, clears its tag and starts no new draft', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+
+        await user.click(screen.getByRole('button', { name: 'Change Salesforce today' }));
+        await user.click(screen.getByRole('button', { name: 'Already in use' }));
+
+        expect(screen.getAllByText('Assumed')).toHaveLength(1);
+        await waitFor(() => expect(JSON.stringify(storedHomeDraft())).toContain('"confirmed"'));
+        expect(mockStartBrief).toHaveBeenCalledTimes(1);
+        expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_BRIEF_FACT_CHANGED, {
+          fact: 'salesforce_status',
+          previous_basis: 'assumed',
+          same_value: true,
+        });
+      }, 12000);
+
+      it('answers the quick question, then closes the card', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+
+        const card = screen.getByRole('heading', { name: REFINE_COPY.questions.user_count });
+        await user.click(
+          within(card.closest('section') as HTMLElement).getByRole('button', { name: '10 to 50' })
+        );
+
+        expect(screen.getByRole('heading', { name: REFINE_COPY.doneHeading })).toBeInTheDocument();
+        expect(screen.getByText('10 to 50')).toBeInTheDocument();
+      }, 12000);
+
+      it('Send shows the brief with its Assumed tags, and submits the facts and their counts', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToSend();
+
+        expect(
+          screen.getByRole('heading', { name: 'Ready to send to Priya?' })
+        ).toBeInTheDocument();
+        expect(screen.getAllByText('Assumed')).toHaveLength(2);
+        expect(
+          screen.getByText("We read 'new financial year' as 1 July 2027. Is that right?")
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/going to balo/i)).not.toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: 'Send to Priya' }));
+
+        await waitFor(() => expect(mockSubmit).toHaveBeenCalled());
+        expect(mockSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            timeline: 'Before 1 July 2027',
+            briefFacts: {
+              salesforce_status: { value: 'in_use', basis: 'assumed' },
+              deadline: { basis: 'assumed' },
+            },
+          })
+        );
+        expect(mockTrack).toHaveBeenCalledWith(
+          PROJECT_EVENTS.PROJECT_REQUEST_SUBMITTED,
+          expect.objectContaining({ assumed_count: 2, confirmed_count: 0, missing_count: 1 })
+        );
+      }, 12000);
+
+      it("Send's Change goes back to Refine with the deadline open", async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToSend();
+
+        await user.click(screen.getByRole('button', { name: 'Change deadline' }));
+
+        expect(screen.getByRole('heading', { name: REFINE_COPY.heading })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Close Deadline' })).toHaveAttribute(
+          'aria-expanded',
+          'true'
+        );
+      }, 12000);
+
+      it('a request with no expert says Balo', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = userEvent.setup();
+        renderPanel({ expertProfileId: undefined, expert: undefined, entryPoint: 'home' });
+        await draftFromText(user);
+        await findClientAiBanner();
+        await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+
+        expect(
+          await screen.findByRole('heading', { name: 'Ready to send to Balo?' })
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Send to Balo' })).toBeInTheDocument();
+      }, 12000);
+
+      it('an unavailable expert keeps the notice on Refine and Send, and Send disabled', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = userEvent.setup();
+        renderPanel({ expert: UNAVAILABLE_EXPERT });
+        await draftFromText(user);
+        await findClientAiBanner();
+        expect(screen.getByText(/isn't taking on new work/i)).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+        expect(await screen.findByText(/isn't taking on new work/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Send request' })).toBeDisabled();
+      }, 12000);
+
+      it('an unavailable direct expert turns the Send heading and button neutral, never Balo', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = userEvent.setup();
+        renderPanel({ expert: UNAVAILABLE_EXPERT });
+        await draftFromText(user);
+        await findClientAiBanner();
+        await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+
+        expect(
+          await screen.findByRole('heading', { name: 'Ready to send your request?' })
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Send request' })).toBeDisabled();
+        const drawer = screen.getByRole('dialog');
+        expect(within(drawer).queryByText(/Balo/)).not.toBeInTheDocument();
+      }, 12000);
+
+      it('the hand-written form keeps its own direct-blocked wording', async () => {
+        const user = userEvent.setup();
+        renderPanel({ expert: UNAVAILABLE_EXPERT });
+        await switchToForm(user);
+        expect(screen.getByText("Priya isn't taking on new work right now.")).toBeInTheDocument();
+        const drawer = screen.getByRole('dialog');
+        expect(within(drawer).queryByRole('heading', { name: /balo/i })).not.toBeInTheDocument();
+      }, 12000);
+
+      it('a budget range that is backwards keeps Review and send disabled, with the reason beside it', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+
+        await user.click(screen.getByRole('button', { name: 'Add Budget' }));
+        await user.type(screen.getByLabelText('Min budget (A$)'), '9000');
+        await user.type(screen.getByLabelText('Max budget (A$)'), '100');
+
+        expect(screen.getByRole('button', { name: REFINE_COPY.cta })).toBeDisabled();
+        expect(screen.getByText('Max budget must be at least the minimum.')).toBeInTheDocument();
+
+        await user.clear(screen.getByLabelText('Max budget (A$)'));
+        await user.type(screen.getByLabelText('Max budget (A$)'), '9500');
+        expect(screen.getByRole('button', { name: REFINE_COPY.cta })).toBeEnabled();
+      }, 12000);
+
+      it('Regenerate keeps the answers the client confirmed, and the dialog says so', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+        await user.click(screen.getByRole('button', { name: 'Change Salesforce today' }));
+        await user.click(screen.getByRole('button', { name: 'Not yet' }));
+        await user.click(screen.getByRole('button', { name: 'Edit title and description' }));
+        await user.type(screen.getByLabelText(/project title/i), ' v2');
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+
+        // Editing the brief means Regenerate asks first; the copy keeps the answers.
+        mockGetBrief.mockResolvedValue({
+          status: 'succeeded',
+          draft: {
+            ...FACTS_DRAFT,
+            title: 'Second draft',
+            briefFacts: {
+              facts: { salesforce_status: { value: 'in_use', basis: 'assumed' } },
+              deadline: null,
+              quickQuestions: [],
+            },
+          },
+        });
+        await user.click(screen.getByRole('button', { name: /^regenerate$/i }));
+        const dialog = await screen.findByRole('dialog', { name: /regenerate/i });
+        expect(dialog).toHaveTextContent(/answers you've picked carry over/i);
+        expect(dialog).not.toHaveTextContent(/recoverable/i);
+
+        await user.click(within(dialog).getByRole('button', { name: 'Regenerate' }));
+        expect(await screen.findByText('Second draft', {}, { timeout: 4000 })).toBeInTheDocument();
+        // The new draft read this fact as an assumed "Already in use"; the client's answer won.
+        expect(screen.queryByText('Already in use')).not.toBeInTheDocument();
+        expect(screen.queryByText('Assumed')).not.toBeInTheDocument();
+        expect(
+          screen.getByRole('button', { name: 'Change Salesforce today' }).closest('div')
+        ).toHaveTextContent('Not yet');
+      }, 16000);
+
+      it('a failed regenerate keeps the brief and its answers behind the error banner', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+        await user.click(screen.getByRole('button', { name: 'Change Salesforce today' }));
+        await user.click(screen.getByRole('button', { name: 'Not yet' }));
+
+        mockGetBrief.mockResolvedValue({ status: 'failed', failureReason: 'unreadable' });
+        await user.click(screen.getByRole('button', { name: /^regenerate$/i }));
+
+        expect(
+          await screen.findByText(/couldn't regenerate/i, {}, { timeout: 4000 })
+        ).toBeInTheDocument();
+        expect(screen.getAllByText('Not yet').length).toBeGreaterThan(0);
+        // Only the deadline is still a guess; a lost Salesforce answer would add a second tag.
+        expect(screen.getAllByText('Assumed')).toHaveLength(1);
+        expect(screen.getByText('AI-drafted title')).toBeInTheDocument();
+      }, 16000);
+
+      it('reopens at Refine with the answers a closed panel held', async () => {
+        succeedWith(FACTS_DRAFT);
+        const user = await draftToReview();
+        await user.click(screen.getByRole('button', { name: 'Change Salesforce today' }));
+        await user.click(screen.getByRole('button', { name: 'Not yet' }));
+        await waitFor(() => expect(JSON.stringify(storedHomeDraft())).toContain('not_yet'));
+        cleanup();
+
+        renderPanel();
+        expect(screen.getByRole('heading', { name: REFINE_COPY.heading })).toBeInTheDocument();
+        expect(screen.getAllByText('Not yet').length).toBeGreaterThan(0);
+      }, 16000);
+
+      it("the form keeps today's Review step and its two dots", async () => {
+        const user = userEvent.setup();
+        renderPanel();
+        await switchToForm(user);
+        await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
+        await user.type(
+          screen.getByLabelText('Project description'),
+          'Rebuild lead routing in Flow.'
+        );
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+
+        expect(screen.getByRole('button', { name: 'Submit request' })).toBeInTheDocument();
+        expect(screen.queryByText('Refine')).not.toBeInTheDocument();
+        expect(screen.queryByText('Send')).not.toBeInTheDocument();
+        expect(screen.queryByText(REFINE_COPY.heading)).not.toBeInTheDocument();
+      }, 12000);
+
+      it('a case conversion keeps Review after its draft lands', async () => {
+        mockStartCaseBrief.mockResolvedValue({ success: true, parseId: 'case-parse-1' });
+        mockGetBrief.mockResolvedValue({
+          status: 'succeeded',
+          draft: { ...AI_DRAFT, briefFacts: NO_BRIEF_FACTS },
+        });
+        const user = userEvent.setup();
+        renderCasePanel();
+
+        await waitFor(() => expect(mockGetBrief).toHaveBeenCalled(), { timeout: 4000 });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await user.click(screen.getByRole('button', { name: /^review/i }));
+
+        expect(screen.getByRole('button', { name: 'Submit request' })).toBeInTheDocument();
+        expect(screen.queryByText(REFINE_COPY.heading)).not.toBeInTheDocument();
+        expect(screen.queryByText('Refine')).not.toBeInTheDocument();
+      }, 12000);
+
+      it('a staff raise keeps Review after its draft lands', async () => {
+        succeedWith(AI_DRAFT);
+        const user = await openAiUploadStep();
+        await attachAndGenerate(user);
+
+        expect(screen.getByRole('button', { name: 'Submit request' })).toBeInTheDocument();
+        expect(screen.queryByText(REFINE_COPY.heading)).not.toBeInTheDocument();
+        expect(mockSubmit).not.toHaveBeenCalled();
+      }, 12000);
+    });
+  });
+
+  // ── BAL-724: the client's single input step ─────────────────────────────
+  describe('describe step', () => {
+    const DRAFTED = {
+      title: 'AI-drafted title',
+      descriptionHtml: '<p>AI-drafted description</p>',
+      tagIds: [],
+      productIds: [],
+      unmatchedTagLabels: [],
+      unmatchedProductLabels: [],
+      briefFacts: NO_BRIEF_FACTS,
+      promptVersion: 'v7',
+    };
+    const QUESTION = {
+      topic: 'teams_and_headcount',
+      question: 'Which teams will use it?',
+      options: ['Sales', 'Marketing'],
+      allowMultiple: true,
+    };
+    const NEEDS_DETAIL = { status: 'needs_detail', parseId: 'parse-1', followUp: QUESTION };
+
+    beforeEach(() => {
+      mockStartBrief.mockReset();
+      mockGetBrief.mockReset();
+      mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
+      mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: DRAFTED });
+      mockUploadPipeline();
+    });
+
+    async function findQuestion(): Promise<HTMLElement> {
+      return screen.findByRole('heading', { name: QUESTION.question }, { timeout: 4000 });
+    }
+
+    async function askedQuestion(): Promise<ReturnType<typeof userEvent.setup>> {
+      mockGetBrief.mockResolvedValueOnce(NEEDS_DETAIL);
+      const user = userEvent.setup();
+      renderPanel();
+      await draftFromText(user, 'Move off HubSpot');
+      await findQuestion();
+      return user;
+    }
+
+    it.each([
+      ['"Change entry method"', /change entry method/i],
+      ['the footer Back', /^back$/i],
+    ])('on the form, %s is disabled while a file uploads', async (_label, name) => {
+      const user = userEvent.setup();
+      renderPanel();
+      await switchToForm(user);
+      const back = screen.getByRole('button', { name });
+      expect(back).toBeEnabled();
+
+      act(() => mockUploadingHandlers.at(-1)?.(true));
+      expect(back).toBeDisabled();
+
+      act(() => mockUploadingHandlers.at(-1)?.(false));
+      expect(back).toBeEnabled();
+    });
+
+    const headerDrag = (): { dataTransfer: { types: string[]; files: File[] } } => ({
+      dataTransfer: { types: ['Files'], files: [pdf('rfp.pdf')] },
+    });
+    const header = (): HTMLElement => screen.getByRole('button', { name: 'Close' });
+
+    it('a file dropped on the panel header is added on describe', async () => {
+      renderPanel();
+
+      fireEvent.dragEnter(header(), headerDrag());
+      expect(screen.getByText(DESCRIBE_COPY.overlayTitle)).toBeInTheDocument();
+      fireEvent.drop(header(), headerDrag());
+
+      expect(screen.queryByText(DESCRIBE_COPY.overlayTitle)).not.toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Remove rfp.pdf' })).toBeInTheDocument();
+      expect(mockPresignUpload).toHaveBeenCalledTimes(1);
+    });
+
+    it('a header drop on the form adds nothing', async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      await switchToForm(user);
+
+      fireEvent.drop(header(), headerDrag());
+
+      expect(mockPresignUpload).not.toHaveBeenCalled();
+    });
+
+    it('a removed follow-up answer is no longer shown or sent', async () => {
+      const user = await askedQuestion();
+      await user.click(screen.getByRole('button', { name: 'Sales' }));
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.draft }));
+      await findClientAiBanner();
+      await user.click(screen.getByRole('button', { name: 'Change what you told us' }));
+      expect(screen.getByText(DESCRIBE_COPY.yourAnswer, { exact: false })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.removeAnswerLabel }));
+      expect(
+        screen.queryByText(DESCRIBE_COPY.yourAnswer, { exact: false })
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.draft }));
+
+      expect(mockStartBrief).toHaveBeenLastCalledWith({
+        documents: [],
+        text: 'Move off HubSpot',
+        followUp: { parentParseId: 'parse-1', answer: '' },
+      });
+    }, 16000);
+
+    it('shows three stepper dots, Describe, Refine and Send', () => {
+      renderPanel();
+      expect(screen.getByText('Describe')).toBeInTheDocument();
+      expect(screen.getByText('Refine')).toBeInTheDocument();
+      expect(screen.getByText('Send')).toBeInTheDocument();
+      expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_STEP_VIEWED, {
+        expert_id: EXPERT_PROFILE_ID,
+        entry_point: 'profile',
+        step: 'describe',
+      });
+      expect(screen.queryByText('Start')).not.toBeInTheDocument();
+      expect(screen.queryByText('Upload')).not.toBeInTheDocument();
+    });
+
+    it('a file added on describe is sent with the draft', async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      await user.upload(describeFileInput(), pdf('rfp.pdf'));
+      expect(await screen.findByRole('button', { name: 'Remove rfp.pdf' })).toBeInTheDocument();
+
+      const draft = screen.getByRole('button', { name: DESCRIBE_COPY.draft });
+      await waitFor(() => expect(draft).toBeEnabled());
+      await user.click(draft);
+
+      expect(mockStartBrief).toHaveBeenCalledWith({
+        documents: [expect.objectContaining({ fileName: 'rfp.pdf' })],
+        text: '',
+      });
+      await findClientAiBanner();
+    }, 8000);
+
+    it('a signed-out Draft, Add files or drop asks for sign-in and sends nothing', async () => {
+      const onAuthRequired = vi.fn();
+      const user = userEvent.setup();
+      renderPanel({ onAuthRequired });
+      await draftFromText(user);
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.addFiles }));
+      fireEvent.drop(describeBox(), {
+        dataTransfer: { types: ['Files'], files: [pdf('rfp.pdf')] },
+      });
+
+      expect(onAuthRequired).toHaveBeenCalledTimes(3);
+      expect(mockStartBrief).not.toHaveBeenCalled();
+      expect(mockPresignUpload).not.toHaveBeenCalled();
+    });
+
+    it('a thin draft asks one question, and the answer drafts the brief', async () => {
+      const user = await askedQuestion();
+      expect(screen.getByRole('button', { name: 'Something else' })).toBeInTheDocument();
+      expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_AI_FOLLOW_UP_SHOWN, {
+        option_count: 2,
+        used_fallback: false,
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Sales' }));
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.draft }));
+
+      expect(mockStartBrief).toHaveBeenLastCalledWith({
+        documents: [],
+        text: 'Move off HubSpot',
+        followUp: { parentParseId: 'parse-1', answer: 'Sales' },
+      });
+      await findClientAiBanner();
+    }, 12000);
+
+    it('Edit returns to the text box, and the next draft cannot ask again', async () => {
+      const user = await askedQuestion();
+
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.edit }));
+      expect(describeBox()).toHaveValue('Move off HubSpot');
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.draft }));
+
+      expect(mockStartBrief).toHaveBeenLastCalledWith({
+        documents: [],
+        text: 'Move off HubSpot',
+        followUp: { parentParseId: 'parse-1', answer: '' },
+      });
+    }, 12000);
+
+    it('once a request is submitted, the next one can be asked a question again', async () => {
+      mockGetBrief.mockResolvedValueOnce(NEEDS_DETAIL);
+      const user = userEvent.setup();
+      const { rerender } = renderPanel();
+      await draftFromText(user, 'Move off HubSpot');
+      await findQuestion();
+      await user.click(screen.getByRole('button', { name: 'Sales' }));
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.draft }));
+      await findClientAiBanner();
+      await user.click(screen.getByRole('button', { name: REFINE_COPY.cta }));
+      await user.click(screen.getByRole('button', { name: 'Send to Priya' }));
+      await waitFor(() => expect(mockSubmit).toHaveBeenCalled());
+
+      rerender(<ProjectRequestPanel open={false} onClose={vi.fn()} {...BASE_PROPS} />);
+      rerender(<ProjectRequestPanel open onClose={vi.fn()} {...BASE_PROPS} />);
+      mockStartBrief.mockClear();
+      await draftFromText(user, 'A second project');
+
+      expect(mockStartBrief).toHaveBeenCalledWith({ documents: [], text: 'A second project' });
+    }, 16000);
+
+    it('a question asked by a regenerate brings the client back to describe', async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      await draftFromText(user, 'Move off HubSpot');
+      await findClientAiBanner();
+
+      mockGetBrief.mockResolvedValue(NEEDS_DETAIL);
+      await user.click(screen.getByRole('button', { name: /regenerate/i }));
+
+      expect(await findQuestion()).toBeInTheDocument();
+    }, 12000);
+
+    it('a failed second draft returns to the question with the answer, and Try again re-sends it', async () => {
+      const user = await askedQuestion();
+      mockGetBrief.mockResolvedValueOnce({ status: 'failed', failureReason: 'unknown' });
+
+      await user.click(screen.getByRole('button', { name: 'Sales' }));
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.draft }));
+      const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 });
+
+      expect(screen.getByRole('button', { name: 'Sales' })).toHaveAttribute('aria-pressed', 'true');
+      await user.click(retry);
+      expect(mockStartBrief).toHaveBeenLastCalledWith({
+        documents: [],
+        text: 'Move off HubSpot',
+        followUp: { parentParseId: 'parse-1', answer: 'Sales' },
+      });
+      await findClientAiBanner();
+    }, 16000);
+
+    it('drafting over a form filled in by hand asks first', async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      await switchToForm(user);
+      await user.type(screen.getByLabelText(/project title/i), 'My own title');
+      await user.click(screen.getByRole('button', { name: /change entry method/i }));
+
+      await draftFromText(user);
+      expect(await screen.findByText('Replace what you wrote?')).toBeInTheDocument();
+      expect(mockStartBrief).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Replace with a draft' }));
+      expect(mockStartBrief).toHaveBeenCalledTimes(1);
+      await findClientAiBanner();
+    }, 12000);
+
+    it('"Use the form instead" copies the typed text into the description', async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      await user.type(describeBox(), 'Rebuild our lead routing.');
+      await switchToForm(user);
+
+      expect(screen.getByLabelText(/project description/i)).toHaveValue(
+        'Rebuild our lead routing.'
+      );
+      await user.click(screen.getByRole('button', { name: /change entry method/i }));
+      expect(describeBox()).toHaveValue('Rebuild our lead routing.');
+    });
+
+    it('review Back and "Change what you told us" both return to describe', async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      await draftFromText(user);
+      await findClientAiBanner();
+
+      await user.click(screen.getByRole('button', { name: /^back$/i }));
+      await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.backToReview }));
+      await user.click(screen.getByRole('button', { name: 'Change what you told us' }));
+
+      expect(describeBox()).toHaveValue('We need our lead routing rebuilt.');
+      expect(mockStartBrief).toHaveBeenCalledTimes(1);
+    }, 12000);
+
+    it('swallows a file dropped outside the panel only while the panel is open', () => {
+      const drop = (): boolean => {
+        const event = new Event('drop', { cancelable: true });
+        Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'] } });
+        globalThis.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      const { rerender } = renderPanel();
+      expect(drop()).toBe(true);
+
+      rerender(<ProjectRequestPanel open={false} onClose={vi.fn()} {...BASE_PROPS} />);
+      expect(drop()).toBe(false);
+    });
+
+    it('has no accessibility violations on the question view', async () => {
+      await askedQuestion();
+      expect(await axe(globalThis.document.body)).toHaveNoViolations();
     }, 12000);
   });
 
@@ -1536,11 +2229,9 @@ describe('ProjectRequestPanel', () => {
       );
     }
 
-    it('omits the expert name from the start heading', () => {
+    it('titles the drawer "Start a project", naming no expert', () => {
       renderContextFree();
-      // The visible start-step <h2> reads "Start a project" with no expert name.
-      // (The drawer also renders an sr-only SheetTitle with the same text, so
-      // assert there is no expert-bound "…with {name}" variant instead.)
+      // The drawer's sr-only SheetTitle carries the panel title.
       expect(screen.getAllByRole('heading', { name: /^start a project$/i }).length).toBeGreaterThan(
         0
       );
@@ -1552,7 +2243,7 @@ describe('ProjectRequestPanel', () => {
     it('shows a static "Find me an expert" block with nothing to choose', async () => {
       const user = userEvent.setup();
       renderContextFree();
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
 
       expect(screen.getByText('Find me an expert')).toBeInTheDocument();
       expect(screen.queryByRole('radio')).not.toBeInTheDocument();
@@ -1569,7 +2260,7 @@ describe('ProjectRequestPanel', () => {
       );
       const user = userEvent.setup();
       renderContextFree();
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
       await user.type(screen.getByLabelText(/project title/i), 'Need help scoping');
       await user.type(
         screen.getByLabelText(/project description/i),
@@ -1590,7 +2281,7 @@ describe('ProjectRequestPanel', () => {
     it('autosaves to the entry-scoped key (not an expert key)', async () => {
       const user = userEvent.setup();
       renderContextFree();
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
       await user.type(screen.getByLabelText(/project title/i), 'Context-free draft');
 
       await waitFor(() => {
@@ -1615,7 +2306,7 @@ describe('ProjectRequestPanel', () => {
     it('fires PROJECT_STEP_VIEWED and PROJECT_REQUEST_SUBMITTED without an expert_id key', async () => {
       const user = userEvent.setup();
       renderContextFree();
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
 
       const stepCalls = mockTrack.mock.calls.filter(
         ([event]) => event === PROJECT_EVENTS.PROJECT_STEP_VIEWED
@@ -1647,7 +2338,7 @@ describe('ProjectRequestPanel', () => {
 
       // The self-loaded options render in the picker on the manual step; the
       // browse list is an overlay popup, so open the picker first.
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
       await user.click(await screen.findByPlaceholderText('Filter project types…'));
       expect(
         await screen.findByRole('button', { name: 'New Salesforce Implementation' })
@@ -1682,6 +2373,7 @@ describe('ProjectRequestPanel', () => {
       productIds: [],
       unmatchedTagLabels: ['sandbox refresh'],
       unmatchedProductLabels: [],
+      briefFacts: NO_BRIEF_FACTS,
     };
 
     function renderHome(overrides: Partial<React.ComponentProps<typeof ProjectRequestPanel>> = {}) {
@@ -1696,8 +2388,8 @@ describe('ProjectRequestPanel', () => {
       );
     }
 
-    it('fires DRAWER_OPENED once with entry_point home, and STEP_VIEWED once for manual (never start)', () => {
-      renderHome({ seed: { title: 'x' } });
+    it('fires DRAWER_OPENED once with entry_point home, and STEP_VIEWED once for describe', () => {
+      renderHome({ seed: { describeText: 'x' } });
 
       const openCalls = mockTrack.mock.calls.filter(
         ([event]) => event === PROJECT_EVENTS.PROJECT_DRAWER_OPENED
@@ -1709,8 +2401,7 @@ describe('ProjectRequestPanel', () => {
         ([event]) => event === PROJECT_EVENTS.PROJECT_STEP_VIEWED
       ) as [string, Record<string, unknown>][];
       expect(stepCalls).toHaveLength(1);
-      expect(stepCalls[0]?.[1]).toEqual({ entry_point: 'home', step: 'manual' });
-      expect(stepCalls.some(([, payload]) => payload.step === 'start')).toBe(false);
+      expect(stepCalls[0]?.[1]).toEqual({ entry_point: 'home', step: 'describe' });
     });
 
     it('a fresh stored home draft carrying routing "direct" offers no toggle and submits match', async () => {
@@ -1745,30 +2436,31 @@ describe('ProjectRequestPanel', () => {
     });
 
     describe('seed application (§3b/§3c)', () => {
-      it('a title seed opens at manual, filled, with Match copy', () => {
-        renderHome({ seed: { title: 'Migrate us from HubSpot' } });
-        expect(screen.getByLabelText(/project title/i)).toHaveValue('Migrate us from HubSpot');
+      it('a hero seed opens at describe, and the form carries it with Match copy', async () => {
+        const user = userEvent.setup();
+        renderHome({ seed: { describeText: 'Migrate us from HubSpot' } });
+        expect(describeBox()).toHaveValue('Migrate us from HubSpot');
+
+        await switchToForm(user);
+        expect(screen.getByLabelText(/project description/i)).toHaveValue(
+          'Migrate us from HubSpot'
+        );
         expect(screen.getByText('Find me an expert')).toBeInTheDocument();
         expect(screen.queryByRole('radio')).not.toBeInTheDocument();
       });
 
-      it('a description seed fills the editor', () => {
-        renderHome({ seed: { descriptionText: 'We need a Data Cloud rollout.' } });
-        expect(screen.getByLabelText(/project description/i)).toHaveValue(
-          'We need a Data Cloud rollout.'
-        );
-      });
-
-      it('a products-only seed opens at manual', () => {
+      it('a products-only seed opens at describe and reaches the form', async () => {
+        const user = userEvent.setup();
         renderHome({ seed: { productIds: [SALES_CLOUD_ID] } });
-        expect(screen.getByLabelText(/project title/i)).toBeInTheDocument();
+        expect(describeBox()).toHaveValue('');
+
+        await switchToForm(user);
+        expect(screen.getByText('Sales Cloud')).toBeInTheDocument();
       });
 
-      it('no seed opens at start', () => {
+      it('no seed opens at describe', () => {
         renderHome();
-        expect(
-          screen.getAllByRole('heading', { name: /^start a project$/i }).length
-        ).toBeGreaterThan(0);
+        expect(describeBox()).toHaveValue('');
       });
 
       // ── A NEW search starts a fresh request; an in-drawer notice offers Undo ──────────────
@@ -1807,22 +2499,21 @@ describe('ProjectRequestPanel', () => {
         );
       }
 
+      const storedDraft = (): Record<string, unknown> =>
+        JSON.parse(globalThis.localStorage.getItem(HOME_KEY) ?? '{}');
       const titleField = (): HTMLElement => screen.getByLabelText(/project title/i);
       const briefField = (): HTMLElement => screen.getByLabelText(/project description/i);
       const notice = (): HTMLElement | null => screen.queryByText(NEW_REQUEST_NOTICE_COPY.message);
       const undoButton = (): HTMLElement =>
         screen.getByRole('button', { name: NEW_REQUEST_NOTICE_COPY.undoLabel });
 
-      it('a NEW search starts a fresh request — nothing from the earlier draft carries over', () => {
+      it('a NEW search starts a fresh request — nothing from the earlier draft carries over', async () => {
+        const user = userEvent.setup();
         storeDraft(STALE_HOME_DRAFT);
-        renderHome({ seed: { title: 'Migrate from Tableau' } });
+        renderHome({ seed: { describeText: 'Migrate from Tableau' } });
 
-        expect(titleField()).toHaveValue('Migrate from Tableau');
-        expect(briefField()).toHaveValue('');
-        expect(screen.getByLabelText(/timeline/i)).toHaveValue('');
-        expect(screen.getByText('seeded: 0')).toBeInTheDocument();
+        expect(describeBox()).toHaveValue('Migrate from Tableau');
         expect(screen.queryByText('old-rfp.pdf')).not.toBeInTheDocument();
-        expect(screen.queryByText('Sales Cloud')).not.toBeInTheDocument();
         expect(notice()).toBeInTheDocument();
         expect(toast).not.toHaveBeenCalled();
         // ⚠ `role="status"` — a screen-reader user gets no other cue this happened.
@@ -1837,28 +2528,30 @@ describe('ProjectRequestPanel', () => {
             ([event]) => event === PROJECT_EVENTS.PROJECT_NEW_REQUEST_NOTICE_SHOWN
           )
         ).toHaveLength(1);
+
+        await switchToForm(user);
+        expect(titleField()).toHaveValue('');
+        expect(briefField()).toHaveValue('Migrate from Tableau');
+        expect(screen.getByLabelText(/timeline/i)).toHaveValue('');
+        expect(screen.getByText('seeded: 0')).toBeInTheDocument();
+        expect(screen.queryByText('Sales Cloud')).not.toBeInTheDocument();
       });
 
-      it('Undo in the drawer restores the earlier draft whole — its files in a remounted uploader too, refocuses the title, and fires UNDO_CLICKED', async () => {
+      it('Undo restores the earlier form draft whole, on the form with the title focused, and fires UNDO_CLICKED', async () => {
         const user = userEvent.setup();
         storeDraft(STALE_HOME_DRAFT);
-        renderHome({ seed: { title: 'Migrate from Tableau' } });
+        renderHome({ seed: { describeText: 'Migrate from Tableau' } });
         mockTrack.mockClear();
 
         await user.click(undoButton());
 
         expect(titleField()).toHaveValue('Old project title');
+        expect(titleField()).toHaveFocus();
         expect(briefField()).toHaveValue('An older, unrelated brief.');
-        expect(screen.getByLabelText(/timeline/i)).toHaveValue('6 weeks');
         expect(screen.getByText('seeded: 1')).toBeInTheDocument();
         expect(screen.getByText('old-rfp.pdf')).toBeInTheDocument();
         expect(screen.getByText('Sales Cloud')).toBeInTheDocument();
         expect(notice()).not.toBeInTheDocument();
-        // ⚠ `ProjectRequestDrawerBody` is `key={revision}`, so Undo remounts the WHOLE body —
-        // unmounting the Undo button focus had just landed on. Without the title-focus effect
-        // also keying on `revision`, focus fell to the drawer container and stayed there; it must
-        // land back on the (now brand new) title field instead.
-        expect(titleField()).toHaveFocus();
         expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_NEW_REQUEST_UNDO_CLICKED, {
           entry_point: 'home',
         });
@@ -1867,20 +2560,20 @@ describe('ProjectRequestPanel', () => {
       it('after an Undo, reopening with the same search continues the restored draft', async () => {
         const user = userEvent.setup();
         storeDraft(STALE_HOME_DRAFT);
-        const { rerender } = renderHome({ seed: { title: 'Migrate from Tableau' } });
+        const { rerender } = renderHome({ seed: { describeText: 'Migrate from Tableau' } });
         await user.click(undoButton());
 
-        rerender(homePanel(false, { title: 'Migrate from Tableau' }));
-        rerender(homePanel(true, { title: 'Migrate from Tableau' }));
+        rerender(homePanel(false, { describeText: 'Migrate from Tableau' }));
+        rerender(homePanel(true, { describeText: 'Migrate from Tableau' }));
 
-        expect(titleField()).toHaveValue('Old project title');
+        await waitFor(() => expect(storedDraft().title).toBe('Old project title'));
         expect(notice()).not.toBeInTheDocument();
       });
 
       it('Dismiss hides the notice, keeps the fresh request, and fires DISMISSED', async () => {
         const user = userEvent.setup();
         storeDraft(STALE_HOME_DRAFT);
-        renderHome({ seed: { title: 'Migrate from Tableau' } });
+        renderHome({ seed: { describeText: 'Migrate from Tableau' } });
         mockTrack.mockClear();
 
         await user.click(
@@ -1888,145 +2581,143 @@ describe('ProjectRequestPanel', () => {
         );
 
         expect(notice()).not.toBeInTheDocument();
-        expect(titleField()).toHaveValue('Migrate from Tableau');
+        expect(describeBox()).toHaveValue('Migrate from Tableau');
         expect(mockTrack).toHaveBeenCalledWith(PROJECT_EVENTS.PROJECT_NEW_REQUEST_DISMISSED, {
           entry_point: 'home',
         });
-        expect(mockTrack).not.toHaveBeenCalledWith(
-          PROJECT_EVENTS.PROJECT_NEW_REQUEST_UNDO_CLICKED,
-          expect.anything()
-        );
       });
 
       it('the Undo offer lapses once the visitor adds to the fresh request', async () => {
         const user = userEvent.setup();
         storeDraft(STALE_HOME_DRAFT);
-        renderHome({ seed: { title: 'Migrate from Tableau' } });
+        renderHome({ seed: { describeText: 'Migrate from Tableau' } });
 
-        await user.type(briefField(), 'Dashboards first.');
+        await user.type(describeBox(), ' dashboards');
 
         expect(notice()).not.toBeInTheDocument();
       });
 
       it('the Undo offer lapses when the drawer closes', () => {
         storeDraft(STALE_HOME_DRAFT);
-        const { rerender } = renderHome({ seed: { title: 'Migrate from Tableau' } });
+        const { rerender } = renderHome({ seed: { describeText: 'Migrate from Tableau' } });
         expect(notice()).toBeInTheDocument();
 
-        rerender(homePanel(false, { title: 'Migrate from Tableau' }));
-        rerender(homePanel(true, { title: 'Migrate from Tableau' }));
+        rerender(homePanel(false, { describeText: 'Migrate from Tableau' }));
+        rerender(homePanel(true, { describeText: 'Migrate from Tableau' }));
 
         expect(notice()).not.toBeInTheDocument();
-        expect(titleField()).toHaveValue('Migrate from Tableau');
+        expect(describeBox()).toHaveValue('Migrate from Tableau');
       });
 
-      it('a LONG new search (description seed) leaves no stale title behind', () => {
+      it('a LONG new search leaves no stale title behind', async () => {
+        const user = userEvent.setup();
         storeDraft(STALE_HOME_DRAFT);
-        const brief = `We need to move every Tableau dashboard to CRM Analytics ${'x'.repeat(80)}`;
-        renderHome({ seed: { descriptionText: brief } });
+        const long = `We need ${'a new lead routing flow and '.repeat(5)}go-live support.`;
+        renderHome({ seed: { describeText: long } });
+        expect(describeBox()).toHaveValue(long);
 
+        await switchToForm(user);
         expect(titleField()).toHaveValue('');
-        expect(briefField()).toHaveValue(brief);
+        expect(briefField()).toHaveValue(long);
       });
 
-      it('the search that started a draft continues it on a later visit, even after its title was edited', () => {
+      it('the search that started a draft continues it on a later visit, even after its title was edited', async () => {
         storeDraft({
-          ...STALE_HOME_DRAFT,
           title: 'Edited in the panel',
           seededFrom: { text: 'Migrate CPQ', productIds: [] },
         });
-        renderHome({ seed: { title: 'Migrate CPQ' } });
+        renderHome({ seed: { describeText: 'Migrate CPQ' } });
 
-        expect(titleField()).toHaveValue('Edited in the panel');
-        expect(briefField()).toHaveValue('An older, unrelated brief.');
-        expect(screen.getByText('old-rfp.pdf')).toBeInTheDocument();
+        expect(describeBox()).toHaveValue('Migrate CPQ');
+        expect(notice()).not.toBeInTheDocument();
+        await waitFor(() => expect(storedDraft().title).toBe('Edited in the panel'));
+      });
+
+      it('a draft no search started, already holding this search, continues', () => {
+        storeDraft({ describeText: 'Migrate CPQ', title: 'Old project title' });
+        renderHome({ seed: { describeText: 'Migrate CPQ' } });
+
+        expect(describeBox()).toHaveValue('Migrate CPQ');
         expect(notice()).not.toBeInTheDocument();
       });
 
-      it('a draft no search started, already titled with this search, continues', () => {
-        storeDraft(STALE_HOME_DRAFT);
-        renderHome({ seed: { title: 'Old project title' } });
-
-        expect(briefField()).toHaveValue('An older, unrelated brief.');
-        expect(notice()).not.toBeInTheDocument();
-      });
-
-      it('continuing a draft no search started ADOPTS the search — a later title edit then survives', async () => {
+      it('continuing a draft no search started ADOPTS the search — a later text edit then survives', async () => {
         const user = userEvent.setup();
-        storeDraft(STALE_HOME_DRAFT);
-        const { rerender } = renderHome({ seed: { title: 'Old project title' } });
-        await user.clear(titleField());
-        await user.type(titleField(), 'Renamed in the panel');
+        storeDraft({ describeText: 'Migrate CPQ' });
+        const { rerender } = renderHome({ seed: { describeText: 'Migrate CPQ' } });
+        await user.type(describeBox(), ' and billing');
 
-        rerender(homePanel(false, { title: 'Old project title' }));
-        rerender(homePanel(true, { title: 'Old project title' }));
+        rerender(homePanel(false, { describeText: 'Migrate CPQ' }));
+        rerender(homePanel(true, { describeText: 'Migrate CPQ' }));
 
-        expect(titleField()).toHaveValue('Renamed in the panel');
-        expect(briefField()).toHaveValue('An older, unrelated brief.');
+        expect(describeBox()).toHaveValue('Migrate CPQ and billing');
+        expect(notice()).not.toBeInTheDocument();
       });
 
       it('a new search over an EMPTY draft shows no notice — there is nothing to undo', () => {
-        renderHome({ seed: { title: 'First ever search' } });
-        expect(titleField()).toHaveValue('First ever search');
+        renderHome({ seed: { describeText: 'First ever search' } });
+        expect(describeBox()).toHaveValue('First ever search');
         expect(notice()).not.toBeInTheDocument();
       });
 
       it('refining a search whose draft the visitor never touched shows no notice', () => {
-        storeDraft({ title: 'Migrate CPQ', seededFrom: { text: 'Migrate CPQ', productIds: [] } });
-        renderHome({ seed: { title: 'Migrate CPQ to Revenue Cloud' } });
+        storeDraft({
+          describeText: 'Migrate CPQ',
+          seededFrom: { text: 'Migrate CPQ', productIds: [] },
+        });
+        renderHome({ seed: { describeText: 'Migrate CPQ to Revenue Cloud' } });
 
-        expect(titleField()).toHaveValue('Migrate CPQ to Revenue Cloud');
+        expect(describeBox()).toHaveValue('Migrate CPQ to Revenue Cloud');
         expect(notice()).not.toBeInTheDocument();
       });
 
-      it("a new search's products are the chips' alone, never the earlier draft's", () => {
+      it("a new search's products are the chips' alone, never the earlier draft's", async () => {
         storeDraft(STALE_HOME_DRAFT);
-        renderHome({ seed: { title: 'New', productIds: [SERVICE_CLOUD_ID, 'stale-id'] } });
+        renderHome({ seed: { describeText: 'New', productIds: [SERVICE_CLOUD_ID, 'stale-id'] } });
 
-        expect(screen.getByText('Service Cloud')).toBeInTheDocument();
-        expect(screen.queryByText('Sales Cloud')).not.toBeInTheDocument();
-        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        await waitFor(() => expect(storedDraft().productIds).toEqual([SERVICE_CLOUD_ID]));
       });
 
-      it('the same search with the SAME chips never re-adds a product removed in the panel', () => {
+      it('the same search with the SAME chips never re-adds a product removed in the panel', async () => {
         storeDraft({
-          title: 'Migrate CPQ',
+          describeText: 'Migrate CPQ',
           productIds: [],
           seededFrom: { text: 'Migrate CPQ', productIds: [SERVICE_CLOUD_ID] },
         });
-        renderHome({ seed: { title: 'Migrate CPQ', productIds: [SERVICE_CLOUD_ID] } });
+        renderHome({ seed: { describeText: 'Migrate CPQ', productIds: [SERVICE_CLOUD_ID] } });
 
-        expect(screen.queryByText('Service Cloud')).not.toBeInTheDocument();
+        await waitFor(() => expect(storedDraft().describeText).toBe('Migrate CPQ'));
+        expect(storedDraft().productIds).toEqual([]);
       });
 
-      it('the same search with CHANGED chips unions the new chips in', () => {
+      it('the same search with CHANGED chips unions the new chips in', async () => {
         storeDraft({
-          title: 'Migrate CPQ',
+          describeText: 'Migrate CPQ',
           productIds: [SALES_CLOUD_ID],
           seededFrom: { text: 'Migrate CPQ', productIds: [SALES_CLOUD_ID] },
         });
         renderHome({
-          seed: { title: 'Migrate CPQ', productIds: [SALES_CLOUD_ID, SERVICE_CLOUD_ID] },
+          seed: { describeText: 'Migrate CPQ', productIds: [SALES_CLOUD_ID, SERVICE_CLOUD_ID] },
         });
 
-        expect(screen.getByText('Sales Cloud')).toBeInTheDocument();
-        expect(screen.getByText('Service Cloud')).toBeInTheDocument();
-        expect(screen.getByText('2 selected')).toBeInTheDocument();
+        await waitFor(() =>
+          expect(storedDraft().productIds).toEqual([SALES_CLOUD_ID, SERVICE_CLOUD_ID])
+        );
       });
 
-      it('chips with an EMPTY search continue the draft: union, filtered to live ids', () => {
+      it('chips with an EMPTY search continue the draft: union, filtered to live ids', async () => {
         storeDraft({ title: 'Kept', productIds: [SALES_CLOUD_ID] });
         renderHome({ seed: { productIds: [SERVICE_CLOUD_ID, 'stale-id'] } });
 
-        expect(titleField()).toHaveValue('Kept');
-        expect(notice()).not.toBeInTheDocument();
-        expect(screen.getByText('Sales Cloud')).toBeInTheDocument();
-        expect(screen.getByText('Service Cloud')).toBeInTheDocument();
-        expect(screen.getByText('2 selected')).toBeInTheDocument();
+        await waitFor(() =>
+          expect(storedDraft().productIds).toEqual([SALES_CLOUD_ID, SERVICE_CLOUD_ID])
+        );
+        expect(storedDraft().title).toBe('Kept');
       });
 
       it('the self-load path applies seeded products after mockRefetch resolves', async () => {
         mockRefetch.mockResolvedValue(HOME_TAXONOMIES);
+        const user = userEvent.setup();
         render(
           <ProjectRequestPanel
             open
@@ -2035,55 +2726,46 @@ describe('ProjectRequestPanel', () => {
             seed={{ productIds: [SERVICE_CLOUD_ID] }}
           />
         );
-
-        await waitFor(() => expect(mockRefetch).toHaveBeenCalled());
+        await switchToForm(user);
         expect(await screen.findByText('Service Cloud')).toBeInTheDocument();
       });
 
       it('a reopen with the SAME search keeps panel edits; a CHANGED search starts fresh', async () => {
         const user = userEvent.setup();
-        const { rerender } = renderHome({ seed: { title: 'First title' } });
-        expect(titleField()).toHaveValue('First title');
+        const { rerender } = renderHome({ seed: { describeText: 'First text' } });
+        await user.type(describeBox(), ' plus edits');
 
-        await user.clear(titleField());
-        await user.type(titleField(), 'Edited in the panel');
+        rerender(homePanel(false, { describeText: 'First text' }));
+        rerender(homePanel(true, { describeText: 'First text' }));
+        expect(describeBox()).toHaveValue('First text plus edits');
 
-        rerender(homePanel(false, { title: 'First title' }));
-        rerender(homePanel(true, { title: 'First title' }));
-        expect(titleField()).toHaveValue('Edited in the panel');
-        expect(notice()).not.toBeInTheDocument();
-
-        rerender(homePanel(false, { title: 'First title' }));
-        rerender(homePanel(true, { title: 'Second title' }));
-        expect(titleField()).toHaveValue('Second title');
-        expect(notice()).toBeInTheDocument();
+        rerender(homePanel(false, { describeText: 'First text' }));
+        rerender(homePanel(true, { describeText: 'Second text' }));
+        expect(describeBox()).toHaveValue('Second text');
       });
 
-      it('a same-search reopen refills a brief the visitor cleared (a cleared editor reads empty)', async () => {
+      it('a same-search reopen refills a text box the visitor cleared', async () => {
         const user = userEvent.setup();
-        const long = `Move every Tableau dashboard to CRM Analytics ${'y'.repeat(90)}`;
-        const { rerender } = renderHome({ seed: { descriptionText: long } });
-        await user.clear(briefField());
-        expect(briefField()).toHaveValue('');
+        const { rerender } = renderHome({ seed: { describeText: 'Same search' } });
+        await user.clear(describeBox());
 
-        rerender(homePanel(false, { descriptionText: long }));
-        rerender(homePanel(true, { descriptionText: long }));
+        rerender(homePanel(false, { describeText: 'Same search' }));
+        rerender(homePanel(true, { describeText: 'Same search' }));
 
-        expect(briefField()).toHaveValue(long);
+        expect(describeBox()).toHaveValue('Same search');
       });
 
       it('picking chips with an EMPTY search is not a new search — the same search still continues', async () => {
         const user = userEvent.setup();
-        const { rerender } = renderHome({ seed: { title: 'Same search' } });
-        await user.clear(titleField());
-        await user.type(titleField(), 'Edited in the panel');
+        const { rerender } = renderHome({ seed: { describeText: 'Same search' } });
+        await user.type(describeBox(), ' with edits');
 
-        rerender(homePanel(false, { title: 'Same search' }));
+        rerender(homePanel(false, { describeText: 'Same search' }));
         rerender(homePanel(true, { productIds: [SERVICE_CLOUD_ID] }));
-        rerender(homePanel(false, { productIds: [SERVICE_CLOUD_ID] }));
-        rerender(homePanel(true, { title: 'Same search' }));
+        rerender(homePanel(false, { describeText: 'Same search' }));
+        rerender(homePanel(true, { describeText: 'Same search' }));
 
-        expect(titleField()).toHaveValue('Edited in the panel');
+        expect(describeBox()).toHaveValue('Same search with edits');
         expect(notice()).not.toBeInTheDocument();
       });
 
@@ -2101,7 +2783,7 @@ describe('ProjectRequestPanel', () => {
             open
             onClose={vi.fn()}
             entryPoint="home"
-            seed={{ title: 'New', productIds: [SERVICE_CLOUD_ID] }}
+            seed={{ describeText: 'New', productIds: [SERVICE_CLOUD_ID] }}
           />
         );
 
@@ -2115,31 +2797,36 @@ describe('ProjectRequestPanel', () => {
       });
 
       it("a late upload from the REPLACED draft's uploader never lands in the fresh request", async () => {
-        const stored = (): { title?: string; documents?: MockDoc[] } =>
-          JSON.parse(globalThis.localStorage.getItem(HOME_KEY) ?? '{}');
-        const late = {
-          r2Key: 'project-documents/c/u/late',
-          fileName: 'late.pdf',
-          contentType: 'application/pdf',
-          sizeBytes: 1,
-        };
-        // An upload starts on this open, and the drawer closes before it finishes: the unmounted
-        // uploader keeps its last-rendered `onDocumentsChange`.
-        const { rerender } = renderHome({ seed: { title: 'First search' } });
-        const replaced = mockUploaderHandlers.at(-1);
-        rerender(homePanel(false, { title: 'First search' }));
+        mockUploadPipeline();
+        let finishPut: () => void = () => {};
+        mockPutWithProgress.mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              finishPut = resolve;
+            })
+        );
+        const user = userEvent.setup();
+        // An upload starts on this open, and the drawer closes before it finishes.
+        const { rerender } = renderHome({ seed: { describeText: 'First search' } });
+        await user.upload(describeFileInput(), pdf('late.pdf'));
+        rerender(homePanel(false, { describeText: 'First search' }));
 
         // A new search starts a fresh request; then the orphaned upload finishes.
-        rerender(homePanel(true, { title: 'Second search' }));
-        const current = mockUploaderHandlers.at(-1);
-        expect(current).not.toBe(replaced);
-        act(() => replaced?.([late]));
-        await waitFor(() => expect(stored().title).toBe('Second search'));
-        expect(stored().documents).toEqual([]);
+        rerender(homePanel(true, { describeText: 'Second search' }));
+        await act(async () => {
+          finishPut();
+        });
+        await waitFor(() => expect(mockConfirmUpload).toHaveBeenCalled());
+        await waitFor(() => expect(storedDraft().describeText).toBe('Second search'));
+        expect(storedDraft().documents).toEqual([]);
 
         // The fresh request's own uploader still publishes normally.
-        act(() => current?.([late]));
-        await waitFor(() => expect(stored().documents).toEqual([late]));
+        await user.upload(describeFileInput(), pdf('fresh.pdf'));
+        await waitFor(() =>
+          expect(storedDraft().documents).toEqual([
+            expect.objectContaining({ fileName: 'fresh.pdf' }),
+          ])
+        );
       });
 
       it("a fresh request never shows the earlier AI brief's unmatched-label hints or AI edit events", async () => {
@@ -2147,22 +2834,24 @@ describe('ProjectRequestPanel', () => {
         mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_BRIEF_WITH_UNMATCHED });
         const user = userEvent.setup();
         const { rerender } = renderHome();
-        await user.click(screen.getByRole('button', { name: /upload docs/i }));
-        await user.click(screen.getByRole('button', { name: /attach test file/i }));
-        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await draftFromText(user);
         expect(
           await screen.findByText(/sandbox refresh/i, {}, { timeout: 4000 })
         ).toBeInTheDocument();
 
         rerender(homePanel(false));
-        rerender(homePanel(true, { title: 'Tableau migration' }));
+        rerender(homePanel(true, { describeText: 'Tableau migration' }));
+        expect(
+          screen.queryByRole('button', { name: DESCRIBE_COPY.backToReview })
+        ).not.toBeInTheDocument();
         expect(mockTrack).not.toHaveBeenCalledWith(
           PROJECT_EVENTS.PROJECT_AI_FIELDS_EDITED,
           expect.anything()
         );
-        await user.type(briefField(), 'Rebuild our lead routing in Flow.');
+        await switchToForm(user);
+        await user.type(titleField(), 'Tableau move');
         await user.click(screen.getByRole('button', { name: /^review/i }));
-        expect(await screen.findByText('Tableau migration')).toBeInTheDocument();
+        expect(await screen.findByText('Tableau move')).toBeInTheDocument();
         expect(screen.queryByText(/sandbox refresh/i)).not.toBeInTheDocument();
       }, 12000);
 
@@ -2171,87 +2860,28 @@ describe('ProjectRequestPanel', () => {
         mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_BRIEF_WITH_UNMATCHED });
         const user = userEvent.setup();
         const { rerender } = renderHome();
-        await user.click(screen.getByRole('button', { name: /upload docs/i }));
-        await user.click(screen.getByRole('button', { name: /attach test file/i }));
-        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await draftFromText(user);
         await screen.findByText(/sandbox refresh/i, {}, { timeout: 4000 });
 
         rerender(homePanel(false));
-        rerender(homePanel(true, { title: 'Tableau migration' }));
+        rerender(homePanel(true, { describeText: 'Tableau migration' }));
         await user.click(undoButton());
-        await user.click(screen.getByRole('button', { name: /^review/i }));
 
+        // The restored AI draft reopens on Refine, with its unmatched-label hints.
         expect(await screen.findByText(/sandbox refresh/i)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: REFINE_COPY.heading })).toBeInTheDocument();
       }, 12000);
 
-      // ⚠⚠ `unmatchedLabelsFor` gates on `draft.source === 'ai'` at the READ site, which is enough
-      // for a draft that STAYS manual after a fresh start — but re-selecting AI on that SAME fresh
-      // draft (no Undo) walks `source` back to `'ai'` on top of whatever `useAiBriefFlow` still
-      // had in memory. Before `clearAiState`, that resurrected the PREVIOUS generation's
-      // unmatched-label hints and fired bogus `PROJECT_AI_FIELDS_EDITED` events for a draft
-      // nothing had been generated for yet.
-      it('re-selecting AI on a fresh draft (no Undo) shows no stale unmatched-label hints and fires no bogus PROJECT_AI_FIELDS_EDITED', async () => {
-        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_BRIEF_WITH_UNMATCHED });
-        const user = userEvent.setup();
-        const { rerender } = renderHome();
-        await user.click(screen.getByRole('button', { name: /upload docs/i }));
-        await user.click(screen.getByRole('button', { name: /attach test file/i }));
-        await user.click(screen.getByRole('button', { name: /generate brief/i }));
-        await screen.findByText(/sandbox refresh/i, {}, { timeout: 4000 });
-
-        // A fresh search: lands on `manual` with the new seed, `source` reset to `'manual'`.
-        rerender(homePanel(false));
-        rerender(homePanel(true, { title: 'Tableau migration' }));
-        expect(titleField()).toHaveValue('Tableau migration');
-        mockTrack.mockClear();
-
-        // "Change entry method" (manual step) → "Upload docs" (start step) — re-selects AI on the
-        // SAME fresh draft, WITHOUT going through Undo.
-        await user.click(screen.getByRole('button', { name: /change entry method/i }));
-        await user.click(screen.getByRole('button', { name: /upload docs/i }));
-
-        expect(
-          screen.getByRole('heading', { name: /upload your project docs/i })
-        ).toBeInTheDocument();
-        expect(screen.queryByText(/sandbox refresh/i)).not.toBeInTheDocument();
-        expect(mockTrack).not.toHaveBeenCalledWith(
-          PROJECT_EVENTS.PROJECT_AI_FIELDS_EDITED,
-          expect.anything()
-        );
-      }, 12000);
-
-      it('choosing AI again from "Change entry method" returns to the generated brief', async () => {
+      it('going back to describe keeps the generated brief one click away', async () => {
         mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
         mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_BRIEF_WITH_UNMATCHED });
         const user = userEvent.setup();
         renderHome();
-        await user.click(screen.getByRole('button', { name: /upload docs/i }));
-        await user.click(screen.getByRole('button', { name: /attach test file/i }));
-        await user.click(screen.getByRole('button', { name: /generate brief/i }));
+        await draftFromText(user);
         await screen.findByText(/sandbox refresh/i, {}, { timeout: 4000 });
 
         await user.click(screen.getByRole('button', { name: /^back$/i }));
-        await user.click(screen.getByRole('button', { name: /change entry method/i }));
-        await user.click(screen.getByRole('button', { name: /upload docs/i }));
-
-        expect(await screen.findByText(/sandbox refresh/i)).toBeInTheDocument();
-        expect(mockStartBrief).toHaveBeenCalledTimes(1);
-      }, 12000);
-
-      it('"Change source documents" offers Back to review, which keeps the brief', async () => {
-        mockStartBrief.mockResolvedValue({ success: true, parseId: 'parse-1' });
-        mockGetBrief.mockResolvedValue({ status: 'succeeded', draft: AI_BRIEF_WITH_UNMATCHED });
-        const user = userEvent.setup();
-        renderHome();
-        await user.click(screen.getByRole('button', { name: /upload docs/i }));
-        expect(screen.queryByRole('button', { name: /back to review/i })).not.toBeInTheDocument();
-        await user.click(screen.getByRole('button', { name: /attach test file/i }));
-        await user.click(screen.getByRole('button', { name: /generate brief/i }));
-        await screen.findByText(/sandbox refresh/i, {}, { timeout: 4000 });
-
-        await user.click(screen.getByRole('button', { name: /change source documents/i }));
-        await user.click(screen.getByRole('button', { name: /back to review/i }));
+        await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.backToReview }));
 
         expect(await screen.findByText(/sandbox refresh/i)).toBeInTheDocument();
         expect(mockStartBrief).toHaveBeenCalledTimes(1);
@@ -2266,22 +2896,18 @@ describe('ProjectRequestPanel', () => {
         expect(screen.getByLabelText(/project title/i)).toHaveValue('Resumed');
       });
 
-      it("resumeDraft opens at upload for an 'ai'-source draft (gated there)", () => {
-        globalThis.localStorage.setItem(
-          HOME_KEY,
-          JSON.stringify({ title: 'Resumed AI', source: 'ai', savedAt: Date.now() })
-        );
+      it("resumeDraft opens at describe for an 'ai'-source draft, with its text", () => {
+        storeDraft({ describeText: 'Resumed text', source: 'ai' });
         renderHome({ resumeDraft: true });
-        expect(
-          screen.getByRole('heading', { name: /upload your project docs/i })
-        ).toBeInTheDocument();
+        expect(describeBox()).toHaveValue('Resumed text');
       });
 
-      it('Back from a seeded manual step still reaches the AI card', async () => {
+      it('Back from the form returns to describe', async () => {
         const user = userEvent.setup();
-        renderHome({ seed: { title: 'Seeded' } });
+        renderHome({ seed: { describeText: 'Seeded' } });
+        await switchToForm(user);
         await user.click(screen.getByRole('button', { name: /change entry method/i }));
-        expect(screen.getByRole('button', { name: /upload docs/i })).toBeInTheDocument();
+        expect(describeBox()).toHaveValue('Seeded');
       });
     });
 
@@ -2290,7 +2916,7 @@ describe('ProjectRequestPanel', () => {
         const onAuthRequired = vi.fn();
         const user = userEvent.setup();
         renderHome({ onAuthRequired });
-        await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+        await switchToForm(user);
         await user.type(screen.getByLabelText(/project title/i), 'Need scoping');
         await user.type(
           screen.getByLabelText(/project description/i),
@@ -2307,18 +2933,17 @@ describe('ProjectRequestPanel', () => {
         const onAuthRequired = vi.fn();
         const user = userEvent.setup();
         renderHome({ onAuthRequired });
-        await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+        await switchToForm(user);
         await user.click(screen.getByRole('button', { name: /attach test file/i }));
 
         expect(onAuthRequired).toHaveBeenCalledTimes(1);
       });
 
-      it('attaching a document (upload/AI step) calls onAuthRequired instead of publishing one', async () => {
+      it('adding a file on describe calls onAuthRequired instead of opening the picker', async () => {
         const onAuthRequired = vi.fn();
         const user = userEvent.setup();
         renderHome({ onAuthRequired });
-        await user.click(screen.getByRole('button', { name: /upload docs/i }));
-        await user.click(screen.getByRole('button', { name: /attach test file/i }));
+        await user.click(screen.getByRole('button', { name: DESCRIBE_COPY.addFiles }));
 
         expect(onAuthRequired).toHaveBeenCalledTimes(1);
       });
@@ -2326,7 +2951,7 @@ describe('ProjectRequestPanel', () => {
       it('without onAuthRequired, Submit acts normally (unchanged behaviour)', async () => {
         const user = userEvent.setup();
         renderHome();
-        await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+        await switchToForm(user);
         await user.type(screen.getByLabelText(/project title/i), 'Need scoping');
         await user.type(
           screen.getByLabelText(/project description/i),
@@ -2342,7 +2967,7 @@ describe('ProjectRequestPanel', () => {
         const onAuthRequired = vi.fn();
         const user = userEvent.setup();
         const { rerender } = renderHome({ onAuthRequired });
-        await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+        await switchToForm(user);
         await user.type(screen.getByLabelText(/project title/i), 'Need scoping');
         await user.type(
           screen.getByLabelText(/project description/i),
@@ -2425,6 +3050,7 @@ describe('ProjectRequestPanel', () => {
           productIds: [],
           unmatchedTagLabels: [],
           unmatchedProductLabels: [],
+          briefFacts: NO_BRIEF_FACTS,
         },
       });
       const firstFile = requireFirstCaseFile();
@@ -2540,6 +3166,7 @@ describe('ProjectRequestPanel', () => {
           productIds: [],
           unmatchedTagLabels: [],
           unmatchedProductLabels: [],
+          briefFacts: NO_BRIEF_FACTS,
         },
       });
       renderCasePanel();
@@ -2690,6 +3317,7 @@ describe('ProjectRequestPanel', () => {
           productIds: [],
           unmatchedTagLabels: [],
           unmatchedProductLabels: [],
+          briefFacts: NO_BRIEF_FACTS,
         },
       });
       mockSubmit.mockResolvedValue({ success: true, projectRequestId: 'req-1' });
@@ -2724,19 +3352,6 @@ describe('ProjectRequestPanel', () => {
   });
 
   describe('staff raise mode (BAL-693)', () => {
-    const RAISE_FOR = {
-      setup: {
-        companyName: 'Northwind',
-        contactFirstName: 'Dana',
-        contactLastName: 'Reyes',
-        contactJobTitle: '',
-        contactEmail: 'dana@northwind.com',
-        baloOwnerUserId: null,
-      },
-      companyName: 'Northwind',
-      contactName: 'Dana Reyes',
-    };
-
     async function raiseToReview(
       overrides: Partial<React.ComponentProps<typeof ProjectRequestPanel>> = {}
     ): Promise<ReturnType<typeof userEvent.setup>> {
@@ -2788,6 +3403,19 @@ describe('ProjectRequestPanel', () => {
         sharedDocumentKeys: [],
       });
       expect(mockSubmit).not.toHaveBeenCalled();
+    });
+
+    it('keeps "Done" + "View request" on a raise and never loads the invite card data', async () => {
+      const user = await raiseToReview();
+      await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+      expect(await screen.findByRole('link', { name: /view request/i })).toHaveAttribute(
+        'href',
+        '/projects/pr-raised'
+      );
+      expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /go to project/i })).not.toBeInTheDocument();
+      expect(mockLoadInvites).not.toHaveBeenCalled();
     });
 
     it('toasts "Request created" without claiming anything was sent, then hands back the id', async () => {
@@ -2859,6 +3487,7 @@ describe('ProjectRequestPanel', () => {
         productIds: ['33333333-3333-3333-3333-333333333333'],
         unmatchedTagLabels: [],
         unmatchedProductLabels: [],
+        briefFacts: NO_BRIEF_FACTS,
         promptVersion: 'v6',
       };
       const UPLOAD_ARGS = {
@@ -2902,16 +3531,16 @@ describe('ProjectRequestPanel', () => {
         expect(screen.getByText('Brief only')).toBeInTheDocument();
       });
 
-      it('a client mount renders no tick, no tag and the client copy', async () => {
+      it('a client mount renders no tick and no tag on its files', async () => {
+        mockUploadPipeline();
         const user = userEvent.setup();
         renderPanel();
-        await user.click(screen.getByRole('button', { name: /upload docs/i }));
-        await user.click(screen.getByRole('button', { name: /attach test file/i }));
+        await user.upload(describeFileInput(), pdf('rfp.pdf'));
 
+        expect(await screen.findByRole('button', { name: 'Remove rfp.pdf' })).toBeInTheDocument();
         expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
         expect(screen.queryByText('Brief only')).not.toBeInTheDocument();
         expect(screen.queryByText(/call transcripts/i)).not.toBeInTheDocument();
-        expect(screen.getByText(/nothing else to upload later/i)).toBeInTheDocument();
       });
 
       it('ticking a file flips its tag to Shared', async () => {
@@ -2938,6 +3567,8 @@ describe('ProjectRequestPanel', () => {
             expect.objectContaining({ r2Key: 'project-documents/c/u/k0' }),
             expect.objectContaining({ r2Key: 'project-documents/c/u/k1' }),
           ],
+          text: '',
+          askFollowUp: false,
         });
       }, 8000);
 
@@ -3148,7 +3779,7 @@ describe('ProjectRequestPanel', () => {
         mockSubmit.mockResolvedValue({ success: true, projectRequestId: 'pr-1' });
         const user = userEvent.setup();
         renderPanel();
-        await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+        await switchToForm(user);
         await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
         await user.type(screen.getByLabelText(/project description/i), 'Rebuild our lead routing.');
         await user.click(screen.getByRole('button', { name: /^review/i }));
@@ -3182,11 +3813,12 @@ describe('ProjectRequestPanel', () => {
       expect(onClose).toHaveBeenCalled();
     });
 
-    it('invokes onClose from the done "Done" button', async () => {
+    it('invokes onClose from the done "Done" button when there is no request to open', async () => {
+      mockSubmit.mockResolvedValue({ success: true });
       const onClose = vi.fn();
       const user = userEvent.setup();
       render(<ProjectRequestPanel open onClose={onClose} {...BASE_PROPS} />);
-      await user.click(screen.getByRole('button', { name: /describe it yourself/i }));
+      await switchToForm(user);
       await user.type(screen.getByLabelText(/project title/i), 'Lead routing rebuild');
       await user.type(
         screen.getByLabelText(/project description/i),

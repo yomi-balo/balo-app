@@ -101,6 +101,33 @@ describe('getProjectBriefParseAction', () => {
     expect(result).toEqual({ status: 'failed', failureReason: 'unknown' });
   });
 
+  // ── BAL-724 — the follow-up question ────────────────────────────────────────────────────
+  const question = {
+    topic: 'current_tools',
+    question: 'What do you use today?',
+    options: ['Spreadsheets', 'Another CRM'],
+    allowMultiple: true,
+  };
+
+  it.each([
+    ['a valid stored question', question, question],
+    ['no stored question (the fallback)', null, null],
+    ['a stored question that breaks a bound', { ...question, options: ['Only one'] }, null],
+  ])('a needs_detail row with %s', async (_label, stored, followUp) => {
+    mockFindForOwner.mockResolvedValue({
+      id: PARSE_ID,
+      result: null,
+      failureReason: 'needs_detail',
+      followUp: stored,
+      completedAt: new Date(),
+      createdAt: new Date(),
+    });
+
+    const result = await getProjectBriefParseAction({ parseId: PARSE_ID });
+
+    expect(result).toEqual({ status: 'needs_detail', parseId: PARSE_ID, followUp });
+  });
+
   /** A succeeded row whose stored markdown is `descriptionMarkdown`. */
   function succeededRow(descriptionMarkdown: string): Record<string, unknown> {
     return {
@@ -158,6 +185,37 @@ describe('getProjectBriefParseAction', () => {
     expect(result.draft.tagIds).toEqual(['live-tag']);
     expect(result.draft.productIds).toEqual(['live-product']);
     expect(result.draft.unmatchedTagLabels).toEqual(['sandbox refresh']);
+  });
+
+  it('succeeded: a row saved before v8 reads as the defaults; stored facts are narrowed', async () => {
+    mockLoadTaxonomies.mockResolvedValue(liveTaxonomies);
+    mockFindForOwner.mockResolvedValue(succeededRow('A description.'));
+    const old = await getProjectBriefParseAction({ parseId: PARSE_ID });
+    if (old.status !== 'succeeded') throw new Error('expected succeeded');
+    expect(old.draft.briefFacts.facts.salesforce_status).toEqual({
+      value: 'in_use',
+      basis: 'assumed',
+    });
+    expect(old.draft.briefFacts.quickQuestions).toEqual([]);
+
+    const row = succeededRow('A description.');
+    mockFindForOwner.mockResolvedValue({
+      ...row,
+      result: {
+        ...(row.result as Record<string, unknown>),
+        briefFacts: {
+          facts: { salesforce_status: { value: 'not_yet', basis: 'stated' }, bogus: 1 },
+          deadline: null,
+          quickQuestions: ['user_count', 'nonsense'],
+        },
+      },
+    });
+    const fresh = await getProjectBriefParseAction({ parseId: PARSE_ID });
+    if (fresh.status !== 'succeeded') throw new Error('expected succeeded');
+    expect(fresh.draft.briefFacts.facts).toEqual({
+      salesforce_status: { value: 'not_yet', basis: 'stated' },
+    });
+    expect(fresh.draft.briefFacts.quickQuestions).toEqual(['user_count']);
   });
 
   it("succeeded: the patch carries the row's prompt version, or null when none was recorded", async () => {
