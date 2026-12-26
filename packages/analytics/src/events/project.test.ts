@@ -288,6 +288,7 @@ describe('PROJECT_SERVER_EVENTS', () => {
       'PROJECT_TAX_LOCKED',
       'PROJECT_TAX_LOCK_BLOCKED',
       'PROPOSAL_EXPERT_REASSIGNED',
+      'REQUEST_STARTER_MATCHED',
     ]);
   });
 
@@ -474,5 +475,27 @@ describe('PROJECT_EVENTS brief refine step (BAL-725)', () => {
     expectTypeOf<ProjectEventMap[typeof PROJECT_EVENTS.PROJECT_REQUEST_SUBMITTED]>().toHaveProperty(
       'assumed_count'
     );
+  });
+});
+
+describe('starter suggestion events (BAL-726)', () => {
+  it('maps to the feature-prefixed snake_case event names', () => {
+    expect(PROJECT_EVENTS.STARTER_SELECTED).toBe('project_starter_selected');
+    expect(PROJECT_SERVER_EVENTS.REQUEST_STARTER_MATCHED).toBe('project_request_starter_matched');
+  });
+
+  it('pins the exact property keys so request text or a label cannot slip in', () => {
+    expectTypeOf<ProjectEventMap[typeof PROJECT_EVENTS.STARTER_SELECTED]>().toEqualTypeOf<{
+      starter_id: string;
+      position: 1 | 2 | 3 | 4;
+      is_pinned: boolean;
+    }>();
+    expectTypeOf<
+      ProjectServerEventMap[typeof PROJECT_SERVER_EVENTS.REQUEST_STARTER_MATCHED]
+    >().toEqualTypeOf<{
+      outcome: 'matched' | 'suggested' | 'withheld' | 'failed';
+      latency_ms: number;
+      distinct_id: string;
+    }>();
   });
 });

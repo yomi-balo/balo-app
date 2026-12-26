@@ -7,6 +7,7 @@ import { DEFAULT_BALO_FEE_BPS } from '@balo/shared/pricing';
 import { log } from '@/lib/logging';
 import { authorizeSourceCase } from '@/lib/project-request/authorize-source-case';
 import { flagRiskyProjectRequest } from '@/lib/project-request/flag-risky-project-request';
+import { queueRequestStarterMatchForClientSubmit } from '@/lib/project-request/request-starter-match';
 import {
   SUBMIT_GENERIC_ERROR,
   authorizeDirectEligibility,
@@ -145,6 +146,10 @@ export const submitProjectRequestAction = withAuth(
         documentCount: input.documents.length,
         sourceCase,
       });
+
+      // 7. BAL-726 — learn from the request. Deferred and best-effort: it never throws, and a
+      //    failed enqueue leaves the submit untouched. Balo staff submitting for themselves skip.
+      queueRequestStarterMatchForClientSubmit(session.user, created.id);
 
       return { success: true, projectRequestId: created.id };
     } catch (error) {

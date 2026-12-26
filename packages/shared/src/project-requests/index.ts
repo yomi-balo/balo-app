@@ -260,3 +260,7 @@ export * from './expert-invitation';
 export * from './phrase-match';
 export * from './ai-injection-signals';
 export * from './request-risk-signals';
+
+// BAL-726 — the starter suggestions clients see in the Describe step: vocabulary, seed rows, and
+// the pure pin / shown-starters / merge-rollup rules shared by the db, api and both web surfaces.
+export * from './request-starters';

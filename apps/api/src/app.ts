@@ -19,6 +19,7 @@ import { inboundEmailRoutes } from './routes/inbound-email/index.js';
 import { adminRoutes } from './routes/admin/index.js';
 import { projectBriefRoutes } from './routes/project-briefs/index.js';
 import { proposalDraftRoutes } from './routes/proposal-drafts/index.js';
+import { requestStarterRoutes } from './routes/request-starters/index.js';
 import { rateLimitRoutes } from './routes/rate-limit/index.js';
 
 export async function buildApp(opts?: { logger?: boolean }) {
@@ -103,6 +104,8 @@ export async function buildApp(opts?: { logger?: boolean }) {
   await fastify.register(projectBriefRoutes);
   // BAL-611 — the AI-drafted proposal overview and milestones enqueue route.
   await fastify.register(proposalDraftRoutes);
+  // BAL-726 — the request-starter matching enqueue route (internal key, called by the web).
+  await fastify.register(requestStarterRoutes);
   // BAL-461 — the shared web rate-limit counter (secret-gated, requireInternalAuth).
   await fastify.register(rateLimitRoutes);
 

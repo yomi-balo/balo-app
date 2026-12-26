@@ -93,23 +93,6 @@ export const GENERATING_HEADINGS = [
   'Almost there…',
 ] as const;
 
-/** Prompts on the `describe` step: choosing one fills the text box. */
-export const DESCRIBE_STARTERS = [
-  {
-    label: 'Move from HubSpot',
-    text: "We're moving off HubSpot and onto Salesforce. The data we need to bring across is ",
-  },
-  {
-    label: 'Fix or tidy our org',
-    text: 'Our Salesforce org has become hard to use. The main problems are ',
-  },
-  { label: 'Connect another system', text: 'We need Salesforce to share data with ' },
-  {
-    label: 'I have an RFP or notes',
-    text: "I'm adding a document that explains what we need. The most important part is ",
-  },
-] as const;
-
 /** The `describe` step's copy, including its follow-up question view. */
 export const DESCRIBE_COPY = {
   heading: 'What do you need done in Salesforce?',

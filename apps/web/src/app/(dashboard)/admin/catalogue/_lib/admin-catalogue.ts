@@ -5,6 +5,7 @@ import {
   Receipt,
   ScanSearch,
   SlidersHorizontal,
+  Sparkles,
   Star,
   Zap,
 } from 'lucide-react';
@@ -71,6 +72,18 @@ export const ADMIN_CATALOGUE_ROWS: readonly AdminCatalogueRow[] = [
     href: '/admin/config/tax',
     icon: Receipt,
     requiredCapability: PLATFORM_CAPABILITIES.MANAGE_BILLING_CONFIG,
+    status: 'Shipped', // pending-MJ
+    tone: 'success',
+    isShipped: true,
+  },
+  {
+    key: 'request_starters',
+    title: 'Starter suggestions', // pending-MJ
+    description:
+      'The four options clients can start a project from, and new ones learned from requests.', // pending-MJ
+    href: '/admin/config/starters',
+    icon: Sparkles,
+    requiredCapability: PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS,
     status: 'Shipped', // pending-MJ
     tone: 'success',
     isShipped: true,

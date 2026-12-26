@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   PROJECT_BRIEF_CANARY,
   PROPOSAL_DRAFT_CANARY,
+  REQUEST_STARTER_CANARY,
   OUTPUT_ALERT_PHRASES,
   injectionGuardClause,
   scanAiOutput,
@@ -59,6 +60,8 @@ describe('scanAiOutput', () => {
   it('matches the canary it is given, not the other job’s', () => {
     expect(scan([PROPOSAL_DRAFT_CANARY])).toEqual([]);
     expect(scan([PROPOSAL_DRAFT_CANARY], PROPOSAL_DRAFT_CANARY)).toEqual(['canary']);
+    expect(scan([REQUEST_STARTER_CANARY])).toEqual([]);
+    expect(scan([REQUEST_STARTER_CANARY], REQUEST_STARTER_CANARY)).toEqual(['canary']);
   });
 
   it('scans every field, not just the first', () => {

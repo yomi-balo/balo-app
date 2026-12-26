@@ -23,6 +23,9 @@ By default, Admin's bundle covers:
 - **Delivery and calls** — approve kickoff and start delivery, cancel a live engagement,
   manage action items, cancel a booked call.
 - **Money** — set the Balo fee on a project, create and manage promo codes.
+- **Starter suggestions** — add, approve, edit, merge, hide, restore, pin and reorder the
+  starter options clients see when they describe a project. See
+  [Managing starter suggestions](managing-starter-suggestions.md).
 - **Queues** — close alert-queue items, approve or decline expert applications, correct an
   expert's application.
 - **Platform** — open the Balo admin area, manage company and agency email domains, edit a

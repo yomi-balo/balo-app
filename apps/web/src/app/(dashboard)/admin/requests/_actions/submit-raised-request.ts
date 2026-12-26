@@ -20,6 +20,7 @@ import { loadClientSetupDomainCheck } from '@/lib/client-setup/load-domain-check
 import type { RawProjectRequestInput, SubmitRaisedRequestResult } from '@/lib/client-setup/types';
 import { log } from '@/lib/logging';
 import { MAX_DOCUMENTS, projectRequestInputSchema } from '@/lib/project-request/actions/schemas';
+import { queueRequestStarterMatch } from '@/lib/project-request/request-starter-match';
 import {
   SUBMIT_GENERIC_ERROR,
   prepareProjectRequestSubmission,
@@ -295,6 +296,9 @@ async function raise(user: SessionUser, rawInput: unknown): Promise<SubmitRaised
       clientCompanyName: resolved.companyName,
     });
   }
+
+  // BAL-726 — a request raised for a client always teaches the starters, whoever raised it.
+  queueRequestStarterMatch(result.projectRequestId);
 
   revalidatePath('/projects');
   return { success: true, projectRequestId: result.projectRequestId };

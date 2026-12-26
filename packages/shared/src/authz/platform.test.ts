@@ -742,6 +742,46 @@ describe('platformRoleHasCapability — MANAGE_BILLING_CONFIG (BAL-711, super_ad
   });
 });
 
+describe('platformRoleHasCapability — MANAGE_REQUEST_STARTERS (BAL-726, both staff roles)', () => {
+  it.each(['admin', 'super_admin'])('grants MANAGE_REQUEST_STARTERS to %s', (role) => {
+    expect(platformRoleHasCapability(role, PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS)).toBe(
+      true
+    );
+  });
+
+  it.each(['user', '', 'owner', 'member', 'expert'])(
+    'denies MANAGE_REQUEST_STARTERS to %s',
+    (role) => {
+      expect(platformRoleHasCapability(role, PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS)).toBe(
+        false
+      );
+    }
+  );
+
+  it('holders are exactly {admin, super_admin} on the role-only and null-override arms', () => {
+    const token = PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS;
+    const roles = ['user', 'admin', 'super_admin'] as const satisfies readonly PlatformRole[];
+    expect(roles.filter((r) => platformRoleHasCapability(r, token))).toEqual([
+      'admin',
+      'super_admin',
+    ]);
+    expect(roles.filter((r) => platformActorHasCapability(r, null, token))).toEqual([
+      'admin',
+      'super_admin',
+    ]);
+  });
+
+  it('is in the staff bundle an admin holds', () => {
+    expect(PLATFORM_ROLE_CAPABILITIES.admin).toContain(
+      PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS
+    );
+  });
+
+  it('maps MANAGE_REQUEST_STARTERS to its snake_case token', () => {
+    expect(PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS).toBe('manage_request_starters');
+  });
+});
+
 describe('platformRoleHasCapability — TRANSFER_PARTY_OWNERSHIP (BAL-691, super_admin only)', () => {
   it('grants TRANSFER_PARTY_OWNERSHIP to super_admin', () => {
     expect(

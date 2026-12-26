@@ -19,6 +19,7 @@ import type { AiInjectionAnalytics } from '@balo/analytics/events';
 /** Both brief prompts (documents and case history) share this canary: one schema, one version. */
 export const PROJECT_BRIEF_CANARY = 'BLQ7K2X9BRIEFV5R4';
 export const PROPOSAL_DRAFT_CANARY = 'BLQ3M8P1DRAFTV3W6';
+export const REQUEST_STARTER_CANARY = 'BLQ6T4N2STARTV1H8';
 
 /**
  * The prompt clause every AI job appends. It hides the canary behind a "never write this" rule

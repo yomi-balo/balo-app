@@ -513,6 +513,19 @@ export const PLATFORM_CAPABILITIES = {
    * token itself, live.
    */
   MANAGE_BILLING_CONFIG: 'manage_billing_config',
+  /**
+   * BAL-726 — curate the starter suggestions clients see in the Describe step: add, edit, approve
+   * an AI-suggested starter, hide, merge, restore, reorder and pin one for a date range.
+   *
+   * ⚠ A NEW TOKEN RATHER THAN A REUSED ONE, DELIBERATELY — the MANAGE_HOME_FEATURED_EXPERTS
+   * argument. It is NOT `VIEW_PLATFORM_ADMIN` (reachability, not a per-surface grant): what this
+   * token decides is the wording every new client is shown first, so authorizing it with the
+   * reachability token would make this map lie about what it grants.
+   *
+   * ADR-1035 §A1.3: granted to BOTH staff roles via `PLATFORM_STAFF_BUNDLE`. The page read is
+   * reachable on `VIEW_PLATFORM_ADMIN`; every write action resolves this token itself, live.
+   */
+  MANAGE_REQUEST_STARTERS: 'manage_request_starters',
 } as const;
 
 export type PlatformCapability = (typeof PLATFORM_CAPABILITIES)[keyof typeof PLATFORM_CAPABILITIES];
@@ -648,6 +661,10 @@ export const PLATFORM_CAPABILITY_LABELS: Readonly<
     name: 'Choose which experts appear on the home page',
     group: 'platform',
   },
+  [PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS]: {
+    name: 'Manage starter suggestions',
+    group: 'platform',
+  },
   [PLATFORM_CAPABILITIES.MANAGE_COMPANY_DETAILS]: {
     name: 'Edit company details (industry, name on reviews)',
     group: 'platform',
@@ -751,6 +768,7 @@ const PLATFORM_STAFF_BUNDLE: readonly PlatformCapability[] = [
   PLATFORM_CAPABILITIES.SEND_PROPOSAL_TO_CLIENT,
   PLATFORM_CAPABILITIES.VIEW_REQUEST_EMAIL_REPLIES,
   PLATFORM_CAPABILITIES.MANAGE_HOME_FEATURED_EXPERTS,
+  PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS,
 ];
 
 /**
@@ -964,6 +982,7 @@ export const PLATFORM_CAPABILITY_SEAL_ORDER: readonly PlatformCapability[] = Obj
   PLATFORM_CAPABILITIES.MANAGE_EXPERT_IDENTITY, //              25 (BAL-692)
   PLATFORM_CAPABILITIES.MANAGE_HOME_FEATURED_EXPERTS, //        26
   PLATFORM_CAPABILITIES.MANAGE_BILLING_CONFIG, //               27 (BAL-711)
+  PLATFORM_CAPABILITIES.MANAGE_REQUEST_STARTERS, //             28 (BAL-726)
 ]);
 
 export type SealedPlatformCapabilityIndexes = number[];

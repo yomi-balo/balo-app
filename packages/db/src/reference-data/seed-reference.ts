@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { SALESFORCE_SEED_REQUEST_STARTERS } from '@balo/shared/project-requests';
 import type { Database } from '../client';
 import * as schema from '../schema';
 import { PRODUCT_CATEGORIES, SALESFORCE_PRODUCT_ALIASES } from './salesforce-taxonomy';
@@ -246,6 +247,39 @@ export const REFERENCE_VERTICALS = [
 ];
 
 /**
+ * BAL-726 — seed a vertical's starter suggestions, live and in the given order, but only when the
+ * vertical has NO `request_starters` row at all (soft-deleted included). Once staff have touched
+ * the list, a re-seed must never bring back a starter they hid, merged or reworded. Migration
+ * 0154 seeds the same rows on a database whose vertical already exists.
+ */
+export async function seedRequestStartersForVertical(
+  db: Database,
+  verticalId: string,
+  starters: readonly { label: string; text: string }[]
+): Promise<void> {
+  const [existing] = await db
+    .select({ id: schema.requestStarters.id })
+    .from(schema.requestStarters)
+    .where(eq(schema.requestStarters.verticalId, verticalId))
+    .limit(1);
+  if (existing !== undefined || starters.length === 0) return;
+
+  await db
+    .insert(schema.requestStarters)
+    .values(
+      starters.map((starter, i) => ({
+        verticalId,
+        label: starter.label,
+        starterText: starter.text,
+        status: 'live' as const,
+        origin: 'seed' as const,
+        sortOrder: i,
+      }))
+    )
+    .onConflictDoNothing();
+}
+
+/**
  * Seed every reference table. Idempotent (`onConflictDoNothing` throughout) and writes no
  * `users` or `expert_*` rows.
  */
@@ -265,6 +299,7 @@ export async function seedReference(db: Database): Promise<void> {
   await seedTaxonomyForVertical(db, sfId, PRODUCT_CATEGORIES, SALESFORCE_SUPPORT_TYPES);
   await seedProductAliasesForVertical(db, sfId, SALESFORCE_PRODUCT_ALIASES);
   await seedProjectTagsForVertical(db, sfId, PROJECT_TAG_GROUPS);
+  await seedRequestStartersForVertical(db, sfId, SALESFORCE_SEED_REQUEST_STARTERS);
 
   await db
     .insert(schema.certificationCategories)

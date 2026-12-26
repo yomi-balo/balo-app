@@ -44,6 +44,7 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     { startAdminAlertSweepWorker, registerAdminAlertSweepCron },
     { startProjectBriefParseWorker },
     { startProposalDraftGenerateWorker },
+    { startRequestStarterMatchWorker },
     {
       startMeetingVenueRepairSweepWorker,
       registerMeetingVenueRepairSweepCron,
@@ -88,6 +89,7 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
     import('./admin-alert-sweep.js'),
     import('./project-brief-parse.js'),
     import('./proposal-draft-generate.js'),
+    import('./request-starter-match.js'),
     import('./meeting-venue-repair.js'),
     import('./call-now-ring-expiry.js'),
     import('./call-now-ring-reping.js'),
@@ -208,6 +210,10 @@ export async function startWorkers(logger?: { info: (msg: string) => void }): Pr
   // BAL-611: the AI proposal-draft generation worker — event-triggered (no cron), enqueued from
   // `POST /proposal-drafts/generate` right after the web action writes the row.
   startProposalDraftGenerateWorker();
+  // BAL-726: the request-starter matching worker — event-triggered (no cron), serial
+  // (`concurrency: 1`), enqueued from `POST /request-starters/match`. ⚠ Its `vi.mock` in
+  // `worker.test.ts` must land in THIS commit.
+  startRequestStarterMatchWorker();
   // BAL-649 (ADR-1058): the Call now ring expiry — event-triggered (a delayed job per ring), no
   // cron; the meeting lifecycle sweep is its backstop. ⚠ Its `vi.mock` in `worker.test.ts` must
   // land in THIS commit.
